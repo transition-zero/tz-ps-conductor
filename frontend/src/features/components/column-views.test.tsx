@@ -7,7 +7,7 @@ import type {
 import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -599,6 +599,52 @@ test("a view picked while the old app's solved choice waits still takes its outp
 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p2"));
+});
+
+test("a view kept only in memory, as storage refuses it, keeps its columns when the old app's solved choice merges", async () => {
+	// Arrange
+	const choice = "conductor.columns.pypsa/links";
+	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1"]));
+	localStorage.setItem(
+		`${choice}#solved`,
+		JSON.stringify(["bus0", "bus1", "p2"]),
+	);
+	const refuse = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation((key) => {
+			if (key === choice) throw new DOMException("Full", "QuotaExceededError");
+		});
+	onTestFinished(() => refuse.mockRestore());
+	const fields = [
+		...LINK_FIELDS,
+		field("p0", { group: "operation", rank: 1, pairedInput: "bus0" }),
+		field("p1", { group: "operation", pairedInput: "bus1" }),
+	];
+	const { queryClient } = await openLinks([link()], {
+		fields,
+		families: LINK_OUTPUT_FAMILIES,
+	});
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
+
+	// Act
+	arrange({
+		fields: { links: fields },
+		families: LINK_OUTPUT_FAMILIES,
+		rows: { links: [link()] },
+		outputs: {
+			links: {
+				status: "succeeded",
+				values: { L1: { p0: 1, p1: -0.9, p2: -0.1 } },
+				series: {},
+			},
+		},
+	});
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(leafColumns()).toContain("efficiency");
 });
 
 test("a view leaves out a port a stored choice named that no row sets now", async () => {

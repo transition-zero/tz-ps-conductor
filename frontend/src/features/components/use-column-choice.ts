@@ -59,29 +59,40 @@ const LEGACY_SUFFIX = "#solved";
 
 const NONE: ReadonlySet<string> = new Set();
 
-function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
-	let visible = readChoice(key);
+function merge(
+	key: string,
+	visible: ReadonlySet<string> | undefined,
+	outputs: ReadonlySet<string>,
+) {
 	const solved = readChoice(key + LEGACY_SUFFIX);
+	if (solved === undefined) return visible;
+	const merged =
+		visible === undefined
+			? solved
+			: new Set([
+					...visible,
+					...[...solved].filter((name) => outputs.has(name)),
+				]);
+	if (writeChoice(key, merged)) {
+		try {
+			localStorage.removeItem(key + LEGACY_SUFFIX);
+		} catch {
+			// The old key is merged again on the next read.
+		}
+	}
+	return merged;
+}
+
+function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
+	const stored = readChoice(key);
 	// `outputs` holds an expanded member only once the version's output values are in,
 	// so merging earlier would drop one and delete the key. A version no solve wrote
 	// never brings them, and keeps the key.
-	const waiting = solved !== undefined && visible !== undefined && !known;
-	if (solved !== undefined && !waiting) {
-		visible =
-			visible === undefined
-				? solved
-				: new Set([
-						...visible,
-						...[...solved].filter((name) => outputs.has(name)),
-					]);
-		if (writeChoice(key, visible)) {
-			try {
-				localStorage.removeItem(key + LEGACY_SUFFIX);
-			} catch {
-				// The old key is merged again on the next read.
-			}
-		}
-	}
+	const waiting =
+		stored !== undefined &&
+		!known &&
+		readChoice(key + LEGACY_SUFFIX) !== undefined;
+	const visible = waiting ? stored : merge(key, stored, outputs);
 	// The old app removed a choice and left its mark, so a mark alone counts for nothing.
 	return {
 		key,
@@ -115,8 +126,16 @@ export function useColumnChoice(
 	const { names, known, inView, defaultsFor } = outputs;
 	const [chosen, setChosen] = useState(() => read(key, names, known));
 	let current = chosen;
-	if (chosen.key !== key || (chosen.waiting && known)) {
+	if (chosen.key !== key) {
 		current = read(key, names, known);
+		setChosen(current);
+	} else if (chosen.waiting && known) {
+		// Into the choice held here, which storage may have refused.
+		current = {
+			...chosen,
+			visible: merge(key, chosen.visible, names),
+			waiting: false,
+		};
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
