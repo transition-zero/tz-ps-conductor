@@ -199,9 +199,9 @@ declares no aggregate. Two tests hold the two halves of that rule.
 ### 22. Which capacity "installed capacity" means on a solved version
 
 **Open, for the owner.** `Generator.p_nom` does not read the same number on every
-version. `_build_quantity` in
-`evaluation.py` sends every plain reference through `_find_solved_attribute`, which answers
-`p_nom_opt` where the type declares it and the version holds a result. So:
+version. `_build_quantity` in `evaluation.py` sends every plain reference through
+`_find_solved_attribute`, which answers `p_nom_opt` where the type declares it and the
+version holds a result. So:
 
 - on a version with no successful solve, the figure reads the capacity a user entered;
 - on a solved version, it reads the capacity the solve chose.
@@ -269,25 +269,25 @@ that shape.
 `tz_ps_models` would be lower still, but a figure is an expression before it is a domain
 object, and nothing below `tz_ps_expressions` can parse one.
 
-### 20. The evaluation seam moves below the warehouse, rather than being written twice
+### 20. `VersionValues` moves below the warehouse, rather than a second copy in it
 
 Decision 9 puts the hook in the warehouse's write methods. `VersionValues`, the
 `ValueSource` the engine reads a stored version through, lived in the conductor, above the
 warehouse, so the warehouse could not reach it.
 
 - **Option A: the warehouse builds a `ValueSource` of its own** over the document it is
-  about to store. No change to the conductor, and about 150 lines of the engine's reading
-  rules written a second time: the attribute fallback, the series lookup by lowercased
-  type, the measure read, the weightings and the objective. Decision 3 keeps one
-  implementation of a figure for exactly this reason, so a second one here would give the
-  same question two answers.
+  about to store. It changes nothing in the conductor. It writes about 150 lines of the
+  engine's reading rules a second time. Those rules are the attribute fallback, the series
+  lookup by lowercased type, the measure read, the weightings and the objective. Decision 3
+  keeps one implementation of a figure, so a second one here would give one question two
+  answers.
 - **Option B: move `VersionValues` down to `tz_ps_expressions`,** and let both the request
   path and the write read the one implementation.
 - **Option C: inject a figure writer into the warehouse from the composition root,**
   implemented by the conductor.
 
-  This does reach a run's publish, which an earlier draft of this decision denied. The
-  runner never imports the conductor, and it does not need to. The root hands it the
+  This does reach a run's publish. The runner never imports the conductor, and it does not
+  need to. The root hands it the
   warehouse it built, as `networks=get_warehouse().networks` in
   `_build_durable_runner_dependencies`. `worker.py` then publishes through that same
   object, so a writer inside it travels to the publish.
@@ -305,10 +305,10 @@ move, not a rewrite, and one implementation answers the request path and the wri
 
 **This replaces the last sentence of the epic's decision 9,** which reads: "The warehouse
 builds its own value source over the document it is writing, because `VersionValues` lives
-in the conductor, above it." That sentence named option A. It gave a reason that
-this part removes, because `VersionValues` no longer lives above the warehouse. The rest of decision 9
-stands, the hook included. **The epic's own text needs the same edit, which its owner must
-make.**
+in the conductor, above it." That sentence named option A. It gave a reason this part
+removes, because `VersionValues` no longer lives above the warehouse. The rest of
+decision 9 stands, the hook included. **The epic's own text needs the same edit, which
+its owner must make.**
 
 `tz_ps_expressions.version_values` holds `VersionValues`, `build_version_values` and the
 two reader types. `tz_ps_conductor.derived_value_results` keeps the builders that need a
@@ -472,34 +472,64 @@ which works out each figure the write can fill over the document it is about to 
 **Each backend reaches it at a place of its own.** There is no one write path the three
 share, so this part names each and the next part proves each.
 
-- **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. Every version
-  it writes passes through it.
+- **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. A save of a
+  new version passes through it.
 
   **The hook must read the tree `_write_tree` built, not the fields of `_Save`.** There are
   two paths through `_write_tree`, and they differ in both the document and the series.
 
-  A save that keeps the parent's partitions commits `_Save.document` as it stands, and
-  `_can_keep_parent_partitions` sets `carried_from` to None. The series then stay in the
-  parent commit's tree, so neither `_Save.reader` nor `_Save.carried_from` points at them.
-  A `ConstraintsChange`, a `SnapshotWeightingsChange`, a `DerivedValuesChange` and a
-  components change that stays in place all take this path. A hook that read only those two
-  fields would find no series for such a save. That is not harmless: a snapshot weightings
-  change moves every figure that reads a weighting, the emissions figure included, so the
-  hook would store a wrong number and nothing would say so.
+  A save that keeps the parent's partitions commits `_Save.document` as it stands.
+  `_write_version_and_publish` then sets `carried_from` to None, on the answer
+  `_can_keep_parent_partitions` gives. The series stay in the parent commit's tree, so
+  neither `_Save.reader` nor `_Save.carried_from` points at them. A `ConstraintsChange`, a
+  `SnapshotWeightingsChange`, a `DerivedValuesChange` and a components change that stays in
+  place all take this path. A hook that read only those two fields would find no series for
+  such a save.
+
+  Three of those four forms drop the parent's results, so they fill no result figure. The
+  fourth, a `DerivedValuesChange`, keeps them, and the hook's rules above copy the parent's
+  result figures for it. So no figure declared today needs the series of a save that keeps
+  the partitions. A figure that read an input series would need them, so the next part must
+  read the tree even so.
+
+  `_publish_onto_held_partitions` writes `_Save.document` to the JSON mirror as well. So the
+  hook must put each figure in the document before the save is built, or the commit and the
+  mirror hold different figures.
 
   Every other save commits `version_to_write.document`, which `build_version_to_write`,
   `build_version_with_incoming_series` and `build_version_without_removed_series` make from
   `_Save.document`, the incoming series and the removals. Its series are split between the
   document and the parquet, so it is not `_Save.document`.
+
+  **Two git methods change a version without `_write_version`.** `update_run_values` and
+  `record_measure_failures` write a run values ref beside a commit that exists, through
+  `_write_run_values_ref`. That commit's document does not change, so the hook cannot store
+  a figure there. The measures backfill takes this path, and the CO₂ and the curtailment
+  figures each read a measure, so their value arrives after the version is written. The
+  filling job of part 3 fills them.
+
+  **Two more git methods commit a version of their own.**
+  `_git._migrate_network_file` commits a record that was written where `NON_VERSIONED`
+  reads it, and `_git_network_rename._commit_the_rename` commits a rename. The rename copies
+  the document, so a stored figure carries over. The migration does not, so the filling job
+  covers it.
 - **The JSON warehouse:** its own `add`, `update` and `write_series` in
   `json_network_warehouse.py`. It shares neither `_write_version` nor `_Save` with the git
   warehouse, and it writes a document with `write_atomically`. So it needs its own call
   site, or a shared helper that both warehouses call.
+
+  **It splits the same two ways.** `_write_the_replacement_version` sends a change that keeps
+  the held partitions to `_write_document_onto_held_partitions`, which calls
+  `write_atomically` itself. A hook in `_write_document` alone would miss every such version.
 - **The PostgreSQL warehouse:** three entry points, not one. `add` writes through
   `_create_first_version`, `update` through `_write_version`, and a series change through
-  `_write_series_version`, which reaches `create_version`. It holds rows rather than a
-  document, so the figure's value source needs a document built from those rows. That is
-  the most expensive of the three.
+  `_write_series_version`, which reaches `create_version`.
+
+  **It holds a document only where its caller gave it one.** `add` holds
+  `incoming.document`, and an `update` whose content is a whole `NetworkModel` holds the
+  model. Every other `update` form and every series change build their rows from the parent
+  and the change, so the figure's value source needs a document built from those rows. That
+  is the most expensive of the three.
 
 A grouped figure also needs the key values its rows are grouped by, which
 `value_queries._build_key_values` works out in the conductor today. That moves down with
@@ -568,6 +598,11 @@ and a preset is a separate feature.
   their tests.
 - **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure
   needs on that backend.
+- **`RunValuesReader` is declared twice.** `tz_ps_expressions.version_values` holds one, and
+  `tz_ps_runner.fold` holds the same alias. The move of decision 20 did not make the second
+  one, and `tz_ps_runner` declares no dependency on `tz_ps_expressions`, so one import would
+  add a runtime dependency. That needs the owner's word. Size: one dependency line and about
+  three lines in `fold.py`.
 - **A figure a user defines per network.** A saved derived value is already a per-network
   expression, so the route exists. It brings back the question decision 5 answers: a figure
   added today has no value on any version stored yesterday.

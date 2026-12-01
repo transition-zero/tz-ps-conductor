@@ -63,7 +63,7 @@ from tz_ps_expressions.problems import (
 )
 from tz_ps_expressions.version_values import (
     RunValuesReader,
-    SeriesReader,
+    SeriesValuesReader,
     VersionValues,
     build_version_values,
 )
@@ -105,7 +105,7 @@ __all__ = [
     "Shape",
     "TIME",
     "RunValuesReader",
-    "SeriesReader",
+    "SeriesValuesReader",
     "ValueSource",
     "VersionValues",
     "build_version_values",

@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from typing import Any
+
+import numpy as np
 import pytest
 
 # Discovery is off in the test process, so without this import the framework is registered
@@ -10,15 +13,38 @@ from tz_ps_expressions import (
     VersionValues,
     build_version_values,
     calculate_derived_value,
+    find_figure,
     iterate_references,
     list_framework_figures,
     parse_derived_value,
 )
-from tz_ps_models import DerivedValue, ProblemSeverity
+from tz_ps_models import (
+    ComponentModel,
+    DerivedValue,
+    NetworkStatus,
+    Parameter,
+    ProblemSeverity,
+    RunValueGroup,
+    RunValuesQuery,
+    RunValueTable,
+    SeriesIdentity,
+    SeriesSelection,
+    ValueKind,
+)
 from tz_ps_models.expressions import Quantity
 
 from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
+
+_TIMESTEPS = ("t0", "t1")
+_GENERATOR_NAME = "ccgt"
+_GENERATOR_CAPACITY = 100.0
+_GENERATOR_DISPATCH = (96.0, 97.0)
+"""What the generator put out in each timestep, which is also the supply the stub answers.
+`p_max_pu` is 1, so the curtailment built-in reads 4 and 3 from the capacity above."""
+_LINE_NAME = "b0-b1"
+_LINE_FLOW = (25.0, 50.0)
+_LINE_CAPACITY = 50.0
 
 
 def _list_component_types(expression: str) -> list[str]:
@@ -45,14 +71,67 @@ def _build_values(network: Network) -> VersionValues:
     return _build_values_showing_results(network).build_without_results()
 
 
+def _build_solved_values() -> VersionValues:
+    network = _build_solved_pypsa_network()
+    values = build_version_values(
+        network.model.serialize_with_series_lengths(), _read_series, _read_measure
+    )
+    assert values is not None
+    return values
+
+
+def _build_solved_pypsa_network() -> Network:
+    network = _build_pypsa_network()
+    (line,) = network.model.list_components("Line")
+    _set_result(line, "s_nom_opt", (_LINE_CAPACITY,), ValueKind.CONSTANT)
+    _set_result(line, "p0", _LINE_FLOW, ValueKind.SERIES)
+    (generator,) = network.model.list_components("Generator")
+    _set_result(generator, "p_nom_opt", (_GENERATOR_CAPACITY,), ValueKind.CONSTANT)
+    _set_result(generator, "p", _GENERATOR_DISPATCH, ValueKind.SERIES)
+    network.model.status = NetworkStatus.SUCCEEDED
+    network.model.metadata = {"objective": 1.0}
+    return network
+
+
+def _set_result(
+    component: ComponentModel, attribute: str, values: tuple[float, ...], value_kind: ValueKind
+) -> None:
+    component.set_parameter(
+        Parameter(attribute=attribute, values=values, value_kind=value_kind),
+        check_capability=False,
+    )
+
+
+def _read_series(selection: SeriesSelection) -> dict[SeriesIdentity, Any]:
+    return {
+        SeriesIdentity("line", _LINE_NAME, "p0"): np.array(_LINE_FLOW),
+        SeriesIdentity("generator", _GENERATOR_NAME, "p"): np.array(_GENERATOR_DISPATCH),
+    }
+
+
+def _read_measure(query: RunValuesQuery) -> RunValueTable:
+    """Answers the supply measure alone, and raises for any other name, so a figure that
+    reads a measure this stub does not hold fails rather than reading zero."""
+    assert query.names == frozenset({"supply"}), query.names
+    group = RunValueGroup(
+        name="supply",
+        group=("Generator", _GENERATOR_NAME),
+        total=sum(_GENERATOR_DISPATCH),
+        values=_GENERATOR_DISPATCH,
+    )
+    return RunValueTable("pypsa", _TIMESTEPS, (group,))
+
+
 def _build_pypsa_network() -> Network:
     network = Network(name="figures", framework="pypsa")
-    network.timesteps = ["t0", "t1"]
+    network.timesteps = list(_TIMESTEPS)
     network.add_component("Carrier", "gas", co2_emissions=0.2)
     network.add_component("Bus", "b0", v_nom=380)
     network.add_component("Bus", "b1", v_nom=380)
-    network.add_component("Generator", "ccgt", bus="b0", carrier="gas", p_nom=100.0, efficiency=0.5)
-    network.add_component("Line", "b0-b1", bus0="b0", bus1="b1", s_nom=50.0)
+    network.add_component(
+        "Generator", _GENERATOR_NAME, bus="b0", carrier="gas", p_nom=100.0, efficiency=0.5
+    )
+    network.add_component("Line", _LINE_NAME, bus0="b0", bus1="b1", s_nom=50.0)
     return network
 
 
@@ -86,32 +165,62 @@ def test_a_grouped_figure_s_key_is_an_attribute_its_components_hold() -> None:
 
 
 @pytest.mark.parametrize(
-    ("expression", "expected", "operand_shape"),
+    ("reduction", "operand", "expected", "operand_shape"),
     [
-        ("sum(Generator.p_nom)", 140.0, (2, 1)),
-        ("mean(Generator.p_max_pu * Generator.p_nom)", 70.0, (2, 2)),
+        ("sum", "Generator.p_nom", 140.0, (2, 1)),
+        ("sum", "Generator.p_max_pu * Generator.p_nom", 280.0, (2, 2)),
+        ("mean", "Generator.p_max_pu * Generator.p_nom", 70.0, (2, 2)),
     ],
-    ids=["no-time-axis", "both-axes"],
+    ids=["no-time-axis", "sum-over-both-axes", "mean-over-both-axes"],
 )
 def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
-    expression: str, expected: float, operand_shape: tuple[int, int]
+    reduction: str, operand: str, expected: float, operand_shape: tuple[int, int]
 ) -> None:
-    """The second case has two components and two timesteps, so a reduction that left the
-    time axis would answer a row of numbers rather than one."""
+    """Each case over both axes has two components and two timesteps, so a reduction that
+    left the time axis would answer a row of numbers rather than one. Each reduction takes
+    a case of its own, because the axes it reduces by default are its own."""
     # Arrange
     network = _build_pypsa_network()
     network.add_component("Generator", "ocgt", bus="b0", carrier="gas", p_nom=40.0)
     values = _build_values(network)
-    inner = parse_derived_value(expression[expression.index("(") + 1 : -1])
+    read_operand = calculate_derived_value(parse_derived_value(operand), values, "pypsa")
 
     # Act
-    cells = calculate_derived_value(parse_derived_value(expression), values, "pypsa")
+    cells = calculate_derived_value(parse_derived_value(f"{reduction}({operand})"), values, "pypsa")
 
     # Assert
-    assert calculate_derived_value(inner, values, "pypsa").values.shape == operand_shape
+    assert read_operand.values.shape == operand_shape
     assert cells.values.shape == (1, 1)
     assert cells.values[0][0] == expected
     assert bool(cells.is_held[0][0]) is True
+    assert cells.components is None
+    assert cells.has_time is False
+
+
+@pytest.mark.parametrize(
+    ("name", "expected"),
+    [("co2_emissions", 77.2), ("curtailment", 7.0), ("peak_line_loading", 1.0)],
+)
+def test_every_scalar_figure_answers_one_cell_over_a_solved_version(
+    name: str, expected: float
+) -> None:
+    """The three use `where`, `max`, `abs` and a measure, so the case above, over `sum` and
+    `mean` of a plain attribute, does not reach the reductions they are written with."""
+    # Arrange
+    figure = find_figure(name)
+    assert figure is not None
+
+    # Act
+    cells = calculate_derived_value(
+        parse_derived_value(figure.expression), _build_solved_values(), "pypsa"
+    )
+
+    # Assert
+    assert cells.values.shape == (1, 1)
+    assert cells.values[0][0] == pytest.approx(expected)
+    assert bool(cells.is_held[0][0]) is True
+    assert cells.components is None
+    assert cells.has_time is False
 
 
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:

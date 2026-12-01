@@ -32,7 +32,7 @@ from tz_ps_expressions.measures import Measure
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
+SeriesValuesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
 RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
 
 
@@ -41,7 +41,7 @@ class VersionValues:
         self,
         lookup: ValueLookup,
         timestep_count: int,
-        read_series: SeriesReader,
+        read_series: SeriesValuesReader,
         read_run_values: RunValuesReader,
         *,
         is_solved: bool = True,
@@ -73,8 +73,8 @@ class VersionValues:
         return facts
 
     def build_without_results(self) -> VersionValues:
-        """These values with every result hidden, so a variable such as a capacity reads its
-        input rather than the solved value a version no solve wrote does not hold."""
+        """These values with every result hidden. A variable such as a capacity then reads
+        its input, not the solved value a version with no solve does not hold."""
         hidden = copy(self)
         hidden._hides_results = True
         return hidden
@@ -186,7 +186,7 @@ class VersionValues:
 
 def build_version_values(
     document: Mapping[str, Any],
-    read_series: SeriesReader,
+    read_series: SeriesValuesReader,
     read_run_values: RunValuesReader,
     *,
     is_solved: bool = True,
@@ -220,7 +220,7 @@ def _as_number(value: object) -> float | None:
 
 __all__ = [
     "RunValuesReader",
-    "SeriesReader",
+    "SeriesValuesReader",
     "VersionValues",
     "build_version_values",
 ]
