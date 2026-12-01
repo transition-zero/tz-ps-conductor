@@ -78,12 +78,7 @@ const RowActions = createContext<MapTableRow | null>(null);
 
 const NO_SERIES: TypeSeries = {};
 // The table shows inputs only.
-const NO_OUTPUTS: OutputColumns = {
-	names: new Set(),
-	known: false,
-	inView: false,
-	defaultsFor: () => [],
-};
+const NO_OUTPUTS: OutputColumns = { names: new Set(), known: false };
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };

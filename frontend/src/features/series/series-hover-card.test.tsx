@@ -1185,6 +1185,7 @@ test("an indexed output whose chip is hidden on an edited row is not counted in 
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
+		columns: { generators: ["p_max_pu", "p"] },
 	});
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",

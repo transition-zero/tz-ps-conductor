@@ -6585,6 +6585,7 @@ msgstr "result"
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
+#: src/features/components/view-picker.tsx
 #: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
@@ -7282,6 +7283,10 @@ msgstr "Solve options: Defaults"
 msgid "Solve settings"
 msgstr "Solve settings"
 
+#: src/features/components/components-page.tsx
+msgid "Solve the network to see results."
+msgstr "Solve the network to see results."
+
 #: src/features/solve/run-outcome.tsx
 msgid "Solve time"
 msgstr "Solve time"
@@ -7427,6 +7432,7 @@ msgstr "Starts"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
+#: src/features/components/view-picker.tsx
 #: src/features/visualisation/utils.ts
 msgid "Statistics"
 msgstr "Statistics"

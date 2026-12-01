@@ -109,6 +109,14 @@ function solved(
 		status: "succeeded",
 		results: results(globals),
 	});
+	showMu();
+}
+
+function showMu() {
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant", "mu"]),
+	);
 }
 
 const downloads = captureDownloads();
@@ -155,7 +163,7 @@ async function exportCounts() {
 	return counts;
 }
 
-test("with Results on, the Global constraints table shows each one's value, slack and binding beside mu", async () => {
+test("on a solved version, the Global constraints table shows each one's value, slack and binding beside mu", async () => {
 	// Arrange
 	solved();
 
@@ -163,7 +171,6 @@ test("with Results on, the Global constraints table shows each one's value, slac
 	await open();
 
 	// Assert
-	expect(screen.getByRole("switch", { name: "Results" })).toBeChecked();
 	await waitFor(() =>
 		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
 	);
@@ -174,41 +181,39 @@ test("with Results on, the Global constraints table shows each one's value, slac
 	expect(await exportCounts()).toEqual(["7", "7"]);
 });
 
-test("the View menu counts value, slack and binding beside mu, as Export does", async () => {
+test("the View menu counts value, slack and binding beside mu under Results, as Export does", async () => {
 	// Arrange
 	solved();
+	localStorage.clear();
 	await open();
-	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	const [shown] = await exportCounts();
+	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	const results = within(await screen.findByRole("menu")).getByRole(
+		"menuitemcheckbox",
+		{ name: /^Results/ },
+	);
+	expect(results).toHaveAccessibleName("Results, 5 columns");
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	await userEvent.click(results);
 
 	// Assert
-	const menu = within(await screen.findByRole("menu"));
-	expect(shown).toBe("7");
-	expect(
-		menu.getByRole("menuitemcheckbox", { name: /^Default columns/ }),
-	).toHaveAccessibleName("Default columns, 7 columns");
-	expect(
-		menu.getByRole("menuitemcheckbox", { name: /^Essential/ }),
-	).toHaveAccessibleName("Essential, 7 columns");
+	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
+	expect(await exportCounts()).toEqual(["5", "7"]);
 });
 
-test("turning Results off hides value, slack and binding with mu, and the Not applied badge", async () => {
+test("Default columns on a solved version shows no figures, and keeps the Not applied badge", async () => {
 	// Arrange
 	solved();
-	await open();
-	await within(cell("gas_cap", "name")).findByText("Not applied");
+	localStorage.clear();
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await open();
 
 	// Assert
-	await waitFor(() =>
-		expect(leafColumns()).toEqual(["name", "type", "constant"]),
-	);
-	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
+	expect(leafColumns()).toEqual(["name", "type", "constant"]);
+	expect(
+		await within(cell("gas_cap", "name")).findByText("Not applied"),
+	).toBeVisible();
 });
 
 test("hiding mu hides value, slack and binding with it, and the shown-columns export leaves them out", async () => {
@@ -315,6 +320,7 @@ test("the Global constraints table reads the results of the rows' solved version
 		currentVersion: "v8",
 		resultsRunId: null,
 	});
+	showMu();
 	server.use(
 		getGetNetworkResultsMockHandler(({ request }) => {
 			reads.push(new URL(request.url));
@@ -334,7 +340,7 @@ test("the Global constraints table reads the results of the rows' solved version
 	);
 });
 
-test("a version no solve wrote reads no results, and on shows value, slack and binding empty", async () => {
+test("a version no solve wrote reads no results and lists no mu, though a column choice names it", async () => {
 	// Arrange
 	const reads: URL[] = [];
 	arrange({
@@ -342,21 +348,20 @@ test("a version no solve wrote reads no results, and on shows value, slack and b
 		rows: { global_constraints: ROWS },
 		resultsRunId: "r1",
 	});
+	showMu();
 	server.use(
 		getGetNetworkResultsMockHandler(({ request }) => {
 			reads.push(new URL(request.url));
 			return results([APPLIED]);
 		}),
 	);
-	const { queryClient } = await open();
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	const { queryClient } = await open();
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
 	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
-	expect(figures("co2_limit")).toEqual(["—", "—", "—", "—"]);
+	expect(leafColumns()).toEqual(["name", "type", "constant"]);
 	expect(reads).toEqual([]);
 });
 
@@ -406,6 +411,10 @@ test("a global constraint a draft's rename reaches keeps its results, as mu does
 		],
 		rows: ROWS.map((row, at) => ({ ...row, bus: at === 0 ? "Z1" : "Z2" })),
 	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant", "mu", "bus"]),
+	);
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		baseVersion: "v7",
 		entries: [
@@ -606,7 +615,7 @@ test("Export waits while the results read waits for the connection", async () =>
 	);
 });
 
-test("a version whose solve no longer reads as succeeded shows none of the results it read before", async () => {
+test("a version whose solve no longer reads as succeeded drops mu, its results and the Not applied badge", async () => {
 	// Arrange
 	solved();
 	const { queryClient } = await open();
@@ -621,16 +630,13 @@ test("a version whose solve no longer reads as succeeded shows none of the resul
 		status: "succeeded",
 		results: results([APPLIED, NOT_APPLIED]),
 	});
-	await act(() => queryClient.invalidateQueries());
-	await waitFor(() =>
-		expect(screen.getByRole("switch", { name: "Results" })).not.toBeChecked(),
-	);
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await act(() => queryClient.invalidateQueries());
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("result:binding"));
-	expect(figures("co2_limit").slice(1)).toEqual(["—", "—", "—"]);
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "type", "constant"]),
+	);
 	expect(within(cell("gas_cap", "name")).queryByText("Not applied")).toBeNull();
 });

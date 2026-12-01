@@ -31,27 +31,6 @@ function writeChoice(
 	}
 }
 
-// Set beside the choice once it is made with the outputs in view; the choice itself
-// stays the plain list the old app read.
-const OUTPUTS_SUFFIX = "#outputs";
-
-function readAware(key: string): boolean {
-	try {
-		return localStorage.getItem(key + OUTPUTS_SUFFIX) !== null;
-	} catch {
-		return false;
-	}
-}
-
-function writeAware(key: string, aware: boolean) {
-	try {
-		if (aware) localStorage.setItem(key + OUTPUTS_SUFFIX, "true");
-		else localStorage.removeItem(key + OUTPUTS_SUFFIX);
-	} catch {
-		// As for the choice itself.
-	}
-}
-
 // The old app's solved grid once kept its own choice under this suffix. Its outputs join
 // the type's one choice, and its inputs only where the type had no choice of its own,
 // as the old app merged it.
@@ -82,28 +61,18 @@ function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
 			}
 		}
 	}
-	// The old app removed a choice and left its mark, so a mark alone counts for nothing.
-	return {
-		key,
-		visible,
-		waiting,
-		aware: visible !== undefined && readAware(key),
-		revealed: NONE,
-	};
+	return { key, visible, waiting, revealed: NONE };
 }
 
 export interface OutputColumns {
 	names: ReadonlySet<string>;
 	known: boolean;
-	inView: boolean;
-	defaultsFor: (inputs: ReadonlySet<string>) => readonly string[];
 }
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. A choice never made with the outputs in view leaves them to their
-// defaults beside the inputs it shows. Choosing undefined goes back to the defaults. A
-// revealed column shows beside the defaults without storing them as a choice the person
-// never made. The last element is the choice as stored, undefined while there is none.
+// always shows. Choosing undefined goes back to the defaults. A revealed column shows
+// beside the defaults without storing them as a choice the person never made. The last
+// element is the choice as stored, undefined while there is none.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -112,7 +81,7 @@ export function useColumnChoice(
 	outputs: OutputColumns,
 ) {
 	const key = storageKey(framework, type);
-	const { names, known, inView, defaultsFor } = outputs;
+	const { names, known } = outputs;
 	const [chosen, setChosen] = useState(() => read(key, names, known));
 	let current = chosen;
 	if (chosen.key !== key || (chosen.waiting && known)) {
@@ -120,30 +89,15 @@ export function useColumnChoice(
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
-	// The old app wrote the same key and always listed outputs, so a choice naming one
-	// was made with them in view.
-	const aware =
-		current.aware ||
-		(visible !== undefined && [...visible].some((name) => names.has(name)));
 	const choose = (next: ReadonlySet<string> | undefined) => {
-		const nextAware =
-			next !== undefined && (aware || (inView && names.size > 0));
-		// The outputs in `next` were only added as defaults, and writing them would make
-		// the choice look made with them in view.
-		const kept =
-			next !== undefined && !inView && !aware
-				? new Set([...next].filter((name) => !names.has(name)))
-				: next;
-		writeChoice(key, kept);
+		writeChoice(key, next);
 		// A waiting old key would come back as the whole choice on the next read.
 		if (next === undefined) writeChoice(key + LEGACY_SUFFIX, undefined);
-		writeAware(key, nextAware);
 		setChosen({
 			key,
-			visible: kept && new Set(kept),
+			visible: next && new Set(next),
 			// The old key, still stored, merges its outputs once they are known.
 			waiting: current.waiting && next !== undefined,
-			aware: nextAware,
 			revealed: NONE,
 		});
 	};
@@ -151,12 +105,9 @@ export function useColumnChoice(
 		if (visible !== undefined) choose(new Set([...visible, column]));
 		else setChosen({ ...current, revealed: new Set([...revealed, column]) });
 	};
-	const withPinned = useMemo(() => {
-		if (visible === undefined) {
-			return new Set([...defaults, ...revealed, ...pinned]);
-		}
-		const shown = new Set([...visible, ...revealed, ...pinned]);
-		return aware ? shown : new Set([...shown, ...defaultsFor(shown)]);
-	}, [visible, aware, defaults, revealed, pinned, defaultsFor]);
+	const withPinned = useMemo(
+		() => new Set([...(visible ?? defaults), ...revealed, ...pinned]),
+		[visible, defaults, revealed, pinned],
+	);
 	return [withPinned, choose, reveal, visible] as const;
 }

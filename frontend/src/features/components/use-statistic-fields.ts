@@ -67,13 +67,16 @@ export function useStatisticFields(
 ): {
 	fields: FieldDescription[];
 	measuresKnown: boolean;
+	// The server's word on why it keeps no run measures, where it keeps none.
+	measuresOff: string | undefined;
 	// A measure any run of the framework has, whose read tells the run's backfill.
 	probe: string | undefined;
 } {
 	const { t, i18n } = useLingui();
 	// Until the server says it keeps run measures, none is offered.
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
+	const runMeasures = capabilities.data?.run_measures;
+	const keepsMeasures = runMeasures?.is_available === true;
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
 		enabled: framework !== "" && keepsMeasures,
@@ -137,6 +140,10 @@ export function useStatisticFields(
 	return {
 		fields: listed.length === 0 ? NO_FIELDS : listed,
 		measuresKnown,
+		measuresOff:
+			runMeasures === undefined || keepsMeasures
+				? undefined
+				: runMeasures.detail,
 		probe,
 	};
 }

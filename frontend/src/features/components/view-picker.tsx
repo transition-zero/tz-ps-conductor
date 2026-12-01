@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useContext } from "react";
+import { useContext, useId } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import type { ColumnView } from "@/features/components/column-views";
 import { Button } from "@/ui/button";
@@ -20,8 +20,10 @@ export type PickedView = ColumnView | "default";
 
 export interface ViewPickerEntry {
 	view: PickedView;
-	// The grid's columns under the view, Name among them.
-	count: number;
+	// The grid's columns under the view, Name among them; undefined where it cannot be
+	// picked, `reason` then saying why where something does.
+	count: number | undefined;
+	reason?: string;
 }
 
 export interface ViewPickerProps {
@@ -41,17 +43,39 @@ export function ViewPicker({
 }: ViewPickerProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
+	const id = useId();
 	const labels: Record<PickedView | "custom", string> = {
 		essential: t`Essential`,
 		unitCommitment: t`Unit Commitment`,
 		modified: t`Modified`,
+		results: t`Results`,
+		statistics: t`Statistics`,
 		default: t`Default columns`,
 		custom: t`Custom`,
 	};
 	const name = matched && labels[matched[0] ?? "custom"];
 	const title = name === undefined ? t`View` : t`View: ${name}`;
-	const item = ({ view, count }: ViewPickerEntry) => {
+	const item = ({ view, count, reason }: ViewPickerEntry) => {
 		const label = labels[view];
+		const described = `${id}-${view}`;
+		if (count === undefined)
+			return (
+				<DropdownMenuCheckboxItem
+					key={view}
+					checked={false}
+					disabled
+					aria-label={label}
+					aria-describedby={reason === undefined ? undefined : described}
+					className="flex-col items-start gap-0"
+				>
+					{label}
+					{reason !== undefined && (
+						<span id={described} className="text-xs text-muted-foreground">
+							{reason}
+						</span>
+					)}
+				</DropdownMenuCheckboxItem>
+			);
 		return (
 			<DropdownMenuCheckboxItem
 				key={view}

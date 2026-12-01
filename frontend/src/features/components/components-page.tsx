@@ -7,9 +7,10 @@ import {
 	useRouter,
 	useRouterState,
 } from "@tanstack/react-router";
-import type {
-	ComponentBody,
-	FieldDescription,
+import {
+	type ComponentBody,
+	type FieldDescription,
+	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
@@ -35,6 +36,7 @@ import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import {
 	COLUMN_VIEWS,
+	type ColumnView,
 	matchingViews,
 	viewColumns,
 } from "@/features/components/column-views";
@@ -47,7 +49,6 @@ import {
 	ImportDialog,
 } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
-import { ResultsSwitch } from "@/features/components/results-switch";
 import {
 	TypeCard,
 	TypeCardHeader,
@@ -58,7 +59,6 @@ import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
-import { useResultsShown } from "@/features/components/use-results-shown";
 import { useStatisticFields } from "@/features/components/use-statistic-fields";
 import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
@@ -70,15 +70,12 @@ import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	defaultColumns,
-	defaultOutputs,
-	defaultStatistics,
 	deletedReferenceIn,
 	draftOnlySeries,
 	exportShown,
 	gridFields,
 	inDeclaredOrder,
 	isStatisticName,
-	outputFamilyOf,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
@@ -173,6 +170,12 @@ const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
 const NO_COLUMNS: ReadonlySet<string> = new Set();
+
+interface OfferedView {
+	view: ColumnView;
+	columns: ReadonlySet<string> | undefined;
+	reason: string | null | undefined;
+}
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -632,24 +635,24 @@ export function ComponentsPageCard({
 					},
 		[shownVersion, project, name, version, type, axis, axisError],
 	);
-	const [resultsShown, showResults] = useResultsShown(solved);
 	const globalResults = useGlobalConstraintResults({
 		project,
 		name,
 		versionId: current?.version,
 		solved,
-		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
+		shown: type === GLOBAL_CONSTRAINTS,
 	});
 	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
 	const {
 		fields: statisticFields,
 		measuresKnown,
+		measuresOff,
 		probe,
 	} = useStatisticFields(
 		framework,
 		componentType,
 		listedFrom?.derived_values,
-		resultsShown,
+		solved,
 	);
 	const withResults = useMemo(
 		() =>
@@ -661,8 +664,7 @@ export function ComponentsPageCard({
 					],
 		[description.data, fields, outputKeys, statisticFields],
 	);
-	const hasOutputs = withResults.length > fields.length;
-	const shownFields = resultsShown ? withResults : fields;
+	const shownFields = solved ? withResults : fields;
 	const shownSeries = useMemo(
 		() => ({ ...outputSeries, ...series }),
 		[outputSeries, series],
@@ -680,22 +682,10 @@ export function ComponentsPageCard({
 					],
 		[description.data, shownFields],
 	);
-	const defaultsFor = useCallback(
-		(inputs: ReadonlySet<string>) =>
-			description.data === undefined
-				? []
-				: [
-						...defaultOutputs(description.data, withResults, inputs),
-						...defaultStatistics(componentType).filter((name) =>
-							statisticFields.some((each) => each.name === name),
-						),
-					],
-		[description.data, withResults, componentType, statisticFields],
+	const defaults = useMemo(
+		() => defaultColumns(fields, bodies, series),
+		[fields, bodies, series],
 	);
-	const defaults = useMemo(() => {
-		const inputs = defaultColumns(fields, bodies, series);
-		return new Set([...inputs, ...defaultsFor(inputs)]);
-	}, [fields, bodies, series, defaultsFor]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
@@ -717,40 +707,67 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		{
-			names: outputNames,
-			known: outputKeys.length > 0,
-			inView: resultsShown,
-			defaultsFor,
-		},
+		{ names: outputNames, known: outputKeys.length > 0 },
+	);
+	const places = useMemo(
+		() =>
+			new Set(
+				(typeItems ?? []).flatMap((each) =>
+					each.display.section.slug === TypeSection.nodes
+						? [each.component_type]
+						: [],
+				),
+			),
+		[typeItems],
 	);
 	const views = useMemo(() => {
 		const source = {
 			fields,
 			rows: draftRows.map((row) => row.body),
 			series,
+			outputs: withResults.filter(
+				(each) => each.is_output && !isStatisticName(each.name),
+			),
+			statistics: statisticFields,
+			places,
 		};
-		return COLUMN_VIEWS.flatMap((each) => {
-			const columns = viewColumns(each, source);
-			return columns === undefined ? [] : [[each, columns] as const];
-		});
-	}, [fields, draftRows, series]);
-	const inputNames = useMemo(
-		() => new Set(fields.map((each) => each.name)),
-		[fields],
+		return COLUMN_VIEWS.map(
+			(each) => [each, viewColumns(each, source)] as const,
+		);
+	}, [fields, draftRows, series, withResults, statisticFields, places]);
+	const solveFirst = t`Solve the network to see results.`;
+	// Each view the type offers, with why it cannot be picked where it cannot: null
+	// while the framework's measures are read.
+	const offered = views.flatMap(([view, columns]): OfferedView[] => {
+		const statistics = view === "statistics";
+		if (statistics && measuresOff !== undefined)
+			return [{ view, columns, reason: measuresOff }];
+		if (columns === undefined && (!statistics || measuresKnown)) return [];
+		if ((statistics || view === "results") && !solved)
+			return [{ view, columns, reason: solveFirst }];
+		return [
+			{
+				view,
+				columns,
+				reason: statistics && !measuresKnown ? null : undefined,
+			},
+		];
+	});
+	const pickable = offered.flatMap(({ view, columns, reason }) =>
+		reason === undefined && columns !== undefined
+			? [[view, columns] as const]
+			: [],
+	);
+	const listedNames = useMemo(
+		() => new Set(shownFields.map((each) => each.name)),
+		[shownFields],
 	);
 	const matchedViews = showsGrid
-		? matchingViews(chosen, visible, inputNames, views, ["default", defaults])
+		? matchingViews(chosen, visible, listedNames, pickable, [
+				"default",
+				defaults,
+			])
 		: undefined;
-	// A view sets the inputs; the outputs and statistics shown stay as they are. An
-	// output family's member is in `outputNames` only once the version's values are.
-	const shownBeside = [...visible].filter(
-		(each) =>
-			outputNames.has(each) ||
-			isStatisticName(each) ||
-			(description.data !== undefined &&
-				outputFamilyOf(description.data, each) !== undefined),
-	);
 	// The export writes `name` too, which `fields` never holds.
 	const besideCount = (shows: (field: string) => boolean) =>
 		Object.entries(globals?.beside ?? {}).reduce(
@@ -765,20 +782,18 @@ export function ComponentsPageCard({
 				columns.has(field) && shownFields.some((each) => each.name === field),
 		);
 	const viewEntries = [
-		...views.map(([view, columns]) => ({
-			view,
-			count: countShown(new Set([...columns, ...shownBeside])),
-		})),
+		...offered.map(({ view, columns, reason }) =>
+			reason === undefined && columns !== undefined
+				? { view, count: countShown(columns) }
+				: { view, count: undefined, reason: reason ?? undefined },
+		),
 		{ view: "default" as const, count: countShown(defaults) },
 	];
-	const pickView = (picked: PickedView) => {
-		const columns = views.find(([each]) => each === picked)?.[1];
-		choose(columns && new Set([...columns, ...shownBeside]));
-	};
+	const pickView = (picked: PickedView) =>
+		choose(pickable.find(([each]) => each === picked)?.[1]);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
-	const showsStatistic =
-		solved && resultsShown && [...visible].some(isStatisticName);
+	const showsStatistic = solved && [...visible].some(isStatisticName);
 	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
 	// A chosen built-in measure is listed only once the framework's measures are read.
 	const waitingOnMeasures =
@@ -796,7 +811,7 @@ export function ComponentsPageCard({
 		fields: statisticFields,
 		measuresKnown,
 		probe,
-		shown: resultsShown ? visible : NO_COLUMNS,
+		shown: solved ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =
 		statistics.loading ||
@@ -1505,13 +1520,6 @@ export function ComponentsPageCard({
 										{t`Updating…`}
 									</span>
 								)}
-								{hasOutputs && (
-									<ResultsSwitch
-										shown={resultsShown}
-										disabled={!loaded}
-										onChange={showResults}
-									/>
-								)}
 								<ViewPicker
 									matched={matchedViews}
 									entries={viewEntries}
@@ -1578,7 +1586,7 @@ export function ComponentsPageCard({
 										status={current?.outputs?.status}
 									/>
 								)}
-							{resultsShown && globals?.failure !== undefined && (
+							{solved && globals?.failure !== undefined && (
 								<p
 									role="alert"
 									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"

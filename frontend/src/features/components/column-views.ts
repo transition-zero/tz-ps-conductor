@@ -10,6 +10,11 @@ export interface ViewSource {
 	fields: readonly FieldDescription[];
 	rows: readonly ComponentBody[];
 	series: TypeSeries;
+	// The output and statistic columns the grid lists once the version has a solve.
+	outputs: readonly FieldDescription[];
+	statistics: readonly FieldDescription[];
+	// The component types others are placed at, as Bus and Node.
+	places: ReadonlySet<string>;
 }
 
 const namesOf = (
@@ -21,6 +26,18 @@ const namesOf = (
 			.filter((field) => field.required === true || keep(field))
 			.map((field) => field.name),
 	);
+
+// The required fields and those that name where a component is placed.
+const beside = (
+	{ fields, places }: ViewSource,
+	columns: readonly FieldDescription[],
+) =>
+	new Set([
+		...namesOf(fields, ({ references }) =>
+			(references?.component_types ?? []).some((type) => places.has(type)),
+		),
+		...columns.map((field) => field.name),
+	]);
 
 // A view that a type cannot offer answers undefined, and the menu leaves it out.
 const VIEWS = {
@@ -43,6 +60,12 @@ const VIEWS = {
 				Object.keys(series[field.name] ?? {}).length > 0 ||
 				rows.some((row) => isSet(row, field.name)),
 		),
+	results: (source: ViewSource) =>
+		source.outputs.length === 0 ? undefined : beside(source, source.outputs),
+	statistics: (source: ViewSource) =>
+		source.statistics.length === 0
+			? undefined
+			: beside(source, source.statistics),
 } satisfies Record<
 	string,
 	(source: ViewSource) => ReadonlySet<string> | undefined
@@ -61,19 +84,19 @@ export function viewColumns(
 }
 
 /**
- * Each of `views`, then `defaults`, whose input columns are those `shown`; outputs and
- * statistics never count. With no choice stored, `defaults` comes first, and a column
- * revealed beside the defaults matches nothing.
+ * Each of `views`, then `defaults`, whose columns among those the grid `lists` are those
+ * `shown`. With no choice stored, `defaults` comes first, and a column revealed beside
+ * the defaults matches nothing.
  */
 export function matchingViews<View extends string>(
 	chosen: ReadonlySet<string> | undefined,
 	shown: ReadonlySet<string>,
-	inputs: ReadonlySet<string>,
+	lists: ReadonlySet<string>,
 	views: readonly (readonly [View, ReadonlySet<string>])[],
 	defaults: readonly [View, ReadonlySet<string>],
 ): View[] {
 	const within = (columns: ReadonlySet<string>) =>
-		new Set([...columns].filter((name) => inputs.has(name)));
+		new Set([...columns].filter((name) => lists.has(name)));
 	const now = within(shown);
 	const matches = ([, columns]: readonly [View, ReadonlySet<string>]) => {
 		const each = within(columns);

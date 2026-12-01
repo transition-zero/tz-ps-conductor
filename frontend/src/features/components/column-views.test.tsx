@@ -1,11 +1,23 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getEditComponentsWithJsonMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
+	DerivedValueResults,
 	FieldDescription,
+	FieldReference,
+	FrameworkMeasures,
+	MeasureDescription,
+	MeasureQuery,
+	PortFamily,
+	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
@@ -658,7 +670,7 @@ async function openLinks(
 		outputs,
 	}: {
 		fields?: FieldDescription[];
-		families?: typeof LINK_FAMILIES;
+		families?: Record<string, PortFamily[]>;
 		outputs?: ComponentOutputs;
 	} = {},
 ) {
@@ -675,12 +687,6 @@ async function openLinks(
 	return rendered;
 }
 
-const LINK_OUTPUT_FIELDS = [
-	...LINK_FIELDS,
-	field("p0", { group: "operation", pairedInput: "bus0" }),
-	field("p1", { group: "operation", pairedInput: "bus1" }),
-];
-
 const LINK_OUTPUT_FAMILIES = {
 	links: [
 		...LINK_FAMILIES.links,
@@ -694,35 +700,6 @@ const LINK_OUTPUT_FAMILIES = {
 		},
 	],
 };
-
-test("a view on a version no solve wrote keeps an output port the choice named, for the solved version", async () => {
-	// Arrange
-	const choice = "conductor.columns.pypsa/links";
-	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1", "p2"]));
-	localStorage.setItem(`${choice}#outputs`, "true");
-	const options = {
-		fields: LINK_OUTPUT_FIELDS,
-		families: LINK_OUTPUT_FAMILIES,
-	};
-	await openLinks([link()], options);
-	await pick(/^Essential/);
-	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
-	cleanup();
-
-	// Act
-	await openLinks([link()], {
-		...options,
-		outputs: {
-			status: "succeeded",
-			values: { L1: { p0: 1, p1: -0.9, p2: -0.1 } },
-			series: {},
-		},
-	});
-
-	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p2"));
-	expect(viewButton()).toHaveAccessibleName("View: Essential");
-});
 
 test("a view picked while the old app's solved choice waits still takes its outputs when a solve lands", async () => {
 	// Arrange
@@ -860,52 +837,6 @@ test("a column set stored before views that matches none loads as Custom", async
 	expect(viewButton()).toHaveAccessibleName("View: Custom");
 });
 
-test("on a solved version a view keeps the outputs as shown, not their defaults, through Results off and on", async () => {
-	// Arrange
-	arrangeSolved();
-	await open();
-	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
-	expect(leafColumns()).not.toContain("p");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
-	const columns = within(
-		await screen.findByRole("dialog", { name: "Columns" }),
-	);
-	await userEvent.click(
-		columns.getByRole("checkbox", { name: "Show P nom opt" }),
-	);
-	await userEvent.click(columns.getByRole("checkbox", { name: "Show P" }));
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(leafColumns()).toContain("p"));
-
-	// Act
-	await pick(/^Essential/);
-
-	// Assert
-	await waitFor(() => expect(leafColumns()).toEqual([...ESSENTIAL, "p"]));
-	expect(viewButton()).toHaveAccessibleName("View: Essential");
-	const results = screen.getByRole("switch", { name: "Results" });
-	await userEvent.click(results);
-	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
-	await userEvent.click(results);
-	await waitFor(() => expect(leafColumns()).toEqual([...ESSENTIAL, "p"]));
-});
-
-test("on a solved version a stored Essential choice reads Essential beside its outputs", async () => {
-	// Arrange
-	arrangeSolved();
-	localStorage.setItem(
-		CHOICE,
-		JSON.stringify(["marginal_cost", "p_nom", "carrier", "p_nom_extendable"]),
-	);
-
-	// Act
-	await open();
-
-	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
-	expect(viewButton()).toHaveAccessibleName("View: Essential");
-});
-
 test("in Full view the View menu opens inside it", async () => {
 	// Arrange
 	await open();
@@ -917,4 +848,446 @@ test("in Full view the View menu opens inside it", async () => {
 
 	// Assert
 	expect(await within(full).findByRole("menu")).toBeVisible();
+});
+
+const measure = (
+	name: string,
+	unit: string,
+	componentTypes: string[] | null,
+): MeasureDescription => ({
+	name,
+	arguments: [],
+	description: "",
+	unit,
+	dimensions: ["components"],
+	component_types: componentTypes,
+});
+
+const MEASURES: FrameworkMeasures = {
+	measures: [
+		measure("curtailment", "MWh", ["Generator"]),
+		measure("energy_balance", "MWh", ["Bus"]),
+		measure("optimal_capacity", "MW", null),
+	],
+	built_ins: [],
+};
+
+const runMeasures = (
+	names: readonly string[],
+	computing: readonly string[],
+): RunMeasures => ({
+	run_id: "run-1",
+	timesteps: [],
+	group_by: ["component_type", "component"],
+	measures: names
+		.filter((name) => !computing.includes(name))
+		.map((name) => ({
+			name,
+			unit: "MWh",
+			dimensions: ["components"],
+			rows: [
+				{
+					group: { component_type: "Generator", component: "G1" },
+					total: 5,
+					values: null,
+				},
+			],
+		})),
+	measures_computing: [...computing],
+	measures_unavailable: [],
+});
+
+const WIND_SHARE: DerivedValueResults = {
+	version_id: "v7",
+	authoring_run_id: "run-1",
+	timesteps: [],
+	derived_values: [
+		{
+			name: "wind_share",
+			expression: "x",
+			unit: "%",
+			description: "",
+			value: {
+				dimensions: ["components"],
+				rows: [
+					{
+						component_type: "Generator",
+						component: "G1",
+						total: 0.6,
+						values: null,
+					},
+				],
+			},
+			problem: null,
+		},
+	],
+	measures_computing: [],
+	measures_unavailable: [],
+	is_live: false,
+};
+
+function arrangeStatistics({
+	outputs = SOLVED,
+	computing = [],
+}: {
+	outputs?: ComponentOutputs;
+	computing?: string[];
+} = {}) {
+	arrange({
+		fields: { generators: WITH_OUTPUT },
+		rows: { generators: ROWS },
+		series: SERIES,
+		outputs: { generators: outputs },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		resultsRunId: "run-1",
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const body = (await request.json()) as MeasureQuery;
+			return runMeasures(body.measures ?? [], computing);
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
+	);
+}
+
+const NOT_SOLVED: ComponentOutputs = {
+	status: "not_run",
+	values: {},
+	series: {},
+};
+
+const entries = (menu: Awaited<ReturnType<typeof openMenu>>) =>
+	menu
+		.getAllByRole("menuitemcheckbox")
+		.map((item) => item.getAttribute("aria-label"));
+
+test("before a solve, Results and Statistics are listed after Modified but cannot be picked, and say a solve shows them", async () => {
+	// Arrange
+	arrangeStatistics({ outputs: NOT_SOLVED });
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(entries(menu)).toEqual([
+		"Essential, 6 columns",
+		"Modified, 7 columns",
+		"Results",
+		"Statistics",
+		"Default columns, 8 columns",
+	]);
+	for (const view of ["Results", "Statistics"]) {
+		const item = menu.getByRole("menuitemcheckbox", { name: view });
+		expect(item).toHaveAttribute("aria-disabled", "true");
+		expect(item).toHaveAccessibleDescription(
+			"Solve the network to see results.",
+		);
+	}
+});
+
+test("after a solve, the menu counts Results and Statistics with the columns each shows", async () => {
+	// Arrange
+	arrangeStatistics();
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(entries(menu)).toEqual([
+		"Essential, 6 columns",
+		"Modified, 7 columns",
+		"Results, 4 columns",
+		"Statistics, 5 columns",
+		"Default columns, 8 columns",
+	]);
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Results/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Results shows Name, the required fields and the type's outputs, and no other input", async () => {
+	// Arrange
+	arrangeSolved();
+	await open();
+
+	// Act
+	await pick(/^Results/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "bus", "p_nom_opt", "p"]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Results");
+	expect(
+		screen.getByTestId(gridTestId.cell("G1", "p_nom_opt")),
+	).toHaveTextContent("120");
+});
+
+const reference = (types: string[]): FieldReference => ({
+	kind: "component",
+	component_types: types,
+	type_from_field: null,
+	component_type: null,
+	strength: null,
+	also_catalogue: false,
+});
+
+test("Results keeps each column that names a bus, and leaves out one that names another type", async () => {
+	// Arrange
+	const toBus = reference(["Bus"]);
+	await openLinks([link({ bus2: "Z3", carrier: "AC" })], {
+		fields: [
+			...LINK_FIELDS.map((each) =>
+				each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+			),
+			{
+				...field("carrier", { value_type: "string", rank: 4 }),
+				references: reference(["Carrier"]),
+			},
+			field("p0", { group: "operation", pairedInput: "bus0" }),
+			field("p1", { group: "operation", pairedInput: "bus1" }),
+		],
+		families: {
+			links: LINK_OUTPUT_FAMILIES.links.map((each) =>
+				each.name === "bus" ? { ...each, references: toBus } : each,
+			),
+		},
+		outputs: {
+			status: "succeeded",
+			values: { L1: { p0: 1, p1: -0.9, p2: -0.1 } },
+			series: {},
+		},
+	});
+
+	// Act
+	await pick(/^Results/);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).not.toContain("efficiency"));
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus0",
+		"p0",
+		"bus1",
+		"p1",
+		"bus2",
+		"p2",
+	]);
+	expect(viewButton()).toHaveAccessibleName("View: Results");
+});
+
+test("Statistics shows Name, the required fields, the type's measures and the network's custom statistics", async () => {
+	// Arrange
+	arrangeStatistics();
+	await open();
+
+	// Act
+	await pick(/^Statistics/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			"name",
+			"bus",
+			"measure:curtailment",
+			"measure:optimal_capacity",
+			"statistic:wind_share",
+		]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Statistics");
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("G1", "statistic:wind_share")),
+		).toHaveTextContent("0.6"),
+	);
+});
+
+test("Statistics can be picked while the run's measures are still worked out, and Export waits for them", async () => {
+	// Arrange
+	arrangeStatistics({ computing: ["curtailment", "optimal_capacity"] });
+	await open();
+
+	// Act
+	await pick(/^Statistics/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toContain("measure:optimal_capacity"),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Statistics");
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
+	);
+});
+
+test("where the server keeps no run measures, Statistics cannot be picked and says why in the server's words", async () => {
+	// Arrange
+	arrangeStatistics();
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const statistics = await menu.findByRole("menuitemcheckbox", {
+		name: "Statistics",
+	});
+	expect(statistics).toHaveAttribute("aria-disabled", "true");
+	expect(statistics).toHaveAccessibleDescription(
+		"This storage keeps no run measures.",
+	);
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Results/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("the menu leaves Results out for a type with no output fields", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		series: SERIES,
+		outputs: { generators: SOLVED },
+	});
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(menu.queryByRole("menuitemcheckbox", { name: /^Results/ })).toBeNull();
+});
+
+test("a solved grid has no Results switch, and Default columns shows its inputs only", async () => {
+	// Act
+	arrangeSolved();
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(DEFAULTS));
+	expect(viewButton()).toHaveAccessibleName("View: Default columns");
+	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
+});
+
+test("after a solve Columns lists the outputs, and one ticked beside the inputs reads Custom", async () => {
+	// Arrange
+	arrangeSolved();
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show P nom opt" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	expect(viewButton()).toHaveAccessibleName("View: Custom");
+});
+
+test("before a solve Columns lists no output", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: WITH_OUTPUT },
+		rows: { generators: ROWS },
+		series: SERIES,
+	});
+	await open();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Assert
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	expect(columns.getByRole("checkbox", { name: "Show P nom" })).toBeVisible();
+	expect(
+		columns.queryByRole("checkbox", { name: "Show P nom opt" }),
+	).toBeNull();
+});
+
+test("on a solved version Essential leaves out the outputs shown before it", async () => {
+	// Arrange
+	arrangeSolved();
+	await open();
+	await pick(/^Results/);
+	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+
+	// Act
+	await pick(/^Essential/);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
+});
+
+test("a column set stored with the old outputs mark loads as it was stored", async () => {
+	// Arrange
+	arrangeSolved();
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom", "p_nom_opt"]));
+	localStorage.setItem(`${CHOICE}#outputs`, "true");
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Custom");
+});
+
+test("on a solved version a stored Essential set, stored without outputs, reads Essential and shows none", async () => {
+	// Arrange
+	arrangeSolved();
+	localStorage.setItem(
+		CHOICE,
+		JSON.stringify(["marginal_cost", "p_nom", "carrier", "p_nom_extendable"]),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
+});
+
+test("a stored set of the required fields and the outputs reads Results", async () => {
+	// Arrange
+	arrangeSolved();
+	localStorage.setItem(CHOICE, JSON.stringify(["p", "p_nom_opt"]));
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "bus", "p_nom_opt", "p"]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Results");
 });
