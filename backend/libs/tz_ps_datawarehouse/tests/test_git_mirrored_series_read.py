@@ -1,20 +1,25 @@
 """Which of the two places a git series read takes its numbers from.
 
 The git adapter keeps the current version on the filesystem as well as in a commit, so a
-read of that version can open the parquet where it sits. Each test here refuses every
-git extract, so a read that answers took the mirror and a read that raises took git.
+read of that version can open the parquet where it sits. Each test here refuses every git
+extract, so a read that answers took the mirror and a read that raises took git.
+
+The network these tests store is valid under the real PyPSA framework, generator bus and
+all, because a test module that registers it can run in the same process and the mirror's
+record is then parsed strictly.
 """
 
 from __future__ import annotations
 
 import os
 from pathlib import Path
+from shutil import rmtree
 from typing import Any, NoReturn
 
 import duckdb
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
     find_mirrored_series,
@@ -42,9 +47,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     StoredNetwork,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.warehouse import ConstraintsChange
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
+    CustomConstraint,
     NetworkKey,
     NetworkModel,
     ObjectKey,
@@ -66,6 +73,17 @@ _VALUES = (0.1, 0.25, 0.5)
 _HELD_APART = 1
 """An inline limit of one value, so this short series is in parquet and the mirror holds
 a partition to read."""
+
+_NEEDS_THE_MIRROR = pytest.mark.skipif(
+    not _mirrored_series.READS_THE_MIRROR,
+    reason="this platform takes the commit for every read, so no read reaches the mirror",
+)
+
+_GAS: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "north"}
+"""The real PyPSA framework requires a generator's bus, and a module that registers it can
+run in this process, so the stored record must be valid under it."""
+
+_CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 1")
 
 _A_LATER_WRITE = 1_000_000
 """One millisecond in nanoseconds, enough that no filesystem reads the stamp as the one
@@ -90,7 +108,8 @@ def _build_network_of(values: tuple[float, ...]) -> NetworkModel:
         framework_name="pypsa",
         timesteps=tuple(f"t{index}" for index in range(len(values))),
     )
-    component = ComponentModel(name="gas", component_type="Generator")
+    network.add_or_replace(ComponentModel(name="north", component_type="Bus"))
+    component = ComponentModel(**_GAS)
     component.set_parameter(
         Parameter(attribute="p_max_pu", values=values), capable=frozenset({"p_max_pu"})
     )
@@ -148,6 +167,7 @@ def _touch_the_mirror(root: Path) -> None:
     os.utime(path, ns=(moved, moved))
 
 
+@_NEEDS_THE_MIRROR
 def test_a_read_of_the_current_version_runs_no_git_extract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -163,6 +183,7 @@ def test_a_read_of_the_current_version_runs_no_git_extract(
     assert _read_series(target) == {GAS_P_MAX: list(_VALUES)}
 
 
+@_NEEDS_THE_MIRROR
 def test_an_aggregate_read_of_the_current_version_runs_no_git_extract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -217,19 +238,7 @@ def test_a_read_whose_mirror_was_edited_still_answers_the_commits_series(tmp_pat
 
 
 def _build_longer_network(count: int) -> NetworkModel:
-    network = NetworkModel(
-        project_name=KEY.project,
-        name=KEY.name,
-        framework_name="pypsa",
-        timesteps=tuple(f"t{index}" for index in range(count)),
-    )
-    component = ComponentModel(name="gas", component_type="Generator")
-    component.set_parameter(
-        Parameter(attribute="p_max_pu", values=tuple(0.001 * index for index in range(count))),
-        capable=frozenset({"p_max_pu"}),
-    )
-    network.add_or_replace(component)
-    return network
+    return _build_network_of(tuple(0.001 * index for index in range(count)))
 
 
 _INLINE_IN_THE_MIRROR = 600
@@ -315,6 +324,7 @@ def _find_the_mirror(warehouse: GitJsonNetworkWarehouse, root: Path) -> Mirrored
     return mirrored
 
 
+@_NEEDS_THE_MIRROR
 def test_a_publish_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
     """A publish writes a fresh partition directory and removes the one the read opened,
     so what the read answered holds numbers of no version."""
@@ -333,6 +343,7 @@ def test_a_publish_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
     assert answer is None
 
 
+@_NEEDS_THE_MIRROR
 def test_a_read_that_fails_under_a_publish_sends_the_read_to_git(tmp_path: Path) -> None:
     """The files went while the read ran, so the failure is the publish's and not the
     read's own."""
@@ -351,6 +362,7 @@ def test_a_read_that_fails_under_a_publish_sends_the_read_to_git(tmp_path: Path)
     assert answer is None
 
 
+@_NEEDS_THE_MIRROR
 def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> None:
     # Arrange
     warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
@@ -362,3 +374,53 @@ def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> No
     # Act and assert
     with pytest.raises(_ExtractRefused):
         read_from_the_mirror(mirrored, _fail)
+
+
+def test_a_mirror_naming_a_partition_it_holds_no_file_for_is_read_from_git(tmp_path: Path) -> None:
+    """A save that keeps its parent's partitions writes the commit's document over them,
+    so a record migrated under another inline limit can name a partition that never
+    reached the mirror. Such a record answers a series of no values."""
+    # Arrange
+    written = JsonNetworkWarehouse(tmp_path, _INLINE_IN_THE_MIRROR + 1)
+    JsonProjectWarehouse(tmp_path, written).create(ProjectModel(name=KEY.project))
+    written.add(_build_longer_network(_INLINE_IN_THE_MIRROR), "create network")
+    warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART)
+    warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
+    target = _build_target()
+
+    # Act
+    warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert len(_read_series(target)[GAS_P_MAX]) == _INLINE_IN_THE_MIRROR
+
+
+def test_a_read_whose_mirror_tree_is_gone_keeps_the_network(tmp_path: Path) -> None:
+    """A read that took the record lock would create the record's directory again, and the
+    next start-up reads such a directory as a delete made under NON_VERSIONED."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    rmtree(build_network_record_path(tmp_path, KEY.project, KEY.name).parent)
+    target = _build_target()
+
+    # Act
+    warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert _read_series(target) == {GAS_P_MAX: list(_VALUES)}
+    assert GitJsonNetworkWarehouse(tmp_path, _HELD_APART).exists(KEY)
+
+
+def test_no_read_takes_the_mirror_where_the_mirror_is_not_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Windows takes the commit for every read, so the switch that holds it there must
+    send a read of the current version to git."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    monkeypatch.setattr(_mirrored_series, "READS_THE_MIRROR", False)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_input_series(KEY, _build_target())
