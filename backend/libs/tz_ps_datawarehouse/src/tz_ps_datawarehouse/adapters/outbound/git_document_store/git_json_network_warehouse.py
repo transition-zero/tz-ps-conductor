@@ -1378,10 +1378,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
-        selected = build_selected_inputs(document, selection)
-        found = self._read_the_mirrored_aggregates(key, commit_sha, selected, aggregates)
+        select = partial(build_selected_inputs, selection=selection)
+        found = self._read_the_mirrored_aggregates(key, commit_sha, select, aggregates)
         if found is None:
-            found = self._read_the_committed_aggregates(commit_sha, selected, aggregates)
+            found = self._read_the_committed_aggregates(commit_sha, select(document), aggregates)
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)
@@ -1418,23 +1418,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
-        selected = select(document)
-        if not self._write_the_mirrored_series(key, commit_sha, target, selected):
-            self._write_the_committed_series(commit_sha, target, selected)
+        if not self._write_the_mirrored_series(key, commit_sha, target, select):
+            self._write_the_committed_series(commit_sha, target, select(document))
         return record if record.key == key else record.model_copy(update={"key": key})
 
     def _read_the_mirrored_aggregates(
         self,
         key: NetworkKey,
         commit_sha: str,
-        selected: dict[str, Any],
+        select: Callable[[dict[str, Any]], dict[str, Any]],
         aggregates: Sequence[SeriesAggregate],
     ) -> AggregatesBySeries | None:
-        """What the live mirror answers, and None where it holds another version."""
+        """What the live mirror answers, and None where it holds another version.
+        ``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
             return None
+        selected = select(mirrored.document)
         return read_from_the_mirror(
             mirrored,
             lambda stored: read_selected_aggregates(selected, stored, aggregates, self._limits),
@@ -1454,16 +1455,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return read_selected_aggregates(selected, stored, aggregates, self._limits)
 
     def _write_the_mirrored_series(
-        self, key: NetworkKey, commit_sha: str, target: StoredObject, selected: dict[str, Any]
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        target: StoredObject,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> bool:
-        """Whether the live mirror answered. It holds the current version in the layout
-        the JSON adapter reads, so a read of that version opens its parquet where it sits
-        rather than extracting every wanted partition out of git."""
+        """Whether the live mirror answered. ``select`` runs on the mirror's own document,
+        never on the commit's."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
             return False
-        return write_mirrored_series(mirrored, target, selected, self._limits)
+        return write_mirrored_series(mirrored, target, select, self._limits)
 
     def _write_the_committed_series(
         self, commit_sha: str, target: StoredObject, selected: dict[str, Any]

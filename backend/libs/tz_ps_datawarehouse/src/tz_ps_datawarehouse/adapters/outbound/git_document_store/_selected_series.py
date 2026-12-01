@@ -71,9 +71,8 @@ def write_selected_series(
 
 
 def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:
-    """The partition files holding ``kept``. A directory holding every partition of a
-    version then costs no more to read than a commit's extract of the wanted partitions
-    alone."""
+    """The partition files holding ``kept``, so a read opens no other partition of a
+    directory that holds every one of a version."""
     if not kept:
         return []
     return stored.list_partition_files(
