@@ -128,6 +128,11 @@ export async function chartPng(svg: string): Promise<Blob> {
 
 const xml = (text: string) =>
 	text
+		// A character XML cannot hold, such as a form feed pasted into a name, breaks the file.
+		.replaceAll(
+			/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu,
+			"\uFFFD",
+		)
 		.replaceAll("&", "&amp;")
 		.replaceAll("<", "&lt;")
 		.replaceAll(">", "&gt;")
@@ -147,11 +152,14 @@ function composeChartSvg(frame: HTMLElement): string {
 		const style = getComputedStyle(element);
 		if (element.matches("svg.ts-chart")) {
 			parts.push(
-				// The root declares the namespace; a serializer may declare it twice here.
+				// The root declares the namespace and font once; the library repeats them.
+				// Tags only, as a label may hold the same words.
 				serializeChartSvg(element)
-					.replaceAll(` xmlns="${SVG_NS}"`, "")
-					// The root names the font once; the library repeats it on every node.
-					.replaceAll(/ font-family="[^"]*"/g, "")
+					.replaceAll(/<[^>]+>/g, (tag) =>
+						tag
+							.replace(` xmlns="${SVG_NS}"`, "")
+							.replace(/ font-family="[^"]*"/, ""),
+					)
 					.replace("<svg", `<svg x="${x}" y="${y}"`),
 			);
 		} else if (element.matches(".ts-chart-canvas")) {
@@ -179,7 +187,7 @@ function composeChartSvg(frame: HTMLElement): string {
 			const overflow =
 				element.scrollWidth > element.clientWidth ? "" : ' overflow="visible"';
 			parts.push(
-				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"${overflow}><text y="${box.height / 2}" dominant-baseline="central" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
+				`<svg x="${x}" y="${y}" width="${box.width}" height="${box.height}"${overflow}><text y="${box.height / 2}" dy=".35em" font-size="${style.fontSize}" font-weight="${style.fontWeight}" fill="${style.color}"${decoration}>${xml(element.textContent ?? "")}</text></svg>`,
 			);
 		}
 	}
