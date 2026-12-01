@@ -58,7 +58,7 @@ function Calendar({
 				month_caption:
 					"flex h-(--cell-size) w-full items-center justify-center px-(--cell-size)",
 				dropdowns:
-					"flex h-(--cell-size) w-full items-center justify-center gap-1.5 text-[0.9375rem] font-medium",
+					"flex h-(--cell-size) w-full items-center justify-center gap-2 text-[0.9375rem] font-medium",
 				dropdown_root:
 					"relative rounded-md border border-input bg-card has-focus-visible:border-ring has-focus-visible:ring-2 has-focus-visible:ring-ring/25",
 				dropdown: "absolute inset-0 cursor-pointer opacity-0",

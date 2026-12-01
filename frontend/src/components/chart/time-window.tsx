@@ -190,6 +190,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const apart = firstMonth < lastMonth;
 	const calendar = (side: 0 | 1) => (
 		<Calendar
+			className="flex-1"
 			mode="range"
 			timeZone="UTC"
 			captionLayout={oneYear ? "dropdown-months" : "dropdown"}
