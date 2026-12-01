@@ -46,11 +46,16 @@ def _read_licensed_solvers() -> tuple[str, ...]:
     may have no licence and fail at the solve."""
     if importlib.util.find_spec("linopy") is None:
         return ()
-    import linopy
+    from linopy import solvers
 
-    # linopy's probe passes on the size-limited licence the PyPI wheel carries, and its
-    # answer is fixed for the process, so Gurobi is decided by its licence file instead.
-    return tuple(name for name in linopy.licensed_solvers if name != _GUROBI)
+    # Never ask linopy about Gurobi: its probe opens a gurobipy.Env(), which can wait on a
+    # licence server, and passes on the size-limited licence the PyPI wheel carries.
+    names = [name for name in solvers.available_solvers if name != _GUROBI]
+    if not names:
+        # No names probes every installed solver, Gurobi included.
+        return ()
+    statuses = solvers.check_solver_licenses(*names)
+    return tuple(name for name in names if statuses[name].ok)
 
 
 def _read_accepted_highs_algorithms() -> tuple[str, ...]:

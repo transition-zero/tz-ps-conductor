@@ -19,9 +19,11 @@ _LICENCE_VARIABLE = "GRB_LICENSE_FILE"
 
 @pytest.fixture(autouse=True)
 def restored_process(monkeypatch: pytest.MonkeyPatch) -> None:
-    # configure_gurobi changes both for the whole process.
+    # configure_gurobi changes both for the whole process. A delenv of an absent variable
+    # records nothing to restore, so it is set first.
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.delenv(_LICENCE_VARIABLE, raising=False)
+    monkeypatch.setenv(_LICENCE_VARIABLE, "unset")
+    monkeypatch.delenv(_LICENCE_VARIABLE)
 
 
 def _read_config(
@@ -150,6 +152,27 @@ def test_applying_the_section_twice_puts_the_package_on_the_path_once(
     assert sys.path.count(str(package)) == 1
 
 
+def test_a_package_already_on_the_path_is_moved_ahead_of_a_competing_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # Arrange
+    package, licence = _build_installed(tmp_path)
+    competing = tmp_path / "site-packages"
+    sys.path[:0] = [str(competing), str(package)]
+    config = _read_config(
+        monkeypatch,
+        write_config,
+        tmp_path,
+        {"package_path": str(package), "licence_file": str(licence)},
+    )
+
+    # Act
+    configure_gurobi(config)
+
+    # Assert
+    assert (sys.path[0], sys.path.count(str(package))) == (str(package), 1)
+
+
 def test_a_leading_tilde_is_the_home_folder(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
@@ -197,4 +220,20 @@ def test_one_field_without_the_other_is_invalid_config(
 
     # Act / Assert
     with pytest.raises(InvalidConfigError, match="package_path and licence_file"):
+        get_config(GurobiConfig)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows guesses another user's home folder")
+def test_a_tilde_naming_an_unknown_user_is_invalid_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, write_config: WriteConfig
+) -> None:
+    # Arrange
+    section = {
+        "package_path": "~no-such-user-for-gurobi/solvers",
+        "licence_file": str(tmp_path / "gurobi.lic"),
+    }
+    monkeypatch.setenv(ENV_VAR, str(write_config(tmp_path, {"gurobi": section})))
+
+    # Act / Assert
+    with pytest.raises(InvalidConfigError, match="no-such-user-for-gurobi"):
         get_config(GurobiConfig)

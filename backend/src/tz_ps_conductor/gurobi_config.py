@@ -27,7 +27,10 @@ class GurobiConfig(Config):
     def _validate_absolute(cls, value: Path | None) -> Path | None:
         if value is None:
             return None
-        expanded = value.expanduser()
+        try:
+            expanded = value.expanduser()
+        except RuntimeError as exc:
+            raise ValueError(f"{value}: {exc}") from exc
         if not expanded.is_absolute():
             raise ValueError(f"{value} is not an absolute path")
         return expanded
@@ -50,8 +53,8 @@ def configure_gurobi(config: GurobiConfig) -> None:
         logger.warning(
             "the Gurobi package folder %s does not exist; Gurobi is not offered", package
         )
-    elif package not in sys.path:
-        sys.path.insert(0, package)
+    else:
+        sys.path[:] = [package, *(entry for entry in sys.path if entry != package)]
     if not config.licence_file.is_file():
         logger.warning(
             "the Gurobi licence file %s does not exist; Gurobi is not offered until it does",

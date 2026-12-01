@@ -360,31 +360,39 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
     assert completed.stdout.splitlines()[-1] == "False True"
 
 
-_LOAD_THE_PYPSA_SOLVE_RUNTIME = """
-import sys
-from tz_ps_conductor import solve_process
-solve_process.load_solve_runtime("pypsa")
-print("gurobipy" in sys.modules)
-"""
-
-
-def test_loading_the_pypsa_solve_runtime_imports_gurobipy_when_it_is_importable(
-    tmp_path: Path,
-) -> None:
-    # Arrange
+def _run_the_pypsa_solve_runtime_with(
+    tmp_path: Path, gurobipy: str
+) -> subprocess.CompletedProcess[str]:
     package = tmp_path / "gurobipy"
     package.mkdir()
-    (package / "__init__.py").write_text("", encoding="utf-8")
-
-    # Act
-    completed = subprocess.run(
-        [sys.executable, "-c", _LOAD_THE_PYPSA_SOLVE_RUNTIME],
+    (package / "__init__.py").write_text(gurobipy, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME, "pypsa", "gurobipy"],
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=TIMEOUT_SECONDS,
         env={**os.environ, "PYTHONPATH": str(tmp_path)},
     )
 
+
+def test_loading_the_pypsa_solve_runtime_imports_gurobipy_that_creating_the_solver_does_not(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(tmp_path, "")
+
     # Assert
-    assert completed.stdout.splitlines()[-1] == "True"
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False True")
+
+
+def test_a_gurobipy_that_cannot_be_imported_does_not_stop_the_pypsa_solve_runtime_loading(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(
+        tmp_path, 'raise ImportError("built for another Python")'
+    )
+
+    # Assert
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False False")

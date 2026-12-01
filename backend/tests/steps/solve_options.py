@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-import importlib.util
+import functools
 import json
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import linopy
@@ -72,23 +72,17 @@ def _(
     )
 
 
-def _is_gurobi_offerable() -> bool:
-    licence = os.environ.get(_GUROBI_LICENCE_VARIABLE, "")
-    return importlib.util.find_spec("gurobipy") is not None and os.path.isfile(licence)
-
-
 @then(
     parsers.parse(
         'option "{name}" is a string defaulting to "{default}", offering the solvers licensed '
-        "here, and gurobi only with its licence file"
+        "here but gurobi, which no licence file names"
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
     assert (option["value_type"], option["default"]) == ("string", default), option
     licensed = [solver for solver in linopy.licensed_solvers if solver != _GUROBI]
-    expected = [_GUROBI, *licensed] if _is_gurobi_offerable() else licensed
-    assert option["allowed_values"] == expected, option
+    assert option["allowed_values"] == licensed, option
 
 
 @given("the config names a Gurobi package folder and a licence file that exists")
@@ -99,12 +93,14 @@ def _(
     tmp_path: Path,
     default_storage: dict[str, object],
 ) -> None:
-    # The start-up changes both for the whole process, and linopy's answer is read here,
-    # before the package is on the path, so its probe never imports the stand-in.
+    # The start-up changes the path and the variable for the whole process; a delenv of an
+    # absent variable records nothing to restore, so it is set first. linopy caches which
+    # solvers are installed for the process, so it reads them before the stand-in is there.
     monkeypatch.setattr(sys, "path", list(sys.path))
-    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE, raising=False)
-    monkeypatch.setattr(linopy, "licensed_solvers", list(linopy.licensed_solvers))
-    request.addfinalizer(lambda: sys.modules.pop("gurobipy", None))
+    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, "unset")
+    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE)
+    list(linopy.available_solvers)
+    request.addfinalizer(functools.partial(_restore_gurobipy, sys.modules.get("gurobipy")))
     package_path = tmp_path / "solvers" / "gurobipy-14.0.0-cp313"
     (package_path / "gurobipy").mkdir(parents=True)
     (package_path / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
@@ -114,6 +110,12 @@ def _(
     monkeypatch.setenv(ENV_VAR, json.dumps(build_config(default_storage, {"gurobi": section})))
     clear_dependencies()
     solve_options_context.gurobi_licence_file = licence_file
+
+
+def _restore_gurobipy(previous: ModuleType | None) -> None:
+    sys.modules.pop("gurobipy", None)
+    if previous is not None:
+        sys.modules["gurobipy"] = previous
 
 
 def _get_gurobi_licence_file(context: SolveOptionsContext) -> Path:
