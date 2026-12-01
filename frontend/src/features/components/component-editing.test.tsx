@@ -1388,6 +1388,36 @@ test("a click elsewhere keeps a number that does not parse in the editor with th
 	expect(await stored()).toBeUndefined();
 });
 
+test("Ctrl+Enter on an emptied reference search resets the range, not to the name it held", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(LINE_PATH, "L1");
+	await user.click(cell("L1", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByRole("option", { name: STANDARD });
+	await user.clear(picker);
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "L2",
+					patch: { type: null },
+					before: { type: STANDARD },
+				},
+			],
+		}),
+	);
+	expect(shown("L2", "type")).not.toContain(STANDARD);
+});
+
 test("a reference emptied, then a click elsewhere, resets the field to its default", async () => {
 	// Arrange
 	await open(LINE_PATH, "L1");

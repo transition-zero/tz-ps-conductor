@@ -793,7 +793,6 @@ export function DataGrid<TRow>({
 				}}
 				onFilterChanged={range.clear}
 				onCellFocused={range.focusMoved}
-				tabToNextCell={cellRange ? range.tabToNextCell : undefined}
 				onDisplayedColumnsChanged={({ api }) => {
 					range.shownChanged();
 					if (fitContent) fitShown({ api });

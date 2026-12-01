@@ -1757,6 +1757,32 @@ test("Shift+Enter that ends an edit at the top of a range's column moves to the 
 	expect(inRange("p2", "capacity")).toBe(true);
 });
 
+test("Shift+Tab from the first row with no range held goes to the header, as the grid's own Tab does", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Cestas"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+	await userEvent.click(screen.getByText("Alqueva"));
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(false));
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(document.activeElement).toHaveAttribute("role", "columnheader"),
+	);
+});
+
 const READ_ONLY_MIDDLE: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", editable: true, editor: MovingEditor },
 	{ field: "capacity", headerName: "Capacity" },

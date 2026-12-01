@@ -66,6 +66,7 @@ export function ReferenceEditor({
 	const input = useRef<HTMLInputElement>(null);
 	const retry = useRef<HTMLButtonElement>(null);
 	const highlighted = useRef<Choice | undefined>(undefined);
+	const navigated = useRef<Choice | undefined>(undefined);
 	const firstMatch = useRef<Choice | undefined>(undefined);
 	// Base UI queues no highlight for a search changed while it does not highlight.
 	const searchedUnhighlighted = useRef(false);
@@ -158,9 +159,8 @@ export function ReferenceEditor({
 					return;
 				}
 				const first = firstMatch.current;
-				// Ctrl/Cmd+Enter sets into the range what Enter would pick, the cell's own
-				// name when nothing is searched, or a blank for an emptied search, as a text
-				// cell sets what it holds. Until searched, the list holds every name.
+				// Base UI highlights the picked name again after a search is emptied, and the
+				// first of every name before a search, so neither is taken as a choice here.
 				if (
 					event.key === "Enter" &&
 					(event.ctrlKey || event.metaKey) &&
@@ -168,15 +168,17 @@ export function ReferenceEditor({
 					setCells !== undefined &&
 					highlighting
 				) {
-					const searched = query !== undefined && query !== "";
+					const own = row.body[colId];
 					const toRange =
-						highlighted.current !== undefined
-							? highlighted.current.name
-							: searched
-								? first?.name
+						navigated.current !== undefined
+							? navigated.current.name
+							: query === undefined
+								? typeof own === "string"
+									? own
+									: null
 								: query === ""
 									? null
-									: (picked?.name ?? null);
+									: first?.name;
 					if (toRange === undefined) return;
 					event.preventDefault();
 					event.stopPropagation();
@@ -231,8 +233,9 @@ export function ReferenceEditor({
 				defaultOpen
 				// While names load or fail, a later character could highlight Reset alone.
 				autoHighlight={highlighting}
-				onItemHighlighted={(each) => {
+				onItemHighlighted={(each, { reason }) => {
 					highlighted.current = each;
+					navigated.current = reason === "none" ? undefined : each;
 				}}
 				// Base UI lists every name while the search matches the pick, so a
 				// character typed over the cell would not filter.

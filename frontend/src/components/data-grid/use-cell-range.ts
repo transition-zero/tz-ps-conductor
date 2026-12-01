@@ -315,6 +315,7 @@ export function useCellRange<TRow>({
 		// rectangle worked out once per change of range, rows or columns.
 		let cached: Shown | undefined | null = null;
 		let litHeads = "";
+		let tabbing = false;
 		let attached: HTMLElement | undefined;
 		let pointerY: number | undefined;
 		let frame: number | undefined;
@@ -357,12 +358,59 @@ export function useCellRange<TRow>({
 				if (grid === undefined || grid.isDestroyed()) return;
 				grid.refreshCells({ force: true });
 				const at = shown();
+				// Only while a range of more than one cell is held, since the hook has no
+				// answer that leaves the grid's own Tab at its edges as it was.
+				const wide =
+					at !== undefined && at.colIds.length * (at.bottom - at.top + 1) > 1;
+				if (wide !== tabbing) {
+					tabbing = wide;
+					grid.setGridOption("tabToNextCell", wide ? tabWithin : undefined);
+				}
 				const lit = at === undefined || at.allColumns ? NO_HEADS : at.colIds;
 				if (lit.join("\n") !== litHeads) {
 					litHeads = lit.join("\n");
 					setHeads(lit);
 				}
 			});
+		}
+
+		// The grid asks again from each cell it passes over; one it would not stop on
+		// hands the Tab back, or the walk could wrap round to where it began.
+		function tabWithin({
+			backwards,
+			editing,
+			previousCellPosition: previous,
+			nextCellPosition,
+		}: TabToNextCellParams<TRow>): CellPosition | boolean {
+			const fallback = nextCellPosition ?? false;
+			const grid = api();
+			const range = grid === undefined ? undefined : rangeOf(grid, live());
+			const rowId =
+				previous.rowPinned == null
+					? grid?.getDisplayedRowAtIndex(previous.rowIndex)?.id
+					: undefined;
+			if (grid === undefined || range === undefined || rowId === undefined)
+				return fallback;
+			const stops = ({ rowId, colId }: { rowId: string; colId: string }) => {
+				const node = grid.getRowNode(rowId);
+				const column = grid.getColumn(colId);
+				return (
+					node !== undefined &&
+					column !== null &&
+					!column.isSuppressNavigable(node) &&
+					(!editing || column.isCellEditable(node))
+				);
+			};
+			const at = { rowId, colId: previous.column.getColId() };
+			if (!stops(at)) return fallback;
+			const next = nextInRange(range, at, backwards ? "left" : "right", stops);
+			const rowIndex =
+				next === undefined ? undefined : grid.getRowNode(next.rowId)?.rowIndex;
+			const column =
+				next === undefined ? undefined : grid.getColumn(next.colId);
+			return rowIndex == null || column == null
+				? fallback
+				: { rowIndex, column, rowPinned: null };
 		}
 
 		function changed(moved: boolean) {
@@ -1000,51 +1048,6 @@ export function useCellRange<TRow>({
 				}
 				selectCells(grid, cells);
 				pending = cells;
-			},
-			// The grid asks again from each cell it passes over; one it would not stop on
-			// hands the Tab back, or the walk could wrap round to where it began.
-			tabToNextCell({
-				backwards,
-				editing,
-				previousCellPosition: previous,
-				nextCellPosition,
-			}: TabToNextCellParams<TRow>): CellPosition | boolean {
-				const fallback = nextCellPosition ?? false;
-				const grid = api();
-				const range = grid === undefined ? undefined : rangeOf(grid, live());
-				const rowId =
-					previous.rowPinned == null
-						? grid?.getDisplayedRowAtIndex(previous.rowIndex)?.id
-						: undefined;
-				if (grid === undefined || range === undefined || rowId === undefined)
-					return fallback;
-				const stops = ({ rowId, colId }: { rowId: string; colId: string }) => {
-					const node = grid.getRowNode(rowId);
-					const column = grid.getColumn(colId);
-					return (
-						node !== undefined &&
-						column !== null &&
-						!column.isSuppressNavigable(node) &&
-						(!editing || column.isCellEditable(node))
-					);
-				};
-				const at = { rowId, colId: previous.column.getColId() };
-				if (!stops(at)) return fallback;
-				const next = nextInRange(
-					range,
-					at,
-					backwards ? "left" : "right",
-					stops,
-				);
-				const rowIndex =
-					next === undefined
-						? undefined
-						: grid.getRowNode(next.rowId)?.rowIndex;
-				const column =
-					next === undefined ? undefined : grid.getColumn(next.colId);
-				return rowIndex == null || column == null
-					? fallback
-					: { rowIndex, column, rowPinned: null };
 			},
 			// The selected rectangle alone, never the focused cell in its place.
 			selected(): CellRange | undefined {

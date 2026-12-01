@@ -696,6 +696,10 @@ test("Ctrl+Enter in a Name editor renames one row of the range and refuses the r
 	expect((await stored())?.constraints).toEqual([
 		update("wind_share", { name: "shared" }, { name: "wind_share" }),
 	]);
+	await waitFor(() =>
+		expect(cell("wind_share", "name")).toHaveTextContent("shared"),
+	);
+	expect(cell("gas_cap", "name")).toHaveTextContent("gas_cap");
 });
 
 test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
