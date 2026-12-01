@@ -1,0 +1,63 @@
+import { createContext, useContext } from "react";
+import { createStore, useStore } from "zustand";
+import type { ChartEntry, ChartWindow } from "@/components/chart/types";
+
+export const entryId = (entry: ChartEntry) => entry.id ?? entry.label;
+
+export interface ChartState {
+	hidden: ReadonlySet<string>;
+	hovered: number | null;
+	highlighted: string | null;
+	toggle: (id: string) => void;
+	only: (id: string, ids: readonly string[]) => void;
+	showAll: () => void;
+	hover: (position: number | null) => void;
+	highlight: (id: string | null) => void;
+	window: ChartWindow | null;
+	zoom: (window: ChartWindow | null) => void;
+	shareY: boolean;
+	setShareY: (shareY: boolean) => void;
+}
+
+export type ChartStore = ReturnType<typeof createChartStore>;
+
+export const createChartStore = (window: ChartWindow | null = null) =>
+	createStore<ChartState>()((set) => ({
+		hidden: new Set(),
+		hovered: null,
+		highlighted: null,
+		toggle: (id) =>
+			set(({ hidden }) => {
+				const next = new Set(hidden);
+				if (!next.delete(id)) next.add(id);
+				return { hidden: next };
+			}),
+		only: (id, ids) =>
+			set({ hidden: new Set(ids.filter((other) => other !== id)) }),
+		showAll: () => set({ hidden: new Set() }),
+		hover: (hovered) => set({ hovered }),
+		highlight: (highlighted) => set({ highlighted }),
+		window,
+		zoom: (window) =>
+			set((state) =>
+				state.window?.offset === window?.offset &&
+				state.window?.length === window?.length
+					? state
+					: { window, hovered: null },
+			),
+		shareY: true,
+		setShareY: (shareY) => set({ shareY }),
+	}));
+
+/**
+ * A store shared by every `Chart` under it. The window and the hovered position are
+ * indices into positions, so those charts must share one set of positions: a chart with
+ * fewer clears a hover past its last one.
+ */
+export const ChartStoreContext = createContext<ChartStore | null>(null);
+
+export function useChartStore<T>(selector: (state: ChartState) => T): T {
+	const store = useContext(ChartStoreContext);
+	if (!store) throw new Error("useChartStore needs a Chart above it");
+	return useStore(store, selector);
+}

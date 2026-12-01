@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from enum import StrEnum
 
-from tz_ps_models import FailureReason, ObjectKey
+from tz_ps_models import FailureReason, LocatedMessage, ObjectKey
+from tz_ps_models.errors import build_located_listing
 
 
 class LoadFailureReason(StrEnum):
@@ -56,6 +58,37 @@ class NetworkLoadError(Exception):
 
     def __str__(self) -> str:
         return self.detail or self.reason.value
+
+
+class UnwritableNetworkError(Exception):
+    """A format's writer refused the network it was given.
+
+    ``problems`` names each place the writer refused, and a writer that locates none
+    raises it with ``detail`` alone, which is then every word the export has.
+
+    A writer raises this and never ``SolveError``, which would carry an export's words
+    into a solve of the code they share.
+    """
+
+    def __init__(self, problems: Sequence[LocatedMessage] = (), detail: str = "") -> None:
+        self.problems = tuple(problems)
+        self.detail = detail
+        super().__init__(detail or self._build_listing())
+
+    @property
+    def summary(self) -> str:
+        count = len(self.problems)
+        return f"this format cannot write {count} part{'' if count == 1 else 's'} of this network"
+
+    def _build_listing(self) -> str:
+        return f"{self.summary}: {build_located_listing(self.problems)}"
+
+    # Exception rebuilds itself from ``args``, which holds the message, not the list the
+    # constructor takes.
+    def __reduce__(
+        self,
+    ) -> tuple[type[UnwritableNetworkError], tuple[tuple[LocatedMessage, ...], str]]:
+        return (type(self), (self.problems, self.detail))
 
 
 class SolveError(Exception):

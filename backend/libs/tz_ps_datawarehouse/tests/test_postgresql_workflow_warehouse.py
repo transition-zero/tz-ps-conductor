@@ -1,10 +1,11 @@
 """The PostgreSQL workflow warehouse's guard, proved against two savers that really
 overlap, and where this kind keeps a version's module.
 
-The contract suite's two-writer test cannot prove the guard: ``build_warehouse`` hands back
-a ``SyncWorkflowWarehouse`` over one event-loop thread, so two caller threads are
-serialised before they reach the database. These tests drive the async adapter itself, on
-two connections of one engine, as two processes would.
+The contract suite's two-writer test cannot be relied on to overlap: ``build_warehouse``
+hands back a ``SyncWorkflowWarehouse`` over one event-loop thread, so two caller threads
+become two tasks on that one loop, and where each task's statements meet is up to the loop.
+These tests drive the async adapter itself, on two connections of one engine, as two
+processes would.
 """
 
 from __future__ import annotations
@@ -43,6 +44,16 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 _PROJECT = "Demo"
 _KEY = WorkflowKey(_PROJECT, "raise-gas")
 _FIRST_CODE = "# raise-gas\nTARGET = 1\n"
+_SECOND_CODE = "# raise-gas\nTARGET = 2\n"
+
+_HOLD_THE_PROJECT = text("SELECT project_id FROM project WHERE name = :name FOR UPDATE")
+_DELETE_THE_PROJECT = text("DELETE FROM project WHERE name = :name")
+_A_SESSION_WAITS_FOR_THE_PROJECT = text(
+    "SELECT count(*) > 0 FROM pg_stat_activity WHERE datname = current_database() "
+    "AND wait_event_type = 'Lock' AND query ILIKE '%FOR KEY SHARE%'"
+)
+_POLLS = 300
+_POLL_SECONDS = 0.05
 
 
 def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:
@@ -87,6 +98,17 @@ def test_two_savers_that_overlap_leave_one_version_and_one_refusal(postgresql_ur
 
     assert [type(found) for found in outcomes].count(WorkflowChangedError) == 1
     assert version_count == 2
+
+
+async def _wait_until_the_add_waits_for_the_project(engine: AsyncEngine) -> None:
+    """The add holds no row of its own until it has the project's, so this is what makes
+    the delete below overlap it rather than follow it."""
+    for _ in range(_POLLS):
+        async with engine.connect() as watcher:
+            if (await watcher.execute(_A_SESSION_WAITS_FOR_THE_PROJECT)).scalar():
+                return
+        await asyncio.sleep(_POLL_SECONDS)
+    raise AssertionError("the add never waited for the project row")
 
 
 def test_two_renames_that_overlap_leave_one_name_and_one_refusal(postgresql_url: str) -> None:
@@ -180,16 +202,22 @@ def test_two_renames_onto_one_free_name_leave_one_workflow_and_a_typed_refusal(
 
 
 def test_an_add_holds_the_project_row_against_a_delete(postgresql_url: str) -> None:
-    """Without the shared lock, a project delete that commits between the lookup and the
-    insert fails the foreign key as the driver's own error."""
+    """A delete that commits between the lookup and the insert would fail the foreign key
+    as the driver's own error. The add takes the row in key-share mode, so the delete waits
+    for it and the add then finds the project gone."""
 
     async def run() -> BaseException | None:
         async with _open_engine(postgresql_url) as engine:
-            projects = PostgresqlProjectWarehouse(engine)
-            await projects.create(ProjectModel(name=_PROJECT))
-            await projects.delete(_PROJECT)
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            workflows = PostgresqlWorkflowWarehouse(engine, InMemoryObjectStore())
+            adding = None
+            async with engine.begin() as holder:
+                await holder.execute(_HOLD_THE_PROJECT, {"name": _PROJECT})
+                adding = asyncio.ensure_future(workflows.add(_build_save()))
+                await _wait_until_the_add_waits_for_the_project(engine)
+                await holder.execute(_DELETE_THE_PROJECT, {"name": _PROJECT})
             try:
-                await PostgresqlWorkflowWarehouse(engine, InMemoryObjectStore()).add(_build_save())
+                await adding
             except BaseException as refusal:  # noqa: BLE001
                 return refusal
             return None
@@ -240,6 +268,42 @@ def test_a_read_refuses_a_module_whose_bytes_hash_to_another_value(postgresql_ur
             return None
 
     assert isinstance(asyncio.run(run()), CorruptRecordError)
+
+
+def test_a_restore_of_a_version_whose_module_is_gone_writes_nothing(
+    postgresql_url: str,
+) -> None:
+    """A restore makes the version current, so a module the object store no longer holds
+    would make every later read of the workflow raise."""
+
+    async def run() -> tuple[BaseException | None, list[int], str]:
+        object_store = InMemoryObjectStore()
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            second = await workflows.save(
+                _build_save(_SECOND_CODE, "Second"),
+                expected_version_id=first.version.version_id,
+            )
+            object_store.discard(build_workflow_code_key(first.version.code_hash))
+            refusal: BaseException | None = None
+            try:
+                await workflows.restore_version(
+                    _KEY,
+                    first.version.version_id,
+                    expected_version_id=second.version.version_id,
+                )
+            except BaseException as refused:  # noqa: BLE001
+                refusal = refused
+            held = [version.version_number for version in await workflows.list_versions(_KEY)]
+            return refusal, held, await workflows.read_code(_KEY)
+
+    refusal, version_numbers, code = asyncio.run(run())
+
+    assert isinstance(refusal, CorruptRecordError)
+    assert version_numbers == [1, 2]
+    assert code == _SECOND_CODE
 
 
 def test_a_read_of_a_version_whose_module_is_gone_raises(postgresql_url: str) -> None:
@@ -355,3 +419,111 @@ def test_a_save_that_a_rename_overtakes_writes_no_version_and_refuses(
     assert isinstance(refusal, WorkflowNotFoundError)
     assert held == ["plan"]
     assert version_count == 1
+
+
+def test_a_project_cascade_delete_leaves_the_module_in_the_object_store(
+    postgresql_url: str,
+) -> None:
+    """A run of a stored workflow names the same object as the version it ran, so the
+    cascade takes the rows alone. The delete rule of #956, decision 11 sweeps an object
+    nothing names."""
+
+    async def run() -> tuple[bool, bytes]:
+        object_store = InMemoryObjectStore()
+        async with _open_engine(postgresql_url) as engine:
+            projects = PostgresqlProjectWarehouse(engine)
+            await projects.create(ProjectModel(name=_PROJECT))
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            record = await workflows.add(_build_save())
+            await projects.delete(_PROJECT, cascade=True)
+            held = await workflows.exists(_KEY)
+        with object_store.open_for_read_seekable(
+            build_workflow_code_key(record.version.code_hash)
+        ) as stream:
+            return held, stream.read()
+
+    held, code = asyncio.run(run())
+
+    assert held is False
+    assert code.decode("utf-8") == _FIRST_CODE
+
+
+def test_a_rename_losing_to_a_destination_deleted_beside_it_reports_the_taken_name(
+    postgresql_url: str,
+) -> None:
+    """The guarded UPDATE matched no row because the project held the name. A delete of that
+    name committing before the refusal is read would otherwise report a version change
+    nobody made, naming the caller's own version as the one it changed to."""
+
+    async def run() -> BaseException | None:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            taken = WorkflowKey(_PROJECT, "plan")
+            await workflows.add(WorkflowSave(key=taken, code=_SECOND_CODE, title="Plan"))
+            validate_the_rename = workflow_warehouse._validate_the_rename
+
+            async def delete_the_name_then_validate(*arguments: object) -> None:
+                await PostgresqlWorkflowWarehouse(engine, object_store).delete(taken)
+                await validate_the_rename(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._validate_the_rename = delete_the_name_then_validate  # type: ignore[assignment]
+            try:
+                await workflows.rename(
+                    _KEY, taken.name, expected_version_id=first.version.version_id
+                )
+            except BaseException as refusal:  # noqa: BLE001
+                return refusal
+            finally:
+                workflow_warehouse._validate_the_rename = validate_the_rename
+            return None
+
+    assert isinstance(asyncio.run(run()), WorkflowAlreadyExistsError)
+
+
+def test_two_renames_of_one_source_onto_one_name_report_the_absent_source(
+    postgresql_url: str,
+) -> None:
+    """The loser's own row now holds the new name, so a taken-name check that runs first
+    answers WorkflowAlreadyExistsError for a name this workflow itself took. The port
+    answers the absent source first, which is what the file adapters give: they serialise
+    renames under the project lock, so their loser reads the old name as gone."""
+
+    async def run() -> tuple[list[BaseException | None], list[str]]:
+        async with _open_engine(postgresql_url) as engine:
+            await PostgresqlProjectWarehouse(engine).create(ProjectModel(name=_PROJECT))
+            object_store = InMemoryObjectStore()
+            workflows = PostgresqlWorkflowWarehouse(engine, object_store)
+            first = await workflows.add(_build_save())
+            barrier = asyncio.Barrier(2)
+            rename_the_row = workflow_warehouse._rename_the_row
+
+            async def rename_once_both_have_read(*arguments: object) -> None:
+                await barrier.wait()
+                await rename_the_row(*arguments)  # type: ignore[arg-type]
+
+            workflow_warehouse._rename_the_row = rename_once_both_have_read  # type: ignore[assignment]
+            try:
+
+                async def rename() -> BaseException | None:
+                    try:
+                        await PostgresqlWorkflowWarehouse(engine, object_store).rename(
+                            _KEY, "plan", expected_version_id=first.version.version_id
+                        )
+                    except BaseException as refusal:  # noqa: BLE001
+                        return refusal
+                    return None
+
+                outcomes = list(await asyncio.gather(rename(), rename()))
+            finally:
+                workflow_warehouse._rename_the_row = rename_the_row
+            listed = [record.key.name for record in await workflows.list(_PROJECT)]
+            return outcomes, listed
+
+    outcomes, listed = asyncio.run(run())
+
+    assert [type(found) for found in outcomes].count(WorkflowNotFoundError) == 1
+    assert outcomes.count(None) == 1
+    assert listed == ["plan"]

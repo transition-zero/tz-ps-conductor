@@ -3,7 +3,6 @@ what a WorkflowWarehouse answers."""
 
 from __future__ import annotations
 
-import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -101,7 +100,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
     both_ready = Barrier(2)
 
     def save(title: str) -> WorkflowChangedError | None:
-        both_ready.wait()
+        both_ready.wait(timeout=_RACE_SECONDS)
         try:
             workflows.save(
                 _build_save(code=f"# {title}\nTARGET = 3\n", title=title),
@@ -116,7 +115,7 @@ def test_only_one_of_two_overlapping_saves_of_one_version_appends(
         refusals = [attempt.result() for attempt in attempts]
 
     assert sum(refusal is not None for refusal in refusals) == 1
-    assert len(workflows.list_versions(_KEY)) == 2
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -135,6 +134,22 @@ def test_a_save_that_names_a_stale_version_writes_nothing(workflows: WorkflowWar
     assert workflows.get(_KEY).version.version_id == second.version.version_id
     assert len(workflows.list_versions(_KEY)) == 2
     assert "Reload it, and make the edit again." in str(refusal.value)
+
+
+def test_a_save_that_names_the_latest_sentinel_says_to_name_a_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """``VersionId.LATEST`` names no version the caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    first = workflows.add(_build_save())
+
+    with pytest.raises(WorkflowChangedError) as refusal:
+        workflows.save(
+            _build_save(code=_SECOND_CODE, title="Second"), expected_version_id=VersionId.LATEST
+        )
+
+    assert "must name the version it was read at" in str(refusal.value)
+    assert workflows.get(_KEY).version.version_id == first.version.version_id
 
 
 def test_a_save_of_a_workflow_that_is_absent_raises(workflows: WorkflowWarehouse) -> None:
@@ -267,6 +282,25 @@ def test_a_restore_answers_the_restored_version_s_code(workflows: WorkflowWareho
     )
 
     assert workflows.read_code(_KEY) == _FIRST_CODE
+
+
+def test_a_restore_of_the_latest_sentinel_answers_the_current_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """``VersionId.LATEST`` names the current version, as it does for ``get``, so the
+    restore has nothing to write."""
+    first = workflows.add(_build_save())
+    second = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+    )
+
+    restored = workflows.restore_version(
+        _KEY, VersionId.LATEST, expected_version_id=second.version.version_id
+    )
+
+    assert restored.version.version_id == second.version.version_id
+    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_a_restore_of_the_current_version_writes_nothing(workflows: WorkflowWarehouse) -> None:
@@ -429,6 +463,146 @@ def test_a_rename_may_take_a_name_another_project_holds(workflows: WorkflowWareh
     assert workflows.exists(elsewhere) is True
 
 
+_MOVED_CODE = "# raise-gas-fast\nTARGET = 3\n"
+
+
+def _save_under_the_new_name(
+    workflows: WorkflowWarehouse, expected: VersionId, title: str = "Moved"
+) -> WorkflowRecord:
+    return workflows.save(
+        _build_save(key=_MOVED, code=_MOVED_CODE, title=title),
+        expected_version_id=expected,
+        moved_from=_KEY.name,
+    )
+
+
+def test_a_save_that_moves_the_workflow_puts_its_version_on_top_of_the_history(
+    workflows: WorkflowWarehouse,
+) -> None:
+    held = workflows.add(_build_save())
+    current = _save_a_second_version(workflows, held).version.version_id
+
+    saved = _save_under_the_new_name(workflows, current)
+
+    assert (saved.key, saved.version.version_number, saved.version_count) == (_MOVED, 3, 3)
+    assert saved.version.parent_version_id == current
+    assert [version.version_number for version in workflows.list_versions(_MOVED)] == [1, 2, 3]
+    assert workflows.exists(_KEY) is False
+
+
+def test_a_save_that_moves_the_workflow_answers_every_version_under_the_new_name(
+    workflows: WorkflowWarehouse,
+) -> None:
+    first = workflows.add(_build_save())
+
+    saved = _save_under_the_new_name(workflows, first.version.version_id)
+
+    assert workflows.read_code(_MOVED) == _MOVED_CODE
+    assert workflows.read_code(_MOVED, version_id=first.version.version_id) == _FIRST_CODE
+    assert workflows.get(_MOVED).created_at == first.created_at
+    assert saved.version.title == "Moved"
+
+
+def test_a_save_that_moves_onto_a_name_the_project_holds_writes_nothing(
+    workflows: WorkflowWarehouse,
+) -> None:
+    held = workflows.add(_build_save())
+    taken = workflows.add(_build_save(key=_MOVED, code="# taken\n", title="Taken"))
+
+    with pytest.raises(WorkflowAlreadyExistsError):
+        _save_under_the_new_name(workflows, held.version.version_id)
+
+    assert workflows.get(_KEY).version.version_id == held.version.version_id
+    assert workflows.get(_MOVED).version.version_id == taken.version.version_id
+
+
+def test_a_save_that_moves_and_names_a_stale_version_writes_nothing(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """The refusal the finding of #2002 is about: the move must not stand without the
+    version, so the workflow stays where it was at the version the other writer left."""
+    first = workflows.add(_build_save())
+    second = _save_a_second_version(workflows, first)
+
+    with pytest.raises(WorkflowChangedError):
+        _save_under_the_new_name(workflows, first.version.version_id)
+
+    assert workflows.exists(_MOVED) is False
+    assert workflows.get(_KEY).version.version_id == second.version.version_id
+    assert len(workflows.list_versions(_KEY)) == 2
+
+
+def test_a_save_that_moves_names_a_taken_name_before_a_stale_version(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """Both guards refuse this write, and every backend must answer the same error, as a
+    rename does."""
+    first = workflows.add(_build_save())
+    _save_a_second_version(workflows, first)
+    workflows.add(_build_save(key=_MOVED, code="# taken\n", title="Taken"))
+
+    with pytest.raises(WorkflowAlreadyExistsError):
+        _save_under_the_new_name(workflows, first.version.version_id)
+
+
+def test_a_save_that_moves_a_workflow_that_is_absent_raises(
+    workflows: WorkflowWarehouse,
+) -> None:
+    with pytest.raises(WorkflowNotFoundError):
+        _save_under_the_new_name(workflows, VersionId("whatever"))
+
+
+def test_a_save_that_moves_from_the_name_the_workflow_holds_is_a_save_in_place(
+    workflows: WorkflowWarehouse,
+) -> None:
+    first = workflows.add(_build_save())
+
+    saved = workflows.save(
+        _build_save(code=_SECOND_CODE, title="Second"),
+        expected_version_id=first.version.version_id,
+        moved_from=_KEY.name,
+    )
+
+    assert (saved.key, saved.version.version_number) == (_KEY, 2)
+
+
+def test_a_save_that_moves_and_loses_its_race_leaves_the_workflow_where_it_was(
+    workflows: WorkflowWarehouse,
+) -> None:
+    """One writer saves in place and one moves the workflow, both naming the version they
+    read. Exactly one may write, and a refused move must leave no record under the new
+    name: that is what a rename and then a save cannot keep.
+    """
+    first = workflows.add(_build_save())
+    both_ready = Barrier(2)
+
+    def save(write: Callable[[], WorkflowRecord]) -> Exception | None:
+        both_ready.wait(timeout=_RACE_SECONDS)
+        try:
+            write()
+        except (WorkflowChangedError, WorkflowNotFoundError) as refusal:
+            return refusal
+        return None
+
+    def save_in_place() -> WorkflowRecord:
+        return _save_a_second_version(workflows, first)
+
+    def save_under_the_new_name() -> WorkflowRecord:
+        return _save_under_the_new_name(workflows, first.version.version_id)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(save, save_in_place), pool.submit(save, save_under_the_new_name)]
+        refusals = [attempt.result() for attempt in attempts]
+
+    assert sum(refusal is not None for refusal in refusals) == 1
+    has_moved = refusals[1] is None
+    assert workflows.exists(_MOVED) is has_moved
+    assert workflows.exists(_KEY) is not has_moved
+    assert [
+        version.version_number for version in workflows.list_versions(_MOVED if has_moved else _KEY)
+    ] == [1, 2]
+
+
 def test_a_copy_records_the_version_it_was_copied_from(workflows: WorkflowWarehouse) -> None:
     source = workflows.add(_build_save())
     target = WorkflowKey(_PROJECT, "raise-gas-fast")
@@ -570,31 +744,6 @@ def test_code_holding_the_nul_character_is_refused(workflows: WorkflowWarehouse)
 
     with pytest.raises(ValidationError):
         WorkflowSave(key=_KEY, code="TARGET = 1\x00", title="First")
-
-
-def test_only_one_of_two_savers_that_read_the_same_version_wins(
-    workflows: WorkflowWarehouse,
-) -> None:
-    """The guard and the write are one step, so the loser writes nothing."""
-    first = workflows.add(_build_save())
-    barrier = threading.Barrier(2)
-
-    def save(marker: str) -> BaseException | None:
-        barrier.wait(timeout=_RACE_SECONDS)
-        try:
-            workflows.save(
-                _build_save(code=f"# {marker}\n", title=marker),
-                expected_version_id=first.version.version_id,
-            )
-        except BaseException as refusal:  # noqa: BLE001
-            return refusal
-        return None
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        refusals = [found.result() for found in [pool.submit(save, "b"), pool.submit(save, "c")]]
-
-    assert [type(found) for found in refusals].count(WorkflowChangedError) == 1
-    assert [version.version_number for version in workflows.list_versions(_KEY)] == [1, 2]
 
 
 def test_list_and_get_agree_on_the_current_version(workflows: WorkflowWarehouse) -> None:

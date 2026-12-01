@@ -1,17 +1,10 @@
-"""The Python calls for a workflow stored in a project.
-
-A notebook and an HTTP route call these same methods, which is what #817 asks for: the
-HTTP API translates each request into calls to the fluent API. The warehouse keeps the
-version records and the code of each version, so these calls name no object store.
-"""
-
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
 from pydantic import JsonValue
-from tz_ps_datawarehouse import WorkflowWarehouse
+from tz_ps_datawarehouse import WorkflowChangedError, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
     WorkflowCopiedFrom,
@@ -23,11 +16,12 @@ from tz_ps_models import (
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
-from tz_ps_workflow._generator import build_module_text
+from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._launch import RunArguments, run_workflow
+from tz_ps_workflow._launch import RunArguments, build_required_steps, run_workflow
+from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import parse_generated_text
-from tz_ps_workflow._names import build_python_name, validate_workflow_name
+from tz_ps_workflow._names import validate_stored_workflow_name
 from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
 
@@ -85,6 +79,7 @@ class ProjectWorkflows:
         """Store a workflow's first version. Raises WorkflowAlreadyExistsError if the name
         is taken."""
         graph = workflow._graph
+        validate_stored_workflow_name(graph.name)
         record = self.warehouse.add(self._build_save(graph, title, description))
         return _build_stored(record, workflow.copy())
 
@@ -95,6 +90,7 @@ class ProjectWorkflows:
         title: str,
         expected_version_id: VersionId,
         description: str = "",
+        moved_from: str | None = None,
     ) -> StoredWorkflow:
         """Store a new version on top of ``expected_version_id``.
 
@@ -102,21 +98,28 @@ class ProjectWorkflows:
         (#1438, decision 8), so a builder renamed since it was opened names a workflow
         that does not exist, and this raises WorkflowNotFoundError.
 
+        ``moved_from`` is the name the workflow is stored under, where this save also moves
+        it there and then: the move and the version are one write, so a refused save leaves
+        the workflow under ``moved_from`` at the version the caller read. It raises
+        WorkflowAlreadyExistsError when the project holds the builder's name.
+
         Raises WorkflowChangedError when the workflow moved on, whose message tells the
         modeller to reload.
         """
         graph = workflow._graph
+        if moved_from is not None:
+            # The builder's name is the destination of the move, so it is a name a stored
+            # workflow is taking for the first time.
+            validate_stored_workflow_name(graph.name)
         record = self.warehouse.save(
             self._build_save(graph, title, description),
             expected_version_id=expected_version_id,
+            moved_from=moved_from,
         )
         return _build_stored(record, workflow.copy())
 
     def open(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> StoredWorkflow:
         """The stored workflow at ``version_id``, the current version by default.
-
-        Named for what the modeller does, and not ``get``, which this class already uses
-        to answer the workflows of a project.
 
         Raises the parser's error when the stored code no longer reads back, which a step
         package that is gone or changed can cause. ``read_code`` answers the text either
@@ -129,7 +132,10 @@ class ProjectWorkflows:
         graph = parse_generated_text(
             self.warehouse.read_code(key, version_id=record.version.version_id)
         )
-        return _build_stored(record, Workflow._build_around(graph))
+        # The name the record is stored under, not the one in the code: a rename writes no
+        # version, so the code of the versions it took still holds the old name, and a save
+        # of this builder would name the workflow that name instead.
+        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)))
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The version facts alone, which read whether or not the code still parses."""
@@ -179,7 +185,7 @@ class ProjectWorkflows:
         """
         return self.warehouse.rename(
             self._build_key(name),
-            validate_workflow_name(to_name),
+            validate_stored_workflow_name(to_name),
             expected_version_id=expected_version_id,
         )
 
@@ -190,22 +196,34 @@ class ProjectWorkflows:
         to_name: str,
         version_id: VersionId = VersionId.LATEST,
         title: str | None = None,
+        expected_version_id: VersionId | None = None,
     ) -> StoredWorkflow:
         """Store ``version_id`` of ``name`` as the first version of ``to_name``.
 
         The copy's code holds its own name, so its hash differs from the source's
-        (#1438, decision 8). Its first version records ``copied_from``.
+        (#1438, decision 8). Its first version records ``copied_from``, and takes the
+        source version's title and description where the caller gives none.
+
+        ``expected_version_id`` is the version the caller read, and must be the version the
+        copy takes. A copy of the current version then takes the one the caller saw, rather
+        than one another writer saved since, and raises WorkflowChangedError when they
+        differ (#1438, decision 5).
         """
         key = self._build_key(name)
         source = self.warehouse.get(key, version_id=version_id)
+        _validate_the_source_version(key, source, expected_version_id)
         graph = replace(
             parse_generated_text(
                 self.warehouse.read_code(key, version_id=source.version.version_id)
             ),
-            name=validate_workflow_name(to_name),
+            name=validate_stored_workflow_name(to_name),
         )
         record = self.warehouse.add(
-            self._build_save(graph, title or source.version.title, ""),
+            self._build_save(
+                graph,
+                source.version.title if title is None else title,
+                source.version.description,
+            ),
             copied_from=WorkflowCopiedFrom(
                 project=self.project, workflow=name, version_id=source.version.version_id
             ),
@@ -213,15 +231,30 @@ class ProjectWorkflows:
         return _build_stored(record, Workflow._build_around(graph))
 
     def _build_save(self, graph: WorkflowGraph, title: str, description: str) -> WorkflowSave:
+        validate_module_names(graph)
+        _validate_every_step_is_installed(graph)
         return WorkflowSave(
             key=self._build_key(graph.name),
-            code=build_module_text(graph, f"{build_python_name(graph.name)}.py"),
+            code=build_stored_module_text(graph),
             title=title,
             description=description,
         )
 
     def _build_key(self, name: str) -> WorkflowKey:
         return WorkflowKey(self.project, name)
+
+
+def _validate_the_source_version(
+    key: WorkflowKey, source: WorkflowRecord, expected: VersionId | None
+) -> None:
+    if expected is not None and source.version.version_id != expected:
+        raise WorkflowChangedError(key, expected, source.version.version_id)
+
+
+def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:
+    """``open`` parses the stored text, and the parser refuses an import no entry point
+    announces, so a version stored with such a step could never be read back."""
+    build_required_steps(graph)
 
 
 def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:

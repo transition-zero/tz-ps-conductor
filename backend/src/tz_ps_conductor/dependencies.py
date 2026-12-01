@@ -112,6 +112,7 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
+_evaluation_lock: threading.Lock | None = None
 _root_lock: RootLock | None = None
 # Logged once logging is configured, which happens only after the config is read.
 _root_move: RootMove | None = None
@@ -329,6 +330,15 @@ def get_object_store() -> ObjectStore:
         return _object_store
 
 
+def get_evaluation_lock() -> threading.Lock:
+    """Held while a formula is worked out in memory, so one runs at a time in the process."""
+    global _evaluation_lock
+    with _lock:
+        if _evaluation_lock is None:
+            _evaluation_lock = threading.Lock()
+        return _evaluation_lock
+
+
 def get_series_staging_space() -> SeriesStagingSpace:
     return SeriesStagingSpace(get_object_store(), get_config(StorageConfig).duckdb_limits)
 
@@ -375,6 +385,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats, _root_move
+    global _evaluation_lock
     with _lock:
         try:
             stop_runner()
@@ -389,6 +400,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _root_move = None
                 _object_store = None
+                _evaluation_lock = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -501,7 +513,9 @@ def _build_import_steps() -> ImportSteps:
 
     store = get_import_store()
     return NetworkImports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         store=store,
         staging=get_import_staging_space(),
         executor=DbosImportExecutor(store),
@@ -514,7 +528,9 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
     from tz_ps_conductor.project import Project
 
     return NetworkExports(
-        projects=Project.build_factory(get_warehouse(), get_series_staging_space()),
+        projects=Project.build_factory(
+            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+        ),
         networks=get_warehouse().networks,
         store=get_export_store(),
         space=get_export_space(),

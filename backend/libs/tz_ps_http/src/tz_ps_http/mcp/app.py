@@ -9,7 +9,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import BaseRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tz_ps_http.mcp.server import build_mcp_server
+from tz_ps_http.mcp.server import McpSettings, build_mcp_server
 
 MCP_PATH = "/api/mcp"
 # A web page the browser serves from any other origin is refused with 403, and a Host
@@ -52,11 +52,13 @@ class McpApp:
             yield
 
 
-def build_mcp_app() -> McpApp:
-    server = build_mcp_server()
+def build_mcp_app(settings: McpSettings) -> McpApp:
+    server = build_mcp_server(settings)
+    # Streamed, not JSON: the SDK drops a JSON response's progress notifications, which
+    # get_import sends while it waits.
     starlette_app = server.streamable_http_app(
         streamable_http_path=MCP_PATH,
-        json_response=True,
+        json_response=False,
         stateless_http=True,
         transport_security=_TRANSPORT_SECURITY,
     )

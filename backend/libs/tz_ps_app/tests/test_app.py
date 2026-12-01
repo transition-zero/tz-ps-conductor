@@ -47,6 +47,34 @@ def test_an_asset_is_served_as_immutable(built_client: TestClient) -> None:
     assert response.headers["cache-control"] == "public, max-age=31536000, immutable"
 
 
+@pytest.mark.parametrize(
+    ("file_name", "media_type"),
+    [
+        ("x.js", "text/javascript; charset=utf-8"),
+        ("x.mjs", "text/javascript; charset=utf-8"),
+        ("x.css", "text/css; charset=utf-8"),
+    ],
+)
+def test_an_asset_the_browser_checks_keeps_its_type_whatever_the_machine_maps(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, file_name: str, media_type: str
+) -> None:
+    # Arrange
+    # Python reads the Windows registry for its guesses, and a registry can map any of
+    # these to text/plain.
+    monkeypatch.setattr("starlette.responses.guess_type", lambda *_, **__: ("text/plain", None))
+    static_dir = tmp_path / "static"
+    (static_dir / "assets").mkdir(parents=True)
+    (static_dir / "index.html").write_text(_INDEX_HTML, encoding="utf-8")
+    (static_dir / "assets" / file_name).write_text(_ASSET_JS, encoding="utf-8")
+    client = TestClient(build_app(static_dir=static_dir))
+
+    # Act
+    response = client.get(f"/assets/{file_name}")
+
+    # Assert
+    assert response.headers["content-type"] == media_type
+
+
 def test_a_file_at_the_top_of_the_build_is_served_as_itself(built_client: TestClient) -> None:
     response = built_client.get("/favicon.svg")
 

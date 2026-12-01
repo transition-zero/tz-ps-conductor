@@ -41,6 +41,14 @@ def has_git_project(refs: _git.RefSnapshot, name: str) -> bool:
     return refs.find(build_project_current_ref(encode_project_segment(name))) is not None
 
 
+def has_git_project_record(root: Path, name: str) -> bool:
+    """Git's own ref, which ``GitJsonProjectWarehouse.exists`` reads too, so a workflow
+    write and a network write accept the same projects. The mirror record can be absent
+    until a build of the adapter reconciles it."""
+    ref = build_project_current_ref(encode_project_segment(name))
+    return _git.find_ref_sha(root, ref) is not None
+
+
 @contextmanager
 def project_lock(root: Path, name: str) -> Iterator[None]:
     with record_lock(build_project_record_path(root, name)):

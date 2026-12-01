@@ -1512,7 +1512,7 @@ class TestTwoWorkflowSavesRaceForTheNextVersion:
         networks = JsonNetworkWarehouse(tmp_path)
         projects = JsonProjectWarehouse(tmp_path, networks)
         projects.create(ProjectModel(name=PROJECT))
-        return JsonWorkflowWarehouse(tmp_path, projects.exists)
+        return JsonWorkflowWarehouse(tmp_path, projects.exists, lambda project: None)
 
     def test_the_second_save_waits_at_the_lock_and_is_then_refused(
         self, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
