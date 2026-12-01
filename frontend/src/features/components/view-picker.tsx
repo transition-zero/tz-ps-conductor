@@ -48,6 +48,7 @@ export function ViewPicker({
 		custom: t`Custom`,
 	};
 	const name = matched && labels[matched[0] ?? "custom"];
+	const title = name === undefined ? t`View` : t`View: ${name}`;
 	const item = ({ view, count }: ViewPickerEntry) => {
 		const label = labels[view];
 		return (
@@ -81,7 +82,8 @@ export function ViewPicker({
 					<Button
 						variant="ghost"
 						size="default"
-						aria-label={name === undefined ? t`View` : t`View: ${name}`}
+						aria-label={title}
+						title={title}
 						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
@@ -92,7 +94,10 @@ export function ViewPicker({
 				) : (
 					<>
 						<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
-							{t`View:`}
+							{t({
+								message: "View:",
+								context: "Followed by the name of the column view in use",
+							})}
 						</span>
 						<span className="max-w-32 truncate @max-sm/toolbar:sr-only">
 							{name}

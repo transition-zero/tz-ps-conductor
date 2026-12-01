@@ -4,12 +4,12 @@ import type {
 	ComponentOutputs,
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { removeSeries } from "@/features/drafts/series-draft";
-import { DRAFT_STORE, draftKey, updateSeries } from "@/features/drafts/store";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
 import { storeInIndexedDb } from "@/test/indexed-db";
 import {
@@ -184,6 +184,17 @@ test("Essential shows Name and the required and ranked fields", async () => {
 	expect(viewButton()).toHaveAccessibleName("View: Essential");
 });
 
+test("the trigger names its view on hover, as the toolbar's icon buttons do", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pick(/^Essential/);
+
+	// Assert
+	expect(viewButton()).toHaveAttribute("title", "View: Essential");
+});
+
 test("Modified shows Name and the fields a row sets or a series holds", async () => {
 	// Arrange
 	await open();
@@ -226,18 +237,42 @@ test("Modified keeps a required field that no row sets", async () => {
 	expect(viewButton()).toHaveAccessibleName("View: Modified");
 });
 
-test("Modified leaves out an attribute whose last series the draft removes", async () => {
+test("Modified leaves out an attribute whose last series is removed in the draft", async () => {
 	// Arrange
-	await open();
-	act(() => {
-		updateSeries(
-			"gb",
-			"zonal",
-			"v7",
-			{ type: "generators", attribute: "p_max_pu", component: "G3" },
-			(part, at) => removeSeries(part, at, true),
-		);
+	const steps = ["2030-01-01 00:00", "2030-01-01 01:00", "2030-01-01 02:00"];
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		series: { generators: { p_max_pu: { G3: 3 } } },
+		timesteps: steps,
 	});
+	server.use(
+		getGetNetworkSeriesMockHandler(() => ({
+			version_id: "v7",
+			timesteps: steps,
+			series: { generators: { p_max_pu: { G3: [0.2, 0.4, 0.6] } } },
+		})),
+	);
+	await open();
+	await userEvent.click(
+		within(screen.getByTestId(gridTestId.cell("G3", "p_max_pu"))).getByRole(
+			"button",
+			{ name: /^Series · [\d,]+ steps$/ },
+		),
+	);
+	const panel = within(await screen.findByRole("region", { name: "G3" }));
+	await panel.findByRole("grid");
+	await userEvent.click(panel.getByRole("button", { name: "Remove" }));
+	await userEvent.click(
+		within(
+			await screen.findByRole("dialog", {
+				name: "Remove the p_max_pu series of G3?",
+			}),
+		).getByRole("button", { name: "Remove series" }),
+	);
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: "G3" })).toBeNull(),
+	);
 
 	// Act
 	await pick(/^Modified/);
@@ -471,8 +506,11 @@ async function openLinks(
 		rows: { links: rows },
 		...(outputs && { outputs: { links: outputs } }),
 	});
-	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	const rendered = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/links`,
+	});
 	await screen.findByTestId(gridTestId.cell("L1", "name"));
+	return rendered;
 }
 
 const LINK_OUTPUT_FIELDS = [
@@ -522,6 +560,45 @@ test("a view on a version no solve wrote keeps an output port the choice named, 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p2"));
 	expect(viewButton()).toHaveAccessibleName("View: Essential");
+});
+
+test("a view picked while the old app's solved choice waits still takes its outputs when a solve lands", async () => {
+	// Arrange
+	const choice = "conductor.columns.pypsa/links";
+	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1"]));
+	localStorage.setItem(
+		`${choice}#solved`,
+		JSON.stringify(["bus0", "bus1", "p2"]),
+	);
+	const fields = [
+		...LINK_FIELDS,
+		field("p0", { group: "operation", rank: 1, pairedInput: "bus0" }),
+		field("p1", { group: "operation", pairedInput: "bus1" }),
+	];
+	const { queryClient } = await openLinks([link()], {
+		fields,
+		families: LINK_OUTPUT_FAMILIES,
+	});
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
+
+	// Act
+	arrange({
+		fields: { links: fields },
+		families: LINK_OUTPUT_FAMILIES,
+		rows: { links: [link()] },
+		outputs: {
+			links: {
+				status: "succeeded",
+				values: { L1: { p0: 1, p1: -0.9, p2: -0.1 } },
+				series: {},
+			},
+		},
+	});
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
 });
 
 test("a view leaves out a port a stored choice named that no row sets now", async () => {

@@ -35,7 +35,7 @@ people or stored on the server, views in the URL, and changes to which columns
 9. Default columns is kept.
 10. User-saved views are the last rung of this epic.
 11. The picker is a View select in the toolbar beside Columns.
-12. The active view is derived from the stored column set, not stored. When views tie, the trigger names the first in menu order, so picking Modified can read Essential.
+12. The active view is derived from the stored column set, not stored. With no stored choice, Default columns is named first; otherwise views that tie go to the first in menu order, so picking Modified can read Essential.
 
 ## Why this is not trivial
 
@@ -56,15 +56,15 @@ people or stored on the server, views in the URL, and changes to which columns
   only, not framework, and have no version.
 - **The metadata is uneven across frameworks.** `FieldDescription` carries `required`,
   `default`, `is_output`, `series_support`, `default_rank`, `group` and `paired_input`
-  (`backend/libs/tz_ps_http/src/tz_ps_http/schemas.py:976-991`), and
+  (`FieldDescription` in `backend/libs/tz_ps_http/src/tz_ps_http/schemas.py`), and
   `ParameterGroup.UNIT_COMMITMENT` exists
-  (`backend/libs/tz_ps_models/src/tz_ps_models/parameter.py:93-109`).
+  (`ParameterGroup` in `backend/libs/tz_ps_models/src/tz_ps_models/parameter.py`).
   - PyPSA tags UC fields on Generator, Link and Process only
-    (`backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/__init__.py:1110-1323, 3075-3259`);
-    `ramp_limit_up` is in the Operation group (:1040-1046).
-  - Calliope's UC group is hand-kept (`tz_ps_calliope/registry/attribute_groups.py:109-115`),
+    (`component_types` in `backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/__init__.py`);
+    `ramp_limit_up` is in the Operation group there.
+  - Calliope's UC group is hand-kept (`_NAMES_BY_GROUP` in `tz_ps_calliope/registry/attribute_groups.py`),
     but **Calliope sets no `default_rank` anywhere**, so a rank-based Essential would be
-    just `base_tech` (`component_types.py:235`).
+    just `base_tech` (`_build_parameter_type` in `tz_ps_calliope/component_types.py`).
 - **Column choice is already persisted.** `useColumnChoice` stores a set under
   `conductor.columns.${framework}/${type}`, the old app's key, with an `#outputs` marker
   and a migration of the old `#solved` key
@@ -74,7 +74,7 @@ people or stored on the server, views in the URL, and changes to which columns
   required, set on any row, series-held, and the UC group when any row is `committable`
   (in `frontend/src/features/components/utils.ts`), plus `defaultOutputs` and the storage statistics' defaults (`defaultsFor` in `components-page.tsx`).
 - **"Modified" is cheap but not exact.** PyPSA import stores only non-default values
-  (`tz_ps_pypsa/statics.py:343-348`), so `isSet` roughly means "differs
+  (`_import_statics` in `tz_ps_pypsa/statics.py`), so `isSet` roughly means "differs
   from the default", but a typed value equal to the default is stored too
   (`parseValue`). A series is known from the series index without loading values
   (`componentSeriesQueryOptions`).

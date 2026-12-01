@@ -141,7 +141,8 @@ export function useColumnChoice(
 		setChosen({
 			key,
 			visible: kept && new Set(kept),
-			waiting: false,
+			// The old key, still stored, merges its outputs once they are known.
+			waiting: current.waiting && next !== undefined,
 			aware: nextAware,
 			revealed: NONE,
 		});

@@ -8778,6 +8778,7 @@ msgid "View results"
 msgstr "View results"
 
 #: src/features/components/view-picker.tsx
+msgctxt "Followed by the name of the column view in use"
 msgid "View:"
 msgstr "View:"
 
