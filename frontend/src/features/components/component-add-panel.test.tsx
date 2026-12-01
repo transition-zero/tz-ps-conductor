@@ -652,6 +652,32 @@ test("?add opens the panel, and closing it takes ?add off the address", async ()
 	);
 });
 
+test("the panel's edge resizes it from the keyboard, keeps the width when it opens again, and Home resets it", async () => {
+	// Arrange
+	await open(`${NETWORK}/components/generators?add=true`);
+	const edge = await screen.findByRole("separator", { name: "Resize panel" });
+	expect(edge).toHaveAttribute("aria-valuenow", "360");
+
+	// Act
+	edge.focus();
+	await userEvent.keyboard("{ArrowLeft}{ArrowLeft}{ArrowRight}");
+	await userEvent.click(
+		within(screen.getByRole("form", { name: "Add generators" })).getByRole(
+			"button",
+			{ name: "Cancel" },
+		),
+	);
+	await openPanel();
+	const reopened = screen.getByRole("separator", { name: "Resize panel" });
+	const kept = reopened.getAttribute("aria-valuenow");
+	reopened.focus();
+	await userEvent.keyboard("{Home}");
+
+	// Assert
+	expect(kept).toBe("376");
+	expect(reopened).toHaveAttribute("aria-valuenow", "360");
+});
+
 test("closing a panel with input asks first", async () => {
 	// Arrange
 	await open();
