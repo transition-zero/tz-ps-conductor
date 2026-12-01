@@ -454,15 +454,20 @@ so a failed build leaves no tag. The release then calls the Pages deploy, and de
 version's release candidates and betas, with their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
-GitHub pre-release on its own update channel, from any branch. The bump is still from the
+GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
 newest release, and the number counts on from the last of that label on that version:
 after `v1.2.3`, `bump=minor prerelease=rc` gives `v1.3.0-rc.1`, then `v1.3.0-rc.2`, and a
 later `bump=minor` with no pre-release gives `v1.3.0`. The wheel is `1.3.0rc1` (or
 `1.3.0b1`). A pre-release deploys no Pages.
 
 ```bash
-gh workflow run release.yml --ref <branch> -f bump=minor -f prerelease=rc
+gh workflow run release.yml --ref main -f bump=minor -f prerelease=rc
 ```
+
+**Signing.** Only the `sign-mac` job in `desktop.yml` signs and notarizes the macOS app,
+on the self-hosted Mac. It names the `release` environment, which holds the signing
+secrets and admits only `main`. A dry run, from any branch, builds the macOS app unsigned
+on GitHub's macOS runner.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
