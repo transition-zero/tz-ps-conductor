@@ -25,6 +25,8 @@ COMPILED = [
     "mean(Generator.p > 5 and Generator.p_nom > 0)",
     "mean(opex(Generator) > 0)",
     "mean(where(opex(Generator) > 0, Generator.p))",
+    "mean(abs(where(opex(Generator) > 0, Generator.p)))",
+    "mean(where(opex(Generator) > 0, Generator.p) * 2)",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
@@ -47,6 +49,10 @@ REFUSED = [
     ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
     (
         "mean(where(Generator.p > 0, opex(Generator)))",
+        "a mean of opex, which charges a start-up once",
+    ),
+    (
+        "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
         "a mean of opex, which charges a start-up once",
     ),
     ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),

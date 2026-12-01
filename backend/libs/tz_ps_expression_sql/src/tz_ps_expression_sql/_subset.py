@@ -17,7 +17,6 @@ from tz_ps_expressions import (
     find_built_in,
     find_measure,
     is_one_name,
-    iterate_calls,
 )
 from tz_ps_models.expressions import Quantity, Selection
 
@@ -98,18 +97,25 @@ def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
 
 
 def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
-    if isinstance(node, Comparison | LogicalOperation | LogicalNot):
-        return None
-    if isinstance(node, Call) and node.function == _WHERE and len(node.arguments) > 1:
-        return _find_once_charged_value(node.arguments[1])
-    return next(
-        (
-            _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", call)
-            for call in iterate_calls(node)
-            if call.function == _OPEX
-        ),
-        None,
-    )
+    """The walk follows the value a mean reads and stops at a condition, which answers 1
+    or 0 and carries no cost. A scan of every call under the node would read a condition
+    too, and refuse a formula whose mean the aggregate answers."""
+    match node:
+        case Negation(operand=operand):
+            return _find_once_charged_value(operand)
+        case Operation():
+            return _find_once_charged_value(node.left) or _find_once_charged_value(node.right)
+        case Call():
+            return _find_once_charged_call(node)
+        case _:
+            return None
+
+
+def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
+    if node.function == _OPEX:
+        return _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", node)
+    read = node.arguments[1:_WHERE_ARGUMENTS] if node.function == _WHERE else node.arguments
+    return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
 
 
 def _find_unsupported_operand(node: Expression) -> UnsupportedPart | None:

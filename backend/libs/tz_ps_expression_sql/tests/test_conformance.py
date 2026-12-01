@@ -64,6 +64,8 @@ FORMULAS = [
     "mean(supply(Generator) > 1)",
     "mean(opex(Generator) > 0)",
     "mean(where(opex(Generator) > 0, Generator.p))",
+    "mean(abs(where(opex(Generator) > 0, Generator.p)))",
+    "mean(where(opex(Generator) > 0, Generator.p) * 2)",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
     "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
     "max(where(1 > 2, 1 / 0) + Generator.p)",
