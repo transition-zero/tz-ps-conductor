@@ -38,8 +38,8 @@ export function SeriesPanelStatistics({
 		[t`Min`, figure(statistics.min)],
 		[t`Max`, figure(statistics.max)],
 		[t`Mean`, figure(statistics.mean)],
-		[t`NaN`, [i18n.number(statistics.nan)]],
-		[t`±Infinity`, [i18n.number(statistics.infinite)]],
+		[t`NaN count`, [i18n.number(statistics.nan)]],
+		[t`±Infinity count`, [i18n.number(statistics.infinite)]],
 	];
 	return (
 		<dl

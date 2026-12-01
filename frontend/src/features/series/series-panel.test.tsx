@@ -152,8 +152,8 @@ test("a chip opens its series in a side panel with the statistics and every valu
 	expect(statistic(shown, "Min")).toBe("0.2");
 	expect(statistic(shown, "Max")).toBe("0.8");
 	expect(statistic(shown, "Mean")).toBe("0.5");
-	expect(statistic(shown, "NaN")).toBe("1");
-	expect(statistic(shown, "±Infinity")).toBe("0");
+	expect(statistic(shown, "NaN count")).toBe("1");
+	expect(statistic(shown, "±Infinity count")).toBe("0");
 	expect(
 		within(values).getByTestId(gridTestId.cell("2", "value")),
 	).toHaveTextContent("0.8");

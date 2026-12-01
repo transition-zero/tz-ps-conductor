@@ -1840,8 +1840,8 @@ msgid "+{0} more"
 msgstr "+{0} more"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "±Infinity"
-msgstr "±Infinity"
+msgid "±Infinity count"
+msgstr "±Infinity count"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
@@ -5294,8 +5294,8 @@ msgid "Names"
 msgstr "Names"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "NaN"
-msgstr "NaN"
+msgid "NaN count"
+msgstr "NaN count"
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
