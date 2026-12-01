@@ -346,9 +346,10 @@ def read_staged_series(
     arrays = np.full((len(identities), timestep_count), np.nan)
     indexes = np.asarray(found["timestep_index"], dtype=np.int64)
     kept = indexes < timestep_count
-    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = np.asarray(
-        found["value"], dtype=np.float64
-    )[kept]
+    # DuckDB answers a NULL in a masked array, and `asarray` drops the mask and leaves the
+    # 0.0 under it, which reads as a value the version does not hold.
+    values = np.ma.filled(found["value"], np.nan).astype(np.float64, copy=False)
+    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = values[kept]
     return {
         SeriesIdentity(str(component_type), str(name), str(attribute)): arrays[row]
         for row, (component_type, name, attribute) in enumerate(identities)

@@ -804,12 +804,18 @@ class NetworkWarehouse(Protocol):
         add a sum up in a different order, so a formula whose terms cancel each other out can
         answer a different number here, and neither answer is the more correct one.
 
+        Two shapes of stored rows are refused rather than answered, because a statement
+        reads each as cells where a read of the values would keep one of two rows: a
+        measure's rows that repeat a timestep of one component and bus, and a series whose
+        rows hold one timestep twice. The engine's own read of a value query refuses
+        neither, so it answers a number for such a file.
+
         Raises NetworkNotFoundError if the network key does not exist,
         VersionNotFoundError if ``version_id`` names no version of this network,
         DivisionByZeroError where a division met a zero divisor among the cells it covered,
         RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
-        False, and MisindexedMeasureError where a component's stored measure rows hold a
-        shape the engine reads another way.
+        False, MisindexedMeasureError for the first of those shapes and
+        MisindexedSeriesError for the second.
         """
         ...
 

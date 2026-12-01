@@ -483,7 +483,29 @@ class _Walk:
                     "a formula holding a number that is not finite", node.position, node.end
                 )
             )
-        return f"({value!r}::DOUBLE)"
+        # DuckDB reads a decimal literal as DECIMAL and casts that to DOUBLE, which moves
+        # the last bit: 0.9279221811391891 reads back as 0.9279221811391892. A cast from a
+        # string reads it as the float the parser gave.
+        return f"(CAST('{value!r}' AS DOUBLE))"
+
+
+def build_series_components(plan: AggregatePlan) -> dict[tuple[str, str], frozenset[str]]:
+    """The components each series leaf of ``plan`` reads, by the component type and the
+    attribute it reads them under, with the type folded to lower case because a formula
+    can spell it in another case than a stored document does.
+
+    A leaf one division reads can match more components than the whole formula answers
+    over, so each leaf's own list goes in. A caller that binds the values gives the
+    statement these components and no others, and one that reads a stored series pays for
+    each component it binds.
+    """
+    held: dict[tuple[str, str], set[str]] = {}
+    for leaf in plan.stored:
+        if leaf.is_measure:
+            continue
+        pair = (leaf.component_type.strip().lower(), leaf.name)
+        held.setdefault(pair, set()).update(leaf.components)
+    return {pair: frozenset(names) for pair, names in held.items()}
 
 
 def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:

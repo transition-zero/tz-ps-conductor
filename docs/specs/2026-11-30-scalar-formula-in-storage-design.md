@@ -132,11 +132,22 @@ document or apart in parquet. A series carries a row for each value it holds, wi
 as NULL where it holds no number there: that row is what tells a series of nothing but gaps
 from a component that stores no series at all, which takes its one number instead.
 
-A stored series whose rows do not hold 0 to its row count less one, once each, is refused,
-not read. `read_series_arrays` puts each value at the place its index names, so it refuses
-such a series already, and one aggregate would add a repeated row twice and answer a number
-the engine never answers. The two paths read the rule from the same two functions, and the
-check costs one group for each series the formula reads.
+A stored series that holds one timestep of the horizon twice is refused, not read. That is
+the one shape a statement cannot answer the way a read of the values answers it: the read
+puts each value at the place its index names, so one of the two wins, where the statement
+reads both as cells and adds them. `backend/CLAUDE.md` holds the rule that such a series is
+refused, and `read_series_arrays` keeps it. The check costs one group for each series the
+formula reads.
+
+Nothing else about a series' rows is refused, because the engine's own read of a value
+query answers it. That read copies the rows into a handover (`write_input_series`) and
+places each value at its index in an array of the horizon's length
+(`read_staged_series`); it checks no index. So a timestep no row names is a gap, a row
+past the horizon reaches no cell, and a series holding fewer rows than the document
+declares reads the rest as gaps. A sibling read refuses two of those
+(`_series_aggregates._validate_rows`), and making the value query's read refuse them
+belongs with that reader rather than here: the error would need a public home and a
+problem document of its own, which is about 25 lines over four files and the owner's call.
 
 A measure row holding no number is a gap, exactly as a series value holding none is. The
 owner settled this by one line in the measure reader, `is_held[row] = ~np.isnan(...)`,
@@ -149,7 +160,10 @@ measure with a gap in the middle of it.
 Two narrower cases are left, and a read refuses both rather than answering a different
 number. The engine repeats a measure's total over every timestep for a component that holds
 a total and no rows over time, and it adds up two rows of one component, bus and timestep,
-where one aggregate reads no cell for the first and reads the two apart for the second.
+where one aggregate reads no cell for the first and reads the two apart for the second. Two
+totals of one component and bus are the second case for a measure that is one number over
+the horizon, where the total is the cell. For a measure that varies over time neither path
+reads the total, so two of them are not refused.
 
 The check costs one pass over the rows the formula reads, and it is exact for both
 shapes. It groups by component and bus, which is a few thousand groups, and each group
@@ -249,6 +263,11 @@ Each refusal names itself. The ones worth knowing:
   string, and the one reader of a stored series reads both; the statement then drops the
   NaN and keeps the infinity, as the engine's `~isnan` does. So the same series answers
   alike whether the version keeps it inline or in parquet.
+- **A number in the formula is cast from its own text.** DuckDB reads `0.927` as a
+  `DECIMAL` and casts that to `DOUBLE`, which can move the last bit, so the statement
+  writes `CAST('0.927' AS DOUBLE)`, which DuckDB reads with the same parser Python used.
+  Without it `sum(Generator.p / (0.9279221811391891 - 0.9279221811391892))` answers a
+  number in numpy and a division by zero in SQL.
 - **A NaN that arithmetic makes is read as numpy reads it.** An infinity is a held number,
   so `inf - inf` is a held NaN, and numpy and DuckDB do not agree about one. numpy answers
   false for every comparison that reads a NaN, and true for `not equal`; DuckDB orders a
@@ -306,8 +325,10 @@ and that a connection over the bridge filesystem takes its settings from
   `test_duckdb_limits.py`.
 - `backend/src/tz_ps_conductor`: the path choice in `value_queries.py`, the wiring in
   `project.py`, `VersionValues.timestep_count`, the measure reader's rule that a row
-  holding no number is a gap, one opener for the six DuckDB connections in
-  `series_patch.py`, and `tests/test_measure_gaps.py`.
+  holding no number is a gap, the staged series reader's gap, which DuckDB answers as a
+  masked value and numpy was reading as the 0.0 under the mask, one opener for the six
+  DuckDB connections in `series_patch.py`, and the suites `tests/test_measure_gaps.py`
+  and `tests/test_staged_series_gaps.py`.
 - `backend/pyproject.toml`: the layers row and the three hand-kept lists.
 - `docs/specs/2026-11-30-scalar-formula-in-storage-design.md`.
 
@@ -330,8 +351,8 @@ body and its answer are as they were. A read that refuses a corrupt measure file
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
 | A measure's gap is a gap, at a port as well | `test_expression_measure_ports.py`: a NaN at one port of a branch makes that whole cell a gap, because the engine adds the ports up first |
-| Only the series the formula reads are bound | `test_expression_inline_series.py`: by component and by attribute |
-| A misindexed stored series is refused, not read | `test_expression_series_shape.py`: one timestep held twice, a timestep skipped, and a component the formula leaves out holding either |
+| Only the series the formula reads are bound | `test_expression_inline_series.py`: by component and by attribute, and `test_postgresql_expression_series.py` for the rows PostgreSQL sends |
+| A stored series holding one timestep twice is refused, and every other shape is read as the engine reads it | `test_expression_series_shape.py`: one timestep held twice, a timestep skipped, fewer rows than the document says, none at all, a row past the horizon, and a component the formula leaves out holding any of them |
 | Only what the statement gets right is admitted | `test_subset.py`: each admitted shape, and each refusal by its reason |
 | What only the network says is refused too | `test_plan_refusals.py`: two component types, a step to a value over time, a formula reading no component; and the weighting and divisor facts a plan carries |
 | Every backend answers the same numbers | `test_warehouse_expression_aggregates.py`: one network held inline and held apart, read through git, JSON, both async wrappers and PostgreSQL |

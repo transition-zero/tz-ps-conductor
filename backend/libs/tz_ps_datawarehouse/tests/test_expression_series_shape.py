@@ -1,9 +1,14 @@
-"""A stored series whose rows do not number the series is refused, not read.
+"""A stored series that holds one timestep twice is refused, not read.
 
-``read_series_arrays`` puts each value at the place its index names, so it refuses a
-repeated or an absent index (`backend/CLAUDE.md`). One aggregate reads the same rows
-without placing them, so a repeated row would be added twice and the formula would answer
-a number nobody can get to. The two paths must refuse the same file.
+A read of the values puts each at the place its index names, so one of the two wins; one
+aggregate reads both as cells and adds them. Neither answer is the other's, so the read is
+refused, which is the rule `backend/CLAUDE.md` holds and `read_series_arrays` keeps. The
+engine's own read of a value query keeps no such rule: it copies the rows into a handover
+and places them (`read_staged_series`), so it answers a number for this file.
+
+Every other shape is read as that read reads it. A timestep no row names is a gap, and so
+is a row the document declares and the parquet does not hold; a row past the horizon
+reaches no cell either way.
 """
 
 from __future__ import annotations
@@ -84,18 +89,19 @@ class _Facts:
         raise AssertionError("this document holds no measure")
 
 
-def _build_document() -> dict[str, object]:
-    """Every generator's ``p_max_pu`` held apart, which is what names the partition."""
+def _build_document(named: Sequence[str] = GENERATORS) -> dict[str, object]:
+    """Each named generator's ``p_max_pu`` held apart, which is what names the partition
+    and what says how many values the series holds."""
     return {
         "parameters": [
             {
                 "component_type": "Generator",
                 "component_name": name,
                 "attribute": "p_max_pu",
-                "form": "series",
+                "form": "parquet",
                 "length": TIMESTEPS,
             }
-            for name in GENERATORS
+            for name in named
         ]
     }
 
@@ -119,6 +125,22 @@ def _write_series(root: Path, rows: Sequence[_Row]) -> Path:
     return location
 
 
+def _build_longer_document() -> dict[str, object]:
+    """g0's series holds one value more than the horizon, which the model reports as a
+    value problem and no read refuses."""
+    return {
+        "parameters": [
+            {
+                "component_type": "Generator",
+                "component_name": "g0",
+                "attribute": "p_max_pu",
+                "form": "parquet",
+                "length": TIMESTEPS + 1,
+            }
+        ]
+    }
+
+
 def _build_plan(text: str) -> AggregatePlan:
     plan = build_aggregate_plan(parse_derived_value(text), _Facts())
     assert not isinstance(plan, UnsupportedPart), plan.reason
@@ -126,10 +148,16 @@ def _build_plan(text: str) -> AggregatePlan:
 
 
 def _read(text: str, root: Path, rows: Sequence[_Row]) -> tuple[float | None, bool]:
+    return _read_with_document(text, root, rows, _build_document())
+
+
+def _read_with_document(
+    text: str, root: Path, rows: Sequence[_Row], document: dict[str, object]
+) -> tuple[float | None, bool]:
     _write_series(root, rows)
     limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
     answer = read_expression_aggregate(
-        _build_plan(text), _build_document(), StoredSeries(root / "series", limits), None, limits
+        _build_plan(text), document, StoredSeries(root / "series", limits), None, limits
     )
     return answer.value, answer.is_held
 
@@ -164,14 +192,63 @@ def test_a_series_holding_one_timestep_twice_is_refused(tmp_path: Path) -> None:
         )
 
 
-def test_a_series_whose_rows_skip_a_timestep_is_refused(tmp_path: Path) -> None:
-    """Index 0 and 2 over two rows name a timestep the series has not got."""
-    with pytest.raises(MisindexedSeriesError, match="p_max_pu"):
-        _read(
-            "sum(Generator.p_max_pu)",
-            tmp_path,
-            _build_rows(g0=[(0, 1.0), (2, 2.0)], g1=[(0, 3.0), (1, 4.0)]),
-        )
+def test_a_series_whose_rows_skip_a_timestep_reads_that_timestep_as_a_gap(
+    tmp_path: Path,
+) -> None:
+    """Index 0 and 2 over a horizon of two: the second row reaches no cell, and the
+    timestep no row names is a gap, so g0 answers one cell."""
+    value, is_held = _read(
+        "sum(Generator.p_max_pu)",
+        tmp_path,
+        _build_rows(g0=[(0, 1.0), (2, 2.0)], g1=[(0, 3.0), (1, 4.0)]),
+    )
+
+    assert is_held
+    assert value == pytest.approx(8.0)
+
+
+def test_a_series_holding_fewer_rows_than_the_document_says_reads_the_rest_as_gaps(
+    tmp_path: Path,
+) -> None:
+    """The document says each series holds two values and g0's rows hold one. The engine's
+    read puts that one value in an array of the horizon's length and leaves the rest
+    NaN."""
+    value, is_held = _read(
+        "sum(Generator.p_max_pu)", tmp_path, _build_rows(g0=[(0, 1.0)], g1=[(0, 3.0), (1, 4.0)])
+    )
+
+    assert is_held
+    assert value == pytest.approx(8.0)
+
+
+def test_a_series_the_document_declares_and_the_parquet_holds_none_of_falls_back(
+    tmp_path: Path,
+) -> None:
+    """A component with no stored series takes its one number, or the framework's default,
+    on both paths. Here the facts answer no value at all, so g0 holds no cell."""
+    value, is_held = _read(
+        "sum(Generator.p_max_pu)", tmp_path, _build_rows(g1=[(0, 3.0), (1, 4.0)])
+    )
+
+    assert is_held
+    assert value == pytest.approx(7.0)
+
+
+def test_a_series_row_past_the_horizon_is_left_out_as_the_engine_leaves_it_out(
+    tmp_path: Path,
+) -> None:
+    """The engine puts each value at its index in an array of the horizon's length and
+    drops a row past the end (``read_staged_series``). A version whose series is longer
+    than its timesteps loads with a value problem, so this file reaches a read."""
+    value, is_held = _read_with_document(
+        "sum(Generator[name in ('g0')].p_max_pu)",
+        tmp_path,
+        _build_rows(g0=[(0, 1.0), (1, 2.0), (2, 99.0)]),
+        _build_longer_document(),
+    )
+
+    assert is_held
+    assert value == pytest.approx(3.0)
 
 
 def test_a_series_of_a_component_the_formula_leaves_out_is_not_checked(tmp_path: Path) -> None:

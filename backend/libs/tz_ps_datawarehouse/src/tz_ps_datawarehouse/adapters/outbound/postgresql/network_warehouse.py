@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -14,7 +22,7 @@ from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
-from tz_ps_expression_sql import AggregatePlan
+from tz_ps_expression_sql import AggregatePlan, build_series_components
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -565,10 +573,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         rows = await self._read_version_without_series(key, version_id)
         if any(leaf.is_measure for leaf in plan.stored):
             raise_logged(logger, RunValuesNotKeptError(key))
+        wanted = build_series_components(plan)
         selected = [
             row.row_id
             for row in (*rows.list_series(are_outputs=False), *rows.list_series(are_outputs=True))
-            if _is_read_by(plan, _build_series_identity(row))
+            if _is_read_by(wanted, _build_series_identity(row))
         ]
         answer = await asyncio.to_thread(
             read_expression_aggregate, self._attachment, plan, selected
@@ -1416,12 +1425,9 @@ async def _create_first_version(
     return (await connection.execute(statement)).one()
 
 
-def _is_read_by(plan: AggregatePlan, identity: SeriesIdentity) -> bool:
-    """Whether a plan's leaves could read this series, by the type and attribute each one
-    names. The statement filters again, so a wider answer here only reads more rows."""
-    return any(
-        not leaf.is_measure
-        and leaf.component_type.strip().lower() == identity.component_type.strip().lower()
-        and leaf.name == identity.attribute
-        for leaf in plan.stored
-    )
+def _is_read_by(wanted: Mapping[tuple[str, str], frozenset[str]], identity: SeriesIdentity) -> bool:
+    """Whether a leaf of the plan reads this series, by its component as well as its type
+    and attribute. The component matters here: a formula over one generator of thousands
+    would otherwise send the database every generator's array to answer over one."""
+    names = wanted.get((identity.component_type.strip().lower(), identity.attribute))
+    return names is not None and identity.component_name in names

@@ -23,6 +23,7 @@ from tz_ps_expression_sql import (
     AggregatePlan,
     build_aggregate_statement,
     build_empty_measures_select,
+    build_series_components,
 )
 from tz_ps_models import SeriesIdentity
 from tz_ps_models.float_array import build_float_array
@@ -111,10 +112,12 @@ class _MeasureShape:
     time. The engine repeats that total at every timestep and one aggregate reads no cell,
     so a read of it is refused."""
     repeats_a_timestep: bool
-    """A component that holds one bus' rows holds two rows of one timestep, or two totals.
-    The engine adds those rows and one aggregate reads them apart, so the read is refused.
-    A component whose ports are added up is not counted here: adding its ports adds a
-    repeated row the same way the engine does."""
+    """A component that holds one bus' rows holds two rows of one timestep, or two totals
+    of a measure that is one number over the horizon. The engine adds those rows and one
+    aggregate reads them apart, so the read is refused. Two shapes are not counted here: a
+    component whose ports are added up, because adding them adds a repeated row the way
+    the engine does, and two totals of a measure that varies over time, which neither path
+    reads."""
 
 
 def holds_a_measure(plan: AggregatePlan) -> bool:
@@ -126,21 +129,8 @@ def build_wanted_partitions(
 ) -> set[tuple[str, str]]:
     """The partitions the plan's series leaves read, in the document's own spellings, which
     is what names a stored partition. A formula that reads no series wants none."""
-    named = _build_series_filter(plan)
+    named = build_series_components(plan)
     return {pair for pair in parse_partition_pairs(dict(document)) if _build_pair(*pair) in named}
-
-
-def _build_series_filter(plan: AggregatePlan) -> dict[tuple[str, str], frozenset[str]]:
-    """The components each series leaf reads, by the partition it reads them from. A leaf
-    one division reads can match more components than the whole formula answers over, so
-    each leaf's own list goes in."""
-    held: dict[tuple[str, str], set[str]] = {}
-    for leaf in plan.stored:
-        if leaf.is_measure:
-            continue
-        pair = _build_pair(leaf.component_type, leaf.name)
-        held.setdefault(pair, set()).update(leaf.components)
-    return {pair: frozenset(names) for pair, names in held.items()}
 
 
 def _build_pair(component_type: str, attribute: str) -> tuple[str, str]:
@@ -226,7 +216,7 @@ def _list_inline_series(
     Only the series a leaf reads travel, by attribute and by component, so a formula over
     two generators does not carry every generator's values.
     """
-    named = _build_series_filter(plan)
+    named = build_series_components(plan)
     held = [
         (build_parameter_identity(parameter), parameter.get(_VALUES) or ())
         for parameter in document.get(_PARAMETERS) or ()
@@ -250,7 +240,7 @@ def _create_series_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePl
     held = sorted(
         {
             (component_type, attribute, name)
-            for (component_type, attribute), names in _build_series_filter(plan).items()
+            for (component_type, attribute), names in build_series_components(plan).items()
             for name in names
         }
     )
@@ -264,34 +254,38 @@ def _create_series_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePl
 
 
 def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
-    """A series whose rows do not hold 0 to its row count less one, once each, is refused.
+    """A series that holds one timestep of the horizon twice is refused.
 
-    ``read_series_arrays`` puts each value at the place its index names, so it refuses such
-    a series; one aggregate would add a repeated row twice and answer a number the engine
-    never answers. The two paths must refuse the same file, and the rule is read from the
-    same two functions.
+    That is the one shape a statement cannot answer as a read of the values answers it: a
+    read puts each value at the place its index names, so one of the two wins, where a
+    statement reads both as cells and adds them. `backend/CLAUDE.md` holds the rule that
+    such a series is refused, not read, and `read_series_arrays` refuses it. The engine's
+    own read of a value query does not: it copies the rows into a handover and puts each
+    value at its index (`read_staged_series`), so it answers a number for this file where
+    this read answers a refusal. Nothing else here is refused, because everything else the
+    engine reads as a gap: a timestep no row names, fewer rows than the document declares,
+    and a row past the horizon, which this count leaves out as that read drops it.
 
     One group per series and component the formula reads, which is a few thousand groups,
     and each counts its own timesteps in a bitstring. ``count(DISTINCT timestep_index)``
     answers the same number and holds one entry for every cell: it measured three times the
     time and six times the peak memory of the read it guards.
-
-    A row whose timestep the horizon has not got is left out of the count, so it makes the
-    count smaller than the rows and the series is refused, which is what it is: a series
-    holds 0 to its length less one, and the horizon is as long as the longest series.
     """
     if not plan.stored:
         return
-    counted = _build_counted_timesteps(plan, _build_in_horizon(plan))
+    inside = _build_in_horizon(plan)
+    counted = _build_counted_timesteps(plan, inside)
     found = connection.execute(
-        f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_ATTRIBUTE}, count(*), "
-        f"{counted}, min(held.{_TIMESTEP}), max(held.{_TIMESTEP}) "
+        f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_ATTRIBUTE}, "
+        f"count(*) FILTER (WHERE {inside}), {counted}, "
+        f"min(held.{_TIMESTEP}) FILTER (WHERE {inside}), "
+        f"max(held.{_TIMESTEP}) FILTER (WHERE {inside}) "
         f"FROM {SERIES_TABLE} AS held JOIN {_SERIES_KEYS} AS keys "
         f"ON lower(held.{_COMPONENT_TYPE}) = keys.{_COMPONENT_TYPE} "
         f"AND held.{_ATTRIBUTE} = keys.{_ATTRIBUTE} "
         "AND held.component_name = keys.component_name GROUP BY ALL"
     ).fetchall()
-    _build_lengths_or_raise([_parse_series_length(row) for row in found])
+    _build_lengths_or_raise([_parse_series_length(row) for row in found if row[3]])
 
 
 def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
@@ -380,7 +374,8 @@ def _read_measure_shape(
     found = connection.execute(
         "SELECT coalesce(bool_or(buses > 1), false), "
         f"coalesce(bool_or(over_time = 0 AND ({_build_over_time_filter(plan)})), false), "
-        "coalesce(bool_or((repeated > 0 OR totals > 1) AND buses = 1), false) "
+        "coalesce(bool_or((repeated > 0 OR (totals > 1 AND NOT "
+        f"({_build_over_time_filter(plan)}))) AND buses = 1), false) "
         f"FROM {_SHAPE}"
     ).fetchone() or (False, False, False)
     return _MeasureShape(

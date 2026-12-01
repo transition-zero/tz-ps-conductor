@@ -318,6 +318,23 @@ def test_an_unported_component_beside_a_ported_one_reads_its_own_row(tmp_path: P
     assert value == pytest.approx(4.0)
 
 
+def test_two_totals_of_a_measure_that_varies_over_time_are_not_read(tmp_path: Path) -> None:
+    """A measure that varies over time is read from its rows over time, and the total is
+    the number the writer also kept. Neither path reads that total, so two of them answer
+    the same number as one and the read is not refused."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.extend(
+        ("measure", "revenue", "Line", "one", BUSES[0], None, value) for value in (4.0, 9.0)
+    )
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(2.0 * TIMESTEPS)
+
+
 def test_a_measure_value_that_is_not_a_number_is_a_gap(tmp_path: Path) -> None:
     """A row holding no number is left out, as a series value holding none is, so a total
     adds the hours it has. The reader the engine uses marks the same cell a gap, which
@@ -414,16 +431,15 @@ def test_a_repeated_timestep_beside_a_missing_one_is_refused(tmp_path: Path) -> 
         _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
 
 
-def test_two_totals_of_one_component_and_bus_are_refused(tmp_path: Path) -> None:
+def test_two_totals_of_a_measure_that_is_one_number_are_refused(tmp_path: Path) -> None:
+    """``optimal_capacity`` is one number over the horizon, so the total row is the cell.
+    Two of them are two cells here and one number there, so the read is refused."""
     rows: list[_Row] = [
-        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+        ("measure", "optimal_capacity", "Line", "one", BUSES[0], None, 4.0) for _ in range(2)
     ]
-    rows.extend(
-        ("measure", "revenue", "Line", "one", BUSES[0], None, 2.0 * TIMESTEPS) for _ in range(2)
-    )
 
     with pytest.raises(MisindexedMeasureError, match="more than one row"):
-        _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+        _read_file("sum(optimal_capacity(Line))", tmp_path, _write_rows(tmp_path, rows))
 
 
 def test_a_row_past_the_horizon_reaches_no_cell(tmp_path: Path) -> None:

@@ -9,6 +9,7 @@ from tz_ps_expression_sql._plan import (
     GivenLeaf,
     StoredLeaf,
     build_aggregate_plan,
+    build_series_components,
 )
 from tz_ps_expression_sql._statement import (
     ANSWER_COLUMN,
@@ -42,6 +43,7 @@ __all__ = [
     "StoredLeaf",
     "UnsupportedPart",
     "build_aggregate_plan",
+    "build_series_components",
     "build_aggregate_statement",
     "build_empty_measures_select",
     "build_empty_series_select",
