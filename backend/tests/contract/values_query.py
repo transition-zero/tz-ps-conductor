@@ -55,6 +55,10 @@ _GENERATORS = (
 _AVAILABLE = "Generator.marginal_cost * Generator.p_max_pu"
 """Per generator and snapshot: g1 10 5 5 0, g2 10 10 20 20, g3 0 6 12 30, g4 5 5 5 5."""
 
+_DIVIDED = "Generator.marginal_cost / Generator.p_max_pu"
+"""g1 holds a p_max_pu of zero at the last snapshot and g3 at the first, so a division by
+it refuses the formula unless a condition leaves those two cells out."""
+
 
 @pytest.fixture
 def client(
@@ -385,6 +389,49 @@ def test_a_scalar_formula_answers_what_the_engine_answers(
     answer the same number."""
     # Arrange
     body = {"expression": f"sum({_AVAILABLE})"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(inputs, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
+    inputs: TestClient,
+) -> None:
+    """g1 holds a p_max_pu of zero at the last snapshot, and storage finds it. The refusal
+    reaches the client in the form the engine's takes: the same status, the same problem
+    and the same place in the text."""
+    # Arrange
+    text = f"sum({_DIVIDED})"
+
+    # Act
+    response = _query(inputs, {"expression": text})
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.expression"
+    assert error["position"] == text.index("/")
+
+
+def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_ways(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A condition inside the formula decides which cells the division reads, so neither
+    path refuses it, and both answer the same number."""
+    # Arrange
+    body = {"expression": f"sum(where(Generator.p_max_pu > 0, {_DIVIDED}))"}
 
     def refuse_every_plan(*_: object) -> UnsupportedPart:
         return UnsupportedPart("this test sends the formula to the engine", 0, 0)

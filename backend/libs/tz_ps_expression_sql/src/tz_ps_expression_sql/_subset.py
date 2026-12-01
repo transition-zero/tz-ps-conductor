@@ -120,7 +120,10 @@ def _find_unsupported_selection(node: Call) -> UnsupportedPart | None:
     else."""
     selection = next(iter(node.arguments), None)
     if selection is None:
-        return None
+        return _build_part(
+            f"a measure with no selection reads every component that holds it, {_NOT_YET}",
+            node,
+        )
     if not isinstance(selection, Selection):
         return _build_part("a measure reads a selection of components", selection)
     if is_one_name(selection.filters):

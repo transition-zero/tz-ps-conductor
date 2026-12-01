@@ -1396,8 +1396,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def read_expression_aggregate(
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
-        """A commit's partitions and run values are blobs, so one extraction serves the
-        whole formula, however many values it reads."""
+        """A commit holds the partitions and the run values as blobs, so the query reads
+        them from one extraction."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)

@@ -8,6 +8,7 @@ not grow with the network.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -17,8 +18,10 @@ from tz_ps_expression_sql import (
     SERIES_TABLE,
     AggregatePlan,
     build_aggregate_statement,
+    build_empty_measures_select,
 )
 from tz_ps_models import SeriesIdentity
+from tz_ps_models.float_array import build_float_array
 
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
@@ -60,8 +63,9 @@ def read_expression_aggregate(
 ) -> AggregateAnswer:
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
+        connection.execute("SET preserve_insertion_order=false")
         _create_series_view(connection, document, stored)
-        _create_measures_view(connection, run_values)
+        _create_measures_view(connection, plan, run_values)
         found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
     return build_aggregate_answer(statement, found)
 
@@ -79,13 +83,15 @@ def _create_series_view(
 
 
 def _build_parquet_select(stored: StoredSeries) -> str:
+    """A gap is a row whose value is NaN, and it stays in: the statement tells a series of
+    nothing but gaps from a component that stores no series."""
     if not stored.list_files():
         return f"SELECT * FROM {_INLINE} WHERE false"
     pattern = f"{stored.location.as_posix()}/**/*.parquet"
     return (
         "SELECT component_type, component_name, attribute, timestep_index, value "
         f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
-        "WHERE value IS NOT NULL AND timestep_index IS NOT NULL AND NOT isnan(value)"
+        "WHERE timestep_index IS NOT NULL"
     )
 
 
@@ -102,10 +108,15 @@ def _create_inline_table(
 
 def _iterate_inline_rows(document: Mapping[str, Any]) -> list[tuple[Any, ...]]:
     return [
-        (identity.component_type, identity.component_name, identity.attribute, step, found)
+        (
+            identity.component_type,
+            identity.component_name,
+            identity.attribute,
+            step,
+            _as_number(held),
+        )
         for identity, values in _iterate_inline_series(document)
-        for step, held in enumerate(values)
-        if (found := _as_number(held)) is not None
+        for step, held in enumerate(build_float_array(values))
     ]
 
 
@@ -122,26 +133,60 @@ def _iterate_inline_series(
     ]
 
 
-def _as_number(held: object) -> float | None:
-    """A stored document spells a non-finite number as a string, and the engine holds
-    none of them, so each reads as absent."""
-    if isinstance(held, bool) or not isinstance(held, (int, float)):
-        return None
-    return float(held)
+def _as_number(held: float) -> float | None:
+    """``build_float_array`` has already read the strings a stored document spells a
+    non-finite number with. A NaN is a gap, which the table carries as NULL; an infinity is
+    a number the engine holds, so it stays."""
+    return None if math.isnan(held) else float(held)
 
 
-def _create_measures_view(connection: duckdb.DuckDBPyConnection, run_values: Path | None) -> None:
-    """A version with no run values holds no measure, so the table is there and empty: a
-    formula that names one then holds no cell, as the engine's read of it would."""
-    connection.execute(
-        f"CREATE TABLE {MEASURES_TABLE} ({_COMPONENT_TYPE} VARCHAR, component_name VARCHAR, "
-        f"{_NAME} VARCHAR, timestep_index INTEGER, value DOUBLE)"
-    )
-    if run_values is None or not run_values.is_file():
-        return
+def _create_measures_view(
+    connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
+) -> None:
+    """The rows are read where they sit, so a measure the formula does not name costs
+    nothing. A version with no run values, and a formula that names no measure, both get
+    the view with no rows: a formula naming a measure then holds no cell, as the engine's
+    read of it would."""
+    held = _build_measures_select(connection, plan, run_values)
+    connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {held}")
+
+
+def _build_measures_select(
+    connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
+) -> str:
+    names = sorted({leaf.name for leaf in plan.stored if leaf.is_measure})
+    if not names or run_values is None or not run_values.is_file():
+        return build_empty_measures_select()
     literal = encode_sql_literal(run_values.as_posix())
-    connection.execute(
-        f"INSERT INTO {MEASURES_TABLE} SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, "
-        f"timestep_index, value FROM read_parquet({literal}) "
+    rows = (
+        f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value "
+        f"FROM read_parquet({literal}) "
         "WHERE kind = 'measure' AND value IS NOT NULL AND NOT isnan(value)"
     )
+    if not _holds_a_ported_measure(connection, literal, names):
+        return rows
+    return (
+        f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
+        f"sum(value) AS value FROM ({rows}) GROUP BY ALL"
+    )
+
+
+def _holds_a_ported_measure(
+    connection: duckdb.DuckDBPyConnection, literal: str, names: Sequence[str]
+) -> bool:
+    """Whether any measure the plan names holds more than one row of one component and
+    timestep, which a framework writes once for each bus a branch connects.
+
+    Only the total row and the first timestep are read, because a framework writes a
+    measure over time on the index of its own totals, so every timestep holds the same
+    rows. Adding every row up instead would cost one group for each component and timestep
+    of the network, which is the cost this path exists to avoid.
+    """
+    named = ", ".join(encode_sql_literal(name) for name in names)
+    (found,) = connection.execute(
+        f"SELECT count(*) FROM (SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, "
+        f"timestep_index FROM read_parquet({literal}) WHERE kind = 'measure' "
+        f"AND {_NAME} IN ({named}) AND (timestep_index IS NULL OR timestep_index = 0) "
+        "GROUP BY ALL HAVING count(*) > 1)"
+    ).fetchone() or (0,)
+    return bool(found)

@@ -24,9 +24,14 @@ LEAVES = (
     "supply(Generator)",
     "opex(Generator)",
     "optimal_capacity(Generator)",
+    "Generator[name in ('g0', 'g2')].p",
+    "Generator[carrier = 'wind'].p_nom_opt",
+    "supply(Generator[carrier = 'wind'])",
     "2",
     "0.5",
 )
+"""A filtered leaf matches components that the rest of the formula does not, which is what
+the engine's alignment and each division's own refusal read differently."""
 
 OPERATORS = ("+", "-", "*", "/")
 
@@ -50,6 +55,10 @@ _NOT_CHANCE = 0.2
 
 _WHERE_CHANCE = 0.5
 
+_NESTED_WHERE_CHANCE = 0.15
+"""A ``where`` inside a value leaves a cell out of the part of the formula around it, a
+division's own two sides included."""
+
 _DEPTH = 3
 
 
@@ -59,6 +68,8 @@ def _build_value(choose: random.Random, depth: int) -> str:
     left = _build_value(choose, depth - 1)
     if choose.random() < _ABSOLUTE_CHANCE:
         return f"abs({left})"
+    if choose.random() < _NESTED_WHERE_CHANCE:
+        return f"where({_build_condition(choose)}, {left})"
     return f"({left} {choose.choice(OPERATORS)} {_build_value(choose, depth - 1)})"
 
 
@@ -120,3 +131,11 @@ def test_the_generator_builds_a_formula_of_every_reduction() -> None:
 
 def test_the_generator_builds_formulas_that_hold_a_where() -> None:
     assert sum("where(" in text for text in GENERATED) > FORMULA_COUNT // 4
+
+
+def test_the_generator_builds_formulas_that_hold_a_where_inside_a_value() -> None:
+    assert sum(text.count("where(") > 1 for text in GENERATED) > 0
+
+
+def test_the_generator_builds_formulas_that_read_a_filtered_reference() -> None:
+    assert sum("[" in text for text in GENERATED) > FORMULA_COUNT // 4

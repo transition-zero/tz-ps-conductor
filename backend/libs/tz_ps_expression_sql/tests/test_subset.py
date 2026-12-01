@@ -48,6 +48,8 @@ REFUSED = [
         "and, or and not join conditions alone",
     ),
     ("sum(supply(Generator) + Generator.p > 0)", "a condition answers no value"),
+    ("sum(supply())", "a measure with no selection"),
+    ("mean(supply() * 2)", "a measure with no selection"),
 ]
 
 

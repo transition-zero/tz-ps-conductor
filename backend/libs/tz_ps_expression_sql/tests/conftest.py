@@ -3,6 +3,7 @@ two tables a statement reads. A conformance test puts one formula through both."
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -61,13 +62,19 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g2", "p"): [0.0, 20.0, 7.5, 1.0],
     ("Generator", "g3", "p"): [4.0, 4.0, 4.0, 4.0],
     ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
-    ("Generator", "g1", "p_max_pu"): [0.5, 1.0, 1.0, 1.0],
+    ("Generator", "g1", "p_max_pu"): [math.nan, math.nan, math.nan, math.nan],
     ("Generator", "g2", "p_max_pu"): [0.25, 0.5, 1.0, 1.0],
 }
-"""g3 holds no ``p_max_pu`` series: it takes the one number below at every timestep, which
-is how a framework default reaches a value that can vary over time."""
+"""Two components stand for the two ways a value that can vary over time is absent.
+
+g3 holds no ``p_max_pu`` series, so it takes the one number below at every timestep, which
+is how a framework default reaches such a value. g1 holds a ``p_max_pu`` series of nothing
+but gaps, and holds a number below as well: a stored series is read as it is, so g1 holds
+no cell and never reaches that number.
+"""
 
 CONSTANTS: dict[tuple[str, str, str], float] = {
+    ("Generator", "g1", "p_max_pu"): 0.6,
     ("Generator", "g3", "p_max_pu"): 0.8,
     ("Generator", "g0", "efficiency"): 0.4,
     ("Generator", "g1", "efficiency"): 0.0,
@@ -125,6 +132,9 @@ class ConformanceSource:
         named = next((held for held in reference.filters if held.key == "name"), None)
         if named is not None:
             return [name for name in GENERATORS if name in named.values]
+        carrier = next((held for held in reference.filters if held.key == "carrier"), None)
+        if carrier is not None:
+            return [name for name in GENERATORS if CARRIER_BY_GENERATOR[name] in carrier.values]
         return list(GENERATORS)
 
     @property
@@ -155,7 +165,7 @@ class ConformanceSource:
             if found is None:
                 continue
             values[row] = found
-            is_held[row] = True
+            is_held[row] = ~np.isnan(values[row])
         return values, is_held
 
     def _find_value(
@@ -198,7 +208,9 @@ class ConformanceSource:
 
 
 def create_tables(connection: duckdb.DuckDBPyConnection) -> None:
-    """The two tables a statement reads, holding the same numbers as the source above."""
+    """The two tables a statement reads, holding the same numbers as the source above. The
+    measures hold one row per component and timestep, as the declared table says: a
+    warehouse adds a component's port rows up before a statement reads them."""
     connection.execute(
         "CREATE TABLE expression_series (component_type VARCHAR, component_name VARCHAR, "
         "attribute VARCHAR, timestep_index INTEGER, value DOUBLE)"
@@ -319,6 +331,20 @@ def _calculate_engine(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> Callable[[str], tuple[float | None, bool]]:
     return BothPaths(source, connection).calculate_engine
+
+
+class _UnweightedSource(ConformanceSource):
+    """Every timestep weighs nothing, which is what a mean divides by."""
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.zeros(TIMESTEPS)
+
+
+@pytest.fixture(name="validate_same_answer_at_zero_weight")
+def _validate_same_answer_at_zero_weight(
+    connection: duckdb.DuckDBPyConnection,
+) -> Callable[[str], None]:
+    return BothPaths(_UnweightedSource(), connection).validate_same_answer
 
 
 @pytest.fixture(name="read_statement")

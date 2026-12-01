@@ -7,6 +7,7 @@ over one version; here each backend is held to the same numbers.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from typing import Any
 
@@ -45,7 +46,7 @@ KEY = NetworkKey(project="acme", name="baseline")
 
 RUN = "run-1"
 
-LOADS = ("north", "south", "east")
+LOADS = ("north", "south", "east", "west")
 
 CAPABLE = frozenset({"p_set"})
 
@@ -55,15 +56,22 @@ document."""
 
 _WEIGHTING = "loads"
 
-# north holds a series, south holds one number, and east holds neither.
+# north holds a series, south holds one number, east holds neither, and west holds a
+# series of nothing but gaps beside a number of its own.
 _SERIES = {"north": None}
 
 _CONSTANTS: dict[tuple[str, str], float] = {
     ("north", "p_nom"): 2.0,
     ("south", "p_nom"): 4.0,
     ("east", "p_nom"): 0.0,
+    ("west", "p_nom"): 3.0,
     ("south", "p_set"): 5.0,
+    ("west", "p_set"): 7.0,
 }
+
+INFINITE_KEY = NetworkKey(project="acme", name="infinite")
+
+INFINITE_LOAD = "far"
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:
@@ -107,8 +115,9 @@ class _AggregatingFramework(Framework):
 class _Facts:
     """What a plan reads of this version besides its stored values."""
 
-    def __init__(self, length: int) -> None:
+    def __init__(self, length: int, names: Sequence[str] = LOADS) -> None:
         self._length = length
+        self._names = tuple(names)
 
     @property
     def timestep_count(self) -> int:
@@ -127,7 +136,7 @@ class _Facts:
         return True
 
     def list_matches(self, reference: Quantity | Selection) -> list[str]:
-        return list(LOADS)
+        return list(self._names)
 
     @property
     def objective(self) -> float | None:
@@ -185,7 +194,8 @@ def length(request: pytest.FixtureRequest) -> int:
 
 
 def _build_network(length: int) -> NetworkModel:
-    """north's p_set rises from one; south holds one number for it and east holds none."""
+    """north's p_set rises from one, south holds one number for it, east holds none, and
+    west stores a series of nothing but gaps."""
     network = NetworkModel(
         project_name=KEY.project,
         name=KEY.name,
@@ -211,6 +221,28 @@ def _build_network(length: int) -> NetworkModel:
                 Parameter(attribute="p_set", values=(5.0,), value_kind=ValueKind.CONSTANT),
                 capable=CAPABLE,
             )
+        if name == "west":
+            component.set_parameter(
+                Parameter(attribute="p_set", values=(math.nan,) * length), capable=CAPABLE
+            )
+    return network
+
+
+def _build_infinite_network(length: int) -> NetworkModel:
+    """One load whose p_set holds an infinity, which a stored document spells as a string
+    and a parquet keeps as a number."""
+    network = NetworkModel(
+        project_name=INFINITE_KEY.project,
+        name=INFINITE_KEY.name,
+        framework_name=FRAMEWORK,
+        timesteps=tuple(f"t{index}" for index in range(length)),
+    )
+    component = ComponentModel(name=INFINITE_LOAD, component_type="Load")
+    network.add_or_replace(component)
+    component.set_parameter(
+        Parameter(attribute="p_set", values=(math.inf,) + (1.0,) * (length - 1)),
+        capable=CAPABLE,
+    )
     return network
 
 
@@ -221,8 +253,8 @@ def stored(networks: NetworkWarehouse, projects: ProjectWarehouse, length: int) 
     return networks
 
 
-def _build_plan(text: str, length: int) -> AggregatePlan:
-    plan = build_aggregate_plan(parse_derived_value(text), _Facts(length))
+def _build_plan(text: str, length: int, names: Sequence[str] = LOADS) -> AggregatePlan:
+    plan = build_aggregate_plan(parse_derived_value(text), _Facts(length, names))
     assert not isinstance(plan, UnsupportedPart), plan.reason
     return plan
 
@@ -259,14 +291,43 @@ def test_a_sum_of_a_constant_adds_one_value_for_each_component(
     value, is_held = _read(stored, "sum(Load.p_nom)", length)
 
     assert is_held
-    assert value == pytest.approx(6.0)
+    assert value == pytest.approx(9.0)
 
 
 def test_a_mean_divides_by_the_cells_it_counted(stored: NetworkWarehouse, length: int) -> None:
     value, is_held = _read(stored, "mean(Load.p_nom)", length)
 
     assert is_held
-    assert value == pytest.approx(2.0)
+    assert value == pytest.approx(2.25)
+
+
+def test_a_stored_series_of_nothing_but_gaps_holds_nothing(
+    stored: NetworkWarehouse, length: int
+) -> None:
+    """west stores a p_set series of nothing but gaps, and holds one number of its own as
+    well. A stored series is read as it is, so west reaches no cell and never falls back to
+    that number, which is how the engine reads it."""
+    west = "Load.p_nom > 2.5 and Load.p_nom < 3.5"
+
+    value, is_held = _read(stored, f"max(where({west}, Load.p_set))", length)
+
+    assert not is_held
+    assert value is None
+
+
+def test_an_infinity_is_held_as_a_number(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, length: int
+) -> None:
+    """A version of its own, because an infinity would reach every other formula's sum."""
+    projects.create(ProjectModel(name=INFINITE_KEY.project))
+    networks.add(_build_infinite_network(length), "create network")
+
+    answer = networks.read_expression_aggregate(
+        INFINITE_KEY, _build_plan("max(Load.p_set)", length, (INFINITE_LOAD,))
+    )
+
+    assert answer.is_held
+    assert answer.value == math.inf
 
 
 def test_a_sum_over_nothing_answers_zero_and_holds_it(
@@ -296,7 +357,7 @@ def test_a_where_keeps_a_zero_divisor_from_refusing(stored: NetworkWarehouse, le
     value, is_held = _read(stored, "sum(where(Load.p_nom > 0, Load.p_nom / Load.p_nom))", length)
 
     assert is_held
-    assert value == pytest.approx(2.0)
+    assert value == pytest.approx(3.0)
 
 
 def test_a_measure_is_refused_where_the_warehouse_keeps_none(

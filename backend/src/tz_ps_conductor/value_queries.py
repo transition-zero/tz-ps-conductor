@@ -89,7 +89,6 @@ reads its Tech's, which storage does not."""
 
 
 ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
-"""What answers a plan over the stored values, which is the warehouse's compiled path."""
 
 
 def read_grouped_values(
@@ -178,14 +177,23 @@ def _read_aggregate_groups(
     plan: AggregatePlan, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The one number storage worked out, grouped by the same code the engine's cells go
-    through, so the two paths cannot answer different shapes."""
-    answer = read_aggregate(plan)
+    through."""
+    answer = _read_aggregate(plan, read_aggregate)
     cells = Cells(
         np.full((1, 1), 0.0 if answer.value is None else answer.value),
         np.full((1, 1), answer.is_held),
         None,
     )
     return build_grouped_values(cells, {}, query), (), False
+
+
+def _read_aggregate(plan: AggregatePlan, read_aggregate: ReadAggregate) -> ExpressionAggregate:
+    """Storage raises a zero divisor as the engine does, so the refusal reaches the caller
+    in the one form a transport maps."""
+    try:
+        return read_aggregate(plan)
+    except DivisionByZeroError as refusal:
+        raise _build_refusal(refusal) from refusal
 
 
 def _calculate_groups(

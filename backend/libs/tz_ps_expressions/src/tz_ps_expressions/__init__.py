@@ -6,6 +6,7 @@ from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
     build_derived_shape,
+    calculate_hours,
     is_one_name,
     validate_derived_measures,
 )
@@ -35,7 +36,14 @@ from tz_ps_expressions.errors import (
     ConstraintSyntaxError,
     DivisionByZeroError,
 )
-from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
+from tz_ps_expressions.evaluation import (
+    OBJECTIVE_WEIGHTING,
+    PRICE,
+    SOLVED_SUFFIX,
+    ValueSource,
+    calculate_derived_value,
+    find_solved_attribute,
+)
 from tz_ps_expressions.measures import (
     BUILT_INS,
     MEASURES,
@@ -60,6 +68,9 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 __all__ = [
     "BUILT_INS",
     "MEASURES",
+    "OBJECTIVE_WEIGHTING",
+    "PRICE",
+    "SOLVED_SUFFIX",
     "find_built_in",
     "Measure",
     "find_measure",
@@ -90,6 +101,8 @@ __all__ = [
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",
+    "calculate_hours",
+    "find_solved_attribute",
     "is_one_name",
     "iterate_calls",
     "iterate_references",

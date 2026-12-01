@@ -17,6 +17,8 @@ from tz_ps_expression_sql._statement import (
     SERIES_TABLE,
     AggregateStatement,
     build_aggregate_statement,
+    build_empty_measures_select,
+    build_empty_series_select,
 )
 from tz_ps_expression_sql._subset import (
     REDUCTIONS,
@@ -41,5 +43,7 @@ __all__ = [
     "UnsupportedPart",
     "build_aggregate_plan",
     "build_aggregate_statement",
+    "build_empty_measures_select",
+    "build_empty_series_select",
     "find_unsupported_part",
 ]

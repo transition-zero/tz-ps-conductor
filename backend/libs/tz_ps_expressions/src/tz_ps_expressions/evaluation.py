@@ -45,7 +45,7 @@ from tz_ps_expressions._tree import (
 from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
 
-_SOLVED_SUFFIX = "_opt"
+SOLVED_SUFFIX = "_opt"
 
 _SUPPLY = "supply"
 _REVENUE = "revenue"
@@ -56,8 +56,8 @@ _CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
 _PER_UNIT_LIMIT = "p_max_pu"
 _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
-_OBJECTIVE_WEIGHTING = "objective"
-_PRICE = ("Bus", "marginal_price")
+OBJECTIVE_WEIGHTING = "objective"
+PRICE = ("Bus", "marginal_price")
 """PyPSA averages a bus's price and money over time by the objective weighting, and every
 other value by the weighting that counts energy."""
 _OPEX = "opex"
@@ -358,13 +358,13 @@ class _Calculation:
             assert facts is not None and facts.references is not None
             targets = list(source.read_references(owner, node.step, names))
             owner = facts.references
-        attribute = _find_solved_attribute(source, owner, node.attribute)
+        attribute = find_solved_attribute(source, owner, node.attribute)
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
         weighting = (
-            _OBJECTIVE_WEIGHTING
-            if (owner, attribute) == _PRICE
+            OBJECTIVE_WEIGHTING
+            if (owner, attribute) == PRICE
             else self._source.energy_weighting_name
         )
         cells = Cells(
@@ -443,7 +443,7 @@ class _Calculation:
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        name = _OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
+        name = OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
         return replace(cells, hours=1, weighting=self._build_weighting(name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
@@ -511,16 +511,16 @@ class _Calculation:
         return self._build_energy(_build_with_values(dispatch, values, is_held))
 
 
-def _find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
+def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
     """A variable's solved value is the result named ``<variable>_opt`` where the type
     declares one, as a capacity's is, and the variable itself otherwise."""
     facts = source.find_attribute(component_type, attribute)
     if facts is None or facts.kind is not AttributeKind.VARIABLE:
         return attribute
-    solved = source.find_attribute(component_type, attribute + _SOLVED_SUFFIX)
+    solved = source.find_attribute(component_type, attribute + SOLVED_SUFFIX)
     if solved is None or solved.kind is not AttributeKind.RESULT:
         return attribute
-    return attribute + _SOLVED_SUFFIX
+    return attribute + SOLVED_SUFFIX
 
 
 def _build_projection(
@@ -607,7 +607,7 @@ def _build_one_name(cells: Cells) -> Cells:
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
     """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
     does."""
-    if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
+    if left is None or (right is not None and right.name == OBJECTIVE_WEIGHTING):
         return right
     return left
 

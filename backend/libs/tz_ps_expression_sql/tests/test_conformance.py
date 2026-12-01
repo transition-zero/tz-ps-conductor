@@ -42,19 +42,40 @@ FORMULAS = [
     "sum(where(not Generator.efficiency > 0.5, Generator.p))",
     "sum(where(Generator.efficiency > 0, Generator.p / Generator.efficiency))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+    "sum(Generator.p_max_pu)",
+    "mean(Generator.p * Generator.p_max_pu)",
+    "sum(Generator[carrier = 'wind'].p * Generator.carrier.co2_emissions)",
+    "sum(supply(Generator[carrier = 'wind']) * Generator.marginal_cost)",
+    "sum(Generator.marginal_cost / where(Generator.marginal_cost > 0, Generator.marginal_cost))",
+    "sum(where(where(Generator.efficiency > 0, Generator.p_nom) > 0, "
+    "Generator.p_nom / Generator.efficiency))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
-"""The last one is the run summary's CO₂ figure, which is why this epic exists."""
+"""The last one is the run summary's CO₂ figure, which is why this epic exists.
+
+Four of these hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
+component that stores no series and one that stores a series of nothing but gaps. The two
+with a filter read components that another part of the same formula does not. The two with
+a ``where`` inside a division read a divisor that the condition leaves out, so neither path
+refuses them.
+"""
 
 REFUSED_BY_BOTH = [
     "sum(supply(Generator) / Generator.efficiency)",
     "mean(supply(Generator) / Generator.efficiency)",
     "max(supply(Generator) / Generator.efficiency)",
+    "sum(Generator[name in ('g0', 'g2')].p + Generator.marginal_cost / Generator.efficiency)",
+    "sum(Generator[name in ('g2', 'g3')].p_nom_opt + Generator.marginal_cost "
+    "/ Generator.efficiency)",
 ]
 """A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
 one of these: the generator whose efficiency is zero holds no dispatch, so neither path
-takes that cell and both answer a number."""
+takes that cell and both answer a number.
+
+The last two hold a filter that keeps g1 out of the formula's own cells. A division reads
+only its own two sides, so g1's zero efficiency still refuses the whole formula.
+"""
 
 
 @pytest.mark.parametrize("text", FORMULAS)
@@ -62,6 +83,14 @@ def test_the_statement_answers_what_the_engine_answers(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
+
+
+def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(
+    validate_same_answer_at_zero_weight: Callable[[str], None],
+) -> None:
+    """A mean divides by the weight of the cells it counted, so cells that weigh nothing
+    answer nothing, not zero."""
+    validate_same_answer_at_zero_weight("mean(Generator.p)")
 
 
 @pytest.mark.parametrize("text", REFUSED_BY_BOTH)

@@ -124,12 +124,20 @@ already does.
 
 | Table | One row per | Columns |
 | --- | --- | --- |
-| `expression_series` | number of a series the version holds | `component_type`, `component_name`, `attribute`, `timestep_index`, `value` |
-| `expression_measures` | number of a measure a run wrote | `component_type`, `component_name`, `name`, `timestep_index`, `value` |
+| `expression_series` | value of a series the version holds | `component_type`, `component_name`, `attribute`, `timestep_index`, `value` |
+| `expression_measures` | component, measure and timestep a run wrote | `component_type`, `component_name`, `name`, `timestep_index`, `value` |
 
 An implementer must cover every series the version holds, whether it keeps it inline in its
-document or apart in parquet, and must leave out a row holding no number. On a version with
-no run values the measures table is there and empty.
+document or apart in parquet. A series carries a row for each value it holds, with `value`
+as NULL where it holds no number there: that row is what tells a series of nothing but gaps
+from a component that stores no series at all, which takes its one number instead.
+
+The measures table leaves out a row holding no number, and an implementer adds up the
+several rows one component can hold of one measure and timestep, which a framework writes
+once for each bus a branch connects. The adding belongs to the implementer, which knows how
+many of its rows carry a port: a statement that added them itself would hold one group for
+every component and timestep of the network, which measured at twice the memory. On a
+version with no run values the measures table is there and empty.
 
 ### The subset this part answers
 
@@ -137,7 +145,7 @@ no run values the measures table is there and empty.
 
 - a number;
 - a reference, with filters and one step through another component's reference;
-- a measure, with or without a selection;
+- a measure, with a selection;
 - `+`, `-`, `*`, `/`, unary minus and `abs`;
 - `where` with two arguments, whose condition holds comparisons joined by `and`, `or` and
   `not`.
@@ -154,6 +162,7 @@ Each refusal names itself. The ones worth knowing:
 | `objective()`, `total_timestep_weight()` | Neither is compiled yet |
 | A three-argument `where` | Its otherwise value needs an outer join |
 | A reference naming one component | It answers without the component dimension |
+| A measure with no selection, such as `sum(supply())` | It reads every component that holds the measure, across types |
 | A division inside a condition | Its refusal would be decided over the wrong cells |
 | A formula over two component types | Alignment across types is not compiled yet |
 | A step through a reference to a value that varies over time | See below |
@@ -165,25 +174,43 @@ Each refusal names itself. The ones worth knowing:
   answers `coalesce(sum(...), 0.0)` and is marked held whatever it summed; every other
   reduction over nothing holds nothing.
 - **A zero divisor refuses the whole formula.** Each division carries its own aggregate over
-  its own cells: the leaves its two sides read, and the leaves of each enclosing condition.
-  The engine decides from those cells alone, so a check over the whole formula's cells would
-  miss a refusal. A flagged division raises `DivisionByZeroError` at its operator's position.
+  its own cells, because the engine lines the two sides of a division up with each other
+  alone and decides from those cells. So a check carries three things of its own:
+
+  - the leaves its two sides read, and the leaves of each enclosing condition;
+  - the components those leaves' own references all match, which is wider than the whole
+    formula's axis wherever another part of the formula carries a filter;
+  - every `where` condition that leaves one of its cells out, whether that `where` encloses
+    the division or sits inside either of its sides.
+
+  A check over the whole formula's cells would miss a refusal the engine makes, and one
+  without the conditions inside its own sides would refuse a formula the engine answers. A
+  flagged division raises `DivisionByZeroError` at its operator's position, and
+  `tz_ps_conductor` turns that into the same `422 invalid-derived-values` the engine's
+  refusal answers.
 - **A sum scales a power and leaves an energy.** The plan counts how many times a value
   counts its timestep's hours, by the same rule `tz_ps_expressions.calculate_hours` applies.
   0 is a power, which a sum multiplies by the weighting; 1 is an energy, which it leaves. A
   mean divides the sum by the weight of every cell it counted.
 - **A bus price and money take the objective weighting**, and a value that reads one keeps
   it, as PyPSA's revenue does.
+- **A mean divides by the weight of the cells it counted**, so it holds a number only where
+  that weight is more than nothing. Counting the cells instead would answer a held zero for
+  a formula whose cells all sit at timesteps that weigh nothing.
 - **An attribute that can vary over time may be one number.** A stored leaf carries a
-  fallback: the number the component holds, or the framework's default. A component with no
-  stored row for that attribute takes that number at every timestep, and only such a
-  component does, so the stored rows stream as they are.
+  fallback: the number the component holds, or the framework's default. Only a component
+  that stores no series at all takes it, at every timestep. A component whose stored series
+  holds nothing but gaps holds no cell, because the engine reads a stored series as it is
+  and never falls back from it. That is why a gap is a row of the series table and not an
+  absent one.
 - **A step is resolved in Python.** `Generator.carrier.co2_emissions` becomes one number per
   generator before the statement runs, so the statement has no join to make and cannot be
   quadratic. That is why a step to a value varying over time is refused: it would need the
   join.
-- **A non-finite number is absent.** A stored document spells one as a string and the
-  statement drops a NaN, so neither reads as a wrong zero.
+- **A NaN is absent and an infinity is a number.** A stored document spells both as a
+  string, and the one reader of a stored series reads both; the statement then drops the
+  NaN and keeps the infinity, as the engine's `~isnan` does. So the same series answers
+  alike whether the version keeps it inline or in parquet.
 
 ### What a request does now
 
@@ -197,9 +224,12 @@ lock, one port call, and the one number through the same grouping code.
 
 ## Why this is not trivial
 
-The two paths must agree exactly, and three of the engine's rules are not what SQL does by
-default: a sum over nothing, a zero divisor, and which cells a refusal is decided over. The
-third was found by the generated suite and not by the table.
+The two paths must agree exactly, and several of the engine's rules are not what SQL does by
+default. A sum over nothing, a zero divisor, which cells a refusal is decided over, which
+components a division lines up, what a `where` inside a division leaves out, a stored series
+of nothing but gaps, an infinity held inline, and the weight a mean divides by: each is a
+place where the obvious statement answers a wrong number with no error. The generated suite
+and the council found most of them, not the readable table.
 
 Two more cost rules bind the statement. `backend/CLAUDE.md` records that an ordered
 aggregate over a whole object is bounded by nothing, which part 2's `GROUP BY` must respect,
@@ -208,13 +238,17 @@ and that a connection over the bridge filesystem takes its settings from
 
 ## Changes by package
 
+- `backend/libs/tz_ps_expressions`: five names published, so the plan applies the engine's
+  own rules instead of a copy of them: `calculate_hours`, `find_solved_attribute`,
+  `SOLVED_SUFFIX`, `OBJECTIVE_WEIGHTING` and `PRICE`.
 - `backend/libs/tz_ps_expression_sql/`: the new package, its subset test, its plan, its
   statement, its two conformance suites and its plan refusals.
 - `backend/libs/tz_ps_datawarehouse`: `read_expression_aggregate` and `ExpressionAggregate`
   on the contract and in all three backends, the shared answer reading
   (`_expression_answer.py`), the git and JSON path (`_expression_aggregates.py`), the
-  PostgreSQL path in `_crossings.py`, both wrappers, and the contract suite
-  `test_warehouse_expression_aggregates.py`.
+  PostgreSQL path in `_crossings.py`, both wrappers, the contract suite
+  `test_warehouse_expression_aggregates.py`, and `test_expression_measure_ports.py` for the
+  rows one component holds once per bus.
 - `backend/src/tz_ps_conductor`: the path choice in `value_queries.py`, the wiring in
   `project.py`, and `VersionValues.timestep_count`.
 - `backend/pyproject.toml`: the layers row and the three hand-kept lists.
@@ -236,6 +270,12 @@ frontend: the route, its body and its answer are as they were.
 | A scalar formula reads no series into memory | `values_query.py`: the in-memory series read raises if called |
 | Both paths answer one number alike through the route | `values_query.py`: the same request with the plan refused, and the two answers compared |
 | A mean of `opex` keeps the engine's start-up costs | `values_query.py`, which already held this and now proves the refusal |
+| A division's refusal is decided over its own cells | `test_conformance.py`: two formulas whose filter keeps the zero divisor's component out of the answer, and two whose `where` keeps it out of the division |
+| A stored series of nothing but gaps holds nothing | `test_conformance.py` on the fixture, and `test_warehouse_expression_aggregates.py` on each backend, inline and apart |
+| An infinity answers alike inline and apart | `test_warehouse_expression_aggregates.py`, on a version of its own |
+| A mean over cells that weigh nothing holds nothing | `test_conformance.py`, on a source whose every timestep weighs nothing |
+| A component's port rows are added before the formula reads them | `test_expression_measure_ports.py`: a `max` of a measure held twice per component, and the same with one row each |
+| A compiled zero divisor answers `422`, not `500` | `values_query.py`: the problem type and the operator's position |
 
 ## What this part leaves to a later one
 
@@ -246,32 +286,51 @@ frontend: the route, its body and its answer are as they were.
   spellings of one figure therefore take two paths, as they already do for a plain measure.
 - **The built-ins,** `curtailment`, `capacity_factor` and `market_value`.
 - **A three-argument `where`, `objective()`, `total_timestep_weight()`, a stepped reference
-  over time, and a formula over two component types.** Each is refused by name today.
+  over time, a formula over two component types, and a measure with no selection.** Each is
+  refused by name today.
 - **A figure worked out at a write,** which is what epic #2801 needs and what the compiled
   path makes nearly free.
 
 ## The measurement
 
-The CO₂ formula over a synthetic run-values parquet of the 2019 zonal network's size,
-2,643 generators by 8,760 snapshots, which is 23,152,680 values in a 225 MB file. Each run
-is a fresh process that reads the file already on disk, on an Apple Silicon Mac, on
-30 November 2026.
+**What was measured.** `read_expression_aggregate` of the git and JSON adapter, the call a
+read of a stored version makes, over synthetic parquet of the 2019 zonal network's size:
+2,643 generators by 8,760 snapshots, which is 23,152,680 values in a 191 MB run-values file
+and as many again in a 191 MB series file, both of random numbers so neither compresses
+away. Each run is a fresh process that reads the files already on disk, and binds the series
+and measures views as a stored version's read binds them. The warehouse's write path and git's
+extraction of a commit's blobs are not in it. On an Apple Silicon Mac, 1 December 2026, with
+a baseline process at 55 MiB.
 
-| DuckDB memory limit | Time | Peak RSS | Baseline |
-| --- | --- | --- | --- |
-| 1 GB | 1.15 s | 852 MiB | 68 MiB |
-| 256 MB | 1.92 s | 439 MiB | 68 MiB |
-| 128 MB | 1.96 s | 308 MiB | 69 MiB |
+The run summary's CO₂ figure, which reads one measure of 23,152,680 values:
 
-Two things this shows. **The peak follows the cap, not the network.** The engine's peak on a
-formula of this shape is measured at 3.8 GiB on the issue, and it grows with the network;
-this one is whatever the connection is allowed. **The formula answers at all,** which it
-does not through the engine: the measure read runs out of DuckDB memory there.
+| DuckDB memory limit | Time | Peak RSS |
+| --- | --- | --- |
+| 1 GB | 0.60 s | 862 MiB |
+| 256 MB | 0.86 s | 460 MiB |
+| 128 MB | 0.87 s | 330 MiB |
+
+A measure and a series joined, `sum(supply(Generator) * Generator.p_max_pu)`, which reads
+46,305,360 values as two relations joined on component and timestep:
+
+| DuckDB memory limit | Time | Peak RSS |
+| --- | --- | --- |
+| 1 GB | 1.68 s | 1,513 MiB |
+| 256 MB | 2.00 s | 597 MiB |
+| 128 MB | does not answer: out of DuckDB memory | |
+
+Three things these show. **The peak follows the cap, not the network.** The engine's peak on
+a formula of this shape is measured at 3.8 GiB on the issue and grows with the network; this
+one is roughly two to three times whatever the connection is allowed, so an operator sizing
+`storage.duckdb_memory_limit_bytes` must leave that headroom. **The CO₂ figure answers at
+all,** which it does not through the engine, where the measure read runs out of DuckDB
+memory. **Two 23 million row relations joined need more than a 128 MB cap,** so the cap is
+what bounds which formulas answer, not the network's size.
 
 The answer is the same number at each cap, to about 13 significant figures, and the same
-number the engine gives on the same values, to about 13 significant figures. The last digits
-move because DuckDB adds in a different order at each cap, which is why the conformance
-suites compare with a tolerance and not bit for bit.
+number the engine gives on the same values. The last digits move because DuckDB adds in a
+different order at each cap, which is why the conformance suites compare with a tolerance
+and not bit for bit.
 
 The script is not committed: it is a measurement, not a test. The tests that hold the
 property are the lowered cell limit and the in-memory series read in
