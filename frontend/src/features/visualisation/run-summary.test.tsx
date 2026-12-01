@@ -199,7 +199,7 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 		/>,
 	);
 
-	// Assert. The figures read must answer before the absence checks mean anything.
+	// Assert. This proves the client asked for the Calliope figures, not PyPSA's.
 	await waitFor(() => expect(asked).toContain("calliope"));
 	await waitFor(async () =>
 		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),

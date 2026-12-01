@@ -197,8 +197,6 @@ _Declared = TypeVar("_Declared", bound=FrameworkKeyed)
 
 
 def list_provided(declared: tuple[_Declared, ...], framework: str) -> list[_Declared]:
-    """Shared by the measures, the built-ins and the figures, so one spelling of a
-    framework name matches all three."""
     normalised = framework.strip().lower()
     return [held for held in declared if normalised in held.frameworks]
 

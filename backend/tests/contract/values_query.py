@@ -935,15 +935,19 @@ def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
     assert _series(answer) == [([], [50.0, 10.0, 5.0])]
 
 
-# peak_line_loading is left out: this network models transmission as Links, so it holds no
-# Line components, and the language then refuses the figure's division.
+# Two of the three scalar figures cannot run on this network, and each refusal is a 422
+# rather than a gap. peak_line_loading divides `Line.p0` by `Line.s_nom_opt`, and this
+# network models transmission as Links, so neither side matches a component.
+# co2_emissions steps through `Generator.carrier`, and this network leaves `sa_gas` with no
+# carrier, which refuses the whole formula.
 @pytest.mark.parametrize("name", ["curtailment"])
-def test_a_scalar_figure_s_declared_query_answers_exactly_one_number(
+def test_a_scalar_figure_s_declared_query_is_answered_on_a_solved_network(
     client: TestClient, solved: str, name: str
 ) -> None:
-    """A scalar figure takes an empty ``group_by`` and no aggregate, because its own
-    expression reduces its cells. The solve's own numbers are not the subject here; the
-    shape of the answer is."""
+    """The expression the figures read gives, sent as it describes, answers a number rather
+    than a refusal or a gap. That a scalar figure reduces its own cells is held by
+    ``test_a_scalar_figure_s_whole_expression_reduces_both_axes``, not here: this route
+    answers one number for an unreduced formula too, once ``group_by`` is empty."""
     # Arrange
     figure = _read_figure(client, name)
     assert figure["group_by"] is None
@@ -954,5 +958,5 @@ def test_a_scalar_figure_s_declared_query_answers_exactly_one_number(
 
     # Assert
     assert answer["keys"] == []
-    assert len(answer["series"]) == 1
-    assert len(answer["series"][0]["values"]) == 1
+    assert [len(held["values"]) for held in answer["series"]] == [1]
+    assert isinstance(answer["series"][0]["values"][0], (int, float))

@@ -65,7 +65,11 @@ export interface FigureDescription {
      * says what the number means.
      *
      * Where `group_by` is null, send this expression to `…/values:query` with an
-     * empty `group_by` and read the one number it answers. Where `group_by` names
+     * empty `group_by` and read the one number it answers. That query can still be
+     * refused: a figure is declared for a framework, not for one network, and a
+     * network may hold nothing the formula names. A network that models
+     * transmission as Links holds no `Line`, so the peak line loading figure
+     * answers 422 rather than a number. Where `group_by` names
      * a key, send this expression with that key and this figure's `aggregate`.
      * The formula then reduces nothing itself. A reduction removes the component
      * axis, and the query needs that axis to group the values.

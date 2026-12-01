@@ -165,7 +165,7 @@ nothing, and storing it from the start means the stored form never changes mid-s
 
 So part 2 stores `held_cells`, and part 5 carries it through the `values:query` answer and
 draws it in the tiles. A figure stored by part 2 and read by part 4 therefore needs no
-rewrite when part 5 lands.
+rewrite when part 5 merges.
 
 ### 17. Installed capacity by carrier is two grouped figures, one for each component type
 
@@ -183,13 +183,52 @@ today, over one row for each carrier instead of one row for each component.
 
 **A grouped figure's expression must not reduce its own cells.** `sum(Generator.p_nom)`
 answers a 1 by 1 grid whose `components` is None. The query needs that component axis to
-group the values, so it then fails with an `IndexError`. The two figures therefore declare the expression `Generator.p_nom` and
-`StorageUnit.p_nom`, and each declares `aggregate` as `sum`, which is what reduces each
-group. That is the same pair the chart preset of the same name already sends to
+group the values, so the route answers 422: "the formula has no components to group".
+
+The two figures therefore declare the expression `Generator.p_nom` and
+`StorageUnit.p_nom`. Each declares `aggregate` as `sum`, which reduces each group. That is the same pair the chart preset of the same name already sends to
 `values:query`: the value `Generator.p_nom`, the key `carrier` and the aggregate `sum`.
 
 A scalar figure is the other way round. Its own expression reduces its cells, and it
 declares no aggregate. Two tests hold the two halves of that rule.
+
+### 22. Which capacity "installed capacity" means on a solved version — **Open, for the owner**
+
+`Generator.p_nom` does not read the same number on every version. `_build_quantity` in
+`evaluation.py` sends every plain reference through `_find_solved_attribute`, which answers
+`p_nom_opt` where the type declares it and the version holds a result. So:
+
+- on a version with no successful solve, the figure reads the capacity a user entered;
+- on a solved version, it reads the capacity the solve chose.
+
+The Network overview shows the first today. `sumByCarrier` in `installed-capacity.tsx`
+reads each component's own `p_nom` field, which is the input whatever the solve did. So the
+figure as declared would change the number that screen shows, on a solved network only.
+
+The registry also declares both figures `is_result_figure=False`, which says the figure
+reads no result. That is true of the expression on an unsolved version and false on a
+solved one.
+
+- **Option A: keep the input reading.** The hook hides the results for an input figure, as
+  the request path hides them for an unsolved version, so the figure always answers the
+  entered capacity. The Network overview keeps the number it shows today, and
+  `is_result_figure=False` becomes true in every case. A client that sends the same
+  expression to `values:query` on a solved version still gets `p_nom_opt`, so the figure
+  and the live query disagree there.
+- **Option B: let it read the solved capacity,** and declare the two figures
+  `is_result_figure=True`. The figure then matches `values:query` on every version, and the
+  Network overview starts showing the optimised capacity on a solved network. That is
+  arguably the more useful number, and it is a change to what a user sees.
+- **Option C: declare two figures for each type,** the entered capacity and the optimised
+  one, and let the page choose. The most surface for the least settled need.
+
+**Recommendation: A.** This part of the epic moves where a number is worked out, not what
+it means, and the Network overview's number must not move under a user without a decision.
+Option B is a reasonable thing to want next, and it is a change of meaning, so it belongs
+to whoever owns the screen.
+
+**This decision blocks nothing in part 1**, which stores no figure and changes no screen.
+It must be settled before part 2 fills these two figures.
 
 Rejected: extending the language so a formula can read two component types, which is a
 change to the language's meaning and is out of scope; and storing the total alone, which
@@ -391,7 +430,8 @@ and a preset is a separate feature.
 ## Test plan
 
 - Each declared figure's expression parses and names only what its framework declares. A
-  scalar figure's expression reduces both axes, and a grouped figure's reduces neither. A misspelt name in the registry fails the suite rather than reaching
+  scalar figure's expression reduces both axes, and a grouped figure's reduces neither. A
+  misspelt name in the registry fails the suite rather than reaching
   a tile as a dash.
 - The warehouse contract suite asserts, on every backend, that each write path leaves every
   figure answering for the version it sits on: an edit of one generator's `p_nom` moves the
@@ -417,7 +457,7 @@ and a preset is a separate feature.
 - **#2800, the compiled aggregate.** Decision 3's optimisation, with a design of its own.
   This work does not wait for it. The CO₂ figure above about 2,600 generators does: the
   measure read inside a larger formula runs out of DuckDB memory, in the write and in the
-  filling job alike. Until #2800 lands, that figure stores "not worked out" on a network of
+  filling job alike. Until #2800 merges, that figure stores "not worked out" on a network of
   that size.
 - **Decision 2's read-set comparison,** sized in the hook's section above.
 - **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure

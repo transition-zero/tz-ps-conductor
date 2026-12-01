@@ -2901,7 +2901,11 @@ components:
             says what the number means.
 
             Where `group_by` is null, send this expression to `…/values:query` with an
-            empty `group_by` and read the one number it answers. Where `group_by` names
+            empty `group_by` and read the one number it answers. That query can still be
+            refused: a figure is declared for a framework, not for one network, and a
+            network may hold nothing the formula names. A network that models
+            transmission as Links holds no `Line`, so the peak line loading figure
+            answers 422 rather than a number. Where `group_by` names
             a key, send this expression with that key and this figure's `aggregate`.
             The formula then reduces nothing itself. A reduction removes the component
             axis, and the query needs that axis to group the values.
@@ -8728,9 +8732,9 @@ paths:
       description: |
         Each figure a network of this framework carries, with the formula that works it
         out, the unit its value is in, whether a solve's results are needed to work it
-        out, and the key it is grouped by. A figure is one named number the app shows as
-        a headline, such as the emissions of a solved network. Empty for a framework that
-        carries none.
+        out, the key it is grouped by, and how it reduces each group. A figure is one
+        named number the app shows as a headline, such as the emissions of a solved
+        network. Empty for a framework that carries none.
 
         This read answers what each figure is, never a value. To get a value, send the
         figure's `expression` to `…/values:query`, as `expression` describes.

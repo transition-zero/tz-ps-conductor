@@ -3885,7 +3885,7 @@ def get_framework_measures(
     description=(
         "The headline figures a network of this framework carries, each with the formula "
         "that works it out, the unit its value is in, whether a solve's results are needed "
-        "to work it out, and the key it is grouped by."
+        "to work it out, the key it is grouped by, and how it reduces each group."
     ),
 )
 def get_framework_figures(
