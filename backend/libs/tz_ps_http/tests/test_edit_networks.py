@@ -9,9 +9,10 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import McpSettings, build_mcp_server
-from tz_ps_models import ComponentKey
+from tz_ps_models import ComponentKey, ComponentModel, NetworkModel
 
 from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_warehouse
 
 CallTool = Callable[..., CallToolResult]
 _NETWORK = {"project": "iberia", "network": "zonal"}
@@ -584,3 +585,30 @@ def test_a_cascade_batch_passes_over_a_component_an_earlier_entry_removed(
         ("loads", "demand"),
     ]
     assert _version_numbers(held_network) == [1, 2]
+
+
+def test_remove_components_removes_a_component_stored_under_another_casing_of_its_type(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    Project.create("iberia")
+    stored = NetworkModel(
+        name="zonal", project_name="iberia", framework_name=tz_ps_pypsa.FRAMEWORK_NAME
+    )
+    # set_components, because adding one refuses a type not in its declared spelling,
+    # which an imported or older document can still hold.
+    stored.set_components([ComponentModel(component_type="bus", name="madrid")])
+    get_warehouse().networks.add(stored, "create network")
+
+    # Act
+    removed = _content(
+        _edit(
+            call_tool,
+            "remove_components",
+            {**_NETWORK, "components": [{"type": "Bus", "name": "madrid"}]},
+        )
+    )
+
+    # Assert
+    assert [gone["name"] for gone in removed["removed"]] == ["madrid"]
+    assert Project.get("iberia").get_network_record("zonal").component_counts == {}

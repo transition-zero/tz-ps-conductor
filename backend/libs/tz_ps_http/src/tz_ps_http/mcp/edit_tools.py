@@ -152,12 +152,13 @@ def add_edit_tools(server: MCPServer) -> None:
                 declared = get_declared_type(spellings, component["type"])
                 if _is_removed_by_cascade(removed, declared, component["name"]):
                     continue
+                stored = get_held_component(held, declared, component["name"])
                 if cascade:
                     removed.extend(
-                        held.remove_component_and_dependents(declared.name, component["name"])
+                        held.remove_component_and_dependents(stored.component_type, stored.name)
                     )
                 else:
-                    removed.append(held.remove_component(declared.name, component["name"]))
+                    removed.append(held.remove_component(stored.component_type, stored.name))
             for gone in removed:
                 held.validate_no_required_referrers(gone.component_type, gone.name)
             saved = held.save(
