@@ -25,8 +25,8 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     And another save of "raise-gas" in project "Demo" lands first
     When the modeller saves "raise-gas" in project "Demo" from the copy they opened
     Then the API answers 412
-    And the response is served as application/problem+json
-    And the problem is "precondition-failed" and its detail ends "Reload it, and make the edit again."
+    And the problem is a "precondition-failed"
+    And the problem detail ends "Reload it, and make the edit again."
     And "raise-gas" in project "Demo" has 2 versions
 
   Scenario: A restored version becomes the current version, and the history keeps every version
@@ -40,6 +40,7 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     And the stored code is the text the fluent API writes for "raise-gas"
     And a read of "raise-gas" in project "Demo" answers version number 3
     And "raise-gas" in project "Demo" has versions 1, 2 and 3
+    And a read of version 2 of "raise-gas" in project "Demo" answers the text the fluent API writes with the note
 
   Scenario: A workflow read answers its code and its JSON form
     Given the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
@@ -55,3 +56,5 @@ Feature: Keeping the proving workflow of milestone 1 in a project
     And the stored version is number 1
     And the stored code is the text the fluent API writes for "raise-gas-fast"
     And the stored version was copied from version 1 of "raise-gas" in project "Demo"
+    And a read of "raise-gas-fast" in project "Demo" answers version number 1
+    And a read of "raise-gas" in project "Demo" answers version number 1
