@@ -17,6 +17,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import (
     ComponentsChange,
+    ProjectNotFoundError,
     PutComponent,
     VersionConflictError,
     WarehouseKind,
@@ -993,3 +994,17 @@ def test_a_create_naming_its_own_name_among_its_attributes_is_refused(project: P
     # Act / Assert
     with pytest.raises(ComponentEditRefusedError, match="name"):
         project.update_components_from_edits("baseline", edits)
+
+
+def test_a_network_whose_project_was_deleted_answers_no_results(project: Project) -> None:
+    """A caller reads whether a network has results through its project, and a project
+    another caller deleted is not there to answer."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+
+    # Act
+    project.delete(cascade=True)
+
+    # Assert
+    with pytest.raises(ProjectNotFoundError):
+        network.has_results()

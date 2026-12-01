@@ -33,6 +33,7 @@ from pydantic import (
     model_serializer,
     model_validator,
 )
+from pydantic.fields import FieldInfo
 from pydantic_core import InitErrorDetails
 
 from tz_ps_models.errors import (
@@ -342,12 +343,14 @@ class ComponentModel(NamedModel):
         # path sets the field it writes. ``unmapped`` always, because it is the one field
         # whose value a caller changes in place rather than by assignment.
         held = self.__dict__
-        set_fields = {*self.__pydantic_fields_set__, "unmapped"} & type(self).model_fields.keys()
+        fields = type(self).model_fields
+        set_fields = {*self.__pydantic_fields_set__, "unmapped"} & fields.keys()
         # `del` on a declared field leaves its name in the set and takes its value out of
         # __dict__, so a mark that read the value would raise rather than change.
         return tuple(
             (name, _build_value_mark(held[name]) if name in held else _DELETED)
             for name in sorted(set_fields)
+            if name not in held or not _is_the_field_default(fields[name], held[name])
         )
 
     @model_serializer(mode="wrap")
@@ -998,6 +1001,15 @@ class _HeldArray:
 
     def __hash__(self) -> int:
         return id(self._values)
+
+
+def _is_the_field_default(field: FieldInfo, value: Any) -> bool:
+    """A field set to what it holds unset says nothing, and ``__eq__`` compares the values
+    rather than which fields were set, so the mark must read them the same way."""
+    if field.default_factory is not None:
+        return False
+    default = field.get_default()
+    return type(default) is type(value) and bool(default == value)
 
 
 def _build_mapping_mark(held: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:

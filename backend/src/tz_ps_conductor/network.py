@@ -648,25 +648,29 @@ class Network:
 
     @property
     def project(self) -> Project:
-        """The project this network belongs to.
-
-        A handle built again each time when this network was read through one, which saves
-        the existence check the factory would make and leaves no record held: a caller reads
-        the record through this, and another writer may have changed it since.
-        """
+        """The project this network belongs to, read for each call: a caller reads its
+        record and whether it is still there, and another caller may have deleted it or
+        changed it since this network was read."""
         from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
-        factory = self._projects or Project.build_default_factory()
-        held = self._project
-        if held is not None and held.name == self.project_name:
-            return factory.build_handle(self.project_name)
-        return factory.get(self.project_name)
+        return (self._projects or Project.build_default_factory()).get(self.project_name)
 
     @project.setter
     def project(self, project: Project) -> None:
         self._model.project_name = project.name
+
+    def _get_the_project_this_network_was_read_through(self) -> Project:
+        """For a write that the read already proved the project for, which asks whether it
+        exists no second time. Reads nothing of its record, which another caller can change.
+        """
+        from tz_ps_conductor.project import Project  # local import: see `project` above.
+
+        held = self._project
+        if held is not None and held.name == self.project_name:
+            return held
+        return (self._projects or Project.build_default_factory()).get(self.project_name)
 
     @property
     def name(self) -> str:

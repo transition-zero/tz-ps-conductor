@@ -2079,12 +2079,6 @@ class ProjectFactory:
             raise ProjectNotFoundError(name)
         return Project(name, self)
 
-    def build_handle(self, name: str) -> Project:
-        """A project this factory does not check for, holding no record, for a caller that
-        read one already. Each handle reads the record itself, so one that holds a record
-        cannot answer a caller after another writer changed it."""
-        return Project(name, self)
-
     def get_project_record(self, name: str) -> ProjectRecord:
         return self.warehouse.projects.get(name)
 

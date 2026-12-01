@@ -334,7 +334,7 @@ class NetworkWithoutSeriesValues(Network):
         assert read is not None
         if not self._holds_changes(change):
             return read
-        info = self.project.update_components(
+        info = self._get_the_project_this_network_was_read_through().update_components(
             self.name,
             change,
             title=title,

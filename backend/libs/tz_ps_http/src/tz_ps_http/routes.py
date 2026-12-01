@@ -2069,7 +2069,7 @@ def create_component(
                     component_type=declared.name,
                     name=body.name,
                     attributes=dict(body.attributes),
-                    refused_attributes=list_numbers_json_cannot_carry(body.attributes),
+                    refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
                 )
             ],
             title=f"add {component_type} {body.name}",
@@ -2576,7 +2576,7 @@ def _build_component_edit(
         attributes=_build_edit_attributes(body),
         new_name=body.name if "name" in body.model_fields_set else None,
         removes_dependents=operation.cascade,
-        refused_attributes=list_numbers_json_cannot_carry(body.attributes),
+        refused_attributes=tuple(list_numbers_json_cannot_carry(body.attributes)),
     )
 
 

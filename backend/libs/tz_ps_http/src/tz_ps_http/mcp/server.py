@@ -59,9 +59,9 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
 from tz_ps_http.component_checks import (
+    list_numbers_json_cannot_carry,
     validate_component_name,
     validate_no_series,
-    validate_numbers_json_cannot_carry,
 )
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
@@ -407,12 +407,12 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         attributes = component.get("attributes", {})
         validate_component_name(name)
         validate_no_series(attributes, f"{declared.name} {name!r}")
-        validate_numbers_json_cannot_carry(declared.name, name, attributes)
         return ComponentEdit(
             kind=ComponentEditKind.CREATE,
             component_type=declared.name,
             name=name,
             attributes=attributes,
+            refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
         )
 
     @server.tool(annotations=_REPLACES)
@@ -526,7 +526,11 @@ def _build_framework_choice(frameworks: type[StrEnum]) -> Callable[[_Tool], _Too
 
 
 def _build_version_note(ctx: Context) -> str:
-    request = ctx.request_context.request
+    try:
+        request = ctx.request_context.request
+    except ValueError:
+        # A tool called outside a request, which FastMCP allows, carries no note either.
+        return ""
     # An in-memory client sends no HTTP request, so its versions carry no note.
     return build_request_note(request) if isinstance(request, Request) else ""
 

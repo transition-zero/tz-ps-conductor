@@ -286,3 +286,20 @@ def test_a_component_built_again_from_its_stored_body_marks_its_curve_as_unchang
 
     # Assert
     assert again.build_change_mark() == held.build_change_mark()
+
+
+def test_a_declared_field_set_to_what_it_holds_unset_leaves_the_mark() -> None:
+    """``__eq__`` compares the values a component holds, not which of its fields were set,
+    so clearing a declared attribute the component never held changes nothing. An extra is
+    not the same: a body that holds the name with no value is not the body without it, and
+    ``__eq__`` says so."""
+    # Arrange
+    component = _Declared(name="g", component_type="Generator")
+    before = component.build_change_mark()
+    assert component == _Declared(name="g", component_type="Generator", p_nom=None)
+
+    # Act
+    component.p_nom = None
+
+    # Assert
+    assert component.build_change_mark() == before

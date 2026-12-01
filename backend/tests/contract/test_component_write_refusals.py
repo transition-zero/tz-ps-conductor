@@ -139,10 +139,11 @@ def test_one_refusal_carries_what_json_cannot_hold_and_what_the_framework_refuse
 
         # Assert
         assert answer.status_code == 422, answer.text
-        assert {error["location"] for error in answer.json()["errors"]} == {
+        # In the body's own order, which is where a client reads them.
+        assert [error["location"] for error in answer.json()["errors"]] == [
             "operations[0].p_nom",
             "operations[0].p_nom_max",
-        }
+        ]
 
 
 def test_a_create_of_a_component_that_exists_says_so_though_json_refused_a_number(
@@ -194,3 +195,33 @@ def test_a_batch_answers_its_first_operation_though_a_later_one_sends_infinity(
         # Assert
         assert answer.status_code == 404, answer.text
         assert answer.json()["errors"][0]["location"] == "operations[0].name"
+
+
+def test_a_refusal_lists_what_the_framework_refuses_then_the_rest_as_they_were_sent(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """The create names no bus, so the framework refuses that and never reaches the curve
+    holding a boolean. The boolean and the number JSON cannot carry then reach the client in
+    the order its own body held them."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = client.post(
+            _BATCH,
+            content=(
+                '{"operations": [{"op": "create", "type": "generators", "name": "coal", '
+                '"body": {"p_nom_max": Infinity, "marginal_cost": {"0": true}}}]}'
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert [error["location"] for error in answer.json()["errors"]] == [
+            "operations[0].bus",
+            "operations[0].p_nom_max",
+            "operations[0].marginal_cost",
+        ]
