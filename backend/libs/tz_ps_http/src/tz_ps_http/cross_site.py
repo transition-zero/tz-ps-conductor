@@ -9,7 +9,7 @@ from starlette.requests import Request
 from starlette.responses import Response
 from starlette.types import ASGIApp, Receive, Scope, Send
 
-from tz_ps_http.config import HttpServerConfig
+from tz_ps_http.config import HttpServerConfig, parse_host_name
 
 # Exactly these names, not the whole 127.0.0.0/8 range: a rebinding attack can point a
 # domain at any address in it.
@@ -32,7 +32,7 @@ class Refusal:
 
 
 def is_loopback_host(host: str) -> bool:
-    return host.strip("[]") in LOOPBACK_NAMES
+    return host.strip("[]").lower() in LOOPBACK_NAMES
 
 
 @dataclass(frozen=True)
@@ -48,7 +48,7 @@ class CrossSitePolicy:
     def find_refusal(self, method: str, headers: Iterable[tuple[bytes, bytes]]) -> Refusal | None:
         values = _build_header_values(headers)
         host = values.get("host", [])
-        if len(host) != 1 or _as_host_name(host[0]) not in self.hosts:
+        if len(host) != 1 or parse_host_name(host[0]) not in self.hosts:
             return Refusal(
                 RefusalKind.MISDIRECTED,
                 f"this server does not answer for the host {', '.join(host) or '(none)'!r}",
@@ -79,7 +79,7 @@ class CrossSitePolicy:
 def build_cross_site_policy(config: HttpServerConfig) -> CrossSitePolicy | None:
     """None, so no check, for a server bound to another address with no
     ``allowed_hosts``: its ``Host`` is whatever name the proxy in front of it uses."""
-    hosts = {name for entry in config.allowed_hosts if (name := _as_host_name(entry))}
+    hosts = {name for entry in config.allowed_hosts if (name := parse_host_name(entry))}
     loopback = is_loopback_host(config.host)
     if loopback:
         hosts.update(LOOPBACK_NAMES)
@@ -119,21 +119,6 @@ def _build_header_values(headers: Iterable[tuple[bytes, bytes]]) -> dict[str, li
     for name, value in headers:
         values.setdefault(name.decode("latin-1").lower(), []).append(value.decode("latin-1"))
     return values
-
-
-def _as_host_name(value: str) -> str | None:
-    """The lower-case name in a ``Host`` header, without brackets or port. Names are
-    compared whole, so ``localhost.evil.example`` is not ``localhost``."""
-    if value.startswith("["):
-        name, bracket, rest = value[1:].partition("]")
-        if not bracket or ":" not in name:
-            return None
-    else:
-        name, colon, port = value.partition(":")
-        rest = colon + port
-    if rest and not (rest.startswith(":") and rest[1:].isascii() and rest[1:].isdigit()):
-        return None
-    return name.lower() or None
 
 
 def _as_origin(value: str) -> _Origin | None:

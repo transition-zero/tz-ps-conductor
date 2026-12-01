@@ -141,7 +141,7 @@ def test_a_trusted_origin_wins_over_cross_site_fetch_metadata() -> None:
     )
 
 
-@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "::1", "[::1]"])
+@pytest.mark.parametrize("host", ["127.0.0.1", "localhost", "LocalHost", "::1", "[::1]"])
 def test_a_loopback_bind_is_checked(host: str) -> None:
     policy = build_cross_site_policy(HttpServerConfig(host=host))
 

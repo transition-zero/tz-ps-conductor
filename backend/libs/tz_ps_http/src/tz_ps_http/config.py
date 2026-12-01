@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import ClassVar
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from tz_ps_models import Config
 
 DEFAULT_HOST = "127.0.0.1"
@@ -14,6 +14,21 @@ GRACEFUL_SHUTDOWN_SECONDS = 5
 DEFAULT_MAX_IMPORT_BYTES = 1 << 30
 DEFAULT_LIVE_EVALUATION_MAX_VALUES = 250_000
 DEFAULT_LIVE_EVALUATION_MAX_COMPONENTS = 1_000
+
+
+def parse_host_name(value: str) -> str | None:
+    """The lower-case name in a ``Host`` header, without brackets or port. Names are
+    compared whole, so ``localhost.evil.example`` is not ``localhost``."""
+    if value.startswith("["):
+        name, bracket, rest = value[1:].partition("]")
+        if not bracket or ":" not in name:
+            return None
+    else:
+        name, colon, port = value.partition(":")
+        rest = colon + port
+    if rest and not (rest.startswith(":") and rest[1:].isascii() and rest[1:].isdigit()):
+        return None
+    return name.lower() or None
 
 
 class HttpServerConfig(Config):
@@ -39,3 +54,13 @@ class HttpServerConfig(Config):
     )
     """Components above which a network is not worked out on each pause in typing, however
     few its timesteps: the time a draft takes follows the component count."""
+
+    # An entry that cannot be read would otherwise be dropped, and a list left empty
+    # turns both checks off on a non-loopback host.
+    @field_validator("allowed_hosts")
+    @classmethod
+    def _check_allowed_hosts(cls, hosts: list[str]) -> list[str]:
+        unreadable = [host for host in hosts if parse_host_name(host) is None]
+        if unreadable:
+            raise ValueError(f"allowed_hosts: not a host name: {unreadable}")
+        return hosts
