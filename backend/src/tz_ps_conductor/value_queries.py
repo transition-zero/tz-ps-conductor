@@ -4,7 +4,7 @@ key values of their rows, and the plain-measure path that leaves the grouping to
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import NamedTuple
@@ -538,10 +538,12 @@ def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
     )
 
 
-def _find_measure_call(expression: Expression) -> Measure | None:
+def _find_measure_call(
+    expression: Expression, find: Callable[[str], Measure | None] = find_measure
+) -> Measure | None:
     if not isinstance(expression, Call) or expression.over is not None:
         return None
-    measure = find_measure(expression.function)
+    measure = find(expression.function)
     if measure is None:
         return None
     arguments = expression.arguments
@@ -740,7 +742,7 @@ def _get_group_key(key: str, component_type: str, values: VersionValues, framewo
 
 
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
-    measure = _find_measure_call(expression)
+    measure = _find_measure_call(expression, lambda name: find_measure(name) or find_built_in(name))
     if measure is not None:
         return measure.get_unit(framework)
     if not isinstance(expression, Quantity):

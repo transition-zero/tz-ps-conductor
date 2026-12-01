@@ -51,10 +51,11 @@ export function AddMenu({
 				variant="outline"
 				disabled={disabled}
 				onClick={onRepeat}
+				title={t`Add ${one}`}
 				className={cn(OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
-				{t`Add ${one}`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger

@@ -495,6 +495,20 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 
 
 @pytest.mark.parametrize(
+    ("built_in", "unit"),
+    [("curtailment", "MWh"), ("capacity_factor", "p.u."), ("market_value", "currency/MWh")],
+)
+def test_a_built_in_answers_its_unit(
+    client: TestClient, solved: str, built_in: str, unit: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": f"{built_in}(Generator)", "group_by": ["component"]})
+
+    # Assert
+    assert answer["unit"] == unit
+
+
+@pytest.mark.parametrize(
     ("body", "entered"),
     [
         pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),

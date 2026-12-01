@@ -51,6 +51,7 @@ import {
 	requiredEmpty,
 	requiredMessage,
 	seriesLabel,
+	seriesStepsLabel,
 	stepsOf,
 	type TypeSeries,
 	tickId,
@@ -275,11 +276,22 @@ const chipLook = (draft: boolean) =>
 			: "border-border-strong bg-card text-foreground-secondary",
 	);
 
-function SeriesChipFace({ text, draft }: { text: string; draft: boolean }) {
+function SeriesChipFace({
+	text,
+	short,
+	draft,
+}: {
+	text: string;
+	short: string;
+	draft: boolean;
+}) {
 	return (
-		<span className={chipLook(draft)}>
+		<span className={chipLook(draft)} title={text}>
 			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{text}</span>
+			<span className="sr-only">{text}</span>
+			<span aria-hidden className="truncate">
+				{short}
+			</span>
 		</span>
 	);
 }
@@ -288,6 +300,7 @@ function SeriesChip({
 	row,
 	field,
 	text,
+	short,
 	draft,
 	onOpen,
 	savedSteps,
@@ -295,6 +308,7 @@ function SeriesChip({
 	row: DraftRow;
 	field: FieldDescription;
 	text: string;
+	short: string;
 	draft: boolean;
 	onOpen: () => void;
 	savedSteps: number | undefined;
@@ -303,11 +317,12 @@ function SeriesChip({
 	const opens = use(SeriesOpensContext);
 	const opened = use(SeriesOpenedContext);
 	if (opens !== undefined && !opens(row, field))
-		return <SeriesChipFace text={text} draft={draft} />;
+		return <SeriesChipFace text={text} short={short} draft={draft} />;
 	const open = opened?.row === row.key && opened.field === field.name;
 	const chip = (
 		<button
 			type="button"
+			aria-label={text}
 			aria-expanded={open}
 			onClick={(event) => {
 				event.stopPropagation();
@@ -321,7 +336,7 @@ function SeriesChip({
 			)}
 		>
 			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{text}</span>
+			<span className="truncate">{short}</span>
 		</button>
 	);
 	return card === undefined ? (
@@ -363,11 +378,13 @@ const seriesShownOn = (
 
 type Words = {
 	series: (steps: number) => string;
+	steps: (steps: number) => string;
 };
 
 // What a cell shows: its series, its own value, the field's default, or nothing.
 type Shown =
-	| { kind: "series"; text: string }
+	// `short` is the chip's face; `text` names it and is what a copy takes.
+	| { kind: "series"; text: string; short: string }
 	| { kind: "value" | "default"; text: string; value: unknown }
 	| { kind: "none" };
 
@@ -380,7 +397,12 @@ function shownOf(
 	words: Words,
 ): Shown {
 	const steps = stepsOf(series, field.name, key);
-	if (steps !== undefined) return { kind: "series", text: words.series(steps) };
+	if (steps !== undefined)
+		return {
+			kind: "series",
+			text: words.series(steps),
+			short: words.steps(steps),
+		};
 	const own = isSet(row, field.name);
 	const value = own ? row[field.name] : field.default;
 	if (hasNoValue(field, value)) return { kind: "none" };
@@ -421,26 +443,19 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 7px a character of the header's 12.5px type, plus padding, the filter button
-// and the ⓘ; a series label needs 190.
-function columnWidth(
-	field: FieldDescription,
-	series: TypeSeries,
-	counted: boolean,
-): number {
-	return Math.max(
-		headerWidth(field, counted),
-		Object.hasOwn(series, field.name) ? 190 : 136,
-	);
+// About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
+// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
+function columnWidth(field: FieldDescription, counted: boolean): number {
+	return Math.max(headerWidth(field, counted), 136);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription, counted = false): number {
 	return (
-		headerOf(field).length * 7.5 +
-		72 +
-		(hasFieldHelp(field) ? 30 : 0) +
-		(counted ? 80 : 0)
+		headerOf(field).length * 6.5 +
+		90 +
+		(hasFieldHelp(field) ? 20 : 0) +
+		(counted ? 36 : 0)
 	);
 }
 
@@ -789,6 +804,7 @@ export function ComponentGrid({
 	const columns = useMemo(() => {
 		const words: Words = {
 			series: seriesLabel,
+			steps: seriesStepsLabel,
 		};
 		const seriesOf = (field: FieldDescription, row: DraftRow) =>
 			seriesShownOn(series, field, row);
@@ -842,6 +858,8 @@ export function ComponentGrid({
 							{counted > 0 && (
 								<Badge
 									variant="outline"
+									title={t`${i18n.number(counted)} series`}
+									className="px-1"
 									{...(seriesLink && {
 										render: (
 											<Link
@@ -853,7 +871,7 @@ export function ComponentGrid({
 									})}
 								>
 									<ChartLineIcon />
-									{t`${i18n.number(counted)} series`}
+									<span className="sr-only">{t`${i18n.number(counted)} series`}</span>
 								</Badge>
 							)}
 							{hasFieldHelp(field) && (
@@ -917,12 +935,16 @@ export function ComponentGrid({
 						cell.kind === "none" ? (
 							<span className="text-foreground-faint">—</span>
 						) : cell.kind === "series" ? (
-							<span data-slot="series-cell" className="flex w-full min-w-0">
+							<span
+								data-slot="series-cell"
+								className="flex h-full w-full min-w-0 items-center"
+							>
 								{opensSeries ? (
 									<SeriesChip
 										row={data}
 										field={field}
 										text={cell.text}
+										short={cell.short}
 										draft={held}
 										onOpen={() => openSeries.current?.(data, field)}
 										savedSteps={
@@ -932,7 +954,11 @@ export function ComponentGrid({
 										}
 									/>
 								) : (
-									<SeriesChipFace text={cell.text} draft={held} />
+									<SeriesChipFace
+										text={cell.text}
+										short={cell.short}
+										draft={held}
+									/>
 								)}
 							</span>
 						) : (
@@ -1014,7 +1040,7 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, series, counted > 0),
+				initialWidth: columnWidth(field, counted > 0),
 				minWidth: headerWidth(field, counted > 0),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {

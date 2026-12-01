@@ -193,6 +193,15 @@ async function settle() {
 	act(() => fireMapEvent("onIdle", {}));
 }
 
+// The inspector follows a new version only at the map's idle after it draws that
+// version, so an idle fired before the map's read lands leaves the inspector behind.
+async function settleAt(queryClient: QueryClient, version: string) {
+	await waitFor(() =>
+		expect(queryClient.getQueryData(mapKeyAt(version))).toBeDefined(),
+	);
+	await settle();
+}
+
 // The panel is named for its component in view mode, and "Edit <name>" in the form.
 const inspector = (name: string) =>
 	screen.findByRole("complementary", {
@@ -1305,7 +1314,7 @@ test("when the network moves on, an open inspector reads the new version, and sa
 		}),
 	);
 
-	await settle();
+	await settleAt(queryClient, "v3");
 
 	// Assert
 	expect(await panel.findByText("Component not found")).toBeVisible();
@@ -2714,13 +2723,14 @@ test("when the network moves on, focus in a field moves to the inspector, so Esc
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await settle();
+	await settleAt(queryClient, "v3");
 	await waitFor(() =>
-		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
-			"v3",
-		),
+		expect(
+			queryClient.getQueryData(
+				getListComponentsQueryKey("gb", "zonal", "buses", { version: "v3" }),
+			),
+		).toBeDefined(),
 	);
-	await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 	// Assert
 	expect(
@@ -2806,7 +2816,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await settle();
+	await settleAt(queryClient, "v3");
 	await panel.findByText(/^Time series/);
 	await userEvent.keyboard("{Escape}");
 
@@ -2856,7 +2866,7 @@ test("a component deleted when the network moves on keeps focus in the inspector
 			queryKey: getGetNetworkQueryKey("gb", "zonal"),
 		}),
 	);
-	await settle();
+	await settleAt(queryClient, "v3");
 	await within(aside).findByText("Component not found");
 
 	// Assert
@@ -3873,10 +3883,7 @@ describe("editing", () => {
 					queryKey: getGetNetworkQueryKey("gb", "zonal"),
 				}),
 			);
-			await waitFor(() =>
-				expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
-			);
-			await settle();
+			await settleAt(queryClient, "v3");
 		};
 	};
 
@@ -4165,7 +4172,7 @@ describe("editing", () => {
 					was && { ...was, version_id: "v3" },
 			);
 		});
-		await settle();
+		await settleAt(queryClient, "v3");
 
 		// Assert
 		const apply = within(aside).getByRole("button", { name: "Apply to draft" });
@@ -4302,10 +4309,7 @@ describe("editing", () => {
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
 		);
-		await waitFor(() =>
-			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
-		);
-		await settle();
+		await settleAt(queryClient, "v3");
 	};
 	let current = "v2";
 	const serveMovingNetwork = ({ seriesFail = true } = {}) => {
@@ -4420,10 +4424,7 @@ describe("editing", () => {
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
 		);
-		await waitFor(() =>
-			expect(queryClient.getQueryData(mapKeyAt("v3"))).toBeDefined(),
-		);
-		await settle();
+		await settleAt(queryClient, "v3");
 
 		// Assert
 		expect(power).toBeVisible();
@@ -4618,7 +4619,7 @@ describe("editing", () => {
 					was && { ...was, version_id: "v3" },
 			);
 		});
-		await settle();
+		await settleAt(queryClient, "v3");
 		await waitFor(() => {
 			expect(queryClient.getQueryData(linesKeyAt("v3"))).toBeDefined();
 			expect(seriesAsked).toContain("v3");
@@ -4692,7 +4693,7 @@ describe("editing", () => {
 					was && { ...was, version_id: "v3" },
 			);
 		});
-		await settle();
+		await settleAt(queryClient, "v3");
 		await waitFor(() => {
 			expect(queryClient.getQueryData(linesKeyAt("v3"))).toBeDefined();
 			expect(seriesAsked).toContain("v3");

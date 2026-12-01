@@ -8,7 +8,9 @@ export function trapTab(
 	const all = [...root.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
 		(element) =>
 			element.tabIndex >= 0 &&
-			!element.hasAttribute("data-base-ui-focus-guard"),
+			!element.hasAttribute("data-base-ui-focus-guard") &&
+			// A control a container or media query hides takes no focus.
+			element.checkVisibility?.() !== false,
 	);
 	const first = all[0];
 	const last = all.at(-1);
