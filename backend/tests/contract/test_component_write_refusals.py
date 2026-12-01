@@ -115,3 +115,82 @@ def test_a_batch_sending_an_infinite_number_is_refused(
         # Assert
         assert answer.status_code == 422, answer.text
         assert answer.json()["errors"][0]["location"] == "operations[0].p_nom_max"
+
+
+def test_one_refusal_carries_what_json_cannot_hold_and_what_the_framework_refuses(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A client that sends two bad attributes reads both in one answer, rather than sending
+    the request again to find the second."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = client.post(
+            _BATCH,
+            content=(
+                '{"operations": [{"op": "create", "type": "generators", "name": "coal", '
+                '"body": {"bus": "zone_1", "p_nom": "abc", "p_nom_max": Infinity}}]}'
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert {error["location"] for error in answer.json()["errors"]} == {
+            "operations[0].p_nom",
+            "operations[0].p_nom_max",
+        }
+
+
+def test_a_create_of_a_component_that_exists_says_so_though_json_refused_a_number(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """The framework answers first, so a client reads that the component exists."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = client.post(
+            components_url("generators"),
+            content=(
+                '{"component_type": "Generator", "name": "gas", "bus": "zone_1", '
+                '"p_nom_max": Infinity}'
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+
+        # Assert
+        assert answer.status_code == 409, answer.text
+        assert answer.json()["type"] == "/problems/component-exists"
+
+
+def test_a_batch_answers_its_first_operation_though_a_later_one_sends_infinity(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A number JSON cannot carry is refused where the edit applies, so an earlier edit's
+    refusal still comes first."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = client.post(
+            _BATCH,
+            content=(
+                '{"operations": [{"op": "update", "type": "generators", '
+                '"name": "nowhere", "body": {"p_nom": 1.0}}, '
+                '{"op": "update", "type": "generators", "name": "gas", '
+                '"body": {"p_nom_max": Infinity}}]}'
+            ),
+            headers={"Content-Type": "application/json"},
+        )
+
+        # Assert
+        assert answer.status_code == 404, answer.text
+        assert answer.json()["errors"][0]["location"] == "operations[0].name"

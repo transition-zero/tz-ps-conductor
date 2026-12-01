@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
-    PARSED_DOCUMENT_CACHE_BYTES,
-)
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
+
+PARSED_DOCUMENT_CACHE_BYTES = 32 * 1024 * 1024
+"""Per warehouse, counted in the JSON each held document was parsed from. Here rather than
+in the adapter, because this module must import no adapter."""
 
 
 class GitSettings(WarehouseSettings):

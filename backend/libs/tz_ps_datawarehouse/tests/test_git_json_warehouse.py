@@ -25,6 +25,7 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _components_change
 from tz_ps_datawarehouse.adapters.outbound._run_values import write_merged_run_values
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
@@ -1507,11 +1508,14 @@ class TestDocumentPasses:
 
 
 def _count_document_passes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Every pass a save makes, wherever it starts. Each module imported the function by
+    name, so a patch of one module's own name leaves the other module's pass uncounted."""
     counted: list[int] = []
 
     def counting(document: Mapping[str, Any]) -> dict[str, Any]:
         counted.append(len(document.get("components", ())))
         return document_without_results(document)
 
-    monkeypatch.setattr(f"{git_json_network_warehouse.__name__}.document_without_results", counting)
+    for module in (git_json_network_warehouse, _components_change):
+        monkeypatch.setattr(f"{module.__name__}.document_without_results", counting)
     return counted

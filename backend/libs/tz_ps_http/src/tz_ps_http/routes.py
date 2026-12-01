@@ -212,9 +212,9 @@ from tz_ps_conductor.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
+    list_numbers_json_cannot_carry,
     validate_component_name,
     validate_no_series,
-    validate_numbers_sent_as_json,
 )
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import build_request_note, get_correlation_id
@@ -2060,7 +2060,6 @@ def create_component(
     read = _get_batch_read(holder, name)
     declared = _get_path_component_type(read.spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    validate_numbers_sent_as_json(declared.name, body.name, body.attributes)
     with _validate_if_match(if_match), _locate_the_item_refusal():
         outcome = holder.update_components_from_edits(
             name,
@@ -2070,6 +2069,7 @@ def create_component(
                     component_type=declared.name,
                     name=body.name,
                     attributes=dict(body.attributes),
+                    refused_attributes=list_numbers_json_cannot_carry(body.attributes),
                 )
             ],
             title=f"add {component_type} {body.name}",
@@ -2569,7 +2569,6 @@ def _build_component_edit(
     body = operation.body or schemas.ComponentUpdate()
     if "component_type" in body.model_fields_set:
         _validate_component_type_matches(declared, body.component_type)
-    validate_numbers_sent_as_json(declared.name, operation.name, body.attributes)
     return ComponentEdit(
         kind=_EDIT_KIND_BY_OPERATION[operation.op],
         component_type=declared.name,
@@ -2577,6 +2576,7 @@ def _build_component_edit(
         attributes=_build_edit_attributes(body),
         new_name=body.name if "name" in body.model_fields_set else None,
         removes_dependents=operation.cascade,
+        refused_attributes=list_numbers_json_cannot_carry(body.attributes),
     )
 
 

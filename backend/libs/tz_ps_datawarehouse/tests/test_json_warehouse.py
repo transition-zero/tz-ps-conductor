@@ -27,6 +27,7 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _components_change
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_rename,
     json_network_warehouse,
@@ -1534,7 +1535,10 @@ class TestDocumentPasses:
             counted.append(len(document.get("components", ())))
             return document_without_results(document)
 
-        monkeypatch.setattr(f"{json_network_warehouse.__name__}.document_without_results", counting)
+        # Each module imported the function by name, so a patch of one module's own name
+        # leaves the other module's pass uncounted.
+        for module in (json_network_warehouse, _components_change):
+            monkeypatch.setattr(f"{module.__name__}.document_without_results", counting)
 
         # Act
         network_warehouse.update(KEY, change, "add one bus")

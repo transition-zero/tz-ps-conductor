@@ -193,7 +193,7 @@ class NetworkWithoutSeriesValues(Network):
             _build_match(component.component_type, component.name)
             for component in self._model.components
         }
-        with self._validate_the_version_was_not_replaced():
+        with self._locate_a_replaced_version():
             stored = self.project.list_unresolved_references(
                 self.name,
                 version_id=read.version_id,
@@ -208,7 +208,7 @@ class NetworkWithoutSeriesValues(Network):
             *self._list_unresolved_references_held(),
         ]
 
-    def _build_held_targets(self, named: set[ComponentKey]) -> set[tuple[str, str]]:
+    def _read_held_targets(self, named: set[ComponentKey]) -> set[tuple[str, str]]:
         """Which of ``named`` the version holds, asked of storage once for each key.
 
         The answers are kept, so a warning read after a save asks storage nothing: it would
@@ -224,7 +224,7 @@ class NetworkWithoutSeriesValues(Network):
             if _build_match(key.component_type, key.name) not in self._held_targets
         ]
         if unknown:
-            with self._validate_the_version_was_not_replaced():
+            with self._locate_a_replaced_version():
                 answered = self.project.list_held_component_keys(
                     self.name, unknown, version_id=read.version_id
                 )
@@ -263,7 +263,7 @@ class NetworkWithoutSeriesValues(Network):
             for target in unresolved.target_types
             if target.strip()
         }
-        resolved = self._build_held_targets(named)
+        resolved = self._read_held_targets(named)
         return [
             unresolved
             for unresolved in walked
@@ -415,7 +415,7 @@ class NetworkWithoutSeriesValues(Network):
         )
 
     @contextmanager
-    def _validate_the_version_was_not_replaced(self) -> Iterator[None]:
+    def _locate_a_replaced_version(self) -> Iterator[None]:
         """A backend that keeps one version refuses a read of the version this network read
         once another write replaces it. That is a conflict, not a missing network: a caller
         retries a conflict and gives up on a read that answers nothing."""

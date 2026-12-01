@@ -169,6 +169,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     read_selected_aggregates,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    PARSED_DOCUMENT_CACHE_BYTES,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -486,7 +489,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
-        parsed_document_bytes: int | None = None,
+        parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
     ) -> None:
         _git.validate_git_installed()
         self._root = root

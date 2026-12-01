@@ -944,6 +944,20 @@ def test_a_swap_of_two_names_writes_the_references_it_moved(project: Project) ->
 def test_a_python_caller_sets_a_number_the_framework_leaves_unbounded(project: Project) -> None:
     """PyPSA's own default for ``p_nom_max`` is infinity. Only a transport that reads JSON
     asks a caller to send it as a string, because JSON carries no infinity."""
+    # Arrange: a finite bound first, so infinity is a change the save must write.
+    project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Generator",
+                name="gas",
+                attributes={"p_nom_max": 200.0},
+            )
+        ],
+    )
+    bounded = project.get_network_record("baseline").version.version_id
+
     # Act
     outcome = project.update_components_from_edits(
         "baseline",
@@ -958,6 +972,24 @@ def test_a_python_caller_sets_a_number_the_framework_leaves_unbounded(project: P
     )
 
     # Assert
-    assert outcome.version_id == project.get_network_record("baseline").version.version_id
+    assert outcome.version_id != bounded
     stored = project.get_network_without_series_values("baseline")
     assert get_component(stored, "Generator", "gas").model_dump()["p_nom_max"] == math.inf
+
+
+def test_a_create_naming_its_own_name_among_its_attributes_is_refused(project: Project) -> None:
+    """A create's name is the edit's, and nothing drops a name from a create's attributes
+    before ``Network.add_component`` refuses it with a bare ``TypeError``."""
+    # Arrange
+    edits = [
+        ComponentEdit(
+            kind=ComponentEditKind.CREATE,
+            component_type="Bus",
+            name="zone_2",
+            attributes={"name": "zone_2"},
+        )
+    ]
+
+    # Act / Assert
+    with pytest.raises(ComponentEditRefusedError, match="name"):
+        project.update_components_from_edits("baseline", edits)

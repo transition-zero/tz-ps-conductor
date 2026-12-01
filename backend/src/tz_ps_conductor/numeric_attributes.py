@@ -5,7 +5,6 @@ Pydantic reads ``True`` as ``1.0`` in a float field, so the model alone would st
 
 from __future__ import annotations
 
-import math
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 
@@ -97,27 +96,18 @@ def build_attributes_error(
 
 
 def validate_component_numbers(
-    model: NetworkModel, component_type: str, name: str, attributes: Mapping[str, object]
+    model: NetworkModel,
+    component_type: str,
+    name: str,
+    attributes: Mapping[str, object],
+    *,
+    refused: Sequence[AttributeFailure] = (),
 ) -> AbstractContextManager[None]:
     """Wraps the model's build of the same attributes, so one error carries every refusal:
     the model's first, in its order, then these, in the caller's order. An attribute the
-    model refuses keeps the model's entry alone."""
+    model refuses keeps the model's entry alone. ``refused`` is what the caller refuses
+    about the same attributes, such as a number JSON cannot carry."""
     # The build refuses a boolean too, but a refused build of the values never reaches a
     # curve's breakpoints, so every attribute is checked here.
-    refused = list(list_boolean_failures(model, component_type, attributes))
-    return validate_numeric_attributes(component_type, name, refused)
-
-
-def list_non_finite_failures(attributes: Mapping[str, object]) -> list[AttributeFailure]:
-    """A JSON body can carry a raw ``NaN`` or ``Infinity`` token, which the models read as
-    unset or unbounded, so a client sends those as the strings ``"NaN"``, ``"Infinity"`` and
-    ``"-Infinity"``. Only a transport that reads JSON asks this: a Python caller sets
-    ``math.inf`` where a framework's own default is unbounded, as PyPSA's ``p_nom_max`` is.
-    A non-finite value in a curve is left to the model, which refuses it."""
-    return [
-        AttributeFailure(
-            attribute, "a number is finite; NaN and the infinities are sent as strings"
-        )
-        for attribute, value in attributes.items()
-        if isinstance(value, float) and not math.isfinite(value)
-    ]
+    booleans = list(list_boolean_failures(model, component_type, attributes))
+    return validate_numeric_attributes(component_type, name, [*booleans, *refused])

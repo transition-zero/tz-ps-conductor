@@ -648,15 +648,21 @@ class Network:
 
     @property
     def project(self) -> Project:
-        """The project this network belongs to."""
+        """The project this network belongs to.
+
+        A handle built again each time when this network was read through one, which saves
+        the existence check the factory would make and leaves no record held: a caller reads
+        the record through this, and another writer may have changed it since.
+        """
         from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
         # than at the top of this file) avoids a circular import.
+        factory = self._projects or Project.build_default_factory()
         held = self._project
         if held is not None and held.name == self.project_name:
-            return held
-        return (self._projects or Project.build_default_factory()).get(self.project_name)
+            return factory.build_handle(self.project_name)
+        return factory.get(self.project_name)
 
     @project.setter
     def project(self, project: Project) -> None:

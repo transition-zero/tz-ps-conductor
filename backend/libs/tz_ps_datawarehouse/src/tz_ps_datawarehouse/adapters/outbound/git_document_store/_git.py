@@ -72,6 +72,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_project_segment,
     record_lock,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    PARSED_DOCUMENT_CACHE_BYTES,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
     StoredNetwork,
@@ -1135,9 +1138,6 @@ _LARGEST_CACHED_DOCUMENT = 4 * 1024 * 1024
 """A larger document is read from git every time, so one very large network cannot push
 every smaller one out. At least eight documents of this size fit the budget."""
 
-PARSED_DOCUMENT_CACHE_BYTES = 32 * 1024 * 1024
-"""Per warehouse, counted in the JSON each held document was parsed from."""
-
 
 class _ReadCache[Held]:
     """Least recently read goes first. Shared by request and worker threads.
@@ -1201,7 +1201,9 @@ class CachedReads:
     read once, so a changed git config reaches a warehouse only when it is built again.
     """
 
-    def __init__(self, root: Path, parsed_document_bytes: int | None = None) -> None:
+    def __init__(
+        self, root: Path, parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES
+    ) -> None:
         self.root = root
         # Lambdas rather than `partial`, so each read looks its function up when it runs
         # and a test that patches one reaches a warehouse built before the patch.
@@ -1217,14 +1219,11 @@ class CachedReads:
             _LARGEST_CACHED_DOCUMENT,
             len,
         )
-        parsed_budget = (
-            PARSED_DOCUMENT_CACHE_BYTES if parsed_document_bytes is None else parsed_document_bytes
-        )
         self._parsed_documents = _ReadCache[ParsedDocument](
             lambda commit_sha, entry_name: _parse_document_blob(root, commit_sha, entry_name),
-            parsed_budget,
+            parsed_document_bytes,
             # A document the whole budget cannot hold is parsed on every read.
-            parsed_budget,
+            parsed_document_bytes,
             lambda parsed: parsed.source_bytes,
         )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))

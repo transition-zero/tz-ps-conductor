@@ -67,6 +67,10 @@ class ComponentEdit:
     attributes: Mapping[str, Any] = field(default_factory=dict)
     new_name: str | None = None
     removes_dependents: bool = False
+    refused_attributes: tuple[AttributeFailure, ...] = ()
+    """What the caller's own transport refuses about these attributes, merged into the
+    refusal the framework answers, so one error carries every one. A transport that reads
+    JSON puts the numbers JSON cannot carry here."""
 
     @property
     def is_rename(self) -> bool:
@@ -403,7 +407,7 @@ class _ComponentEditRun:
                 )
 
     def _create(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        _validate_no_identity_among_the_attributes(edit, edit.name)
+        _validate_no_identity_among_the_attributes(edit, held_name=None)
         if edit.is_rename:
             _raise_an_identity_refusal(
                 edit, "name", "a create takes its name from the component it creates"
@@ -414,7 +418,11 @@ class _ComponentEditRun:
             self._network.find_component(edit.component_type, edit.name),
         )
         with validate_component_numbers(
-            self._network.model, edit.component_type, edit.name, edit.attributes
+            self._network.model,
+            edit.component_type,
+            edit.name,
+            edit.attributes,
+            refused=edit.refused_attributes,
         ):
             created = _add_component_from_values(
                 self._network, edit.component_type, edit.name, dict(edit.attributes)
@@ -427,7 +435,7 @@ class _ComponentEditRun:
 
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
         held = get_component(self._network, edit.component_type, edit.name)
-        _validate_no_identity_among_the_attributes(edit, held.name)
+        _validate_no_identity_among_the_attributes(edit, held_name=held.name)
         if edit.new_name is not None and edit.new_name != held.name:
             self._has_renamed = True
         component_type, held_name = held.component_type, held.name
@@ -445,7 +453,11 @@ class _ComponentEditRun:
             _validate_no_held_series_named(component_type, held_name, named)
         changed, cleared = _build_patch(edit, held)
         with validate_component_numbers(
-            self._network.model, edit.component_type, held_name, edit.attributes
+            self._network.model,
+            edit.component_type,
+            held_name,
+            edit.attributes,
+            refused=edit.refused_attributes,
         ):
             updated = self._network.update_component(
                 component_type, held_name, set=changed, clear=cleared
@@ -613,18 +625,27 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     )
 
 
-def _validate_no_identity_among_the_attributes(edit: ComponentEdit, held_name: str) -> None:
+def _validate_no_identity_among_the_attributes(
+    edit: ComponentEdit, *, held_name: str | None
+) -> None:
     """A component's identity is the edit's own, never one of its attributes.
 
     A name among them would reach ``Network.update_component`` as a change of identity,
     which leaves the run holding a component it never read, and every other reserved name
-    reaches ``Network.add_component``, which refuses it with a bare ``TypeError``. A name
-    equal to the one the component holds says nothing, so it passes and is dropped.
+    reaches ``Network.add_component``, which refuses it with a bare ``TypeError``.
+
+    ``held_name`` is the name the component holds, and a name equal to it says nothing, so
+    it passes and the patch drops it. A create holds no name yet, so it passes none and
+    every name among its attributes is refused.
     """
     for attribute in NOT_ATTRIBUTES:
         if attribute not in edit.attributes:
             continue
-        if attribute == "name" and edit.attributes[attribute] == held_name:
+        if (
+            attribute == "name"
+            and held_name is not None
+            and edit.attributes[attribute] == held_name
+        ):
             continue
         _raise_an_identity_refusal(
             edit, attribute, f"a component's {attribute} is not one of its attributes"

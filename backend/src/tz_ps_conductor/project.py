@@ -622,7 +622,11 @@ class Project:
         A save writes what it changed, and its check asks storage about the components it
         does not hold, so a write is still refused while any component of the version holds
         a required reference that names nothing. Which read a batch of edits needs is
-        ``update_components_from_edits``'s own business. Raises what ``get_network`` raises.
+        ``update_components_from_edits``'s own business, and a caller that reads this itself
+        takes that on: a version holding a custom constraint or a derived value needs every
+        component, because such an expression steps to whatever components it names, and a
+        save of this network would be refused for one it does not hold. Raises what
+        ``get_network`` raises.
         """
         key = NetworkKey(project=self.name, name=name)
         document = self._warehouse.networks.get_document(
@@ -2073,6 +2077,12 @@ class ProjectFactory:
     def get(self, name: str) -> Project:
         if not self.warehouse.projects.exists(name):
             raise ProjectNotFoundError(name)
+        return Project(name, self)
+
+    def build_handle(self, name: str) -> Project:
+        """A project this factory does not check for, holding no record, for a caller that
+        read one already. Each handle reads the record itself, so one that holds a record
+        cannot answer a caller after another writer changed it."""
         return Project(name, self)
 
     def get_project_record(self, name: str) -> ProjectRecord:
