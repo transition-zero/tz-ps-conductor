@@ -56,7 +56,7 @@ async function openWindow(labels: readonly string[]) {
 
 const day = (name: string) =>
 	screen
-		.getAllByRole("button", { name: new RegExp(`, ${name}`) })
+		.getAllByRole("button", { name: new RegExp(` ${name}`) })
 		.find((button) => !button.hasAttribute("disabled")) as HTMLElement;
 const months = () =>
 	screen
@@ -292,13 +292,13 @@ test("days outside the snapshots are disabled", async () => {
 
 	// Assert
 	expect(
-		screen.getAllByRole("button", { name: /, 2 January 2013/ })[0],
+		screen.getAllByRole("button", { name: / 2 January 2013/ })[0],
 	).toBeDisabled();
 	expect(
-		screen.getAllByRole("button", { name: /, 3 January 2013/ })[0],
+		screen.getAllByRole("button", { name: / 3 January 2013/ })[0],
 	).toBeEnabled();
 	expect(
-		screen.getAllByRole("button", { name: /, 2 February 2013/ })[0],
+		screen.getAllByRole("button", { name: / 2 February 2013/ })[0],
 	).toBeDisabled();
 });
 

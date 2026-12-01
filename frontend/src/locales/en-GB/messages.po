@@ -984,6 +984,10 @@ msgctxt "a date, then a time of day"
 msgid "{date} {time}"
 msgstr "{date} {time}"
 
+#: src/ui/calendar.tsx
+msgid "{day}, selected"
+msgstr "{day}, selected"
+
 #: src/components/chart/time-window.tsx
 msgid "{days, plural, one {# day} other {# days}}"
 msgstr "{days, plural, one {# day} other {# days}}"
@@ -8359,6 +8363,11 @@ msgstr "To time"
 #: src/components/chart/time-window.tsx
 msgid "To year"
 msgstr "To year"
+
+#. placeholder {0}: fullDate(value)
+#: src/ui/calendar.tsx
+msgid "Today, {0}"
+msgstr "Today, {0}"
 
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"

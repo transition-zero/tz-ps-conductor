@@ -18,6 +18,15 @@ function Calendar({
 	...props
 }: React.ComponentProps<typeof DayPicker>) {
 	const { t, i18n } = useLingui();
+	const date = (value: Date, options: Intl.DateTimeFormatOptions) =>
+		i18n.date(value, { ...options, timeZone: props.timeZone });
+	const fullDate = (value: Date) =>
+		date(value, {
+			weekday: "long",
+			day: "numeric",
+			month: "long",
+			year: "numeric",
+		});
 	const nav = cn(
 		buttonVariants({ variant: "ghost" }),
 		"size-(--cell-size) p-0 text-muted-foreground select-none aria-disabled:opacity-40",
@@ -41,11 +50,25 @@ function Calendar({
 				labelMonthDropdown: () => t`Month`,
 				labelYearDropdown: () => t`Year`,
 				labelNav: () => t`Months`,
+				labelGrid: (value) => date(value, { month: "long", year: "numeric" }),
+				labelWeekday: (value) => date(value, { weekday: "long" }),
+				labelDayButton: (value, modifiers) => {
+					const day = modifiers.today
+						? t`Today, ${fullDate(value)}`
+						: fullDate(value);
+					return modifiers.selected ? t`${day}, selected` : day;
+				},
 				...labels,
 			}}
 			formatters={{
-				formatMonthDropdown: (date) =>
-					i18n.date(date, { month: "short", timeZone: props.timeZone }),
+				formatCaption: (value) =>
+					date(value, { month: "long", year: "numeric" }),
+				formatDay: (value) => date(value, { day: "numeric" }),
+				formatMonthDropdown: (value) => date(value, { month: "short" }),
+				formatYearDropdown: (value) => date(value, { year: "numeric" }),
+				// Two letters, as Mo Tu We.
+				formatWeekdayName: (value) =>
+					date(value, { weekday: "short" }).slice(0, 2),
 				...formatters,
 			}}
 			classNames={{

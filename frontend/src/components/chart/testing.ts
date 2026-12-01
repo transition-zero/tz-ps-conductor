@@ -110,7 +110,7 @@ const MONTHS = [
 function pickDay(value: string, side: 0 | 1) {
 	const [year = "", month = "", day = ""] = value.slice(0, 10).split("-");
 	const name = new RegExp(
-		`, ${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`,
+		` ${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`,
 	);
 	const find = () =>
 		screen
