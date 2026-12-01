@@ -287,15 +287,16 @@ warehouse, so the warehouse could not reach it.
   implemented by the conductor.
 
   This does reach a run's publish, which an earlier draft of this decision denied. The
-  runner never imports the conductor, but it does not need to: the root hands it the
+  runner never imports the conductor, and it does not need to. The root hands it the
   warehouse it built, as `networks=get_warehouse().networks` in
-  `_build_durable_runner_dependencies`, and `worker.py` publishes through that same
-  object. So a writer inside that object travels to the publish.
+  `_build_durable_runner_dependencies`. `worker.py` then publishes through that same
+  object, so a writer inside it travels to the publish.
 
   Its costs are two. It adds a seam, a writer type the warehouse declares and the
   conductor implements. And a warehouse built outside the composition root stores no
-  figure. That includes every warehouse a `tz_ps_testing` fixture builds, so a figure
-  would be absent from most tests by construction.
+  figure. That is the `networks` and `projects` fixtures of `tz_ps_testing`, which the
+  warehouse library's own tests and the runner's tests take. Those fixtures all go through
+  `build_warehouse_dependencies`, so one change there would reach them.
 
 **Settled: B, by the author of this part, on 2026-11-30.** `VersionValues` needs only
 `tz_ps_models` and `tz_ps_expressions`. Its module's imports of the warehouse and of the
@@ -472,15 +473,33 @@ which works out each figure the write can fill over the document it is about to 
 share, so this part names each and the next part proves each.
 
 - **The git warehouse:** `_write_version` in `git_json_network_warehouse.py`. Every version
-  it writes passes through it. `_Save.document` is the document about to be committed, and
-  `_Save.reader` and `_Save.carried_from` hold the parquet.
+  it writes passes through it.
+
+  **The hook must read the tree `_write_tree` built, not the fields of `_Save`.** There are
+  two paths through `_write_tree`, and they differ in both the document and the series.
+
+  A save that keeps the parent's partitions commits `_Save.document` as it stands, and
+  `_can_keep_parent_partitions` sets `carried_from` to None. The series then stay in the
+  parent commit's tree, so neither `_Save.reader` nor `_Save.carried_from` points at them.
+  A `ConstraintsChange`, a `SnapshotWeightingsChange`, a `DerivedValuesChange` and a
+  components change that stays in place all take this path. A hook that read only those two
+  fields would find no series for such a save. That is not harmless: a snapshot weightings
+  change moves every figure that reads a weighting, the emissions figure included, so the
+  hook would store a wrong number and nothing would say so.
+
+  Every other save commits `version_to_write.document`, which `build_version_to_write`,
+  `build_version_with_incoming_series` and `build_version_without_removed_series` make from
+  `_Save.document`, the incoming series and the removals. Its series are split between the
+  document and the parquet, so it is not `_Save.document`.
 - **The JSON warehouse:** its own `add`, `update` and `write_series` in
   `json_network_warehouse.py`. It shares neither `_write_version` nor `_Save` with the git
   warehouse, and it writes a document with `write_atomically`. So it needs its own call
   site, or a shared helper that both warehouses call.
-- **The PostgreSQL warehouse:** `_write_version` in `postgresql/network_warehouse.py`. It
-  holds rows rather than a document, so the figure's value source needs a document built
-  from those rows. That is the most expensive of the three.
+- **The PostgreSQL warehouse:** three entry points, not one. `add` writes through
+  `_create_first_version`, `update` through `_write_version`, and a series change through
+  `_write_series_version`, which reaches `create_version`. It holds rows rather than a
+  document, so the figure's value source needs a document built from those rows. That is
+  the most expensive of the three.
 
 A grouped figure also needs the key values its rows are grouped by, which
 `value_queries._build_key_values` works out in the conductor today. That moves down with
@@ -541,6 +560,12 @@ and a preset is a separate feature.
   filling job alike. Until #2800 merges, that figure stores "not worked out" on a network of
   that size.
 - **Decision 2's read-set comparison,** sized in the hook's section above.
+- **`build_version_values` answers None, and the verb table gives `build_` no absent
+  case.** The name and the behaviour predate the move of decision 20, and that move
+  changed neither. Four callers turn the None into a message that says the framework
+  cannot work a derived value out yet. To follow the table, the call must raise and each
+  caller must ask a predicate first. Size: about 40 lines across the four callers and
+  their tests.
 - **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure
   needs on that backend.
 - **A figure a user defines per network.** A saved derived value is already a per-network

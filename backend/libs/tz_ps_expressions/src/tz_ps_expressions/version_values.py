@@ -1,4 +1,4 @@
-"""The ``ValueSource`` over one stored version: its document for the static values and the
+"""The ``ValueSource`` over one version: its document for the static values and the
 filters, and two injected readers for the series and the measures an expression names."""
 
 from __future__ import annotations
@@ -37,8 +37,6 @@ RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
 
 
 class VersionValues:
-    """What a calculation reads of one solved version."""
-
     def __init__(
         self,
         lookup: ValueLookup,

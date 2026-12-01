@@ -15,18 +15,16 @@ from tz_ps_expressions import (
     DivisionByZeroError,
     Number,
     ParsedConstraint,
+    RunValuesReader,
     Sense,
+    VersionValues,
     build_constraint_shape,
     build_derived_shape,
+    build_version_values,
     calculate_derived_value,
     is_one_name,
     iterate_references,
     parse_derived_value,
-)
-from tz_ps_expressions.version_values import (
-    RunValuesReader,
-    VersionValues,
-    build_version_values,
 )
 from tz_ps_models import (
     ConstraintProblem,

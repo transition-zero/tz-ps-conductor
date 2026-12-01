@@ -85,18 +85,32 @@ def test_a_grouped_figure_s_key_is_an_attribute_its_components_hold() -> None:
             )
 
 
-def test_a_scalar_figure_reduces_to_one_number_through_the_engine_alone() -> None:
+@pytest.mark.parametrize(
+    ("expression", "expected", "operand_shape"),
+    [
+        ("sum(Generator.p_nom)", 140.0, (2, 1)),
+        ("mean(Generator.p_max_pu * Generator.p_nom)", 70.0, (2, 2)),
+    ],
+    ids=["no-time-axis", "both-axes"],
+)
+def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
+    expression: str, expected: float, operand_shape: tuple[int, int]
+) -> None:
+    """The second case has two components and two timesteps, so a reduction that left the
+    time axis would answer a row of numbers rather than one."""
     # Arrange
     network = _build_pypsa_network()
     network.add_component("Generator", "ocgt", bus="b0", carrier="gas", p_nom=40.0)
     values = _build_values(network)
+    inner = parse_derived_value(expression[expression.index("(") + 1 : -1])
 
     # Act
-    cells = calculate_derived_value(parse_derived_value("sum(Generator.p_nom)"), values, "pypsa")
+    cells = calculate_derived_value(parse_derived_value(expression), values, "pypsa")
 
     # Assert
+    assert calculate_derived_value(inner, values, "pypsa").values.shape == operand_shape
     assert cells.values.shape == (1, 1)
-    assert cells.values[0][0] == 140.0
+    assert cells.values[0][0] == expected
     assert bool(cells.is_held[0][0]) is True
 
 
@@ -136,9 +150,8 @@ def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> Non
     no_rows = calculate_derived_value(operand, _build_values(without), "pypsa")
     one_row = calculate_derived_value(operand, _build_values(with_a_zero), "pypsa")
 
-    # Assert. Both sums answer 0 and both are held, so the answer cannot tell them apart.
+    # Assert
     assert (empty.values[0][0], bool(empty.is_held[0][0])) == (0.0, True)
     assert (zero.values[0][0], bool(zero.is_held[0][0])) == (0.0, True)
-    # The operand does tell them apart.
     assert int(no_rows.is_held.sum()) == 0
     assert int(one_row.is_held.sum()) == 1

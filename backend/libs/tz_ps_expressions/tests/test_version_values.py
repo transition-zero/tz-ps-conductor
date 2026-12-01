@@ -1,7 +1,7 @@
 from unittest.mock import MagicMock
 
 import numpy as np
-from tz_ps_expressions.version_values import VersionValues
+from tz_ps_expressions import VersionValues
 from tz_ps_models import SeriesIdentity
 
 

@@ -13,8 +13,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
-from tz_ps_expressions import calculate_derived_value
-from tz_ps_expressions.version_values import VersionValues
+from tz_ps_expressions import VersionValues, calculate_derived_value
 from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
 from tz_ps_models.expressions import Cells
 from tz_ps_ports import NetworkHandover
