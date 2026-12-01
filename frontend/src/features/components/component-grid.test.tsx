@@ -316,7 +316,7 @@ test("a series of one step and a curve of one point read in the singular", async
 
 	// Assert
 	await screen.findByTestId(gridTestId.cell("Z3 wind", "name"));
-	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent(/^Series · 1 step$/);
+	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent(/^1 step$/);
 	expect(cell("Z3 wind", "marginal_cost")).toHaveTextContent(
 		/^Curve · 1 point$/,
 	);
@@ -394,7 +394,7 @@ test("while a new version's rows and series are read, the grid keeps the last pa
 		"false",
 	);
 	expect(shownNames()).toHaveLength(5);
-	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("24 steps");
 
 	// Act
 	release();
@@ -678,7 +678,7 @@ test("a component named for an Object property reads its own value, not a series
 		within(cell("constructor", "p_max_pu")).getByText("1", { exact: true }),
 	).toBeVisible();
 	expect(cell("constructor", "p_max_pu")).not.toHaveTextContent("Series");
-	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("the series shown are those of the version the rows were read at", async () => {
@@ -705,7 +705,7 @@ test("the series shown are those of the version the rows were read at", async ()
 
 	// Assert
 	await waitFor(() =>
-		expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps"),
+		expect(cell("Z3 wind", "p_max_pu")).toHaveTextContent("24 steps"),
 	);
 });
 

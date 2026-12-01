@@ -19,6 +19,7 @@ export {
 	bucketStarts,
 	bucketStartsOf,
 	formatWindow,
+	openingWindow,
 	parseLabel,
 	parseLabels,
 	RESOLUTION_NAMES,

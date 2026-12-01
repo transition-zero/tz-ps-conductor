@@ -1,10 +1,10 @@
+import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	Run,
 	RunMethod,
 	SolveOptionGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkVersionMockHandler,
@@ -25,7 +25,7 @@ import { delay, HttpResponse, http } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { recentRunsQueryOptions } from "@/features/runs/utils";
-import { networkMap } from "@/test/network-map";
+import { buildColumnsBody, networkMap } from "@/test/network-map";
 import {
 	renderWithRouter,
 	screen,
@@ -352,9 +352,12 @@ test("Solve on an earlier run's page leaves the user on the tab they are going t
 			listed = [started, ...listed];
 			return started;
 		}),
-		getGetNetworkMapMockHandler(async () => {
+		getGetComponentColumnsMockHandler(async ({ request }) => {
 			await mapRead;
-			return { ...networkMap({}), version_id: "id6" };
+			return buildColumnsBody(
+				{ ...networkMap({}), version_id: "id6" },
+				new URL(request.url),
+			);
 		}),
 	);
 	const { router, queryClient } = await openRun("earlier-run");

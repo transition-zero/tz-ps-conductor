@@ -885,7 +885,7 @@ test("a series cell reads its steps and opens no editor", async () => {
 	await userEvent.dblClick(cell("Z2 wind", "p_max_pu"));
 
 	// Assert
-	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 

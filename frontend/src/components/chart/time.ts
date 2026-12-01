@@ -149,6 +149,18 @@ export function resolutionsFor(
 }
 
 /**
+ * The first week, for a period of snapshots less than a day apart that runs longer than
+ * one: a year of hours opens on 168 of them. Null, for the whole period, otherwise.
+ */
+export function openingWindow(labels: readonly string[]): ChartWindow | null {
+	const times = parseLabels(labels);
+	const first = times?.[0];
+	if (first === undefined || (times?.[1] ?? first) - first >= DAY) return null;
+	const length = times?.findIndex((time) => time >= first + 7 * DAY) ?? -1;
+	return length >= MIN_ZOOM ? { offset: 0, length } : null;
+}
+
+/**
  * The resolution asked for, or the next coarser one whose bucket count fits `points`
  * where it does not, else the coarsest.
  */

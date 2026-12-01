@@ -1492,6 +1492,33 @@ test("a time resolution the window rules out stays shown, disabled", async () =>
 	);
 });
 
+test("a chart opened on its first week still offers every time resolution", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 60 * 24 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Time resolution",
+		"As modelled",
+	);
+
+	// Act
+	const popover = await customise("p_max_pu over time, coloured by carrier");
+
+	// Assert
+	expect(await selectOptions(popover, "Time resolution")).toEqual([
+		"As modelled",
+		"Daily",
+		"Weekly",
+		"Monthly",
+	]);
+});
+
 test("the groupings follow the types the answer names", async () => {
 	// Arrange
 	current = {

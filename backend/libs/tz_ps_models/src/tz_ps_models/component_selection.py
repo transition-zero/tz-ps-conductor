@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import unicodedata
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -60,30 +61,26 @@ class ComponentSelection:
         return ComponentKeyPage(tuple(matched[self.offset : end]), len(matched))
 
 
-def _is_port_number(text: str) -> bool:
-    return text.isascii() and text.isdecimal() and (text == "0" or not text.startswith("0"))
-
-
 def _normalise_type(component_type: str) -> str:
     return NamedModel.normalise_name(component_type, _TYPE_LABEL)
 
 
 @dataclass(frozen=True)
 class TypeColumns:
-    """Each of ``port_families`` keeps every attribute that is the family's name followed by
-    a port number, as ``bus`` keeps ``bus0`` and ``bus10`` but not ``bus02``."""
+    """Each of ``port_patterns`` is the ``pattern`` of one ``PortFamily`` the type
+    declares, and keeps every attribute it matches: Link's ``bus`` family keeps ``bus2``
+    but not ``bus1``, which the type declares itself. The pattern is the one member test,
+    so a framework whose family members carry a dimension rather than a port number, as
+    Calliope's do, selects its own members."""
 
     component_type: str
     attributes: frozenset[str]
-    port_families: frozenset[str] = frozenset()
+    port_patterns: frozenset[str] = frozenset()
 
     def is_attribute_selected(self, attribute: str) -> bool:
         if attribute in self.attributes:
             return True
-        return any(
-            attribute.startswith(prefix) and _is_port_number(attribute[len(prefix) :])
-            for prefix in self.port_families
-        )
+        return any(re.match(pattern, attribute) for pattern in self.port_patterns)
 
 
 @dataclass(frozen=True)

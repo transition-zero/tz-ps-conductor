@@ -27,6 +27,7 @@ import {
 	createChartStore,
 	formatWindow,
 	HEIGHT,
+	openingWindow,
 	timeQuery,
 } from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
@@ -202,10 +203,10 @@ export function ChartCard({
 	const narrow = width < NARROW_CARD * rem && menu !== undefined;
 	const [fullView, setFullView] = useState(false);
 
-	const [asked, setAsked] = useState<ChartWindow | null>(null);
-	const [shown, setShown] = useState<ChartWindow | null>(null);
+	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
+	const [askedZoom, setAsked] = useState<ChartWindow | null>();
+	const [shownZoom, setShown] = useState<ChartWindow | null>();
 	const [resets, setResets] = useState(0);
-	const [store, setStore] = useState(createChartStore);
 	const customiseRef = useRef<HTMLButtonElement>(null);
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
@@ -214,6 +215,35 @@ export function ChartCard({
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	// The chart whose first week held no values, which opens on the whole period instead.
+	const [emptyWeek, setEmptyWeek] = useState<string>();
+	const firstWeek = useMemo(
+		() =>
+			overTime && settings.resolution === "as-modelled"
+				? openingWindow(period)
+				: null,
+		[overTime, settings.resolution, period],
+	);
+	const opening = emptyWeek === shape ? null : firstWeek;
+	// A change from outside the card asks for a zoom the answer held had covered.
+	const [askedShape, setAskedShape] = useState(shape);
+	if (askedShape !== shape) {
+		setAskedShape(shape);
+		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
+	}
+	const asked = askedZoom === undefined ? opening : askedZoom;
+	const shown = shownZoom === undefined ? opening : shownZoom;
+	// The chart reads its window only when it mounts, so each mount gets a store of its own.
+	const chartKey = `${resets}:${opening?.length}`;
+	const [mounted, setMounted] = useState(() => ({
+		key: chartKey,
+		store: createChartStore(shown),
+	}));
+	let store = mounted.store;
+	if (mounted.key !== chartKey) {
+		store = createChartStore(shown);
+		setMounted({ key: chartKey, store });
+	}
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -254,7 +284,7 @@ export function ChartCard({
 		answeredFor.current = identity;
 		answeredBy.current = asking;
 	}
-	// The whole period, for the overview strip; the same query until a zoom.
+	// The whole period, for the overview strip; the same query while the chart shows it.
 	const wholeRequest = request(null);
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, wholeRequest),
@@ -282,13 +312,12 @@ export function ChartCard({
 	}, [committed]);
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	// A change of options starts the chart over, with no zoom and no hidden entries.
+	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
-		setAsked(null);
-		setShown(null);
+		setAsked(undefined);
+		setShown(undefined);
 		setResets((count) => count + 1);
-		setStore(createChartStore());
 		onStartOver?.();
 	};
 	const onReset = () => {
@@ -313,6 +342,15 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
+	if (
+		askedZoom === undefined &&
+		shownZoom === undefined &&
+		opening !== null &&
+		!query.isPlaceholderData &&
+		view?.empty &&
+		error === null
+	)
+		setEmptyWeek(shape);
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
@@ -368,7 +406,7 @@ export function ChartCard({
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
-	else if (view?.empty && error === null)
+	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
@@ -579,7 +617,7 @@ export function ChartCard({
 						settings={settings}
 						catalogue={catalogue}
 						network={network}
-						window={shown}
+						window={shownZoom ?? null}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
@@ -670,7 +708,7 @@ export function ChartCard({
 				{chart ? (
 					<ChartStoreContext value={store}>
 						<Chart
-							key={resets}
+							key={chartKey}
 							type={settings.type}
 							title={title}
 							{...chart.props}

@@ -5,6 +5,7 @@ import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/components/elapsed";
+import { FieldHelp } from "@/features/forms/field-help";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { EMISSIONS } from "@/features/visualisation/constants";
@@ -19,18 +20,20 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 const RUN_FIGURES = [
 	{
 		label: msg`CO₂`,
+		help: msg`Total CO₂ emissions`,
 		expression: `sum(${EMISSIONS})`,
 		unit: "t",
 		scale: 1,
 	},
 	{
-		label: msg`Curtailment`,
+		label: msg`Total curtailment`,
 		expression: "sum(curtailment(Generator))",
 		unit: "MWh",
 		scale: 1,
 	},
 	{
 		label: msg`Peak line loading`,
+		help: msg`Highest power flow on a line in any snapshot, as a percentage of its optimised capacity.`,
 		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
 		unit: "%",
 		scale: 100,
@@ -109,7 +112,11 @@ export function RunSummary({
 				)}
 			</div>
 			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
-				<RunSummaryFigure label={t`Objective`} pending={read.isPending}>
+				<RunSummaryFigure
+					label={t`Objective`}
+					help={t`Total system cost`}
+					pending={read.isPending}
+				>
 					{typeof objective !== "number" ? undefined : power < 5 &&
 						power >= -2 ? (
 						i18n.number(objective, { maximumFractionDigits: 2 })
@@ -146,6 +153,7 @@ function RunSummaryFormula({
 }) {
 	const { t, i18n } = useLingui();
 	const label = i18n._(figure.label);
+	const help = "help" in figure ? i18n._(figure.help) : undefined;
 	const answer = useQuery(
 		valuesQueryOptions(network.project, network.name, network, {
 			expression: figure.expression,
@@ -157,7 +165,7 @@ function RunSummaryFormula({
 		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
 	if (answer.isError)
 		return (
-			<RunSummaryFigure label={label}>
+			<RunSummaryFigure label={label} help={help}>
 				<Tooltip>
 					<TooltipTrigger
 						render={
@@ -173,6 +181,7 @@ function RunSummaryFormula({
 	return (
 		<RunSummaryFigure
 			label={label}
+			help={help}
 			unit={figure.unit}
 			pending={answer.isPending}
 		>
@@ -185,11 +194,13 @@ function RunSummaryFormula({
 
 function RunSummaryFigure({
 	label,
+	help,
 	unit,
 	pending = false,
 	children,
 }: {
 	label: string;
+	help?: string;
 	unit?: string;
 	pending?: boolean;
 	children: ReactNode;
@@ -197,8 +208,10 @@ function RunSummaryFigure({
 	const id = useId();
 	return (
 		<figure aria-labelledby={id} className="flex flex-col gap-1">
-			<figcaption id={id} className="text-muted-foreground text-sm">
-				{label}
+			<figcaption className="flex items-center gap-1 text-muted-foreground text-sm">
+				{/* The figure is named by the label alone, not the ⓘ's "About …". */}
+				<span id={id}>{label}</span>
+				<FieldHelp label={label}>{help}</FieldHelp>
 			</figcaption>
 			{pending ? (
 				<Skeleton className="h-7 w-24 bg-foreground/8" />

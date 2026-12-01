@@ -85,7 +85,7 @@ test("a series only the draft holds shows its steps, marked as a draft edit over
 
 	// Assert
 	const held = cell("Z1 gas", "p_max_pu");
-	expect(held).toHaveTextContent("Series · 24 steps");
+	expect(held).toHaveTextContent("24 steps");
 	expect(within(held).getByText("Edited in your draft")).toBeInTheDocument();
 	expect(within(held).getByTitle("Draft · saved value 1")).toBeVisible();
 	expect(
@@ -103,7 +103,7 @@ test("a series only the draft holds shows as an amber chip, and a saved series a
 
 	// Assert
 	const chipIn = (row: string) =>
-		within(cell(row, "p_max_pu")).getByText(/^Series ·/).parentElement;
+		within(cell(row, "p_max_pu")).getByText(/^[\d,]+ steps?$/).parentElement;
 	expect(chipIn("Z1 gas")).toHaveClass("border-warning", "bg-warning/10");
 	expect(chipIn("Z2 wind")).toHaveClass("border-border-strong");
 	expect(chipIn("Z2 wind")).not.toHaveClass("border-warning");
@@ -131,7 +131,7 @@ test("a required field a draft-created component holds only as a series shows th
 
 	// Assert
 	const held = cell("New gen", "p_set");
-	expect(held).toHaveTextContent("Series · 24 steps");
+	expect(held).toHaveTextContent("24 steps");
 	expect(held).not.toHaveTextContent("—");
 });
 
@@ -161,7 +161,7 @@ test("a series only the draft holds as typed cells counts the network's timestep
 
 	// Assert
 	const held = cell("Z3 solar", "p_max_pu");
-	expect(held).toHaveTextContent("Series · 3 steps");
+	expect(held).toHaveTextContent("3 steps");
 	expect(within(held).getByTitle("Draft · saved value 0.8")).toBeVisible();
 });
 
@@ -176,7 +176,7 @@ test("a series only the draft holds as typed cells counts its series base's time
 	await open();
 
 	// Assert
-	expect(cell("Z3 solar", "p_max_pu")).toHaveTextContent("Series · 5 steps");
+	expect(cell("Z3 solar", "p_max_pu")).toHaveTextContent("5 steps");
 });
 
 test("a series only the draft holds as typed cells, on a version the network has moved past, shows no count and opens no editor", async () => {
@@ -217,7 +217,7 @@ test("a series only the draft holds opens no editor and takes no typed value", a
 		screen.queryByRole("textbox", { name: "P max pu of Z1 gas" }),
 	).toBeNull();
 	expect((await stored())?.entries).toEqual([]);
-	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("a paste over a series only the draft holds writes nothing there, and says so", async () => {
@@ -233,7 +233,7 @@ test("a paste over a series only the draft holds writes nothing there, and says 
 	// Assert
 	expect(await screen.findByText("p_max_pu is a series")).toBeVisible();
 	expect((await stored())?.entries).toEqual([]);
-	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z1 gas", "p_max_pu")).toHaveTextContent("24 steps");
 });
 
 test("an import leaves the cell of a series only the draft holds as it is", async () => {

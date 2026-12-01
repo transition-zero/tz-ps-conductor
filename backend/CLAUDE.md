@@ -337,8 +337,7 @@ section keeps only what none of them states.
 
 - **A route, a request field and a response field are named for the data, not for what
   draws it.** The server draws nothing. Name the keys, the values and the limits, and let
-  the client decide which key is a colour and which is a panel. Known deviation:
-  `GET …/map`, because the contract publishes the name.
+  the client decide which key is a colour and which is a panel.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
@@ -854,6 +853,22 @@ DuckDB binds that solver alone.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`tz_ps_duckdb_filesystem`), in whichever package writes it. Without it a retried
   attempt fails with an IO error.
+- **A connection over a bridge filesystem takes its settings from
+  `build_connection_settings`** (`tz_ps_duckdb_filesystem`), in whichever package opens it,
+  so a solve and a publish carry the same ones over the same parquet. A connection a caller
+  opens with no limits keeps every DuckDB default: a solve given no `SolveLimits` is the one
+  such caller.
+- **An ordered aggregate over a whole object is bounded by nothing.** `list(... ORDER BY)`
+  and `string_agg(... ORDER BY)` hold every value of every group and do not spill, so a
+  statement that groups a whole object must take it in batches sized from the memory limit,
+  as `postgresql._crossings` does. The one that does not is
+  `series_read._build_series_query`, which a window of timesteps bounds instead, and
+  `tests/contract/test_series_read_memory.py` holds its cost. An aggregate that spills,
+  such as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a
+  whole object.
+- **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
+  first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
+  for the limit, which fails the PostgreSQL staging write.
 
 #### The handover
 

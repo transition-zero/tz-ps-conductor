@@ -47,8 +47,12 @@ import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 /** Shares the store of a `ChartStoreContext` above it, so controls placed outside it drive it. */
-export function Chart({ onWindowChange, ...props }: ChartProps) {
-	const [own] = useState(createChartStore);
+export function Chart({
+	onWindowChange,
+	initialWindow = null,
+	...props
+}: ChartProps) {
+	const [own] = useState(() => createChartStore(initialWindow));
 	const store = useContext(ChartStoreContext) ?? own;
 	useEffect(
 		() =>
