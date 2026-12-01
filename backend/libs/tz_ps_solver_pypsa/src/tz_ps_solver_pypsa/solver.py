@@ -28,10 +28,17 @@ from tz_ps_solver_support import openblas_core
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
+_GUROBI = "gurobi"
+_GUROBI_LICENCE_FILE_VARIABLE = "GRB_LICENSE_FILE"
+
 
 def _is_pypsa_importable() -> bool:
     """Whether the pypsa runtime can be imported. Side-effect free."""
     return importlib.util.find_spec("pypsa") is not None
+
+
+def _is_gurobipy_importable() -> bool:
+    return importlib.util.find_spec("gurobipy") is not None
 
 
 def _read_licensed_solvers() -> tuple[str, ...]:
@@ -41,7 +48,9 @@ def _read_licensed_solvers() -> tuple[str, ...]:
         return ()
     import linopy
 
-    return tuple(linopy.licensed_solvers)
+    # linopy's probe passes on the size-limited licence the PyPI wheel carries, and its
+    # answer is fixed for the process, so Gurobi is decided by its licence file instead.
+    return tuple(name for name in linopy.licensed_solvers if name != _GUROBI)
 
 
 def _read_accepted_highs_algorithms() -> tuple[str, ...]:
@@ -78,6 +87,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
         self._licensed_solvers = _read_licensed_solvers()
+        self._is_gurobi_installed = _is_gurobipy_importable()
         self._highs_algorithms = _read_accepted_highs_algorithms()
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
@@ -85,7 +95,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         declares no options."""
         narrowed = declared
         if declared.find_option(SOLVER) is not None:
-            narrowed = narrowed.build_with_allowed_values(SOLVER, self._licensed_solvers)
+            narrowed = narrowed.build_with_allowed_values(SOLVER, self._list_offered_solvers())
         if declared.find_option(ALGORITHM) is not None:
             narrowed = narrowed.build_with_allowed_values(
                 ALGORITHM,
@@ -93,6 +103,12 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
                 build_algorithm_description(self._highs_algorithms),
             )
         return narrowed
+
+    def _list_offered_solvers(self) -> tuple[str, ...]:
+        licence = os.environ.get(_GUROBI_LICENCE_FILE_VARIABLE, "")
+        if self._is_gurobi_installed and os.path.isfile(licence):
+            return (_GUROBI, *self._licensed_solvers)
+        return self._licensed_solvers
 
     def is_provisioned(self) -> bool:
         return _is_pypsa_importable()

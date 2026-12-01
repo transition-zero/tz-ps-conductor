@@ -277,7 +277,7 @@ class SolveOptionsBuilder(Protocol):
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """``declared`` narrowed to what this machine can honour, such as the solvers
         licensed there. Called per request, so it must read the machine once, at creation,
-        never here."""
+        except for a check that a file exists, such as a licence file."""
         ...
 
 

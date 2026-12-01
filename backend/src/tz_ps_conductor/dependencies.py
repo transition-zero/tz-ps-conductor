@@ -75,6 +75,7 @@ from tz_ps_conductor.durability import (
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
@@ -436,6 +437,7 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     whether it is provisioned and which options it offers."""
     settings = build_solve_process_settings(storage)
     discard_left_solve_directories(settings.work_directory)
+    configure_gurobi(get_config(GurobiConfig))
     solvers = SolverRegistry(
         build_solver_dependencies(storage, object_store),
         lambda solver: LocalProcessSolver(solver, settings),
