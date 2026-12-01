@@ -11,7 +11,11 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	failIndexedDbKeyReads,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
 	act,
 	renderWithRouter,
@@ -254,6 +258,37 @@ test("a rename while another tab has an earlier version of one of the project's 
 		await dialog.findByText(`Another tab has a network of ${NAME} open.`),
 	).toBeVisible();
 	expect(sent).toBe(0);
+});
+
+test("a rename while the stored drafts cannot be read is not sent, and says so", async () => {
+	// Arrange
+	let sent = 0;
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			sent += 1;
+			return getGetProjectResponseMock({ name: "GB zonal", network_count: 2 });
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	const stop = failIndexedDbKeyReads();
+
+	// Act
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			`This browser could not read the drafts of ${NAME}. Try again.`,
+		),
+	).toBeVisible();
+	expect(sent).toBe(0);
+	stop();
 });
 
 test("a rename moves the project's drafts holding each network's lock", async () => {
