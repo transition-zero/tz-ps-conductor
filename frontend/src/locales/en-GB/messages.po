@@ -3713,6 +3713,7 @@ msgstr "Drafted on v{on}"
 msgid "Drag {title}"
 msgstr "Drag {title}"
 
+#: src/components/side-panel-width.tsx
 #: src/features/map/map-pane.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
@@ -6457,6 +6458,10 @@ msgstr "Reset to preset"
 #: src/components/chart/chart.tsx
 msgid "Reset zoom"
 msgstr "Reset zoom"
+
+#: src/components/side-panel-width.tsx
+msgid "Resize panel"
+msgstr "Resize panel"
 
 #: src/features/map/map-pane.tsx
 msgid "Resize table"

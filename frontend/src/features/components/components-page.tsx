@@ -25,6 +25,7 @@ import {
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { useSidePanelWidth } from "@/components/side-panel-width";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
@@ -1359,6 +1360,8 @@ export function ComponentsPageCard({
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const componentWidth = useSidePanelWidth("component", 360);
+	const seriesWidth = useSidePanelWidth("series", 400);
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -1691,11 +1694,13 @@ export function ComponentsPageCard({
 								event.preventDefault();
 								closeSeries();
 							}}
+							style={seriesWidth.style}
 							className={cn(
-								"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none md:w-100",
+								"relative max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none md:w-(--side-panel-width)",
 								barUp && "pb-20",
 							)}
 						>
+							{seriesWidth.handle}
 							<SeriesPanel
 								key={panel.opened}
 								project={project}
@@ -1749,11 +1754,13 @@ export function ComponentsPageCard({
 					panelScope !== undefined &&
 					loaded && (
 						<Card
+							style={componentWidth.style}
 							className={cn(
-								"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
+								"relative max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-(--side-panel-width)",
 								barUp && "pb-20",
 							)}
 						>
+							{componentWidth.handle}
 							<ComponentPanel
 								key={panel.opened}
 								mode={

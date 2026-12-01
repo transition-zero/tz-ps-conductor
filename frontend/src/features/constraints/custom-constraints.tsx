@@ -28,6 +28,7 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { useSidePanelWidth } from "@/components/side-panel-width";
 import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
@@ -588,6 +589,7 @@ export function CustomConstraints({
 	version,
 }: CustomConstraintsProps) {
 	const { t, i18n } = useLingui();
+	const panelWidth = useSidePanelWidth("component", 360);
 	const title = useId();
 	const panelHeading = useId();
 	const grid = useRef<DataGridHandle>(null);
@@ -1654,13 +1656,15 @@ export function CustomConstraints({
 			{panel !== undefined && network.data !== undefined && (
 				<Card
 					aria-labelledby={panelHeading}
-					className="max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90"
+					style={panelWidth.style}
+					className="relative max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-(--side-panel-width)"
 					onKeyDown={(event) => {
 						if (event.key !== "Escape" || event.defaultPrevented) return;
 						event.preventDefault();
 						close();
 					}}
 				>
+					{panelWidth.handle}
 					<ConstraintPanel
 						key={`${opened?.mode}/${opened?.key ?? opened?.source?.key ?? ""}`}
 						network={network.data}
