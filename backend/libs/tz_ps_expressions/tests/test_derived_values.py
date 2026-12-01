@@ -148,3 +148,12 @@ def test_objective_is_read_on_any_framework() -> None:
     validate_derived_measures(
         parse_derived_value("objective() / total_timestep_weight()"), _CALLIOPE
     )
+
+
+def test_a_function_neither_the_language_nor_the_framework_declares_is_refused_unread() -> None:
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        validate_derived_measures(parse_derived_value("2 * sunshine_hours(Generator)"), _CALLIOPE)
+
+    # Assert
+    assert raised.value.message == "There is no function `sunshine_hours`."

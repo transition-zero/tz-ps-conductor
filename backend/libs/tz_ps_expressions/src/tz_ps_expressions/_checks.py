@@ -357,7 +357,8 @@ def _get_measure(node: Call, framework: Framework) -> Measure:
 
 def validate_derived_measures(expression: Expression, framework: Framework) -> None:
     """Raises ``ConstraintCheckError`` at the first call of a result that ``framework``
-    does not declare, for a framework that cannot check a derived value's names."""
+    does not declare, or of a function neither it nor the language names, for a framework
+    that cannot check a derived value's names."""
     match expression:
         case Negation(operand=operand) | LogicalNot(operand=operand):
             validate_derived_measures(operand, framework)
@@ -372,6 +373,10 @@ def validate_derived_measures(expression: Expression, framework: Framework) -> N
             is_result = function in list_functions("results") or find_declared(framework, function)
             if is_result and function not in list_functions("run_level"):
                 _get_measure(expression, framework)
+            if not is_result and find_function(function) is None:
+                raise _build_error(
+                    "unknown_function", expression.position, expression.end, function=function
+                )
             for argument in arguments:
                 validate_derived_measures(argument, framework)
 
