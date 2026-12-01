@@ -41,7 +41,7 @@ class HttpServerConfig(Config):
     """Also the only origins a write is taken from when the server checks origins, so a
     deployment that sets ``allowed_hosts`` lists the origin its own pages load from."""
     allowed_hosts: list[str] = Field(default_factory=list)
-    """Host names, without a port. On a loopback ``host`` these are accepted beside the
+    """Host names, without a port. Unused on a loopback ``host``, which answers only the
     loopback names. On any other ``host`` an empty list leaves every request unchecked,
     and a non-empty one refuses a ``Host`` outside it and a write from an origin outside
     ``allowed_origins``."""

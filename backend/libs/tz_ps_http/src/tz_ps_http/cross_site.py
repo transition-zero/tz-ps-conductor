@@ -79,12 +79,13 @@ class CrossSitePolicy:
 def build_cross_site_policy(config: HttpServerConfig) -> CrossSitePolicy | None:
     """None, so no check, for a server bound to another address with no
     ``allowed_hosts``: its ``Host`` is whatever name the proxy in front of it uses."""
-    hosts = {name for entry in config.allowed_hosts if (name := parse_host_name(entry))}
     loopback = is_loopback_host(config.host)
     if loopback:
-        hosts.update(LOOPBACK_NAMES)
-    elif not hosts:
-        return None
+        hosts = set(LOOPBACK_NAMES)
+    else:
+        hosts = {name for entry in config.allowed_hosts if (name := parse_host_name(entry))}
+        if not hosts:
+            return None
     origins = {origin for entry in config.allowed_origins if (origin := _as_origin(entry))}
     return CrossSitePolicy(
         hosts=frozenset(hosts), origins=frozenset(origins), trusts_loopback=loopback

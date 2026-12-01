@@ -181,12 +181,15 @@ def test_another_bind_with_allowed_hosts_checks_both_and_trusts_only_the_listed_
     )
 
 
-def test_allowed_hosts_add_to_the_loopback_names_on_a_loopback_bind() -> None:
+def test_a_loopback_bind_answers_only_the_loopback_names_whatever_allowed_hosts_says() -> None:
     policy = build_cross_site_policy(
         HttpServerConfig(host="127.0.0.1", allowed_hosts=["conductor.local"])
     )
 
-    assert _find_refusal("GET", ("host", "conductor.local:8080"), policy=policy) is None
+    assert (
+        _find_refusal("GET", ("host", "conductor.local:8080"), policy=policy)
+        is RefusalKind.MISDIRECTED
+    )
     assert _find_refusal("GET", _HOST, policy=policy) is None
 
 
