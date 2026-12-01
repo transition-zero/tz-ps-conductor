@@ -11,10 +11,11 @@ record is then parsed strictly.
 
 from __future__ import annotations
 
+import json
 import os
 from pathlib import Path
 from shutil import rmtree
-from typing import Any, NoReturn
+from typing import Any, NoReturn, override
 
 import duckdb
 import pytest
@@ -23,7 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirr
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
     find_mirrored_series,
-    read_from_the_mirror,
+    find_the_mirrors_answer,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -154,6 +155,39 @@ def _read_series(target: StoredObject) -> dict[SeriesIdentity, list[float]]:
     return found
 
 
+def _leave_the_record_holding_no_document(root: Path) -> None:
+    """The record as the publish stamped it, holding every key but its network document.
+    The mtime is put back, so the publish marker still names this record."""
+    path = build_network_record_path(root, KEY.project, KEY.name)
+    held = json.loads(path.read_text(encoding="utf-8"))
+    stamp = path.stat().st_mtime_ns
+    del held["network"]
+    path.write_text(json.dumps(held), encoding="utf-8")
+    os.utime(path, ns=(stamp, stamp))
+
+
+def _touch_the_partition(root: Path) -> None:
+    """A write of the partition the record names, which leaves the record and the marker
+    as they were."""
+    path = _get_the_mirrors_partition(root)
+    path.write_bytes(path.read_bytes())
+    moved = path.stat().st_mtime_ns + _A_LATER_WRITE
+    os.utime(path, ns=(moved, moved))
+
+
+class _ParseCountingWarehouse(GitJsonNetworkWarehouse):
+    """Counts the documents a read parses out of git."""
+
+    def __init__(self, root: Path) -> None:
+        self.parses = 0
+        super().__init__(root, _HELD_APART)
+
+    @override
+    def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
+        self.parses += 1
+        return super()._read_document_at_commit(name_segment, commit_sha)
+
+
 def _touch_the_mirror(root: Path) -> None:
     """A write the adapter did not make, which is what the publish marker's mtime catches.
 
@@ -246,7 +280,7 @@ _INLINE_IN_THE_MIRROR = 600
 commit holds this series in parquet where the mirror holds it in its document."""
 
 
-def test_a_series_the_mirror_holds_inline_is_read_from_the_mirrors_own_document(
+def test_a_series_the_mirror_holds_inline_is_find_the_mirrors_answers_own_document(
     tmp_path: Path,
 ) -> None:
     """The two split their series by the inline limit of the write that made each, so a
@@ -337,7 +371,7 @@ def test_a_publish_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
         return "answered"
 
     # Act
-    answer = read_from_the_mirror(mirrored, _publish_then_answer)
+    answer = find_the_mirrors_answer(mirrored, _publish_then_answer)
 
     # Assert
     assert answer is None
@@ -356,7 +390,7 @@ def test_a_read_that_fails_under_a_publish_sends_the_read_to_git(tmp_path: Path)
         raise _ExtractRefused
 
     # Act
-    answer = read_from_the_mirror(mirrored, _publish_then_fail)
+    answer = find_the_mirrors_answer(mirrored, _publish_then_fail)
 
     # Assert
     assert answer is None
@@ -373,7 +407,7 @@ def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> No
 
     # Act and assert
     with pytest.raises(_ExtractRefused):
-        read_from_the_mirror(mirrored, _fail)
+        find_the_mirrors_answer(mirrored, _fail)
 
 
 def test_a_mirror_naming_a_partition_it_holds_no_file_for_is_read_from_git(tmp_path: Path) -> None:
@@ -424,3 +458,94 @@ def test_no_read_takes_the_mirror_where_the_mirror_is_not_read(
     # Act and assert
     with pytest.raises(_ExtractRefused):
         warehouse.write_input_series(KEY, _build_target())
+
+
+@_NEEDS_THE_MIRROR
+def test_a_partition_written_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
+    """The record and the marker do not move, so only the partitions' own mtimes say that
+    what the read opened is no longer what the publish left."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    mirrored = _find_the_mirror(warehouse, tmp_path)
+
+    def _write_the_partition_then_answer(stored: StoredSeries) -> str:
+        _touch_the_partition(tmp_path)
+        return "answered"
+
+    # Act
+    answer = find_the_mirrors_answer(mirrored, _write_the_partition_then_answer)
+
+    # Assert
+    assert answer is None
+
+
+@_NEEDS_THE_MIRROR
+def test_a_partition_gone_during_a_read_sends_the_read_to_git(tmp_path: Path) -> None:
+    """The files the read staged went while it ran, so it staged fewer rows than the
+    record names."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    mirrored = _find_the_mirror(warehouse, tmp_path)
+
+    def _remove_the_partition_then_answer(stored: StoredSeries) -> str:
+        _get_the_mirrors_partition(tmp_path).unlink()
+        return "answered"
+
+    # Act
+    answer = find_the_mirrors_answer(mirrored, _remove_the_partition_then_answer)
+
+    # Assert
+    assert answer is None
+
+
+def test_a_read_of_an_earlier_version_parses_its_document_once(tmp_path: Path) -> None:
+    """The record read parses the document on a cache miss, and the read to the commit
+    takes that document rather than reading it again."""
+    # Arrange
+    warehouse, first = _build_warehouse_holding_a_series(tmp_path)
+    warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+    counted = _ParseCountingWarehouse(tmp_path)
+
+    # Act
+    counted.write_input_series(KEY, _build_target(), version_id=first.version_id)
+
+    # Assert
+    assert counted.parses == 1
+
+
+def test_a_mirror_record_holding_no_document_is_read_from_git(tmp_path: Path) -> None:
+    """A record this module cannot read a document out of sends the read to git, rather
+    than answering the series the document would have named."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _leave_the_record_holding_no_document(tmp_path)
+    target = _build_target()
+
+    # Act
+    warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert _read_series(target) == {GAS_P_MAX: list(_VALUES)}
+
+
+@_NEEDS_THE_MIRROR
+def test_a_failure_after_the_read_leaves_no_staged_object(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Reading the marker again runs a git command, and a git failure there must leave the
+    target as every other failed write leaves it."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    target = _build_target()
+
+    def _refuse(*arguments: Any) -> NoReturn:
+        raise OSError("the marker could not be read")
+
+    monkeypatch.setattr(_mirrored_series, "_find_publish_of_the_record", _refuse)
+
+    # Act
+    with pytest.raises(OSError):
+        warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert not target.is_stored()

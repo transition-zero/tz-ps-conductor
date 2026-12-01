@@ -96,13 +96,12 @@ class MirroredSeries:
     published: MirrorPublish
 
     def is_still_published(self) -> bool:
-        """Whether the marker this was found by is still the mirror's, and every partition
-        still older than the record. A publish writes a fresh directory and removes the one
+        """Whether the marker this was found by is still the mirror's, and the partitions
+        still the ones it named. A publish writes a fresh directory and removes the one
         before it, so a read that started on the older one read numbers no version holds."""
-        return _find_publish_of_the_record(
-            self.root, self.project_segment, self.name_segment
-        ) == self.published and _is_written_before_the_record(
-            self.stored.list_files(), self.published
+        held = _find_publish_of_the_record(self.root, self.project_segment, self.name_segment)
+        return held == self.published and _holds_every_partition_of(
+            self.stored, self.document, self.published
         )
 
 
@@ -121,7 +120,7 @@ def find_mirrored_series(
     return _build_mirrored_series(root, project_segment, name_segment, published, limits)
 
 
-def read_from_the_mirror(
+def find_the_mirrors_answer(
     mirrored: MirroredSeries, read: Callable[[StoredSeries], _Answer]
 ) -> _Answer | None:
     """What ``read`` answers from the mirror's parquet, and None where a publish replaced
@@ -151,8 +150,12 @@ def write_mirrored_series(
         write_selected_series(target, select(mirrored.document), stored, limits)
         return True
 
-    if read_from_the_mirror(mirrored, _write) is not None:
-        return True
+    try:
+        if find_the_mirrors_answer(mirrored, _write) is not None:
+            return True
+    except Exception:
+        target.discard()
+        raise
     target.discard()
     return False
 
@@ -168,9 +171,9 @@ def _build_mirrored_series(
     payload = _find_payload(path)
     if payload is None or _find_mtime(path) != published.mtime_ns:
         return None
-    document: dict[str, Any] = payload.get(_NETWORK_KEY) or {}
+    document = payload.get(_NETWORK_KEY)
     stored = _build_stored_series(path, payload, limits)
-    if not _holds_every_partition_of(stored, document, published):
+    if not isinstance(document, dict) or not _holds_every_partition_of(stored, document, published):
         return None
     return MirroredSeries(document, stored, root, project_segment, name_segment, published)
 
