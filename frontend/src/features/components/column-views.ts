@@ -1,6 +1,7 @@
-import type {
-	ComponentBody,
-	FieldDescription,
+import {
+	type ComponentBody,
+	type FieldDescription,
+	ParameterGroup,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { isSet, type TypeSeries } from "@/features/components/utils";
 
@@ -25,6 +26,15 @@ const namesOf = (
 const VIEWS = {
 	essential: ({ fields }: ViewSource) =>
 		namesOf(fields, (field) => field.default_rank !== null),
+	unitCommitment: ({ fields }: ViewSource) =>
+		fields.some((field) => field.group === ParameterGroup.unit_commitment)
+			? namesOf(
+					fields,
+					(field) =>
+						field.default_rank !== null ||
+						field.group === ParameterGroup.unit_commitment,
+				)
+			: undefined,
 	modified: ({ fields, rows, series }: ViewSource) =>
 		namesOf(
 			fields,

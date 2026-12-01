@@ -282,6 +282,110 @@ test("Modified leaves out an attribute whose last series is removed in the draft
 	expect(leafColumns()).not.toContain("p_max_pu");
 });
 
+const UNIT_COMMITMENT_FIELDS: FieldDescription[] = [
+	field("committable", {
+		group: "unit_commitment",
+		value_type: "bool",
+		default: false,
+	}),
+	field("start_up_cost", { group: "unit_commitment", default: 0 }),
+	field("min_up_time", {
+		group: "unit_commitment",
+		value_type: "int",
+		default: 0,
+	}),
+];
+
+function arrangeUnitCommitment() {
+	arrange({
+		fields: { generators: [...FIELDS, ...UNIT_COMMITMENT_FIELDS] },
+		rows: { generators: ROWS },
+		series: SERIES,
+	});
+}
+
+test("Unit Commitment shows Essential and the type's unit-commitment fields", async () => {
+	// Arrange
+	arrangeUnitCommitment();
+	await open();
+
+	// Act
+	await pick(/^Unit Commitment/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			...ESSENTIAL,
+			"committable",
+			"start_up_cost",
+			"min_up_time",
+		]),
+	);
+	expect(viewButton()).toHaveAccessibleName("View: Unit Commitment");
+});
+
+test("the menu lists Unit Commitment after Essential, with its column count", async () => {
+	// Arrange
+	arrangeUnitCommitment();
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		menu
+			.getAllByRole("menuitemcheckbox")
+			.map((item) => item.getAttribute("aria-label")),
+	).toEqual([
+		"Essential, 6 columns",
+		"Unit Commitment, 9 columns",
+		"Modified, 7 columns",
+		"Default columns, 8 columns",
+	]);
+});
+
+test("the menu leaves Unit Commitment out for a type with no unit-commitment fields", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		menu.getAllByRole("menuitemcheckbox").map((item) => item.textContent),
+	).toEqual([
+		expect.stringContaining("Essential"),
+		expect.stringContaining("Modified"),
+		expect.stringContaining("Default columns"),
+	]);
+});
+
+test("a stored Essential and unit-commitment set reads as Unit Commitment", async () => {
+	// Arrange
+	arrangeUnitCommitment();
+	localStorage.setItem(
+		CHOICE,
+		JSON.stringify([
+			"marginal_cost",
+			"p_nom",
+			"carrier",
+			"p_nom_extendable",
+			"committable",
+			"start_up_cost",
+			"min_up_time",
+		]),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("min_up_time"));
+	expect(viewButton()).toHaveAccessibleName("View: Unit Commitment");
+});
+
 test("the menu names each view with the columns it shows, Name among them, and checks the one in use", async () => {
 	// Arrange
 	await open();

@@ -8550,6 +8550,10 @@ msgstr "Unit"
 msgid "Unit commitment"
 msgstr "Unit commitment"
 
+#: src/features/components/view-picker.tsx
+msgid "Unit Commitment"
+msgstr "Unit Commitment"
+
 #: src/features/runs/use-failure-words.ts
 msgid "unknown failure"
 msgstr "unknown failure"

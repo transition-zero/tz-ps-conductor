@@ -43,6 +43,7 @@ export function ViewPicker({
 	const container = useContext(PopupContainer);
 	const labels: Record<PickedView | "custom", string> = {
 		essential: t`Essential`,
+		unitCommitment: t`Unit Commitment`,
 		modified: t`Modified`,
 		default: t`Default columns`,
 		custom: t`Custom`,
