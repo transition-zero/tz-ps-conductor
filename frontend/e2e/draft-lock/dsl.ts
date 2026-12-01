@@ -78,6 +78,18 @@ export class TabDsl {
 		return this.driver.closes(this.name);
 	}
 
+	reloads() {
+		return this.driver.reloads(this.name);
+	}
+
+	hides() {
+		return this.driver.hides(this.name);
+	}
+
+	shows() {
+		return this.driver.shows(this.name);
+	}
+
 	editsCapacity({
 		generator = GENERATOR,
 		to,
