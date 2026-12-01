@@ -21,7 +21,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
 from types import UnionType
-from typing import Annotated, Any, Final, Union, assert_never, get_args, get_origin
+from typing import Any, Final, Union, assert_never, get_args, get_origin
 
 from pydantic import MISSING, BaseModel, JsonValue, TypeAdapter, ValidationError
 from tz_ps_models import NetworkRef
@@ -32,13 +32,24 @@ from tz_ps_workflow import (
     LoopInput,
     Not,
     Output,
+    PassNumber,
+    Previous,
     StepDescription,
     Var,
     Workflow,
     list_steps,
 )
 from tz_ps_workflow import Any as AnyOf
-from tz_ps_workflow.graph import Comparison, get_annotations
+from tz_ps_workflow.errors import UnresolvedAnnotationError
+from tz_ps_workflow.graph import (
+    Absolute,
+    Comparison,
+    ComparisonOperator,
+    Division,
+    Subtraction,
+    get_annotations,
+    remove_metadata,
+)
 from tz_ps_workflow.steps import Add, Scale, Set
 
 from tz_ps_http.errors import InvalidWorkflowError
@@ -57,11 +68,11 @@ _CHANGES: Final[Mapping[str, type[Add | Scale | Set]]] = {
     "$add": Add,
     "$scale": Scale,
 }
-KNOWN_MARKERS: Final[frozenset[str]] = frozenset(
-    {"$var", "$output", "$loop_input", "$compare", "$all", "$any", "$not", *_CHANGES}
-)
-"""Every marker this module reads. A milestone that adds one to the form adds it here
-too, and `test_the_replay_knows_every_marker_the_form_can_write` fails until it does."""
+_OPERANDS: Final[Mapping[str, type[Subtraction | Division]]] = {
+    "$subtract": Subtraction,
+    "$divide": Division,
+}
+_COMPARISON_OPERATORS: Final[frozenset[str]] = frozenset(get_args(ComparisonOperator))
 
 _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
     "NetworkRef": NetworkRef,
@@ -71,22 +82,17 @@ _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
     "str": str,
 }
 _UNION_ORIGINS: Final = frozenset({Union, UnionType})
+_CONTAINER_ORIGINS: Final = frozenset({list, set, frozenset, dict})
 
 
 def build_workflow(form: WorkflowForm) -> Workflow:
     """Raises ``InvalidWorkflowError``, whose ``location`` is the path in the form, for a
     document the builder or a conversion refuses."""
     catalog = _StepCatalog.build()
-    # Guarded here rather than through _run_builder_call, which answers None: Workflow()
-    # validates the name, and a bare call would let MalformedNameError and
-    # ReservedNameError escape unmapped instead of as a located 422.
-    try:
-        workflow = Workflow(form.name)
-    except ValueError as refusal:
-        raise InvalidWorkflowError("name", str(refusal)) from refusal
+    workflow = _build_named_workflow(form.name)
     for index, variable in enumerate(form.variables):
         _add_variable(workflow, variable, catalog, f"variables.{index}")
-    _add_block(workflow, form.steps, catalog, "steps")
+    _replay_block(workflow, form.steps, catalog, "steps")
     return workflow
 
 
@@ -97,13 +103,23 @@ class _Ambiguous:
 _AMBIGUOUS: Final[type] = _Ambiguous
 
 
+def _build_named_workflow(name: str) -> Workflow:
+    """``Workflow`` validates the name, and that refusal belongs to the form's own field
+    rather than escaping as this package's malformed-name error."""
+    try:
+        return Workflow(name)
+    except ValueError as refusal:
+        raise InvalidWorkflowError("name", str(refusal)) from refusal
+
+
 def _add_variable(
     workflow: Workflow, variable: WorkflowVariable, catalog: _StepCatalog, place: str
 ) -> None:
     value_type = catalog.get_variable_type(variable.type, f"{place}.type")
+    catalog.record_variable(variable.name, value_type)
     framework = variable.framework
     if not isinstance(framework, str):
-        _add_plain_variable(workflow, variable, value_type, place)
+        _add_plain_variable(workflow, variable, value_type, place, catalog)
         return
     if value_type is not NetworkRef:
         raise InvalidWorkflowError(
@@ -111,16 +127,20 @@ def _add_variable(
             f"a framework belongs to a variable that names a network, and {variable.type!r} "
             "does not",
         )
-    _add_network_variable(workflow, variable, value_type, framework, place)
+    _add_network_variable(workflow, variable, value_type, framework, place, catalog)
 
 
 def _add_plain_variable(
-    workflow: Workflow, variable: WorkflowVariable, value_type: type, place: str
+    workflow: Workflow,
+    variable: WorkflowVariable,
+    value_type: type,
+    place: str,
+    catalog: _StepCatalog,
 ) -> None:
     if variable.default is MISSING:
         _run_builder_call(lambda: workflow.add_variable(variable.name, value_type), place)
         return
-    default = _build_value(variable.default, value_type, f"{place}.default")
+    default = _build_value(variable.default, value_type, f"{place}.default", catalog)
     _run_builder_call(
         lambda: workflow.add_variable(variable.name, value_type, default=default), place
     )
@@ -132,6 +152,7 @@ def _add_network_variable(
     value_type: type,
     framework: str,
     place: str,
+    catalog: _StepCatalog,
 ) -> None:
     """The builder refuses a network variable through ``add_variable``, and only
     ``add_network_variable`` records the framework that refuses a network of another one."""
@@ -140,24 +161,24 @@ def _add_network_variable(
             lambda: workflow.add_network_variable(variable.name, framework=framework), place
         )
         return
-    default = _build_value(variable.default, value_type, f"{place}.default")
+    default = _build_value(variable.default, value_type, f"{place}.default", catalog)
     _run_builder_call(
         lambda: workflow.add_network_variable(variable.name, framework=framework, default=default),
         place,
     )
 
 
-def _add_block(
+def _replay_block(
     block: Workflow | Branch | LoopBody,
     nodes: Sequence[WorkflowNode],
     catalog: _StepCatalog,
     place: str,
 ) -> None:
     for index, node in enumerate(nodes):
-        _add_node(block, node, catalog, f"{place}.{index}")
+        _replay_node(block, node, catalog, f"{place}.{index}")
 
 
-def _add_node(
+def _replay_node(
     block: Workflow | Branch | LoopBody,
     node: WorkflowNode,
     catalog: _StepCatalog,
@@ -165,60 +186,128 @@ def _add_node(
 ) -> None:
     match node:
         case WorkflowStepNode():
-            _add_step_node(block, node, catalog, place)
+            _replay_step(block, node, catalog, place)
         case WorkflowConditionNode():
-            _add_condition_node(block, node, catalog, place)
+            _replay_condition(block, node, catalog, place)
         case WorkflowLoopUntilNode():
-            _add_loop_node(block, node, catalog, place)
+            _replay_loop(block, node, catalog, place)
         case WorkflowFinishedWhenNode():
-            _add_finished_when_node(block, node, catalog, place)
+            _replay_finished_when(block, node, catalog, place)
         case _:
             assert_never(node)
 
 
-def _add_step_node(
+def _replay_step(
     block: Workflow | Branch | LoopBody,
     node: WorkflowStepNode,
     catalog: _StepCatalog,
     place: str,
 ) -> None:
     function = catalog.get_function(node.step, f"{place}.step")
-    annotations = _AnnotatedParameters.build(function)
+    annotations = _build_annotated_parameters(function, f"{place}.step")
     arguments: list[Any] = []
     if node.input is not MISSING:
-        arguments.append(_build_value(node.input, annotations.input_type, f"{place}.input"))
+        arguments.append(
+            _build_value(node.input, annotations.input_type, f"{place}.input", catalog)
+        )
     given_keywords = {} if node.keywords is MISSING else node.keywords
     keywords = {
-        name: _build_value(given, annotations.find(name), f"{place}.keywords.{name}")
+        name: _build_keyword(given, annotations, name, f"{place}.keywords.{name}", catalog)
         for name, given in given_keywords.items()
     }
+    arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
+    arguments += annotations.read_positional_arguments(keywords)
     _run_builder_call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
+    catalog.record_output(node.id, annotations.answer_type)
 
 
-def _add_condition_node(
+def _build_the_unnamed_input(
+    block: Workflow | Branch | LoopBody,
+    node: WorkflowStepNode,
+    annotations: _AnnotatedParameters,
+    keywords: Mapping[str, Any],
+    place: str,
+) -> list[Any]:
+    """The input of a step that names none, where the replay has to pass it itself.
+
+    Python cannot pass a later argument by position and leave the first parameter unbound,
+    so ``add_step`` adds nothing for a step whose later arguments must go by position, and
+    the block's own answer goes first instead. A variadic step is one of these, and the
+    form writes no input for it. Empty for every other step, which ``add_step`` binds.
+    """
+    if node.input is not MISSING:
+        return []
+    held = [
+        parameter.name for parameter in annotations.after_the_input if parameter.name in keywords
+    ]
+    if not held:
+        return []
+    previous = block.find_input_for_the_next_step()
+    if previous is None:
+        raise InvalidWorkflowError(
+            f"{place}.input",
+            f"the step takes {held} by position, so it cannot read the step before it, and "
+            "this is the first step of its block",
+        )
+    return [previous]
+
+
+def _build_keyword(
+    given: JsonValue,
+    annotations: _AnnotatedParameters,
+    name: str,
+    place: str,
+    catalog: _StepCatalog,
+) -> Any:
+    """The argument of a ``*`` parameter is a list, and its annotation is of one member, so
+    each member is read against it."""
+    annotation = annotations.find(name)
+    if not annotations.holds_many(name):
+        return _build_value(given, annotation, place, catalog)
+    if not isinstance(given, list):
+        raise InvalidWorkflowError(place, f"the argument of {name!r} is a list of values")
+    return [
+        _build_value(held, annotation, f"{place}.{index}", catalog)
+        for index, held in enumerate(given)
+    ]
+
+
+def _build_annotated_parameters(
+    function: Callable[..., object], place: str
+) -> _AnnotatedParameters:
+    """A step module may use postponed annotations and name a symbol that is undefined at
+    runtime. The decorator takes such a step and ``list_steps`` keeps it, so the refusal
+    belongs to the step's place in the form rather than escaping as a 500."""
+    try:
+        return _AnnotatedParameters.build(function)
+    except UnresolvedAnnotationError as refusal:
+        raise InvalidWorkflowError(place, str(refusal)) from refusal
+
+
+def _replay_condition(
     block: Workflow | Branch | LoopBody,
     node: WorkflowConditionNode,
     catalog: _StepCatalog,
     place: str,
 ) -> None:
-    condition = _build_value(node.condition, None, f"{place}.condition")
+    condition = _build_value(node.condition, None, f"{place}.condition", catalog)
     then, otherwise = Branch(), Branch()
-    _add_block(then, node.then, catalog, f"{place}.then")
-    _add_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
+    _replay_block(then, node.then, catalog, f"{place}.then")
+    _replay_block(otherwise, node.otherwise, catalog, f"{place}.otherwise")
     _run_builder_call(
         lambda: block.add_condition(node.id, condition, then=then, otherwise=otherwise), place
     )
 
 
-def _add_loop_node(
+def _replay_loop(
     block: Workflow | Branch | LoopBody,
     node: WorkflowLoopUntilNode,
     catalog: _StepCatalog,
     place: str,
 ) -> None:
-    max_passes = _build_value(node.max_passes, int, f"{place}.max_passes")
+    max_passes = _build_value(node.max_passes, int, f"{place}.max_passes", catalog)
     body = LoopBody()
-    _add_block(body, node.body, catalog, f"{place}.body")
+    _replay_block(body, node.body, catalog, f"{place}.body")
     _run_builder_call(
         lambda: block.add_loop_until(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
@@ -227,45 +316,94 @@ def _add_loop_node(
     )
 
 
-def _add_finished_when_node(
+def _replay_finished_when(
     block: Workflow | Branch | LoopBody,
     node: WorkflowFinishedWhenNode,
     catalog: _StepCatalog,
     place: str,
 ) -> None:
-    del catalog
     if not isinstance(block, LoopBody):
         raise InvalidWorkflowError(place, "a finished-when test is only a step of a loop's body")
-    condition = _build_value(node.condition, None, f"{place}.condition")
-    value = _build_value(node.value, None, f"{place}.value")
+    condition = _build_value(node.condition, None, f"{place}.condition", catalog)
+    value = _build_value(node.value, None, f"{place}.value", catalog)
     _run_builder_call(lambda: block.set_finished_when(condition, value=value), place)
 
 
 def _run_builder_call(work: Callable[[], object], place: str) -> None:
     """Every builder error becomes one 422 at the place that raised it: decision 7 of
     #1438. The builder checks the whole graph on each call, so the first refusal stops the
-    replay."""
+    replay.
+
+    A condition nested deeper than Python's own limit raises ``RecursionError`` from the
+    builder's copy of it, which the parser reports the same way
+    (``_parsed_graph.NESTED_TOO_DEEP``).
+    """
     try:
         work()
     except ValueError as refusal:
         raise InvalidWorkflowError(place, str(refusal)) from refusal
+    except RecursionError as refusal:
+        raise InvalidWorkflowError(place, "this document is nested too deeply") from refusal
 
 
 @dataclass(frozen=True)
 class _StepCatalog:
     """The steps this server installs, by the name the form carries, and the enums their
-    signatures name, by the name a variable's type carries: decision 15 of #1438."""
+    modules define, by the name a variable's type carries: decision 15 of #1438.
+
+    ``declared`` fills as the form's variables are added, so a comparison with one of them
+    reads its operand against the type that variable holds.
+    """
 
     functions: Mapping[str, Callable[..., object]]
     variable_types: Mapping[str, type]
+    declared: dict[str, type]
+    outputs: dict[str, Any]
 
     @classmethod
     def build(cls) -> _StepCatalog:
-        functions = {step.name: _get_function(step) for step in list_steps()}
+        steps = list_steps()
+        functions = {step.name: _get_function(step) for step in steps}
+        enums = _list_step_enums(step.module for step in steps)
         return cls(
             functions,
-            {**_BUILT_IN_VARIABLE_TYPES, **_list_step_enums(functions.values())},
+            # The built-in names last: an Enum of a step module named ``int`` must not
+            # take the name of the built-in type a form means by it.
+            {**enums, **_BUILT_IN_VARIABLE_TYPES},
+            {},
+            {},
         )
+
+    def record_variable(self, name: str, value_type: type) -> None:
+        self.declared[name] = value_type
+
+    def record_output(self, step_id: str, value_type: Any) -> None:
+        """What the step of this id answers, so a comparison with ``Output(id)`` reads its
+        other side against that type, as one with a variable does."""
+        if value_type is not None and value_type is not inspect.Parameter.empty:
+            self.outputs[step_id] = value_type
+
+    def find_declared_type(self, reference: Any) -> Any:
+        """The type the other side of a comparison is read against, or None where this
+        module cannot work it out.
+
+        A plain operand carries its JSON type, so a comparison that does not read it
+        against the reference beside it leaves a string where the builder wants an Enum
+        member, and an ``int`` where the code holds a ``float``. ``Output`` with attributes
+        and arithmetic are not worked out here: the first needs the field's type inside the
+        answer, and the second has no one type of its own.
+        """
+        match reference:
+            case Var():
+                return self.declared.get(reference.name)
+            case PassNumber():
+                return int
+            case Output(attributes=()):
+                return self.outputs.get(reference.step_id)
+            case Previous(reference=Output(attributes=()) as held):
+                return self.outputs.get(held.step_id)
+            case _:
+                return None
 
     def get_function(self, name: str, place: str) -> Callable[..., object]:
         found = self.functions.get(name)
@@ -296,14 +434,15 @@ def _get_function(step: StepDescription) -> Callable[..., object]:
     return found
 
 
-def _list_step_enums(functions: Iterable[Callable[..., object]]) -> dict[str, type]:
-    """Every enum a registered step's signature names, so a variable of one reads back."""
+def _list_step_enums(modules: Iterable[str]) -> dict[str, type]:
+    """Every enum a step module defines, which is what the fluent API accepts as a
+    variable's type (``tz_ps_workflow._step_definition.is_step_enum``). A signature of an
+    installed step need not name it, and the builder takes it either way."""
     found: dict[str, type] = {}
-    for function in functions:
-        for annotation in _list_annotations(function):
-            for held in _iterate_members(annotation):
-                if isinstance(held, type) and issubclass(held, Enum):
-                    _record_step_enum(found, held)
+    for module in dict.fromkeys(modules):
+        for held in vars(sys.modules[module]).values():
+            if isinstance(held, type) and issubclass(held, Enum) and held.__module__ == module:
+                _record_step_enum(found, held)
     return found
 
 
@@ -316,20 +455,6 @@ def _record_step_enum(found: dict[str, type], held: type) -> None:
         found[name] = _AMBIGUOUS
 
 
-def _list_annotations(function: Callable[..., object]) -> list[Any]:
-    try:
-        return list(get_annotations(function).values())
-    except Exception:  # noqa: BLE001 - a step whose annotations do not resolve has no enum here
-        return []
-
-
-def _iterate_members(annotation: Any) -> list[Any]:
-    arguments = get_args(annotation)
-    if not arguments:
-        return [annotation]
-    return [member for argument in arguments for member in _iterate_members(argument)]
-
-
 @dataclass(frozen=True)
 class _AnnotatedParameters:
     """What each argument of one step is annotated with. A name the signature does not
@@ -338,6 +463,11 @@ class _AnnotatedParameters:
     by_name: Mapping[str, Any]
     entry_type: Any
     input_type: Any
+    answer_type: Any
+    """What the step answers, which a comparison with ``Output(id)`` is read against."""
+    after_the_input: Sequence[inspect.Parameter]
+    """The parameters after the first that a keyword cannot carry: a positional-only one,
+    and the ``*`` one."""
 
     @classmethod
     def build(cls, function: Callable[..., object]) -> _AnnotatedParameters:
@@ -354,23 +484,69 @@ class _AnnotatedParameters:
             None,
         )
         first = hints.get(parameters[0].name) if parameters else None
-        return cls(hints, entry, first)
+        return cls(hints, entry, first, hints.get("return"), _list_positional(parameters[1:]))
 
     def find(self, name: str) -> Any:
         return self.by_name.get(name, self.entry_type)
 
+    def holds_many(self, name: str) -> bool:
+        """Whether the name is the step's ``*`` parameter, whose argument is a list."""
+        return any(
+            held.name == name and held.kind is inspect.Parameter.VAR_POSITIONAL
+            for held in self.after_the_input
+        )
 
-def _build_value(given: JsonValue, annotation: Any, place: str) -> Any:
+    def read_positional_arguments(self, keywords: dict[str, Any]) -> list[Any]:
+        """The arguments the call cannot pass by keyword, taken out of ``keywords`` in the
+        signature's own order. The form writes every argument after the input as a keyword,
+        so a positional-only parameter and a ``*`` one arrive here."""
+        taken: list[Any] = []
+        for parameter in self.after_the_input:
+            if parameter.name not in keywords:
+                break
+            held = keywords.pop(parameter.name)
+            if parameter.kind is inspect.Parameter.VAR_POSITIONAL:
+                taken.extend(held)
+            else:
+                taken.append(held)
+        return taken
+
+
+def _list_positional(parameters: Sequence[inspect.Parameter]) -> list[inspect.Parameter]:
+    """The parameters after the input that an argument cannot reach by keyword, in order.
+
+    A positional-only parameter is one. Where the step takes a ``*`` parameter, every
+    parameter up to it is another, because a positional argument cannot follow a keyword
+    one.
+    """
+    variadic = next(
+        (
+            index
+            for index, held in enumerate(parameters)
+            if held.kind is inspect.Parameter.VAR_POSITIONAL
+        ),
+        None,
+    )
+    if variadic is None:
+        return [held for held in parameters if held.kind is inspect.Parameter.POSITIONAL_ONLY]
+    return [
+        held
+        for held in parameters[: variadic + 1]
+        if held.kind is not inspect.Parameter.KEYWORD_ONLY
+    ]
+
+
+def _build_value(given: JsonValue, annotation: Any, place: str, catalog: _StepCatalog) -> Any:
     """A ``$`` marker is a reference, a change or a condition; anything else is a plain
     value, turned back by ``annotation``.
 
     Answers ``Any``: what a JSON value becomes is not known until it is read, and the
-    builder is what checks it. Every call here is wrapped in ``_call``.
+    builder is what checks it.
     """
     if isinstance(given, dict):
         marked = _find_marker(given, place)
         if marked is not None:
-            return _build_marked_value(marked, given, place)
+            return _build_marked_value(marked, given, place, catalog)
     return _build_plain_value(given, annotation, place)
 
 
@@ -385,51 +561,127 @@ def _find_marker(given: Mapping[str, JsonValue], place: str) -> str | None:
     return marked[0]
 
 
-def _build_marked_value(marker: str, given: Mapping[str, JsonValue], place: str) -> Any:
+def _build_marked_value(
+    marker: str, given: Mapping[str, JsonValue], place: str, catalog: _StepCatalog
+) -> Any:
     match marker:
         case "$var":
             return Var(_read_text(given["$var"], place))
         case "$output":
-            attributes = given.get("attributes") or []
-            if not isinstance(attributes, list):
-                raise InvalidWorkflowError(place, "the attributes of an output are a list")
-            return Output(
-                _read_text(given["$output"], place),
-                tuple(_read_text(held, place) for held in attributes),
-            )
+            return _build_output(given, place)
         case "$loop_input":
             return LoopInput()
+        case "$pass_number":
+            return PassNumber()
+        case "$previous":
+            held = _build_value(given["$previous"], None, place, catalog)
+            return _build_part(lambda: Previous(held), place)
+        case "$abs":
+            value = _build_value(given["$abs"], None, place, catalog)
+            return _build_part(lambda: Absolute(value), place)
+        case "$subtract" | "$divide":
+            left, right = _build_operands(given[marker], place, catalog)
+            return _build_part(lambda: _OPERANDS[marker](left, right), place)
         case "$set" | "$add" | "$scale":
-            return _CHANGES[marker](_build_value(given[marker], None, place))
+            change = _CHANGES[marker]
+            return change(_build_value(given[marker], change.operand_type, place, catalog))
         case "$compare":
-            return _build_comparison(given["$compare"], place)
+            return _build_comparison(given["$compare"], place, catalog)
         case "$all" | "$any":
-            joined = _build_joined(given[marker], place)
-            return All(*joined) if marker == "$all" else AnyOf(*joined)
+            joined = _build_joined(given[marker], place, catalog)
+            return _build_part(lambda: All(*joined) if marker == "$all" else AnyOf(*joined), place)
         case "$not":
-            return Not(_build_value(given["$not"], None, place))
+            held = _build_value(given["$not"], None, place, catalog)
+            return _build_part(lambda: Not(held), place)
         case _:
             raise InvalidWorkflowError(place, f"this server does not know the marker {marker!r}")
 
 
-def _build_comparison(given: JsonValue, place: str) -> Comparison:
-    if not isinstance(given, dict) or not {"left", "operator", "right"} <= set(given):
-        raise InvalidWorkflowError(place, "a comparison holds 'left', 'operator' and 'right'")
-    operator = _read_text(given["operator"], place)
+def _build_part(build: Callable[[], Any], place: str) -> Any:
+    """A marker's own constructor checks its operands, and that refusal belongs to the
+    place in the form, as a builder call's does."""
     try:
-        return Comparison(
-            _build_value(given["left"], None, place),
-            operator,  # type: ignore[arg-type]
-            _build_value(given["right"], None, place),
-        )
+        return build()
     except ValueError as refusal:
         raise InvalidWorkflowError(place, str(refusal)) from refusal
 
 
-def _build_joined(given: JsonValue, place: str) -> list[Any]:
+def _build_output(given: Mapping[str, JsonValue], place: str) -> Output:
+    """``attributes`` is the one key an output takes beside the marker, and a key beside
+    those two is refused rather than dropped."""
+    held = set(given) - {"$output", "attributes"}
+    if held:
+        raise InvalidWorkflowError(
+            place, f"an output holds '$output' and 'attributes', and {sorted(held)} is neither"
+        )
+    attributes = given.get("attributes", [])
+    if not isinstance(attributes, list):
+        raise InvalidWorkflowError(place, "the attributes of an output are a list")
+    return Output(
+        _read_text(given["$output"], place),
+        tuple(_read_text(name, place) for name in attributes),
+    )
+
+
+def _build_operands(given: JsonValue, place: str, catalog: _StepCatalog) -> tuple[Any, Any]:
+    if not isinstance(given, list) or len(given) != 2:
+        raise InvalidWorkflowError(place, "arithmetic of two operands holds a list of two")
+    left, right = (_build_value(side, None, place, catalog) for side in given)
+    return left, right
+
+
+def _build_comparison(given: JsonValue, place: str, catalog: _StepCatalog) -> Comparison:
+    if not isinstance(given, dict) or set(given) != {"left", "operator", "right"}:
+        raise InvalidWorkflowError(
+            place, "a comparison holds 'left', 'operator' and 'right', and nothing else"
+        )
+    operator = _read_operator(given["operator"], place)
+    left = _build_value(given["left"], None, place, catalog)
+    right = _build_value(given["right"], None, place, catalog)
+    left, right = _read_against_each_other(left, right, given, place, catalog)
+    built: Comparison = _build_part(lambda: Comparison(left, operator, right), place)
+    return built
+
+
+def _read_against_each_other(
+    left: Any,
+    right: Any,
+    given: Mapping[str, JsonValue],
+    place: str,
+    catalog: _StepCatalog,
+) -> tuple[Any, Any]:
+    """A comparison carries no annotation, so a side compared with a variable is read
+    against that variable's own type. The form writes an Enum member as its value, and
+    ``policy == 'continue'`` is not ``policy == OnInfeasible.CONTINUE``: a plain Enum
+    compares equal to neither its value nor another member.
+    """
+    held = catalog.find_declared_type(left)
+    if held is not None:
+        return left, _build_value(given["right"], held, f"{place}.right", catalog)
+    held = catalog.find_declared_type(right)
+    if held is not None:
+        return _build_value(given["left"], held, f"{place}.left", catalog), right
+    return left, right
+
+
+def _read_operator(given: JsonValue, place: str) -> ComparisonOperator:
+    """The generator writes the operator into the module's text, so a string from the
+    document that is not one of the six would put code into a stored workflow. #817 says
+    the HTTP API accepts no code to run."""
+    operator = _read_text(given, place)
+    if operator not in _COMPARISON_OPERATORS:
+        raise InvalidWorkflowError(
+            place,
+            f"{operator!r} is not a comparison operator; it is one of "
+            f"{sorted(_COMPARISON_OPERATORS)}",
+        )
+    return operator  # type: ignore[return-value]
+
+
+def _build_joined(given: JsonValue, place: str, catalog: _StepCatalog) -> list[Any]:
     if not isinstance(given, list):
         raise InvalidWorkflowError(place, "a joined condition holds a list of conditions")
-    return [_build_value(held, None, place) for held in given]
+    return [_build_value(held, None, place, catalog) for held in given]
 
 
 def _read_text(given: JsonValue, place: str) -> str:
@@ -439,8 +691,9 @@ def _read_text(given: JsonValue, place: str) -> str:
 
 
 def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
-    """Nothing is guessed from the JSON type: the annotation decides, and an annotation
-    that would allow two conversions is refused rather than picked between."""
+    """Nothing is guessed from the JSON type: the annotation decides. A member of a union
+    that holds the value as it stands wins, and an annotation under which two members would
+    each convert the value is refused rather than picked between."""
     if annotation is None or annotation is inspect.Parameter.empty:
         return given
     members = [member for member in _list_union_members(annotation) if member is not type(None)]
@@ -451,7 +704,7 @@ def _build_plain_value(given: JsonValue, annotation: Any, place: str) -> Any:
     if len(answered) > 1:
         raise InvalidWorkflowError(
             place,
-            f"{given!r} could be read as more than one of {_build_type_names(members)}, so this "
+            f"{given!r} could be read as more than one of {_build_description(members)}, so this "
             "server will not choose; the fluent API takes such a value directly",
         )
     return answered[0] if answered else given
@@ -467,21 +720,39 @@ def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
     four shapes ``_build_conversion`` converts never hold their JSON form: an Enum, a model,
     a tuple, and a list of models.
     """
-    annotation = _remove_metadata(annotation)
+    annotation = remove_metadata(annotation)
     if annotation is Any:
         return True
     held = get_origin(annotation) or annotation
     if not isinstance(held, type):
         return False
-    if issubclass(held, Enum | BaseModel) or held is tuple:
+    if _is_convertible(annotation):
         return False
-    if _is_list_of_models(annotation) or _is_list_of_enums(annotation):
+    if not isinstance(given, held):
         return False
-    return isinstance(given, held)
+    # The whole value, not its container alone: for ``list[str] | list[ComponentId]`` a
+    # list of models would otherwise reach the builder as the dicts the form wrote.
+    return _validate_strictly(given, annotation).is_converted
+
+
+def _is_convertible(annotation: Any) -> bool:
+    """Whether a JSON value under this annotation reads back as something other than
+    itself: an Enum member, a model, a tuple, or a container that holds one of those. A
+    ``dict[str, OnInfeasible]`` is such a container, where the form writes each member as
+    its value."""
+    annotation = remove_metadata(annotation)
+    if isinstance(annotation, type) and issubclass(annotation, Enum | BaseModel):
+        return True
+    origin = get_origin(annotation)
+    if origin is tuple:
+        return True
+    if origin in _CONTAINER_ORIGINS:
+        return any(_is_convertible(argument) for argument in get_args(annotation))
+    return False
 
 
 def _list_union_members(annotation: Any) -> list[Any]:
-    annotation = _remove_metadata(annotation)
+    annotation = remove_metadata(annotation)
     if get_origin(annotation) in _UNION_ORIGINS:
         return [
             member for argument in get_args(annotation) for member in _list_union_members(argument)
@@ -489,7 +760,7 @@ def _list_union_members(annotation: Any) -> list[Any]:
     return [annotation]
 
 
-def _build_type_names(members: Sequence[Any]) -> str:
+def _build_description(members: Sequence[Any]) -> str:
     return ", ".join(getattr(member, "__name__", str(member)) for member in members)
 
 
@@ -506,50 +777,27 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
     # First: get_annotations keeps the Annotated wrapper, so every branch below would
     # otherwise skip a parameter that carries one, and the JSON value would reach the
     # builder unconverted. The builder still enforces the Annotated constraint itself.
-    annotation = _remove_metadata(annotation)
+    annotation = remove_metadata(annotation)
     if isinstance(annotation, type) and issubclass(annotation, Enum):
         return _build_member(given, annotation)
-    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        return _validate(given, annotation)
-    if get_origin(annotation) is tuple and isinstance(given, list):
-        return _validate(given, annotation)
-    if _is_list_of_models(annotation) and isinstance(given, list):
-        return _validate(given, annotation)
-    if _is_list_of_enums(annotation) and isinstance(given, list):
+    if _is_convertible(annotation):
         return _validate(given, annotation)
     if annotation is float and isinstance(given, int) and not isinstance(given, bool):
         return _build_float(given)
     return _Converted(False)
 
 
-def _remove_metadata(annotation: Any) -> Any:
-    return get_args(annotation)[0] if get_origin(annotation) is Annotated else annotation
-
-
-def _is_list_of_enums(annotation: Any) -> bool:
-    """A list whose member is an Enum, whose JSON members are the members' values. Pydantic
-    reads each back, as it does for a list of models."""
-    if get_origin(annotation) is not list:
-        return False
-    members = get_args(annotation)
-    return len(members) == 1 and isinstance(members[0], type) and issubclass(members[0], Enum)
-
-
-def _is_list_of_models(annotation: Any) -> bool:
-    """A list whose member is a model, whose JSON members are objects the builder refuses
-    while they are still dictionaries. Every other list keeps its JSON form."""
-    if get_origin(annotation) is not list:
-        return False
-    members = get_args(annotation)
-    return len(members) == 1 and isinstance(members[0], type) and issubclass(members[0], BaseModel)
-
-
 def _build_float(given: int) -> _Converted:
+    """A whole number above 2**53 has no float of its own value, and Python compares an
+    int with a float exactly, so converting one could flip a comparison."""
     try:
-        return _Converted(True, float(given))
+        converted = float(given)
     except OverflowError:
         # Outside the float range. Not converted, so the builder refuses it at its place.
         return _Converted(False)
+    if converted != given:
+        return _Converted(False)
+    return _Converted(True, converted)
 
 
 def _build_member(given: JsonValue, annotation: type[Enum]) -> _Converted:
@@ -562,5 +810,14 @@ def _build_member(given: JsonValue, annotation: type[Enum]) -> _Converted:
 def _validate(given: JsonValue, annotation: Any) -> _Converted:
     try:
         return _Converted(True, TypeAdapter(annotation).validate_python(given))
+    except ValidationError:
+        return _Converted(False)
+
+
+def _validate_strictly(given: JsonValue, annotation: Any) -> _Converted:
+    """Whether the annotation reads the value with no coercion of its own, so a list whose
+    members the annotation would have to convert does not count as held."""
+    try:
+        return _Converted(True, TypeAdapter(annotation).validate_python(given, strict=True))
     except ValidationError:
         return _Converted(False)

@@ -1,770 +1,1193 @@
-import { act, fireEvent } from "@testing-library/react";
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { drawnLine, stubChartBox } from "#/test/canvas";
-import { drop } from "#/test/drop";
-import { problemResponse } from "#/test/problem";
-import { screen, userEvent, waitFor, within } from "#/test/render";
-import { arrangeSeries, LABELS, openSheet, serveSeries } from "#/test/series";
-import { server } from "#/test/server";
-import { startUserpilot } from "#/test/usage-events";
+import type {
+	ComponentBody,
+	FieldDescription,
+	NetworkSeries,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetFrameworkResponseMock,
+	getListFrameworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import axe from "axe-core";
+import { beforeEach, expect, test, vi } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { axisFingerprint } from "@/features/drafts/series-draft";
+import {
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	updateDraft,
+	updateSeries,
+} from "@/features/drafts/store";
+import { useDraftUndo } from "@/features/drafts/use-draft-undo";
+import { withCells } from "@/features/series/cell-edits";
+import { loadSeries } from "@/features/series/load-series";
+import { arrange, field, NETWORK } from "@/test/components";
+import { captureDownloads } from "@/test/download";
+import {
+	holdIndexedDbWrites,
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
+import {
+	act,
+	createEvent,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
 
-const SERIES =
-	"*/projects/:project/networks/:name/series/generators/p_max_pu/:component";
-
-const HOURS = [
-	"2030-01-01T00:00",
-	"2030-01-01T01:00",
-	"2030-01-01T02:00",
-	"2030-01-01T03:00",
-	"2030-01-01T04:00",
-	"2030-01-01T05:00",
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 2 }),
+	field("p_max_pu", {
+		group: "operation",
+		unit: "p.u.",
+		default: 1,
+		series: "optional",
+		rank: 3,
+	}),
 ];
 
-interface Write {
-	component: string;
-	ifMatch: string | null;
-	title: string | null;
-	description: string | null;
-	body: unknown;
-}
+const generator = (name: string, body: Record<string, unknown>) =>
+	({ component_type: "Generator", name, ...body }) as ComponentBody;
 
-function captureWrites(answer?: () => Response | undefined) {
-	const writes: Write[] = [];
+const GENERATORS = [
+	generator("Z1 gas", { bus: "Z1", p_nom: 1600 }),
+	generator("Z2 wind", { bus: "Z2", p_nom: 900 }),
+];
+
+const HOURLY = [
+	"2030-01-01 00:00",
+	"2030-01-01 01:00",
+	"2030-01-01 02:00",
+	"2030-01-01 03:00",
+	"2030-01-01 04:00",
+	"2030-01-01 05:00",
+	"2030-01-01 06:00",
+];
+
+const KEY = draftKey("gb", "zonal");
+
+const downloads = captureDownloads();
+
+function arrangeAxis(timesteps = HOURLY) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": timesteps.length } } },
+		timesteps,
+	});
 	server.use(
-		http.put(SERIES, async ({ request, params }) => {
-			const query = new URL(request.url).searchParams;
-			writes.push({
-				component: String(params.component),
-				ifMatch: request.headers.get("If-Match"),
-				title: query.get("title"),
-				description: query.get("description"),
-				body: await request.json(),
-			});
-			return (
-				answer?.() ??
-				HttpResponse.json({
-					version_id: "v-10",
-					version_number: 10,
-					title: query.get("title") ?? "update series",
-					created_at: "2026-10-11T09:00:00Z",
-					parent_version_id: "v-7",
-					authoring_run_id: null,
-					restored_from: null,
-					copied_from: null,
-					created: true,
-					changed: [],
-					unchanged: [],
-				})
-			);
-		}),
+		getGetNetworkSeriesMockHandler(
+			(): NetworkSeries => ({
+				version_id: "v7",
+				timesteps,
+				series: {
+					generators: {
+						p_max_pu: { "Z2 wind": timesteps.map(() => 0.5) },
+					},
+				},
+			}),
+		),
 	);
-	return writes;
 }
 
-let restoreBox = () => {};
-afterEach(() => {
-	restoreBox();
-	server.events.removeAllListeners("request:start");
-	vi.restoreAllMocks();
+beforeEach(() => {
+	localStorage.clear();
+	arrangeAxis();
 });
 
-async function openLoad(sheetButton: string) {
-	restoreBox = stubChartBox(600, 160);
-	const sheet = await openSheet(sheetButton);
-	const load = await sheet.findByRole("button", { name: "Load CSV" });
-	await waitFor(() => expect(load).toBeEnabled());
-	await userEvent.click(load);
-	return within(await screen.findByRole("dialog", { name: /^Load / }));
-}
+const csv = (text: string, name = "wind.csv") =>
+	new File([text], name, { type: "text/csv" });
 
-async function choose(
-	dialog: ReturnType<typeof within>,
-	text: string,
-	{
-		name = "solar.csv",
-		size,
-		unreadable = false,
-	}: { name?: string; size?: number; unreadable?: boolean } = {},
-) {
-	const file = new File([text], name, { type: "text/csv" });
-	if (unreadable) {
-		file.text = () => Promise.reject(new Error("NotFoundError"));
-	}
-	if (size !== undefined) {
-		Object.defineProperty(file, "size", { value: size });
-	}
-	await userEvent.upload(
-		dialog.getByLabelText("File", { selector: "input" }),
-		file,
-	);
-	await act(async () => {});
-}
-
-async function pick(
-	dialog: ReturnType<typeof within>,
-	field: string,
-	option: string,
-) {
-	await userEvent.click(dialog.getByLabelText(field));
-	await userEvent.click(await screen.findByRole("option", { name: option }));
-}
-
-const THREE_HOURLY_2019 = [
-	"utc_time,PT_pv,ES_south_pv",
-	"2019-01-01T00:00,9,0",
-	"2019-01-01T03:00,9,3",
+const THREE_HOURLY = [
+	"time,value",
+	"2019-01-01 00:00,0",
+	"2019-01-01 03:00,3",
+	"2019-01-01 06:00,6",
 ].join("\n");
 
-test("a 3-hourly 2019 file loads into an hourly 2030 axis as one titled version whose description names the fit", async () => {
-	// Arrange
-	arrangeSeries({ version: "v-9", timesteps: HOURS });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	expect(
-		dialog.getByText("No series yet · 1 at every timestep"),
-	).toBeInTheDocument();
+async function open() {
+	const shown = await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("Z1 gas", "name"));
+	return shown;
+}
 
-	// Act
-	await choose(dialog, THREE_HOURLY_2019);
-	await pick(dialog, "Value column", "ES_south_pv");
-	expect(dialog.getByText("2 rows · 3 columns")).toBeInTheDocument();
-	expect(
-		dialog.getByText("3-hourly, 1 Jan 2019 to 1 Jan 2019"),
-	).toBeInTheDocument();
-	expect(
-		dialog.getByText("hourly, 1 Jan 2030 to 1 Jan 2030 · 6 timesteps"),
-	).toBeInTheDocument();
-	expect(
-		dialog.getByRole("radio", { name: "Match by month, day and hour" }),
-	).toBeChecked();
-	expect(dialog.getByRole("radio", { name: "Straight line" })).toBeChecked();
-	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
+async function openPanel() {
+	const user = userEvent.setup({ applyAccept: false });
+	await open();
+	await user.click(
+		within(
+			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
+		).getByRole("button", { name: /^Series · [\d,]+ steps$/ }),
+	);
+	const panel = await screen.findByRole("region", { name: "Z2 wind" });
+	await within(panel).findByRole("grid");
+	return { user, panel };
+}
+
+async function openDialog() {
+	const opened = await openPanel();
+	await opened.user.click(
+		within(opened.panel).getByRole("button", { name: "Load CSV" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Load p_max_pu for Z2 wind",
+	});
+	return { ...opened, dialog: within(dialog), element: dialog };
+}
+
+function chooser() {
+	const input = document.querySelector<HTMLInputElement>(
+		'[role="dialog"] input[type="file"]',
+	);
+	if (input === null) throw new Error("No file input in the dialog");
+	return input;
+}
+
+const values = (panel: HTMLElement) =>
+	within(panel)
+		.getAllByRole("gridcell", { name: /^[\d.]+$/ })
+		.map((each) => each.textContent);
+
+function dropOnWindow(files: File[]) {
+	const dataTransfer = { files, types: ["Files"], dropEffect: "none" };
+	fireEvent(
+		document.body,
+		createEvent.dragEnter(document.body, { dataTransfer }),
+	);
+	fireEvent(
+		document.body,
+		createEvent.dragOver(document.body, { dataTransfer }),
+	);
+	const drop = createEvent.drop(document.body, { dataTransfer });
+	fireEvent(document.body, drop);
+	return drop;
+}
+
+async function stored() {
+	await act(() => draftsSettled());
+	return storedInIndexedDb("conductor", DRAFT_STORE, KEY) as
+		| {
+				values?: Record<string, Record<string, Record<string, Float64Array>>>;
+				seriesBaseAxis?: { count: number };
+		  }
+		| undefined;
+}
+
+test("Load CSV in the panel's footer opens a dialog naming the series and what it holds", async () => {
+	// Arrange / Act
+	const { dialog } = await openDialog();
 
 	// Assert
+	expect(dialog.getByText("A series of 7 values")).toBeVisible();
 	expect(
-		await screen.findByText("Loaded p_max_pu for ES1-ccgt."),
-	).toBeInTheDocument();
-	expect(writes).toEqual([
-		{
-			component: "ES1-ccgt",
-			ifMatch: '"v-9"',
-			title: "Load p_max_pu for ES1-ccgt",
-			description:
-				"Loaded from solar.csv, column ES_south_pv: 3-hourly, 1 Jan 2019 to 1 Jan 2019. A straight line between the file's values. The file's 2019 is matched to 2030 by month, day and hour. The file ends at 1 Jan 2019 03:00, so the last 2 timesteps hold its last value.",
-			body: { values: [0, 1, 2, 3, 3, 3] },
-		},
-	]);
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Choose a file" })).toBeVisible();
+});
+
+test("a 3-hourly 2019 file fits the hourly 2030 axis, and Load puts the fitted series in the draft", async () => {
+	// Arrange
+	const { user, dialog, panel } = await openDialog();
+
+	// Act
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: /^Load / }),
-		).not.toBeInTheDocument(),
+			within(panel).getByText("Mean").nextElementSibling,
+		).toHaveTextContent("3"),
 	);
+	expect(values(panel).slice(0, 7)).toEqual([
+		"0",
+		"1",
+		"2",
+		"3",
+		"4",
+		"5",
+		"6",
+	]);
+	const record = await stored();
+	expect(
+		Array.from(record?.values?.generators?.p_max_pu?.["Z2 wind"] ?? []),
+	).toEqual([0, 1, 2, 3, 4, 5, 6]);
+	expect(record?.seriesBaseAxis?.count).toBe(7);
 });
 
-test("match by position from the start, holding the last value, writes the file's elapsed time", async () => {
+test("Undo takes the whole load back", async () => {
 	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	await choose(
-		dialog,
-		["utc_time,pv", "2019-06-01T00:00,0", "2019-06-01T03:00,3"].join("\n"),
-	);
-
-	// Act
-	await userEvent.click(
-		dialog.getByRole("radio", { name: "Match by position from the start" }),
-	);
-	await userEvent.click(
-		dialog.getByRole("radio", { name: "Hold the last value" }),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
-
-	// Assert
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [0, 0, 0, 3, 3, 3] });
-	expect(writes[0]?.description).toContain(
-		"The last value held between the file's values. The file's first time, 1 Jun 2019 00:00, is matched to the network's first, keeping the time between them.",
-	);
-});
-
-test("a finer file takes the mean within each timestep, or the value at the timestep when chosen", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: ["2030-01-01T00:00", "2030-01-01T03:00"] });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	await choose(
-		dialog,
-		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
-			"\n",
-		),
-	);
-	expect(
-		dialog.getByText(
-			"Each timestep takes the mean of the file's values within it.",
-		),
-	).toBeInTheDocument();
-	expect(
-		dialog.getByRole("radio", { name: "Mean within the timestep" }),
-	).toBeChecked();
-
-	// Act
-	await userEvent.click(
-		dialog.getByRole("radio", { name: "Value at the timestep" }),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
-
-	// Assert
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [0, 3] });
-	expect(writes[0]?.description).toContain(
-		"Each timestep takes the file's value at its start.",
-	);
-});
-
-test("the value at the timestep is not kept when the file is replaced by one that is not finer", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: ["2030-01-01T01:00", "2030-01-01T04:00"] });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	await choose(
-		dialog,
-		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
-			"\n",
-		),
-	);
-	await userEvent.click(
-		dialog.getByRole("radio", { name: "Value at the timestep" }),
-	);
-
-	// Act
-	await choose(
-		dialog,
-		[
-			"utc_time,pv",
-			"2030-01-01T00:00,0",
-			"2030-01-01T03:00,3",
-			"2030-01-01T06:00,6",
-		].join("\n"),
-	);
-	await userEvent.click(dialog.getByRole("button", { name: "Load 2 values" }));
-
-	// Assert
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [3, 6] });
-	expect(writes[0]?.description).not.toContain("value at its start");
-});
-
-test("a network without regular dates matches by label and offers no year choice", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: ["d1h1", "d1h2", "d1h3"] });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(dialog, ["label,pv", "d1h1,1", "d1h3,3"].join("\n"));
-
-	// Assert
-	expect(
-		dialog.getByText(
-			"1 timestep has no row in the file, so it is filled the same way.",
-		),
-	).toBeInTheDocument();
-	expect(
-		dialog.queryByRole("radiogroup", { name: "Years differ" }),
-	).not.toBeInTheDocument();
-	expect(
-		dialog.getByRole("radiogroup", { name: "Between the file's values" }),
-	).toBeInTheDocument();
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [1, 2, 3] });
-});
-
-test("the preview draws the file's points over the fitted series", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(dialog, THREE_HOURLY_2019);
-
-	// Assert
-	const chart = dialog.getByRole("img", {
-		name: "The file's points and the fitted series",
+	const { user, dialog, panel } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
 	});
-	expect(chart).toHaveAttribute("data-markers", "2");
-	expect(chart).toHaveAttribute("data-points", "6");
-	expect(drawnLine().length).toBeGreaterThanOrEqual(6);
-	const legend = within(dialog.getByRole("figure"));
-	expect(legend.getByText("File")).toBeInTheDocument();
-	expect(legend.getByText("Loaded, hourly")).toBeInTheDocument();
-});
-
-test.each([
-	[
-		"an uneven dated axis",
-		["2030-01-01T00:00", "2030-01-02T00:00", "2030-01-09T00:00"],
-		["utc_time,pv", "2030-01-01T00:00,1", "2030-01-09T00:00,3"],
-	],
-	[
-		"labels with an offset",
-		["2030-01-01T00:00+01", "2030-01-01T01:00+01", "2030-01-01T02:00+01"],
-		["utc_time,pv", "2030-01-01T00:00+01,1", "2030-01-01T02:00+01,3"],
-	],
-])(
-	"the preview draws the file's points on %s",
-	async (_name, timesteps, rows) => {
-		// Arrange
-		arrangeSeries({ timesteps });
-		const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-		// Act
-		await choose(dialog, rows.join("\n"));
-
-		// Assert
-		const chart = dialog.getByRole("img", {
-			name: "The file's points and the fitted series",
-		});
-		expect(Number(chart.getAttribute("data-markers"))).toBeGreaterThan(0);
-	},
-);
-
-test("the drop zone states the 50 MB cap, and a larger file is refused before it is read", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	expect(
-		dialog.getByText("Drop a .csv file of up to 50 MB here, or"),
-	).toBeInTheDocument();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	await waitFor(() =>
+		expect(
+			within(panel).getByText("Mean").nextElementSibling,
+		).toHaveTextContent("3"),
+	);
 
 	// Act
-	await choose(dialog, THREE_HOURLY_2019, { size: 50_000_001 });
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(panel).getByText("Mean").nextElementSibling,
+		).toHaveTextContent("0.5"),
+	);
+});
+
+test("the column picker reads the value from the column chosen", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const file = [
+		"time,a,b",
+		"2019-01-01 00:00,0,10",
+		"2019-01-01 03:00,3,13",
+		"2019-01-01 06:00,6,16",
+	].join("\n");
+
+	// Act
+	await user.upload(chooser(), csv(file));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	await user.click(dialog.getByRole("combobox", { name: "Value column" }));
+	await user.click(await screen.findByRole("option", { name: "Column 3: b" }));
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	const record = await stored();
+	expect(
+		Array.from(record?.values?.generators?.p_max_pu?.["Z2 wind"] ?? []),
+	).toEqual([10, 11, 12, 13, 14, 15, 16]);
+});
+
+test("holding the last value between the file's values is a choice the fit offers", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	await user.click(dialog.getByRole("radio", { name: "Hold the last value" }));
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	const record = await stored();
+	expect(
+		Array.from(record?.values?.generators?.p_max_pu?.["Z2 wind"] ?? []),
+	).toEqual([0, 0, 0, 3, 3, 3, 6]);
+});
+
+test("a file over 50 MB is refused before it is read", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const big = csv(THREE_HOURLY);
+	Object.defineProperty(big, "size", { value: 50_000_001 });
+	const read = vi.spyOn(big, "text");
+
+	// Act
+	await user.upload(chooser(), big);
 
 	// Assert
 	expect(
 		await dialog.findByText("The file is over 50 MB, the most a load takes."),
-	).toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
-	expect(dialog.queryByText("2 rows · 3 columns")).not.toBeInTheDocument();
+	).toBeVisible();
+	expect(read).not.toHaveBeenCalled();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
 });
 
-test("a file the browser cannot read is refused with a message", async () => {
+test("a file that is not a .csv is refused", async () => {
 	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const { user, dialog } = await openDialog();
 
 	// Act
-	await choose(dialog, THREE_HOURLY_2019, { unreadable: true });
+	await user.upload(chooser(), csv("x", "wind.txt"));
+
+	// Assert
+	expect(await dialog.findByText("Choose a .csv file.")).toBeVisible();
+});
+
+test("a value that is not a number names its row and keeps Load off", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.upload(
+		chooser(),
+		csv("time,value\n2019-01-01 00:00,0\n2019-01-01 03:00,high"),
+	);
 
 	// Assert
 	expect(
-		await dialog.findByText("The file could not be read."),
-	).toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+		await dialog.findByText("Row 3 holds no number in value."),
+	).toBeVisible();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
 });
 
-test("a time that is not a date and time is refused on the time column", async () => {
+test("rows pasted from a spreadsheet load as a file would", async () => {
 	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const { user, dialog } = await openDialog();
 
 	// Act
-	await choose(dialog, ["time,pv", "1 Jan 2030 00:00,1"].join("\n"));
+	await user.click(dialog.getByRole("button", { name: "Choose a file" }));
+	await user.paste(THREE_HOURLY);
 
 	// Assert
 	expect(
-		await dialog.findByText(
-			/Row 2's time 1 Jan 2030 00:00 is not a date and time\./,
-		),
-	).toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
+		await dialog.findByRole("heading", {
+			name: "Fit to the network's timesteps",
+		}),
+	).toBeVisible();
+	expect(dialog.getByText("clipboard.csv")).toBeVisible();
 });
 
-test("a file a spreadsheet saved with US dates loads in a US browser, and the description says how its dates were read", async () => {
+test("a .csv dropped on the window while the dialog is open loads into it, and no page overlay shows", async () => {
 	// Arrange
-	vi.spyOn(navigator, "language", "get").mockReturnValue("en-US");
-	arrangeSeries({ version: "v-9", timesteps: HOURS });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
+	const { dialog } = await openDialog();
 
 	// Act
-	await choose(
-		dialog,
-		[
-			"time,pv",
-			"1/1/2030 12:00 AM,1",
-			"1/1/2030 1:00 AM,2",
-			"1/1/2030 2:00 AM,3",
-			"1/1/2030 3:00 AM,4",
-			"1/1/2030 4:00 AM,5",
-			"1/1/2030 5:00 AM,6",
-		].join("\n"),
-	);
-	await userEvent.click(
-		await dialog.findByRole("button", { name: "Load 6 values" }),
+	const drop = dropOnWindow([csv(THREE_HOURLY)]);
+
+	// Assert
+	expect(drop.defaultPrevented).toBe(true);
+	expect(
+		await dialog.findByRole("heading", {
+			name: "Fit to the network's timesteps",
+		}),
+	).toBeVisible();
+	expect(screen.queryByText(/^Drop to import/)).toBeNull();
+	expect(screen.queryByRole("dialog", { name: /^Import/ })).toBeNull();
+});
+
+test("the dialog says a file may be dropped anywhere while one is dragged over the window", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	const dataTransfer = { files: [], types: ["Files"], dropEffect: "none" };
+
+	// Act
+	fireEvent(
+		document.body,
+		createEvent.dragEnter(document.body, { dataTransfer }),
 	);
 
 	// Assert
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [1, 2, 3, 4, 5, 6] });
-	expect(writes[0]?.description).toContain("Dates are read as month/day/year.");
+	expect(
+		await dialog.findByText("Drop anywhere on this dialog."),
+	).toBeVisible();
+	expect(screen.queryByText(/^Drop to import/)).toBeNull();
 });
 
-test("a file holding the series' values already writes nothing and says Nothing changed", async () => {
+test("a load into a series only the draft holds replaces it, and a typed cell goes with it", async () => {
 	// Arrange
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
-	const writes = captureWrites();
-	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
-	await choose(
-		dialog,
-		[
-			"utc_time,pv",
-			...LABELS.map((label, index) => `${label},${[0.5, 0.6, 0.7][index]}`),
-		].join("\n"),
-	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.9" } } } },
+	});
+	const { user, dialog } = await openDialog();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
 
 	// Assert
-	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
-	expect(writes).toEqual([]);
+	const record = (await stored()) as
+		| {
+				series?: object;
+				values?: Record<string, Record<string, Record<string, Float64Array>>>;
+		  }
+		| undefined;
+	expect(record?.series).toEqual({});
+	expect(
+		Array.from(record?.values?.generators?.p_max_pu?.["Z2 wind"] ?? []),
+	).toEqual([0, 1, 2, 3, 4, 5, 6]);
 });
 
-test("a load the server reports as not created says Nothing changed", async () => {
+test("the open dialog has no accessibility violations", async () => {
 	// Arrange
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
-	const writes = captureWrites(() =>
-		HttpResponse.json({
-			version_id: "v-9",
-			version_number: 9,
-			title: "update series",
-			created_at: "2026-10-11T08:00:00Z",
-			created: false,
-			changed: [],
-			unchanged: [
-				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
-			],
+	const { user, dialog, element } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	const results = await axe.run(element);
+
+	// Assert
+	expect(results.violations).toEqual([]);
+});
+
+test("Download CSV template saves every timestep with its value left empty", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(
+		dialog.getByRole("button", { name: "Download CSV template" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe("Z2 wind-p_max_pu-template.csv");
+	const lines = (await downloads[0]?.text)?.trim().split(/\r?\n/);
+	expect(lines?.[0]).toBe("timestep,p_max_pu [p.u.]");
+	expect(lines).toHaveLength(8);
+	expect(lines?.[1]).toBe("2030-01-01 00:00,");
+});
+
+test("a second row named after one of the network's own labels is data, so its value is checked", async () => {
+	// Arrange
+	arrangeAxis(["peak", "off-peak"]);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.upload(chooser(), csv("timestep,power\npeak,bad\noff-peak,4"));
+
+	// Assert
+	expect(
+		await dialog.findByText("Row 2 holds no number in power."),
+	).toBeVisible();
+});
+
+test("a .nc dropped with the series dialog closed reaches the network drop", async () => {
+	// Arrange
+	server.use(
+		getListFrameworksMockHandler({
+			items: [getGetFrameworkResponseMock({ name: "pypsa" })],
 		}),
 	);
-	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
-	await choose(
-		dialog,
-		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
-	);
+	await openPanel();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+	dropOnWindow([new File(["x"], "network.nc")]);
 
 	// Assert
-	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
-	expect(writes).toHaveLength(1);
-});
-
-test("a load not created at a newer version refreshes the network", async () => {
-	// Arrange
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
-	const reads: string[] = [];
-	captureWrites(() => {
-		server.events.on("request:start", ({ request }) => {
-			if (request.method === "GET") {
-				reads.push(new URL(request.url).pathname);
-			}
-		});
-		return HttpResponse.json({
-			version_id: "v-9",
-			version_number: 9,
-			title: "update series",
-			created_at: "2026-10-11T08:00:00Z",
-			created: false,
-			changed: [],
-			unchanged: [
-				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
-			],
-		});
-	});
-	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
-	await choose(
-		dialog,
-		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
-	);
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
-
-	// Assert
-	expect(await screen.findByText("Nothing changed.")).toBeInTheDocument();
-	await waitFor(() =>
-		expect(reads).toContain("/api/projects/Iberia%202035/networks/iberia-base"),
-	);
-});
-
-test("a 412 offers to reload, and a load after it sends the version read then", async () => {
-	// Arrange
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
-	let refuse = true;
-	const writes = captureWrites(() =>
-		refuse
-			? problemResponse(
-					412,
-					"precondition-failed",
-					"The network changed since version v-7.",
-				)
-			: undefined,
-	);
-	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
-	expect(dialog.getByText("A series of 3 values")).toBeInTheDocument();
-	await choose(
-		dialog,
-		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
-	);
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
 	expect(
-		await dialog.findByText("iberia-base changed since you opened it."),
-	).toBeInTheDocument();
-	refuse = false;
-	serveSeries([0.5, 0.6, 0.8], LABELS, "v-8");
-	await userEvent.click(dialog.getByRole("button", { name: "Reload" }));
+		await screen.findByRole("dialog", { name: "New network" }),
+	).toBeVisible();
+});
+
+test("Cancel then reopening starts with no file", async () => {
+	// Arrange
+	const { user, dialog, panel } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+	// Act
+	await user.click(within(panel).getByRole("button", { name: "Load CSV" }));
+
+	// Assert
+	const again = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for Z2 wind" }),
+	);
+	expect(again.getByRole("button", { name: "Choose a file" })).toBeVisible();
+	expect(again.queryByText("wind.csv")).toBeNull();
+});
+
+test("a load the draft does not store keeps the dialog and its preview, and says so", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	refuseIndexedDbWrites();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"The load was not saved to your draft.",
+	);
+	expect(
+		dialog.getByRole("heading", { name: "Fit to the network's timesteps" }),
+	).toBeVisible();
+});
+
+test("several files dropped at once are refused rather than the first previewed", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	dropOnWindow([csv(THREE_HOURLY, "a.csv"), csv(THREE_HOURLY, "b.csv")]);
+
+	// Assert
+	expect(
+		await dialog.findByText("Drop one .csv file at a time."),
+	).toBeVisible();
+	expect(dialog.queryByText("a.csv")).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
+});
+
+test("a folder dropped on the dialog is refused", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+
+	// Act
+	fireEvent.drop(document.body, {
+		dataTransfer: {
+			files: [csv(THREE_HOURLY, "folder.csv")],
+			types: ["Files"],
+			items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+		},
+	});
+
+	// Assert
+	expect(
+		await dialog.findByText("Drop one .csv file at a time."),
+	).toBeVisible();
+});
+
+test("the next file starts from the default fit choices", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	await user.click(dialog.getByRole("radio", { name: "Hold the last value" }));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Change" }));
+	await user.upload(chooser(), csv(THREE_HOURLY, "other.csv"));
+	await dialog.findByText("other.csv");
+
+	// Assert
+	expect(
+		await dialog.findByRole("radio", { name: "Straight line" }),
+	).toBeChecked();
+});
+
+test("a column's problem is read with its picker", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.upload(
+		chooser(),
+		csv("time,value\n2019-01-01 00:00,0\n2019-01-01 03:00,high"),
+	);
+
+	// Assert
+	expect(
+		await dialog.findByRole("combobox", { name: "Value column" }),
+	).toHaveAccessibleDescription("Row 3 holds no number in value.");
+});
+
+const meanOf = (panel: HTMLElement) =>
+	within(panel).getByText("Mean").nextElementSibling;
+
+test("after a refused load, a retry once storage recovers is one change, so one Undo takes it back", async () => {
+	// Arrange
+	const { user, dialog, panel } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const recover = refuseIndexedDbWrites();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	await dialog.findByRole("alert");
+
+	// Act
+	recover();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.5"));
+});
+
+test("Load is off while a write is pending, so two clicks make one edit", async () => {
+	// Arrange
+	const { user, dialog, panel } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const release = holdIndexedDbWrites();
+
+	// Act
+	const load = dialog.getByRole("button", { name: "Load into draft" });
+	fireEvent.click(load);
+	fireEvent.click(load);
+	release();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.5"));
+});
+
+test("a refused drop leaves the file already chosen in place, with its own alert", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY, "a.csv"));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	dropOnWindow([csv(THREE_HOURLY, "b.csv"), csv(THREE_HOURLY, "c.csv")]);
+
+	// Assert
+	expect(
+		await dialog.findByText("Drop one .csv file at a time."),
+	).toBeVisible();
+	expect(dialog.getByText("a.csv")).toBeVisible();
+	expect(dialog.getByRole("button", { name: "Load into draft" })).toBeEnabled();
+});
+
+test("a refused load is dropped by its operation, so a later edit made before the refusal cannot flush it", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const release = holdIndexedDbWrites();
+	const recover = refuseIndexedDbWrites();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	const other = {
+		type: "generators",
+		attribute: "p_max_pu",
+		component: "Z1 gas",
+	};
+	updateSeries("gb", "zonal", "v7", other, (part, at) =>
+		withCells(part, at, { "0": "0.25" }, axisFingerprint(HOURLY)),
+	);
+
+	// Act
+	release();
+	await dialog.findByRole("alert");
+	recover();
+	updateSeries("gb", "zonal", "v7", other, (part, at) =>
+		withCells(part, at, { "1": "0.5" }, axisFingerprint(HOURLY)),
+	);
+
+	// Assert
+	const record = await stored();
+	expect(record?.values?.generators?.p_max_pu?.["Z2 wind"]).toBeUndefined();
+});
+
+test("Escape and Cancel leave the dialog open while its write is pending", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	fireEvent.keyDown(dialog.getByRole("heading", { name: /^Load/ }), {
+		key: "Escape",
+	});
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: /^Load/ })).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
+	expect(dialog.getByRole("button", { name: "Cancel" })).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("a refused load raises no 'kept in this tab only' warning, and its alert stays once Load is enabled again", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	refuseIndexedDbWrites();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	const alert = await dialog.findByRole("alert");
+
+	// Assert
 	await waitFor(() =>
 		expect(
-			dialog.queryByText("iberia-base changed since you opened it."),
-		).not.toBeInTheDocument(),
+			dialog.getByRole("button", { name: "Load into draft" }),
+		).toBeEnabled(),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
-
-	// Assert
-	await waitFor(() => expect(writes).toHaveLength(2));
-	expect(writes.map(({ ifMatch }) => ifMatch)).toEqual(['"v-7"', '"v-8"']);
-});
-
-function dropOnDialog(file: File) {
-	fireEvent.drop(screen.getByRole("dialog", { name: /^Load / }), {
-		dataTransfer: drop(file),
-	});
-}
-
-test("a file dropped anywhere on the dialog goes through the file field's extension check", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	dropOnDialog(new File(["x"], "solar.txt"));
-
-	// Assert
-	expect(await dialog.findByText("Choose a .csv file.")).toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
-
-	// Act
-	dropOnDialog(new File([THREE_HOURLY_2019], "solar.csv"));
-	await act(async () => {});
-
-	// Assert
-	expect(await dialog.findByText("2 rows · 3 columns")).toBeInTheDocument();
-	expect(dialog.queryByText("Choose a .csv file.")).not.toBeInTheDocument();
-});
-
-test("a file whose times are the network's timesteps shows no fit, and only the loaded series", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(
-		dialog,
-		["utc_time,pv", ...HOURS.map((hour, index) => `${hour},${index}`)].join(
-			"\n",
-		),
-	);
-
-	// Assert
+	expect(alert).toBeVisible();
 	expect(
-		dialog.queryByRole("region", { name: "Fit to the network's timesteps" }),
+		screen.queryByText("This browser would not store your draft."),
 	).toBeNull();
-	const chart = dialog.getByRole("img", { name: "The loaded series" });
-	expect(chart).not.toHaveAttribute("data-markers");
-	expect(within(dialog.getByRole("figure")).queryByText("File")).toBeNull();
-	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [0, 1, 2, 3, 4, 5] });
 });
 
-test("a file whose times fall between the network's timesteps keeps the fit and the file points", async () => {
+test("a refused load leaves the Undo of an earlier edit in place", async () => {
 	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	const halfPast = HOURS.map((hour) => hour.replace(":00", ":30"));
-
-	// Act
-	await choose(
-		dialog,
-		["utc_time,pv", ...halfPast.map((hour, index) => `${hour},${index}`)].join(
-			"\n",
-		),
-	);
-
-	// Assert
-	expect(
-		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
-	).toBeInTheDocument();
-});
-
-test("a file with one extra row between timesteps keeps the fit", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	const rows = [...HOURS, "2030-01-01T05:30"];
-
-	// Act
-	await choose(
-		dialog,
-		["utc_time,pv", ...rows.map((hour, index) => `${hour},${index}`)].join(
-			"\n",
-		),
-	);
-
-	// Assert
-	expect(
-		dialog.getByRole("region", { name: "Fit to the network's timesteps" }),
-	).toBeInTheDocument();
-});
-
-test("a lone numeric column with one value per timestep is read in timestep order", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const writes = captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(dialog, ["pv", "5", "4", "3", "2", "1", "0"].join("\n"));
-
-	// Assert
-	expect(dialog.getByText("6 rows · 1 column")).toBeInTheDocument();
-	expect(
-		dialog.getByText("No time column, so values were read in timestep order."),
-	).toBeInTheDocument();
-	expect(dialog.queryByLabelText("Time column")).not.toBeInTheDocument();
-	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
-	await waitFor(() => expect(writes).toHaveLength(1));
-	expect(writes[0]?.body).toEqual({ values: [5, 4, 3, 2, 1, 0] });
-	expect(writes[0]?.description).toContain("Loaded from solar.csv, column pv:");
-	expect(writes[0]?.description).toContain(
-		"No time column, so values were read in timestep order.",
-	);
-});
-
-test("a lone column with the wrong number of rows is refused", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(dialog, ["pv", "5", "4", "3"].join("\n"));
-
-	// Assert
-	expect(
-		await dialog.findByText("The file needs a time column and a value column."),
-	).toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Load / })).toBeDisabled();
-});
-
-test("the Load button sits in a footer that stays in view while the dialog scrolls", async () => {
-	// Arrange
-	arrangeSeries({ timesteps: HOURS });
-
-	// Act
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Assert
-	expect(
-		dialog
-			.getByRole("button", { name: /^Load / })
-			.closest("[data-slot=dialog-footer]"),
-	).toHaveClass("sticky", "-bottom-4");
-});
-
-test("the preview opens on the whole file, its y range reaching the last values", async () => {
-	// Arrange
-	const hours = Array.from({ length: 120 }, (_, index) =>
-		new Date(Date.UTC(2030, 0, 1, index)).toISOString().slice(0, 16),
-	);
-	arrangeSeries({ timesteps: hours });
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-
-	// Act
-	await choose(
-		dialog,
-		[
-			"utc_time,pv",
-			...hours.map(
-				(hour, index) => `${hour},${index < 72 ? 1 + (index % 2) : 1000}`,
+	const { user, dialog, panel } = await openDialog();
+	useDraftUndo
+		.getState()
+		.undoable("gb", "zonal", () =>
+			updateSeries(
+				"gb",
+				"zonal",
+				"v7",
+				{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+				(part, at) =>
+					withCells(part, at, { "0": "0.9" }, axisFingerprint(HOURLY)),
 			),
-		].join("\n"),
-	);
-
-	// Assert
-	const chart = dialog.getByRole("img", { name: "The loaded series" });
-	const [, high] = String(chart.dataset.yRange).split(",").map(Number);
-	expect(high).toBeGreaterThanOrEqual(1000);
-});
-
-test("a loaded file sends series_uploaded once, with the component type and no name", async () => {
-	// Arrange
-	const track = startUserpilot();
-	arrangeSeries({ version: "v-9", timesteps: HOURS });
-	captureWrites();
-	const dialog = await openLoad("Add series for p_max_pu of ES1-ccgt");
-	await choose(dialog, THREE_HOURLY_2019);
-	await pick(dialog, "Value column", "ES_south_pv");
-
-	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 6 values" }));
-
-	// Assert
-	await screen.findByText("Loaded p_max_pu for ES1-ccgt.");
-	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("series_uploaded", {
-		component_type: "generators",
+		);
+	await act(() => draftsSettled());
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
 	});
+	refuseIndexedDbWrites();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	await dialog.findByRole("alert");
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.557"));
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent(/^0\.5$/));
 });
 
-test("a load the server reports as not created sends nothing", async () => {
+test("the file, columns and fit cannot change while the load's write is pending", async () => {
 	// Arrange
-	const track = startUserpilot();
-	arrangeSeries();
-	serveSeries([0.5, 0.6, 0.7], LABELS);
-	captureWrites(() =>
-		HttpResponse.json({
-			version_id: "v-9",
-			version_number: 9,
-			title: "update series",
-			created_at: "2026-10-11T08:00:00Z",
-			created: false,
-			changed: [],
-			unchanged: [
-				{ type: "generators", attribute: "p_max_pu", component: "ES1-solar" },
-			],
-		}),
+	const { user, dialog } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const release = holdIndexedDbWrites();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "Value column" })).toBeDisabled();
+	expect(
+		dialog.getByRole("radio", { name: "Hold the last value" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(dialog.getByRole("button", { name: "Change" })).toBeDisabled();
+	release();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
-	const dialog = await openLoad("Open the p_max_pu series of ES1-solar");
-	await choose(
-		dialog,
-		["utc_time,pv", ...LABELS.map((label) => `${label},1`)].join("\n"),
+});
+
+test("Load CSV is off for a draft whose recorded time axis is not the network's", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+
+	// Act
+	const { panel } = await openPanel();
+
+	// Assert
+	expect(
+		within(panel).getByRole("button", { name: "Load CSV" }),
+	).toBeDisabled();
+});
+
+test("a load along another axis than the draft's recorded one is refused and stores nothing", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } } },
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+	await openPanel();
+
+	// Act
+	const outcome = await loadSeries(
+		"gb",
+		"zonal",
+		"v7",
+		{ type: "generators", attribute: "p_max_pu", component: "Z2 wind" },
+		[1, 2, 3, 4, 5, 6, 7],
+		HOURLY,
+	);
+
+	// Assert
+	expect(outcome).toBe("changed");
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("the file's size reads in the singular for one row and one column", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.upload(chooser(), csv("time,value\n2030-01-01 00:00,0.5"));
+
+	// Assert
+	expect(await dialog.findByText("1 row · 2 columns")).toBeVisible();
+});
+
+test("the dialog goes when the draft deletes the component it loads into", async () => {
+	// Arrange
+	const { dialog } = await openDialog();
+	expect(dialog.getByText("A series of 7 values")).toBeVisible();
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "delete",
+					type: "generators",
+					name: "Z2 wind",
+					cascade: false,
+					referrers: [],
+				},
+			],
+		}));
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("a refused load leaves the Undo of an edit made after it, which takes that edit back, on another series", async () => {
+	// Arrange
+	const { user, dialog, panel } = await openDialog();
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	const release = holdIndexedDbWrites();
+	const recover = refuseIndexedDbWrites();
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+	act(() => {
+		useDraftUndo
+			.getState()
+			.undoable("gb", "zonal", () =>
+				updateSeries(
+					"gb",
+					"zonal",
+					"v7",
+					{ type: "generators", attribute: "p_max_pu", component: "Z1 gas" },
+					(part, at) =>
+						withCells(part, at, { "0": "0.9" }, axisFingerprint(HOURLY)),
+				),
+			);
+	});
+
+	// Act
+	release();
+	await dialog.findByRole("alert");
+	recover();
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() => expect(meanOf(panel)).toHaveTextContent("0.5"));
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+
+	// Assert
+	await act(() => draftsSettled());
+	expect(await stored()).toBeUndefined();
+});
+
+const Z2 = { type: "generators", attribute: "p_max_pu", component: "Z2 wind" };
+
+test("a load replayed over another tab's draft on another time axis stores nothing and settles changed", async () => {
+	// Arrange
+	await openPanel();
+	const release = holdIndexedDbWrites();
+	const outcome = loadSeries(
+		"gb",
+		"zonal",
+		"v7",
+		Z2,
+		[1, 2, 3, 4, 5, 6, 7],
+		HOURLY,
+	);
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } } },
+		seriesBaseVersion: "v7",
+		seriesBaseAxis: axisFingerprint(["a", "b"]),
+	});
+
+	// Act
+	release();
+
+	// Assert
+	expect(await outcome).toBe("changed");
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("a load bound to a create the draft no longer holds stores nothing and settles changed", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z9 new",
+				id: "replacement",
+				body: { bus: "Z2", p_nom: 10 },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const outcome = await loadSeries(
+		"gb",
+		"zonal",
+		"v7",
+		{ ...Z2, component: "Z9 new" },
+		[1, 2, 3, 4, 5, 6, 7],
+		HOURLY,
+		"original",
+	);
+
+	// Assert
+	expect(outcome).toBe("changed");
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("a dialog the draft's deletion took away does not come back when the deletion is undone", async () => {
+	// Arrange
+	await openDialog();
+	act(() => {
+		useDraftUndo.getState().undoable("gb", "zonal", () => {
+			updateDraft("gb", "zonal", "v7", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "delete",
+						type: "generators",
+						name: "Z2 wind",
+						cascade: false,
+						referrers: [],
+					},
+				],
+			}));
+			return undefined;
+		});
+	});
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Load 3 values" }));
+	act(() => useDraftUndo.getState().undo("gb", "zonal"));
+	await act(() => draftsSettled());
 
 	// Assert
-	await screen.findByText("Nothing changed.");
-	expect(track).not.toHaveBeenCalled();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+test("a load onto an axis recorded without a digest that differs by its ends stores nothing and settles changed", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [],
+		series: { generators: { p_max_pu: { "Z1 gas": { "0": "0.5" } } } },
+		seriesBaseVersion: "v7",
+		seriesBaseAxis: { count: 7, first: "a", last: "b" },
+	});
+	await openPanel();
+
+	// Act
+	const outcome = await loadSeries(
+		"gb",
+		"zonal",
+		"v7",
+		Z2,
+		[1, 2, 3, 4, 5, 6, 7],
+		HOURLY,
+	);
+
+	// Assert
+	expect(outcome).toBe("changed");
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("a load bound to a saved component stores nothing once the draft creates one of that name", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z8 new",
+				id: "replacement",
+				body: { bus: "Z8", p_nom: 10 },
+			},
+		],
+		series: {},
+	});
+	await open();
+
+	// Act
+	const outcome = await loadSeries(
+		"gb",
+		"zonal",
+		"v7",
+		{ ...Z2, component: "Z8 new" },
+		[1, 2, 3, 4, 5, 6, 7],
+		HOURLY,
+		null,
+	);
+
+	// Assert
+	expect(outcome).toBe("changed");
+	expect((await stored())?.values).toBeUndefined();
+});
+
+test("the dialog goes when another tab replaces the component's create, so a load cannot land in the replacement", async () => {
+	// Arrange
+	await openDialog();
+
+	// Act
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				...draft.entries,
+				{
+					op: "create",
+					type: "generators",
+					name: "Z2 wind",
+					id: "replacement",
+					body: { bus: "Z2", p_nom: 10 },
+				},
+			],
+		}));
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("a load into a component the draft creates without an id is stored, and Undo takes it back", async () => {
+	// Arrange
+	const user = userEvent.setup({ applyAccept: false });
+	await open();
+	act(() => {
+		useDraftUndo.getState().undoable("gb", "zonal", () => {
+			updateDraft("gb", "zonal", "v7", (draft) => ({
+				...draft,
+				entries: [
+					...draft.entries,
+					{
+						op: "create",
+						type: "generators",
+						name: "Z9 new",
+						body: { bus: "Z9", p_nom: 10 },
+					},
+				],
+			}));
+			return undefined;
+		});
+	});
+	await screen.findByTestId(gridTestId.cell("Z9 new", "name"));
+	await user.click(
+		within(screen.getByTestId(gridTestId.cell("Z9 new", "p_max_pu"))).getByRole(
+			"button",
+			{ name: "Add series for p_max_pu of Z9 new" },
+		),
+	);
+	const panel = await screen.findByRole("region", { name: "Z9 new" });
+	await user.click(within(panel).getByRole("button", { name: "Load CSV" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for Z9 new" }),
+	);
+	await user.upload(chooser(), csv(THREE_HOURLY));
+	await dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Load into draft" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Load p_max_pu for Z9 new" }),
+		).toBeNull(),
+	);
+	const loaded = await stored();
+	expect(
+		Array.from(loaded?.values?.generators?.p_max_pu?.["Z9 new"] ?? []),
+	).not.toEqual([1, 1, 1, 1, 1, 1, 1]);
+	await user.click(
+		await screen.findByRole("button", { name: "Undo last edit" }),
+	);
+	expect(
+		Array.from(
+			(await stored())?.values?.generators?.p_max_pu?.["Z9 new"] ?? [],
+		),
+	).toEqual([1, 1, 1, 1, 1, 1, 1]);
 });

@@ -168,6 +168,7 @@ Feature: Several component edits in one version
       | op     | operation                                                                                                     | locations                                                         | detail                                                                                                                                                            |
       | create | {"op": "create", "type": "generators", "name": "g", "body": {"foo": 1, "capital_cost": {"0": true, "1": 2.0}}} | "operations[1].bus", "operations[1].foo", "operations[1].capital_cost" | operations[1]: invalid attributes for Generator 'g': bus - Field required, foo - Extra inputs are not permitted, capital_cost - breakpoint 0: a boolean is not a number |
       | update | {"op": "update", "type": "generators", "name": "gas", "body": {"foo": 1, "capital_cost": true}}               | "operations[1].foo", "operations[1].capital_cost"                   | operations[1]: invalid attributes for Generator 'gas': foo - Extra inputs are not permitted, capital_cost - a boolean is not a number                                |
+      | update sending a raw Infinity | {"op": "update", "type": "generators", "name": "gas", "body": {"p_nom_max": Infinity, "capital_cost": true}} | "operations[1].capital_cost", "operations[1].p_nom_max"         | operations[1]: invalid attributes for Generator 'gas': capital_cost - a boolean is not a number, p_nom_max - a number is finite; NaN and the infinities are sent as strings |
 
   Scenario: An empty batch is refused
     Given a running API against an empty warehouse
@@ -176,6 +177,7 @@ Feature: Several component edits in one version
     Then the API answers 422
     And the problem is a "validation-failed"
     And the refusal locates "body.operations"
+    And the refusal says "List should have at least 1 item after validation, not 0"
 
   Scenario: An operation may name a component a later operation creates
     Given a running API against an empty warehouse
@@ -326,6 +328,16 @@ Feature: Several component edits in one version
     And {"operations": [{"op": "update", "type": "generators", "name": "missing", "body": {"marginal_cost": 30.0}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
     Then the API answers 412
     And the problem is a "precondition-failed"
+
+  Scenario: A required reference left naming nothing is answered 422 whatever If-Match names
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    When the current version of network "baseline" of "acme" is remembered as "read"
+    And "generators/gas" of "acme"/"baseline" is updated in a batch with {"marginal_cost": 40.0}
+    And {"operations": [{"op": "create", "type": "generators", "name": "g", "body": {"bus": "nowhere"}}]} is sent as a batch to "acme"/"baseline", if it is still at version "read"
+    Then the API answers 422
+    And the problem is a "invalid-network-values"
+    And the refusal locates "operations[0].bus"
 
   Scenario: A delete with cascade takes what requires the component, and the batch lists what it removed
     Given a running API against an empty versioned warehouse

@@ -1,38 +1,44 @@
-import { useStore } from "@tanstack/react-form";
-import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model/network";
-import type { NetworkSeriesItem } from "@tz-ps-conductor/sdk/generated/model/networkSeriesItem";
-import { type RefObject, useEffect, useMemo, useRef } from "react";
-import { toast } from "sonner";
-import { useAppForm } from "#/features/forms/app-form";
-import { FieldControl } from "#/features/forms/field-message";
-import { type ChartPoints, LineChart } from "#/lib/chart/line-chart";
-import { formatNumber, plural } from "#/lib/format-number";
-import { Button } from "#/ui/components/button";
+import { plural } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useForm, useStore } from "@tanstack/react-form";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { seriesPart } from "@/features/drafts/record";
 import {
+	changedSeries,
+	type SeriesAddress,
+} from "@/features/drafts/series-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
+import { changeCount } from "@/features/drafts/utils";
+import { useWindowDropHandler } from "@/features/shell/use-window-drop-handler";
+import type { CsvRead } from "@/lib/csv";
+import { shownNumber } from "@/lib/format-number";
+import { cn } from "@/lib/utils";
+import { Button } from "@/ui/button";
+import {
+	Dialog,
+	DialogContent,
 	DialogDescription,
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-} from "#/ui/components/dialog";
-import { Field, FieldLabel } from "#/ui/components/field";
-import { FileDropZone } from "#/ui/components/file-drop-zone";
+} from "@/ui/dialog";
+import { FileUpIcon } from "@/ui/icons";
+import { Label } from "@/ui/label";
 import {
 	Select,
 	SelectContent,
 	SelectItem,
 	SelectTrigger,
 	SelectValue,
-} from "#/ui/components/select";
-import { type FileDrop, useFileDrop } from "#/ui/hooks/use-file-drop";
-import type { CsvRead } from "./csv";
+} from "@/ui/select";
+import { MAX_BYTES } from "./constants";
 import {
 	type Between,
 	byTimestep,
 	type Finer,
 	type Fit,
 	type FittedColumn,
-	fileSpan,
 	fitSummary,
 	fitTable,
 	isExactFit,
@@ -44,54 +50,32 @@ import {
 	type YearMatch,
 } from "./fit";
 import { FitSection } from "./fit-section";
-import type { SeriesAddress } from "./series-read";
-import { SaveProblems, SeriesWriteDialog, useSeriesSave } from "./series-save";
-import { trackSeriesWritten } from "./track-series";
+import { loadSeries } from "./load-series";
+import { pastedFile } from "./pasted-file";
+import { SeriesChart } from "./series-chart";
+import { saveSeriesTemplate } from "./series-template";
+import { useFileOverWindow } from "./use-file-over-window";
+import { usePastedText } from "./use-pasted-text";
 
-export const MAX_BYTES = 50_000_000;
-
-interface LoadSeriesDialogProps {
-	network: Network;
+export interface LoadSeriesDialogProps {
+	project: string;
+	network: string;
+	// The version the draft's series edits are bound to.
+	version: string;
 	address: SeriesAddress;
-	// The series as held, or undefined where the field has none.
-	held: NetworkSeriesItem | undefined;
-	// What the field holds at every timestep without a series.
+	createId?: string | null;
+	unit: string | null;
+	timesteps: readonly string[];
+	// The series' length as held; undefined where the field has none.
+	held: number | undefined;
+	// What the field holds at every timestep while it has no series.
 	fallback: ExtendedFloat | undefined;
-	// Where given, the loaded series goes into the draft instead of a new version.
-	intoDraft?: (values: ExtendedFloat[]) => void;
-	// Where given, the loaded series goes back to the form that opened the dialog, which
-	// shows it, so nothing is written or announced.
-	intoForm?: (values: ExtendedFloat[]) => void;
-	// A paste read as the file, as a drop is.
-	pasted?: File;
+	// A file already in hand, from a drop on the panel.
+	file?: File;
+	// Hands the fitted values and the file's name over instead of writing them to the draft.
+	onTake?: (values: readonly ExtendedFloat[], from: string) => void;
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-}
-
-export function LoadSeriesDialog({
-	open,
-	onOpenChange,
-	...props
-}: LoadSeriesDialogProps) {
-	const receive = useRef<((drop: FileDrop) => void) | undefined>(undefined);
-	const drop = useFileDrop((dropped) => receive.current?.(dropped));
-	return (
-		<SeriesWriteDialog
-			open={open}
-			onOpenChange={(next) => {
-				if (!next) {
-					drop.reset();
-				}
-				onOpenChange(next);
-			}}
-			className="sm:max-w-2xl"
-			contentProps={drop.targetProps}
-		>
-			{(body) => (
-				<LoadSeries {...props} {...body} over={drop.over} receive={receive} />
-			)}
-		</SeriesWriteDialog>
-	);
 }
 
 interface LoadValues {
@@ -104,156 +88,171 @@ interface LoadValues {
 	finer: Finer;
 }
 
-const NO_TIME_NOTE = "No time column, so values were read in timestep order.";
+const defaultValues: LoadValues = {
+	file: undefined,
+	table: undefined,
+	time: 0,
+	value: 1,
+	years: "calendar",
+	between: "line",
+	finer: "mean",
+};
 
-export function fileProblem(
-	file: File | undefined,
-	action = "a load",
-): string | undefined {
-	if (file === undefined) {
-		return undefined;
-	}
-	if (!file.name.toLowerCase().endsWith(".csv")) {
-		return "Choose a .csv file.";
-	}
-	return file.size > MAX_BYTES
-		? `The file is over 50 MB, the most ${action} takes.`
-		: undefined;
+export function LoadSeriesDialog({
+	open,
+	onOpenChange,
+	...props
+}: LoadSeriesDialogProps) {
+	const [wide, setWide] = useState(false);
+	const [busy, setBusy] = useState(false);
+	if (!open && wide) setWide(false);
+	return (
+		<Dialog
+			open={open}
+			onOpenChange={(next) => {
+				if (next || !busy) onOpenChange(next);
+			}}
+		>
+			<DialogContent
+				className={wide ? "sm:max-w-180" : "sm:max-w-140"}
+				showCloseButton={!busy}
+			>
+				<LoadSeriesContent
+					{...props}
+					open={open}
+					onWide={setWide}
+					onBusyChange={setBusy}
+					onDone={() => onOpenChange(false)}
+				/>
+			</DialogContent>
+		</Dialog>
+	);
 }
 
-function shown(value: ExtendedFloat): string {
-	return typeof value === "number" ? formatNumber(value) : value;
-}
-
-function holding(
-	held: NetworkSeriesItem | undefined,
-	fallback: ExtendedFloat | undefined,
-): string {
-	if (held !== undefined) {
-		return `A series of ${plural(held.values.length, "value")}`;
-	}
-	return fallback === undefined
-		? "No series yet"
-		: `No series yet · ${shown(fallback)} at every timestep`;
-}
-
-function versionDescription(
-	file: File,
-	fit: Fit,
-	column: FittedColumn,
-	name: string,
-	positional: boolean,
-): string {
-	const between = !fit.offers.between
-		? []
-		: fit.choices.between === "line"
-			? ["A straight line between the file's values."]
-			: ["The last value held between the file's values."];
-	return [
-		`Loaded from ${file.name}, column ${name}: ${fileSpan(fit)}.`,
-		...between,
-		...(positional ? [NO_TIME_NOTE] : []),
-		...fitSummary(fit, column),
-	].join(" ");
-}
-
-function LoadSeries({
+function LoadSeriesContent({
+	project,
 	network,
+	version,
 	address,
+	createId,
+	unit,
+	timesteps,
 	held,
 	fallback,
-	intoDraft,
-	intoForm,
-	pasted,
-	over,
-	receive,
-	onSubmittingChange,
+	file: initial,
+	onTake,
+	open,
+	onWide,
+	onBusyChange,
 	onDone,
-}: Omit<LoadSeriesDialogProps, "open" | "onOpenChange"> & {
-	over: boolean;
-	receive: RefObject<((drop: FileDrop) => void) | undefined>;
-	onSubmittingChange: (submitting: boolean) => void;
+}: Omit<LoadSeriesDialogProps, "onOpenChange"> & {
+	onWide: (wide: boolean) => void;
+	onBusyChange: (busy: boolean) => void;
 	onDone: () => void;
 }) {
+	const { t, i18n } = useLingui();
 	const { attribute, component } = address;
-	const { save, reload, stale, refusal } = useSeriesSave({
-		network,
-		address,
-		held,
-	});
-	const readyRef = useRef<{ values: ExtendedFloat[]; description: string }>(
-		undefined,
-	);
-	const axis = useMemo(
-		() => readAxis(network.timesteps ?? []),
-		[network.timesteps],
-	);
+	const input = useRef<HTMLInputElement>(null);
+	const scope = useRef<HTMLDivElement>(null);
+	const over = useFileOverWindow();
+	const axis = useMemo(() => readAxis(timesteps), [timesteps]);
+	const record = useDraftRecord(project, network);
 
-	const defaultValues: LoadValues = {
-		file: undefined,
-		table: undefined,
-		time: 0,
-		value: 1,
-		years: "calendar",
-		between: "line",
-		finer: "mean",
+	const fileProblem = (file: File | undefined) => {
+		if (file === undefined) return undefined;
+		if (!file.name.toLowerCase().endsWith(".csv")) {
+			return t`Choose a .csv file.`;
+		}
+		return file.size > MAX_BYTES
+			? t`The file is over 50 MB, the most a load takes.`
+			: undefined;
 	};
-	const form = useAppForm({
+
+	const form = useForm({
 		defaultValues,
-		onSubmit: async () => {
-			const ready = readyRef.current;
-			if (ready === undefined) {
-				return;
-			}
-			if (intoForm !== undefined) {
-				intoForm(ready.values);
+		onSubmit: async ({ value }) => {
+			const column = fittedColumn(value);
+			if (column === undefined) return;
+			if (onTake !== undefined) {
+				onTake(column.values, value.file?.name ?? "");
 				onDone();
 				return;
 			}
-			if (intoDraft !== undefined) {
-				intoDraft(ready.values);
-				toast.success(`Loaded ${attribute} for ${component} into the draft.`);
+			const outcome = await loadSeries(
+				project,
+				network,
+				version,
+				address,
+				column.values,
+				timesteps,
+				createId,
+			);
+			if (outcome === "stored") {
 				onDone();
 				return;
 			}
-			onSubmittingChange(true);
-			try {
-				const outcome = await save(ready.values, {
-					title: `Load ${attribute} for ${component}`,
-					description: ready.description,
-				});
-				if (outcome === "unchanged") {
-					toast("Nothing changed.");
-				} else if (outcome === "saved") {
-					trackSeriesWritten("series_uploaded", [address.type]);
-					toast.success(`Loaded ${attribute} for ${component}.`);
-				}
-				if (outcome !== "refused") {
-					onDone();
-				}
-			} finally {
-				onSubmittingChange(false);
-			}
+			setRefused({
+				kind: "write",
+				message:
+					outcome === "changed"
+						? t`The draft changed while the load waited, so it was not saved. Choose the file again.`
+						: t`The load was not saved to your draft. Try again once the draft is up to date.`,
+				at: form.state.values,
+			});
 		},
 	});
 
+	const fittedColumn = (state: LoadValues) => {
+		const read = state.table !== undefined && "rows" in state.table;
+		return read ? computed(state).good : undefined;
+	};
+	const computed = (state: LoadValues) => {
+		const read =
+			state.table !== undefined && "rows" in state.table
+				? state.table
+				: undefined;
+		const positional =
+			read === undefined ? undefined : byTimestep(read, axis.labels);
+		const parsed = positional ?? read;
+		const fit =
+			parsed === undefined || parsed.columns < 2
+				? undefined
+				: fitTable(
+						parsed,
+						{
+							time: positional === undefined ? state.time : 0,
+							values: [positional === undefined ? state.value : 1],
+						},
+						axis,
+						{ years: state.years, between: state.between, finer: state.finer },
+					);
+		const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
+		const column = fitted?.columns[0];
+		const good =
+			column !== undefined && "values" in column ? column : undefined;
+		return { read, positional, parsed, fit, fitted, column, good };
+	};
+
+	const [refused, setRefused] = useState<{
+		kind: "drop" | "write";
+		message: string;
+		at: LoadValues;
+	}>();
 	const load = (file: File | undefined) => {
-		if (file === undefined || form.state.isSubmitting) {
-			return;
-		}
+		if (file === undefined || form.state.isSubmitting) return;
+		setRefused(undefined);
+		form.setFieldValue("years", defaultValues.years);
+		form.setFieldValue("between", defaultValues.between);
+		form.setFieldValue("finer", defaultValues.finer);
 		form.setFieldValue("table", undefined);
 		form.setFieldValue("file", file);
-		if (fileProblem(file) !== undefined) {
-			return;
-		}
+		if (fileProblem(file) !== undefined) return;
 		void file.text().then(
 			(text) => {
-				if (form.getFieldValue("file") !== file) {
-					return;
-				}
-				const table = readSeriesTable(text);
+				if (form.getFieldValue("file") !== file) return;
+				const table = readSeriesTable(text, axis);
 				if ("rows" in table) {
-					const time = timeColumnOf(table);
+					const time = timeColumnOf(table, axis);
 					form.setFieldValue("time", time);
 					form.setFieldValue("value", time === 0 ? 1 : 0);
 				}
@@ -262,191 +261,234 @@ function LoadSeries({
 			() => {
 				if (form.getFieldValue("file") === file) {
 					form.setFieldValue("table", {
-						problem: "The file could not be read.",
+						problem: t`The file could not be read.`,
 					});
 				}
 			},
 		);
 	};
-	receive.current = (dropped) => load(dropped.files[0]);
-	// biome-ignore lint/correctness/useExhaustiveDependencies: a pasted file is read once, when it arrives.
+	const latestLoad = useRef(load);
 	useEffect(() => {
-		if (pasted !== undefined) {
-			load(pasted);
-		}
-	}, [pasted]);
+		latestLoad.current = load;
+	});
+	const started = useRef<File>(undefined);
+	useEffect(() => {
+		if (initial === undefined || started.current === initial) return;
+		started.current = initial;
+		latestLoad.current(initial);
+	}, [initial]);
 
-	const { file, table, time, value, years, between, finer } = useStore(
-		form.store,
-		(state) => state.values,
+	useWindowDropHandler(
+		open
+			? {
+					label: undefined,
+					accept: [".csv"],
+					modal: true,
+					onDrop: (drop) => {
+						const [only] = drop.files;
+						if (
+							drop.files.length !== 1 ||
+							drop.entries.some((entry) => entry.isDirectory)
+						)
+							setRefused({
+								kind: "drop",
+								message: t`Drop one .csv file at a time.`,
+								at: form.state.values,
+							});
+						else load(only);
+					},
+				}
+			: undefined,
 	);
-	const read = table !== undefined && "rows" in table ? table : undefined;
-	const positional = useMemo(
-		() => (read === undefined ? undefined : byTimestep(read, axis.labels)),
-		[read, axis],
-	);
-	const parsed = positional ?? read;
+	usePastedText(scope, (text) => load(pastedFile(text)));
+
+	const state = useStore(form.store, (each) => each.values);
+	const submittingNow = useStore(form.store, (each) => each.isSubmitting);
+	const { file, table, time, value } = state;
+	const { read, positional, parsed, fit, fitted, column, good } =
+		computed(state);
 	const names = useMemo(() => {
-		if (read === undefined) {
-			return [];
-		}
-		const headers = tableHeaders(read);
-		return Array.from(
-			{ length: read.columns },
-			(_, index) => headers?.[index] || `Column ${index + 1}`,
-		);
-	}, [read]);
-	const fit = useMemo(
-		() =>
-			parsed === undefined || parsed.columns < 2
-				? undefined
-				: fitTable(parsed, { time, values: [value] }, axis, {
-						years,
-						between,
-						finer,
-					}),
-		[parsed, time, value, axis, years, between, finer],
-	);
-	const fitted = fit !== undefined && "columns" in fit ? fit : undefined;
-	const column = fitted?.columns[0];
-	const good = column !== undefined && "values" in column ? column : undefined;
-	// A file without times is read by position, so there is no match to leave unsaid.
+		if (read === undefined) return [];
+		const headers = tableHeaders(read, axis);
+		return Array.from({ length: read.columns }, (_, index) => {
+			const number = i18n.number(index + 1);
+			const header = headers?.[index];
+			return header ? t`Column ${number}: ${header}` : t`Column ${number}`;
+		});
+	}, [read, axis, i18n, t]);
 	const exact =
 		fitted !== undefined &&
 		good !== undefined &&
 		positional === undefined &&
 		isExactFit(fitted, good);
-	const points = useMemo<ChartPoints | undefined>(
-		() =>
-			fitted === undefined || good === undefined || exact
-				? undefined
-				: { xs: fitted.pointXs, ys: good.pointValues },
-		[fitted, good, exact],
-	);
+	const noTimes = t`No time column, so values were read in timestep order.`;
 
+	const problem = fileProblem(file);
 	const tableProblem =
 		table !== undefined && "problem" in table
 			? table.problem
 			: parsed !== undefined && parsed.columns < 2
-				? "The file needs a time column and a value column."
+				? t`The file needs a time column and a value column.`
 				: undefined;
 	const timeProblem =
 		fit !== undefined && "problem" in fit ? fit.problem : undefined;
 	const valueProblem =
 		column !== undefined && "problem" in column ? column.problem : undefined;
-	const ready =
-		file !== undefined && fitted !== undefined && good !== undefined
-			? {
-					values: good.values,
-					description: versionDescription(
-						file,
-						fitted,
-						good,
-						names[positional === undefined ? value : 0] ?? "",
-						positional !== undefined,
-					),
-				}
-			: undefined;
-	useEffect(() => {
-		readyRef.current = ready;
-	}, [ready]);
+	const shownProblem = problem ?? tableProblem;
+	const pending = refused?.at === state ? refused : undefined;
 
-	const select = (
-		id: string,
+	const wide = fitted !== undefined;
+	useEffect(() => onWide(wide), [wide, onWide]);
+	useEffect(() => {
+		onBusyChange(submittingNow);
+		return () => onBusyChange(false);
+	}, [submittingNow, onBusyChange]);
+
+	const touched = changedSeries(seriesPart(record)).some(
+		(each) =>
+			each.type === address.type &&
+			each.attribute === attribute &&
+			each.component === component,
+	);
+	const changes = changeCount(record) + (touched ? 0 : 1);
+
+	const holding =
+		held !== undefined
+			? plural(held, {
+					one: "A series of # value",
+					other: "A series of # values",
+				})
+			: fallback === undefined
+				? t`No series yet`
+				: t`No series yet · ${shownNumber(i18n, Number(fallback))} at every timestep`;
+
+	const template = () =>
+		saveSeriesTemplate(component, attribute, unit, timesteps);
+
+	const columnSelect = (
 		label: string,
 		chosen: number,
 		columns: number[],
-		problem: string | undefined,
-		onChange: (column: number) => void,
+		message: string | undefined,
+		onChange: (next: number) => void,
 	) => (
-		<Field data-invalid={problem !== undefined}>
-			<FieldLabel htmlFor={id}>{label}</FieldLabel>
-			<FieldControl error={problem}>
-				<Select
-					value={String(chosen)}
-					onValueChange={(next) => {
-						if (next !== null) {
-							onChange(Number(next));
-						}
-					}}
-					items={columns.map((index) => ({
-						value: String(index),
-						label: names[index] ?? "",
-					}))}
-				>
-					<SelectTrigger id={id} className="w-full">
-						<SelectValue />
-					</SelectTrigger>
-					<SelectContent>
-						{columns.map((index) => (
-							<SelectItem key={index} value={String(index)}>
-								{names[index]}
-							</SelectItem>
-						))}
-					</SelectContent>
-				</Select>
-			</FieldControl>
-		</Field>
+		<ColumnSelect
+			label={label}
+			value={chosen}
+			options={columns.map((index) => ({
+				value: index,
+				label: names[index] ?? "",
+			}))}
+			message={message}
+			disabled={submittingNow}
+			onChange={onChange}
+		/>
 	);
 
+	const detail =
+		read === undefined
+			? undefined
+			: t`${plural(read.rows.length - (tableHeaders(read, axis) === undefined ? 0 : 1), { one: "# row", other: "# rows" })} · ${plural(read.columns, { one: "# column", other: "# columns" })}`;
+
 	return (
-		<form
-			noValidate
-			onSubmit={(event) => {
-				event.preventDefault();
-				void form.handleSubmit();
-			}}
-			className="grid min-w-0 gap-4"
-		>
+		<div ref={scope} className="grid min-w-0 gap-4">
 			<DialogHeader>
-				<DialogTitle>
-					Load {attribute} for {component}
-				</DialogTitle>
-				<DialogDescription>{holding(held, fallback)}</DialogDescription>
+				<DialogTitle>{t`Load ${attribute} for ${component}`}</DialogTitle>
+				<DialogDescription>{holding}</DialogDescription>
 			</DialogHeader>
-			<SaveProblems
-				name={network.name}
-				stale={stale}
-				onReload={() => void reload()}
-				refusal={refusal.form}
-			/>
-			<form.Field
-				name="file"
-				validators={{ onChange: ({ value }) => fileProblem(value) }}
-			>
-				{(field) => {
-					const message = field.state.meta.errors[0] ?? tableProblem;
-					return (
-						<Field data-invalid={message !== undefined}>
-							<FieldLabel htmlFor="load-series-file">File</FieldLabel>
-							<FieldControl error={message} place="top-end">
-								<FileDropZone
-									id="load-series-file"
-									accept={[".csv"]}
-									file={field.state.value}
-									detail={
-										read === undefined
-											? undefined
-											: `${plural(read.rows.length - (tableHeaders(read) === undefined ? 0 : 1), "row")} · ${plural(read.columns, "column")}`
-									}
-									over={over}
-									labels={{
-										prompt: "Drop a .csv file of up to 50 MB here, or",
-										overHint: "Drop anywhere on this dialog.",
-									}}
-									onBlur={field.handleBlur}
-									onFiles={(files) => load(files[0])}
-								/>
-							</FieldControl>
-						</Field>
-					);
+			<input
+				ref={input}
+				type="file"
+				accept=".csv"
+				hidden
+				onChange={(event) => {
+					load(event.target.files?.[0]);
+					event.target.value = "";
 				}}
-			</form.Field>
+			/>
+			<div className="grid gap-1.5">
+				<span className="text-sm font-medium text-foreground-secondary">
+					{t`File`}
+				</span>
+				{file !== undefined && shownProblem === undefined ? (
+					<div className="flex items-center gap-3 rounded-lg border bg-card px-3.5 py-3">
+						<FileUpIcon className="size-5 shrink-0 text-muted-foreground" />
+						<span className="grid min-w-0">
+							<span className="truncate font-medium">{file.name}</span>
+							{detail !== undefined && (
+								<span className="text-xs text-foreground-secondary">
+									{detail}
+								</span>
+							)}
+						</span>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							className="ms-auto"
+							disabled={submittingNow}
+							onClick={() => input.current?.click()}
+						>
+							{t`Change`}
+						</Button>
+					</div>
+				) : (
+					<div
+						className={cn(
+							"flex flex-col items-center gap-2 rounded-lg border-2 border-dashed px-5 py-6 text-center text-foreground-secondary",
+							over
+								? "border-brand bg-brand/7 text-foreground"
+								: "border-border-strong",
+							shownProblem !== undefined && "border-destructive",
+						)}
+					>
+						<FileUpIcon className="size-6" />
+						{over ? (
+							<span className="font-medium">
+								{t`Drop anywhere on this dialog.`}
+							</span>
+						) : (
+							<>
+								<span>{t`Drop a .csv file of up to 50 MB here, or`}</span>
+								<Button
+									type="button"
+									variant="outline"
+									onClick={() => input.current?.click()}
+								>
+									{t`Choose a file`}
+								</Button>
+								<span className="text-xs text-foreground-faint">
+									{t`A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too.`}
+								</span>
+							</>
+						)}
+					</div>
+				)}
+				{pending?.kind === "drop" && (
+					<p role="alert" className="m-0 text-sm text-destructive">
+						{pending.message}
+					</p>
+				)}
+				{shownProblem !== undefined && (
+					<p role="alert" className="m-0 text-sm text-destructive">
+						{shownProblem}
+					</p>
+				)}
+			</div>
+			{file === undefined && (
+				<Button
+					type="button"
+					variant="link"
+					className="justify-self-start px-0"
+					onClick={template}
+				>
+					{t`Download CSV template`}
+				</Button>
+			)}
 			{read !== undefined && read.columns >= 2 && (
 				<div className="grid gap-3 sm:grid-cols-2">
-					{select(
-						"load-series-time",
-						"Time column",
+					{columnSelect(
+						t`Time column`,
 						time,
 						names.map((_, index) => index),
 						timeProblem,
@@ -457,9 +499,8 @@ function LoadSeries({
 							}
 						},
 					)}
-					{select(
-						"load-series-value",
-						"Value column",
+					{columnSelect(
+						t`Value column`,
 						value,
 						names.flatMap((_, index) => (index === time ? [] : [index])),
 						valueProblem,
@@ -469,10 +510,10 @@ function LoadSeries({
 			)}
 			{fitted !== undefined && good !== undefined && !exact && (
 				<FitSection
-					idPrefix="load-series"
+					disabled={submittingNow}
 					fit={fitted}
 					notes={[
-						...(positional !== undefined ? [NO_TIME_NOTE] : []),
+						...(positional === undefined ? [] : [noTimes]),
 						...fitSummary(fitted, good),
 					]}
 					onYearsChange={(next) => form.setFieldValue("years", next)}
@@ -481,57 +522,131 @@ function LoadSeries({
 				/>
 			)}
 			{fitted !== undefined && good !== undefined && (
-				<figure className="grid min-w-0 gap-1.5 rounded-lg border p-3">
-					<figcaption className="flex gap-4 text-muted-foreground text-xs">
-						{!exact && (
-							<span className="inline-flex items-center gap-1.5">
-								<span
-									aria-hidden
-									className="size-2 rounded-full bg-warning-accent"
-								/>
-								File
-							</span>
-						)}
-						<span className="inline-flex items-center gap-1.5">
-							<span aria-hidden className="h-0.5 w-3.5 bg-chart-2" />
-							{fitted.axis.kind === "dated"
-								? `Loaded, ${resolution(fitted.axis.step)}`
-								: "Loaded"}
-						</span>
-					</figcaption>
-					<LineChart
-						labels={fitted.axis.labels}
-						values={good.values}
-						points={points}
-						isPositional={fitted.axis.kind === "labels"}
-						label={
-							exact
-								? "The loaded series"
-								: "The file's points and the fitted series"
-						}
-						height={150}
-					/>
-				</figure>
+				<LoadedChart fit={fitted} column={good} unit={unit} />
 			)}
-			<form.Subscribe selector={(state) => state.isSubmitting}>
-				{(submitting) => (
-					<DialogFooter className="sticky -bottom-4 z-10 bg-muted">
-						<Button
-							type="button"
-							variant="outline"
-							disabled={submitting}
-							onClick={onDone}
-						>
-							Cancel
-						</Button>
-						<Button type="submit" disabled={submitting || ready === undefined}>
-							{submitting
-								? "Loading…"
-								: `Load ${plural(axis.labels.length, "value")}`}
-						</Button>
-					</DialogFooter>
-				)}
-			</form.Subscribe>
-		</form>
+			{pending?.kind === "write" && (
+				<p role="alert" className="m-0 text-sm text-destructive">
+					{pending.message}
+				</p>
+			)}
+			<DialogFooter className="items-center">
+				<span className="me-auto flex items-center gap-2 text-sm text-foreground-secondary">
+					{onTake === undefined && t`Goes into your draft`}
+					{onTake === undefined && (
+						<span className="rounded-md bg-warning/18 px-2 py-0.5 text-xs font-semibold text-foreground">
+							{plural(changes, { one: "# change", other: "# changes" })}
+						</span>
+					)}
+				</span>
+				<Button
+					type="button"
+					variant="ghost"
+					size="lg"
+					disabled={submittingNow}
+					onClick={onDone}
+				>
+					{t`Cancel`}
+				</Button>
+				<Button
+					type="button"
+					size="lg"
+					disabled={good === undefined || submittingNow}
+					onClick={() => void form.handleSubmit()}
+				>
+					{onTake === undefined ? t`Load into draft` : t`Load into the form`}
+				</Button>
+			</DialogFooter>
+		</div>
+	);
+}
+
+function ColumnSelect({
+	label,
+	value,
+	options,
+	message,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	value: number;
+	options: { value: number; label: string }[];
+	message: string | undefined;
+	disabled: boolean;
+	onChange: (next: number) => void;
+}) {
+	const id = useId();
+	const messageId = useId();
+	return (
+		<div className="grid gap-1">
+			<Label htmlFor={id} className="text-xs text-foreground-secondary">
+				{label}
+			</Label>
+			<Select
+				disabled={disabled}
+				value={String(value)}
+				onValueChange={(next) => {
+					if (next !== null) onChange(Number(next));
+				}}
+				items={options.map((each) => ({
+					value: String(each.value),
+					label: each.label,
+				}))}
+			>
+				<SelectTrigger
+					id={id}
+					className="w-full"
+					aria-invalid={message !== undefined}
+					aria-describedby={message === undefined ? undefined : messageId}
+				>
+					<SelectValue />
+				</SelectTrigger>
+				<SelectContent>
+					{options.map((each) => (
+						<SelectItem key={each.value} value={String(each.value)}>
+							{each.label}
+						</SelectItem>
+					))}
+				</SelectContent>
+			</Select>
+			{message !== undefined && (
+				<p id={messageId} role="alert" className="m-0 text-sm text-destructive">
+					{message}
+				</p>
+			)}
+		</div>
+	);
+}
+
+function LoadedChart({
+	fit,
+	column,
+	unit,
+}: {
+	fit: Fit;
+	column: FittedColumn;
+	unit: string | null;
+}) {
+	const { t } = useLingui();
+	const series = useMemo(
+		() => [
+			{
+				label:
+					fit.axis.kind === "dated"
+						? t`Loaded, ${resolution(fit.axis.step)}`
+						: t`Loaded`,
+				saved: Float64Array.from(column.values, Number),
+			},
+		],
+		[fit, column, t],
+	);
+	return (
+		<SeriesChart
+			title={t`The loaded series`}
+			unit={unit}
+			labels={fit.axis.labels}
+			series={series}
+			height={130}
+		/>
 	);
 }

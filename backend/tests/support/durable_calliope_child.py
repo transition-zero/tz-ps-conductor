@@ -35,6 +35,7 @@ from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 
 from tz_ps_conductor.dependencies import (
     build_object_store,
+    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -75,7 +76,9 @@ def _stored() -> NetworkRef:
     from tz_ps_conductor.network import Network
     from tz_ps_conductor.project import Project
 
-    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).create("acme")
     network = Network.load_network_file("calliope", FIXTURE)
     network.name = "crash-me"
     version = project.save_network(network, title="import")

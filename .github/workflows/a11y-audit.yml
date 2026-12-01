@@ -1,6 +1,6 @@
 name: Accessibility audit
 
-# Lighthouse's accessibility audit of the pages a crawl from /projects finds, in the
+# Lighthouse's accessibility audit of the pages a crawl from / finds, in the
 # light and dark themes, against the built frontend the backend serves,
 # as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
@@ -60,7 +60,7 @@ jobs:
 
       - name: Start the app
         # TZ_PS_CONDUCTOR_SEED off: a seeded demo project would add its pages to the crawl
-        # from /projects, and so to what the audit reports.
+        # from /, and so to what the audit reports.
         env:
           TZ_PS_CONDUCTOR_SEED: "0"
         run: |

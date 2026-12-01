@@ -257,9 +257,11 @@ def test_a_network_variable_with_no_version_is_pinned_to_the_current_version(
 
 def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_recorded(
     workflows: ProjectWorkflows,
-    base: NetworkRef,
     build_step_module: Callable[[str, str], ModuleType],
 ) -> None:
+    """The save refuses it, so no run can name it: ``_validate_every_step_is_installed``
+    reads the required steps, because ``open`` parses the stored text and the parser
+    refuses an import no entry point announces."""
     # Arrange
     steps = build_step_module("my_cost_steps", _OTHER_STEPS)
     built = (
@@ -268,9 +270,8 @@ def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )
-    stored = workflows.add(built, title="With a step no entry point announces")
 
     # Act, Assert
     with pytest.raises(UnknownStepError):
-        stored.run(base=base)
+        workflows.add(built, title="With a step no entry point announces")
     assert get_workflow_run_store().list() == []

@@ -43,17 +43,17 @@
     }
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@faker-js/faker": "10.6.0",
-    "@tanstack/react-query": "5.108.0",
+    "@tanstack/react-query": "5.108.4",
     "@types/node": "24.19.2",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.1",
     "antlr-ng": "1.0.10",
-    "msw": "3.0.6",
-    "orval": "8.48.0",
+    "msw": "3.0.7",
+    "orval": "8.49.0",
     "react": "19.3.1",
     "typescript": "7.0.2",
     "vite": "8.3.8",
-    "vitest": "5.1.0"
+    "vitest": "5.1.1"
   }
 }

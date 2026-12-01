@@ -40,6 +40,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentModelType,
     ComponentType,
+    ConstraintCheck,
     CustomConstraint,
     DerivedValue,
     Framework,
@@ -111,6 +112,7 @@ from tz_ps_conductor.errors import (
     TimestepsHaveSeriesError,
 )
 from tz_ps_conductor.expression_checks import (
+    build_constraint_check,
     has_result_reference,
     remove_refused_constraints,
     validate_constraints,
@@ -258,6 +260,11 @@ class Network:
     # None for a network built in memory, which falls back to the shared factory.
     _projects: ProjectFactory | None
 
+    # The handover this object was read from, and the digest of the model as that handover
+    # held it, so a recorded output can name the handover in place of a second copy.
+    _handover_keys: HandoverKeys | None
+    _handover_digest: str
+
     # Set only by `load_handover`.
     _run_values: HandoverRunValues | None
 
@@ -277,6 +284,8 @@ class Network:
         new_self._version_info = None
         new_self._saved_digest = ""
         new_self._projects = None
+        new_self._handover_keys = None
+        new_self._handover_digest = ""
         new_self._run_values = None
         return new_self
 
@@ -367,7 +376,7 @@ class Network:
         """Dump this Network model into a dictionary."""
         return self._model.model_dump()
 
-    def validate(self) -> None:
+    def validate(self, *, constraints: bool = True) -> None:
         """Raise InvalidNetworkValuesError listing every problem, or return if there is none.
 
         Checks that each required reference names a component the network holds, that
@@ -379,13 +388,25 @@ class Network:
 
         Then the snapshot weightings, raising InvalidSnapshotWeightingsError, then the
         custom constraints, raising InvalidConstraintsError, or
-        ConstraintsNotSupportedError for a framework that takes none, and then the derived
-        values, raising InvalidDerivedValuesError.
+        ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
+        is False, and then the derived values, raising InvalidDerivedValuesError.
         """
-        self._model.validate_values()
+        self._model.validate_values(self._find_unresolved_references())
         self._model.validate_snapshot_weightings()
-        validate_constraints(self._model)
+        if constraints:
+            validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def _find_unresolved_references(self) -> list[UnresolvedReference] | None:
+        """What ``validate`` checks the required references against. None: this network holds
+        every component, so the model walks them itself."""
+        return None
+
+    def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
+        """Check ``constraints`` against this network as it stands, as a save would, warnings
+        included, and write nothing. No series is read. Raises ConstraintsNotSupportedError
+        for a framework that takes none."""
+        return build_constraint_check(self._model, constraints)
 
     def save(
         self, *, title: str, description: str = "", expected_version_id: VersionId | None = None
@@ -621,7 +642,9 @@ class Network:
 
     @property
     def project(self) -> Project:
-        """The project this network belongs to."""
+        """The project this network belongs to, read for each call: a caller reads its
+        record and whether it is still there, and another caller may have deleted it or
+        changed it since this network was read."""
         from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
@@ -631,6 +654,20 @@ class Network:
     @project.setter
     def project(self, project: Project) -> None:
         self._model.project_name = project.name
+
+    def _build_the_project_this_network_names(self) -> Project:
+        """For a write that the read already proved the project for, which asks whether it
+        exists no second time.
+
+        Built for the name this network holds, rather than the project it was read through:
+        that project is one object a caller holds, and a rename through it would move a
+        write already running on it. It holds no record either, which another caller can
+        change.
+        """
+        from tz_ps_conductor.project import Project  # local import: see `project` above.
+
+        factory = self._projects or Project.build_default_factory()
+        return factory.build_known_project(self.project_name)
 
     @property
     def name(self) -> str:
@@ -1140,10 +1177,14 @@ class Network:
             ComponentKey(name=name, component_type=component_type),
         )
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
         """Every reference of the network that names no component it holds. A save refuses
-        a required one, so after a save only advisory ones are left."""
-        return self._model.list_unresolved_references()
+        a required one, so after a save only advisory ones are left. With ``components``,
+        only those components' references are read, and each still resolves against the
+        whole network."""
+        return self._model.list_unresolved_references(components)
 
     def validate_no_required_referrers(self, component_type: str, name: str) -> None:
         """Raises ``ComponentHasReferrersError`` while a required reference names the
@@ -1403,9 +1444,20 @@ class Network:
         version. The network keeps the run values that the handover holds."""
         handover = _build_shared_handover(keys)
         limits = _read_duckdb_limits()
-        network = cls._build_around(read_network_handover(handover, limits))
-        network._run_values = find_handover_run_values(handover, limits)
-        return network
+        loaded = cls._build_around(read_network_handover(handover, limits))
+        loaded._handover_keys = keys
+        loaded._handover_digest = loaded._model.hash_content()
+        loaded._run_values = find_handover_run_values(handover, limits)
+        return loaded
+
+    def find_unchanged_handover(self) -> HandoverKeys | None:
+        """The handover this network was read from, while nothing has changed its content
+        since. None for a network built in memory or read from a version."""
+        if self._handover_keys is None:
+            return None
+        if self._model.hash_content() != self._handover_digest:
+            return None
+        return self._handover_keys
 
     @property
     def has_run_values(self) -> bool:
