@@ -708,8 +708,12 @@ holds a `NetworkRef`, a `bool`, an `int`, a `float`, a `str`, or an enum that a 
 defines (`_types.py:20-26`). The draft of this body did not cover the way back.
 
 - **Option A: a fixed map for the five built-in types, and the step registry for an enum.**
-  The replay builds the enum half from the annotations of every registered step, the same
-  registry the form's own `_build_step_catalog` reads (`workflow_forms.py:127-129`). An
+  The replay builds the enum half from every enum that a registered step's own module
+  defines, which is what the fluent API takes as a variable's type
+  (`_step_definition.is_step_enum`); a step's signature need not name it. The modules come
+  from the same registry the form's own `_build_step_catalog` reads
+  (`workflow_forms.py:127-129`). The five built-in names win over an enum of the same
+  name, so a step module cannot take the name of a built-in type. An
   unknown name is refused as part of decision 7's 422, at
   `body.workflow.variables.<i>.type`. A server without the step package that defines an
   enum cannot replay a workflow that uses it, which is the same limit as decision 11.

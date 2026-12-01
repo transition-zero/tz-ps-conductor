@@ -72,25 +72,6 @@ _OPERANDS: Final[Mapping[str, type[Subtraction | Division]]] = {
     "$subtract": Subtraction,
     "$divide": Division,
 }
-KNOWN_MARKERS: Final[frozenset[str]] = frozenset(
-    {
-        "$var",
-        "$output",
-        "$loop_input",
-        "$pass_number",
-        "$previous",
-        "$abs",
-        "$compare",
-        "$all",
-        "$any",
-        "$not",
-        *_CHANGES,
-        *_OPERANDS,
-    }
-)
-"""Every marker this module reads. A milestone that adds one to the form adds it here
-too, and `test_the_replay_knows_every_marker_the_form_can_write` fails until it does."""
-
 _COMPARISON_OPERATORS: Final[frozenset[str]] = frozenset(get_args(ComparisonOperator))
 
 _BUILT_IN_VARIABLE_TYPES: Final[Mapping[str, type]] = {
@@ -234,34 +215,41 @@ def _replay_step(
         name: _build_keyword(given, annotations, name, f"{place}.keywords.{name}", catalog)
         for name, given in given_keywords.items()
     }
-    _validate_the_input_is_named(node, annotations, keywords, place)
+    arguments += _build_the_unnamed_input(block, node, annotations, keywords, place)
     arguments += annotations.read_positional_arguments(keywords)
     _run_builder_call(lambda: block.add_step(node.id, function, *arguments, **keywords), place)
+    catalog.record_output(node.id, annotations.answer_type)
 
 
-def _validate_the_input_is_named(
+def _build_the_unnamed_input(
+    block: Workflow | Branch | LoopBody,
     node: WorkflowStepNode,
     annotations: _AnnotatedParameters,
     keywords: Mapping[str, Any],
     place: str,
-) -> None:
-    """A step that takes an argument no keyword can carry must name its input.
+) -> list[Any]:
+    """The input of a step that names none, where the replay has to pass it itself.
 
     Python cannot pass a later argument by position and leave the first parameter unbound,
-    and that first parameter is what a step without an input reads from the step before it.
-    No step of this server has that shape; a step package can.
+    so ``add_step`` adds nothing for a step whose later arguments must go by position, and
+    the block's own answer goes first instead. A variadic step is one of these, and the
+    form writes no input for it. Empty for every other step, which ``add_step`` binds.
     """
     if node.input is not MISSING:
-        return
+        return []
     held = [
         parameter.name for parameter in annotations.after_the_input if parameter.name in keywords
     ]
-    if held:
+    if not held:
+        return []
+    previous = block.find_input_for_the_next_step()
+    if previous is None:
         raise InvalidWorkflowError(
             f"{place}.input",
-            f"the step takes {held} by position, so the form must name the input of the step "
-            "rather than leave it to the step before it",
+            f"the step takes {held} by position, so it cannot read the step before it, and "
+            "this is the first step of its block",
         )
+    return [previous]
 
 
 def _build_keyword(
@@ -370,25 +358,52 @@ class _StepCatalog:
     functions: Mapping[str, Callable[..., object]]
     variable_types: Mapping[str, type]
     declared: dict[str, type]
+    outputs: dict[str, Any]
 
     @classmethod
     def build(cls) -> _StepCatalog:
         steps = list_steps()
         functions = {step.name: _get_function(step) for step in steps}
+        enums = _list_step_enums(step.module for step in steps)
         return cls(
             functions,
-            {**_BUILT_IN_VARIABLE_TYPES, **_list_step_enums(step.module for step in steps)},
+            # The built-in names last: an Enum of a step module named ``int`` must not
+            # take the name of the built-in type a form means by it.
+            {**enums, **_BUILT_IN_VARIABLE_TYPES},
+            {},
             {},
         )
 
     def record_variable(self, name: str, value_type: type) -> None:
         self.declared[name] = value_type
 
-    def find_declared_type(self, reference: Any) -> type | None:
-        """The type of the variable a reference names, or None for any other operand."""
-        if not isinstance(reference, Var):
-            return None
-        return self.declared.get(reference.name)
+    def record_output(self, step_id: str, value_type: Any) -> None:
+        """What the step of this id answers, so a comparison with ``Output(id)`` reads its
+        other side against that type, as one with a variable does."""
+        if value_type is not None and value_type is not inspect.Parameter.empty:
+            self.outputs[step_id] = value_type
+
+    def find_declared_type(self, reference: Any) -> Any:
+        """The type the other side of a comparison is read against, or None where this
+        module cannot work it out.
+
+        A plain operand carries its JSON type, so a comparison that does not read it
+        against the reference beside it leaves a string where the builder wants an Enum
+        member, and an ``int`` where the code holds a ``float``. ``Output`` with attributes
+        and arithmetic are not worked out here: the first needs the field's type inside the
+        answer, and the second has no one type of its own.
+        """
+        match reference:
+            case Var():
+                return self.declared.get(reference.name)
+            case PassNumber():
+                return int
+            case Output(attributes=()):
+                return self.outputs.get(reference.step_id)
+            case Previous(reference=Output(attributes=()) as held):
+                return self.outputs.get(held.step_id)
+            case _:
+                return None
 
     def get_function(self, name: str, place: str) -> Callable[..., object]:
         found = self.functions.get(name)
@@ -448,6 +463,8 @@ class _AnnotatedParameters:
     by_name: Mapping[str, Any]
     entry_type: Any
     input_type: Any
+    answer_type: Any
+    """What the step answers, which a comparison with ``Output(id)`` is read against."""
     after_the_input: Sequence[inspect.Parameter]
     """The parameters after the first that a keyword cannot carry: a positional-only one,
     and the ``*`` one."""
@@ -467,7 +484,7 @@ class _AnnotatedParameters:
             None,
         )
         first = hints.get(parameters[0].name) if parameters else None
-        return cls(hints, entry, first, _list_positional(parameters[1:]))
+        return cls(hints, entry, first, hints.get("return"), _list_positional(parameters[1:]))
 
     def find(self, name: str) -> Any:
         return self.by_name.get(name, self.entry_type)
@@ -711,7 +728,11 @@ def _holds_the_value(annotation: Any, given: JsonValue) -> bool:
         return False
     if _is_convertible(annotation):
         return False
-    return isinstance(given, held)
+    if not isinstance(given, held):
+        return False
+    # The whole value, not its container alone: for ``list[str] | list[ComponentId]`` a
+    # list of models would otherwise reach the builder as the dicts the form wrote.
+    return _validate_strictly(given, annotation).is_converted
 
 
 def _is_convertible(annotation: Any) -> bool:
@@ -767,11 +788,16 @@ def _build_conversion(given: JsonValue, annotation: Any) -> _Converted:
 
 
 def _build_float(given: int) -> _Converted:
+    """A whole number above 2**53 has no float of its own value, and Python compares an
+    int with a float exactly, so converting one could flip a comparison."""
     try:
-        return _Converted(True, float(given))
+        converted = float(given)
     except OverflowError:
         # Outside the float range. Not converted, so the builder refuses it at its place.
         return _Converted(False)
+    if converted != given:
+        return _Converted(False)
+    return _Converted(True, converted)
 
 
 def _build_member(given: JsonValue, annotation: type[Enum]) -> _Converted:
@@ -784,5 +810,14 @@ def _build_member(given: JsonValue, annotation: type[Enum]) -> _Converted:
 def _validate(given: JsonValue, annotation: Any) -> _Converted:
     try:
         return _Converted(True, TypeAdapter(annotation).validate_python(given))
+    except ValidationError:
+        return _Converted(False)
+
+
+def _validate_strictly(given: JsonValue, annotation: Any) -> _Converted:
+    """Whether the annotation reads the value with no coercion of its own, so a list whose
+    members the annotation would have to convert does not count as held."""
+    try:
+        return _Converted(True, TypeAdapter(annotation).validate_python(given, strict=True))
     except ValidationError:
         return _Converted(False)
