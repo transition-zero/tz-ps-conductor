@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import pytest
@@ -19,11 +20,13 @@ from tz_ps_workflow import (
     LoopBody,
     LoopInput,
     Output,
+    StepOutputNotKeptError,
     StepOutputNotRecordedError,
     Var,
     Workflow,
     WorkflowRun,
 )
+from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.steps import (
     Add,
     ComponentId,
@@ -36,6 +39,7 @@ from tz_ps_workflow.steps import (
     update_component,
 )
 
+from tz_ps_conductor.dependencies import get_object_store
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -102,13 +106,23 @@ def _run_raise_gas(**values: Any) -> WorkflowRun:
 
 
 def _load_solved_pass(run: WorkflowRun, pass_number: int) -> Network:
+    return Network.load_handover(_build_pass_handover_keys(run, pass_number))
+
+
+def _build_pass_handover_keys(run: WorkflowRun, pass_number: int) -> HandoverKeys:
     prefix = f"workflow-run/{run.run_id}/raise-loop/{pass_number}/solve/output"
-    return Network.load_handover(
-        HandoverKeys(
-            topology=ObjectKey(f"{prefix}/topology.json"),
-            series=ObjectKey(f"{prefix}/series.parquet"),
-        )
+    return HandoverKeys(
+        topology=ObjectKey(f"{prefix}/topology.json"),
+        series=ObjectKey(f"{prefix}/series.parquet"),
     )
+
+
+def _write_record_naming(run: WorkflowRun, step_key: str, named: HandoverKeys) -> None:
+    """The record of a step whose output is a network another step wrote."""
+    record = json.dumps({"value": {"network": named.model_dump(mode="json")}})
+    key = ObjectKey(f"workflow-run/{run.run_id}/{step_key}/recorded/output.json")
+    with get_object_store().open_for_write(key) as stream:
+        stream.write(record.encode("utf-8"))
 
 
 def _read_gas_and_status(network: Network) -> tuple[object, NetworkStatus]:
@@ -195,14 +209,32 @@ def test_the_solve_output_of_pass_2_reads_back_as_its_solve_result_with_its_deta
     assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
 
 
-def test_the_output_of_a_load_reads_back_as_the_network_it_loaded() -> None:
+def test_the_output_of_a_load_is_not_kept_once_the_run_has_ended() -> None:
+    """Only a solve keeps its network once a run ends; decision 1 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``. The preview stays."""
     _save_short_of_supply()
 
     run = _run_raise_gas(max_passes=1)
 
-    output = run.get_step_output("load")
-    assert isinstance(output, Network)
-    assert _read_gas_and_status(output) == (30.0, NetworkStatus.NOT_RUN)
+    with pytest.raises(StepOutputNotKeptError, match="only a solve"):
+        run.get_step_output("load")
+    assert run.get_step_preview("load").tables != ()
+
+
+def test_a_discard_of_the_loop_leaves_the_network_of_the_solve_in_its_last_pass() -> None:
+    """A pass's handover keys start with the loop's own key, so a discard that went by that
+    key alone would take them. A loop records no output today, so the record here is written
+    by hand; a loop of #1436 that records one must not own the handovers its passes wrote."""
+    _save_short_of_supply()
+    run = _run_raise_gas(max_passes=2)
+    _write_record_naming(run, "raise-loop", _build_pass_handover_keys(run, pass_number=2))
+
+    outputs = StepOutputs(run.run_id, get_object_store(), output_types={"raise-loop": Network})
+    outputs.discard_networks("raise-loop")
+
+    output = run.get_step_output("raise-loop/2/solve")
+    assert isinstance(output, SolveResult)
+    assert _read_gas_and_status(output.network) == (50.0, NetworkStatus.INFEASIBLE)
 
 
 def test_a_recomputed_change_in_a_pass_keeps_no_output() -> None:

@@ -268,10 +268,10 @@ def test_a_rename_whose_source_delete_fails_leaves_the_workflow_under_its_old_na
     first = workflows.add(_build_save())
     delete_record = JsonWorkflowWarehouse._delete_record
 
-    def refuse_the_source(self: JsonWorkflowWarehouse, key: WorkflowKey, path: Path) -> None:
-        if key == _STORED:
+    def refuse_the_source(self: JsonWorkflowWarehouse, path: Path) -> None:
+        if path == build_workflow_record_path(tmp_path, _STORED.project, _STORED.name):
             raise OSError("the process stopped here")
-        delete_record(self, key, path)
+        delete_record(self, path)
 
     # Act
     monkeypatch.setattr(JsonWorkflowWarehouse, "_delete_record", refuse_the_source)

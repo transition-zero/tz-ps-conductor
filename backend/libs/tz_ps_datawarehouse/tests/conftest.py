@@ -44,6 +44,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_segment,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_git_project_record,
     has_json_project,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
@@ -594,7 +595,7 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
     workflows = GitJsonWorkflowWarehouse(
-        root, partial(has_json_project, root), networks.rename_every_pending_project
+        root, partial(has_git_project_record, root), networks.rename_every_pending_project
     )
     projects = GitJsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(

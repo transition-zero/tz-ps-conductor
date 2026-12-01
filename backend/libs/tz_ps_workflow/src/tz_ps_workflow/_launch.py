@@ -12,6 +12,7 @@ from tz_ps_models import (
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
+from tz_ps_ports import ObjectStore
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import (
@@ -20,9 +21,9 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_executor,
     get_workflow_run_store,
 )
-from tz_ps_workflow._generator import build_module_text
+from tz_ps_conductor.project import ProjectFactory
+from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
@@ -63,10 +64,10 @@ def run_workflow(
     if held is not None and idempotency_key is not None:
         _validate_retry_matches(held, graph, arguments, idempotency_key)
         return _build_handle(get_workflow_run_store(), held.run_id)
-    steps = _build_required_steps(graph)
+    steps = build_required_steps(graph)
     values = _build_values(graph, arguments)
     run_params = build_run_solve_params(arguments.solve_params)
-    text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
+    text = build_stored_module_text(graph)
     executor = get_workflow_run_executor()
     store = get_workflow_run_store()
     code_hash = write_module_text(get_object_store(), text)
@@ -97,7 +98,8 @@ def run_workflow(
     outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph))
     contents = RunContents(graph, values, run_params, outputs)
     previews = StepPreviews(run_id, get_object_store())
-    return WorkflowRun(run_id, store, previews, lambda: contents, ended)
+    projects = Project.build_default_factory()
+    return WorkflowRun(run_id, store, previews, projects, lambda: contents, ended)
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
@@ -107,6 +109,7 @@ def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
         run_id,
         store,
         StepPreviews(run_id, get_object_store()),
+        Project.build_default_factory(),
         lambda: _load_contents(store, run_id),
         find_run_end(run_id),
     )
@@ -121,8 +124,41 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     store = get_workflow_run_store()
     store.get(run_id)
     previews = StepPreviews(run_id, get_object_store())
+    projects = Project.build_default_factory()
     return WorkflowRun(
-        run_id, store, previews, lambda: _load_contents(store, run_id), find_run_end(run_id)
+        run_id,
+        store,
+        previews,
+        projects,
+        lambda: _load_contents(store, run_id),
+        find_run_end(run_id),
+    )
+
+
+def build_run_handle(
+    record: WorkflowRunRecord,
+    store: WorkflowRunStore,
+    object_store: ObjectStore,
+    projects: ProjectFactory,
+) -> WorkflowRun:
+    """A handle to a run, for a caller that already holds the stores and the project factory.
+    It starts no durable runtime, so an await of it reads the store at an interval and wakes
+    on no end of this process."""
+    previews = StepPreviews(record.run_id, object_store)
+    return WorkflowRun(
+        record.run_id,
+        store,
+        previews,
+        projects,
+        lambda: _build_contents(record, object_store),
+        None,
+    )
+
+
+def _build_contents(record: WorkflowRunRecord, object_store: ObjectStore) -> RunContents:
+    stored = load_stored_run(record, object_store)
+    return RunContents(
+        stored.graph, stored.values, stored.solve_params, stored.build_outputs(object_store)
     )
 
 
@@ -208,7 +244,7 @@ def _validate_project(project: object) -> str:
     return project
 
 
-def _build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
+def build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
     """Refuses a step that no run can use, before anything runs."""
     registry = discover_steps()
     required = set()

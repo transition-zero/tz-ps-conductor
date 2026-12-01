@@ -9,7 +9,11 @@ from typing import Any, NamedTuple, TypeAlias, TypeGuard
 import numpy as np
 import numpy.typing as npt
 
-from tz_ps_models.errors import AttributeFailure, BreakpointOrderError
+from tz_ps_models.errors import (
+    AttributeFailure,
+    BreakpointOrderError,
+    StructuredTimestepsError,
+)
 from tz_ps_models.float_array import FloatArrayLike, build_float_array
 from tz_ps_models.types import validate_storable_text
 
@@ -165,11 +169,38 @@ def build_mapping_failure(attribute: str) -> AttributeFailure:
     )
 
 
+_NOT_ONE_TIMESTEP = "rather than one timestep"
+
+
+def _build_label_part(part: Any) -> str:
+    """One part of a structured label, in the words one timestep takes. A part that is no
+    timestep is named for what it is instead."""
+    if part is None:
+        return "nothing"
+    try:
+        return normalise_timestep(part)
+    except StructuredTimestepsError:
+        return "another label of several parts"
+    except ValueError:
+        return "a part no timestep can hold"
+
+
+def _build_structured_label_text(label: tuple[Any, ...]) -> str:
+    written = ", ".join(_build_label_part(part) for part in label)
+    return f"({written}), which is several labels {_NOT_ONE_TIMESTEP}"
+
+
+def _build_unwritable_label_text() -> str:
+    # A list, a mapping, a set or an array has no order this can write one part at a time.
+    return f"a label of several parts {_NOT_ONE_TIMESTEP}"
+
+
 def normalise_timestep(item: Any) -> str:
     """Canonicalise one timestep to its string value.
 
     A ``None`` timestep is rejected (never coerced to ``"None"``); a tuple is
-    a MultiIndex timestep and is rejected; a string is kept verbatim; a
+    a MultiIndex timestep and is refused with ``StructuredTimestepsError``, as any
+    other structured label is; a string is kept verbatim; a
     ``datetime`` (a pandas ``Timestamp`` is one) is written as pandas writes it to
     a CSV, ``2013-01-01 00:00:00``, keeping any fraction and zone that form shows;
     another value with an ``isoformat`` (a ``date``) becomes its ``isoformat()``;
@@ -185,10 +216,7 @@ def normalise_timestep(item: Any) -> str:
     if item is None:
         raise ValueError("a timestep must not be None")
     if isinstance(item, tuple):
-        raise ValueError(
-            "MultiIndex / structured timesteps are not supported; "
-            "provide a flat sequence of timesteps"
-        )
+        raise StructuredTimestepsError(_build_structured_label_text(item))
     if isinstance(item, str):
         return item
     if isinstance(item, datetime):
@@ -208,10 +236,7 @@ def normalise_timestep(item: Any) -> str:
         # A scalar reaches str() with a stable representation; a structured
         # timestep (list, dict, set, array, bytes) would be stringified to an
         # unstable repr, so reject it rather than silently coerce.
-        raise ValueError(
-            f"timestep {item!r} is not a scalar; structured timesteps "
-            "(lists, dicts, sets, arrays) are not supported"
-        )
+        raise StructuredTimestepsError(_build_unwritable_label_text())
     # Normalise an integer-valued float so 1.0 and 1 canonicalise alike.
     # ``bool`` is an ``int`` subclass (not ``float``), so True/False are
     # unaffected and reach str() below.

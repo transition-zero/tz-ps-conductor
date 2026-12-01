@@ -35,7 +35,12 @@ STAGING_TABLES = {"staging_value"}
 RUN_STORE_TABLES = {"runs", "jobs", "run_log_lines", "run_log_restarts"}
 IMPORT_STORE_TABLES = {"imports"}
 EXPORT_STORE_TABLES = {"exports"}
-WORKFLOW_RUN_STORE_TABLES = {"workflow_runs", "workflow_steps", "executor_heartbeats"}
+WORKFLOW_RUN_STORE_TABLES = {
+    "workflow_runs",
+    "workflow_steps",
+    "executor_heartbeats",
+    "workflow_run_saves",
+}
 WORKFLOW_TABLES = {"workflow", "workflow_version"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (

@@ -2,8 +2,6 @@ import type { Result } from "lighthouse";
 
 export const PROJECT = "demo";
 export const NETWORK = "example3";
-export const HOVER_PATH = `/projects/${PROJECT}/networks/${NETWORK}`;
-export const HOVER_LABEL = `${HOVER_PATH} (rail row hovered)`;
 export const THEMES = ["light", "dark"] as const;
 export type Theme = (typeof THEMES)[number];
 
@@ -81,7 +79,7 @@ export function report(
 		[...failures.values()].flatMap((f) => [...f.pages.keys()]),
 	);
 	const lines = [
-		`Lighthouse audited ${pages.length - 1} pages found from \`/projects\`, and \`${HOVER_PATH}\` with a rail row hovered, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
+		`Lighthouse audited ${pages.length} pages found from \`/\`, each in the light and dark themes, against project \`${PROJECT}\` with network \`${NETWORK}\`.`,
 		"",
 		failures.size === 0
 			? "**No accessibility audit fails.**"

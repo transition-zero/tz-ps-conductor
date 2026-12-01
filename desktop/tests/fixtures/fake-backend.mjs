@@ -107,14 +107,14 @@ if (mode === "long-traceback") {
 }
 
 // The tail of what the backend prints, and its exit code, when the app's lifespan
-// refuses to start. FAKE_BACKEND_REFUSE names a top-level key of the config document
-// that the lifespan refuses.
-const refused = process.env.FAKE_BACKEND_REFUSE;
+// refuses to start. FAKE_BACKEND_REFUSE is `section.key=value`, a value of the config
+// document that the lifespan refuses.
+const refused = process.env.FAKE_BACKEND_REFUSE?.match(/^(\w+)\.(\w+)=(.*)$/);
 if (
 	mode === "startup-failure" ||
-	(refused !== undefined &&
+	(refused != null &&
 		config !== undefined &&
-		JSON.parse(config)[refused] !== undefined)
+		String(JSON.parse(config)[refused[1]]?.[refused[2]]) === refused[3])
 ) {
 	process.stderr.write(
 		[

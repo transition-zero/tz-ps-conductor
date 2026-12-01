@@ -120,7 +120,7 @@ class PostgresqlProjectWarehouse(AsyncProjectWarehouse):
             if cascade:
                 hide = build_hide_statement().where(NETWORK.c.project_id == project_id)
                 await connection.execute(hide)
-                # The workflow rows go through the foreign key when the project row goes.
+                # Each workflow's versions go with its row, through ON DELETE CASCADE.
                 await connection.execute(
                     delete(WORKFLOW).where(WORKFLOW.c.project_id == project_id)
                 )

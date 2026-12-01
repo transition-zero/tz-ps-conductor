@@ -20,6 +20,7 @@ from tz_ps_models import (
     VersionId,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._located_messages import parse_problems
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ def _build_request(row: Row[Any]) -> ImportRequest:
         staged_file=row.staged_file,
         title=row.title,
         description=row.description,
+        network_description=row.network_description,
     )
 
 
@@ -89,6 +91,7 @@ def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
             ImportFailureReason(row.failure_reason),
             row.failure_detail or "",
             load_failure_reason=row.load_failure_reason,
+            problems=parse_problems(row.problems),
             warnings=warnings,
             dropped_warnings=row.dropped_warnings,
         )

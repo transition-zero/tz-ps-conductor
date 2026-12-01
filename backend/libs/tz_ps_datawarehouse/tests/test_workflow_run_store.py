@@ -3,7 +3,7 @@ from __future__ import annotations
 import threading
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
@@ -11,6 +11,8 @@ from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    SavedProjectSpan,
+    SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
     WorkflowRunInProgressError,
@@ -18,10 +20,13 @@ from tz_ps_datawarehouse import (
     WorkflowRunStore,
 )
 from tz_ps_models import (
+    NetworkRef,
     NulCharacterError,
     RecordResult,
+    SavedStepOutput,
     StepRecord,
     StepStatus,
+    VersionId,
     WorkflowKey,
     WorkflowRunRequest,
     WorkflowRunStatus,
@@ -918,3 +923,275 @@ def test_a_retry_of_a_stored_workflow_run_answers_the_first_run_rather_than_the_
 
     # Assert
     assert retried == created
+
+
+def _end_run(store: WorkflowRunStore, run_id: str = _RUN) -> None:
+    store.create(run_id, _REQUEST, executor_id="executor-1")
+    store.record_outcome(run_id, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+
+def test_the_end_of_a_run_is_the_first_use_of_its_outputs(store: WorkflowRunStore) -> None:
+    _end_run(store)
+
+    record = store.get(_RUN)
+
+    assert record.outputs_used_at is not None
+    assert record.outputs_deleted_at is None
+
+
+def test_a_recorded_use_moves_the_time_of_the_last_use(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+
+    assert store.record_outputs_used(_RUN, first + timedelta(days=1)) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == first + timedelta(days=1)
+
+
+def test_a_run_whose_outputs_nobody_used_since_the_limit_is_listed(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+
+    listed = store.list_runs_with_unused_outputs(used_at + timedelta(seconds=1))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_live_run_is_never_listed_as_unused_whatever_its_age(store: WorkflowRunStore) -> None:
+    """A run can wait any time for a process with its step package, and a read of its
+    preview while it waits must not make it a candidate."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_outputs_used(_RUN, _STARTED)
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_an_ended_run_with_no_recorded_use_is_listed_from_its_end(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    """A process of the previous release ends a run without a use, and the backfill reaches
+    only the rows it had already written, so the end of the run counts as the last use."""
+    # Arrange
+    write_workflow_run_row(
+        {
+            **_build_run_row(_RUN, _STARTED),
+            "status": WorkflowRunStatus.SUCCEEDED.value,
+            "finished_at": _STARTED,
+        }
+    )
+
+    # Act
+    listed = store.list_runs_with_unused_outputs(_STARTED + timedelta(seconds=1))
+
+    # Assert
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    unused_since = datetime(2099, 1, 1, tzinfo=UTC)
+
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    assert store.list_runs_with_unused_outputs(unused_since) == []
+    assert store.get(_RUN).outputs_deleted_at is not None
+
+
+def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:
+    """The read wins, or it raises; never half a run."""
+    _end_run(store)
+    read_by_the_sweep = store.get(_RUN).outputs_used_at
+    assert read_by_the_sweep is not None
+    store.record_outputs_used(_RUN, read_by_the_sweep + timedelta(days=1))
+
+    assert store.mark_outputs_deleted(_RUN, read_by_the_sweep) is RecordResult.CONFLICT
+
+    assert store.get(_RUN).outputs_deleted_at is None
+
+
+def test_a_recorded_use_after_the_deletion_conflicts(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    store.mark_outputs_deleted(_RUN, used_at)
+
+    result = store.record_outputs_used(_RUN, datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert result is RecordResult.CONFLICT
+
+
+def test_a_limit_in_another_zone_lists_the_same_runs_as_the_limit_in_utc(
+    store: WorkflowRunStore,
+) -> None:
+    """A text column compares as text, so a limit written with another offset must reach the
+    store as the same instant in UTC."""
+    _end_run(store)
+    used_at = store.get(_RUN).outputs_used_at
+    assert used_at is not None
+    limit = used_at + timedelta(seconds=1)
+
+    behind = timezone(timedelta(hours=-5))
+    listed = store.list_runs_with_unused_outputs(limit.astimezone(behind))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_use_that_arrives_out_of_order_leaves_the_later_use_stored(
+    store: WorkflowRunStore,
+) -> None:
+    """Two reads can take their times in one order and write them in the other, and a sweep
+    whose limit falls between the two would then delete outputs that the later read used."""
+    _end_run(store)
+    first = store.get(_RUN).outputs_used_at
+    assert first is not None
+    later = first + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    assert store.record_outputs_used(_RUN, first) is RecordResult.APPLIED
+
+    assert store.get(_RUN).outputs_used_at == later
+
+
+def test_the_end_of_a_run_leaves_a_later_use_that_a_read_already_wrote(
+    store: WorkflowRunStore,
+) -> None:
+    """A read can write its use between the moment the end's statement is built and the
+    moment it runs, and the end must not take the last use back."""
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    later = datetime.now(UTC) + timedelta(hours=1)
+    assert store.record_outputs_used(_RUN, later) is RecordResult.APPLIED
+
+    store.record_outcome(_RUN, "executor-1", WorkflowRunStatus.SUCCEEDED)
+
+    assert store.get(_RUN).outputs_used_at == later
+
+
+def _build_save(step_key: str, name: str, run_id: str = _RUN) -> SavedStepOutput:
+    return SavedStepOutput(
+        workflow_run_id=run_id,
+        step_key=step_key,
+        project="Demo",
+        workflow_name="grid-price-sweep",
+        network=NetworkRef(project="Demo", name=name, version_id=VersionId("3f2c")),
+        saved_at=_STARTED,
+    )
+
+
+def test_a_recorded_save_reads_back_with_its_run_its_step_and_its_version(
+    store: WorkflowRunStore,
+) -> None:
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+
+    store.record_saved_step_output(saved)
+
+    assert store.list_saved_step_outputs(SavedStepOutputFilter(workflow_run_id=_RUN)) == [saved]
+
+
+def test_one_save_written_twice_is_one_row(store: WorkflowRunStore) -> None:
+    """A replay of the ``save`` step, or a second ``save_step_output`` of one output to one
+    name, writes the row again."""
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+
+    store.record_saved_step_output(saved.model_copy(update={"saved_at": _ENDED}))
+
+    assert store.list_saved_step_outputs() == [saved]
+
+
+def test_a_save_that_answers_another_version_moves_the_row_to_it(
+    store: WorkflowRunStore,
+) -> None:
+    """The warehouse answers a new version for one output and one name after a delete and a
+    second save, and on a NON_VERSIONED warehouse, and the list must answer the live one."""
+    # Arrange
+    _end_run(store)
+    saved = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(saved)
+    again = saved.model_copy(
+        update={
+            "network": saved.network.model_copy(update={"version_id": VersionId("9d1b")}),
+            "saved_at": _ENDED,
+        }
+    )
+
+    # Act
+    store.record_saved_step_output(again)
+
+    # Assert
+    assert store.list_saved_step_outputs() == [again]
+
+
+def test_a_save_is_listed_only_under_the_project_of_its_own_run(
+    store: WorkflowRunStore,
+) -> None:
+    """Two projects can run a workflow of one name, and each project's list answers its own
+    saves alone."""
+    # Arrange
+    _end_run(store)
+    _end_run(store, "run-elsewhere")
+    here = _build_save("solve", "data-centre-160")
+    elsewhere = _build_save("solve", "data-centre-160", run_id="run-elsewhere").model_copy(
+        update={"project": "Other"}
+    )
+    store.record_saved_step_output(here)
+    store.record_saved_step_output(elsewhere)
+
+    # Act
+    listed = [
+        store.list_saved_step_outputs(
+            SavedStepOutputFilter(project=project, workflow_name="grid-price-sweep")
+        )
+        for project in ("Demo", "Other")
+    ]
+
+    # Assert
+    assert listed == [[here], [elsewhere]]
+
+
+def test_a_span_keeps_the_saves_of_its_project_inside_its_window(
+    store: WorkflowRunStore,
+) -> None:
+    """A project that took its name in a rename holds only the saves written after it: the
+    earlier ones belong to whatever project held that name then."""
+    # Arrange
+    _end_run(store)
+    early = _build_save("early", "data-centre-160")
+    late = _build_save("late", "data-centre-180").model_copy(update={"saved_at": _ENDED})
+    store.record_saved_step_output(early)
+    store.record_saved_step_output(late)
+
+    # Act
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(spans=(SavedProjectSpan(project="Demo", saved_from=_ENDED),))
+    )
+
+    # Assert
+    assert listed == [late]
+
+
+def test_a_save_of_a_run_that_nobody_created_is_refused(store: WorkflowRunStore) -> None:
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.record_saved_step_output(_build_save("solve", "data-centre-160"))
+
+
+def test_the_saves_of_one_workflow_leave_out_another_workflow(store: WorkflowRunStore) -> None:
+    _end_run(store)
+    mine = _build_save("sweep/3/solve", "data-centre-160")
+    store.record_saved_step_output(mine)
+    store.record_saved_step_output(
+        mine.model_copy(update={"workflow_name": "another", "step_key": "solve"})
+    )
+
+    listed = store.list_saved_step_outputs(
+        SavedStepOutputFilter(project="Demo", workflow_name="grid-price-sweep")
+    )
+
+    assert listed == [mine]

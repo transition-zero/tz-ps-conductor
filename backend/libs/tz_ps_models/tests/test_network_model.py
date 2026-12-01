@@ -10,7 +10,11 @@ import pytest
 from pydantic import ValidationError
 from tz_ps_models.component import ComponentKey, ComponentModel, ComponentType, PortFamily
 from tz_ps_models.component_bodies import serialize_write_bodies
-from tz_ps_models.errors import Inconsistency, MalformedParameterError
+from tz_ps_models.errors import (
+    Inconsistency,
+    MalformedParameterError,
+    StructuredTimestepsError,
+)
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import Framework
 from tz_ps_models.job import FailureReason
@@ -20,6 +24,7 @@ from tz_ps_models.network import (
     document_without_results,
     list_input_parameters,
     list_output_parameters,
+    normalise_timesteps,
     parse_network_without_series,
 )
 from tz_ps_models.parameter import (
@@ -817,8 +822,18 @@ class TestTimesteps:
 
     def test_multiindex_timesteps_rejected(self) -> None:
         # tuple (MultiIndex) timesteps are rejected with a clear error.
-        with pytest.raises(ValidationError, match="MultiIndex"):
+        with pytest.raises(ValidationError, match="several labels"):
             _with_timesteps([("2024", "a"), ("2024", "b")])
+
+    def test_a_time_axis_of_pairs_raises_its_own_error(self) -> None:
+        # The import pass sets the timesteps through __setattr__, which hands the raw
+        # value to normalise_timesteps, so the typed error reaches it unwrapped.
+        with pytest.raises(StructuredTimestepsError, match="several labels"):
+            normalise_timesteps([("2030", "a"), ("2030", "b")])
+
+    def test_a_time_axis_of_lists_raises_the_same_error(self) -> None:
+        with pytest.raises(StructuredTimestepsError, match="a label of several parts"):
+            normalise_timesteps([["a"], ["b"]])
 
     def test_mapping_rejected(self) -> None:
         # a mapping would silently reduce to its keys -> reject.
@@ -847,15 +862,15 @@ class TestTimesteps:
 
     def test_nested_list_timestep_rejected(self) -> None:
         # a structured (non-scalar) timestep must not be stringified to its repr.
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([["a"]])
 
     def test_nested_dict_timestep_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([{"period": 1}])
 
     def test_nested_set_timestep_rejected(self) -> None:
-        with pytest.raises(ValidationError, match="not a scalar"):
+        with pytest.raises(ValidationError, match="a label of several parts"):
             _with_timesteps([{"a", "b"}])
 
     def test_timesteps_dump_as_list(self) -> None:
@@ -1150,7 +1165,7 @@ class TestDocumentWithoutResults:
     def test_a_parameter_entry_missing_its_identity_is_refused(
         self, missing: str, solving_framework: Framework
     ) -> None:
-        # The two keys NetworkModel._restore_parameters requires, and no more: the
+        # The two keys NetworkModel._add_parameters requires, and no more: the
         # component checks the rest when a model reads the document.
         document = _solved_network().model_dump(mode="json")
         entry = {key: value for key, value in document["parameters"][0].items() if key != missing}
