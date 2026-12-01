@@ -12,7 +12,7 @@ from tz_ps_expression_sql import (
     AggregatePlan,
     AggregateStatement,
 )
-from tz_ps_expressions import DivisionByZeroError
+from tz_ps_models import DivisionByZeroError
 
 
 @dataclass(frozen=True)

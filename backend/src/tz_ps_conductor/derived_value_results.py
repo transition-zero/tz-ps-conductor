@@ -12,9 +12,6 @@ import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
     Measure,
     Number,
     ParsedConstraint,
@@ -31,9 +28,12 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
+    ConstraintCheckError,
     ConstraintProblem,
+    ConstraintSyntaxError,
     DerivedValue,
     DerivedValueResult,
+    DivisionByZeroError,
     ExpressionMode,
     FloatArray,
     NetworkModel,

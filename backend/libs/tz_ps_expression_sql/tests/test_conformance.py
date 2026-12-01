@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from tz_ps_expressions import DivisionByZeroError
+from tz_ps_models import DivisionByZeroError
 
 FORMULAS = [
     "sum(Generator.p)",

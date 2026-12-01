@@ -23,10 +23,14 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
-from tz_ps_expressions import DivisionByZeroError, Measure, parse_derived_value
+from tz_ps_expressions import (
+    Measure,
+    parse_derived_value,
+)
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
+    DivisionByZeroError,
     Framework,
     NetworkKey,
     NetworkModel,

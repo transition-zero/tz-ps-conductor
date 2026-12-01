@@ -8,7 +8,10 @@ from collections.abc import Callable
 
 import pytest
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, find_unsupported_part
-from tz_ps_expressions import ConstraintCheckError, DivisionByZeroError, parse_derived_value
+from tz_ps_expressions import (
+    parse_derived_value,
+)
+from tz_ps_models import ConstraintCheckError, DivisionByZeroError
 
 FORMULA_COUNT = 300
 

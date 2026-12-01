@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from tz_ps_models import ConstraintCheckError
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -29,7 +30,6 @@ from tz_ps_expressions._tree import (
     ParsedConstraint,
     find_start,
 )
-from tz_ps_expressions.errors import ConstraintCheckError
 from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 
 _NAME_KEY = "name"

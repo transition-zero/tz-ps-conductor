@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
+from tz_ps_models import DivisionByZeroError
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -42,7 +43,6 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
 )
-from tz_ps_expressions.errors import DivisionByZeroError
 from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
 
 SOLVED_SUFFIX = "_opt"

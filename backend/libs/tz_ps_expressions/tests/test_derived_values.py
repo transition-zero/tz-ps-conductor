@@ -4,11 +4,11 @@ import json
 
 import pytest
 from tz_ps_expressions import (
-    ConstraintCheckError,
     build_derived_shape,
     parse_derived_value,
     validate_derived_measures,
 )
+from tz_ps_models import ConstraintCheckError
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,

@@ -6,16 +6,20 @@ from dataclasses import dataclass
 from typing import Annotated, get_args, get_origin
 
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
     Expression,
     Shape,
     build_derived_shape,
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_models import Framework, NetworkModel, ProblemSeverity
+from tz_ps_models import (
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    DivisionByZeroError,
+    Framework,
+    NetworkModel,
+    ProblemSeverity,
+)
 from tz_ps_models.expressions import Cells, ExpressionProblem, ValueLookup
 
 from tz_ps_conductor import Network

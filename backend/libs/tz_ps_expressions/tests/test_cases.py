@@ -5,8 +5,6 @@ from typing import Any
 
 import pytest
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
     build_constraint_shape,
     build_derived_shape,
     list_framework_built_ins,
@@ -14,6 +12,7 @@ from tz_ps_expressions import (
     parse_constraint,
     parse_derived_value,
 )
+from tz_ps_models import ConstraintCheckError, ConstraintSyntaxError
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,

@@ -13,12 +13,12 @@ import numpy as np
 import xarray as xr
 from linopy.constants import TERM_DIM
 from tz_ps_expressions import (
-    ConstraintSyntaxError,
     ParsedConstraint,
     list_form_problems,
     parse_constraint,
 )
 from tz_ps_models import (
+    ConstraintSyntaxError,
     CustomConstraint,
     FailureReason,
     NetworkModel,

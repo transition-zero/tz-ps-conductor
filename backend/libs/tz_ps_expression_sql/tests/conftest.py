@@ -19,11 +19,11 @@ from tz_ps_expression_sql import (
     build_aggregate_statement,
 )
 from tz_ps_expressions import (
-    DivisionByZeroError,
     Measure,
     calculate_derived_value,
     parse_derived_value,
 )
+from tz_ps_models import DivisionByZeroError
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
 
 if TYPE_CHECKING:

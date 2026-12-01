@@ -30,12 +30,6 @@ from tz_ps_expressions._tree import (
     iterate_calls,
     iterate_references,
 )
-from tz_ps_expressions.errors import (
-    ConstraintCheckError,
-    ConstraintError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
-)
 from tz_ps_expressions.evaluation import (
     OBJECTIVE_WEIGHTING,
     PRICE,
@@ -81,10 +75,6 @@ __all__ = [
     "Comparator",
     "Comparison",
     "Condition",
-    "ConstraintCheckError",
-    "ConstraintError",
-    "ConstraintSyntaxError",
-    "DivisionByZeroError",
     "Expression",
     "LogicalNot",
     "LogicalOperation",

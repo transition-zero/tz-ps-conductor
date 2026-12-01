@@ -8,8 +8,12 @@ from dataclasses import dataclass, replace
 from typing import Any, Final
 
 from tz_ps_calliope.constraints import CELL_DIMENSIONS, TIMESTEPS, ConstraintLookup
-from tz_ps_expressions import ConstraintSyntaxError, list_form_problems, parse_constraint
+from tz_ps_expressions import (
+    list_form_problems,
+    parse_constraint,
+)
 from tz_ps_models import (
+    ConstraintSyntaxError,
     CustomConstraint,
     NetworkModel,
     ProblemSeverity,

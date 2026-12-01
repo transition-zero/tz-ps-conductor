@@ -544,7 +544,7 @@ class Network:
 
         Raises NetworkNotSolvedError for a result on a network that holds none,
         DerivedValuesNotSupportedError for a framework that cannot calculate one, and
-        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_expressions)
+        ConstraintSyntaxError, ConstraintCheckError or DivisionByZeroError (tz_ps_models)
         for an expression that it refuses.
         """
         parsed = parse_derived_value(expression)

@@ -323,6 +323,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   (`tz_ps_ports` for a plug-in seam, `tz_ps_datawarehouse` for a storage contract);
   otherwise it stays in the library that raises it. How to name one is under **Naming →
   An error type**.
+- **An error two packages raise lives in `tz_ps_models`,** under `ModelsError` with the
+  rest, because every package depends on that one and none may import a sibling for an
+  error type. The four a formula refuses with sit there: `ConstraintError`,
+  `ConstraintSyntaxError`, `ConstraintCheckError` and `DivisionByZeroError`. The parser and
+  the engine in `tz_ps_expressions` raise the first three, and both `tz_ps_expressions` and
+  `tz_ps_datawarehouse` raise `DivisionByZeroError`, because a formula is worked out in
+  either place (owner, 2026-12-01). Callers catch them as one family, so they keep one base
+  class and the same `message`, `position` and `end`.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
