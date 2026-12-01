@@ -259,10 +259,12 @@ jobs:
       # output, so a failure there names no test. The kit's check runs the same suite the
       # same way in this process, on the same mutants folder, and names each failing test.
       # It runs after the artifacts, because it copies the package into that folder again.
+      # It must outlast the package's whole suite, which it runs on one process, or it
+      # names no test; a step that fails this early leaves nearly the job's whole clock.
       - name: Name each test that fails under mutmut
         if: failure()
         continue-on-error: true
-        timeout-minutes: 60
+        timeout-minutes: 180
         run: uv run --no-sync $KIT check --package ${{ matrix.package.name }}
 
   # Runs whenever the coverage did, so the packages that finished are reported even when

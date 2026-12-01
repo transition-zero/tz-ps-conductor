@@ -9,8 +9,8 @@ install = "uv sync --locked --all-packages --all-groups --no-group registry --no
 coverage_shards = 4
 workers = 2
 # Together under the job's 350 minutes, with room for the install, the artifacts, and the
-# reading of every mutant's result, which no budget bounds; test_mutation_kit.py holds the
-# sum. The biggest package spent 19 minutes of that reading on 30,244 mutants.
+# write of every mutant's record, which runs after the kill matrix and which no budget
+# bounds; tests/test_mutation_workflow.py holds the sum.
 mutmut_minutes = 200
 matrix_minutes = 90
 
@@ -57,6 +57,7 @@ ignore_tests = [
     "tests/test_generate_registry.py",
     "tests/test_import_contracts.py",
     "tests/test_mutation_kit.py",
+    "tests/test_mutation_workflow.py",
     "tests/test_next_version.py",
     "tests/test_nightly_release.py",
     "tests/test_nightly_slack_message.py",

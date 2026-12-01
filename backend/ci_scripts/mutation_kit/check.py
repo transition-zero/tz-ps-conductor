@@ -79,5 +79,7 @@ def describe_failures(package: Package, failures: Sequence[RunRecord]) -> str:
 
 def _build_command(package: Package, settings: Settings) -> list[str]:
     ignored = [f"--ignore={path}" for path in package.ignore_tests]
-    pytest = [str(settings.python), "-m", "pytest", "-q", *settings.pytest_args, *ignored]
+    # -v, so each result reaches the log as it happens: a run the job's clock stops would
+    # print nothing of pytest's own final summary.
+    pytest = [str(settings.python), "-m", "pytest", "-v", *settings.pytest_args, *ignored]
     return [*pytest, "--rootdir=.", "-p", PLUGIN, *package.tests]

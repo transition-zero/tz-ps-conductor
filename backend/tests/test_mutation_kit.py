@@ -11,8 +11,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
-import yaml
-from tz_ps_testing.paths import BACKEND, REPOSITORY
+from tz_ps_testing.paths import BACKEND
 
 from tests.support.waits import TIMEOUT_SECONDS
 
@@ -409,8 +408,8 @@ def read_table():
 """
 
 
-def _write_data_file(root: Path, value: str) -> None:
-    """A data file under ``src/``, the module that reads it, and a test of the value."""
+def _write_table(root: Path, value: str) -> None:
+    """The data file under ``src/``, the module that reads it, and a test of its value."""
     (root / "src" / "calc" / "table.py").write_text(_TABLE_READER.lstrip())
     (root / "src" / "calc" / "table.json").write_text(value)
     (root / "tests" / "test_table.py").write_text(
@@ -419,21 +418,40 @@ def _write_data_file(root: Path, value: str) -> None:
     )
 
 
+def _read_copied_table(root: Path) -> str:
+    return (root / "mutants" / "src" / "calc" / "table.json").read_text()
+
+
 @_RUNS_MUTMUT
-def test_a_data_file_changed_since_the_last_run_is_copied_again(tmp_path: Path) -> None:
+def test_check_reads_a_data_file_changed_since_the_last_run(tmp_path: Path) -> None:
     # Arrange
     settings = _write_project(tmp_path)
-    _write_data_file(tmp_path, '"first"')
+    _write_table(tmp_path, '"first"')
     first = _run_kit(settings, "check")
     assert first.returncode == 0, first.stdout + first.stderr
-    _write_data_file(tmp_path, '"second"')
+    _write_table(tmp_path, '"second"')
 
     # Act
     completed = _run_kit(settings, "check")
 
     # Assert
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert (tmp_path / "mutants" / "src" / "calc" / "table.json").read_text() == '"second"'
+    assert _read_copied_table(tmp_path) == '"second"'
+
+
+@_RUNS_MUTMUT
+def test_a_run_reads_a_data_file_changed_since_the_last_run(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    _write_table(tmp_path, '"first"')
+    _run_week(settings, tmp_path / "first")
+    _write_table(tmp_path, '"second"')
+
+    # Act
+    _run_week(settings, tmp_path / "second")
+
+    # Assert
+    assert _read_copied_table(tmp_path) == '"second"'
 
 
 @_RUNS_MUTMUT
@@ -560,22 +578,6 @@ def passes_outside_the_matrix():
     # Assert
     assert completed.returncode != 0
     assert "cannot tell which test kills a mutant" in completed.stderr
-
-
-# What the mutate job spends outside the two budgets: the install, the artifacts, mutmut's
-# grace period on a stop, and the read of every mutant's result before the kill matrix.
-_MUTATE_RESERVE_MINUTES = 40
-
-
-def test_the_budgets_of_the_mutate_job_fit_its_time_limit() -> None:
-    limits = _load_kit("settings").load_settings(_SETTINGS).limits
-    workflow = yaml.safe_load(
-        (REPOSITORY / ".github" / "workflows" / "mutation-tests.yml").read_text(encoding="utf-8")
-    )
-
-    budgeted = limits.mutmut_minutes + limits.matrix_minutes + _MUTATE_RESERVE_MINUTES
-
-    assert budgeted <= workflow["jobs"]["mutate"]["timeout-minutes"]
 
 
 def test_the_backend_settings_name_every_package_but_the_test_fixtures() -> None:
