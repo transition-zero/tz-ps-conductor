@@ -61,6 +61,7 @@ import {
 	typeNoun,
 } from "@/features/networks/utils";
 import { shortId } from "@/features/runs/utils";
+import { cellRefusal } from "@/features/series/cell-edits";
 import { readAxis } from "@/features/series/fit";
 import { ImportSheetDialog } from "@/features/series/import-sheet-dialog";
 import { isOneColumn, pastedFile } from "@/features/series/pasted-file";
@@ -328,14 +329,17 @@ export function SeriesPage({
 		set: (text: string) => void;
 		version: string;
 	}>();
-	// A series cell takes any text, as its own editor does, so the dialog refuses none.
 	const setCells = useMemo(
 		() =>
 			setting === undefined || field === undefined
 				? undefined
 				: {
 						cells: setting.cells,
-						column: { kind: "number" as const, label: field.name },
+						column: {
+							kind: "number" as const,
+							label: field.name,
+							check: cellRefusal,
+						},
 					},
 		[setting, field],
 	);

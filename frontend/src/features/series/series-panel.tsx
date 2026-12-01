@@ -43,7 +43,11 @@ import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { track } from "@/features/product-tips/track";
 import { shortId } from "@/features/runs/utils";
-import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
+import {
+	cellRefusal,
+	cellText,
+	reverts as revertsStep,
+} from "@/features/series/cell-edits";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -778,14 +782,17 @@ export function SeriesPanelValues({
 		ids: string[];
 		fill: (ids: readonly string[], text: string) => void;
 	}>();
-	// A series cell takes any text, as its own editor does, so the dialog refuses none.
 	const setCells = useMemo(
 		() =>
 			setting === undefined
 				? undefined
 				: {
 						cells: setting.ids.length,
-						column: { kind: "number" as const, label: field.name },
+						column: {
+							kind: "number" as const,
+							label: field.name,
+							check: cellRefusal,
+						},
 					},
 		[setting, field.name],
 	);

@@ -16,6 +16,7 @@ import type {
 	PastedCell,
 } from "@/components/data-grid";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
+import { useReferenceNames } from "@/features/component-panel/use-reference-names";
 import {
 	rangeColumn,
 	referencedColumn,
@@ -25,7 +26,6 @@ import type {
 	EditScope,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
-import { useReferenceChoices } from "@/features/components/use-reference-choices";
 import {
 	filledCells,
 	type GridCell,
@@ -53,6 +53,7 @@ interface Written {
 type SetCells = (range: CellRange, text: string) => void;
 
 const NO_COLUMNS: readonly string[] = [];
+const NO_FIELDS: readonly FieldDescription[] = [];
 const NO_TOKENS: ReadonlyMap<string, string> = new Map();
 
 export interface TypeNoun {
@@ -176,13 +177,15 @@ export function useRangeWrites({
 	// The names a reference column offers are read only while the dialog holds one.
 	const columns = setting?.colIds ?? NO_COLUMNS;
 	const tokens = editing?.tokens ?? NO_TOKENS;
-	const references = useReferenceChoices(
-		editing,
-		referencedColumn(columns, fields, tokens),
+	const referenced = referencedColumn(columns, fields, tokens);
+	const read = useMemo(
+		() => (referenced === undefined ? NO_FIELDS : [referenced]),
+		[referenced],
 	);
+	const names = useReferenceNames(editing, read).get(referenced?.name ?? "");
 	const column = useMemo(
-		() => rangeColumn(columns, fields, tokens, i18n, references),
-		[columns, fields, tokens, i18n, references],
+		() => rangeColumn(columns, fields, tokens, i18n, names),
+		[columns, fields, tokens, i18n, names],
 	);
 	const target = useMemo(
 		() =>

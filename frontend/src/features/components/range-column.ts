@@ -2,7 +2,7 @@ import type { I18n } from "@lingui/core";
 import { t } from "@lingui/core/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import type { SetCellsColumn } from "@/components/set-cells-dialog";
-import type { ReferenceChoices } from "@/features/components/use-reference-choices";
+import type { ReferenceNames } from "@/features/component-panel/use-reference-names";
 import {
 	isTrueFalse,
 	parseTyped,
@@ -26,10 +26,31 @@ function kindOf(
 		: "text";
 }
 
+const targetKey = (
+	field: FieldDescription,
+	tokens: ReadonlyMap<string, string>,
+) =>
+	referenceTargets(field.references, tokens)
+		.map((target) => target.token)
+		.sort()
+		.join("\n");
+
 const refusalOf = (field: FieldDescription) => (text: string) => {
 	const checked = parseTyped(field, text);
 	return "error" in checked ? checked.error : undefined;
 };
+
+// Text any selected column refuses, because a write says nothing of a cell it skips
+// while it changes another. A whole number column refuses 1.5, so a range over one
+// refuses it for every column.
+const refusalOfAny =
+	(fields: readonly FieldDescription[]) => (text: string) => {
+		for (const field of fields) {
+			const checked = parseTyped(field, text);
+			if ("error" in checked) return checked.error;
+		}
+		return undefined;
+	};
 
 // Named as the single-cell editor names it, so both share one message.
 const defaultPlaceholder = (i18n: I18n, field: FieldDescription) => {
@@ -37,28 +58,55 @@ const defaultPlaceholder = (i18n: I18n, field: FieldDescription) => {
 	return defaultText === undefined ? undefined : t`default ${defaultText}`;
 };
 
+function choicesColumn(
+	label: string,
+	placeholder: string | undefined,
+	names: ReferenceNames,
+): SetCellsColumn {
+	return {
+		kind: "choices",
+		label,
+		// The names read so far, which hold what one failed target leaves behind.
+		choices:
+			names.names === undefined && !names.failed ? undefined : names.sorted,
+		placeholder: placeholder ?? t`Choose a ${names.kinds}`,
+	};
+}
+
 function oneColumn(
 	kind: Kind,
-	field: FieldDescription | undefined,
+	field: FieldDescription,
 	i18n: I18n,
-	references: ReferenceChoices | undefined,
+	names: ReferenceNames | undefined,
 ): SetCellsColumn {
-	const label = field?.display_name ?? t`Value`;
-	if (field === undefined) return { kind: "text", label };
-	if (kind === "bool") return { kind: "bool", label };
+	const label = field.display_name;
+	if (kind === "bool")
+		return { kind: "bool", label, initial: field.default === true };
 	const placeholder = defaultPlaceholder(i18n, field);
-	if (kind === "choices" && references !== undefined) {
-		const { choices, kinds } = references;
-		return {
-			kind: "choices",
-			label,
-			choices,
-			placeholder: placeholder ?? t`Choose a ${kinds}`,
-		};
-	}
+	if (kind === "choices" && names !== undefined)
+		return choicesColumn(label, placeholder, names);
 	if (kind === "number")
 		return { kind: "number", label, placeholder, check: refusalOf(field) };
 	return { kind: "text", label, placeholder };
+}
+
+function manyColumns(
+	kind: Kind,
+	fields: readonly FieldDescription[],
+	names: ReferenceNames | undefined,
+): SetCellsColumn {
+	const label = t`Value`;
+	if (kind === "bool")
+		return { kind: "bool", label, initial: fields[0]?.default === true };
+	// Columns with the same targets share one menu; columns with different targets
+	// have none.
+	if (kind === "choices")
+		return names === undefined
+			? { kind: "mixed" }
+			: choicesColumn(label, undefined, names);
+	if (kind === "number")
+		return { kind: "number", label, check: refusalOfAny(fields) };
+	return { kind: "text", label };
 }
 
 /**
@@ -71,32 +119,46 @@ export function rangeColumn(
 	fields: readonly FieldDescription[],
 	tokens: ReadonlyMap<string, string>,
 	i18n: I18n,
-	references: ReferenceChoices | undefined,
+	names: ReferenceNames | undefined,
 ): SetCellsColumn {
-	const named = colIds.map((colId) =>
+	const selected = colIds.map((colId) =>
 		fields.find((each) => each.name === colId),
 	);
-	const kinds = new Set(named.map((field) => kindOf(field, tokens)));
+	const kinds = new Set(selected.map((field) => kindOf(field, tokens)));
 	if (kinds.size !== 1) return { kind: "mixed" };
 	const kind: Kind = [...kinds][0] ?? "text";
-	if (colIds.length === 1) return oneColumn(kind, named[0], i18n, references);
-	// A menu of one column's names does not fit another's cells.
-	if (kind === "choices") return { kind: "mixed" };
-	const label = t`Value`;
-	if (kind === "bool") return { kind: "bool", label };
-	if (kind === "number") return { kind: "number", label };
-	return { kind: "text", label };
+	// A column the type description does not describe has no field to read.
+	const described = selected.filter(
+		(field): field is FieldDescription => field !== undefined,
+	);
+	if (described.length !== selected.length)
+		return { kind: "text", label: t`Value` };
+	const only = described.length === 1 ? described[0] : undefined;
+	return only === undefined
+		? manyColumns(kind, described, names)
+		: oneColumn(kind, only, i18n, names);
 }
 
-/** The column a reference menu would read its names from, if the range holds one. */
+/**
+ * The field whose names the menu reads, when every selected column names the same
+ * component types. None for any other selection, which reads nothing.
+ */
 export function referencedColumn(
 	colIds: readonly string[],
 	fields: readonly FieldDescription[],
 	tokens: ReadonlyMap<string, string>,
 ): FieldDescription | undefined {
-	if (colIds.length !== 1) return undefined;
-	const field = fields.find((each) => each.name === colIds[0]);
-	return field !== undefined && kindOf(field, tokens) === "choices"
-		? field
+	const selected = colIds.map((colId) =>
+		fields.find((each) => each.name === colId),
+	);
+	const described = selected.filter(
+		(field): field is FieldDescription => field !== undefined,
+	);
+	if (described.length === 0 || described.length !== selected.length)
+		return undefined;
+	const keys = new Set(described.map((field) => targetKey(field, tokens)));
+	const [key] = [...keys];
+	return keys.size === 1 && key !== undefined && key !== ""
+		? described[0]
 		: undefined;
 }

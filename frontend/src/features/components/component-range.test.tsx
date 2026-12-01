@@ -30,17 +30,19 @@ import { server } from "@/test/server";
 
 const KEY = draftKey("gb", "zonal");
 
+const NAMES_A_BUS: FieldDescription["references"] = {
+	kind: "component",
+	component_types: ["Bus"],
+	type_from_field: null,
+	component_type: null,
+	strength: null,
+	also_catalogue: false,
+};
+
 const FIELDS: FieldDescription[] = [
 	{
 		...field("bus", { value_type: "string", required: true, rank: 1 }),
-		references: {
-			kind: "component",
-			component_types: ["Bus"],
-			type_from_field: null,
-			component_type: null,
-			strength: null,
-			also_catalogue: false,
-		},
+		references: NAMES_A_BUS,
 	},
 	field("carrier", { value_type: "string", rank: 2 }),
 	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
@@ -157,11 +159,75 @@ const BUSES = [
 	{ component_type: "Bus", name: "Z3" },
 ] as ComponentBody[];
 
-function withBuses() {
+function withBuses(fields: FieldDescription[] = FIELDS) {
 	arrange({
-		fields: { generators: FIELDS },
+		fields: { generators: fields },
 		rows: { generators: GENERATORS, buses: BUSES },
 		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+// Two columns that both name a bus, as a link's two ends do.
+function withTwoBusColumns() {
+	withBuses([
+		{
+			...field("bus", { value_type: "string", required: true, rank: 1 }),
+			references: NAMES_A_BUS,
+		},
+		{
+			...field("bus_return", { value_type: "string", rank: 2 }),
+			references: NAMES_A_BUS,
+		},
+		field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	]);
+}
+
+function withWholeNumbers() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("n_units", { group: "capacity", value_type: "int", rank: 4 }),
+			],
+		},
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
+function withTwoTicks() {
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_extendable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 4,
+				}),
+				field("committable", {
+					group: "capacity",
+					value_type: "bool",
+					default: false,
+					rank: 5,
+				}),
+			],
+		},
+		rows: { generators: GENERATORS },
+	});
+}
+
+// Every row holds a series, which no text can replace.
+function withSeriesEverywhere() {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: {
+			generators: {
+				p_max_pu: { "Z1 gas": 24, "Z2 wind": 24, "Z3 solar": 24 },
+			},
+		},
 	});
 }
 
@@ -2277,7 +2343,7 @@ test("Set selected cells gives a reference column a menu of its names", async ()
 	);
 
 	// Act
-	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z3");
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
 	await user.click(await screen.findByRole("option", { name: "Z3" }));
 	await user.click(dialog.getByRole("button", { name: "Set" }));
 
@@ -2286,6 +2352,138 @@ test("Set selected cells gives a reference column a menu of its names", async ()
 		entries: [
 			update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
 			update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+		],
+	});
+});
+
+test("Set selected cells refuses text no selected number column can take", async () => {
+	// Arrange
+	withWholeNumbers();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "n_units");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "abc");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells refuses text one selected number column cannot take", async () => {
+	// Arrange
+	withWholeNumbers();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "n_units");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "1.5");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a whole number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells gives two true/false columns one switch", async () => {
+	// Arrange
+	withTwoTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "committable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.click(dialog.getByRole("switch", { name: "Value" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z1 gas",
+				{ committable: true, p_nom_extendable: true },
+				{ committable: null, p_nom_extendable: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells gives two columns that name a bus one menu of names", async () => {
+	// Arrange
+	withTwoBusColumns();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "bus_return");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("combobox", { name: "Value" }), "Z");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z1 gas",
+				{ bus: "Z3", bus_return: "Z3" },
+				{ bus: "Z1", bus_return: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells gives a text column its box, named for the column", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "carrier");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Carrier" }), "gas");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { carrier: "gas" }, { carrier: null }),
+			update("Z2 wind", { carrier: "gas" }, { carrier: "wind" }),
 		],
 	});
 });
@@ -3473,25 +3671,26 @@ test("a copy of text a spreadsheet would run as a formula pastes back as it was"
 
 test("Set on cells that refuse the value lists the skipped cells", async () => {
 	// Arrange
+	withSeriesEverywhere();
 	const user = userEvent.setup();
 	await open();
-	await user.click(cell("Z1 gas", "p_nom"));
-	await user.keyboard("{Shift>}{ArrowRight}{ArrowDown}{ArrowDown}{/Shift}");
-	const menu = await rightClick("Z2 wind", "p_nom");
+	await user.click(cell("Z1 gas", "p_max_pu"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_max_pu");
 	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Set selected cells" }),
 	);
 
 	// Act
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "abc");
+	await user.type(dialog.getByRole("textbox", { name: "P max pu" }), "0.5");
 	await user.click(dialog.getByRole("button", { name: "Set" }));
 
 	// Assert
 	const shown = await screen.findByRole("dialog", {
-		name: "6 cells not written",
+		name: "3 cells not written",
 	});
-	expect(within(shown).getAllByRole("listitem")).toHaveLength(6);
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(3);
 	expect(await stored()).toBeUndefined();
 });
 

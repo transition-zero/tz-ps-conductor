@@ -1278,7 +1278,6 @@ msgstr "{list} and {more} more"
 
 #: src/features/component-panel/use-reference-names.ts
 #: src/features/components/import-dialog.tsx
-#: src/features/components/use-reference-choices.ts
 msgid "{list} or {next}"
 msgstr "{list} or {next}"
 
@@ -2628,8 +2627,12 @@ msgstr "Checks out"
 msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
-#: src/features/component-panel/panel-control.tsx
+#. placeholder {0}: names.kinds
 #: src/features/components/range-column.ts
+msgid "Choose a {0}"
+msgstr "Choose a {0}"
+
+#: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
 
@@ -4023,6 +4026,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/series/cell-edits.ts
 msgid "Enter a number."
 msgstr "Enter a number."
 

@@ -26,7 +26,7 @@ import { Switch } from "@/ui/switch";
 
 /** The control a selected column's type needs, and the name shown beside it. */
 export type SetCellsColumn =
-	| { kind: "bool"; label: string }
+	| { kind: "bool"; label: string; initial: boolean }
 	| {
 			kind: "number";
 			label: string;
@@ -46,7 +46,6 @@ export type SetCellsColumn =
 	| { kind: "mixed" };
 
 export interface SetCellsTarget {
-	// How many cells it sets.
 	cells: number;
 	column: SetCellsColumn;
 }
@@ -104,7 +103,9 @@ function SetCellsForm({
 	const id = useId();
 	const [refusal, setRefusal] = useState<string>();
 	const form = useForm({
-		defaultValues: { text: column.kind === "bool" ? "false" : "" },
+		defaultValues: {
+			text: column.kind === "bool" ? String(column.initial) : "",
+		},
 		onSubmit: ({ value }) => {
 			const refused =
 				column.kind === "number" ? column.check?.(value.text) : undefined;
