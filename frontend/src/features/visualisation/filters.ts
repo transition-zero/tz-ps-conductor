@@ -95,6 +95,8 @@ function narrows(expression: string, type: string) {
 	return visit(parser.constraint());
 }
 
+const UNFILTERABLE = new Map<string, "named" | "types" | null>();
+
 /**
  * Why a filter cannot narrow the card: "framework" on a network that is not PyPSA,
  * "value" for no value, "named" for one that reads only named components, "types" for
@@ -106,9 +108,22 @@ export function unfilterable(
 ): "framework" | "value" | "named" | "types" | undefined {
 	if (framework.toLowerCase() !== "pypsa") return "framework";
 	if (value === null) return "value";
-	const read = typesRead(value.expression);
-	if (read.length !== 1 || read[0] !== componentType) return "types";
-	return narrows(value.expression, componentType) ? undefined : "named";
+	const key = `${componentType}\n${value.expression}`;
+	let answer = UNFILTERABLE.get(key);
+	if (answer === undefined) {
+		const read = typesRead(value.expression);
+		answer =
+			read.length !== 1 || read[0] !== componentType
+				? "types"
+				: narrows(value.expression, componentType)
+					? null
+					: "named";
+		// A render asks several times per card, and each answer costs three parses.
+		if (UNFILTERABLE.size >= 500)
+			UNFILTERABLE.delete(UNFILTERABLE.keys().next().value ?? "");
+		UNFILTERABLE.set(key, answer);
+	}
+	return answer ?? undefined;
 }
 
 export const isFilterable = (settings: ChartSettings, framework: string) =>
