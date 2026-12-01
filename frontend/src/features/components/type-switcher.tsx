@@ -9,6 +9,7 @@ import { useCustomConstraints } from "@/features/constraints/use-custom-constrai
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel } from "@/features/networks/utils";
 import { componentTypeLink } from "@/features/shell/tab-links";
+import { useMediaQuery } from "@/hooks/use-media-query";
 import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
@@ -56,6 +57,9 @@ export function TypeSwitcher({
 	// The list's own Advanced fields, so the two always agree.
 	const showAdvanced = useTypeList((state) => state.advanced);
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
+	const listHidden = useTypeList((state) => state.hidden);
+	const wide = useMediaQuery("(min-width: 64rem)");
+	const listShown = !listHidden && wide;
 	const glyph = current?.glyph;
 	const item = ({ token, glyph: shape, count }: ListedType) => (
 		<DropdownMenuItem
@@ -74,17 +78,31 @@ export function TypeSwitcher({
 		</DropdownMenuItem>
 	);
 
+	const face = (
+		<>
+			{glyph !== undefined && <ComponentGlyph glyph={glyph} />}
+			<span className="truncate @max-3xl/toolbar:sr-only">
+				{typeLabel(type)}
+			</span>
+			<span
+				aria-hidden
+				className="text-xs font-normal text-foreground-faint tabular-nums"
+			>
+				{i18n.number(counts[type] ?? current?.count ?? 0)}
+			</span>
+		</>
+	);
+	if (listShown)
+		return (
+			<span className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm font-medium text-foreground">
+				{face}
+			</span>
+		);
+
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent">
-				{glyph !== undefined && <ComponentGlyph glyph={glyph} />}
-				<span className="truncate">{typeLabel(type)}</span>
-				<span
-					aria-hidden
-					className="text-xs font-normal text-foreground-faint tabular-nums"
-				>
-					{i18n.number(counts[type] ?? current?.count ?? 0)}
-				</span>
+				{face}
 				<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent

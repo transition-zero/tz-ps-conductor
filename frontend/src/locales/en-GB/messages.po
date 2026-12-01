@@ -7044,6 +7044,10 @@ msgstr "Show table"
 msgid "Show the cells of {name}"
 msgstr "Show the cells of {name}"
 
+#: src/features/components/type-card.tsx
+msgid "Show the filter"
+msgstr "Show the filter"
+
 #: src/features/solve/earlier-run.tsx
 msgid "Show the latest run"
 msgstr "Show the latest run"

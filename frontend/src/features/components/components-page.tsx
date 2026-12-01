@@ -1481,7 +1481,10 @@ export function ComponentsPageCard({
 						>
 							{full ? <Minimize2Icon /> : <Maximize2Icon />}
 						</TooltipButton>
-						<span aria-hidden className="h-5 w-px bg-border" />
+						<span
+							aria-hidden
+							className="h-5 w-px bg-border @max-sm/toolbar:hidden"
+						/>
 						<ExportMenu
 							shown={shownRows}
 							total={liveRows}

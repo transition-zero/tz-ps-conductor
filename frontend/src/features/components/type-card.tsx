@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ComponentTypeSummary } from "@tz-ps-conductor/sdk/generated/model";
-import type { ComponentProps, ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useContext } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { TypeSwitcher } from "@/features/components/type-switcher";
 import { useTypeList } from "@/features/components/use-type-list";
 import { cn } from "@/lib/utils";
@@ -8,6 +9,7 @@ import { Button } from "@/ui/button";
 import { Card } from "@/ui/card";
 import { PanelLeftCloseIcon, PanelLeftIcon, SearchIcon } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
+import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { Skeleton } from "@/ui/skeleton";
 
 export function TypeCard({ className, ...props }: ComponentProps<typeof Card>) {
@@ -46,12 +48,33 @@ export function TypeCardHeader({
 	children,
 }: TypeCardHeaderProps) {
 	const { t } = useLingui();
+	const container = useContext(PopupContainer);
 	const listHidden = useTypeList((state) => state.hidden);
 	const toggleList = useTypeList((state) => state.toggleHidden);
+	const filter = (className: string, autoFocus = false) => (
+		<InputGroup variant="filled" className={cn("h-8 rounded-md", className)}>
+			<InputGroupAddon className="ps-3 text-foreground-secondary">
+				<SearchIcon />
+			</InputGroupAddon>
+			<InputGroupInput
+				type="search"
+				autoFocus={autoFocus}
+				value={quickFilter}
+				onChange={(event) => onQuickFilterChange(event.target.value)}
+				onKeyDown={(event) => {
+					if (event.key !== "Escape" || quickFilter === "") return;
+					event.preventDefault();
+					onQuickFilterChange("");
+				}}
+				placeholder={t`Filter rows`}
+				aria-label={t`Filter rows`}
+			/>
+		</InputGroup>
+	);
 	return (
-		<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-			<div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-				<div className="flex items-center gap-3 self-stretch">
+		<div className="@container/toolbar flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+			<div className="flex min-w-0 flex-1 items-center gap-3">
+				<div className="flex items-center gap-3 self-stretch max-lg:hidden">
 					<Button
 						variant="ghost"
 						size="icon"
@@ -78,29 +101,36 @@ export function TypeCardHeader({
 						counts={counts}
 					/>
 				</h1>
-				<InputGroup
-					variant="filled"
-					className="h-8 w-55 min-w-40 shrink rounded-md"
-				>
-					<InputGroupAddon className="ps-3 text-foreground-secondary">
+				{filter("w-55 min-w-40 shrink @max-4xl/toolbar:hidden")}
+				<Popover>
+					<PopoverTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								aria-label={t`Show the filter`}
+								title={t`Filter rows`}
+								className="relative hidden @max-4xl/toolbar:inline-flex"
+							/>
+						}
+					>
 						<SearchIcon />
-					</InputGroupAddon>
-					<InputGroupInput
-						type="search"
-						value={quickFilter}
-						onChange={(event) => onQuickFilterChange(event.target.value)}
-						onKeyDown={(event) => {
-							if (event.key !== "Escape" || quickFilter === "") return;
-							event.preventDefault();
-							onQuickFilterChange("");
-						}}
-						placeholder={t`Filter rows`}
-						aria-label={t`Filter rows`}
-					/>
-				</InputGroup>
+						{quickFilter !== "" && (
+							<span
+								aria-hidden
+								className="absolute end-1 top-1 size-1.5 rounded-full bg-brand"
+							/>
+						)}
+					</PopoverTrigger>
+					<PopoverContent container={container} align="start" className="w-64">
+						{filter("w-full", true)}
+					</PopoverContent>
+				</Popover>
 				{filterEnd}
 			</div>
-			<div className="flex shrink-0 items-center gap-3">{children}</div>
+			<div className="ms-auto flex shrink-0 items-center gap-3 @max-sm/toolbar:gap-1">
+				{children}
+			</div>
 		</div>
 	);
 }

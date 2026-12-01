@@ -1553,9 +1553,10 @@ export function CustomConstraints({
 							network.data === undefined || (resultsShown && resultsLoading)
 						}
 						onClick={exportCsv}
+						title={t`Export`}
 					>
 						<Download />
-						{t`Export`}
+						<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 					</Button>
 					{version === undefined && addButton}
 				</TypeCardHeader>
