@@ -838,3 +838,58 @@ def test_an_edit_naming_a_type_no_framework_declares_is_read_whole(
     with pytest.raises(ComponentEditRefusedError, match="no component type 'widgets'"):
         project.update_components_from_edits("baseline", edits)
     assert counts == {"selected": 0, "whole": 1}
+
+
+def test_an_update_naming_a_name_among_its_attributes_is_refused(project: Project) -> None:
+    """``new_name`` is the one way an edit renames. A name among the attributes would rename
+    the component under the run, which then holds a component it never read."""
+    # Arrange
+    before = project.get_network_record("baseline").version.version_id
+    edits = [
+        ComponentEdit(
+            kind=ComponentEditKind.UPDATE,
+            component_type="Generator",
+            name="gas",
+            attributes={"name": "gas2"},
+        )
+    ]
+
+    # Act / Assert
+    with pytest.raises(ComponentEditRefusedError, match="name"):
+        project.update_components_from_edits("baseline", edits)
+    assert project.get_network_record("baseline").version.version_id == before
+
+
+def test_an_update_and_its_undo_write_nothing_when_the_component_holds_a_curve(
+    project: Project,
+) -> None:
+    """A component built again from its body holds its curve in new arrays, and a mark that
+    read their identity would read the rebuilt component as changed."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"capital_cost": {0.0: 1.0, 10.0: 20.0}})
+    _save(network)
+    before = project.get_network_record("baseline").version.version_id
+
+    # Act
+    outcome = project.update_components_from_edits(
+        "baseline",
+        [
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Generator",
+                name="gas",
+                attributes={"p_nom": 120.0},
+            ),
+            ComponentEdit(
+                kind=ComponentEditKind.UPDATE,
+                component_type="Generator",
+                name="gas",
+                attributes={"p_nom": 100.0},
+            ),
+        ],
+    )
+
+    # Assert
+    assert outcome.version_id == before
+    assert project.get_network_record("baseline").version.version_id == before

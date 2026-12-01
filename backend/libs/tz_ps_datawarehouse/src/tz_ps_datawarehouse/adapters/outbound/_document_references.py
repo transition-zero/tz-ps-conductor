@@ -1,8 +1,7 @@
 """The reference questions answered from a stored document, building no ``NetworkModel``.
 
 A backend that stores a network as one document answers both questions by reading the
-component bodies the document already holds: a parse into models would cost a hundred times
-the scan.
+component bodies the document already holds.
 """
 
 from __future__ import annotations

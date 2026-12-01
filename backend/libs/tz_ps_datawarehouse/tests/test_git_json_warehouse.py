@@ -758,6 +758,21 @@ class TestRecords:
         # Assert
         assert warehouse.get_document(KEY).document["components"][0] == held
 
+    def test_a_caller_cannot_merge_into_a_document_it_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """``dict.__ior__`` is its own slot, so refusing ``update`` does not refuse ``|=``."""
+        # Arrange
+        network = _network()
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        held = cast(dict[str, Any], warehouse.get_document(KEY).document["components"][0])
+
+        # Act / Assert
+        with pytest.raises(TypeError):
+            held.__ior__({"p_nom": 1.0})
+        assert warehouse.get_document(KEY).document["components"][0] == held
+
     def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:

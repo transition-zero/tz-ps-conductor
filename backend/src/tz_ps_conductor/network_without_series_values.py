@@ -125,8 +125,8 @@ class NetworkWithoutSeriesValues(Network):
 
     _stand_ins: SeriesStandIns
     _saved_marks: dict[ComponentKey, _ComponentMarks]
-    """The mark of each component as the version read or last saved holds it, rather than a
-    copy of each: a copy of every component costs memory that grows with the network."""
+    """The mark of each component as the version read or last saved holds it, never a copy
+    of the component."""
     _saved_fields: _DocumentFields
     _saved_description: str
     _saved_constraints: tuple[CustomConstraint, ...]

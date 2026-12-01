@@ -1006,10 +1006,25 @@ def _build_mapping_mark(held: Mapping[str, Any]) -> tuple[tuple[str, Any], ...]:
     return tuple((name, _build_value_mark(held[name])) for name in sorted(held))
 
 
+def _build_numbers_mark(values: np.ndarray[Any, Any]) -> tuple[Any, ...]:
+    return tuple(_build_value_mark(number) for number in values.tolist())
+
+
 def _build_value_mark(value: Any) -> Any:
     if isinstance(value, np.ndarray):
         return _HeldArray(value)
     if isinstance(value, Parameter):
+        if value.value_kind is ValueKind.CURVE:
+            # A curve by its numbers, not by the identity of its arrays: a component built
+            # again from its stored body holds the same curve in new arrays, and a mark of
+            # their identity would read an unchanged curve as changed. A series cannot be
+            # read this way, because a stand-in would expand to the series' full length.
+            return (
+                value.attribute,
+                value.value_kind,
+                _build_numbers_mark(value.x_values),
+                _build_numbers_mark(value.values),
+            )
         return (
             value.attribute,
             value.value_kind,

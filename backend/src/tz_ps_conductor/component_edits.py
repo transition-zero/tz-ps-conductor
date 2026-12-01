@@ -10,7 +10,7 @@ from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from enum import StrEnum
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 from tz_ps_datawarehouse import ComponentsChange, PutComponent, SeriesChange
 from tz_ps_datawarehouse.errors import VersionConflictError
@@ -273,7 +273,7 @@ class _ComponentEditRun:
         mark = None if held is None else held.build_change_mark()
         return mark != self._marks_as_read[key]
 
-    def _record_the_mark_as_read(
+    def _set_the_mark_as_read(
         self, component_type: str, name: str, held: ComponentModel | None
     ) -> None:
         """The mark the component under this name was read with, which the first edit to
@@ -395,12 +395,9 @@ class _ComponentEditRun:
                 )
 
     def _create(self, index: int, edit: ComponentEdit) -> ComponentModel:
-        if _has_another_name(edit):
-            failure = AttributeFailure("name", "a create takes its name from the edit")
-            raise InvalidComponentAttributesError(
-                f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
-            )
-        self._record_the_mark_as_read(
+        if "name" in edit.attributes or edit.is_rename:
+            _raise_a_name_among_the_attributes(edit, "a create takes its name from the edit")
+        self._set_the_mark_as_read(
             edit.component_type,
             edit.name,
             self._network.find_component(edit.component_type, edit.name),
@@ -418,13 +415,15 @@ class _ComponentEditRun:
         return created
 
     def _update(self, index: int, edit: ComponentEdit) -> ComponentModel:
+        if "name" in edit.attributes:
+            _raise_a_name_among_the_attributes(edit, "a rename names new_name")
         held = get_component(self._network, edit.component_type, edit.name)
         component_type, held_name = held.component_type, held.name
-        self._record_the_mark_as_read(component_type, held_name, held)
+        self._set_the_mark_as_read(component_type, held_name, held)
         if edit.new_name is not None:
             # A rename leaves the name it was read under holding nothing, which is a change
             # of its own: the name the edit gives may be one the batch has already freed.
-            self._record_the_mark_as_read(
+            self._set_the_mark_as_read(
                 component_type,
                 edit.new_name,
                 self._network.find_component(component_type, edit.new_name),
@@ -472,7 +471,7 @@ class _ComponentEditRun:
             removed = [self._network.remove_component(held.component_type, held.name)]
         self._removed.extend(removed)
         for component in removed:
-            self._record_the_mark_as_read(component.component_type, component.name, component)
+            self._set_the_mark_as_read(component.component_type, component.name, component)
             for pending in self._list_values_set_of(component.component_type, component.name):
                 pending.component_name = None
             self.written_by.pop((component.component_type, component.name), None)
@@ -602,12 +601,15 @@ def get_component(network: Network, component_type: str, component_name: str) ->
     )
 
 
-def _has_another_name(edit: ComponentEdit) -> bool:
-    """A create whose name does not come from the edit alone. ``attributes`` carries a name a
-    caller sent to clear, which ``Network.add_component`` refuses with a bare ``TypeError``."""
-    if "name" in edit.attributes:
-        return True
-    return edit.new_name is not None and edit.new_name != edit.name
+def _raise_a_name_among_the_attributes(edit: ComponentEdit, remedy: str) -> NoReturn:
+    """``new_name`` is the one way an edit renames. A name among the attributes would reach
+    ``Network.update_component`` as a change of identity, which leaves the run holding a
+    component it never read, or ``Network.add_component``, which refuses it with a bare
+    ``TypeError``."""
+    failure = AttributeFailure("name", remedy)
+    raise InvalidComponentAttributesError(
+        f"invalid attributes for {edit.component_type} {edit.name!r}: name", (failure,)
+    )
 
 
 def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:

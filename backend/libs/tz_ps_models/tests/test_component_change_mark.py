@@ -257,3 +257,22 @@ def test_a_deleted_declared_field_changes_the_mark() -> None:
     del component.p_nom
 
     assert component.build_change_mark() != before
+
+
+def test_a_component_built_again_from_its_stored_body_marks_its_curve_as_unchanged() -> None:
+    """Loading a body builds the curve's arrays again, so a mark that read their identity
+    would read every rebuilt component as changed."""
+    # Arrange
+    held = _build_generator(marginal_cost={1.0: 2.0, 2.0: 4.0})
+
+    # Act
+    identity = ("name", "component_type")
+    again = _Gen(name="g", component_type="Generator")
+    for body in held.serialize_parameters():
+        stored: dict[str, Any] = {
+            name: value for name, value in body.items() if name not in identity
+        }
+        again.add_serialized_parameter(stored)
+
+    # Assert
+    assert again.build_change_mark() == held.build_change_mark()

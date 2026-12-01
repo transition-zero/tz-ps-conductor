@@ -1170,10 +1170,10 @@ class _ReadCache[Held]:
         # Read outside the lock, so one slow git call does not hold up every other read.
         content = self._read(commit_sha, entry_name)
         if self._measure(content) <= self._largest:
-            self._record_the_read(key, content)
+            self._set_the_read(key, content)
         return content
 
-    def _record_the_read(self, key: tuple[str, str], content: Held) -> None:
+    def _set_the_read(self, key: tuple[str, str], content: Held) -> None:
         with self._lock:
             if key in self._held:
                 return
@@ -1186,8 +1186,7 @@ class _ReadCache[Held]:
 
 class ParsedDocument(NamedTuple):
     """A stored document and the JSON it was parsed from, which is what a cache of them
-    counts: a parsed document costs about three times its JSON in memory, and 21.3 MB of
-    JSON measured 68 MB."""
+    counts."""
 
     document: Mapping[str, Any]
     source_bytes: int
@@ -1280,6 +1279,8 @@ class _SharedMapping(dict[str, Any]):
 
     __setitem__ = _raise_a_change_to_a_shared_document
     __delitem__ = _raise_a_change_to_a_shared_document
+    # `dict.__ior__` is its own slot, so the `update` below does not cover `|=`.
+    __ior__ = _raise_a_change_to_a_shared_document
     setdefault = _raise_a_change_to_a_shared_document
     update = _raise_a_change_to_a_shared_document
     pop = _raise_a_change_to_a_shared_document
@@ -1295,8 +1296,9 @@ class _SharedMapping(dict[str, Any]):
 
 def _parse_document_blob(root: Path, commit_sha: str, entry_name: str) -> ParsedDocument:
     content = _read_document_blob(root, commit_sha, entry_name)
-    # Every object refuses a change, because readers share this parse: a component body a
-    # caller changed in place would reach every later reader of the same commit.
+    # Every mapping refuses a change, because readers share this parse: a component body a
+    # caller changed in place would reach every later reader of the same commit. The lists
+    # stay lists, because a tuple would reach a caller where another backend answers a list.
     parsed: Mapping[str, Any] = json.loads(content, object_hook=_SharedMapping)
     return ParsedDocument(parsed, len(content))
 

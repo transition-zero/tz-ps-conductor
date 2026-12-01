@@ -212,5 +212,7 @@ def test_a_constraint_stored_between_the_decision_and_the_read_does_not_refuse_t
         # Assert
         assert stored == ["v2"]
         assert answer.status_code == 200, answer.text
+        listed = get(client, components_url("generators")).json()["items"]
+        assert [component["p_nom"] for component in listed] == [140.0]
         kept = get(client, network_url()).json()["constraints"]
         assert [constraint["name"] for constraint in kept] == ["ac_capacity"]

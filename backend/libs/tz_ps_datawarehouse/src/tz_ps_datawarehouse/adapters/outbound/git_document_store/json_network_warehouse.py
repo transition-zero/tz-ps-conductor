@@ -69,6 +69,7 @@ from tz_ps_models import (
     build_document_with_constraints,
     build_document_with_derived_values,
     document_without_results,
+    list_parameters_without_results,
 )
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
@@ -415,8 +416,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         so are the run values unless ``keeps_run_values``.
 
         ``payload`` is the record as the caller read it, which carries the creation date
-        this write keeps: a record of tens of thousands of components costs a parse of its
-        whole document, and this write would otherwise pay for a second.
+        this write keeps, so the write parses the record no second time.
         """
         created_at = StoredNetwork.parse_created_at(payload, path)
         held = self._build_stored_series(payload, path)
@@ -648,8 +648,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             return True
         if not isinstance(new.content, ComponentsChange):
             return False
-        parent = document_without_results(self._build_document(payload, path))
-        return is_kept_in_place(parent.get("parameters") or [], document, new.content)
+        parent = self._build_document(payload, path)
+        return is_kept_in_place(list_parameters_without_results(parent), document, new.content)
 
     def _build_carried_series(
         self, payload: dict[str, Any], path: Path, new: _NewVersion
