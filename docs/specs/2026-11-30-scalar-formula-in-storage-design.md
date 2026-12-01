@@ -132,18 +132,17 @@ document or apart in parquet. A series carries a row for each value it holds, wi
 as NULL where it holds no number there: that row is what tells a series of nothing but gaps
 from a component that stores no series at all, which takes its one number instead.
 
-The measures table carries a row at every timestep a component holds the measure at.
-The engine reads a measure a component holds at all as held at every timestep, so it
-answers a NaN where a group has a gap, and repeats a total over time for a group that holds
-a total alone. One aggregate reads neither of those, so a version whose measure rows are not
-dense answers a number where the engine answers a NaN. Both writers are dense:
-`tz_ps_solver_pypsa` reindexes over every snapshot and fills zero, and
-`tz_ps_solver_calliope` writes one whole grid through `np.nan_to_num`.
-`test_expression_measure_ports.py` holds both halves of this: a NaN value answers as the
-engine answers it, and a timestep left out answers the rows the version holds.
+A measure row holding no number is a gap, exactly as a series value holding none is. The
+owner settled this by one line in the measure reader, `is_held[row] = ~np.isnan(...)`,
+which makes it match the series reader beside it. A total then leaves a gap out, a mean
+divides by the hours it has, a maximum ignores it and answers nothing where every cell is a
+gap, and a stored zero is unaffected, because zero is a number. `tests/test_measure_gaps.py`
+holds that reader, and the conformance suite holds the two paths against each other over a
+measure with a gap in the middle of it.
 
-A NaN measure value is a number and not a gap, because that is how the engine reads a
-measure. A NaN in a series is a gap, because that is how the engine reads a series.
+One narrower case is left. The engine repeats a measure's total over every timestep for a
+component that holds a total and no rows over time, where one aggregate reads no cell. Both
+writers write the two together, so no version they make reaches it.
 
 An implementer also adds up the several rows one component can hold of one measure and
 timestep, which a framework writes once for each bus a branch connects. `RUN_VALUES_COLUMNS`
@@ -163,6 +162,9 @@ version with no run values the measures table is there and empty.
 - a reference, with filters and one step through another component's reference;
 - a measure, with a selection;
 - `+`, `-`, `*`, `/`, unary minus and `abs`;
+- a condition, as the whole of a `mean`, which counts 1 where it holds and 0 where it does
+  not: that is how a share of hours is asked for, and the language takes a condition in a
+  `mean` and nowhere else a reduction reads;
 - `where` with two arguments, whose condition holds comparisons joined by `and`, `or` and
   `not`.
 
@@ -179,7 +181,6 @@ Each refusal names itself. The ones worth knowing:
 | A three-argument `where` | Its otherwise value needs an outer join |
 | A reference naming one component | It answers without the component dimension |
 | A measure with no selection, such as `sum(supply())` | It reads every component that holds the measure, across types |
-| A condition counted as a value, such as `mean(Generator.p > 5)` | A share of hours is not compiled yet. The engine answers it, so the route still does |
 | A formula over two component types | Alignment across types is not compiled yet |
 | A step through a reference to a value that varies over time | See below |
 
@@ -290,6 +291,8 @@ frontend: the route, its body and its answer are as they were.
 | A NaN answers alike | `test_conformance.py`: five formulas over a component whose solved capacity is an infinity, so arithmetic on it makes a NaN |
 | A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
 | A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
+| A share of hours answers in storage | `values_query.py`: `mean(Generator.p_max_pu > 0.4)` with the cell limit lowered to 1, which answers 0.75, and the same formula refused when it must go to the engine |
+| A measure's gap is a gap in both readers | `tests/test_measure_gaps.py` on the reader, and `test_conformance.py` over a measure holding no number at one timestep |
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
 | A measure's NaN is a number, and a timestep left out is not padded | `test_expression_measure_ports.py` |
@@ -319,9 +322,6 @@ frontend: the route, its body and its answer are as they were.
 - **A three-argument `where`, `objective()`, `total_timestep_weight()`, a stepped reference
   over time, a formula over two component types, and a measure with no selection.** Each is
   refused by name today.
-- **A condition counted as a value,** which is how a share of hours is written:
-  `mean(Generator.p > 5)`. The engine answers it, and the plan already builds a condition's
-  SQL, its hours and its weighting, so this is the cheapest of the shapes left.
 - **A figure worked out at a write,** which is what epic #2801 needs and what the compiled
   path makes nearly free.
 

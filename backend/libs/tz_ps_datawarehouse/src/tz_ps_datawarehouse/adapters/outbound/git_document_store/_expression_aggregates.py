@@ -219,7 +219,7 @@ def _build_measures_select(
     rows = (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value "
         f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read} "
-        "AND value IS NOT NULL"
+        "AND value IS NOT NULL AND NOT isnan(value)"
     )
     if not _holds_a_ported_measure(connection, run_values, read):
         return rows

@@ -406,6 +406,35 @@ def test_a_scalar_formula_answers_what_the_engine_answers(
     assert compiled_values == pytest.approx(engine_values)
 
 
+def test_a_share_of_hours_is_worked_out_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mean of a condition counts the hours it holds for, which is how a user asks what
+    share of the time a plant runs. Storage works it out, so the cell limit never applies.
+
+    The four generators hold a p_max_pu above 0.4 for 6, 8, 2 and 8 of the 8 weighted hours
+    each, which is 24 of 32, so the share is 0.75. The same formula is refused when it must
+    go to the engine, because that builds the whole grid.
+    """
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(inputs, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+    ((_, shares),) = _series(compiled.json())
+    assert shares == pytest.approx([0.75])
+
+
 def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
     inputs: TestClient,
 ) -> None:

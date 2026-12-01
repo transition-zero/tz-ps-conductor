@@ -215,7 +215,7 @@ def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
         components=tuple(walk.components),
         component_type=walk.component_type,
         timestep_count=facts.timestep_count,
-        sql=built.sql,
+        sql=_build_counted(root.arguments[0], built.sql),
         conditions=tuple(walk.conditions),
         stored=tuple(walk.stored),
         given=tuple(walk.given),
@@ -496,6 +496,14 @@ def _build_combined_weighting(left: str | None, right: str | None) -> str | None
     if left is None or right == OBJECTIVE_WEIGHTING:
         return right
     return left
+
+
+def _build_counted(node: Expression, sql: str) -> str:
+    """A condition the reduction reads counts 1 where it holds and 0 where it does not, as
+    the engine's own ``astype`` makes it. Every other value is already a number."""
+    if isinstance(node, Comparison | LogicalOperation | LogicalNot):
+        return f"({sql})::DOUBLE"
+    return sql
 
 
 def _build_compared(comparator: Comparator, left: str, right: str) -> str:

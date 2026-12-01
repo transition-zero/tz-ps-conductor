@@ -101,11 +101,12 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Carrier", "wind", "co2_emissions"): 0.0,
 }
 
-# g3 holds no supply: a gap in a measure.
+# g3 holds no supply at all, and g2 holds none at the third timestep: a measure holds the
+# two kinds of gap a series holds.
 MEASURES_OVER_TIME: dict[tuple[str, str], list[float]] = {
     ("supply", "g0"): [12.0, 36.0, 0.0, 6.0],
     ("supply", "g1"): [1.0, 2.0, 3.0, 4.0],
-    ("supply", "g2"): [0.0, 24.0, 9.0, 1.2],
+    ("supply", "g2"): [0.0, 24.0, math.nan, 1.2],
     ("opex", "g0"): [600.0, 1800.0, 0.0, 300.0],
     ("opex", "g1"): [25.0, 50.0, 75.0, 100.0],
     ("revenue", "g0"): [120.0, 360.0, 0.0, 60.0],
@@ -208,7 +209,7 @@ class ConformanceSource:
             if found is None:
                 continue
             values[row] = found
-            is_held[row] = True
+            is_held[row] = ~np.isnan(values[row])
         return Cells(
             values, is_held, tuple(names), ("Generator",) * len(names), measure.is_over_time
         )
@@ -260,7 +261,7 @@ def _build_measure_rows() -> list[tuple[Any, ...]]:
         for (measure, name), value in MEASURE_TOTALS.items()
     )
     rows.extend(
-        ("Generator", name, measure, None, sum(values))
+        ("Generator", name, measure, None, float(np.nansum(values)))
         for (measure, name), values in MEASURES_OVER_TIME.items()
     )
     return rows

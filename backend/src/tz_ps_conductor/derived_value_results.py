@@ -218,7 +218,7 @@ class VersionValues:
             if group is None:
                 continue
             values[row] = group.total if group.values is None else group.values
-            is_held[row] = True
+            is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 

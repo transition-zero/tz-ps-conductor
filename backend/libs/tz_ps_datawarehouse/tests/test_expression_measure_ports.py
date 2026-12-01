@@ -248,23 +248,21 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
     assert answer.value == pytest.approx(9.0)
 
 
-def test_a_measure_value_that_is_not_a_number_is_held_as_one(tmp_path: Path) -> None:
-    """The engine holds a measure cell wherever the component holds that measure at all,
-    NaN or not, so a NaN value is a number here and not a gap. A sum over it is a NaN."""
+def test_a_measure_value_that_is_not_a_number_is_a_gap(tmp_path: Path) -> None:
+    """A row holding no number is left out, as a series value holding none is, so a total
+    adds the hours it has. The reader the engine uses marks the same cell a gap, which
+    ``tests/test_measure_gaps.py`` holds."""
     run_values = _write_run_values_holding(tmp_path, math.nan, 1)
 
     value, is_held = _read_file("sum(revenue(Line))", tmp_path, run_values)
 
     assert is_held
-    assert value is not None
-    assert math.isnan(value)
+    assert value == pytest.approx(2.0 * (TIMESTEPS - 1))
 
 
-def test_a_measure_with_a_timestep_left_out_reads_the_rows_it_holds(tmp_path: Path) -> None:
-    """The declared table asks for a row at every timestep a component holds the measure
-    at, and this is what a version that breaks that gives: the engine would answer a NaN
-    here, because its own read pads the timestep and holds it. Neither measure writer of
-    this repository leaves a timestep out, so no version reaches this."""
+def test_a_measure_with_a_timestep_left_out_adds_the_rows_it_holds(tmp_path: Path) -> None:
+    """A row that is absent and a row holding no number come to the same total, because the
+    engine's reader leaves both out."""
     run_values = _write_run_values_holding(tmp_path, None, 1)
 
     value, is_held = _read_file("sum(revenue(Line))", tmp_path, run_values)

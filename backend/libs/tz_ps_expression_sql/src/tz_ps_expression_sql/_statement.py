@@ -28,15 +28,13 @@ reads their sum. The adding belongs to the implementer, which knows how many of 
 carry a port, because a statement that added them itself would hold one group for every
 component and timestep of the network.
 
-An implementer must also give one row for every timestep each component holds the measure
-at. The engine reads a measure a component holds at all as held at every timestep, so it
-answers a NaN where a group has a gap, and repeats a total over time for a group that holds
-a total alone. The statement reads neither of those, so a version whose rows are not dense
-answers a number where the engine answers a NaN. Both writers of this repository are dense:
-``tz_ps_solver_pypsa`` reindexes over every snapshot and fills zero, and
-``tz_ps_solver_calliope`` writes one whole grid through ``np.nan_to_num``.
+A row holding no number is a gap, as one of a series is: a total leaves it out, a mean
+divides by the cells it counted, and a maximum answers nothing where every cell is a gap.
 
-A NaN value is a number here, not a gap, because that is how the engine reads a measure.
+A component that holds a measure's total over the horizon must hold that measure's rows
+over time as well. The engine repeats a total over every timestep for a component that
+holds a total alone, and one aggregate reads no cell for it. Both writers of this
+repository write the two together, so no version they make reaches that.
 """
 
 _COMPONENT = "component_name"
@@ -245,17 +243,8 @@ def _build_leaf_subquery(leaf: StoredLeaf | GivenLeaf) -> str:
     if isinstance(leaf, StoredLeaf) and leaf.fallback is not None:
         return _build_leaf_with_fallback(leaf, leaf.fallback)
     columns = _build_leaf_columns(leaf)
-    held = _build_held_value(leaf)
+    held = _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
     return f"(SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {held})"
-
-
-def _build_held_value(leaf: StoredLeaf | GivenLeaf) -> str:
-    """The engine holds a series cell by ``~isnan``, and holds a measure cell wherever the
-    component holds that measure at all, NaN or not. So a NaN is a gap in a series and a
-    number in a measure."""
-    if isinstance(leaf, StoredLeaf) and leaf.is_measure:
-        return "value IS NOT NULL"
-    return _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
 
 
 def _build_leaf_with_fallback(leaf: StoredLeaf, fallback: str) -> str:

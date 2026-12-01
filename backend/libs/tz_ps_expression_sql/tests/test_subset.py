@@ -20,6 +20,9 @@ COMPILED = [
     "sum(where(not Generator.p > 0, Generator.p))",
     "sum(where(Generator.p > 0 and Generator.p_nom > 0, Generator.p))",
     "sum(where(Generator.p > 0 or Generator.p_nom > 0, Generator.p))",
+    "mean(Generator.p > 5)",
+    "mean(not Generator.p > 5)",
+    "mean(Generator.p > 5 and Generator.p_nom > 0)",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
@@ -49,8 +52,6 @@ REFUSED = [
         "and, or and not join conditions alone",
     ),
     ("sum(supply(Generator) + Generator.p > 0)", "a condition counted as a value"),
-    ("mean(Generator.p > 5)", "a condition counted as a value"),
-    ("mean(not Generator.p > 5)", "a condition counted as a value"),
     ("sum(supply())", "a measure with no selection"),
     ("mean(supply() * 2)", "a measure with no selection"),
 ]

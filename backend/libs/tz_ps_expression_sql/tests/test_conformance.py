@@ -56,6 +56,12 @@ FORMULAS = [
     "sum(where(Generator.p_nom - Generator.p_nom != 0, Generator.p))",
     "min(Generator.p_nom - Generator.p_nom)",
     "max(Generator.p_nom - Generator.p_nom)",
+    "mean(Generator.p > 5)",
+    "mean(not Generator.p > 5)",
+    "mean(Generator.p > 5 and Generator.efficiency > 0)",
+    "mean(Generator.p > 5 or Generator.marginal_cost > 0)",
+    "mean(Generator.p_nom > 0)",
+    "mean(supply(Generator) > 1)",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
     "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
     "max(where(1 > 2, 1 / 0) + Generator.p)",
@@ -76,6 +82,10 @@ The five that read `Generator.p_nom - Generator.p_nom` make a NaN, because g3's 
 is an infinity. numpy answers false for every comparison that reads a NaN, and true for
 `not equal`, where DuckDB holds a NaN above every number and two NaNs equal; and numpy's
 `min` answers the NaN where DuckDB's own skips it.
+
+Six are a share of hours, which is a mean of a condition: it counts 1 where the condition
+holds and 0 where it does not, over the cells every value it reads holds. No other
+reduction takes a condition, because the language itself refuses one there.
 
 Three divide two numbers under a condition that reads no component. The condition holds
 for no cell, so neither path refuses them.

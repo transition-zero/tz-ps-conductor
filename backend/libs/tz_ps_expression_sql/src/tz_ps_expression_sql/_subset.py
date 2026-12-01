@@ -57,6 +57,9 @@ def find_unsupported_part(expression: Expression) -> UnsupportedPart | None:
     """The first part of ``expression`` that one aggregate cannot answer, or None where it
     answers the whole formula as one number.
 
+    A mean counts a condition as 1 where it holds and 0 where it does not, which is how a
+    share of hours is written, so a mean takes a condition where no other reduction does.
+
     This reads the formula's shape alone. A plan also refuses what only the network says,
     such as a step through a reference that varies over time.
     """
@@ -70,9 +73,15 @@ def find_unsupported_part(expression: Expression) -> UnsupportedPart | None:
             f"a {expression.function} over {expression.over} answers more than one number",
             expression,
         )
-    return _find_once_charged_measure(expression) or _find_unsupported_operand(
-        expression.arguments[0]
-    )
+    refusal = _find_once_charged_measure(expression)
+    if refusal is not None:
+        return refusal
+    held = expression.arguments[0]
+    if expression.function == _MEAN and isinstance(
+        held, Comparison | LogicalOperation | LogicalNot
+    ):
+        return _find_unsupported_condition(held)
+    return _find_unsupported_operand(held)
 
 
 def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
