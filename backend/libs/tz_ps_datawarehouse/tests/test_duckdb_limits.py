@@ -12,13 +12,14 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.duckdb_limits import DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, DuckdbLimits
 
 
-def test_the_settings_carry_the_budget_and_the_spill_directory(tmp_path: Path) -> None:
+def test_the_statements_carry_the_budget_and_the_spill_directory(tmp_path: Path) -> None:
     limits = DuckdbLimits.build_default(tmp_path)
 
-    found = dict(limits.build_settings_in(tmp_path / "duckdb-temp" / "one"))
+    found = limits.build_statements_in(tmp_path / "duckdb-temp" / "one")
 
-    assert found["memory_limit"] == f"{DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES}B"
-    assert found["temp_directory"].endswith("duckdb-temp/one")
+    assert f"SET memory_limit='{DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES}B'" in found
+    assert any(held.startswith("SET temp_directory='") for held in found)
+    assert any(held.endswith("duckdb-temp/one'") for held in found)
 
 
 def test_each_connection_spills_where_it_is_told_to(tmp_path: Path) -> None:
@@ -26,10 +27,19 @@ def test_each_connection_spills_where_it_is_told_to(tmp_path: Path) -> None:
     each other's blocks, so the directory is the caller's to name."""
     limits = DuckdbLimits.build_default(tmp_path)
 
-    one = dict(limits.build_settings_in(tmp_path / "one"))
-    two = dict(limits.build_settings_in(tmp_path / "two"))
+    one = limits.build_statements_in(tmp_path / "one")
+    two = limits.build_statements_in(tmp_path / "two")
 
-    assert one["temp_directory"] != two["temp_directory"]
+    assert one != two
+
+
+def test_a_spill_directory_holding_a_quotation_mark_is_escaped(tmp_path: Path) -> None:
+    """Every caller executes the statement as it comes, so the quoting belongs here."""
+    limits = DuckdbLimits.build_default(tmp_path)
+
+    found = limits.build_statements_in(tmp_path / "it's")
+
+    assert any("it''s" in held for held in found)
 
 
 def test_two_connections_at_once_spill_into_folders_of_their_own(tmp_path: Path) -> None:
@@ -61,6 +71,6 @@ def test_a_connection_takes_its_spill_folder_away_with_it(tmp_path: Path) -> Non
 
 
 def test_a_publish_writes_rows_in_any_order(tmp_path: Path) -> None:
-    found = dict(DuckdbLimits.build_default(tmp_path).build_settings_in(tmp_path))
+    found = DuckdbLimits.build_default(tmp_path).build_statements_in(tmp_path)
 
-    assert found["preserve_insertion_order"] == "false"
+    assert "SET preserve_insertion_order='false'" in found

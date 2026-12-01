@@ -375,7 +375,10 @@ class _Walk:
         return _Built(
             chosen.sql,
             condition.hours if chosen.hours is None else chosen.hours,
-            chosen.weighting or condition.weighting,
+            # A value that varies over time carries a weighting of its own, even where that
+            # weighting has no name and counts 1 at every timestep, so only a value with no
+            # time dimension takes the condition's.
+            chosen.weighting if chosen.has_time else condition.weighting,
             has_time=chosen.has_time or condition.has_time,
             aliases=condition.aliases | chosen.aliases,
             conditions=_build_joined_conditions(held, chosen.conditions),

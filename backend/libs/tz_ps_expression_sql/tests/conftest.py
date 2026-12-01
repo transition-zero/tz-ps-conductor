@@ -351,6 +351,23 @@ def _calculate_engine(
     return BothPaths(source, connection).calculate_engine
 
 
+class _NamelessEnergySource(ConformanceSource):
+    """A framework that names no weighting for energy, so an energy counts 1 at every
+    timestep. A value of its own still carries that weighting, where money carries the
+    objective's."""
+
+    @property
+    def energy_weighting_name(self) -> str | None:
+        return None
+
+
+@pytest.fixture(name="validate_same_answer_without_an_energy_weighting")
+def _validate_same_answer_without_an_energy_weighting(
+    connection: duckdb.DuckDBPyConnection,
+) -> Callable[[str], None]:
+    return BothPaths(_NamelessEnergySource(), connection).validate_same_answer
+
+
 class _UnweightedSource(ConformanceSource):
     """Every timestep weighs nothing, which is what a mean divides by."""
 

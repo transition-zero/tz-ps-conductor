@@ -145,14 +145,18 @@ number. The engine repeats a measure's total over every timestep for a component
 a total and no rows over time, and it adds up two rows of one component, bus and timestep,
 where one aggregate reads no cell for the first and reads the two apart for the second.
 
-The check costs one pass over the rows the formula reads, grouped by component and bus,
-which is a few thousand groups where a group per component and timestep would be one for
-every cell of the network. **It is exact for a total standing alone, and partial for a
-repeated timestep:** it finds a repeat only where the rows then outnumber the horizon, so a
-file that repeats one timestep and leaves another out keeps the same count and passes. The
-exact form needs the group per cell, which measured at twice the memory and stopped the CO₂
-figure answering at a 128 MB cap. `test_expression_measure_ports.py` holds all three: both
-refusals, and the repeat that gets through.
+The check costs one pass over the rows the formula reads, and it is exact for both
+shapes. It groups by component and bus, which is a few thousand groups, and each group
+counts the timesteps it holds a row at in a bitstring of one bit per timestep: about a
+kilobyte for a year of hours, so two rows of one timestep light one bit and the count of
+distinct timesteps comes out exact. A group per component and timestep would be one group
+for every cell of the network, which is what this path exists not to hold; the bitstring
+needs no such group. Only the components a measure leaf reads are read, because a component
+the formula leaves out reaches no cell of the answer.
+
+A repeated timestep is refused only where nothing adds the rows up anyway. Where a
+component holds a row per bus, the adapter is already adding a component's rows together,
+which adds a repeated row the same way the engine does, so there is nothing to refuse.
 
 An implementer also adds up the several rows one component can hold of one measure and
 timestep, which a framework writes once for each bus a branch connects. `RUN_VALUES_COLUMNS`
@@ -273,24 +277,34 @@ and that a connection over the bridge filesystem takes its settings from
 
 ## Changes by package
 
+- `backend/libs/tz_ps_models`: the four errors a formula is refused with, moved here from
+  `tz_ps_expressions` because the engine and the warehouse both raise them and every
+  package depends on this one. They keep one base class under `ModelsError`, which is
+  itself a `ValueError`.
 - `backend/libs/tz_ps_expressions`: five names published, so the plan applies the engine's
   own rules instead of a copy of them: `calculate_hours`, `find_solved_attribute`,
-  `SOLVED_SUFFIX`, `OBJECTIVE_WEIGHTING` and `PRICE`.
+  `SOLVED_SUFFIX`, `OBJECTIVE_WEIGHTING` and `PRICE`. Its own `errors.py` is gone.
+- `backend/libs/tz_ps_files_calliope`, `backend/libs/tz_ps_solver_pypsa` and
+  `backend/libs/tz_ps_workflow`: each reads those four errors from their new home.
 - `backend/libs/tz_ps_expression_sql/`: the new package, its subset test, its plan, its
   statement, its two conformance suites and its plan refusals.
 - `backend/libs/tz_ps_datawarehouse`: `read_expression_aggregate` and `ExpressionAggregate`
   on the contract and in all three backends, the shared answer reading
   (`_expression_answer.py`), the git and JSON path (`_expression_aggregates.py`), the
-  PostgreSQL path in `_crossings.py`, both wrappers, the contract suite
-  `test_warehouse_expression_aggregates.py`, and `test_expression_measure_ports.py` for the
-  rows one component holds once per bus.
+  PostgreSQL path in `_crossings.py`, both wrappers, `MisindexedMeasureError`, the spill
+  directory each connection takes in `_series_codec.py`, and the suites
+  `test_warehouse_expression_aggregates.py`, `test_expression_measure_ports.py`,
+  `test_expression_inline_series.py` and `test_duckdb_limits.py`.
 - `backend/src/tz_ps_conductor`: the path choice in `value_queries.py`, the wiring in
-  `project.py`, and `VersionValues.timestep_count`.
+  `project.py`, `VersionValues.timestep_count`, the measure reader's rule that a row
+  holding no number is a gap, one opener for the six DuckDB connections in
+  `series_patch.py`, and `tests/test_measure_gaps.py`.
 - `backend/pyproject.toml`: the layers row and the three hand-kept lists.
 - `docs/specs/2026-11-30-scalar-formula-in-storage-design.md`.
 
-Nothing changes in `contracts/openapi`, in `tz_ps_models`, in `tz_ps_http` or in the
-frontend: the route, its body and its answer are as they were.
+Nothing changes in `contracts/openapi`, in `tz_ps_http` or in the frontend: the route, its
+body and its answer are as they were. A read that refuses a corrupt measure file answers
+500, because no transport maps `MisindexedMeasureError` and no caller can act on it.
 
 ## Test plan
 
@@ -302,12 +316,11 @@ frontend: the route, its body and its answer are as they were.
 | A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
 | A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
 | A share of hours answers in storage | `values_query.py`: `mean(Generator.p_max_pu > 0.4)` with the cell limit lowered to 1, which answers 0.75, and the same formula refused when it must go to the engine |
-| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, and the repeat the check cannot see |
-| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, and the repeat the check cannot see |
+| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, the repeat the check cannot see, and the repeat it answers because the ports are added up anyway |
 | A measure's gap is a gap in both readers | `tests/test_measure_gaps.py` on the reader, and `test_conformance.py` over a measure holding no number at one timestep |
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
-| A measure's NaN is a number, and a timestep left out is not padded | `test_expression_measure_ports.py` |
+| A measure's gap is a gap, at a port as well | `test_expression_measure_ports.py`: a NaN at one port of a branch makes that whole cell a gap, because the engine adds the ports up first |
 | Only the series the formula reads are bound | `test_expression_inline_series.py`: by component and by attribute |
 | Only what the statement gets right is admitted | `test_subset.py`: each admitted shape, and each refusal by its reason |
 | What only the network says is refused too | `test_plan_refusals.py`: two component types, a step to a value over time, a formula reading no component; and the weighting and divisor facts a plan carries |
@@ -405,14 +418,16 @@ same file names, and one then answers an IO error about a corrupt temporary file
 other runs.
 
 **How closely the two paths agree.** The answer is the same number at each cap, to about
-13 significant figures, and the same number the engine gives on the same values wherever the
-engine answers at all. The last digits move because DuckDB adds in a different order at each
+13 significant figures, and the same number the engine gives on the same values wherever
+the engine answers at all, which the conformance suites hold formula by formula. The last digits move because DuckDB adds in a different order at each
 cap, and in another order again than numpy's own pairwise sum, which is why the conformance
 suites compare with a tolerance and not bit for bit. The tolerance holds for values of one
 scale. A formula whose terms cancel each other out, such as a series holding 1e16 beside 1
 and -1e16, can answer a different number on each path by more than that tolerance, and
 neither answer is the more correct one. The port's docstring records this.
 
-The script is not committed: it is a measurement, not a test. The tests that hold the
-property are the lowered cell limit and the in-memory series read in
-`tests/contract/values_query.py`.
+The script is not committed: it is a measurement, not a test, and no test bounds the peak
+or the spill. What the tests hold is the choice of path: `tests/contract/values_query.py`
+answers a scalar formula with the cell limit lowered to one, and fails if the read of the
+series into memory is called at all. A number above is a measurement of one synthetic
+workload on one machine, not a promise the suite keeps.

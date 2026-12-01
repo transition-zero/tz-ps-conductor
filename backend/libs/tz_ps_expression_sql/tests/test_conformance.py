@@ -62,6 +62,8 @@ FORMULAS = [
     "mean(Generator.p > 5 or Generator.marginal_cost > 0)",
     "mean(Generator.p_nom > 0)",
     "mean(supply(Generator) > 1)",
+    "mean(opex(Generator) > 0)",
+    "mean(where(opex(Generator) > 0, Generator.p))",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
     "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
     "max(where(1 > 2, 1 / 0) + Generator.p)",
@@ -127,6 +129,24 @@ def test_the_statement_answers_what_the_engine_answers(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
+
+
+WEIGHTED_BY_NAME = [
+    "mean(where(revenue(Generator) > 1, Generator.p))",
+    "mean(where(Generator.p > 1, revenue(Generator)))",
+    "mean(Generator.p)",
+    "mean(revenue(Generator))",
+]
+"""Formulas a framework that names no weighting for energy answers. A value over time
+carries a weighting even where it counts 1 at every timestep, so a ``where`` must not hand
+it the condition's."""
+
+
+@pytest.mark.parametrize("text", WEIGHTED_BY_NAME)
+def test_a_value_over_time_keeps_its_own_weighting(
+    text: str, validate_same_answer_without_an_energy_weighting: Callable[[str], None]
+) -> None:
+    validate_same_answer_without_an_energy_weighting(text)
 
 
 def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(

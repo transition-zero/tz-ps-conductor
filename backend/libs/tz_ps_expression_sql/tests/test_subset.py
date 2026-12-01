@@ -23,6 +23,8 @@ COMPILED = [
     "mean(Generator.p > 5)",
     "mean(not Generator.p > 5)",
     "mean(Generator.p > 5 and Generator.p_nom > 0)",
+    "mean(opex(Generator) > 0)",
+    "mean(where(opex(Generator) > 0, Generator.p))",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
@@ -43,6 +45,10 @@ REFUSED = [
     ("sum(market_value(Generator))", "market_value is worked out from other values"),
     ("mean(opex(Generator))", "a mean of opex, which charges a start-up once"),
     ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
+    (
+        "mean(where(Generator.p > 0, opex(Generator)))",
+        "a mean of opex, which charges a start-up once",
+    ),
     ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
     ("sum(Generator.p / objective())", "objective is not compiled yet"),
     ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),

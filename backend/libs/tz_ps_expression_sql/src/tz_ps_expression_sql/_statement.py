@@ -36,9 +36,9 @@ over time as well, and must hold one row per bus and timestep and no more. The e
 repeats a total over every timestep for a component that holds a total alone, and adds up
 two rows of one timestep, where one aggregate reads no cell for the first and reads the two
 apart for the second. An implementer refuses a read of either rather than answering a
-different number, as far as it can tell: the git and JSON adapter reads one group per
-component and bus, which finds a total alone exactly, and finds a repeated timestep only
-where the rows then outnumber the horizon.
+different number: the git and JSON adapter reads one group per component and bus, and
+counts each group's timesteps in a bitstring, so it finds both exactly without a group for
+every cell.
 """
 
 _COMPONENT = "component_name"

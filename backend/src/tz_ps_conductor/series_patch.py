@@ -323,8 +323,8 @@ def open_limited_connection(limits: DuckdbLimits) -> Iterator[DuckDBPyConnection
         TemporaryDirectory(dir=limits.temp_directory) as spilling,
         duckdb.connect() as connection,
     ):
-        for setting, value in limits.build_settings_in(Path(spilling)):
-            connection.execute(f"SET {setting}='{value}'")
+        for statement in limits.build_statements_in(Path(spilling)):
+            connection.execute(statement)
         yield connection
 
 

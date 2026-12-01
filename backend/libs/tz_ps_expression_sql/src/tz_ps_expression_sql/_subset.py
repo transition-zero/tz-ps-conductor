@@ -85,12 +85,27 @@ def find_unsupported_part(expression: Expression) -> UnsupportedPart | None:
 
 
 def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
+    """A mean of ``opex`` divides the start-up and shut-down part by the snapshot count and
+    the rest by the weighting, which one aggregate does not carry.
+
+    Only the value a mean reads carries that part. A condition answers 1 or 0, and a
+    ``where`` reads its condition for which cells to keep and nothing else, so ``opex``
+    inside either one reaches the mean as neither a cost nor a count.
+    """
     if root.function != _MEAN:
         return None
+    return _find_once_charged_value(root.arguments[0])
+
+
+def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
+    if isinstance(node, Comparison | LogicalOperation | LogicalNot):
+        return None
+    if isinstance(node, Call) and node.function == _WHERE and len(node.arguments) > 1:
+        return _find_once_charged_value(node.arguments[1])
     return next(
         (
             _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", call)
-            for call in iterate_calls(root)
+            for call in iterate_calls(node)
             if call.function == _OPEX
         ),
         None,

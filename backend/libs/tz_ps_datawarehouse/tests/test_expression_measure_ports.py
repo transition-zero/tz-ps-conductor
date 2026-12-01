@@ -15,9 +15,9 @@ from pathlib import Path
 import numpy as np
 import numpy.typing as npt
 import pytest
+from tz_ps_datawarehouse import MisindexedMeasureError
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
-    MisindexedMeasureError,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -284,6 +284,23 @@ def test_a_measure_with_a_timestep_left_out_adds_the_rows_it_holds(tmp_path: Pat
     assert value == pytest.approx(2.0 * (TIMESTEPS - 1))
 
 
+def test_a_port_row_holding_no_number_makes_the_whole_cell_a_gap(tmp_path: Path) -> None:
+    """The engine adds a component's port rows up before it reads any of them, so a NaN at
+    one port makes that cell a gap, not the other port's number. Line one holds 2.0 at
+    north and a NaN at south in the second timestep, so only its first timestep counts."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[port], step, value)
+        for step in range(TIMESTEPS)
+        for port, value in enumerate((2.0, 3.0) if step == 0 else (2.0, math.nan))
+    ]
+    held = _write_rows(tmp_path, rows)
+
+    for text in ("sum(revenue(Line))", "max(revenue(Line))"):
+        value, is_held = _read_file(text, tmp_path, held)
+        assert is_held, text
+        assert value == pytest.approx(5.0), text
+
+
 def test_a_component_holding_a_total_and_no_rows_over_time_is_refused(tmp_path: Path) -> None:
     """The engine repeats that total at every timestep and one aggregate reads no cell for
     it, so the read is refused rather than answering a different number."""
@@ -304,15 +321,31 @@ def test_a_component_holding_two_rows_of_one_timestep_is_refused(tmp_path: Path)
     ]
     rows.append(("measure", "revenue", "Line", "one", BUSES[0], 1, 7.0))
 
-    with pytest.raises(MisindexedMeasureError, match="more rows"):
+    with pytest.raises(MisindexedMeasureError, match="more than one row"):
         _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
 
 
-def test_a_repeated_timestep_beside_a_missing_one_is_not_found(tmp_path: Path) -> None:
-    """The limit of the check above, written down. The rows still number the horizon, so
-    counting them finds nothing, and the two rows are read apart where the engine adds
-    them. Finding this needs one group for every component and timestep, which measured at
-    twice the memory."""
+def test_a_repeated_timestep_is_answered_where_the_ports_are_added_up(tmp_path: Path) -> None:
+    """Adding a component's port rows up adds a repeated row of one bus the same way the
+    engine does, so there is nothing to refuse. Line one holds 2.0 and 3.0 at its two
+    buses, and 7.0 again at the first, which is 12.0 in the first timestep."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[port], step, value)
+        for step in range(TIMESTEPS)
+        for port, value in enumerate((2.0, 3.0))
+    ]
+    rows.append(("measure", "revenue", "Line", "one", BUSES[0], 0, 7.0))
+
+    value, is_held = _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(12.0)
+
+
+def test_a_repeated_timestep_beside_a_missing_one_is_refused(tmp_path: Path) -> None:
+    """The rows still number the horizon, so counting them finds nothing. Each group counts
+    its own timesteps in a bitstring instead, where two rows of one timestep light one
+    bit."""
     rows: list[_Row] = [
         ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0)
         for step in range(TIMESTEPS)
@@ -320,10 +353,34 @@ def test_a_repeated_timestep_beside_a_missing_one_is_not_found(tmp_path: Path) -
     ]
     rows.append(("measure", "revenue", "Line", "one", BUSES[0], 1, 7.0))
 
-    value, is_held = _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+    with pytest.raises(MisindexedMeasureError, match="more than one row"):
+        _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+
+def test_two_totals_of_one_component_and_bus_are_refused(tmp_path: Path) -> None:
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.extend(
+        ("measure", "revenue", "Line", "one", BUSES[0], None, 2.0 * TIMESTEPS) for _ in range(2)
+    )
+
+    with pytest.raises(MisindexedMeasureError, match="more than one row"):
+        _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+
+def test_a_component_the_formula_leaves_out_is_not_read(tmp_path: Path) -> None:
+    """A measure's selection names the components a formula reads. One it leaves out can
+    hold rows of any shape, because no cell of the answer reads them."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "three", BUSES[0], None, 99.0))
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
 
     assert is_held
-    assert value == pytest.approx(7.0)
+    assert value == pytest.approx(2.0 * TIMESTEPS)
 
 
 def test_a_total_of_a_ported_measure_reads_the_sum_of_its_rows(tmp_path: Path) -> None:

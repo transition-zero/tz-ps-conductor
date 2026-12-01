@@ -478,8 +478,8 @@ def _open_connection(
     with TemporaryDirectory(dir=limits.temp_directory) as spilling:
         connection = duckdb.connect()
         try:
-            for setting, value in limits.build_settings_in(Path(spilling)):
-                connection.execute(f"SET {setting}={encode_sql_literal(value)}")
+            for statement in limits.build_statements_in(Path(spilling)):
+                connection.execute(statement)
             if parquet is not None:
                 connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
             yield connection
