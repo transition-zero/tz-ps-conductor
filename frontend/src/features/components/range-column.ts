@@ -58,12 +58,6 @@ const refusalOfAny =
 		return undefined;
 	};
 
-// Named as the single-cell editor names it, so both share one message.
-const defaultPlaceholder = (i18n: I18n, field: FieldDescription) => {
-	const defaultText = shownDefault(i18n, field);
-	return defaultText === undefined ? undefined : t`default ${defaultText}`;
-};
-
 // A save refuses a required reference that names nothing, and only warns for an
 // advisory one, so only a required reference binds the value to the menu. An empty
 // value names nothing, so the field's own `required` decides it.
@@ -85,21 +79,28 @@ function refusalOfName(
 	};
 }
 
+// The names a required reference binds the value to; Set waits for them.
+const isNameRequiredOf = (fields: readonly FieldDescription[]) =>
+	fields.some((field) => field.references?.strength === "required");
+
 function choicesColumn(
 	label: string | undefined,
-	placeholder: string | undefined,
-	names: ReferenceNames,
+	defaultText: string | undefined,
+	names: ReferenceNames | undefined,
 	fields: readonly FieldDescription[],
 ): SetCellsColumn {
-	const { kinds, sorted } = names;
 	// A read that failed knows only some of the names, so they bind nothing.
-	const known = names.failed ? undefined : names.names;
+	const known = names?.failed === true ? undefined : names?.names;
 	const check = refusalOfName(fields, known);
 	return {
 		kind: "choices",
 		...(label !== undefined && { label }),
-		choices: known !== undefined || names.failed ? sorted : undefined,
-		placeholder: placeholder ?? t`Choose a ${kinds}`,
+		...(defaultText !== undefined && { defaultText }),
+		...(names !== undefined && { kinds: names.kinds }),
+		...((known !== undefined || names?.failed === true) && {
+			choices: names?.sorted,
+		}),
+		isNameRequired: names?.failed !== true && isNameRequiredOf(fields),
 		...(check !== undefined && { check }),
 	};
 }
@@ -113,12 +114,12 @@ function oneColumn(
 	const label = field.display_name;
 	if (kind === "bool")
 		return { kind: "bool", label, initial: field.default === true };
-	const placeholder = defaultPlaceholder(i18n, field);
-	if (kind === "choices" && names !== undefined)
-		return choicesColumn(label, placeholder, names, [field]);
+	const defaultText = shownDefault(i18n, field);
+	if (kind === "choices")
+		return choicesColumn(label, defaultText, names, [field]);
 	if (kind === "number")
-		return { kind: "number", label, placeholder, check: refusalOf(field) };
-	return { kind: "text", label, placeholder };
+		return { kind: "number", label, defaultText, check: refusalOf(field) };
+	return { kind: "text", label, defaultText };
 }
 
 // Several columns have no one name, so the dialog names the control itself.
@@ -128,20 +129,17 @@ function manyColumns(
 	names: ReferenceNames | undefined,
 ): SetCellsColumn {
 	if (kind === "bool") return { kind: "bool", initial: false };
-	// Columns with the same targets share one menu; columns with different targets
-	// have none.
 	if (kind === "choices")
-		return names === undefined
-			? { kind: "mixed" }
-			: choicesColumn(undefined, undefined, names, fields);
+		return choicesColumn(undefined, undefined, names, fields);
 	if (kind === "number") return { kind: "number", check: refusalOfAny(fields) };
 	return { kind: "text" };
 }
 
 /**
  * The control the selected columns need. One column takes its own type's control, and
- * several columns of one type share it, without the default of any one of them; columns
- * of more than one type take typed text.
+ * several columns of one type share it, without the default of any one of them. None
+ * where no one control fits, which stops the range being set at all: columns of more
+ * than one type, and reference columns that name different types.
  */
 export function rangeColumn(
 	colIds: readonly string[],
@@ -149,18 +147,25 @@ export function rangeColumn(
 	tokens: ReadonlyMap<string, string>,
 	i18n: I18n,
 	names: ReferenceNames | undefined,
-): SetCellsColumn {
+): SetCellsColumn | undefined {
 	const selected = colIds.map((colId) =>
 		fields.find((each) => each.name === colId),
 	);
+	if (selected.length === 0) return undefined;
 	const kinds = new Set(selected.map((field) => kindOf(field, tokens)));
-	if (kinds.size !== 1) return { kind: "mixed" };
+	if (kinds.size !== 1) return undefined;
 	const kind: Kind = [...kinds][0] ?? "text";
 	// A column the type description does not describe has no field to read.
 	const described = selected.filter(
 		(field): field is FieldDescription => field !== undefined,
 	);
 	if (described.length !== selected.length) return { kind: "text" };
+	if (
+		kind === "choices" &&
+		referencedColumn(colIds, fields, tokens) === undefined
+	) {
+		return undefined;
+	}
 	const only = described.length === 1 ? described[0] : undefined;
 	return only === undefined
 		? manyColumns(kind, described, names)

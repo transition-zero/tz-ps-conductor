@@ -2625,26 +2625,21 @@ test("Set waits while a required reference's names are read", async () => {
 	expect(dialog.getByRole("button", { name: "Set" })).toBeDisabled();
 });
 
-test("Set selected cells gives two unlike reference columns no menu", async () => {
+test("Set selected cells is off over two reference columns that name unlike types", async () => {
 	// Arrange
 	withUnlikeBusColumns();
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "bus"));
 	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
-	const menu = await rightClick("Z1 gas", "bus_return");
 
 	// Act
-	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Set selected cells" }),
-	);
+	const menu = await rightClick("Z1 gas", "bus_return");
 
 	// Assert
-	expect(dialog.queryByRole("combobox")).toBeNull();
 	expect(
-		dialog.getByText(/columns are of more than one type/),
-	).toBeInTheDocument();
+		menu.getByRole("menuitem", { name: "Set selected cells…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("Escape closes the menu, then the dialog, once a name is picked", async () => {
@@ -2724,35 +2719,20 @@ test("Set selected cells gives a text column its box, named for the column", asy
 	});
 });
 
-test("Set selected cells over columns of two types takes text, and says why", async () => {
+test("Set selected cells is off over columns of two types", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "carrier"));
 	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
-	const menu = await rightClick("Z1 gas", "p_nom");
-	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Set selected cells" }),
-	);
-	expect(
-		dialog.getByText(/columns are of more than one type/),
-	).toBeInTheDocument();
 
 	// Act
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "7");
-	await user.click(dialog.getByRole("button", { name: "Set" }));
+	const menu = await rightClick("Z1 gas", "p_nom");
 
 	// Assert
-	expect(await stored()).toMatchObject({
-		entries: [
-			update(
-				"Z1 gas",
-				{ carrier: "7", p_nom: 7 },
-				{ carrier: null, p_nom: 1600 },
-			),
-		],
-	});
+	expect(
+		menu.getByRole("menuitem", { name: "Set selected cells…" }),
+	).toHaveAttribute("aria-disabled", "true");
 });
 
 test("a menu Paste whose read ends after a filter hid one of its rows writes nothing, and says so", async () => {

@@ -189,7 +189,7 @@ export function useRangeWrites({
 	);
 	const target = useMemo(
 		() =>
-			setting === undefined
+			setting === undefined || column === undefined
 				? undefined
 				: { cells: setting.rowIds.length * setting.colIds.length, column },
 		[setting, column],
@@ -393,6 +393,11 @@ export function useRangeWrites({
 				[
 					{
 						label: t`Set selected cells…`,
+						// Almost no value fits columns of more than one type, so the range
+						// is set a column at a time, or pasted into.
+						disabled:
+							rangeColumn(range.colIds, fields, tokens, i18n, names) ===
+							undefined,
 						onSelect: () => setSetting(range),
 					},
 					{

@@ -28,24 +28,26 @@ import { Switch } from "@/ui/switch";
 type Check = (text: string) => string | undefined;
 
 /**
- * The control a selected column's type needs. `label` is the column's own name; a
- * column with none is named here.
+ * The control a selected column's type needs. `label` is the column's own name, and a
+ * column with none is named here; `defaultText` and `kinds` are the parts of a
+ * placeholder, which this file writes.
  */
 export type SetCellsColumn =
 	| { kind: "bool"; label?: string; initial: boolean }
-	| { kind: "number"; label?: string; placeholder?: string; check?: Check }
+	| { kind: "number"; label?: string; defaultText?: string; check?: Check }
 	| {
 			kind: "choices";
 			label?: string;
-			placeholder?: string;
-			// Undefined while the choices are read. Set waits for them while a check
-			// needs them.
+			defaultText?: string;
+			// One of the types the names come from, for a sentence.
+			kinds?: string;
+			// Undefined while the names are read.
 			choices?: readonly string[];
+			// Whether the value must be one of the names, so Set waits for them.
+			isNameRequired?: boolean;
 			check?: Check;
 	  }
-	| { kind: "text"; label?: string; placeholder?: string }
-	// Columns of more than one type, which no single control fits.
-	| { kind: "mixed" };
+	| { kind: "text"; label?: string; defaultText?: string };
 
 export interface SetCellsTarget {
 	cells: number;
@@ -114,13 +116,19 @@ function SetCellsForm({
 			else setRefusal(refused);
 		},
 	});
-	const label =
-		(column.kind === "mixed" ? undefined : column.label) ?? t`Value`;
+	const label = column.label ?? t`Value`;
+	const defaultText = column.kind === "bool" ? undefined : column.defaultText;
+	const kinds = column.kind === "choices" ? column.kinds : undefined;
+	const placeholder =
+		defaultText !== undefined
+			? t`default ${defaultText}`
+			: kinds !== undefined
+				? t`Choose a ${kinds}`
+				: undefined;
 	const counted = plural(cells, {
 		one: "One value for the # selected cell.",
 		other: "One value for the # selected cells.",
 	});
-	const mixed = t`The selected columns are of more than one type, so the value is read as text.`;
 	return (
 		<form
 			noValidate
@@ -132,9 +140,7 @@ function SetCellsForm({
 		>
 			<DialogHeader>
 				<DialogTitle>{t`Set selected cells`}</DialogTitle>
-				<DialogDescription>
-					{column.kind === "mixed" ? `${counted} ${mixed}` : counted}
-				</DialogDescription>
+				<DialogDescription>{counted}</DialogDescription>
 			</DialogHeader>
 			<form.Field name="text">
 				{(field) => (
@@ -144,6 +150,7 @@ function SetCellsForm({
 							id={id}
 							column={column}
 							label={label}
+							placeholder={placeholder}
 							onEscape={onCancel}
 							text={field.state.value}
 							invalid={refusal !== undefined}
@@ -169,7 +176,7 @@ function SetCellsForm({
 				<Button type="button" variant="ghost" size="lg" onClick={onCancel}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="lg" disabled={choicesUnread(column)}>
+				<Button type="submit" size="lg" disabled={namesUnread(column)}>
 					{t`Set`}
 				</Button>
 			</DialogFooter>
@@ -182,16 +189,17 @@ const checkOf = (column: SetCellsColumn) =>
 		? column.check
 		: undefined;
 
-// A check of a name needs the names, so Set waits for them.
-const choicesUnread = (column: SetCellsColumn) =>
+// A value bound to the names cannot be judged before they arrive.
+const namesUnread = (column: SetCellsColumn) =>
 	column.kind === "choices" &&
-	column.choices === undefined &&
-	column.check !== undefined;
+	column.isNameRequired === true &&
+	column.choices === undefined;
 
 interface ControlProps {
 	id: string;
 	column: SetCellsColumn;
 	label: string;
+	placeholder: string | undefined;
 	text: string;
 	invalid: boolean;
 	describedBy: string | undefined;
@@ -203,20 +211,9 @@ function SetCellsControl({ column, onEscape, ...props }: ControlProps) {
 	if (column.kind === "bool") return <BoolControl {...props} />;
 	if (column.kind === "choices")
 		return (
-			<ChoicesControl
-				{...props}
-				onEscape={onEscape}
-				choices={column.choices}
-				placeholder={column.placeholder}
-			/>
+			<ChoicesControl {...props} onEscape={onEscape} choices={column.choices} />
 		);
-	return (
-		<TextControl
-			{...props}
-			numeric={column.kind === "number"}
-			placeholder={column.kind === "mixed" ? undefined : column.placeholder}
-		/>
-	);
+	return <TextControl {...props} numeric={column.kind === "number"} />;
 }
 
 function BoolControl({
@@ -226,7 +223,7 @@ function BoolControl({
 	invalid,
 	describedBy,
 	onText,
-}: Omit<ControlProps, "column" | "onEscape">) {
+}: Omit<ControlProps, "column" | "onEscape" | "placeholder">) {
 	return (
 		<Switch
 			id={id}
@@ -248,10 +245,7 @@ function TextControl({
 	onText,
 	numeric,
 	placeholder,
-}: Omit<ControlProps, "column" | "onEscape"> & {
-	numeric: boolean;
-	placeholder: string | undefined;
-}) {
+}: Omit<ControlProps, "column" | "onEscape"> & { numeric: boolean }) {
 	return (
 		<Input
 			id={id}
@@ -281,7 +275,6 @@ function ChoicesControl({
 	placeholder,
 }: Omit<ControlProps, "column"> & {
 	choices: readonly string[] | undefined;
-	placeholder: string | undefined;
 }) {
 	const { t } = useLingui();
 	const items = choices ?? [];

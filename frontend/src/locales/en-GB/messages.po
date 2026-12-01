@@ -2627,8 +2627,8 @@ msgstr "Checks out"
 msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
-#: src/features/components/range-column.ts
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
 
@@ -3478,8 +3478,8 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
-#: src/features/components/range-column.ts
 #: src/features/components/value-editor.tsx
 #: src/features/runs/option-control.tsx
 msgid "default {defaultText}"
@@ -7994,10 +7994,6 @@ msgstr "The save renamed or removed components this import writes to. Check the 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
-
-#: src/components/set-cells-dialog.tsx
-msgid "The selected columns are of more than one type, so the value is read as text."
-msgstr "The selected columns are of more than one type, so the value is read as text."
 
 #: src/features/component-panel/form-panel.tsx
 msgid "The series do not fit the time axis the draft's series rest on, so nothing was added."
