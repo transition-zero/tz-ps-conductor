@@ -16,6 +16,8 @@ import {
 } from "@/ui/icons";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
+const DOCS_URL = "https://github.com/transition-zero/tz-ps-conductor/wiki";
+
 const FORMS = { bug: BugReportForm, idea: IdeaForm, feedback: FeedbackForm };
 
 type Kind = keyof typeof FORMS;
@@ -65,14 +67,16 @@ export function HelpMenu() {
 					<Form onBack={() => setKind(null)} onDone={() => setOpen(false)} />
 				) : (
 					<div className="flex w-60 flex-col p-1">
-						<button
-							type="button"
-							disabled
-							className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm opacity-50 [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+						<a
+							href={DOCS_URL}
+							target="_blank"
+							rel="noopener noreferrer"
+							className="flex h-9 w-full items-center gap-2.5 rounded-md px-2.5 text-start text-sm transition-colors hover:bg-accent [&>svg]:size-4 [&>svg]:text-foreground-secondary"
+							onClick={() => setOpen(false)}
 						>
 							<BookOpenIcon />
 							{t`Documentation`}
-						</button>
+						</a>
 						<div className="-mx-1 my-1 h-px bg-border" />
 						{kinds.map(([value, Icon, label]) => (
 							<button
