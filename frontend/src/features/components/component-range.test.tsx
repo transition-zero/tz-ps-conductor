@@ -2647,6 +2647,58 @@ test("Set selected cells gives two unlike reference columns no menu", async () =
 	).toBeInTheDocument();
 });
 
+test("Escape closes the menu, then the dialog, once a name is picked", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	await user.type(within(dialog).getByRole("combobox", { name: "Bus" }), "Z");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Set selected cells" }),
+		).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells refuses an empty value for a required column", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	const menu = await rightClick("Z1 gas", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z");
+	await screen.findByRole("option", { name: "Z3" });
+	await user.keyboard("{Escape}");
+
+	// Act
+	await user.clear(dialog.getByRole("combobox", { name: "Bus" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Bus is required.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
 test("Set selected cells gives a text column its box, named for the column", async () => {
 	// Arrange
 	const user = userEvent.setup();

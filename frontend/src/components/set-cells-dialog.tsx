@@ -1,7 +1,7 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -24,27 +24,26 @@ import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Switch } from "@/ui/switch";
 
-/** The control a selected column's type needs, and the name shown beside it. */
+// The message that refuses the text, which holds the dialog open.
+type Check = (text: string) => string | undefined;
+
+/**
+ * The control a selected column's type needs. `label` is the column's own name; a
+ * column with none is named here.
+ */
 export type SetCellsColumn =
-	| { kind: "bool"; label: string; initial: boolean }
-	| {
-			kind: "number";
-			label: string;
-			placeholder?: string;
-			// The message that refuses the text, which holds the dialog open.
-			check?: (text: string) => string | undefined;
-	  }
+	| { kind: "bool"; label?: string; initial: boolean }
+	| { kind: "number"; label?: string; placeholder?: string; check?: Check }
 	| {
 			kind: "choices";
-			label: string;
+			label?: string;
 			placeholder?: string;
-			// Undefined while the choices are read.
+			// Undefined while the choices are read. Set waits for them while a check
+			// needs them.
 			choices?: readonly string[];
-			// Whether the value must be one of the choices. Set then refuses any other
-			// name, and waits while the choices are read.
-			isNameRequired?: boolean;
+			check?: Check;
 	  }
-	| { kind: "text"; label: string; placeholder?: string }
+	| { kind: "text"; label?: string; placeholder?: string }
 	// Columns of more than one type, which no single control fits.
 	| { kind: "mixed" };
 
@@ -105,27 +104,18 @@ function SetCellsForm({
 	const { t } = useLingui();
 	const id = useId();
 	const [refusal, setRefusal] = useState<string>();
-	const unnamed = t`No name matches.`;
-	const refusalOf = (text: string) => {
-		if (column.kind === "number") return column.check?.(text);
-		if (column.kind !== "choices" || column.isNameRequired !== true)
-			return undefined;
-		const trimmed = text.trim();
-		return trimmed === "" || column.choices?.includes(trimmed) !== false
-			? undefined
-			: unnamed;
-	};
 	const form = useForm({
 		defaultValues: {
 			text: column.kind === "bool" ? String(column.initial) : "",
 		},
 		onSubmit: ({ value }) => {
-			const refused = refusalOf(value.text);
+			const refused = checkOf(column)?.(value.text);
 			if (refused === undefined) onSet(value.text);
 			else setRefusal(refused);
 		},
 	});
-	const label = column.kind === "mixed" ? t`Value` : column.label;
+	const label =
+		(column.kind === "mixed" ? undefined : column.label) ?? t`Value`;
 	const counted = plural(cells, {
 		one: "One value for the # selected cell.",
 		other: "One value for the # selected cells.",
@@ -154,6 +144,7 @@ function SetCellsForm({
 							id={id}
 							column={column}
 							label={label}
+							onEscape={onCancel}
 							text={field.state.value}
 							invalid={refusal !== undefined}
 							describedBy={refusal === undefined ? undefined : `${id}-error`}
@@ -178,7 +169,7 @@ function SetCellsForm({
 				<Button type="button" variant="ghost" size="lg" onClick={onCancel}>
 					{t`Cancel`}
 				</Button>
-				<Button type="submit" size="lg" disabled={namesUnread(column)}>
+				<Button type="submit" size="lg" disabled={choicesUnread(column)}>
 					{t`Set`}
 				</Button>
 			</DialogFooter>
@@ -186,10 +177,16 @@ function SetCellsForm({
 	);
 }
 
-const namesUnread = (column: SetCellsColumn) =>
+const checkOf = (column: SetCellsColumn) =>
+	column.kind === "number" || column.kind === "choices"
+		? column.check
+		: undefined;
+
+// A check of a name needs the names, so Set waits for them.
+const choicesUnread = (column: SetCellsColumn) =>
 	column.kind === "choices" &&
-	column.isNameRequired === true &&
-	column.choices === undefined;
+	column.choices === undefined &&
+	column.check !== undefined;
 
 interface ControlProps {
 	id: string;
@@ -199,14 +196,16 @@ interface ControlProps {
 	invalid: boolean;
 	describedBy: string | undefined;
 	onText: (text: string) => void;
+	onEscape: () => void;
 }
 
-function SetCellsControl({ column, ...props }: ControlProps) {
+function SetCellsControl({ column, onEscape, ...props }: ControlProps) {
 	if (column.kind === "bool") return <BoolControl {...props} />;
 	if (column.kind === "choices")
 		return (
 			<ChoicesControl
 				{...props}
+				onEscape={onEscape}
 				choices={column.choices}
 				placeholder={column.placeholder}
 			/>
@@ -227,7 +226,7 @@ function BoolControl({
 	invalid,
 	describedBy,
 	onText,
-}: Omit<ControlProps, "column">) {
+}: Omit<ControlProps, "column" | "onEscape">) {
 	return (
 		<Switch
 			id={id}
@@ -249,7 +248,7 @@ function TextControl({
 	onText,
 	numeric,
 	placeholder,
-}: Omit<ControlProps, "column"> & {
+}: Omit<ControlProps, "column" | "onEscape"> & {
 	numeric: boolean;
 	placeholder: string | undefined;
 }) {
@@ -268,8 +267,8 @@ function TextControl({
 	);
 }
 
-// The names it offers are a suggestion: a name the list lacks is kept as it is typed,
-// as the single-cell editor keeps it.
+// A name the menu does not hold is kept as it is typed, unless the column's own check
+// refuses it.
 function ChoicesControl({
 	id,
 	label,
@@ -277,6 +276,7 @@ function ChoicesControl({
 	invalid,
 	describedBy,
 	onText,
+	onEscape,
 	choices,
 	placeholder,
 }: Omit<ControlProps, "column"> & {
@@ -285,15 +285,21 @@ function ChoicesControl({
 }) {
 	const { t } = useLingui();
 	const items = choices ?? [];
+	// Base UI handles Escape itself: the open menu takes it to close, and the closed
+	// input takes it to clear the pick. Neither reaches the dialog, so the dialog is
+	// closed here instead, by the Escape the menu does not need.
+	const isOpen = useRef(false);
 	return (
 		<Combobox<string>
 			items={items}
 			value={items.includes(text) ? text : null}
 			inputValue={text}
+			onOpenChange={(open) => {
+				isOpen.current = open;
+			}}
 			onInputValueChange={(typed, { reason }) => {
 				if (TYPED.has(reason)) onText(typed);
 			}}
-			// Escape stops at the menu, so it closes the menu and leaves the dialog open.
 			onValueChange={(picked, { reason }) => {
 				if (reason !== "escape-key" && picked !== null) onText(picked);
 			}}
@@ -306,6 +312,9 @@ function ChoicesControl({
 				aria-describedby={describedBy}
 				placeholder={placeholder}
 				className="w-full"
+				onKeyDownCapture={(event) => {
+					if (event.key === "Escape" && !isOpen.current) onEscape();
+				}}
 			/>
 			<ComboboxContent>
 				<ComboboxEmpty>
