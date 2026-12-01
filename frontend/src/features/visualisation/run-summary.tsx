@@ -15,7 +15,7 @@ import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
 import { FIGURE_LABELS } from "@/features/visualisation/constants";
 import { answeredNumber } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
@@ -23,7 +23,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 const PER_UNIT = "p.u.";
 
-/** A value is never converted on the wire, so a ratio is shown as a percentage here. */
+// A value is never converted on the wire, so a ratio is shown as a percentage here.
 function buildShownUnit(unit: string) {
 	return unit === PER_UNIT ? { unit: "%", scale: 100 } : { unit, scale: 1 };
 }
@@ -75,7 +75,7 @@ export function RunSummary({
 			{read.isError && (
 				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
 			)}
-			{declared.isError && (
+			{declared.isError && !isApiNotFound(declared.error) && (
 				<ReadFailed
 					error={declared.error}
 					onRetry={() => void declared.refetch()}
@@ -131,14 +131,20 @@ export function RunSummary({
 						</>
 					)}
 				</RunSummaryFigure>
-				{figures.map(({ figure, words }) => (
-					<RunSummaryFormula
-						key={figure.name}
-						network={network}
-						figure={figure}
-						words={words}
-					/>
-				))}
+				{declared.isPending
+					? // The tiles drew their skeletons at once before the server declared them,
+						// so the names the app holds words for stand in until the read answers.
+						[...FIGURE_LABELS].map(([name, words]) => (
+							<RunSummaryFigure key={name} label={i18n._(words)} pending />
+						))
+					: figures.map(({ figure, words }) => (
+							<RunSummaryFormula
+								key={figure.name}
+								network={network}
+								figure={figure}
+								words={words}
+							/>
+						))}
 			</div>
 		</section>
 	);
@@ -198,7 +204,7 @@ function RunSummaryFigure({
 	label: string;
 	unit?: string;
 	pending?: boolean;
-	children: ReactNode;
+	children?: ReactNode;
 }) {
 	const id = useId();
 	return (

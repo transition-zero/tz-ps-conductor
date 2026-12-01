@@ -198,7 +198,7 @@ _Declared = TypeVar("_Declared", bound=_FrameworkKeyed)
 
 def list_provided(declared: tuple[_Declared, ...], framework: str) -> list[_Declared]:
     normalised = framework.strip().lower()
-    return [held for held in declared if normalised in held.frameworks]
+    return [declaration for declaration in declared if normalised in declaration.frameworks]
 
 
 BUILT_INS = (

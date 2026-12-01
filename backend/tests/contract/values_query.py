@@ -935,11 +935,6 @@ def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
     assert _series(answer) == [([], [50.0, 10.0, 5.0])]
 
 
-# Two of the three scalar figures cannot run on this network, and each refusal is a 422
-# rather than a gap. peak_line_loading divides `Line.p0` by `Line.s_nom_opt`, and this
-# network models transmission as Links, so neither side matches a component.
-# co2_emissions steps through `Generator.carrier`, and this network leaves `sa_gas` with no
-# carrier, which refuses the whole formula.
 @pytest.mark.parametrize("name", ["curtailment"])
 def test_a_scalar_figure_s_declared_query_is_answered_on_a_solved_network(
     client: TestClient, solved: str, name: str
@@ -958,3 +953,28 @@ def test_a_scalar_figure_s_declared_query_is_answered_on_a_solved_network(
     assert answer["keys"] == []
     assert [len(held["values"]) for held in answer["series"]] == [1]
     assert isinstance(answer["series"][0]["values"][0], (int, float))
+
+
+@pytest.mark.parametrize(
+    ("name", "detail"),
+    [
+        ("co2_emissions", "Generator `sa_gas` names no carrier."),
+        ("peak_line_loading", "The two sides share no component."),
+    ],
+)
+def test_a_scalar_figure_this_network_cannot_answer_is_refused_rather_than_left_empty(
+    client: TestClient, solved: str, name: str, detail: str
+) -> None:
+    """The other two scalar figures cannot run on this network. ``co2_emissions`` steps
+    through ``Generator.carrier`` and ``sa_gas`` names none. ``peak_line_loading`` divides
+    ``Line.p0`` by ``Line.s_nom_opt`` and this network models transmission as Links, so
+    neither side matches a component."""
+    # Arrange
+    figure = _read_figure(client, name)
+
+    # Act
+    response = _query(client, {"expression": figure["expression"], "group_by": []})
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    assert problem["detail"].startswith(detail)

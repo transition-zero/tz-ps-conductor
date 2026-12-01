@@ -15,13 +15,7 @@ import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
-import {
-	renderWithQuery,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "@/test/render";
+import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { server, figures as serverFigures } from "@/test/server";
 
 const CO2 =
@@ -156,8 +150,9 @@ test("a figure whose formula is refused shows a dash and the reason on hover, an
 	// Arrange
 	figures[CURTAILMENT] = "refused";
 	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-	const curtailment = await figure("Curtailment");
-	const dash = await within(curtailment).findByRole("button", {
+	// The tile is drawn loading before the figures read answers, so query the whole screen
+	// rather than inside the tile, which is replaced when the read lands.
+	const dash = await screen.findByRole("button", {
 		name: "Curtailment: This network has no curtailment to read.",
 	});
 
@@ -455,4 +450,66 @@ test("a figure list that cannot be read says so and offers Try again", async () 
 	expect(
 		screen.queryByText("The figures could not be read."),
 	).not.toBeInTheDocument();
+});
+
+test("a framework this deployment has not installed shows no banner and no formula tile", async () => {
+	// Arrange
+	// The server keeps a network readable without its framework, and answers the figures
+	// read a 404 that no retry can clear.
+	server.use(
+		getGetFrameworkFiguresMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/framework-not-found",
+					title: "Framework not found",
+					status: 404,
+					detail: "This deployment has not installed calliope.",
+				},
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+
+	// Act
+	renderWithQuery(
+		<RunSummary
+			runId="run-1"
+			network={{ ...network, framework: "calliope" }}
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Try again" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByText("This deployment has not installed calliope."),
+	).not.toBeInTheDocument();
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(bodies).toEqual([]);
+});
+
+test("the formula tiles are drawn, loading, before the figures read answers", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkFiguresMockHandler(async () => {
+			await delay("infinite");
+			return serverFigures();
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	expect(await figure("CO₂")).toBeInTheDocument();
+	expect(await figure("Curtailment")).toBeInTheDocument();
+	expect(await figure("Peak line loading")).toBeInTheDocument();
+	expect(bodies).toEqual([]);
 });

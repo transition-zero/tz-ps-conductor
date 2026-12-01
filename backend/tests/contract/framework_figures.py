@@ -1,5 +1,3 @@
-from collections.abc import Iterator
-from contextlib import ExitStack
 from dataclasses import replace
 
 import httpx
@@ -7,8 +5,6 @@ import pytest
 from fastapi.testclient import TestClient
 from tz_ps_expressions import FIGURES, Figure
 from tz_ps_http import routes
-
-from tests.steps.api_client import build_client_on
 
 _EMISSIONS = (
     "sum(where(Generator.efficiency > 0, "
@@ -20,16 +16,6 @@ _FIGURES_URL = "/api/frameworks/pypsa/figures"
 
 def _read_figures(client: httpx.Client, framework: str) -> httpx.Response:
     return client.get(f"/frameworks/{framework}/figures")
-
-
-@pytest.fixture
-def in_process(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
-) -> Iterator[TestClient]:
-    """The figures the route reads are a module global, so a test that must change them
-    between two reads needs the app in this process."""
-    with ExitStack() as stack:
-        yield build_client_on(stack, monkeypatch, default_storage)
 
 
 def test_pypsa_answers_every_figure_in_the_order_they_are_declared(
@@ -105,11 +91,12 @@ def test_a_reworded_expression_answers_the_body_again_for_the_etag_it_served(
     in_process: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A release can reword a figure while the framework's own revision stays as it was, so
-    the figures alone move the ETag."""
+    the figures alone move the ETag. Only the expression moves here: every figure, its name
+    and its place stay, so an ETag over the names alone fails this."""
     # Arrange
     served = in_process.get(_FIGURES_URL)
     assert served.status_code == httpx.codes.OK, served.text
-    reworded: list[Figure] = [replace(FIGURES[0], expression="sum(0)")]
+    reworded: list[Figure] = [replace(FIGURES[0], expression="sum(0)"), *FIGURES[1:]]
     monkeypatch.setattr(routes, "list_framework_figures", lambda framework: reworded)
 
     # Act
@@ -118,7 +105,9 @@ def test_a_reworded_expression_answers_the_body_again_for_the_etag_it_served(
     # Assert
     assert again.status_code == httpx.codes.OK, again.text
     assert again.headers["ETag"] != served.headers["ETag"]
-    assert again.json()["figures"][0]["expression"] == "sum(0)"
+    answered = again.json()["figures"]
+    assert [held["name"] for held in answered] == [figure.name for figure in FIGURES]
+    assert answered[0]["expression"] == "sum(0)"
 
 
 def test_a_framework_this_deployment_has_not_installed_is_a_404(client: httpx.Client) -> None:
