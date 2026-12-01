@@ -151,6 +151,20 @@ function withRows(rows: ComponentBody[]) {
 	});
 }
 
+const BUSES = [
+	{ component_type: "Bus", name: "Z1" },
+	{ component_type: "Bus", name: "Z2" },
+	{ component_type: "Bus", name: "Z3" },
+] as ComponentBody[];
+
+function withBuses() {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS, buses: BUSES },
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+	});
+}
+
 function withTicks() {
 	arrange({
 		fields: {
@@ -1501,7 +1515,7 @@ test("Set selected cells… writes one value into every cell of the range", asyn
 	);
 
 	// Act
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "12");
+	await user.type(dialog.getByRole("textbox", { name: "P nom" }), "12");
 	await user.click(dialog.getByRole("button", { name: "Set" }));
 
 	// Assert
@@ -2154,7 +2168,7 @@ test("Set selected cells… says nothing once it has written", async () => {
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Set selected cells" }),
 	);
-	await user.type(dialog.getByRole("textbox", { name: "Value" }), "12");
+	await user.type(dialog.getByRole("textbox", { name: "P nom" }), "12");
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Set" }));
@@ -2182,7 +2196,7 @@ test("Set selected cells… keeps its count while it closes", async () => {
 	Object.defineProperty(dialog, "getAnimations", {
 		value: () => [{ finished: new Promise(() => {}) }],
 	});
-	await user.type(within(dialog).getByRole("textbox", { name: "Value" }), "12");
+	await user.type(within(dialog).getByRole("textbox", { name: "P nom" }), "12");
 
 	// Act
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -2192,6 +2206,119 @@ test("Set selected cells… keeps its count while it closes", async () => {
 	expect(
 		within(dialog).getByText("One value for the 3 selected cells."),
 	).toBeInTheDocument();
+});
+
+test("Set selected cells gives a true/false column a switch", async () => {
+	// Arrange
+	withTicks();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom_extendable"));
+	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom_extendable");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	expect(dialog.queryByRole("textbox")).toBeNull();
+
+	// Act
+	await user.click(dialog.getByRole("switch", { name: "P nom extendable" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+			update(
+				"Z3 solar",
+				{ p_nom_extendable: true },
+				{ p_nom_extendable: null },
+			),
+		],
+	});
+});
+
+test("Set selected cells refuses a number column text that is not a number", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "p_nom"));
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const shown = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const dialog = within(shown);
+	const box = dialog.getByRole("textbox", { name: "P nom" });
+	expect(box).toHaveAttribute("placeholder", "default 0");
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(shown).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Set selected cells gives a reference column a menu of its names", async () => {
+	// Arrange
+	withBuses();
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	const menu = await rightClick("Z2 wind", "bus");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+
+	// Act
+	await user.type(dialog.getByRole("combobox", { name: "Bus" }), "Z3");
+	await user.click(await screen.findByRole("option", { name: "Z3" }));
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
+			update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+		],
+	});
+});
+
+test("Set selected cells over columns of two types takes text, and says why", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z1 gas", "p_nom");
+	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Set selected cells" }),
+	);
+	expect(
+		dialog.getByText(/columns are of more than one type/),
+	).toBeInTheDocument();
+
+	// Act
+	await user.type(dialog.getByRole("textbox", { name: "Value" }), "7");
+	await user.click(dialog.getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update(
+				"Z1 gas",
+				{ carrier: "7", p_nom: 7 },
+				{ carrier: null, p_nom: 1600 },
+			),
+		],
+	});
 });
 
 test("a menu Paste whose read ends after a filter hid one of its rows writes nothing, and says so", async () => {
@@ -3349,7 +3476,7 @@ test("Set on cells that refuse the value lists the skipped cells", async () => {
 	const user = userEvent.setup();
 	await open();
 	await user.click(cell("Z1 gas", "p_nom"));
-	await user.keyboard("{Shift>}{ArrowDown}{ArrowDown}{/Shift}");
+	await user.keyboard("{Shift>}{ArrowRight}{ArrowDown}{ArrowDown}{/Shift}");
 	const menu = await rightClick("Z2 wind", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: "Set selected cells…" }));
 	const dialog = within(
@@ -3362,9 +3489,9 @@ test("Set on cells that refuse the value lists the skipped cells", async () => {
 
 	// Assert
 	const shown = await screen.findByRole("dialog", {
-		name: "3 cells not written",
+		name: "6 cells not written",
 	});
-	expect(within(shown).getAllByRole("listitem")).toHaveLength(3);
+	expect(within(shown).getAllByRole("listitem")).toHaveLength(6);
 	expect(await stored()).toBeUndefined();
 });
 

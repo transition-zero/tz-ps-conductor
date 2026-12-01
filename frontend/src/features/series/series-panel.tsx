@@ -778,6 +778,17 @@ export function SeriesPanelValues({
 		ids: string[];
 		fill: (ids: readonly string[], text: string) => void;
 	}>();
+	// A series cell takes any text, as its own editor does, so the dialog refuses none.
+	const setCells = useMemo(
+		() =>
+			setting === undefined
+				? undefined
+				: {
+						cells: setting.ids.length,
+						column: { kind: "number" as const, label: field.name },
+					},
+		[setting, field.name],
+	);
 	const editable = writes !== undefined;
 	// Each write compares with the rows of the version and axis it is bound to, which an
 	// editor or a dialog keeps from its opening.
@@ -988,7 +999,7 @@ export function SeriesPanelValues({
 			</SeriesValueEditingContext>
 			{editing && (
 				<SetCellsDialog
-					cells={setting?.ids.length}
+					target={setCells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting !== undefined) setting.fill(setting.ids, text);

@@ -319,7 +319,7 @@ test("Set selected cells writes one value into every selected step", async () =>
 		name: "Set selected cells",
 	});
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -789,7 +789,7 @@ test("Set selected cells writes the steps it opened on, on the version it opened
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1220,7 +1220,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1264,7 +1264,7 @@ test("Set selected cells writes a value the opening showed, though this tab has 
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1291,7 +1291,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));

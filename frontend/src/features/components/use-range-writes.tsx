@@ -6,6 +6,7 @@ import {
 	type ReactNode,
 	useEffect,
 	useLayoutEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
@@ -15,11 +16,16 @@ import type {
 	PastedCell,
 } from "@/components/data-grid";
 import { SetCellsDialog } from "@/components/set-cells-dialog";
+import {
+	rangeColumn,
+	referencedColumn,
+} from "@/features/components/range-column";
 import { SkippedList } from "@/features/components/skipped-list";
 import type {
 	EditScope,
 	WriteUndo,
 } from "@/features/components/use-edit-scope";
+import { useReferenceChoices } from "@/features/components/use-reference-choices";
 import {
 	filledCells,
 	type GridCell,
@@ -45,6 +51,9 @@ interface Written {
 }
 
 type SetCells = (range: CellRange, text: string) => void;
+
+const NO_COLUMNS: readonly string[] = [];
+const NO_TOKENS: ReadonlyMap<string, string> = new Map();
 
 export interface TypeNoun {
 	one: string;
@@ -113,7 +122,7 @@ export function useRangeWrites({
 	shownTicked: readonly string[];
 	noun: TypeNoun;
 }): RangeWrites | undefined {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const [setting, setSetting] = useState<CellRange>();
 	// Counts every change of the scope's key, so a menu Paste whose clipboard read
 	// began in one scope writes nothing once any other has been shown, though the
@@ -164,6 +173,24 @@ export function useRangeWrites({
 			}
 		};
 	}, [editable]);
+	// The names a reference column offers are read only while the dialog holds one.
+	const columns = setting?.colIds ?? NO_COLUMNS;
+	const tokens = editing?.tokens ?? NO_TOKENS;
+	const references = useReferenceChoices(
+		editing,
+		referencedColumn(columns, fields, tokens),
+	);
+	const column = useMemo(
+		() => rangeColumn(columns, fields, tokens, i18n, references),
+		[columns, fields, tokens, i18n, references],
+	);
+	const target = useMemo(
+		() =>
+			setting === undefined
+				? undefined
+				: { cells: setting.rowIds.length * setting.colIds.length, column },
+		[setting, column],
+	);
 	if (editing === undefined) return undefined;
 
 	const write = (
@@ -411,11 +438,7 @@ export function useRangeWrites({
 		},
 		dialog: (
 			<SetCellsDialog
-				cells={
-					setting === undefined
-						? undefined
-						: setting.rowIds.length * setting.colIds.length
-				}
+				target={target}
 				onClose={() => setSetting(undefined)}
 				onSet={(text) => {
 					if (setting !== undefined) set(setting, text);

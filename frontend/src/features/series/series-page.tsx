@@ -328,6 +328,17 @@ export function SeriesPage({
 		set: (text: string) => void;
 		version: string;
 	}>();
+	// A series cell takes any text, as its own editor does, so the dialog refuses none.
+	const setCells = useMemo(
+		() =>
+			setting === undefined || field === undefined
+				? undefined
+				: {
+						cells: setting.cells,
+						column: { kind: "number" as const, label: field.name },
+					},
+		[setting, field],
+	);
 	// An output is of the saved components, so it shows none of the draft.
 	const draftRows = useMemo(
 		() =>
@@ -692,7 +703,7 @@ export function SeriesPage({
 			    so a refusal of what it sets is still told. */}
 			{!earlier && !output && (
 				<SetCellsDialog
-					cells={setting?.cells}
+					target={setCells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting === undefined) return;

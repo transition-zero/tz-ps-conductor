@@ -1278,6 +1278,7 @@ msgstr "{list} and {more} more"
 
 #: src/features/component-panel/use-reference-names.ts
 #: src/features/components/import-dialog.tsx
+#: src/features/components/use-reference-choices.ts
 msgid "{list} or {next}"
 msgstr "{list} or {next}"
 
@@ -2628,6 +2629,7 @@ msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
 
@@ -3478,6 +3480,7 @@ msgid "Default"
 msgstr "Default"
 
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 #: src/features/components/value-editor.tsx
 #: src/features/runs/option-control.tsx
 msgid "default {defaultText}"
@@ -5107,6 +5110,7 @@ msgstr "Loading installed capacity"
 msgid "Loading the map"
 msgstr "Loading the map"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
@@ -5571,6 +5575,7 @@ msgstr "no longer in {on}"
 msgid "No matching rows"
 msgstr "No matching rows"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
@@ -7989,6 +7994,10 @@ msgstr "The save renamed or removed components this import writes to. Check the 
 msgid "The saved version stays as it is."
 msgstr "The saved version stays as it is."
 
+#: src/components/set-cells-dialog.tsx
+msgid "The selected columns are of more than one type, so the value is read as text."
+msgstr "The selected columns are of more than one type, so the value is read as text."
+
 #: src/features/component-panel/form-panel.tsx
 msgid "The series do not fit the time axis the draft's series rest on, so nothing was added."
 msgstr "The series do not fit the time axis the draft's series rest on, so nothing was added."
@@ -8663,6 +8672,7 @@ msgid "V{staleOn} · Stale"
 msgstr "V{staleOn} · Stale"
 
 #: src/components/set-cells-dialog.tsx
+#: src/features/components/range-column.ts
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/runs/option-rows.tsx
