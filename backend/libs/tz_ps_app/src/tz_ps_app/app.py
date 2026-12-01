@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import override
 
 from fastapi import FastAPI
@@ -19,11 +19,22 @@ _NO_CACHE = {"Cache-Control": "no-cache"}
 
 _Endpoint = Callable[[Request], Awaitable[Response]]
 
+# On Windows, Python guesses a type from the registry, which can map these to text/plain;
+# a browser then refuses a module script or a stylesheet.
+_MEDIA_TYPE_BY_SUFFIX = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
+
 
 class _ImmutableStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        media_type = _MEDIA_TYPE_BY_SUFFIX.get(PurePosixPath(path).suffix)
+        if media_type is not None and response.status_code == 200:
+            response.headers["Content-Type"] = media_type
         return response
 
 

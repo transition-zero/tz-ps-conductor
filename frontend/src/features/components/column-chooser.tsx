@@ -96,6 +96,7 @@ export function ColumnChooser({
 						size="default"
 						aria-label={t`Columns`}
 						title={t`Columns`}
+						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
 			>

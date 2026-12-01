@@ -7,7 +7,7 @@ import {
 	POSITION_LABEL_ROOM,
 	VALUE_AXIS_ROOM,
 } from "@/components/chart";
-import { setDate, stubPlotRect } from "@/components/chart/testing";
+import { setWindow, stubPlotRect } from "@/components/chart/testing";
 import {
 	SeriesChart,
 	type SeriesChartProps,
@@ -19,6 +19,7 @@ import {
 	renderWithQuery as render,
 	screen,
 	userEvent,
+	waitFor,
 	within,
 } from "@/test/render";
 
@@ -374,7 +375,7 @@ test("zooming a year to a week draws each hour of it", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-07T23:00");
+	setWindow("2019-01-01T00:00", "2019-01-07T23:00");
 
 	// Assert
 	expect(pointsIn(solidLinesOf(DRAFT)[0])).toBe(168);
@@ -451,9 +452,11 @@ test("a window over a leap day reduces each of its days, from its first to its l
 		],
 	});
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2020-03-31T23:00");
-	setDate("From", "2020-02-01T00:00");
+	setWindow("2020-02-01T00:00", "2020-03-31T23:00");
 	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Time window" })).toBeNull(),
+	);
 
 	// Act
 	await hoverPosition(0);
@@ -695,7 +698,7 @@ test("a hidden draft line stays hidden once the window leaves its edits", async 
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-07T23:00");
+	setWindow("2019-01-01T00:00", "2019-01-07T23:00");
 
 	// Assert
 	expect(solidLinesOf(DRAFT)).toHaveLength(0);

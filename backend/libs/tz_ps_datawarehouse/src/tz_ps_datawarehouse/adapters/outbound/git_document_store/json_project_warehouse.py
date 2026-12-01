@@ -29,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename impor
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     list_project_record_paths,
+    list_workflow_record_paths,
     record_lock,
     record_lock_if_present,
     write_atomically,
@@ -108,14 +109,32 @@ class JsonProjectWarehouse(ProjectWarehouse):
             if description is None or description == current.project.description:
                 return current
             return self.update(ProjectModel(name=old, description=description))
+        while (
+            stored := self._start_unless_a_rename_is_pending(old, new_name, description)
+        ) is None:
+            self._finish_every_pending_rename(old, new_name)
+        logger.info("renamed project %r to %r", old, new_name)
+        return stored.build_record(self._read_tally(new_name))
+
+    def _start_unless_a_rename_is_pending(
+        self, old: str, new_name: str, description: str | None
+    ) -> StoredProject | None:
+        """None, having written nothing, for a rename naming either project stopped since
+        the caller finished the pending ones.
+
+        Started over such a rename, this one would move its records onto the ones that
+        rename left behind, and the destination's own project record is not yet there to
+        refuse it. Finishing it takes both projects' locks, so the caller does that
+        outside this one, as ``delete`` does.
+        """
         with _json_rename.hold_both_projects(self._root, old, new_name):
+            if self._is_a_rename_pending_naming(old, new_name):
+                return None
             if not self._build_record_path(old).exists():
                 raise_logged(logger, ProjectNotFoundError(old))
             if self._build_record_path(new_name).exists():
                 raise_logged(logger, ProjectAlreadyExistsError(new_name))
-            stored = self._start_rename(old, new_name, description)
-        logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record(self._read_tally(new_name))
+            return self._start_rename(old, new_name, description)
 
     def _start_rename(self, old: str, new_name: str, description: str | None) -> StoredProject:
         """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
@@ -202,10 +221,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
             now = datetime.now(UTC)
             return self._write_record(project, created_at=now, updated_at=now)
 
-    def _is_a_rename_pending_naming(self, name: str) -> bool:
+    def _is_a_rename_pending_naming(self, *names: str) -> bool:
         # Only an intent the finish can find, or a misfiled one would loop forever.
         return any(
-            name in (intent.old, intent.new)
+            (intent.old in names or intent.new in names)
             and _json_rename.find_intent(self._root, intent.old) is not None
             for intent in _json_rename.list_intents(self._root)
         )
@@ -299,15 +318,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
             remaining = self._networks.list(name)
             if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
-            held = self._workflows.list(name)
+            # By path, not by record: one corrupt document would otherwise make its
+            # project impossible to delete, with or without a cascade.
+            held = list_workflow_record_paths(self._root, name)
             if held and not cascade:
                 raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             for key in remaining:
                 # A network delete takes no project lock, so one can go after the listing.
                 with suppress(NetworkNotFoundError):
                     self._networks.delete(key)
-            for record in held:
-                self._workflows.delete_in_a_cascade(record.key)
+            self._workflows.delete_every_record_in_a_cascade(name)
             path.unlink()
         return True
 

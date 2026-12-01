@@ -337,8 +337,7 @@ section keeps only what none of them states.
 
 - **A route, a request field and a response field are named for the data, not for what
   draws it.** The server draws nothing. Name the keys, the values and the limits, and let
-  the client decide which key is a colour and which is a panel. Known deviation:
-  `GET …/map`, because the contract publishes the name.
+  the client decide which key is a colour and which is a panel.
 - **A project name is checked by `validate_project_name` (tz_ps_models `project.py`)
   alone.** `ProjectModel`, the warehouse's `validate_renameable` and
   `tz_ps_http.schemas.ProjectName` call it; do not copy it.
@@ -354,9 +353,18 @@ section keeps only what none of them states.
   still reaches the network. Check a new `{name}:<verb>` route the same way.
 - **The `If-Match` guard is the warehouse's, never the route's.** A route passes it down
   as `expected_version_id` and wraps the write in `_validate_if_match`. A route compares
-  it itself, with `_refuse_a_stale_if_match`, only before a refusal that depends on the
-  network's content, or when it writes no version: `POST …/runs` is safe that way because
-  the run's `NetworkRef` names the version it loaded. A project `DELETE` takes no
+  it itself, with `_validate_the_if_match_is_current`, only around a refusal that depends
+  on the network's content, or when it writes no version: `POST …/runs` is safe that way
+  because the run's `NetworkRef` names the version it loaded. Such a refusal belongs to
+  the version the conductor read, which the refusal carries, so the route answers 412
+  against that version rather than against the one it read itself
+  (`_locate_the_item_refusal`, `_build_batch_refusal`). **Which of the two wins is
+  `_find_the_stale_version`, read by an item write and a batch alike:** a stale `If-Match`
+  wins over the refusal of the write's own edit, and loses to a refusal the version
+  carries, which is a value problem of the network and, for a write that sends none, the
+  version's own constraints. So a create whose number cannot be read answers 412 while the
+  client's version is stale and the number once it is current, and a create whose
+  reference names nothing answers 422 whatever `If-Match` names. A project `DELETE` takes no
   `If-Match`, because its storage takes no guard; a network `DELETE` takes none, though
   `NetworkWarehouse.delete` takes `expected_version_id`.
 - **A `Project` write that decides a warning returns it in its result,** as
@@ -424,6 +432,14 @@ section keeps only what none of them states.
   refusal would cost the import its outcome.
 - **Update a frozen model with `model_copy(update=...)`,** never by rebuilding it field
   by field, which silently drops the fields the call does not name.
+- **A caller that must notice an edit to a component without holding a copy of it reads
+  `ComponentModel.build_change_mark`, never a digest of the component** (owner,
+  2026-11-25). A network read without its series' values holds a stand-in of each series,
+  and a digest reads a stand-in as numbers, so it expands each to the series' full length;
+  that is why `NetworkWithoutSeriesValues` cannot use `NetworkModel.hash_content`. The mark
+  reads the stores `ComponentModel.__eq__` compares, and a store added to one and not the
+  other would let a save drop an edit, which
+  `libs/tz_ps_models/tests/test_component_change_mark.py` fails on.
 - **Keep the component sort in `NetworkModel.components`.** It is a `computed_field`,
   so a sort moved into a storage writer would change every HTTP response. **Never sort
   `timesteps` or a series' values:** both are positional, and a sort silently re-indexes
@@ -434,6 +450,56 @@ section keeps only what none of them states.
   `location`,** because a component name may hold a `.`. `validate_values` sorts the
   problems by those three fields with a stable sort, so a network gives the same list in
   memory and after a load.
+- **A write validates every component of the network, never only the components it
+  writes** (owner, 2026-11-26). A write to one component is refused while another holds a
+  required reference that names nothing. Do not scope `Network.validate` or
+  `NetworkModel.validate_values` to the written components. The whole-network pass costs
+  0.100s of a 1.3s save at 20,001 components, and the owner accepts that cost. Three
+  scenarios pin the behaviour on purpose:
+  - `tests/features/component_references.feature`: "A write unrelated to a required
+    reference that names nothing is refused at that reference".
+  - `tests/features/component_references.feature`: "A delete in a network holding a
+    required reference that names nothing is refused".
+  - `tests/features/component_batches.feature`: "A value problem of a component the batch
+    did not write keeps its own location".
+- **A caller that must know which references of a stored version name nothing asks the
+  warehouse, never a parsed network** (`NetworkWarehouse.list_unresolved_references`,
+  designed in
+  `docs/specs/2026-11-26-reference-checks-in-the-warehouse-design.md`). Each backend reads
+  which attributes can name a component from the version's own framework name
+  (`build_component_reference_rules`). Every backend's answer equals the model layer's,
+  which `libs/tz_ps_datawarehouse/tests/test_warehouse_references.py` holds on all five
+  backend forms.
+- **A network holding part of its components resolves a reference against the version as
+  well as itself.** `Project.get_components_to_edit` answers one, and its
+  `list_unresolved_references` and its save's check ask storage about the components it does
+  not hold, less the components it does: what the version stores about those is what the
+  write is replacing, so reading it would refuse a write for the state it is fixing. Do not
+  check such a network with the model layer's walk alone.
+- **A caller that must know which components a stored version holds asks the warehouse**
+  (`NetworkWarehouse.list_held_component_keys`), never a read of the components themselves.
+- **A script or a notebook that changes components calls
+  `Project.update_components_from_edits`, not `get_network` and `save`.** The command reads
+  only the components its checks need, where a whole read parses every one of them twice,
+  once in and once out. On the PyPSA-EUR network of 43,788 components and 8,760 timesteps,
+  one attribute of one component measured 2.0s through the command and 6.8s through a whole
+  read and save (load 2.5 and 8.6 to 10.2).
+- **A caller that changes components names the changes and `Project` applies them**
+  (`Project.update_components_from_edits`, and `build_components_change_from_edits` for a
+  caller writing series in the same version). A transport builds a `ComponentEdit` for each
+  change and reads the outcome; it does not read a network, apply an edit, or decide which
+  components the check needs.
+- **A batch of updates to one component type reads only the components it names; every
+  other batch reads the whole network.** `Project` decides this, not its caller
+  (`Project._get_network_to_edit`, whose docstring lists each reason to read the whole
+  network). **A reason a version carries, rather than the edits, is confirmed against the
+  version the read answered,** because another write lands between the two reads.
+- **That short path narrows the rule above, and the owner has not ruled on the narrowing**
+  (Claude, 2026-11-26). A batch of updates does not re-check the stored values of the
+  components it does not write. The reference refusal is unchanged, and the scenario that
+  pins the value check sends a create, so it keeps the whole-network path. PR #2641 names
+  this for the owner to keep or overturn. Until they do, do not widen the short path to any
+  other batch.
 - **A new Python write path that builds a component from a caller's values wraps the
   build in `validate_numeric_attributes`** (`numeric_attributes.py`), and builds before
   it writes, so a refused call changes nothing.
@@ -514,6 +580,16 @@ section keeps only what none of them states.
   disagree.
 - **`GIT` keeps the current version of every record in the layout `NON_VERSIONED`
   reads,** so switching back is a setting, not a conversion.
+- **Do not change the git backend's stored document format to make a save faster**
+  (owner, 2026-11-26). The format is not the cost: at 20,001 components the stored document
+  is 2.9 MB, which git compresses to a 110 KB object, and the one `git hash-object` process
+  that writes it costs 29 ms of a 1.3s save. A change also costs more than the speed it
+  buys:
+  - `NON_VERSIONED` reads the same layout, so a new format breaks switching between the
+    two backends.
+  - The desktop app ships the backend, so an older app version must still read the data a
+    newer one wrote.
+  - No change reaches the git history, so both layouts must be read for ever.
 
 ### Runs & durability
 
@@ -854,6 +930,22 @@ DuckDB binds that solver alone.
 - **Every `COPY ... TO` through the bridge carries `PARQUET_COPY_OPTIONS`**
   (`tz_ps_duckdb_filesystem`), in whichever package writes it. Without it a retried
   attempt fails with an IO error.
+- **A connection over a bridge filesystem takes its settings from
+  `build_connection_settings`** (`tz_ps_duckdb_filesystem`), in whichever package opens it,
+  so a solve and a publish carry the same ones over the same parquet. A connection a caller
+  opens with no limits keeps every DuckDB default: a solve given no `SolveLimits` is the one
+  such caller.
+- **An ordered aggregate over a whole object is bounded by nothing.** `list(... ORDER BY)`
+  and `string_agg(... ORDER BY)` hold every value of every group and do not spill, so a
+  statement that groups a whole object must take it in batches sized from the memory limit,
+  as `postgresql._crossings` does. The one that does not is
+  `series_read._build_series_query`, which a window of timesteps bounds instead, and
+  `tests/contract/test_series_read_memory.py` holds its cost. An aggregate that spills,
+  such as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a
+  whole object.
+- **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
+  first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
+  for the limit, which fails the PostgreSQL staging write.
 
 #### The handover
 
@@ -1020,6 +1112,7 @@ test skips it (owner, 2026-10-23).
 | `cancel_` | Ask running work to stop | raises when absent | ending a process-wide resource, which is `stop_` |
 | `run_` | Carry out work in this process to its end, and answer its result | raises when the work it names is absent | scheduling work off the caller's thread, which is `submit_` |
 | `extract_` | Copy bytes out of a container store, onto the disk | raises | a read that answers the bytes, which is `read_` |
+| `locate_` | Wrap a block, and re-raise a refusal it raises against the place that refusal belongs to | a block that raises nothing passes through | a check that decides whether to raise, which is `validate_` |
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 

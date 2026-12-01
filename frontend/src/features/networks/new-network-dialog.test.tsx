@@ -30,6 +30,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
 const empty = { items: [], total: 0, limit: 0, offset: 0 };
 
@@ -445,6 +446,7 @@ test("with no project, Project 1 is created and holds the network", async () => 
 
 test("a retry after the network failed reuses the project it created", async () => {
 	// Arrange
+	const track = startUserpilot();
 	const created: string[] = [];
 	const networkPosts: string[] = [];
 	let fail = true;
@@ -470,6 +472,9 @@ test("a retry after the network failed reuses the project it created", async () 
 	expect(await dialog.findByRole("alert")).toHaveTextContent(
 		"The warehouse is down.",
 	);
+	expect(track.mock.calls).toEqual([
+		["project_created", { source: "new_network" }],
+	]);
 	fail = false;
 
 	// Act
@@ -481,6 +486,9 @@ test("a retry after the network failed reuses the project it created", async () 
 	);
 	expect(created).toEqual(["Project 1"]);
 	expect(networkPosts).toEqual(["Project 1", "Project 1"]);
+	expect(
+		track.mock.calls.filter(([event]) => event === "project_created"),
+	).toHaveLength(1);
 });
 
 test("a name already in the project shows under Name as it is typed, and Create stays disabled", async () => {
@@ -1202,4 +1210,81 @@ test("opening on Blank puts focus in Name", async () => {
 
 	// Assert
 	await waitFor(() => expect(nameOf(dialog)).toHaveFocus());
+});
+
+test("creating a blank network sends network_created with its framework", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		frameworks("calliope"),
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+				framework: "Calliope",
+			}),
+		),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_created", {
+		framework: "calliope",
+		source: "blank",
+	});
+});
+
+test("a refused blank network sends no network_created", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getCreateNetworkMockHandler(() => {
+			throw problem(500, "server-error", "Could not.");
+		}),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("a network made into a new project sends project_created from new_network once", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		listProjects([]),
+		getCreateProjectMockHandler(async ({ request }) =>
+			getGetProjectResponseMock({ name: (await request.json()).name }),
+		),
+		getCreateNetworkMockHandler(async ({ params, request }) =>
+			getGetNetworkResponseMock({
+				project: String(params.project),
+				name: (await request.json()).name,
+				framework: "PyPSA",
+			}),
+		),
+	);
+	const { dialog } = await openDialog();
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(track).toHaveBeenCalledWith("network_created", {
+			framework: "pypsa",
+			source: "blank",
+		}),
+	);
+	expect(track.mock.calls.filter(([e]) => e === "project_created")).toEqual([
+		["project_created", { source: "new_network" }],
+	]);
 });

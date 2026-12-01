@@ -23,7 +23,7 @@ import {
 	overlayMap,
 	renamesSaved,
 } from "@/features/map/draft-map";
-import { networkMapQueryOptions } from "@/features/map/network";
+import { networkMapQueryOptions } from "@/features/map/map-reads";
 
 /**
  * `saved` and `stale` both draw the saved map: there is no draft, or it does not rest
