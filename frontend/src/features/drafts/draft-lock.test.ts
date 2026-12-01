@@ -146,6 +146,11 @@ const heldNow = async (name: string) =>
 		(each) => each.name === name,
 	);
 
+function showTab(state: DocumentVisibilityState) {
+	vi.spyOn(document, "visibilityState", "get").mockReturnValue(state);
+	document.dispatchEvent(new Event("visibilitychange"));
+}
+
 const lockHolders = async () =>
 	((await navigator.locks.query()).held ?? []).filter(
 		(each) => each.name === LOCK,
@@ -465,6 +470,45 @@ test("a reader becomes the writer once the writer's tab closes", async () => {
 	writer.tab.close();
 
 	// Assert
+	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
+});
+
+test("a reader hidden once the writer's tab reloads leaves the lock to the reloaded tab", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	await claimed("reader");
+	showTab("hidden");
+	writer.tab.close();
+
+	// Act
+	const reloaded = anotherTab();
+	void reloaded.locks.request(LOCK, () => new Promise<void>(() => {}));
+
+	// Assert
+	await waitFor(async () =>
+		expect((await lockHolders()).map(({ clientId }) => clientId)).toEqual([
+			reloaded.id,
+		]),
+	);
+	expect(draftAccess("p", "n")).toBe("reader");
+});
+
+test("a reader hidden when the writer's tab closes takes the lock once it is shown", async () => {
+	// Arrange
+	const writer = writerElsewhere();
+	showTab("hidden");
+	await claimed("reader");
+	writer.tab.close();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	const hidden = draftAccess("p", "n");
+	const holders = await lockHolders();
+
+	// Act
+	showTab("visible");
+
+	// Assert
+	expect(hidden).toBe("reader");
+	expect(holders).toHaveLength(0);
 	await waitFor(() => expect(draftAccess("p", "n")).toBe("writer"));
 });
 
@@ -1257,6 +1301,20 @@ test("a fence of the same time as this tab's does not leave the writer refused",
 	expect(outcome).toBe("stored");
 });
 
+test("a grant in the same millisecond as a released grant whose token sorts later becomes the writer", async () => {
+	// Arrange
+	const now = Date.now();
+	vi.spyOn(Date, "now").mockReturnValue(now);
+	fenceAs(`${now}:zzzzzzzzzzzz`);
+
+	// Act
+	await claimed("writer");
+
+	// Assert
+	expect(await edit("g1", 20)).toBe("stored");
+	expect(latestFence()).not.toBe(`${now}:zzzzzzzzzzzz`);
+});
+
 test("a write after this tab leaves the network is refused, and its dialogs close", async () => {
 	// Arrange
 	const unclaim = await claimed("writer");
@@ -1716,6 +1774,70 @@ test("without Web Locks, an edit after a failed first read is refused over a dra
 		entries: edited.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(edited);
+});
+
+test("without Web Locks, an edit after a failed first read and a failed write is not replayed over a draft another tab announced", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	const stopCommits = abortIndexedDbCommits();
+	const first = await edit("g1", 30);
+	stopCommits();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+	const other = channelElsewhere();
+	onTestFinished(other.close);
+	other.post("p/n");
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(edited));
+
+	// Act
+	const outcome = await edit("g2", 5);
+
+	// Assert
+	expect(first).toBe("refused");
+	expect(outcome).toBe("stored");
+	expect(readDraft("p", "n")).toEqual(
+		editField(edited, G2, "p_nom", 5, undefined),
+	);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(edited, G2, "p_nom", 5, undefined).entries,
+	});
+});
+
+test("without Web Locks, an edit made while this tab's first write after a failed read is in flight is stored after it", async () => {
+	// Arrange
+	const restore = withoutWebLocks();
+	onTestFinished(restore);
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	stopReads();
+	const releaseWrites = holdIndexedDbWrites();
+	onTestFinished(releaseWrites);
+	const first = edit("g1", 30);
+	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
+	const second = edit("g2", 5);
+
+	// Act
+	releaseWrites();
+
+	// Assert
+	expect(await first).toBe("stored");
+	expect(await second).toBe("stored");
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(
+			editField(emptyDraft("v7"), G1, "p_nom", 30, undefined),
+			G2,
+			"p_nom",
+			5,
+			undefined,
+		).entries,
+	});
 });
 
 test("a Take over abandoned before the writer lets go leaves the writer as it was", async () => {

@@ -422,10 +422,13 @@ function lands(key: string, operation: Operation, stored: Stored): boolean {
 // governs this tab, and always without Web Locks.
 const checked = (key: string) => access.has(key) || !("locks" in navigator);
 
+// Under a lock, an edit made before any read succeeded is the writer's, over whatever
+// is stored; without one, it assumed an empty store, as `rests` does.
 const madeOn = (key: string, operation: Operation, stored: Stored) =>
 	!checked(key) ||
-	operation.rests === undefined ||
-	sameStored(operation.rests, stored);
+	("locks" in navigator
+		? operation.rests === undefined || sameStored(operation.rests, stored)
+		: rests(operation.rests, stored));
 
 // The token a write must find stored, taken when the write is queued: null where this
 // tab holds no live grant of the draft. Undefined, so unchecked, without Web Locks, and
@@ -976,7 +979,7 @@ function warnSuperseded() {
 // Moves the operations that rested on `from` onto `to`, this tab's own write over it.
 function advance(key: string, from: Stored, to: Stored) {
 	for (const operation of logs.get(key) ?? []) {
-		if (sameStored(operation.rests, from)) operation.rests = to;
+		if (rests(operation.rests, from)) operation.rests = to;
 	}
 }
 
@@ -2367,7 +2370,9 @@ export function setDraftAccess(
  * which fences off the writes of any tab that held the lock before, then reads the
  * draft again where another tab has written it since, so an edit made once it resolves
  * rests on that tab's write. Stores nothing once `current` no longer holds, or over a
- * later grant's token. Resolves whether it stored the token.
+ * later grant's token. A token of the same time says nothing of which grant came first,
+ * so it is replaced only where the lock manager shows this tab holding the lock.
+ * Resolves whether it stored the token.
  *
  * With `over`, for a tab the lock manager shows holding the lock, grant times are not
  * compared: the token replaces exactly `over`, the later token a write found, but not a
@@ -2386,6 +2391,7 @@ export async function takeDraftWrites(
 	await loading.get(key);
 	const begun = generation;
 	let stored = false;
+	let tied: string | undefined;
 	const taken = runWrite<IDBValidKey[]>((_, meta) => {
 		const held = meta.getAllKeys(fenceRange(key));
 		held.onsuccess = () => {
@@ -2399,8 +2405,15 @@ export async function takeDraftWrites(
 						precedes(token, latest) &&
 						grantedAt(latest) <= Date.now()
 					: latest !== over)
-			)
+			) {
+				if (
+					over === undefined &&
+					latest !== undefined &&
+					grantedAt(latest) === grantedTime
+				)
+					tied = latest;
 				return;
+			}
 			for (const each of held.result) meta.delete(each);
 			meta.put(true, `${fencePrefix(key)}${token}`);
 			const mark = meta.getKey(retiredMark(key));
@@ -2414,8 +2427,9 @@ export async function takeDraftWrites(
 		() => stored,
 		() => false,
 	);
-	if (!(await holdUnload(taken)) || begun !== generation || !current())
-		return false;
+	const fenced = await holdUnload(taken);
+	if (begun !== generation || !current()) return false;
+	if (!fenced) return tied !== undefined && fenceAgain(key, tied);
 	tokens.set(key, token);
 	if (loaded.has(key)) await readAgain(key);
 	return true;
