@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
+from tz_ps_models import Framework
 from tz_ps_models.constraints import ConstraintProblem, CustomConstraint, QuantityMatchCount
 from tz_ps_models.derived_values import DerivedValue
 from tz_ps_models.expressions import (
@@ -46,9 +47,9 @@ def list_constraint_problems(
 
 
 def list_derived_value_problems(
-    derived_values: Sequence[DerivedValue], lookup: ValueLookup, framework_name: str
+    derived_values: Sequence[DerivedValue], lookup: ValueLookup, framework: Framework
 ) -> list[ConstraintProblem]:
-    """Every problem of each derived value on ``framework_name``, warnings included,
+    """Every problem of each derived value on ``framework``, warnings included,
     raising nothing for a problem."""
     problems: list[ConstraintProblem] = []
     for index, held in enumerate(derived_values):
@@ -57,7 +58,7 @@ def list_derived_value_problems(
         except ConstraintSyntaxError as refusal:
             problems.append(_build_refusal(index, held.name, refusal))
             continue
-        found = list_derived_form_problems(expression, lookup, framework_name)
+        found = list_derived_form_problems(expression, lookup, framework)
         problems += _build_named(index, held.name, found)
     return problems
 
@@ -79,16 +80,16 @@ def list_form_problems(
 
 
 def list_derived_form_problems(
-    expression: Expression, lookup: ValueLookup, framework_name: str
+    expression: Expression, lookup: ValueLookup, framework: Framework
 ) -> list[ExpressionProblem]:
     """As ``list_form_problems``, by the rules of a derived value: it reads results and the
-    measures ``framework_name`` provides."""
+    measures and built-ins ``framework`` declares."""
     held = list(iterate_references(expression))
     errors = _list_reference_errors(held, lookup)
     if errors:
         return errors
     try:
-        build_derived_shape(expression, lookup, framework_name)
+        build_derived_shape(expression, lookup, framework)
     except ConstraintCheckError as refusal:
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
     return _list_matched_problems(held, lookup)
@@ -123,14 +124,14 @@ def list_syntax_problems(constraints: Sequence[CustomConstraint]) -> list[Constr
 
 
 def list_derived_syntax_problems(
-    derived_values: Sequence[DerivedValue], framework_name: str
+    derived_values: Sequence[DerivedValue], framework: Framework
 ) -> list[ConstraintProblem]:
-    """What the shared grammar refuses, and each measure ``framework_name`` does not
-    provide, for a framework that offers no lookup."""
+    """What the shared grammar refuses, and each measure ``framework`` does not declare,
+    for a framework that offers no lookup."""
     problems = []
     for index, held in enumerate(derived_values):
         try:
-            validate_derived_measures(parse_derived_value(held.expression), framework_name)
+            validate_derived_measures(parse_derived_value(held.expression), framework)
         except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
             problems.append(_build_refusal(index, held.name, refusal))
     return problems

@@ -16,7 +16,6 @@ from tz_ps_durable_runner import (
     submit_measures_backfill,
 )
 from tz_ps_durable_runner.runtime import write_missing_measures_durably
-from tz_ps_expressions import measures
 from tz_ps_models import (
     JobStatus,
     MeasureFailure,
@@ -147,11 +146,10 @@ def run_holding_one_measure(
     """The old run once a backfill gave it the one measure PyPSA then declared. Only this
     process reads the patched declarations; the solve process works out what it is asked."""
     with monkeypatch.context() as patched:
-        patched.setattr(
-            measures,
-            "MEASURES",
-            tuple(measure for measure in measures.MEASURES if measure.name == HELD),
+        held = tuple(
+            measure for measure in tz_ps_pypsa.PyPSAFramework().measures if measure.name == HELD
         )
+        patched.setattr(tz_ps_pypsa.PyPSAFramework, "measures", property(lambda _: held))
         backfill.write_missing_measures(old_run)
     return old_run
 

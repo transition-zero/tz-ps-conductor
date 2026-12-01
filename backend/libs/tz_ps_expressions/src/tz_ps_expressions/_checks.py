@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -30,7 +31,6 @@ from tz_ps_expressions._tree import (
     find_start,
 )
 from tz_ps_expressions.errors import ConstraintCheckError
-from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 
 _NAME_KEY = "name"
 _WHERE = "where"
@@ -64,7 +64,7 @@ _SCALAR = _Checked(Shape(has_components=False, has_time=False), None, None)
 @dataclass(frozen=True)
 class _Rules:
     lookup: ExpressionLookup
-    derived_on: str | None = None
+    derived_on: Framework | None = None
     """The framework a derived value is read on, or None for a constraint."""
 
 
@@ -79,11 +79,13 @@ def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -
     return _build_combined(left, right, parsed.sense_position, parsed.sense_end).shape
 
 
-def build_derived_shape(expression: Expression, lookup: ExpressionLookup, framework: str) -> Shape:
+def build_derived_shape(
+    expression: Expression, lookup: ExpressionLookup, framework: Framework
+) -> Shape:
     """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
-    It reads results and the measures ``framework`` provides, and multiplies or divides
-    anything, since it is evaluated after the solve. Raises ``ConstraintCheckError`` at the
-    first construct it refuses."""
+    It reads results and the measures and built-ins ``framework`` declares, and multiplies
+    or divides anything, since it is evaluated after the solve. Raises
+    ``ConstraintCheckError`` at the first construct it refuses."""
     checked = _build_checked_value(expression, _Rules(lookup, framework))
     if checked.hours not in (None, 0, 1):
         raise _build_error("hours_result", find_start(expression), expression.end)
@@ -204,7 +206,9 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     function = node.function
     collapsing = list_functions("collapsing")
     inputs_only = list_functions("inputs_only")
-    is_result = function in list_functions("results")
+    is_result = function in list_functions("results") or (
+        rules.derived_on is not None and _find_declared(rules.derived_on, function) is not None
+    )
     if is_result and rules.derived_on is None:
         raise _build_error("measure", node.position, node.end, function=function)
     if function in list_functions("run_level"):
@@ -283,7 +287,7 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
     return replace(checked, hours=condition_hours if hours is None else hours)
 
 
-def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checked:
+def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _Checked:
     """A measure is stored per component, so it takes a selection of components, or none
     for every component that holds it."""
     function = node.function
@@ -317,24 +321,33 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: str) -> _Checke
     return _Checked(Shape(has_components, measure.is_over_time), None, names, hours)
 
 
-def _get_measure(node: Call, framework: str) -> Measure:
-    measure = find_measure(node.function) or find_built_in(node.function)
-    if measure is None:
+def _find_declared(framework: Framework, function: str) -> Measure | None:
+    return framework.find_measure(function) or framework.find_built_in(function)
+
+
+def _get_measure(node: Call, framework: Framework) -> Measure:
+    measure = _find_declared(framework, node.function)
+    if measure is not None:
+        return measure
+    elsewhere = [
+        declared
+        for other in Framework.list_frameworks()
+        if (declared := _find_declared(other, node.function)) is not None
+    ]
+    if not elsewhere:
         raise _build_error("not_yet", node.position, node.end, function=node.function)
-    if framework.strip().lower() not in measure.frameworks:
-        raise _build_error(
-            "no_prices" if measure.is_priced else "unavailable",
-            node.position,
-            node.end,
-            function=node.function,
-            framework=framework,
-        )
-    return measure
+    raise _build_error(
+        "no_prices" if any(declared.is_priced for declared in elsewhere) else "unavailable",
+        node.position,
+        node.end,
+        function=node.function,
+        framework=framework.name,
+    )
 
 
-def validate_derived_measures(expression: Expression, framework: str) -> None:
+def validate_derived_measures(expression: Expression, framework: Framework) -> None:
     """Raises ``ConstraintCheckError`` at the first call of a result that ``framework``
-    does not provide, for a framework that cannot check a derived value's names."""
+    does not declare, for a framework that cannot check a derived value's names."""
     match expression:
         case Negation(operand=operand) | LogicalNot(operand=operand):
             validate_derived_measures(operand, framework)
@@ -346,7 +359,8 @@ def validate_derived_measures(expression: Expression, framework: str) -> None:
             validate_derived_measures(left, framework)
             validate_derived_measures(right, framework)
         case Call(function=function, arguments=arguments):
-            if function in list_functions("results") - list_functions("run_level"):
+            is_result = function in list_functions("results") or _find_declared(framework, function)
+            if is_result and function not in list_functions("run_level"):
                 _get_measure(expression, framework)
             for argument in arguments:
                 validate_derived_measures(argument, framework)

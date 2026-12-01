@@ -47,7 +47,7 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
+from tz_ps_expressions import list_run_level_built_ins
 from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
@@ -74,6 +74,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LocatedMessage,
+    Measure,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -238,6 +239,8 @@ from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
+    list_undeclared_measures,
+    validate_measure_names,
 )
 from tz_ps_http.multipart import (
     FORM_MEDIA_TYPE,
@@ -3724,25 +3727,25 @@ def get_framework_measures(
 ) -> schemas.FrameworkMeasures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkMeasures(
-        measures=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_measures(found.name)
-        ],
-        built_ins=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_built_ins(found.name)
-        ],
+        measures=[_build_measure_description(held) for held in found.measures],
+        built_ins=[_build_measure_description(held) for held in _list_built_ins(found)],
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
+def _list_built_ins(framework: Framework) -> list[Measure]:
+    money_unit = framework.money_unit
+    run_level = () if money_unit is None else list_run_level_built_ins(money_unit)
+    return [*framework.built_ins, *run_level]
+
+
+def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
         arguments=list(measure.arguments),
         description=measure.description,
-        unit=measure.get_unit(framework),
+        unit=measure.unit,
         dimensions=[Dimension(held) for held in measure.dimensions],
         component_types=(
             None if measure.component_types is None else sorted(measure.component_types)
@@ -4469,22 +4472,27 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
-    measures, _ = _read_run_measures(run_id, body, runner)
+    measures, _ = _read_run_measures(run_id, body, runner, refuses_undeclared=True)
     return measures
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner
+    run_id: str, body: schemas.MeasureQuery, runner: Runner, *, refuses_undeclared: bool
 ) -> tuple[schemas.RunMeasures, str]:
-    """The run's measures, and the name of the framework its network is on."""
+    """The run's measures, and the name of the framework its network is on. A name its
+    framework does not declare is refused where ``refuses_undeclared``, and left out
+    otherwise."""
     key, version = runner.get_authored_version(run_id)
     try:
         status = read_measure_status(runner.networks, key, version, runner.solvers)
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
+    framework = get_framework_or_fallback(table.framework_name)
+    if refuses_undeclared:
+        validate_measure_names(list_undeclared_measures(body, framework))
     measures = build_run_measures(
-        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+        run_id, body, table, framework, status.computing, build_unavailable_measures(status.failed)
     )
     return measures, table.framework_name
 
@@ -4586,7 +4594,7 @@ def compare_runs(
     views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
     readings = []
     for run_id in body.runs:
-        measures, framework = _read_run_measures(run_id, body, runner)
+        measures, framework = _read_run_measures(run_id, body, runner, refuses_undeclared=False)
         view = views[run_id]
         readings.append(
             RunReading(
@@ -4596,6 +4604,15 @@ def compare_runs(
                 derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
             )
         )
+    validate_measure_names(
+        [
+            name
+            for name in body.measures
+            if not any(
+                held.name == name for reading in readings for held in reading.measures.measures
+            )
+        ]
+    )
     return build_run_comparison(body, readings)
 
 

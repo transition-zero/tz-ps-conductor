@@ -33,6 +33,7 @@ from tz_ps_models.expressions import (
     Quantity,
     Reference,
 )
+from tz_ps_models.framework import ComponentModelFramework
 
 logger = logging.getLogger(__name__)
 
@@ -94,12 +95,13 @@ def list_derived_value_problems(
     if not derived_values:
         return []
     if not Framework.is_registered(model.framework_name):
-        return tz_ps_expressions.list_derived_syntax_problems(derived_values, model.framework_name)
+        unregistered = ComponentModelFramework(model.framework_name)
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, unregistered)
     framework = model.framework
     lookup = framework.find_value_lookup(model)
     if lookup is None:
-        return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework.name)
-    return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework.name)
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, framework)
+    return tz_ps_expressions.list_derived_value_problems(derived_values, lookup, framework)
 
 
 def validate_expression_names(
@@ -118,7 +120,7 @@ def validate_expression_names(
     lookup = framework.find_value_lookup(model)
     if lookup is None:
         return
-    problems = tz_ps_expressions.list_derived_form_problems(expression, lookup, framework.name)
+    problems = tz_ps_expressions.list_derived_form_problems(expression, lookup, framework)
     errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
     if errors:
         raise tz_ps_expressions.ConstraintCheckError(
@@ -126,23 +128,25 @@ def validate_expression_names(
         )
 
 
-def has_result_reference(expression: tz_ps_expressions.Expression, source: ValueSource) -> bool:
+def has_result_reference(
+    expression: tz_ps_expressions.Expression, source: ValueSource, framework: Framework
+) -> bool:
     """Whether the expression reads something only a successful solve gives: a measure, the
     objective, or an attribute the solve sets. A capacity such as ``Generator.p_nom`` is a
     variable, and after a solve it reads the capacity the solve chose."""
     calls = tz_ps_expressions.iterate_calls(expression)
-    if any(is_result_function(call.function) for call in calls):
+    if any(is_result_function(call.function, framework) for call in calls):
         return True
     references = tz_ps_expressions.iterate_references(expression)
     return any(_is_result_attribute(reference, source) for reference in references)
 
 
-def is_result_function(function: str) -> bool:
+def is_result_function(function: str, framework: Framework) -> bool:
     if function == _OBJECTIVE:
         return True
     return (
-        tz_ps_expressions.find_measure(function) is not None
-        or tz_ps_expressions.find_built_in(function) is not None
+        framework.find_measure(function) is not None
+        or framework.find_built_in(function) is not None
     )
 
 

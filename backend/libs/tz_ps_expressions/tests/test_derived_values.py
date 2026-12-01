@@ -9,13 +9,20 @@ from tz_ps_expressions import (
     parse_derived_value,
     validate_derived_measures,
 )
+from tz_ps_models import Framework
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
     Quantity,
     Selection,
 )
+from tz_ps_models.framework import ComponentModelFramework
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.paths import REPOSITORY
+
+_PYPSA = PyPSAFramework()
+_CALLIOPE = ComponentModelFramework("calliope")
+"""A framework that declares none of PyPSA's measures, as Calliope declares no price."""
 
 CASES = REPOSITORY / "contracts" / "grammar" / "cases.json"
 
@@ -41,7 +48,7 @@ class _Lookup:
         return list(quantity.filters[0].values) if quantity.filters else ["gas", "wind"]
 
 
-def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = False) -> str:
+def _refusal_of(text: str, framework: Framework = _PYPSA, *, has_network: bool = False) -> str:
     with pytest.raises(ConstraintCheckError) as raised:
         build_derived_shape(parse_derived_value(text), _Lookup(has_network=has_network), framework)
     return f"{raised.value.position}-{raised.value.end}: {raised.value.message}"
@@ -62,7 +69,7 @@ def _refusal_of(text: str, framework: str = "pypsa", *, has_network: bool = Fals
 )
 def test_a_derived_value_counts_the_hours_of_each_snapshot_consistently(text: str) -> None:
     # Act
-    build_derived_shape(parse_derived_value(text), _Lookup(), "pypsa")
+    build_derived_shape(parse_derived_value(text), _Lookup(), _PYPSA)
 
 
 @pytest.mark.parametrize(
@@ -108,16 +115,22 @@ def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
 
 
 def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
+    # Arrange
+    Framework.register(_PYPSA)
+
     # Act
-    found = _refusal_of("2 * curtailment(Generator)", "calliope")
+    found = _refusal_of("2 * curtailment(Generator)", _CALLIOPE)
 
     # Assert
     assert found == "4-26: `curtailment` isn't available on calliope."
 
 
 def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
+    # Arrange
+    Framework.register(_PYPSA)
+
     # Act
-    found = _refusal_of("revenue(Generator) + market_value(Generator)", "calliope")
+    found = _refusal_of("revenue(Generator) + market_value(Generator)", _CALLIOPE)
 
     # Assert
     assert found == "0-18: calliope has no prices, so `revenue` isn't available."
@@ -137,5 +150,5 @@ def test_a_measure_aligns_by_component_with_the_other_side() -> None:
 def test_objective_is_read_on_any_framework() -> None:
     # Act
     validate_derived_measures(
-        parse_derived_value("objective() / total_timestep_weight()"), "calliope"
+        parse_derived_value("objective() / total_timestep_weight()"), _CALLIOPE
     )

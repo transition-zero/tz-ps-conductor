@@ -36,8 +36,8 @@ Feature: Publishing the measures and built-ins a derived value may call
     Then the API answers 200
     And the framework's measures have rows for
       | name                      | component types    |
-      | optimal_capacity          | any                |
-      | installed_capacity        | any                |
+      | optimal_capacity          | Generator, Line, Link, Load, Process, ShuntImpedance, StorageUnit, Transformer |
+      | installed_capacity        | Generator, Line, Link, Load, Process, ShuntImpedance, StorageUnit, Transformer |
       | optimal_energy_capacity   | StorageUnit, Store |
       | installed_energy_capacity | StorageUnit, Store |
       | supply                    | any                |

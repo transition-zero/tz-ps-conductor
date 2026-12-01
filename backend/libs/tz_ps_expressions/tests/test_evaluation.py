@@ -10,10 +10,10 @@ import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
     DivisionByZeroError,
-    Measure,
     calculate_derived_value,
     parse_derived_value,
 )
+from tz_ps_models import Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -21,6 +21,9 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_pypsa import PyPSAFramework
+
+_PYPSA = PyPSAFramework()
 
 _FACTS = {
     "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
@@ -202,7 +205,7 @@ class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
 def _calculate(
     text: str, source: _Source | None = None
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
-    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), "pypsa")
+    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), _PYPSA)
     rows = [
         [float(value) if held else None for value, held in zip(values, is_held, strict=True)]
         for values, is_held in zip(cells.values.tolist(), cells.is_held.tolist(), strict=True)
@@ -638,7 +641,7 @@ def test_a_where_row_s_total_counts_the_hours_its_condition_holds_for() -> None:
     cells = calculate_derived_value(
         parse_derived_value('where(Generator["gas"].p > 5, Generator["gas"].p_nom_opt)'),
         _GeneratorsWeightedSource(),
-        "pypsa",
+        _PYPSA,
     )
 
     # Act
@@ -814,7 +817,7 @@ def test_a_row_s_total_adds_it_up_over_time_as_a_sum_does(
     text: str, totals: list[float | None]
 ) -> None:
     # Arrange
-    cells = calculate_derived_value(parse_derived_value(text), _GeneratorsWeightedSource(), "pypsa")
+    cells = calculate_derived_value(parse_derived_value(text), _GeneratorsWeightedSource(), _PYPSA)
 
     # Act
     found = cells.calculate_totals()
@@ -826,7 +829,7 @@ def test_a_row_s_total_adds_it_up_over_time_as_a_sum_does(
 def test_a_row_holding_no_cell_has_no_total() -> None:
     # Arrange
     cells = calculate_derived_value(
-        parse_derived_value("Generator.bus.marginal_price"), _Source(), "pypsa"
+        parse_derived_value("Generator.bus.marginal_price"), _Source(), _PYPSA
     )
 
     # Act

@@ -14,18 +14,14 @@ from tz_ps_expressions import (
     ConstraintSyntaxError,
     DivisionByZeroError,
     Expression,
-    Measure,
     Shape,
     build_derived_shape,
     calculate_derived_value,
-    find_built_in,
-    find_measure,
     iterate_calls,
     iterate_references,
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_expressions.measures import CALLIOPE, CURRENCY
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -33,6 +29,8 @@ from tz_ps_models import (
     TIME_KEY,
     Aggregate,
     ConstraintProblem,
+    Framework,
+    Measure,
     NetworkDocument,
     NetworkRecord,
     OverTime,
@@ -77,7 +75,7 @@ _BUS_KEY = "bus"
 
 _IDENTITY_KEYS = (COMPONENT_KEY, COMPONENT_TYPE_KEY)
 
-_INHERITING_FRAMEWORKS = frozenset({CALLIOPE})
+_INHERITING_FRAMEWORKS = frozenset({"calliope"})
 """Where a component's attribute can come from another component, as a Calliope TechNode
 reads its Tech's, which storage does not."""
 
@@ -103,7 +101,7 @@ def read_grouped_values(
     if not is_solved:
         values = values.build_without_results()
     selection = _find_selection(expression)
-    measure = _find_plain_measure(expression, query, selection, record, shape)
+    measure = _find_plain_measure(expression, query, selection, record, shape, values.framework)
     if measure is None:
         validate_cell_count(_calculate_cell_count(expression, values, record))
     # A read by time step builds a component × time grid wherever it is grouped.
@@ -126,7 +124,9 @@ def read_grouped_values(
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=run_id
-        if isinstance(run_id, str) and is_solved and has_result_reference(expression, values)
+        if isinstance(run_id, str)
+        and is_solved
+        and has_result_reference(expression, values, values.framework)
         else None,
         expression=query.expression,
         unit=_find_unit(expression, values, framework),
@@ -154,11 +154,11 @@ def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Ex
     """Refuses what saving the formula as a derived value refuses."""
     try:
         expression = parse_derived_value(text)
-        problems = list_derived_form_problems(expression, values.lookup, framework)
+        problems = list_derived_form_problems(expression, values.lookup, values.framework)
         error = next((held for held in problems if held.severity is ProblemSeverity.ERROR), None)
         if error is not None:
             raise ConstraintCheckError(error.message, error.position, error.end)
-        return expression, build_derived_shape(expression, values, framework)
+        return expression, build_derived_shape(expression, values, values.framework)
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         raise _build_refusal(refusal) from refusal
 
@@ -166,7 +166,9 @@ def _parse_checked(text: str, values: VersionValues, framework: str) -> tuple[Ex
 def _has_result_read(expression: Expression, values: VersionValues, framework: str) -> bool:
     """Whether only a solve gives what the formula reads: a measure, or an attribute the
     solve writes. A capacity is a variable with an input, so it reads that input."""
-    if any(is_result_function(call.function) for call in iterate_calls(expression)):
+    if any(
+        is_result_function(call.function, values.framework) for call in iterate_calls(expression)
+    ):
         return True
     for reference in iterate_references(expression):
         if not isinstance(reference, Quantity):
@@ -194,7 +196,7 @@ def _find_parameter(component_type: str, attribute: str, framework: str) -> Para
 
 def _calculate_cells(expression: Expression, values: VersionValues, framework: str) -> Cells:
     try:
-        return calculate_derived_value(expression, values, framework)
+        return calculate_derived_value(expression, values, values.framework)
     except DivisionByZeroError as refusal:
         raise _build_refusal(refusal) from refusal
 
@@ -217,6 +219,7 @@ def _find_plain_measure(
     selection: Selection | None,
     record: NetworkRecord,
     shape: Shape,
+    framework: Framework,
 ) -> Measure | None:
     """The measure a formula of one measure call reads, which storage groups, unless storage
     would answer otherwise than the engine, or would make a Python float of every value.
@@ -224,7 +227,7 @@ def _find_plain_measure(
     reads a yes/no attribute as null, and keeps a component one name selects."""
     if query.aggregate is not Aggregate.SUM or query.split_by_sign or _BUS_KEY in query.group_by:
         return None
-    measure = _find_measure_call(expression)
+    measure = _find_measure_call(expression, framework)
     if measure is None or not measure.is_per_component or not shape.has_components:
         return None
     if _is_read_by_step(measure, query) and COMPONENT_KEY in query.group_by:
@@ -275,10 +278,10 @@ def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
     )
 
 
-def _find_measure_call(expression: Expression) -> Measure | None:
+def _find_measure_call(expression: Expression, framework: Framework) -> Measure | None:
     if not isinstance(expression, Call) or expression.over is not None:
         return None
-    measure = find_measure(expression.function)
+    measure = framework.find_measure(expression.function)
     if measure is None:
         return None
     arguments = expression.arguments
@@ -352,7 +355,7 @@ def _read_measure_groups(
         grid = np.vstack([grid, np.full((len(held), grid.shape[1]), np.nan)])
         for column, key in enumerate(keys):
             key_values[key].extend(combination[column] for combination in held)
-    weighting = OBJECTIVE_WEIGHTING if measure.unit == CURRENCY else values.energy_weighting_name
+    weighting = OBJECTIVE_WEIGHTING if measure.is_money else values.energy_weighting_name
     cells = Cells(
         grid,
         ~np.isnan(grid),
@@ -409,7 +412,9 @@ def _calculate_cell_count(
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):
-        measure = find_measure(call.function) or find_built_in(call.function)
+        measure = values.framework.find_measure(call.function) or values.framework.find_built_in(
+            call.function
+        )
         if measure is None or not measure.is_per_component:
             continue
         grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
@@ -470,9 +475,9 @@ def _validate_key(
 
 
 def _find_unit(expression: Expression, values: VersionValues, framework: str) -> str | None:
-    measure = _find_measure_call(expression)
+    measure = _find_measure_call(expression, values.framework)
     if measure is not None:
-        return measure.get_unit(framework)
+        return measure.unit
     if not isinstance(expression, Quantity):
         return None
     parameter = _find_parameter(_find_owner(expression, values), expression.attribute, framework)

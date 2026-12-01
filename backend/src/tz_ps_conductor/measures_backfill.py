@@ -10,8 +10,8 @@ from typing import NamedTuple
 
 from tz_ps_datawarehouse import NetworkWarehouse
 from tz_ps_durable_runner import APPLICATION_VERSION
-from tz_ps_expressions import list_framework_measures
 from tz_ps_models import JobStatus, MeasureFailure, NetworkKey, RunValueKind, VersionId
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -98,9 +98,8 @@ def _read_unheld_measures(
         for failure in networks.list_measure_failures(key, version_id=version)
         if failure.application_version == APPLICATION_VERSION
     }
-    unheld = [
-        measure.name for measure in list_framework_measures(framework) if measure.name not in held
-    ]
+    declared = get_framework_or_fallback(framework).measures
+    unheld = [measure.name for measure in declared if measure.name not in held]
     return unheld, failed
 
 

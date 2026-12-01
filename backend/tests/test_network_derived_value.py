@@ -223,7 +223,9 @@ def test_an_unknown_attribute_is_not_read_as_a_result() -> None:
     assert values is not None
 
     # Act
-    is_result = has_result_reference(parse_derived_value("sum(Generator.p_nmo)"), values)
+    is_result = has_result_reference(
+        parse_derived_value("sum(Generator.p_nmo)"), values, values.framework
+    )
 
     # Assert
     assert is_result is False

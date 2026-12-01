@@ -9,7 +9,7 @@ from tz_ps_expressions import (
     list_derived_value_problems,
     list_quantity_match_counts,
 )
-from tz_ps_models import CustomConstraint, DerivedValue
+from tz_ps_models import CustomConstraint, DerivedValue, Framework
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -19,6 +19,8 @@ from tz_ps_models.expressions import (
     Quantity,
     Reference,
 )
+from tz_ps_models.framework import ComponentModelFramework
+from tz_ps_pypsa import PyPSAFramework
 
 _KINDS = {
     "p_nom": AttributeKind.VARIABLE,
@@ -132,9 +134,14 @@ def test_a_lookup_with_no_network_asks_it_nothing() -> None:
 
 
 def test_a_derived_value_reads_the_measures_of_its_framework() -> None:
+    # Arrange
+    Framework.register(PyPSAFramework())
+
     # Act
     problems = list_derived_value_problems(
-        [DerivedValue(name="built", expression="sum(supply(Generator))")], _Lookup(), "osemosys"
+        [DerivedValue(name="built", expression="sum(supply(Generator))")],
+        _Lookup(),
+        ComponentModelFramework("osemosys"),
     )
 
     # Assert

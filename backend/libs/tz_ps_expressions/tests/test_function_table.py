@@ -4,21 +4,18 @@ import json
 from typing import Any
 
 import pytest
+from tz_ps_calliope import CalliopeFramework
 from tz_ps_expressions import (
     ConstraintCheckError,
     build_derived_shape,
     parse_derived_value,
 )
 from tz_ps_expressions import _functions as functions
-from tz_ps_expressions.measures import (
-    BUILT_INS,
-    MEASURES,
-    RUN_LEVEL_BUILT_INS,
-)
 from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.paths import REPOSITORY
 
 TABLE = REPOSITORY / "contracts" / "grammar" / "functions.json"
@@ -48,7 +45,7 @@ class _Lookup:
 
 def _refusal_of(text: str) -> str:
     with pytest.raises(ConstraintCheckError) as raised:
-        build_derived_shape(parse_derived_value(text), _Lookup(), "pypsa")
+        build_derived_shape(parse_derived_value(text), _Lookup(), PyPSAFramework())
     return raised.value.message
 
 
@@ -60,10 +57,15 @@ def test_the_table_names_each_language_function_and_no_other() -> None:
     assert set(table["functions"]) == LANGUAGE_FUNCTIONS
 
 
-def test_the_table_lists_as_results_every_measure_and_built_in_but_total_timestep_weight() -> None:
+def test_the_table_lists_as_results_every_declared_measure_and_built_in_and_objective() -> None:
     # Arrange
-    named = [measure.name for measure in (*MEASURES, *BUILT_INS, *RUN_LEVEL_BUILT_INS)]
-    named.remove("total_timestep_weight")
+    frameworks = (PyPSAFramework(), CalliopeFramework())
+    declared = {
+        measure.name
+        for framework in frameworks
+        for measure in (*framework.measures, *framework.built_ins)
+    }
+    named = [*declared, "objective"]
 
     # Act
     results = json.loads(TABLE.read_text(encoding="utf-8"))["results"]

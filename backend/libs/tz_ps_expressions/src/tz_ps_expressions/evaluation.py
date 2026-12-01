@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
+from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import (
     AttributeKind,
     Cells,
@@ -43,7 +44,6 @@ from tz_ps_expressions._tree import (
     Operator,
 )
 from tz_ps_expressions.errors import DivisionByZeroError
-from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
 
 _SOLVED_SUFFIX = "_opt"
 
@@ -58,15 +58,15 @@ _SOLVED_CAPACITY = "p_nom_opt"
 _DISPATCH = "p"
 _OBJECTIVE_WEIGHTING = "objective"
 _PRICE = ("Bus", "marginal_price")
-"""PyPSA averages a bus's price and money over time by the objective weighting, and every
+"""A bus's price, like money, is averaged over time by the objective weighting, and every
 other value by the weighting that counts energy."""
 _OPEX = "opex"
 _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
-"""Each event and its cost. PyPSA charges a start-up or a shut-down once, however many hours
-its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and PyPSA's
-mean of ``opex`` divides it by the number of snapshots."""
+"""Each event and its cost. A start-up or a shut-down is charged once, however many hours
+its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and a mean
+of ``opex`` divides it by the number of snapshots."""
 _CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
-"""``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
+"""With no selection ``curtailment`` reads every component of each
 of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
 that lacks one is a gap."""
 
@@ -124,18 +124,21 @@ class ValueSource(ExpressionLookup, Protocol):
         ...
 
 
-def calculate_derived_value(expression: Expression, source: ValueSource, framework: str) -> Cells:
+def calculate_derived_value(
+    expression: Expression, source: ValueSource, framework: Framework
+) -> Cells:
     """Raises ``ConstraintCheckError`` where ``build_derived_shape`` refuses the expression
     on ``source``, so the cells always take the shape the check gives, and
     ``DivisionByZeroError`` where a held cell is divided by zero, unless it is in a cell
     that ``where`` leaves out."""
     build_derived_shape(expression, source, framework)
-    return _Calculation(source).build(expression)
+    return _Calculation(source, framework).build(expression)
 
 
 class _Calculation:
-    def __init__(self, source: ValueSource) -> None:
+    def __init__(self, source: ValueSource, framework: Framework) -> None:
         self._source = source
+        self._framework = framework
         self._taken: _Taken | None = None
         self._is_in_mean = False
 
@@ -242,7 +245,8 @@ class _Calculation:
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
             case "where":
                 return self._build_where(node.arguments)
-        if node.function in list_functions("results"):
+        framework = self._framework
+        if framework.find_measure(node.function) or framework.find_built_in(node.function):
             return self._build_measure(node)
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
@@ -381,7 +385,7 @@ class _Calculation:
     def _build_measure(self, node: Call) -> Cells:
         selection = node.arguments[0] if node.arguments else None
         assert selection is None or isinstance(selection, Selection)
-        measure = find_measure(node.function)
+        measure = self._framework.find_measure(node.function)
         if measure is not None:
             cells = self._read_measure(measure.name, selection)
         else:
@@ -430,12 +434,12 @@ class _Calculation:
         )
 
     def _read_measure(self, name: str, selection: Selection | None) -> Cells:
-        measure = find_measure(name)
+        measure = self._framework.find_measure(name)
         assert measure is not None
         cells = self._source.read_measure(measure, selection)
         if not cells.has_time:
             return cells
-        energy = self._build_energy(cells, is_money=measure.unit == CURRENCY)
+        energy = self._build_energy(cells, is_money=measure.is_money)
         if name != _OPEX or not self._is_in_mean:
             return energy
         return replace(energy, once=self._read_once_costs(cells))
@@ -605,8 +609,8 @@ def _build_one_name(cells: Cells) -> Cells:
 
 
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
-    """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
-    does."""
+    """A value that reads a bus's price keeps the price's weighting, as a measure of
+    revenue does."""
     if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
         return right
     return left

@@ -5,8 +5,15 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import cast
 
-from tz_ps_expressions import Measure, find_measure, list_framework_measures
-from tz_ps_models import MeasureFailure, RunValueGroup, RunValuesQuery, RunValueTable
+from fastapi.exceptions import RequestValidationError
+from tz_ps_models import (
+    Framework,
+    Measure,
+    MeasureFailure,
+    RunValueGroup,
+    RunValuesQuery,
+    RunValueTable,
+)
 
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_http.schemas import (
@@ -38,18 +45,39 @@ def build_unavailable_measures(failures: Sequence[MeasureFailure]) -> list[Unava
     ]
 
 
+def validate_measure_names(names: Sequence[str]) -> None:
+    """Raises the 422 the body's own validation would, for each name in ``names``."""
+    if names:
+        raise RequestValidationError(
+            [
+                {
+                    "loc": ("body", "measures"),
+                    "msg": f"no measure is called {', '.join(map(repr, names))}",
+                    "type": "value_error",
+                }
+            ]
+        )
+
+
+def list_undeclared_measures(body: MeasureQuery, framework: Framework) -> list[str]:
+    return [name for name in body.measures if framework.find_measure(name) is None]
+
+
 def build_run_measures(
     run_id: str,
     body: MeasureQuery,
     table: RunValueTable,
+    framework: Framework,
     measures_computing: Sequence[str],
     measures_unavailable: Sequence[UnavailableMeasure],
 ) -> RunMeasures:
-    """Every measure asked for, or every one the run's framework provides, each with its
-    unit, whether or not the run holds any of it."""
-    measures = [
-        measure for name in body.measures if (measure := find_measure(name)) is not None
-    ] or list_framework_measures(table.framework_name)
+    """Each measure asked for that the run's framework declares, or every one it declares
+    where none is asked for, each with its unit, whether or not the run holds any of it."""
+    measures = (
+        [measure for name in body.measures if (measure := framework.find_measure(name))]
+        if body.measures
+        else list(framework.measures)
+    )
     return RunMeasures(
         run_id=run_id,
         timesteps=list(table.timesteps),
@@ -65,7 +93,7 @@ def _build_measure_values(
 ) -> MeasureValues:
     return MeasureValues(
         name=measure.name,
-        unit=measure.get_unit(table.framework_name),
+        unit=measure.unit,
         dimensions=list(measure.dimensions),
         rows=[
             _build_row(body.group_by, group) for group in table.groups if group.name == measure.name

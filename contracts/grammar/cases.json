@@ -1311,10 +1311,30 @@
     ],
     "measures": {
       "optimal_capacity": {
-        "over_time": false
+        "over_time": false,
+        "component_types": [
+          "Generator",
+          "Line",
+          "Link",
+          "Load",
+          "Process",
+          "ShuntImpedance",
+          "StorageUnit",
+          "Transformer"
+        ]
       },
       "installed_capacity": {
-        "over_time": false
+        "over_time": false,
+        "component_types": [
+          "Generator",
+          "Line",
+          "Link",
+          "Load",
+          "Process",
+          "ShuntImpedance",
+          "StorageUnit",
+          "Transformer"
+        ]
       },
       "optimal_energy_capacity": {
         "over_time": false,
