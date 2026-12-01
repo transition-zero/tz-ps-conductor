@@ -628,9 +628,7 @@ export class SettingsController {
 			canonical(gurobi.solversFolder),
 			canonical(expandHome(licence, home, platform)),
 		);
-		return relative !== "" &&
-			!relative.startsWith("..") &&
-			!path.isAbsolute(relative)
+		return relative !== "" && !leavesFolder(relative)
 			? "Keep the licence file outside Conductor's Gurobi folder"
 			: undefined;
 	}
@@ -691,14 +689,21 @@ function installedVersion(
 		: undefined;
 }
 
-/** The real path of `folder`, or of its nearest existing ancestor with the rest joined
- * on, so a path that does not exist yet still compares equal to one that does. */
 /** Whether `child` is `folder` or inside it. */
 function isWithin(child: string, folder: string): boolean {
-	const relative = path.relative(folder, child);
-	return !relative.startsWith("..") && !path.isAbsolute(relative);
+	return !leavesFolder(path.relative(folder, child));
 }
 
+function leavesFolder(relative: string): boolean {
+	return (
+		relative === ".." ||
+		relative.startsWith(`..${path.sep}`) ||
+		path.isAbsolute(relative)
+	);
+}
+
+/** The real path of `folder`, or of its nearest existing ancestor with the rest joined
+ * on, so a path that does not exist yet still compares equal to one that does. */
 function canonical(folder: string): string {
 	const resolved = path.resolve(folder);
 	try {

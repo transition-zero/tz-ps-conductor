@@ -1445,3 +1445,37 @@ test("does not delete an obsolete folder that holds the package folder the save 
 	expect(support.removed).toEqual([]);
 	expect(readConfig().gurobi.package_path).toBe(vendored);
 });
+
+test("does not delete an obsolete folder that holds a package folder whose name starts with two dots", async () => {
+	// Arrange
+	const old = gurobiFolder("gurobipy-13.0.1-cp313");
+	writeGurobiConfig(old, licenceFile());
+	const vendored = path.join(old, "..vendor");
+	mkdirSync(vendored);
+	const support = gurobiSupport();
+	const { controller } = control({ gurobi: support });
+
+	// Act
+	await controller.save({ "gurobi.package_path": vendored });
+
+	// Assert
+	expect(support.removed).toEqual([]);
+	expect(readConfig().gurobi.package_path).toBe(vendored);
+});
+
+test("refuses a licence file inside a folder whose name starts with two dots", async () => {
+	// Arrange
+	const { controller } = control({ gurobi: gurobiSupport() });
+	const dotted = path.join(solversFolder(), "..vendor");
+	mkdirSync(dotted, { recursive: true });
+
+	// Act
+	const refused = controller.gurobiLicenceError(
+		path.join(dotted, "gurobi.lic"),
+	);
+
+	// Assert
+	expect(refused).toBe(
+		"Keep the licence file outside Conductor's Gurobi folder",
+	);
+});
