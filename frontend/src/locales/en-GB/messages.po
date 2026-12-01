@@ -7392,10 +7392,6 @@ msgstr "Show the solver log"
 msgid "Show the top {top}"
 msgstr "Show the top {top}"
 
-#: src/features/visualisation/filter-values.tsx
-msgid "Showing {limit} of {matched}. Search to find the rest."
-msgstr "Showing {limit} of {matched}. Search to find the rest."
-
 #: src/features/components/import-dialog.tsx
 msgid "Showing {shown} of {of}"
 msgstr "Showing {shown} of {of}"

@@ -21,7 +21,6 @@ import { Label } from "@/ui/label";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 import { ScrollArea } from "@/ui/scroll-area";
 
-const SHOWN = 60;
 const CHIPS = 4;
 
 export interface FilterValuesProps {
@@ -117,14 +116,12 @@ export function FilterValues({
 					(value ?? "").toLocaleLowerCase().includes(needle),
 			)
 		: options;
-	const shown = matches.slice(0, SHOWN);
 	const chosen = new Set(values);
 	const toggle = (value: string | null, on: boolean) =>
 		onChange(on ? [...values, value] : values.filter((each) => each !== value));
 	const total = i18n.number(options.length);
 	const selected = i18n.number(values.length);
 	const matched = i18n.number(matches.length);
-	const limit = i18n.number(SHOWN);
 	const empty = values.length === 0;
 	const id = useId();
 	const keyOf = (value: string | null) =>
@@ -225,7 +222,7 @@ export function FilterValues({
 				</div>
 				<ScrollArea className="flex max-h-80 min-h-0 flex-col">
 					<div className="flex flex-col py-1">
-						{shown.map(({ value, label, count }, at) => (
+						{matches.map(({ value, label, count }, at) => (
 							<Label
 								key={keyOf(value)}
 								className="cursor-pointer gap-2.5 px-3 py-1.5 font-normal hover:bg-accent"
@@ -274,11 +271,6 @@ export function FilterValues({
 						{counted.isError && (
 							<p className="px-3 py-2 text-muted-foreground text-xs">
 								{t`The counts could not be read.`}
-							</p>
-						)}
-						{matches.length > SHOWN && (
-							<p className="px-3 py-2 text-muted-foreground text-xs">
-								{t`Showing ${limit} of ${matched}. Search to find the rest.`}
 							</p>
 						)}
 					</div>
