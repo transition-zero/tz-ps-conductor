@@ -75,6 +75,7 @@ import {
 	exportShown,
 	gridFields,
 	inDeclaredOrder,
+	isResultColumn,
 	isStatisticName,
 	outputKeysOf,
 	outputSeriesOf,
@@ -725,7 +726,11 @@ export function ComponentsPageCard({
 		// A version with no solve lists none of the outputs Results or Statistics store.
 		solved || description.data === undefined
 			? undefined
-			: { names: listedNames, identity },
+			: {
+					names: listedNames,
+					identity,
+					isResult: (name) => isResultColumn(description.data, name),
+				},
 	);
 	const views = useMemo(() => {
 		const source = {
@@ -770,12 +775,20 @@ export function ComponentsPageCard({
 			? [[view, columns] as const]
 			: [],
 	);
-	const matchedViews = showsGrid
-		? matchingViews(chosen, visible, listedNames, pickable, [
-				"default",
-				defaults,
-			])
-		: undefined;
+	// A stored statistic is not listed yet, so the choice would read as another view.
+	const statisticsPending =
+		solved &&
+		measuresOff === undefined &&
+		!statisticsFailed &&
+		!statisticsKnown &&
+		[...visible].some(isStatisticName);
+	const matchedViews =
+		showsGrid && !statisticsPending
+			? matchingViews(chosen, visible, listedNames, pickable, [
+					"default",
+					defaults,
+				])
+			: undefined;
 	// The export writes `name` too, which `fields` never holds.
 	const besideCount = (shows: (field: string) => boolean) =>
 		Object.entries(globals?.beside ?? {}).reduce(
@@ -798,7 +811,7 @@ export function ComponentsPageCard({
 		{ view: "default" as const, count: countShown(defaults) },
 	];
 	const pickView = (picked: PickedView) =>
-		choose(pickable.find(([each]) => each === picked)?.[1]);
+		choose(pickable.find(([each]) => each === picked)?.[1], true);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
 	const showsStatistic = solved && [...visible].some(isStatisticName);

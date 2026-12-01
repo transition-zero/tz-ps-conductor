@@ -59,6 +59,9 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   entry.
 - **Before a succeeded solve** the output and statistic columns are not listed, and
   Results and Statistics are disabled with "Solve the network to see results."
+- **While Statistics reads "Loading…"** and the stored choice names a statistic, the
+  trigger names no view, as while the type's fields load: the statistic is not listed
+  yet, so the choice would read as another view.
 - **Matching** compares the stored set with each pickable view over every column the grid
   lists (inputs, and after a solve outputs and statistics), so an output ticked beside
   the inputs reads Custom. Picking a view stores exactly its columns. Any choice a person
@@ -67,14 +70,20 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   type's description are both in. The old key is removed only once the new choice is
   stored, so where storage refuses it the old key stays for the choice that is.
 - **A stored choice a table cannot show is set aside.** The Map's component table reads
-  the same stored choice as the Components grid. A choice that names a column the table
-  does not list (an output or statistic) and holds no listed input outside the identity
+  the same stored choice as the Components grid. A choice that names an output or
+  statistic the table does not list, and holds no listed input outside the identity
   columns, as Results and Statistics store, shows the table its default columns instead,
-  and nothing is written from that read. The rule applies on the Map table always, and
-  on the Components grid while the version has no succeeded solve. A column a person
-  toggles then is stored with the names the table does not list, so the Components
-  grid's choice keeps its outputs. A choice that names nothing unlisted, such as every
-  column unticked on the Map, is shown as it is.
+  and nothing is written from that read. Any other name the table does not list, such as
+  a port no row sets now, leaves the choice shown as stored. The rule applies on the Map
+  table always, and on the Components grid while the version has no succeeded solve
+  (`useColumnChoice`, given the table's listed and identity columns).
+  - A view picked then is stored exactly, as decision 8 says, so the outputs do not
+    come back on a solved version.
+  - A column a person toggles then is stored with those outputs and statistics, so the
+    Components grid's choice keeps them.
+  - A column toggled so that no listed input outside the identity columns is left drops
+    those outputs and statistics, so the person's untick stands rather than the defaults
+    coming back.
 - **Export.** The Global constraints' results sit beside mu, so "CSV (all columns)"
   waits for their read, and "CSV (shown columns)" waits only while mu is shown.
 - **Default columns** is `defaultColumns`: inputs only.

@@ -21,7 +21,7 @@ export interface ExportMenuProps {
 	shownColumns: number;
 	allColumns: number;
 	disabled: boolean;
-	// The all-columns export alone waits, as on a read only it writes.
+	// Waits on reads only the all-columns export writes.
 	allColumnsDisabled: boolean;
 	onExport: (allColumns: boolean) => void;
 }

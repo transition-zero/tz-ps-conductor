@@ -1386,6 +1386,81 @@ test("on a version no solve wrote, a stored choice of the required fields and ou
 	]);
 });
 
+test("Essential picked on a version no solve wrote, over a Results choice set aside, reads Essential with no outputs once solved", async () => {
+	// Arrange
+	arrangeSolved();
+	await open();
+	await pick(/^Results/);
+	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	cleanup();
+	arrange({
+		fields: { generators: WITH_OUTPUT },
+		rows: { generators: ROWS },
+		series: SERIES,
+	});
+	await open();
+	await waitFor(() => expect(leafColumns()).toEqual(DEFAULTS));
+
+	// Act
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
+	cleanup();
+	arrangeSolved();
+	await open();
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
+});
+
+test("on a version no solve wrote, a stored choice naming a port no row sets shows as stored", async () => {
+	// Arrange
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2"]),
+	);
+
+	// Act
+	await openLinks([link()]);
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "bus0", "bus1"]);
+});
+
+test("while Statistics is loading, a stored choice naming a statistic names no view", async () => {
+	// Arrange
+	arrangeStatistics();
+	localStorage.setItem(
+		CHOICE,
+		JSON.stringify([
+			"measure:curtailment",
+			"measure:optimal_capacity",
+			"statistic:wind_share",
+		]),
+	);
+	const { held, release } = hold();
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.has("version")) await held;
+		}),
+	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
+	expect(screen.getByRole("button", { name: /^View\b/ })).toHaveAccessibleName(
+		"View",
+	);
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() =>
+		expect(viewButton()).toHaveAccessibleName("View: Statistics"),
+	);
+});
+
 test("the menu leaves Results out for a type with no output fields", async () => {
 	// Arrange
 	arrange({

@@ -15,7 +15,6 @@ export interface ViewSource {
 	// The output and statistic columns the grid lists once the version has a solve.
 	outputs: readonly FieldDescription[];
 	statistics: readonly FieldDescription[];
-	// From `identityColumns`.
 	identity: ReadonlySet<string>;
 }
 

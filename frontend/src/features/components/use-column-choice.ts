@@ -90,8 +90,8 @@ export interface OutputColumns {
 
 export interface ListedColumns {
 	names: ReadonlySet<string>;
-	// From `identityColumns`.
 	identity: ReadonlySet<string>;
+	isResult: (name: string) => boolean;
 }
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
@@ -99,9 +99,12 @@ export interface ListedColumns {
 // beside the defaults without storing them as a choice the person never made. The last
 // element is the choice as stored, undefined while there is none or it is set aside.
 //
-// Given `listed`, a choice that names a column the table does not list, and no listed
-// input outside the identity columns, as Results and Statistics store, is set aside for
-// `defaults`, and a choice made then keeps the names the table does not list.
+// Given `listed`, a choice that names an output or statistic the table does not list,
+// and no listed input outside the identity columns, as Results and Statistics store, is
+// set aside for `defaults`. A choice made `exactly`, as a view's, is stored as given.
+// Otherwise one made while the choice is set aside keeps those outputs and statistics,
+// and one left with no listed input outside the identity columns drops them, so it is
+// not set aside again.
 export function useColumnChoice(
 	framework: string,
 	type: string,
@@ -127,20 +130,31 @@ export function useColumnChoice(
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
-	const unlisted =
-		listed === undefined || visible === undefined
+	const unlisted = (columns: ReadonlySet<string> | undefined) =>
+		listed === undefined || columns === undefined
 			? []
-			: [...visible].filter((name) => !listed.names.has(name));
-	const setAside =
-		listed !== undefined &&
-		visible !== undefined &&
-		unlisted.length > 0 &&
-		[...visible].every(
-			(name) => !listed.names.has(name) || listed.identity.has(name),
+			: [...columns].filter(
+					(name) => !listed.names.has(name) && listed.isResult(name),
+				);
+	const holdsInput = (columns: ReadonlySet<string>) =>
+		listed === undefined ||
+		[...columns].some(
+			(name) => listed.names.has(name) && !listed.identity.has(name),
 		);
-	const choose = (next: ReadonlySet<string> | undefined) => {
-		const kept =
-			setAside && next !== undefined ? new Set([...next, ...unlisted]) : next;
+	const setAside =
+		visible !== undefined &&
+		unlisted(visible).length > 0 &&
+		!holdsInput(visible);
+	const choose = (next: ReadonlySet<string> | undefined, exactly = false) => {
+		let kept = next;
+		if (next !== undefined && !exactly && listed !== undefined) {
+			const results = new Set(unlisted(next));
+			kept = !holdsInput(next)
+				? new Set([...next].filter((name) => !results.has(name)))
+				: setAside
+					? new Set([...next, ...unlisted(visible)])
+					: next;
+		}
 		// A waiting old key would add its outputs to the choice made here once they are
 		// known, or come back as the whole choice when none is stored. Where the choice
 		// could not be stored, the old key stays for the one that is.

@@ -36,6 +36,7 @@ import {
 	defaultColumns,
 	gridFields,
 	inDeclaredOrder,
+	isResultColumn,
 	referenceFields,
 	type TypeSeries,
 } from "@/features/components/utils";
@@ -286,6 +287,7 @@ export function MapTable({
 				: {
 						names: new Set(fields.map((each) => each.name)),
 						identity: identityColumns(fields, typeItems ?? []),
+						isResult: (name: string) => isResultColumn(description.data, name),
 					},
 		[description.data, fields, typeItems],
 	);

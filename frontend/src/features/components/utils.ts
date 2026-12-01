@@ -1567,6 +1567,15 @@ export function statisticKind(name: string): StatisticKind | undefined {
 export const isStatisticName = (name: string) =>
 	statisticKind(name) !== undefined;
 
+/** Whether `name` is an output of the type, a member of an output family among them, or a statistic. */
+export const isResultColumn = (
+	description: ComponentTypeDescription,
+	name: string,
+) =>
+	isStatisticName(name) ||
+	description.fields.some((each) => each.is_output && each.name === name) ||
+	outputFamilyOf(description, name) !== undefined;
+
 export const measureColumn = (measure: string) => MEASURE + measure;
 
 export const customColumn = (statistic: string) => CUSTOM + statistic;

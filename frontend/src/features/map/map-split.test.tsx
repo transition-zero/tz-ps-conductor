@@ -1003,9 +1003,12 @@ test("a Link's choice from Results on the Components grid, its buses and an outp
 	serveNetwork({
 		fields: {
 			...FIELDS,
-			links: (FIELDS.links ?? []).map((each) =>
-				each.name.startsWith("bus") ? { ...each, references: toBus } : each,
-			),
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
 		},
 		rows: ROWS,
 		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
@@ -1069,6 +1072,30 @@ test("a column toggled on the table's defaults keeps the outputs the Components 
 	expect(new Set(JSON.parse(localStorage.getItem(key) ?? "[]"))).toEqual(
 		new Set(["v_nom", "marginal_price"]),
 	);
+});
+
+test("unticking every column the table lists over the Components grid's Results choice leaves the table without them", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^x/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+	await waitFor(() => expect(header(/^x/)).not.toBeInTheDocument());
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+	expect(JSON.parse(localStorage.getItem(key) ?? "")).toEqual([]);
 });
 
 test("Columns hides and shows a column", async () => {

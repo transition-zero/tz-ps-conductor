@@ -10,6 +10,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK, type } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -481,9 +482,21 @@ test("the old app's solved-grid choice keeps an expanded output member while the
 test("the old app's solved-grid choice keeps an expanded output member when the type's description answers after the rows", async () => {
 	// Arrange
 	arrangeLink();
+	const answered: string[] = [];
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
 	server.use(
+		http.get("*/projects/:project/networks/:name/components/:type", () => {
+			answered.push("rows");
+		}),
+		http.get("*/projects/:project/networks/:name/series\\:index", () => {
+			answered.push("series");
+		}),
 		http.get("*/frameworks/:framework/component-types/:type", async () => {
-			await delay(300);
+			await held;
+			answered.push("description");
 		}),
 	);
 	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));
@@ -491,12 +504,19 @@ test("the old app's solved-grid choice keeps an expanded output member when the 
 		`${LINK_CHOICE}#solved`,
 		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
 	);
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/links`,
+	});
+	await screen.findByRole("button", { name: /^View\b/ });
+	await waitFor(() => expect(answered).toEqual(["rows", "series"]));
+	await act(() => new Promise((done) => setTimeout(done, 50)));
 
 	// Act
-	await show("links", "Z1 to Z2");
+	release();
 
 	// Assert
 	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(answered).toEqual(["rows", "series", "description"]);
 	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
 		"bus0",
 		"bus1",
