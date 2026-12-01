@@ -288,7 +288,10 @@ function SeriesChipFace({
 	return (
 		<span className={chipLook(draft)} title={text}>
 			<ChartLineIcon className="size-3.5 shrink-0" />
-			<span className="truncate">{short}</span>
+			<span className="sr-only">{text}</span>
+			<span aria-hidden className="truncate">
+				{short}
+			</span>
 		</span>
 	);
 }
