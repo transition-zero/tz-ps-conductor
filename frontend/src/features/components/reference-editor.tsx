@@ -176,7 +176,7 @@ export function ReferenceEditor({
 								? typeof own === "string"
 									? own
 									: null
-								: query === ""
+								: query.trim() === ""
 									? null
 									: first?.name;
 					if (toRange === undefined) return;
@@ -242,6 +242,7 @@ export function ReferenceEditor({
 				value={typed === undefined ? picked : null}
 				inputValue={query ?? picked?.label ?? ""}
 				onInputValueChange={(text) => {
+					navigated.current = undefined;
 					if (!highlighting) searchedUnhighlighted.current = true;
 					if (text !== "") clearing.current.pending = false;
 					setQuery(text);

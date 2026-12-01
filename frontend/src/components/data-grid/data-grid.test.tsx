@@ -1783,6 +1783,30 @@ test("Shift+Tab from the first row with no range held goes to the header, as the
 	);
 });
 
+test("a Tab pressed straight after a range is made moves within it", async () => {
+	// Arrange
+	const user = userEvent.setup({ delay: null });
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await user.click(await screen.findByText("Alqueva"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Tab}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p1", "capacity")).toBe(true);
+});
+
 const READ_ONLY_MIDDLE: DataGridColumn<Plant>[] = [
 	{ field: "name", headerName: "Name", editable: true, editor: MovingEditor },
 	{ field: "capacity", headerName: "Capacity" },

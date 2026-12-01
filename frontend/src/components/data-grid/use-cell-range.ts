@@ -350,6 +350,7 @@ export function useCellRange<TRow>({
 		// clicked cell before the browser focused it.
 		function repaint() {
 			cached = null;
+			installTab();
 			if (repaintQueued.current) return;
 			repaintQueued.current = true;
 			setTimeout(() => {
@@ -358,14 +359,6 @@ export function useCellRange<TRow>({
 				if (grid === undefined || grid.isDestroyed()) return;
 				grid.refreshCells({ force: true });
 				const at = shown();
-				// Only while a range of more than one cell is held, since the hook has no
-				// answer that leaves the grid's own Tab at its edges as it was.
-				const wide =
-					at !== undefined && at.colIds.length * (at.bottom - at.top + 1) > 1;
-				if (wide !== tabbing) {
-					tabbing = wide;
-					grid.setGridOption("tabToNextCell", wide ? tabWithin : undefined);
-				}
 				const lit = at === undefined || at.allColumns ? NO_HEADS : at.colIds;
 				if (lit.join("\n") !== litHeads) {
 					litHeads = lit.join("\n");
@@ -411,6 +404,20 @@ export function useCellRange<TRow>({
 			return rowIndex == null || column == null
 				? fallback
 				: { rowIndex, column, rowPinned: null };
+		}
+
+		// Only while a range of more than one cell is held, since the hook has no answer
+		// that leaves the grid's own Tab at its edges as it was. Set at once, not in the
+		// deferred repaint, so a Tab pressed straight after a change sees it.
+		function installTab() {
+			const grid = api();
+			if (grid === undefined || grid.isDestroyed()) return;
+			const at = store.rectangle();
+			const wide =
+				at !== undefined && at.colIds.length * (at.bottom - at.top + 1) > 1;
+			if (wide === tabbing) return;
+			tabbing = wide;
+			grid.setGridOption("tabToNextCell", wide ? tabWithin : undefined);
 		}
 
 		function changed(moved: boolean) {
