@@ -19,7 +19,7 @@ import { CalendarRangeIcon } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@/ui/popover";
 
-type Edge = "from" | "to";
+type Edge = "from" | "to" | "fromDay" | "toDay";
 
 const HOUR = 3_600_000;
 const dayOf = (time: number) => Math.floor(time / DAY) * DAY;
@@ -132,34 +132,49 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 	const isoOf = (position: number) => new Date(timeAt(position)).toISOString();
 	const toInput = (position: number) =>
 		isoOf(position).slice(11, seconds ? 19 : 16);
+	const dayInput = (time: number) => new Date(time).toISOString().slice(0, 10);
 	// A time value carries seconds only when its step asks for them.
 	const parse = (position: number, value: string) =>
 		Date.parse(
 			`${isoOf(position).slice(0, 10)}T${value}${value.length > 5 ? "" : ":00"}Z`,
 		);
-	const onFrom = (value: string) => {
-		const at = parse(start, value);
-		if (Number.isNaN(at)) return;
+	const firstDay = dayOf(timeAt(0));
+	const lastDay = dayOf(timeAt(count - 1));
+	const onFrom = (at: number) =>
 		zoom(spanWindow(Math.min(fromIndex(at), fromMax), end, count));
-	};
-	const onTo = (value: string) => {
-		const at = parse(last, value);
-		if (Number.isNaN(at)) return;
+	const onTo = (at: number) =>
 		zoom(spanWindow(start, Math.max(toIndex(at), toMin) + 1, count));
+	const apply = (edge: Edge, value: string) => {
+		if (edge === "from" || edge === "to") {
+			const at = parse(edge === "from" ? start : last, value);
+			if (!Number.isNaN(at)) (edge === "from" ? onFrom : onTo)(at);
+			return;
+		}
+		// An unfinished date reads as "", and a date input lets a typed day past min or max through.
+		const day = Date.parse(`${value}T00:00Z`);
+		if (Number.isNaN(day) || day < firstDay || day > lastDay) return;
+		if (edge === "fromDay") onFrom(day);
+		else onTo(day + DAY - 1);
+		move(edge === "fromDay" ? 0 : 1)(new Date(day));
 	};
-	// A time input fires a change per typed digit, so a value applies once it is left.
+	// A date or time input fires a change per typed digit, so a value applies once it is left.
 	const commit = (edge: Edge) => {
 		const { [edge]: value, ...rest } = pending.current;
 		if (value === undefined) return;
 		keep(rest);
-		(edge === "from" ? onFrom : onTo)(value);
+		apply(edge, value);
+	};
+	const fromDay = picking ?? dayOf(timeAt(start));
+	const toDay = dayOf(timeAt(last));
+	const shown = (edge: Edge) => {
+		if (edge === "fromDay") return dayInput(fromDay);
+		if (edge === "toDay") return picking === null ? dayInput(toDay) : "";
+		return toInput(
+			edge === "to" ? last : picking === null ? start : fromIndex(picking),
+		);
 	};
 	const field = (edge: Edge) => ({
-		value:
-			draft[edge] ??
-			toInput(
-				edge === "to" ? last : picking === null ? start : fromIndex(picking),
-			),
+		value: draft[edge] ?? shown(edge),
 		disabled: picking !== null,
 		onChange: (event: { target: { value: string } }) =>
 			keep({ ...pending.current, [edge]: event.target.value }),
@@ -169,15 +184,6 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		},
 	});
 
-	const dateOf = (time: number) =>
-		i18n.date(new Date(time), {
-			day: "numeric",
-			month: "short",
-			year: "numeric",
-			timeZone: "UTC",
-		});
-	const fromDay = picking ?? dayOf(timeAt(start));
-	const toDay = dayOf(timeAt(last));
 	const days = Math.round((toDay - fromDay) / DAY) + 1;
 	const hours = Math.round((timeAt(last) - timeAt(start) + step) / HOUR);
 	const daysText = plural(days, { one: "# day", other: "# days" });
@@ -200,10 +206,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			endMonth={
 				new Date(side === 0 && apart ? addMonths(lastMonth, -1) : lastMonth)
 			}
-			disabled={[
-				{ before: new Date(dayOf(timeAt(0))) },
-				{ after: new Date(dayOf(timeAt(count - 1))) },
-			]}
+			disabled={[{ before: new Date(firstDay) }, { after: new Date(lastDay) }]}
 			month={new Date(months[side])}
 			onMonthChange={move(side)}
 			selected={{
@@ -222,7 +225,7 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		id: string,
 		label: string,
 		timeLabel: string,
-		day: string,
+		day: Edge,
 		time: Edge,
 	) => (
 		<Field>
@@ -230,11 +233,16 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			<div className="flex gap-2">
 				<Input
 					id={id}
-					readOnly
-					tabIndex={-1}
-					value={day}
-					placeholder={t`Pick a day`}
-					className={cn("flex-1", !day && "border-ring ring-2 ring-ring/25")}
+					type="date"
+					min={dayInput(firstDay)}
+					max={dayInput(lastDay)}
+					className={cn(
+						"flex-1 [&::-webkit-calendar-picker-indicator]:hidden",
+						day === "toDay" &&
+							picking !== null &&
+							"border-ring ring-2 ring-ring/25",
+					)}
+					{...field(day)}
 				/>
 				{hour && (
 					<Input
@@ -255,6 +263,8 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 			onOpenChange={(next, { reason }) => {
 				// A touch outside closes the popover before its input blurs.
 				if (!next && reason !== "escape-key") {
+					commit("fromDay");
+					commit("toDay");
 					commit("from");
 					commit("to");
 				}
@@ -290,14 +300,8 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 					{calendar(1)}
 				</div>
 				<div className="grid grid-cols-2 gap-6 border-t p-3">
-					{edge(fromId, t`From`, t`From time`, dateOf(fromDay), "from")}
-					{edge(
-						toId,
-						t`To`,
-						t`To time`,
-						picking === null ? dateOf(toDay) : "",
-						"to",
-					)}
+					{edge(fromId, t`From`, t`From time`, "fromDay", "from")}
+					{edge(toId, t`To`, t`To time`, "toDay", "to")}
 				</div>
 				<div className="flex items-center justify-between gap-3 border-t px-3 py-2">
 					<span aria-live="polite" className="text-muted-foreground">

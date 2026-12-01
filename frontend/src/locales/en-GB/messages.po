@@ -6160,10 +6160,6 @@ msgstr "Peak line loading"
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
 
-#: src/components/chart/time-window.tsx
-msgid "Pick a day"
-msgstr "Pick a day"
-
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
 msgstr "Pick again"

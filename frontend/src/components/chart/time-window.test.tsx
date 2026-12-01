@@ -62,6 +62,12 @@ const months = () =>
 	screen
 		.getAllByRole("combobox", { name: / month$/ })
 		.map((select) => (select as HTMLSelectElement).value);
+function setDay(label: string, value: string) {
+	const input = screen.getByLabelText(label);
+	fireEvent.change(input, { target: { value } });
+	fireEvent.blur(input);
+}
+
 const YEAR_2013 = stamps("2013-01-01T00:00", 365 * 24);
 
 test("the time window button shows the whole period's dates and no dot", () => {
@@ -100,8 +106,8 @@ test("two day clicks in different months set the window to those whole days", as
 
 	// Assert
 	expect(store.getState().window).toEqual({ offset: 4 * 24, length: 248 * 24 });
-	expect(screen.getByLabelText("From")).toHaveValue("5 Jan 2013");
-	expect(screen.getByLabelText("To")).toHaveValue("9 Sept 2013");
+	expect(screen.getByLabelText("From")).toHaveValue("2013-01-05");
+	expect(screen.getByLabelText("To")).toHaveValue("2013-09-09");
 	expect(screen.getByText("248 days · 5,952 hours")).toBeInTheDocument();
 });
 
@@ -116,6 +122,54 @@ test("a second day earlier than the first swaps them", async () => {
 	expect(store.getState().window).toEqual({ offset: 4 * 24, length: 248 * 24 });
 });
 
+test("a typed From day applies once it is entered, and moves its calendar there", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+	const from = screen.getByLabelText("From");
+
+	// Act
+	fireEvent.change(from, { target: { value: "2013-03-29" } });
+
+	// Assert
+	expect(store.getState().window).toBeNull();
+
+	// Act
+	fireEvent.keyDown(from, { key: "Enter" });
+
+	// Assert
+	expect(store.getState().window).toEqual({
+		offset: 87 * 24,
+		length: (365 - 87) * 24,
+	});
+	expect(months()).toEqual(["2", "11"]);
+});
+
+test("a typed To day ends the window on that day's last snapshot", async () => {
+	// Arrange
+	const store = await openWindow(YEAR_2013);
+
+	// Act
+	setDay("To", "2013-01-29");
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 0, length: 29 * 24 });
+	expect(months()).toEqual(["0", "1"]);
+});
+
+test("a typed day outside the snapshots, or left unfinished, is not applied", async () => {
+	// Arrange
+	const store = await openWindow(stamps("2013-01-03T00:00", 30 * 24));
+
+	// Act
+	setDay("From", "2013-01-02");
+	setDay("To", "");
+
+	// Assert
+	expect(store.getState().window).toBeNull();
+	expect(screen.getByLabelText("From")).toHaveValue("2013-01-03");
+	expect(screen.getByLabelText("To")).toHaveValue("2013-02-01");
+});
+
 test("the first day click asks for the end day and applies nothing", async () => {
 	// Arrange
 	const store = await openWindow(YEAR_2013);
@@ -124,7 +178,7 @@ test("the first day click asks for the end day and applies nothing", async () =>
 	await userEvent.click(day("3 January 2013"));
 
 	// Assert
-	expect(screen.getByLabelText("From")).toHaveValue("3 Jan 2013");
+	expect(screen.getByLabelText("From")).toHaveValue("2013-01-03");
 	expect(screen.getByLabelText("To")).toHaveValue("");
 	expect(screen.getByText("Now pick the end day.")).toBeInTheDocument();
 	expect(store.getState().window).toBeNull();
@@ -143,7 +197,7 @@ test("Escape between the two day clicks keeps the previous window", async () => 
 
 	// Assert
 	expect(store.getState().window).toEqual(before);
-	expect(screen.getByLabelText("From")).toHaveValue("5 Jan 2013");
+	expect(screen.getByLabelText("From")).toHaveValue("2013-01-05");
 });
 
 test("snapshots in one year offer a month menu and no year menu", async () => {
@@ -413,8 +467,8 @@ test("daily snapshots show their days, their size in days and no times", async (
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Assert
-	expect(screen.getByLabelText("From")).toHaveValue("1 Jan 2011");
-	expect(screen.getByLabelText("To")).toHaveValue("12 Jan 2011");
+	expect(screen.getByLabelText("From")).toHaveValue("2011-01-01");
+	expect(screen.getByLabelText("To")).toHaveValue("2011-01-12");
 	expect(screen.queryByLabelText("From time")).toBeNull();
 	expect(screen.queryByLabelText("To time")).toBeNull();
 	expect(screen.getByText("12 days")).toBeInTheDocument();
