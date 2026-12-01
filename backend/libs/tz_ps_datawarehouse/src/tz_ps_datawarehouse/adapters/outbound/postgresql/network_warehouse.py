@@ -803,13 +803,11 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             if not wanted:
                 return []
             rows = (
-                await connection.execute(build_rows_in_version_query(COMPONENTS, found.lineage))
+                await connection.execute(
+                    _references.build_held_component_keys_query(found.lineage, sorted(wanted))
+                )
             ).all()
-        return [
-            ComponentKey(component_type=row.component_type, name=row.name)
-            for row in rows
-            if (normalise_type_name(row.component_type), row.name) in wanted
-        ]
+        return [ComponentKey(component_type=row.component_type, name=row.name) for row in rows]
 
     async def list_unresolved_references(
         self,

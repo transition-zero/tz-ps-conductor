@@ -8,6 +8,7 @@ with the move of the write's work out of the routes, and each is pinned here.
 from __future__ import annotations
 
 from contextlib import ExitStack
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,9 +18,11 @@ from tests.steps.api_client import (
     components_url,
     create_network,
     create_project,
+    get,
     network_url,
     post,
 )
+from tz_ps_conductor import Project
 
 _BATCH = f"{network_url()}/components:batch"
 
@@ -259,3 +262,45 @@ def test_clearing_a_name_does_not_hide_the_other_attributes_it_cannot_clear(
             "operations[0].name",
             "operations[0].bus",
         }
+
+
+def test_a_delete_refused_by_a_referrer_another_writer_added_answers_the_stale_version(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """The route compares ``If-Match`` against the version it read, and the conductor then
+    reads the components of whatever version is current. A writer that attaches a generator
+    to the bus in between makes that refusal belong to a version the client never read, so
+    the client is told its own version is stale."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        current = _seed_a_generator_on_a_bus(client)
+        held = get(client, components_url("buses")).json()["items"]
+        assert [component["name"] for component in held] == ["zone_1"]
+        attached: list[str] = []
+        read = Project.get_network_without_series_values
+
+        def attach_a_generator_first(self: Project, *arguments: object, **named: object) -> Any:
+            if not attached:
+                attached.append("coal")
+                answered = post(
+                    client,
+                    components_url("generators"),
+                    {
+                        "component_type": "Generator",
+                        "name": "coal",
+                        "bus": "zone_1",
+                        "p_nom": 10.0,
+                    },
+                )
+                assert answered.status_code == 201, answered.text
+            return read(self, *arguments, **named)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Project, "get_network_without_series_values", attach_a_generator_first)
+
+        # Act
+        answer = client.delete(f"{components_url('buses')}/zone_1", headers={"If-Match": current})
+
+        # Assert
+        assert answer.status_code == 412, f"{answer.status_code} {answer.text} attached={attached}"
+        assert attached == ["coal"]

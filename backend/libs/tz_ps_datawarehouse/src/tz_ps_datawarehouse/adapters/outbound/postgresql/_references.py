@@ -12,7 +12,18 @@ import re
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from typing import Any, NamedTuple
 
-from sqlalchemy import Boolean, Integer, Select, Text, column, func, literal_column, select, values
+from sqlalchemy import (
+    Boolean,
+    Integer,
+    Select,
+    Text,
+    and_,
+    column,
+    func,
+    literal_column,
+    select,
+    values,
+)
 from tz_ps_models import ComponentReferenceRule, ComponentReferenceRules
 from tz_ps_models.parameter import ReferenceStrength
 
@@ -223,6 +234,32 @@ def _list_declared_matches(rules: ComponentReferenceRules) -> list[tuple[str, st
             for referrer_key, attribute in rules.declared
             if referrer_key == family.referrer_key and re.fullmatch(family.pattern, attribute)
         }
+    )
+
+
+def build_held_component_keys_query(
+    lineage: Lineage, keys: Sequence[tuple[str, str]]
+) -> Select[Any]:
+    """Which of ``keys`` the version holds, each as the type name and the name it stores.
+
+    The keys go into a table of their own and the rows join against it, so the database
+    answers the keys asked about rather than every component row of the version. ``keys``
+    hold the type name as ``normalise_type_name`` reads it.
+    """
+    rows = build_rows_in_version_query(COMPONENTS, lineage).subquery("in_version")
+    wanted = values(column("component_type", Text), column("name", Text), name="wanted_keys").data(
+        list(keys)
+    )
+    return (
+        select(rows.c.component_type, rows.c.name)
+        .select_from(rows)
+        .join(
+            wanted,
+            and_(
+                wanted.c.component_type == _normalise(rows.c.component_type),
+                wanted.c.name == rows.c.name,
+            ),
+        )
     )
 
 

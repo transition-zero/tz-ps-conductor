@@ -661,16 +661,19 @@ class Network:
     def project(self, project: Project) -> None:
         self._model.project_name = project.name
 
-    def _get_the_project_this_network_was_read_through(self) -> Project:
+    def _build_the_project_this_network_names(self) -> Project:
         """For a write that the read already proved the project for, which asks whether it
-        exists no second time. Reads nothing of its record, which another caller can change.
+        exists no second time.
+
+        Built for the name this network holds, rather than the project it was read through:
+        that project is one object a caller holds, and a rename through it would move a
+        write already running on it. It holds no record either, which another caller can
+        change.
         """
         from tz_ps_conductor.project import Project  # local import: see `project` above.
 
-        held = self._project
-        if held is not None and held.name == self.project_name:
-            return held
-        return (self._projects or Project.build_default_factory()).get(self.project_name)
+        factory = self._projects or Project.build_default_factory()
+        return factory.build_known_project(self.project_name)
 
     @property
     def name(self) -> str:

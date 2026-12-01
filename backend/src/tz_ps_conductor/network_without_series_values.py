@@ -199,7 +199,7 @@ class NetworkWithoutSeriesValues(Network):
             _build_match(component.component_type, component.name)
             for component in self._model.components
         }
-        owner = self._get_the_project_this_network_was_read_through()
+        owner = self._build_the_project_this_network_names()
         with self._locate_a_replaced_version():
             stored = owner.list_unresolved_references(
                 self.name,
@@ -231,7 +231,7 @@ class NetworkWithoutSeriesValues(Network):
             if _build_match(key.component_type, key.name) not in self._held_targets
         ]
         if unknown:
-            owner = self._get_the_project_this_network_was_read_through()
+            owner = self._build_the_project_this_network_names()
             with self._locate_a_replaced_version():
                 answered = owner.list_held_component_keys(
                     self.name, unknown, version_id=read.version_id
@@ -343,7 +343,7 @@ class NetworkWithoutSeriesValues(Network):
         if not self._holds_changes(change):
             return read
         with self._locate_a_deleted_project():
-            info = self._get_the_project_this_network_was_read_through().update_components(
+            info = self._build_the_project_this_network_names().update_components(
                 self.name,
                 change,
                 title=title,
@@ -451,9 +451,7 @@ class NetworkWithoutSeriesValues(Network):
                 yield
         except VersionNotFoundError:
             with self._locate_a_deleted_project():
-                record = self._get_the_project_this_network_was_read_through().get_network_record(
-                    self.name
-                )
+                record = self._build_the_project_this_network_names().get_network_record(self.name)
             raise VersionConflictError(
                 NetworkKey(project=self.project_name, name=self.name),
                 VersionId(read.version_id),

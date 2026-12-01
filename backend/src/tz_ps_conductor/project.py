@@ -2079,6 +2079,12 @@ class ProjectFactory:
             raise ProjectNotFoundError(name)
         return Project(name, self)
 
+    def build_known_project(self, name: str) -> Project:
+        """A project this factory does not check for, for a caller whose read proved it.
+        Holds no record, and holds the name it is built with: a rename through another
+        caller's project moves that caller's project and not this one."""
+        return Project(name, self)
+
     def get_project_record(self, name: str) -> ProjectRecord:
         return self.warehouse.projects.get(name)
 

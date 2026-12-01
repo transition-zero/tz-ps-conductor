@@ -1082,3 +1082,19 @@ def test_a_version_replaced_and_a_project_deleted_names_the_project(
     # Act / Assert
     with pytest.raises(ProjectNotFoundError):
         _save(network)
+
+
+def test_a_save_does_not_follow_a_rename_of_the_project_it_was_read_through(
+    project: Project,
+) -> None:
+    """A caller holds the project a network was read through, and a rename through that
+    project moves that caller's project. The write names the project this network holds, so
+    it does not follow the rename."""
+    # Arrange
+    network = project.get_network_without_series_values("baseline")
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+    project.rename("acme-renamed")
+
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        _save(network)
