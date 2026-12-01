@@ -3138,12 +3138,12 @@ test("a network that holds no carriers still offers the fields through a generat
 
 	// Act
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: "Add filter" }),
+		within(drawer).getByRole("combobox", { name: "Add filter" }),
 	);
 
 	// Assert
 	expect(
-		await screen.findByRole("menuitem", {
+		await screen.findByRole("option", {
 			name: /^carrier co2_emissions carrier.co2_emissions/,
 		}),
 	).toBeTruthy();

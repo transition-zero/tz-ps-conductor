@@ -2789,9 +2789,9 @@ async function filtersTab(title: string | RegExp) {
 
 async function addFilter(drawer: HTMLElement, item: string | RegExp) {
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: "Add filter" }),
+		within(drawer).getByRole("combobox", { name: "Add filter" }),
 	);
-	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+	await userEvent.click(await screen.findByRole("option", { name: item }));
 }
 
 async function picker(drawer: HTMLElement, field: string) {
@@ -2936,10 +2936,10 @@ test("changing a row's attribute empties its values, and Remove takes the row aw
 
 	// Act
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+		within(drawer).getByRole("combobox", { name: "Carrier attribute" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /^Bus bus/ }),
+		await screen.findByRole("option", { name: /^Bus bus/ }),
 	);
 
 	// Assert
@@ -3045,9 +3045,9 @@ test("the attribute menu lists the type's own fields, then each through a refere
 
 	// Act
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: "Add filter" }),
+		within(drawer).getByRole("combobox", { name: "Add filter" }),
 	);
-	const menu = await screen.findByRole("menu");
+	const menu = await screen.findByRole("listbox");
 
 	// Assert
 	expect(
@@ -3058,7 +3058,7 @@ test("the attribute menu lists the type's own fields, then each through a refere
 					document.getElementById(group.getAttribute("aria-labelledby") ?? "")
 						?.textContent,
 				...within(group)
-					.getAllByRole("menuitem")
+					.getAllByRole("option")
 					.map((item) => item.textContent),
 			]),
 	).toEqual([
@@ -3083,8 +3083,32 @@ test("the attribute menu lists the type's own fields, then each through a refere
 		],
 	]);
 	expect(
-		within(menu).getByRole("menuitem", { name: /^Carrier carrier/ }),
+		within(menu).getByRole("option", { name: /^Carrier carrier/ }),
 	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("the attribute menu searches labels and keys", async () => {
+	// Arrange
+	addField("buses", field("v_nom", "Voltage", { unit: "kV" }));
+	withBuses();
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await userEvent.click(
+		within(drawer).getByRole("combobox", { name: "Add filter" }),
+	);
+
+	// Act
+	await userEvent.type(
+		await screen.findByRole("combobox", { name: "Search attributes" }),
+		"v_nom",
+	);
+
+	// Assert
+	expect(
+		within(screen.getByRole("listbox"))
+			.getAllByRole("option")
+			.map((option) => option.textContent),
+	).toEqual(["Bus voltage bus.v_nomnumber · kV"]);
 });
 
 test("the Filters tab is disabled, with its reason, on a card that is not one component type", async () => {
@@ -3124,13 +3148,13 @@ test("on an earlier version every filter control is read-only", async () => {
 	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
 
 	// Assert
+	for (const name of ["Carrier attribute", "Add filter"])
+		expect(within(drawer).getByRole("combobox", { name })).toBeDisabled();
 	for (const name of [
-		/^Carrier carrier/,
 		"Carrier operator",
 		"Carrier values",
 		"Remove the Carrier filter",
 		"and",
-		"Add filter",
 		"Clear all",
 		"Capacity operator",
 	])
@@ -3603,28 +3627,6 @@ test("the picker's search starts empty each time it opens", async () => {
 	expect(within(again).getByRole("searchbox")).toHaveValue("");
 });
 
-test("a row's attribute control names its key in a tooltip on focus", async () => {
-	// Arrange
-	withFilter([row("p_nom", ["5"], ">")]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const drawer = await filtersTab(/^Installed capacity by carrier with/);
-
-	// Act
-	await userEvent.tab();
-	act(() =>
-		within(drawer)
-			.getByRole("button", { name: /^Capacity p_nom/ })
-			.focus(),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			document.querySelector("[data-slot=tooltip-content]"),
-		).toHaveTextContent("Capacity p_nom"),
-	);
-});
-
 test("the picker shows counts it has not read yet as pending, in the order the values come", async () => {
 	// Arrange
 	const { held, release } = gate();
@@ -3757,10 +3759,10 @@ test("picking a row's own attribute again keeps its values, and another clears t
 
 	// Act
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+		within(drawer).getByRole("combobox", { name: "Carrier attribute" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /^Carrier carrier/ }),
+		await screen.findByRole("option", { name: /^Carrier carrier/ }),
 	);
 
 	// Assert
@@ -3770,10 +3772,10 @@ test("picking a row's own attribute again keeps its values, and another clears t
 
 	// Act
 	await userEvent.click(
-		within(drawer).getByRole("button", { name: /^Carrier carrier/ }),
+		within(drawer).getByRole("combobox", { name: "Carrier attribute" }),
 	);
 	await userEvent.click(
-		await screen.findByRole("menuitem", { name: /^Bus bus/ }),
+		await screen.findByRole("option", { name: /^Bus bus/ }),
 	);
 	const next = await picker(drawer, "Bus values");
 

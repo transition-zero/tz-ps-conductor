@@ -1253,6 +1253,10 @@ msgstr "{label} {first} to {last} of {of}"
 msgid "{label} {phrase}"
 msgstr "{label} {phrase}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "{label} attribute"
+msgstr "{label} attribute"
+
 #: src/features/visualisation/filters.ts
 msgid "{label} between {from} and {to}"
 msgstr "{label} between {from} and {to}"
@@ -5705,6 +5709,10 @@ msgstr "No {noun} match."
 msgid "no {one}"
 msgstr "no {one}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "No attribute matches."
+msgstr "No attribute matches."
+
 #: src/features/series/series-page.tsx
 msgid "No attribute of these {noun} takes a series."
 msgstr "No attribute of these {noun} takes a series."
@@ -7082,6 +7090,10 @@ msgstr "Search {plural}"
 #: src/features/visualisation/filter-values.tsx
 msgid "Search {total} {plural}"
 msgstr "Search {total} {plural}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Search attributes"
+msgstr "Search attributes"
 
 #: src/features/map/map-legend.tsx
 msgid "Search carriers"
