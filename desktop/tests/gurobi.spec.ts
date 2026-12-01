@@ -65,6 +65,7 @@ test.describe("install", () => {
 	const stalled: ServerResponse[] = [];
 	const NOT_A_ZIP = Buffer.from("not a zip file");
 	let standIns = 0;
+	let refusedBodyClosed = false;
 
 	test.beforeEach(async () => {
 		const folder = makeScratch();
@@ -86,6 +87,12 @@ test.describe("install", () => {
 				response.end(wheel.subarray(0, wheel.length - 10));
 			} else if (request.url === "/not-a-zip.whl") {
 				response.end(NOT_A_ZIP);
+			} else if (request.url === "/missing-stalls.whl") {
+				response.writeHead(404).write("not found");
+				response.once("close", () => {
+					refusedBodyClosed = true;
+				});
+				stalled.push(response);
 			} else if (request.url === "/stalls.whl") {
 				response.write(wheel.subarray(0, 10));
 				stalled.push(response);
@@ -229,6 +236,15 @@ test.describe("install", () => {
 			message: expect.stringContaining("404"),
 		});
 		expect(entries(solvers)).toEqual([]);
+	});
+
+	test("stops reading the body of a download it refuses", async () => {
+		// Act
+		const result = await install(pinFor("missing-stalls.whl"));
+
+		// Assert
+		expect(result.outcome).toBe("refused");
+		await expect.poll(() => refusedBodyClosed).toBe(true);
 	});
 
 	test("refuses a wheel the Python cannot unzip, and leaves nothing", async () => {
@@ -399,8 +415,9 @@ test.describe("install", () => {
 		});
 		try {
 			await expect.poll(() => existsSync(started)).toBe(true);
-			// The renames retry for over a second, so this lands while they do.
-			await delay(300);
+			// The stand-in has exited, so publishing starts within milliseconds and its
+			// renames retry for about 1.5 s; this aims at the middle of that window.
+			await delay(700);
 			cancel.abort();
 			result = await installing;
 		} finally {
@@ -547,9 +564,12 @@ test.describe("sweep", () => {
 	});
 
 	test("keeps the configured folder named with other letter case", () => {
-		test.skip(process.platform === "linux", "a case-sensitive file system");
 		// Arrange
 		makeFolders(FOLDER, "gurobipy-13.0.0-cp313");
+		test.skip(
+			!existsSync(path.join(solvers, FOLDER.toUpperCase())),
+			"a case-sensitive file system",
+		);
 
 		// Act
 		sweepSolversFolder(solvers, path.join(solvers, FOLDER.toUpperCase()));

@@ -10,7 +10,7 @@ import {
 	rmSync,
 	statSync,
 } from "node:fs";
-import { open } from "node:fs/promises";
+import { type FileHandle, open } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
@@ -158,16 +158,22 @@ async function install(options: InstallOptions): Promise<InstallResult> {
 async function download(options: InstallOptions, wheel: string): Promise<void> {
 	const { pin, signal, onProgress } = options;
 	const response = await options.fetch(pin.url, { signal });
-	if (!response.ok || response.body === null) {
+	const body = response.body;
+	if (!response.ok || body === null) {
+		await body?.cancel().catch(() => undefined);
 		throw new Error(`PyPI answered ${response.status} for ${pin.url}`);
 	}
 	const hash = createHash("sha256");
 	let receivedBytes = 0;
-	const file = await open(wheel, "wx");
+	let file: FileHandle;
 	try {
-		for await (const chunk of Readable.fromWeb(
-			response.body as ReadableStream,
-		)) {
+		file = await open(wheel, "wx");
+	} catch (error) {
+		await body.cancel().catch(() => undefined);
+		throw error;
+	}
+	try {
+		for await (const chunk of Readable.fromWeb(body as ReadableStream)) {
 			const bytes = chunk as Buffer;
 			receivedBytes += bytes.length;
 			if (receivedBytes > pin.sizeBytes) {
@@ -315,7 +321,7 @@ export function sweepSolversAtStartUp(
 	const document = source.kind === "unreadable" ? undefined : source.document;
 	if (
 		document === undefined ||
-		(source.kind === "file" && !isReachable(source.path))
+		(source.kind === "file" && !canTellWhetherFileExists(source.path))
 	) {
 		console.error(
 			"The solvers folder was not swept: the config document cannot be read",
@@ -325,7 +331,7 @@ export function sweepSolversAtStartUp(
 	sweepSolversFolder(solversFolder, gurobiPackagePath(document, home));
 }
 
-function isReachable(file: string): boolean {
+function canTellWhetherFileExists(file: string): boolean {
 	try {
 		statSync(file);
 	} catch (error) {
