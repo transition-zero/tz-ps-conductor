@@ -87,7 +87,7 @@ let saving = false;
 
 type GurobiKey = "gurobi.package_path" | "gurobi.licence_file";
 
-function shownGurobi(key: GurobiKey): string | undefined {
+function shownGurobi(key: GurobiKey): string | null | undefined {
 	return Object.hasOwn(stagedGurobi, key)
 		? stagedGurobi[key]
 		: view.settings[key];
@@ -334,6 +334,10 @@ function renderStorage(readOnly: boolean): void {
 	);
 }
 
+function joinShown(...parts: (string | null | undefined)[]): string {
+	return parts.filter((part) => typeof part === "string").join(" · ");
+}
+
 function renderGurobi(readOnly: boolean): void {
 	const { gurobi } = view;
 	element("gurobi-row").hidden = gurobi.kind === "unavailable";
@@ -356,23 +360,29 @@ function renderGurobi(readOnly: boolean): void {
 		progress !== undefined
 			? `Downloading… ${(progress.receivedBytes / MB).toFixed(1)} of ${(progress.totalBytes / MB).toFixed(1)} MB`
 			: gurobi.kind === "hand-set"
-				? [packagePath, licence]
-						.filter((part) => part !== undefined)
-						.join(" · ")
+				? joinShown(packagePath, licence)
 				: installedVersion === undefined
 					? "Not added"
-					: `${installedVersion} · ${licence}`;
+					: joinShown(installedVersion, licence);
 	status.title = status.textContent;
 	const managed = gurobi.kind === "managed" && progress === undefined;
 	const installed = managed && installedVersion !== undefined;
-	const idle = !readOnly && !saving && !gurobiBusy;
+	const idle = !readOnly && !saving && !gurobiBusy && warning.hidden;
+	const removing =
+		Object.hasOwn(stagedGurobi, "gurobi.package_path") &&
+		packagePath === undefined &&
+		typeof view.settings["gurobi.package_path"] === "string";
 	const shown: Record<string, boolean> = {
-		"add-gurobi": managed && installedVersion === undefined,
+		"add-gurobi": managed && installedVersion === undefined && !removing,
+		"undo-gurobi": managed && removing,
 		"update-gurobi": installed && installedVersion !== pinned,
 		"change-licence": installed,
 		"remove-gurobi": installed,
 		"cancel-gurobi": progress !== undefined,
 	};
+	for (const id of ["restart-now", "apply-later"]) {
+		element<HTMLButtonElement>(id).disabled = gurobiBusy;
+	}
 	for (const [id, visible] of Object.entries(shown)) {
 		const button = element<HTMLButtonElement>(id);
 		button.hidden = !visible;
@@ -479,11 +489,19 @@ function showReadOnly(): void {
 }
 
 async function load(): Promise<void> {
+	const before = view as typeof view | undefined;
 	view = await bridge.view();
 	const { settings, machine } = view;
 	const { storage, fileManager, access } = view;
 	chosenFolder = undefined;
-	stagedGurobi = {};
+	if (
+		before === undefined ||
+		before.settings["gurobi.package_path"] !==
+			settings["gurobi.package_path"] ||
+		before.settings["gurobi.licence_file"] !== settings["gurobi.licence_file"]
+	) {
+		stagedGurobi = {};
+	}
 	const fixedBy = element("fixed-by");
 	fixedBy.hidden = storage.fixedBy === undefined;
 	fixedBy.textContent = `The environment variable ${storage.fixedBy} sets this folder, so you cannot change it here.`;
@@ -583,6 +601,9 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 		case "waiting":
 			await load();
 			break;
+		case "installing":
+			showRefusal("Gurobi is still downloading. Wait for it, or cancel it.");
+			break;
 		case "invalid":
 			checked = { ...(checked as SettingsCheck), errors: result.errors };
 			break;
@@ -663,7 +684,7 @@ async function installGurobi(run: () => Promise<GurobiInstall>): Promise<void> {
 			stagedGurobi = {
 				"gurobi.package_path": result.folder,
 				"gurobi.licence_file":
-					result.licenceFile ?? shownGurobi("gurobi.licence_file"),
+					result.licenceFile ?? shownGurobi("gurobi.licence_file") ?? undefined,
 			};
 		} else if (result.outcome === "refused") {
 			showRefusal(result.message);
@@ -699,6 +720,11 @@ element("change-licence").addEventListener("click", async () => {
 		render();
 		void recheck();
 	}
+});
+element("undo-gurobi").addEventListener("click", () => {
+	stagedGurobi = {};
+	render();
+	void recheck();
 });
 element("remove-gurobi").addEventListener("click", () => {
 	stagedGurobi = {

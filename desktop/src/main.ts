@@ -793,7 +793,11 @@ function gurobiOptions(
 	installation: { resourcesPath: string; platform: NodeJS.Platform },
 	solversFolder: string,
 ): GurobiOptions {
-	const standIn = process.env[GUROBI_STAND_IN_VARIABLE] || undefined;
+	// Never in a release: it skips the hash check. CI runs the tests on a packaged build.
+	const standIn =
+		app.isPackaged && !process.env.CI
+			? undefined
+			: process.env[GUROBI_STAND_IN_VARIABLE] || undefined;
 	return {
 		pin: findGurobiPin(process.platform, process.arch),
 		python:

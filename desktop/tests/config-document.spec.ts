@@ -724,6 +724,57 @@ test("refuses a relative Gurobi path, and accepts an absolute one or one under ~
 	expect(absolute).toEqual({});
 });
 
+test("refuses a Gurobi path as the backend does on each platform", () => {
+	// Arrange
+	const check = (platform: NodeJS.Platform, ...paths: string[]) =>
+		paths.map(
+			(value) =>
+				Object.keys(
+					validateSettings(
+						{
+							...DEFAULT_SETTINGS,
+							"gurobi.package_path": value,
+							"gurobi.licence_file": "~/gurobi.lic",
+						},
+						A_32_GIB_MACHINE,
+						platform,
+					),
+				).length === 0,
+		);
+
+	// Act
+	const windows = check(
+		"win32",
+		"C:\\solvers\\gurobipy",
+		"\\\\server\\share\\gurobipy",
+		"~\\gurobi",
+		"~/gurobi",
+		"\\gurobi",
+		"solvers",
+	);
+	const posix = check("darwin", "/solvers", "~/gurobi", "~\\gurobi", "C:\\x");
+
+	// Assert
+	expect(windows).toEqual([true, true, true, true, false, false]);
+	expect(posix).toEqual([true, true, false, false]);
+});
+
+test("refuses an explicit null for either Gurobi key", () => {
+	// Arrange
+	const settings = readOwnedSettings({
+		gurobi: { package_path: null, licence_file: null },
+	});
+
+	// Act
+	const errors = validateSettings(settings, A_32_GIB_MACHINE);
+
+	// Assert
+	expect(Object.keys(errors).sort()).toEqual([
+		"gurobi.licence_file",
+		"gurobi.package_path",
+	]);
+});
+
 test("refuses usage data with no endpoint, and a git path without version history", () => {
 	// Act
 	const errors = validateSettings(

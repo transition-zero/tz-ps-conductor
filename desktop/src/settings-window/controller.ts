@@ -144,6 +144,7 @@ export class SettingsController {
 	/** In memory only: the next launch reads the file, which already holds it. */
 	#pending: PendingRestart | undefined;
 	#poll: NodeJS.Timeout | undefined;
+	#installing = false;
 
 	constructor(options: SettingsControllerOptions) {
 		this.#options = options;
@@ -207,6 +208,9 @@ export class SettingsController {
 	/** Saves one change set at a time, in the order asked, first asking when solves are
 	 * queued or running, or cannot be counted. */
 	save(changes: Partial<OwnedSettings>): Promise<SaveResult> {
+		if (this.#installing) {
+			return Promise.resolve(INSTALLING);
+		}
 		return this.#queue(async () => {
 			const source = this.#writableSource(changes);
 			if ("outcome" in source) {
@@ -218,6 +222,9 @@ export class SettingsController {
 
 	/** Saves and restarts even while solves run. */
 	saveNow(changes: Partial<OwnedSettings>): Promise<SaveResult> {
+		if (this.#installing) {
+			return Promise.resolve(INSTALLING);
+		}
 		return this.#queue(async () => {
 			const source = this.#writableSource(changes);
 			return "outcome" in source ? source : this.#applyNow(source, changes);
@@ -226,6 +233,9 @@ export class SettingsController {
 
 	/** A second save while one waits writes over it, and keeps the one restart. */
 	saveWhenFinished(changes: Partial<OwnedSettings>): Promise<SaveResult> {
+		if (this.#installing) {
+			return Promise.resolve(INSTALLING);
+		}
 		return this.#queue(() => this.#saveWhenFinished(changes));
 	}
 
@@ -249,15 +259,39 @@ export class SettingsController {
 				message: "Gurobi cannot be added on this computer",
 			};
 		}
-		onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
-		return gurobi.install({
-			pin: gurobi.pin,
-			solversFolder: gurobi.solversFolder,
-			python: gurobi.python,
-			fetch: globalThis.fetch,
-			signal,
-			onProgress,
-		});
+		this.#installing = true;
+		try {
+			onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
+			return await gurobi.install({
+				pin: gurobi.pin,
+				solversFolder: gurobi.solversFolder,
+				python: gurobi.python,
+				fetch: globalThis.fetch,
+				signal,
+				onProgress,
+			});
+		} finally {
+			this.#installing = false;
+		}
+	}
+
+	/** Refused unless Gurobi is installed at a version other than the pinned one. */
+	updateGurobi(
+		onProgress: (progress: InstallProgress) => void,
+		signal: AbortSignal,
+	): Promise<InstallResult> {
+		const { gurobi } = this.view();
+		if (
+			gurobi.kind !== "managed" ||
+			gurobi.installedVersion === undefined ||
+			gurobi.installedVersion === gurobi.pinnedVersion
+		) {
+			return Promise.resolve({
+				outcome: "refused",
+				message: "Gurobi is not out of date",
+			});
+		}
+		return this.installGurobi(onProgress, signal);
 	}
 
 	dropPending(): void {
@@ -581,6 +615,7 @@ export class SettingsController {
 }
 
 const POLL_MS = 10_000;
+const INSTALLING: SaveResult = { outcome: "installing" };
 const ROLLED_BACK = "so Conductor went back to the previous settings.";
 
 function isFile(file: string): boolean {

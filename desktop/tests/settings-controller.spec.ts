@@ -1233,3 +1233,71 @@ test("names Gurobi in a rollback", async () => {
 			"The server refused the new Gurobi, so Conductor went back to the previous settings.",
 	});
 });
+
+test("refuses every save while an install runs, writes nothing, and saves again once it ends", async () => {
+	// Arrange
+	writeConfig({ other: { kept: true } });
+	let release: () => void = () => {};
+	const support = gurobiSupport({
+		install: () =>
+			new Promise<InstallResult>((resolve) => {
+				release = () =>
+					resolve({ outcome: "installed", folder: gurobiFolder() });
+			}),
+	});
+	const { controller, calls } = control({ gurobi: support });
+	const changes = { "durable.worker_concurrency": 3 };
+	const running = controller.installGurobi(
+		() => {},
+		new AbortController().signal,
+	);
+
+	// Act
+	const refused = [
+		await controller.save(changes),
+		await controller.saveNow(changes),
+		await controller.saveWhenFinished(changes),
+	];
+	const during = readConfig();
+	release();
+	await running;
+	const after = await controller.save(changes);
+
+	// Assert
+	expect(refused).toEqual([
+		{ outcome: "installing" },
+		{ outcome: "installing" },
+		{ outcome: "installing" },
+	]);
+	expect(during).toEqual({ other: { kept: true } });
+	expect(calls).toEqual(["applying", "stop", "start trial"]);
+	expect(after).toEqual({ outcome: "applied" });
+});
+
+test("updates only an installed Gurobi whose version is not the pinned one", async () => {
+	// Arrange
+	const seen: string[] = [];
+	const support = gurobiSupport({
+		install: async () => {
+			seen.push("install");
+			return { outcome: "installed", folder: gurobiFolder() };
+		},
+	});
+	const signal = new AbortController().signal;
+	const { controller } = control({ gurobi: support });
+	const notAdded = await controller.updateGurobi(() => {}, signal);
+	writeGurobiConfig(gurobiFolder(), licenceFile());
+	const current = await controller.updateGurobi(() => {}, signal);
+	writeGurobiConfig(gurobiFolder("gurobipy-13.0.1-cp313"), licenceFile());
+
+	// Act
+	const outdated = await controller.updateGurobi(() => {}, signal);
+
+	// Assert
+	expect([notAdded.outcome, current.outcome, outdated.outcome]).toEqual([
+		"refused",
+		"refused",
+		"installed",
+	]);
+	expect(seen).toEqual(["install"]);
+});

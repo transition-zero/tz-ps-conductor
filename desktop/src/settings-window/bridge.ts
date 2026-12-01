@@ -51,7 +51,6 @@ export type GurobiInstall =
 			readonly licenceFile?: string;
 	  }
 	| { readonly outcome: "cancelled" }
-	/** `message` is a sentence the row may show. */
 	| { readonly outcome: "refused"; readonly message: string };
 
 export interface SettingsView {
@@ -85,6 +84,8 @@ export type SaveResult =
 			readonly outcome: "rolled back" | "not written" | "not restored";
 			readonly message: string;
 	  }
+	/** A Gurobi download is running, and its keys would be left out of the save. */
+	| { readonly outcome: "installing" }
 	| { readonly outcome: "stopped" }
 	| { readonly outcome: "waiting"; readonly pending: Pending };
 

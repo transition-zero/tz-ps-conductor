@@ -10,6 +10,7 @@ import {
 	shell,
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
+import type { InstallProgress, InstallResult } from "../gurobi.ts";
 import type { ProductTips } from "../product-tips.ts";
 import type { GurobiInstall, Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
@@ -112,7 +113,11 @@ export class SettingsWindow {
 		);
 		ipcMain.handle(
 			"settings:update-gurobi",
-			fromPage(() => this.#installGurobi(controller)),
+			fromPage(() =>
+				this.#installGurobi((progress, signal) =>
+					controller.updateGurobi(progress, signal),
+				),
+			),
 		);
 		ipcMain.handle(
 			"settings:cancel-gurobi",
@@ -182,11 +187,18 @@ export class SettingsWindow {
 		if (licenceFile === undefined || shown?.isDestroyed()) {
 			return { outcome: "cancelled" };
 		}
-		const result = await this.#installGurobi(controller);
+		const result = await this.#installGurobi((progress, signal) =>
+			controller.installGurobi(progress, signal),
+		);
 		return result.outcome === "installed" ? { ...result, licenceFile } : result;
 	}
 
-	async #installGurobi(controller: SettingsController): Promise<GurobiInstall> {
+	async #installGurobi(
+		run: (
+			onProgress: (progress: InstallProgress) => void,
+			signal: AbortSignal,
+		) => Promise<InstallResult>,
+	): Promise<GurobiInstall> {
 		if (this.#installing !== undefined) {
 			return {
 				outcome: "refused",
@@ -197,7 +209,7 @@ export class SettingsWindow {
 		this.#installing = abort;
 		const target = this.#window;
 		try {
-			return await controller.installGurobi((progress) => {
+			return await run((progress) => {
 				if (target !== undefined && !target.isDestroyed()) {
 					target.webContents.send("settings:gurobi-progress", progress);
 				}

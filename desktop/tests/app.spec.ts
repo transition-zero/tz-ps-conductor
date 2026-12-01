@@ -1693,19 +1693,29 @@ function listFiles(folder: string): string[] {
 		.sort();
 }
 
-const GUROBI_TERMS =
-	"This downloads Gurobi (gurobipy 14.0.0, about 17 MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.";
+/** The sentence for the pin of this platform, as the dialog words it. */
+function gurobiTerms(): string {
+	const pin = findGurobiPin(process.platform, process.arch);
+	return `This downloads Gurobi (gurobipy ${pin?.version}, about ${Math.round((pin?.sizeBytes ?? 0) / 1e6)} MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.`;
+}
 
-test("Add Gurobi… installs into the solvers folder, and Save writes both keys and restarts the backend once", async () => {
-	// Arrange
+function skipWithoutGurobiPin() {
 	test.skip(
 		findGurobiPin(process.platform, process.arch) === undefined,
 		"No Gurobi wheel is pinned for this platform",
 	);
+}
+
+const GUROBI_FOLDER = "gurobipy-14.0.0-cp313";
+
+/** A stand-in for the install that makes the pinned folder. */
+function writeGurobiStandIn(install = INSTALLS_AT_ONCE): string {
 	const standIn = path.join(scratch, "gurobi-stand-in.mjs");
-	writeFileSync(
-		standIn,
-		`import { mkdirSync } from "node:fs";
+	writeFileSync(standIn, install);
+	return standIn;
+}
+
+const INSTALLS_AT_ONCE = `import { mkdirSync } from "node:fs";
 import path from "node:path";
 export async function install({ pin, solversFolder, onProgress }) {
 	const folder = path.join(solversFolder, \`gurobipy-\${pin.version}-\${pin.pythonTag}\`);
@@ -1713,14 +1723,10 @@ export async function install({ pin, solversFolder, onProgress }) {
 	onProgress?.({ receivedBytes: 1, totalBytes: 2 });
 	return { outcome: "installed", folder };
 }
-`,
-	);
-	const licence = path.join(scratch, "gurobi.lic");
-	writeFileSync(licence, "licence");
-	const { app, page, backendPids, userData } = await launchOnFakeBackend(
-		{ other: { kept: true } },
-		{ [GUROBI_STAND_IN_VARIABLE]: standIn },
-	);
+`;
+
+/** The next Add… confirms, and chooses `licence`. */
+async function chooseGurobiLicence(app: ElectronApplication, licence: string) {
 	await app.evaluate(({ dialog }, chosen) => {
 		const seen = globalThis as { messages?: unknown[] };
 		seen.messages = [];
@@ -1735,6 +1741,30 @@ export async function install({ pin, solversFolder, onProgress }) {
 			filePaths: [chosen],
 		})) as typeof dialog.showOpenDialog;
 	}, licence);
+}
+
+/** An installed Gurobi in the app's own solvers folder, and its licence file. */
+function installedGurobi(): { folder: string; licence: string } {
+	const userData = path.join(scratch, "user-data");
+	mkdirSync(userData, { recursive: true });
+	const folder = path.join(realpathSync(userData), "solvers", GUROBI_FOLDER);
+	mkdirSync(path.join(folder, "gurobipy"), { recursive: true });
+	const licence = path.join(scratch, "gurobi.lic");
+	writeFileSync(licence, "licence");
+	return { folder, licence };
+}
+
+test("Add Gurobi… installs into the solvers folder, and Save writes both keys and restarts the backend once", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const standIn = writeGurobiStandIn();
+	const licence = path.join(scratch, "gurobi.lic");
+	writeFileSync(licence, "licence");
+	const { app, page, backendPids, userData } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ [GUROBI_STAND_IN_VARIABLE]: standIn },
+	);
+	await chooseGurobiLicence(app, licence);
 	const settings = await openSettings(app, "Solving");
 	await expect(settings.locator("#gurobi-status")).toHaveText("Not added");
 
@@ -1751,22 +1781,154 @@ export async function install({ pin, solversFolder, onProgress }) {
 	);
 	expect(messages).toEqual([
 		expect.objectContaining({
-			detail: GUROBI_TERMS,
+			detail: gurobiTerms(),
 			buttons: ["Cancel", "Choose licence file…"],
 		}),
 	]);
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
-	const folder = path.join(
-		realpathSync(userData),
-		"solvers",
-		"gurobipy-14.0.0-cp313",
-	);
+	const folder = path.join(realpathSync(userData), "solvers", GUROBI_FOLDER);
 	expect(readSettingsFile()).toEqual({
 		other: { kept: true },
 		gurobi: { package_path: folder, licence_file: licence },
 	});
 	expect(existsSync(path.join(folder, "gurobipy"))).toBe(true);
+	await app.close();
+});
+
+test("Remove offers Undo instead of Add, and Remove then Save deletes the gurobi section and the installed folder", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const { folder, licence } = installedGurobi();
+	const { app, backendPids } = await launchOnFakeBackend(
+		{
+			other: { kept: true },
+			gurobi: { package_path: folder, licence_file: licence },
+		},
+		{ [GUROBI_STAND_IN_VARIABLE]: writeGurobiStandIn() },
+	);
+	const settings = await openSettings(app, "Solving");
+	const status = settings.locator("#gurobi-status");
+	await expect(status).toHaveText(`14.0.0 · ${licence}`);
+
+	// Act
+	await settings.getByRole("button", { name: "Remove" }).click();
+	await expect(status).toHaveText("Not added");
+	await expect(
+		settings.getByRole("button", { name: "Add Gurobi…" }),
+	).toBeHidden();
+	await settings.getByRole("button", { name: "Undo" }).click();
+	await expect(status).toHaveText(`14.0.0 · ${licence}`);
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	await settings.getByRole("button", { name: "Remove" }).click();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect.poll(() => backendPids().length).toBe(2);
+	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	await expect.poll(() => existsSync(folder)).toBe(false);
+	await app.close();
+});
+
+test("shows the version alone for a section with no licence file", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const { folder } = installedGurobi();
+	const { app } = await launchOnFakeBackend(
+		{ gurobi: { package_path: folder } },
+		{ [GUROBI_STAND_IN_VARIABLE]: writeGurobiStandIn() },
+	);
+
+	// Act
+	const settings = await openSettings(app, "Solving");
+
+	// Assert
+	await expect(settings.locator("#gurobi-status")).toHaveText("14.0.0");
+	await app.close();
+});
+
+test("a running download disables Save, leaves the config alone, and ends on Cancel or when the window closes", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const marker = path.join(scratch, "aborted");
+	const standIn = writeGurobiStandIn(`import { appendFileSync } from "node:fs";
+export async function install({ onProgress, signal }) {
+	onProgress?.({ receivedBytes: 1_000_000, totalBytes: 2_000_000 });
+	await new Promise((resolve) => signal.addEventListener("abort", resolve));
+	appendFileSync(${JSON.stringify(marker)}, "aborted\\n");
+	return { outcome: "cancelled" };
+}
+`);
+	const licence = path.join(scratch, "gurobi.lic");
+	writeFileSync(licence, "licence");
+	const { app } = await launchOnFakeBackend(
+		{ other: { kept: true } },
+		{ [GUROBI_STAND_IN_VARIABLE]: standIn },
+	);
+	await chooseGurobiLicence(app, licence);
+	const settings = await openSettings(app, "Solving");
+	const status = settings.locator("#gurobi-status");
+	const save = settings.getByRole("button", { name: "Save and apply" });
+	const aborted = () =>
+		existsSync(marker) ? readFileSync(marker, "utf8").trim().split("\n") : [];
+
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await expect(save).toBeEnabled();
+
+	// Act
+	await settings.getByRole("button", { name: "Add Gurobi…" }).click();
+	await expect(status).toHaveText("Downloading… 1.0 of 2.0 MB");
+	const whileRunning = {
+		save: await save.isDisabled(),
+		config: readSettingsFile(),
+	};
+	await settings.getByRole("button", { name: "Cancel" }).first().click();
+	await expect(status).toHaveText("Not added");
+	const afterCancel = { save: await save.isDisabled(), aborted: aborted() };
+	await settings.getByRole("button", { name: "Add Gurobi…" }).click();
+	await expect(status).toHaveText("Downloading… 1.0 of 2.0 MB");
+	await settings.close();
+
+	// Assert
+	expect(whileRunning).toEqual({
+		save: true,
+		config: { other: { kept: true } },
+	});
+	expect(afterCancel).toEqual({ save: false, aborted: ["aborted"] });
+	await expect.poll(aborted).toEqual(["aborted", "aborted"]);
+	await app.close();
+});
+
+test("the Gurobi buttons are inactive while the warning about running solves is up", async () => {
+	// Arrange
+	skipWithoutGurobiPin();
+	const { app } = await launchOnFakeBackend(
+		{},
+		{
+			FAKE_BACKEND_RUNS: "queued,running,succeeded",
+			[GUROBI_STAND_IN_VARIABLE]: writeGurobiStandIn(),
+		},
+	);
+	const settings = await openSettings(app, "Solving");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+
+	// Act
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+
+	// Assert
+	await expect(settings.getByRole("alertdialog")).toContainText("2 solves");
+	await expect(
+		settings.getByRole("button", { name: "Add Gurobi…" }),
+	).toBeDisabled();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Cancel" })
+		.click();
+	await expect(
+		settings.getByRole("button", { name: "Add Gurobi…" }),
+	).toBeEnabled();
 	await app.close();
 });
 
