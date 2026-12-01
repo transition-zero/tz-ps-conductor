@@ -52,13 +52,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapNames } from './mapNames.ts';
-import type { MapNumbers } from './mapNumbers.ts';
-import type { MapTexts } from './mapTexts.ts';
 
-export interface MapTransformers {
-  name: MapNames;
-  bus0: MapTexts;
-  bus1: MapTexts;
-  s_nom: MapNumbers;
-}
+/**
+ * Keyed aggregate, then url token, then attribute, then component name. A value that is not a finite number is null, and a series the version does not hold is absent. Left out where the request asked for no aggregate.
+ */
+export type ComponentColumnsAggregates = {[key: string]: {[key: string]: {[key: string]: {[key: string]: number | null}}}};

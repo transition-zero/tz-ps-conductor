@@ -1040,10 +1040,6 @@ msgstr "{empty, plural, one {# timestep has an empty value in the file, so it is
 msgid "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 msgstr "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 
-#: src/features/visualisation/filters.ts
-msgid "{end} {text}"
-msgstr "{end} {text}"
-
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
 msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -1938,8 +1934,8 @@ msgid "+{0} more"
 msgstr "+{0} more"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "±Infinity"
-msgstr "±Infinity"
+msgid "±Infinity count"
+msgstr "±Infinity count"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
@@ -2143,6 +2139,10 @@ msgstr "Add a row"
 msgid "Add another name"
 msgstr "Add another name"
 
+#: src/features/networks/network-card.tsx
+msgid "Add bus"
+msgstr "Add bus"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Add chart"
 msgstr "Add chart"
@@ -2171,10 +2171,6 @@ msgstr "Add filter"
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
 msgstr "Add in a panel…"
-
-#: src/features/networks/network-card.tsx
-msgid "Add one in Components."
-msgstr "Add one in Components."
 
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
@@ -4845,10 +4841,6 @@ msgstr "Imports and solves carry on if you close this window. Finished ones clea
 msgid "Imports, exports and solves show here while they run, whichever network you are in."
 msgstr "Imports, exports and solves show here while they run, whichever network you are in."
 
-#: src/features/visualisation/filters.ts
-msgid "in {places}"
-msgstr "in {places}"
-
 #: src/features/runs/run-tray-row.tsx
 msgid "in {project}"
 msgstr "in {project}"
@@ -5542,8 +5534,8 @@ msgid "Names"
 msgstr "Names"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "NaN"
-msgstr "NaN"
+msgid "NaN count"
+msgstr "NaN count"
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
@@ -5615,6 +5607,7 @@ msgid "New"
 msgstr "New"
 
 #: src/features/components/components-page.tsx
+#: src/features/map/map-table.tsx
 msgid "New {base}"
 msgstr "New {base}"
 
@@ -5708,7 +5701,6 @@ msgstr "no {one}"
 msgid "No attribute of these {noun} takes a series."
 msgstr "No attribute of these {noun} takes a series."
 
-#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -5750,14 +5742,6 @@ msgstr "No differences"
 msgid "No differences to show"
 msgstr "No differences to show"
 
-#: src/features/map/map-table.tsx
-msgid "No generators at {filter} bus."
-msgstr "No generators at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No generators yet."
-msgstr "No generators yet."
-
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -5766,33 +5750,9 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
-#: src/features/map/map-table.tsx
-msgid "No lines at {filter} bus."
-msgstr "No lines at {filter} bus."
-
 #: src/features/solve/solver-log.tsx
 msgid "No lines match"
 msgstr "No lines match"
-
-#: src/features/map/map-table.tsx
-msgid "No lines yet."
-msgstr "No lines yet."
-
-#: src/features/map/map-table.tsx
-msgid "No links at {filter} bus."
-msgstr "No links at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No links yet."
-msgstr "No links yet."
-
-#: src/features/map/map-table.tsx
-msgid "No loads at {filter} bus."
-msgstr "No loads at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No loads yet."
-msgstr "No loads yet."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "no longer in {on}"
@@ -5897,22 +5857,6 @@ msgstr "No solver found"
 msgid "No solver that can run this method was found."
 msgstr "No solver that can run this method was found."
 
-#: src/features/map/map-table.tsx
-msgid "No storage units at {filter} bus."
-msgstr "No storage units at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No storage units yet."
-msgstr "No storage units yet."
-
-#: src/features/map/map-table.tsx
-msgid "No stores at {filter} bus."
-msgstr "No stores at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No stores yet."
-msgstr "No stores yet."
-
 #: src/features/series/copy-source.ts
 msgid "No time axis"
 msgstr "No time axis"
@@ -5928,14 +5872,6 @@ msgstr "No time column, so values were read in timestep order."
 #: src/features/series/fit.ts
 msgid "No timestep needs filling."
 msgstr "No timestep needs filling."
-
-#: src/features/map/map-table.tsx
-msgid "No transformers at {filter} bus."
-msgstr "No transformers at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No transformers yet."
-msgstr "No transformers yet."
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
@@ -6370,10 +6306,6 @@ msgstr "Output of run {0}, version {1}"
 #: src/features/series/series-page.tsx
 msgid "Output of run {0}, version {numberText}"
 msgstr "Output of run {0}, version {numberText}"
-
-#: src/features/visualisation/filters.ts
-msgid "outside {places}"
-msgstr "outside {places}"
 
 #: src/features/visualisation/filters.ts
 msgid "over {value}"
@@ -8528,6 +8460,15 @@ msgstr "This network no longer exists."
 #: src/features/networks/network-card.tsx
 msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
+
+#: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
+msgid "This network's coordinates are not longitude and latitude"
+msgstr "This network's coordinates are not longitude and latitude"
+
+#: src/features/map/map-page.tsx
+msgid "This network's framework describes no buses to draw."
+msgstr "This network's framework describes no buses to draw."
 
 #: src/components/data-grid/locale-text.ts
 msgid "This row cannot be ticked"

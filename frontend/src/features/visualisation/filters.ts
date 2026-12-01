@@ -148,7 +148,6 @@ interface Row {
 	label: string;
 	noun: string;
 	unit: string | null;
-	country: boolean;
 	// The field a row reads through, as "from bus", or "".
 	reference: string;
 	// A row that says which bus field, or which end, it is.
@@ -288,7 +287,6 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 			label,
 			noun: name,
 			unit: leaf?.unit ?? null,
-			country: (step ?? first) === "country",
 			reference:
 				step === undefined
 					? ""
@@ -389,8 +387,6 @@ function valueName(
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")
 		return value === "True" ? i18n._(msg`yes`) : i18n._(msg`no`);
-	// shortcut: a country is its code, as `lint/no-intl.grit` bans Intl.DisplayNames;
-	// name it once an exception to that rule is approved.
 	return value;
 }
 
@@ -506,16 +502,6 @@ function clause(
 					? "always"
 					: "never",
 		};
-	if (row.country) {
-		const places = values(i18n, row, words, out ? 2 : 3);
-		const text = out
-			? i18n._(msg`outside ${places}`)
-			: i18n._(msg`in ${places}`);
-		const end = row.reference;
-		return row.labelled
-			? { text: i18n._(msg`${end} ${text}`), comma: "after" }
-			: { text, comma: "never" };
-	}
 	if (row.kind === "carrier" || out) {
 		const named = values(i18n, row, words, out ? 2 : 3);
 		return out
@@ -529,7 +515,7 @@ function clause(
 /**
  * The clauses a card's applied rows add to its title, in the epic's order.
  *
- * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar in DE"
+ * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar at 2 buses"
  */
 export function filterTitle(
 	i18n: I18n,

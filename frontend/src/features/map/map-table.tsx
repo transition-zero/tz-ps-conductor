@@ -11,6 +11,7 @@ import {
 	useContext,
 	useEffect,
 	useMemo,
+	useState,
 } from "react";
 import type {
 	DataGridCellProps,
@@ -19,6 +20,7 @@ import type {
 	DataGridMenuItem,
 } from "@/components/data-grid";
 import { TooltipButton } from "@/components/tooltip-button";
+import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DraftMark } from "@/features/components/draft-mark";
@@ -157,6 +159,7 @@ export function MapTable({
 	onType,
 	onOpen,
 	onClose,
+	onClearFilter,
 	onFly,
 	onInspect,
 }: {
@@ -177,6 +180,7 @@ export function MapTable({
 	onType: (type: MapType) => void;
 	onOpen: () => void;
 	onClose: () => void;
+	onClearFilter: () => void;
 	// A draft create's id, so a fly the prompt holds can check the row still names it.
 	onFly: (selection: Selection, id: string | undefined) => void;
 	onInspect: (selection: Selection) => void;
@@ -221,25 +225,6 @@ export function MapTable({
 		(state) => state.target?.project === project && state.target.name === name,
 	);
 	const inspected = inspecting ? picked : null;
-	const none: Record<MapType, string> = {
-		buses: t`No buses yet.`,
-		lines: t`No lines yet.`,
-		links: t`No links yet.`,
-		transformers: t`No transformers yet.`,
-		generators: t`No generators yet.`,
-		loads: t`No loads yet.`,
-		storage_units: t`No storage units yet.`,
-		stores: t`No stores yet.`,
-	};
-	const noneAt: Partial<Record<MapType, string>> = {
-		lines: t`No lines at ${filter} bus.`,
-		links: t`No links at ${filter} bus.`,
-		transformers: t`No transformers at ${filter} bus.`,
-		generators: t`No generators at ${filter} bus.`,
-		loads: t`No loads at ${filter} bus.`,
-		storage_units: t`No storage units at ${filter} bus.`,
-		stores: t`No stores at ${filter} bus.`,
-	};
 	const items = rows.data?.items;
 	const held = seriesIndex.data?.series;
 	const series =
@@ -330,6 +315,19 @@ export function MapTable({
 		() => ({ one: typeNounOne(type) ?? typeNoun(type), other: typeNoun(type) }),
 		[type, t],
 	);
+	const [addedFocus, setAddedFocus] = useState<{
+		rowId: string;
+		colId: string;
+	}>();
+	const addRow = () => {
+		if (editing === undefined) return;
+		onClearFilter();
+		const base = noun.one;
+		const added = editing.addRow(t`New ${base}`);
+		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
+	};
+	const clearAddedFocus = useCallback(() => setAddedFocus(undefined), []);
+	const addsRows = pinned === undefined && editing !== undefined;
 	const actions = { type, flies, onFly };
 	const rowMenuItems = useCallback(
 		(row: DraftRow): DataGridMenuItem[] => {
@@ -512,15 +510,14 @@ export function MapTable({
 									rowMenuItems={rowMenuItems}
 									noun={noun}
 									selectOnArrival={picked}
+									focusCell={addedFocus}
+									onFocusCellUsed={clearAddedFocus}
+									foot={addsRows ? <AddRow onAdd={addRow} /> : undefined}
 									scrollTo={reveal}
 									onScrolledTo={clearReveal}
 									compact
 									rowClasses={ROW_CLASSES}
-									noRows={
-										<p className="text-sm text-muted-foreground">
-											{(filter !== null && noneAt[type]) || none[type]}
-										</p>
-									}
+									noRows={addsRows ? undefined : null}
 								/>
 							)}
 						</RowActions>

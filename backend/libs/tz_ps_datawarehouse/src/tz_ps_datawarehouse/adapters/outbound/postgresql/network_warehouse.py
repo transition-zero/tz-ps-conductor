@@ -37,6 +37,8 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -100,6 +102,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    AGGREGATE_LABELS,
     COMPONENTS,
     ValueSelection,
     VersionAt,
@@ -108,6 +111,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_parameter_values_query,
     build_rows_in_version_query,
     build_scalars_by_component_query,
+    build_series_aggregates_query,
     build_values_in_version_without_series_query,
     find_version,
 )
@@ -175,6 +179,7 @@ from tz_ps_datawarehouse.warehouse import (
     StepSave,
     TimestepsChange,
     VersionContent,
+    as_finite_aggregate,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
@@ -580,6 +585,46 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             held = (await connection.execute(statement)).first()
         if held is None:
             raise_logged(logger, VersionNotFoundError(key, VersionId(str(number))))
+
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        rows = await self._read_version_without_series(key, version_id)
+        held = rows.list_series(are_outputs=False)
+        if selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
+        selected = [
+            row
+            for row in held
+            if row.length
+            and (selection is None or selection.is_selected(_build_series_identity(row)))
+        ]
+        found = await self._read_aggregates_of(selected, aggregates)
+        await self._validate_still_held(key, rows.found)
+        return SeriesAggregates(rows.build_record(key), found)
+
+    async def _read_aggregates_of(
+        self, selected: Sequence[Row[Any]], aggregates: Sequence[SeriesAggregate]
+    ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+        if not selected or not aggregates:
+            return {}
+        statement = build_series_aggregates_query(
+            [row.row_id for row in selected], list(aggregates)
+        )
+        async with self._engine.connect() as connection:
+            found = (await connection.execute(statement)).all()
+        return {
+            _build_series_identity(row): {
+                aggregate: as_finite_aggregate(row._mapping[AGGREGATE_LABELS[aggregate]])
+                for aggregate in aggregates
+            }
+            for row in found
+        }
 
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None

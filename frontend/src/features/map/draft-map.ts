@@ -1,15 +1,13 @@
-import type {
-	ComponentBody,
-	NetworkMap,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type Draft,
 	type DraftRow,
 	overlayRows,
 	type References,
 } from "@/features/drafts/draft";
+import type { MapData } from "@/features/map/map-reads";
 
-export type MapSection = Exclude<keyof NetworkMap, "version_id">;
+export type MapSection = Exclude<keyof MapData, "version_id">;
 
 export type MapReferences = Readonly<Record<MapSection, References>>;
 
@@ -30,8 +28,8 @@ export interface MapChange {
  * to be found in `base`.
  */
 export interface DraftMap {
-	map: NetworkMap;
-	base: NetworkMap;
+	map: MapData;
+	base: MapData;
 	changes: Readonly<Record<MapSection, ReadonlyMap<string, MapChange>>>;
 	removed: Readonly<Record<MapSection, readonly string[]>>;
 }
@@ -39,10 +37,7 @@ export interface DraftMap {
 type Kind = "number" | "text";
 
 const COLUMNS: {
-	[S in MapSection]: Record<
-		Exclude<keyof NetworkMap[S], "name" | "ports">,
-		Kind
-	>;
+	[S in MapSection]: Record<Exclude<keyof MapData[S], "name" | "ports">, Kind>;
 } = {
 	buses: { x: "number", y: "number", carrier: "text", v_nom: "number" },
 	lines: { bus0: "text", bus1: "text", s_nom: "number", length: "number" },
@@ -158,7 +153,7 @@ function componentTypeOf(section: MapSection, references?: References) {
 }
 
 export function overlayMap(
-	base: NetworkMap,
+	base: MapData,
 	draft: Draft,
 	references: MapReferences | undefined,
 ): DraftMap {
@@ -208,7 +203,7 @@ export function overlayMap(
 		removed[section] = gone;
 	}
 	return {
-		map: map as unknown as NetworkMap,
+		map: map as unknown as MapData,
 		base,
 		changes: changes as DraftMap["changes"],
 		removed: removed as DraftMap["removed"],

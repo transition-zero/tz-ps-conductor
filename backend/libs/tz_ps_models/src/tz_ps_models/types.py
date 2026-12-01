@@ -15,6 +15,19 @@ express an unbounded upper/lower limit, and "NaN" expresses "unset".
 Mirrors the ``ExtendedFloat`` schema in ``contracts/openapi/core-api.yaml``.
 """
 
+HELD_AS_SERIES = "Series"
+"""What a column answers where the component holds the attribute as a series.
+
+A column holds one entry for each component, so a value of a shape the column cannot
+carry takes its place rather than leaving the entry out, as ``ExtendedFloat`` spells a
+number JSON cannot carry. Without it ``None`` would mean both this and an attribute the
+component does not hold.
+"""
+
+HELD_AS_CURVE = "Curve"
+"""What a column answers where the component holds the attribute as a curve, as
+``HELD_AS_SERIES`` does for a series."""
+
 _CHARACTERS_A_PATH_SEGMENT_CANNOT_CARRY = frozenset("/?#")
 
 _RELATIVE_PATH_NAMES = frozenset((".", ".."))
