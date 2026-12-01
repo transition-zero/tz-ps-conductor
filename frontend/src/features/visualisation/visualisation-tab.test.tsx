@@ -35,7 +35,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
@@ -1086,8 +1086,7 @@ test("a zoom stays on a chart changed from outside after an empty first week", a
 		within(chart).getByRole("button", { name: /^Time window/ });
 	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
 	await userEvent.click(dates());
-	setDate("To", "2011-01-12T00:00");
-	setDate("From", "2011-01-10T00:00");
+	setWindow("2011-01-10T00:00", "2011-01-12T00:00");
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
@@ -1347,8 +1346,7 @@ test("a window change sends one request after the pause, and keeps the old chart
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	act(() => vi.advanceTimersByTime(349));
 	await settle();
 
@@ -1393,8 +1391,7 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await userEvent.keyboard("{Escape}");
 	await within(chart).findByText("The store is down.");
 	expect(
@@ -1454,20 +1451,17 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
+	setWindow("2011-01-02T00:00", "2011-01-02T09:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
 	);
 
 	// Act
-	setDate("From", "2011-01-01T04:00");
-	setDate("To", "2011-01-01T09:00");
+	setWindow("2011-01-01T04:00", "2011-01-01T09:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1508,15 +1502,13 @@ test("a pan from a window the server refused to one that fits asks as modelled a
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
 	);
 
 	// Act
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
+	setWindow("2011-01-02T00:00", "2011-01-02T09:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1544,8 +1536,7 @@ test("a window the held points already cover at one per snapshot sends no reques
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await new Promise((resolve) => setTimeout(resolve, 400));
 
 	// Assert
@@ -1859,8 +1850,7 @@ test("Show data on a chart over time lists its snapshots, and follows a zoom", a
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 
 	// Assert
 	await waitFor(() =>
@@ -2073,8 +2063,7 @@ test("a Customise change in full view starts the card in the list over", async (
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);
@@ -2182,8 +2171,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);

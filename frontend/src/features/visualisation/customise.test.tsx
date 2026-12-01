@@ -30,7 +30,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
@@ -790,8 +790,7 @@ test("a zoom is not carried to the card on an earlier version", async () => {
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(sent("Generator.p_max_pu")).toContainEqual(
 			expect.objectContaining({ time: expect.objectContaining({ offset: 2 }) }),
