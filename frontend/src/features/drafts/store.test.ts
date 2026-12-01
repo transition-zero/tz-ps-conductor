@@ -42,6 +42,7 @@ import {
 	updateDraft,
 	updateSeries,
 	updateSeriesAt,
+	type WriteOutcome,
 	writeDraft,
 } from "@/features/drafts/store";
 import { useCanUndo, useDraftUndo } from "@/features/drafts/use-draft-undo";
@@ -701,6 +702,88 @@ test("an edit made while no read succeeds is kept over the draft a later load re
 	});
 });
 
+test("an edit made while no read succeeds is not replayed over a draft another tab writes after a later load", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+		stamp: "stored",
+	});
+	const stopReads = failIndexedDbReads();
+	await loadDraft("p", "n");
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	await draftsSettled();
+	stopReads();
+	await loadDraft("p", "n");
+	const theirs = editField(edited, G2, "p_nom", 9, undefined);
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...theirs,
+		series: SERIES,
+		stamp: "another tab",
+	});
+	const add = vi.spyOn(toast, "add");
+	tellThisTab();
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(theirs));
+
+	// Act
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 1, undefined),
+	);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		entries: editField(theirs, G3, "p_nom", 1, undefined).entries,
+	});
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed this draft, so your change was not stored.",
+		}),
+	);
+});
+
+test("an edit that writes a field the draft holds a series for stores the rest of the edit and leaves the series", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		baseVersion: "v7",
+		entries: edited.entries,
+		series: SERIES,
+	});
+	await loadDraft("p", "n");
+
+	// Act
+	const outcome = await new Promise<WriteOutcome>((resolve) => {
+		updateDraft(
+			"p",
+			"n",
+			"v7",
+			(draft) =>
+				editField(
+					editField(draft, G1, "p_max_pu", 0.7, undefined),
+					G2,
+					"p_nom",
+					6,
+					undefined,
+				),
+			resolve,
+		);
+	});
+	await draftsSettled();
+
+	// Assert
+	expect(outcome).toBe("stored");
+	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as Draft & {
+		series: unknown;
+	};
+	expect(stored.entries).toEqual(
+		editField(edited, G2, "p_nom", 6, undefined).entries,
+	);
+	expect(stored.series).toEqual(SERIES);
+});
+
 // The page cannot order this: it needs the edit's read to fail between two microtasks.
 test("a Discard made while an earlier write's read fails waits for its own write", async () => {
 	// Arrange
@@ -762,6 +845,36 @@ test("an Undo queued behind a Discard is dropped and does not bring the discarde
 		entries: after.entries,
 	});
 	expect(readDraft("p", "n")).toEqual(after);
+	expect(add).not.toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed the draft, so Undo was not applied.",
+		}),
+	);
+});
+
+test("an Undo over another tab's write since says it was not applied", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const before = readDraftRecord("p", "n");
+	const operation = updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+	await draftsSettled();
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...editField(edited, G2, "p_nom", 6, undefined),
+		series: {},
+		stamp: "another tab",
+	});
+	const add = vi.spyOn(toast, "add");
+
+	// Act
+	undoEdit("p", "n", operation, before);
+	await draftsSettled();
+
+	// Assert
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		stamp: "another tab",
+	});
 	expect(add).toHaveBeenCalledWith(
 		expect.objectContaining({
 			title: "Another tab changed the draft, so Undo was not applied.",

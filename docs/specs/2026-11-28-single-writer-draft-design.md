@@ -18,7 +18,7 @@ One tab edits a network's draft; any number of other tabs read it. A modeller ca
 Line numbers in this document are those of `main` at 62e7ec62a, before this epic.
 
 - **Today every tab writes the same draft.** There is one IndexedDB record per network, keyed `${project}/${network}` (`frontend/src/features/drafts/store.ts:54-55`). Every tab writes it, and after each stored write a tab posts the key on one `BroadcastChannel("conductor.drafts")` (`store.ts:47`, `:600`). The tabs that receive it re-read the record and rebase onto it (`store.ts:757-773`, `:399-408`). Earlier versions never load the draft (`routes/_shell/projects/$project/networks/$name.tsx:29-33`).
-- **Much of the store exists only because two tabs write at once.** It replays this tab's queued edits over another tab's stored record, and redraws when the two diverge (`store.ts:470-601`). It rebuilds Undo over another tab's record (`:557-584`), and keeps create ids stable across replays (`:965-996`). It drops writes under series that the replay meets (`:998-1106`), and re-binds or refuses series writes during a replay (`:1377-1503`). It warns "Another tab changed the draft, so Undo was not applied." (`:1555-1568`). Consumers carry the same logic: `life` tokens (`:79-87`, `use-type-edit-scope.ts:217`), `dropStep` in Undo (`use-draft-undo.ts:54-71`), and constraint refusals such as "It was removed in another tab." (`custom-constraints.tsx:745-770`). Together that is about 450–550 of `store.ts`'s 1868 lines, plus 200–300 in consumers, and about 280 cross-tab assertions in 27 test files.
+- **Much of the store exists only because two tabs write at once.** It replays this tab's queued edits over another tab's stored record, and redraws when the two diverge (`store.ts:470-601`). It rebuilds Undo over another tab's record (`:557-584`), and keeps create ids stable across replays (`:965-996`). It drops writes under series that the replay meets (`:998-1106`), and re-binds or refuses series writes during a replay (`:1377-1503`). It warns "Another tab changed the draft, so Undo was not applied." (`:1555-1568`). Consumers carry the same logic: `life` tokens (`:79-87`, `use-type-edit-scope.ts:217`), `dropStep` in Undo (`use-draft-undo.ts:54-71`), and constraint refusals such as "It was removed in another tab." (`custom-constraints.tsx:745-770`). Together that is about 450–550 of `store.ts`'s 1868 lines, plus 200–300 in consumers, and about 280 cross-tab assertions in 27 test files. A single writer still reaches most of it, so sub-issue 4's target is about 165 lines of `store.ts`, the code no single-writer sequence reaches.
 - **Some of it stays even with one writer.**
   - Readers still need the notice and the re-read (`load`, `onMessage`, `confirm`, `refresh`).
   - Re-apply after a server version change (`rebase.ts`, `read-rebase.ts`).
@@ -83,7 +83,7 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
   - `draft-lock.ts`'s `holdNetwork` and `holdProject` for the writes no claim governs, and `markPresent` for a tab's presence on a network's pages;
   - a new `take-over-button.tsx`, the Take over control the banner, the Stale band, the series panel and Restore share;
   - the "Editing in another tab" banner;
-  - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
+  - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code a single writer no longer reaches;
   - `use-draft-undo.ts` and `draft-header-controls.tsx`;
   - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `move-on-rename.ts`.
 - `frontend/src/routes/_shell/projects/$project/networks/$name.tsx`: takes and frees the lock with the layout.
@@ -115,7 +115,9 @@ A tab that is not on a network's pages holds no claim of it: the project's list 
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
 | A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
 | A write no claim governs holds the network's lock, and is refused while another tab holds it | Vitest per surface: the list's rename and delete, bulk delete, Quick look's facts, Restore from an earlier version, project rename (and an earlier-version tab blocking it); lock API: a held write answers Take over, survives a steal, waits for a leaving claim, and refuses a same-tab collision |
-| Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
+| Sub-issue 4 removes about 165 lines, and changes no single-writer behaviour but the Undo notice below | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
+| Without Web Locks, an edit made before any read succeeded is kept over the first record read, and refused, with the notice, over another tab's write after that read | Vitest, store with `navigator.locks` absent |
+| An Undo queued behind this tab's own Discard is dropped without "Another tab changed the draft, so Undo was not applied."; another tab's write still shows it | Vitest, store |
 
 ## What sub-issue 1 leaves to later parts
 

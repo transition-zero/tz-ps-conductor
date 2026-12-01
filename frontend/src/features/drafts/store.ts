@@ -844,20 +844,25 @@ function flush(key: string, healed = false): Promise<void> {
 					}
 				}
 			}
-			if (
-				captured.some(
-					(operation) =>
-						operation.kind === "discard" && !outcomes.has(operation),
-				)
-			)
-				unbased.delete(key);
-			const dropped = rebase(
-				key,
-				written ??
-					(found.life === replayedLife
-						? found
-						: { ...found, life: replayedLife }),
+			const discardedHere = captured.some(
+				(operation) => operation.kind === "discard" && !outcomes.has(operation),
 			);
+			if (discardedHere) unbased.delete(key);
+			const next =
+				written ??
+				(found.life === replayedLife
+					? found
+					: { ...found, life: replayedLife });
+			// This tab's own Discard took the edit away, so an Undo queued behind it hears
+			// no conflict.
+			if (discardedHere)
+				settle(
+					key,
+					(operation) =>
+						operation.over !== undefined && !sameStored(operation.over, next),
+					"stored",
+				);
+			const dropped = rebase(key, next);
 			if (!quiet || dropped || diverged) refresh(key);
 			if (written !== undefined) listen().postMessage(key);
 		},
