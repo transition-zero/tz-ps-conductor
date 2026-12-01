@@ -67,6 +67,29 @@ class ComponentTypeSpellings:
             None,
         )
 
+    def get_component_type_by_any_spelling(self, spelling: str) -> ComponentType:
+        """The declared type a URL token (``generators``), a stored name (``bus``) or a
+        declared name (``Bus``) names. Raises UnknownComponentTypeError."""
+        found = self.find_component_type_by_any_spelling(spelling)
+        if found is None:
+            raise UnknownComponentTypeError(f"no component type {spelling!r}")
+        return found
+
+    def find_component_type_by_any_spelling(self, spelling: str) -> ComponentType | None:
+        """As ``get_component_type_by_any_spelling``, answering None for a spelling this
+        framework declares no type for."""
+        declared = self.find_declared_type(spelling)
+        if declared is not None:
+            return declared
+        return next(
+            (
+                component_type
+                for component_type in self.declared_types
+                if component_type.url_token == spelling
+            ),
+            None,
+        )
+
     def count_by_url_token(self, counts_by_type_name: Mapping[str, int]) -> dict[str, int]:
         """The casings of one declared type are added together; a blank type, or one this
         framework does not declare, is left out, so the counts can total less than the
