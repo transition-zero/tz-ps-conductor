@@ -134,6 +134,19 @@ def _query(client: TestClient, body: Mapping[str, Any], version: str | None = No
     return client.post(url, json=body)
 
 
+def _query_in_storage(
+    client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """A request only the compiled path can answer: one cell is over the limit the engine's
+    path meets, so a 200 proves storage worked the formula out and not the engine. The
+    limit goes back, so a later request of the same test reaches the engine."""
+    held = grouped_values.MAX_QUERY_CELLS
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    answer = _query(client, body)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", held)
+    return answer
+
+
 def _answer(client: TestClient, body: Mapping[str, Any]) -> dict[str, Any]:
     response = _query(client, body)
     assert response.status_code == 200, response.text
@@ -394,7 +407,7 @@ def test_a_scalar_formula_answers_what_the_engine_answers(
         return UnsupportedPart("this test sends the formula to the engine", 0, 0)
 
     # Act
-    compiled = _query(inputs, body)
+    compiled = _query_in_storage(inputs, body, monkeypatch)
     monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     engine = _query(inputs, body)
 
@@ -436,7 +449,7 @@ def test_a_share_of_hours_is_worked_out_in_storage(
 
 
 def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
-    inputs: TestClient,
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """g1 holds a p_max_pu of zero at the last snapshot, and storage finds it. The refusal
     reaches the client in the form the engine's takes: the same status, the same problem
@@ -445,7 +458,7 @@ def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
     text = f"sum({_DIVIDED})"
 
     # Act
-    response = _query(inputs, {"expression": text})
+    response = _query_in_storage(inputs, {"expression": text}, monkeypatch)
 
     # Assert
     problem = _assert_problem(response, 422, "invalid-derived-values")
@@ -466,7 +479,7 @@ def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_w
         return UnsupportedPart("this test sends the formula to the engine", 0, 0)
 
     # Act
-    compiled = _query(inputs, body)
+    compiled = _query_in_storage(inputs, body, monkeypatch)
     monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     engine = _query(inputs, body)
 
@@ -499,7 +512,7 @@ def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
         return UnsupportedPart("this test sends the formula to the engine", 0, 0)
 
     # Act
-    compiled = _query(client, body)
+    compiled = _query_in_storage(client, body, monkeypatch)
     monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     engine = _query(client, body)
 
