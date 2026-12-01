@@ -301,6 +301,35 @@ def test_a_stale_if_match_wins_over_an_item_write_s_own_refusal(
         assert current.json()["errors"][0]["location"] == "body.p_nom"
 
 
+def test_a_value_problem_of_the_network_wins_over_a_stale_if_match_on_an_item_write(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A create whose bus names nothing is a problem of the network, not of the one edit, so
+    it is answered whatever version the client holds. ``component_batches.feature`` pins that
+    order for a batch, and an item write answers the same."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        stale = _seed_a_generator_on_a_bus(client)
+        moved = post(
+            client,
+            components_url("generators"),
+            {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom": 50.0},
+        )
+        assert moved.status_code == 201, moved.text
+
+        # Act
+        answer = client.post(
+            components_url("generators"),
+            json={"component_type": "Generator", "name": "coal", "bus": "nowhere"},
+            headers={"If-Match": stale},
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert answer.json()["type"] == "/problems/invalid-network-values"
+
+
 def test_a_delete_refused_by_a_referrer_another_writer_added_answers_the_stale_version(
     monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
 ) -> None:

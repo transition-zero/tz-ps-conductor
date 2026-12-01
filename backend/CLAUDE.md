@@ -358,10 +358,13 @@ section keeps only what none of them states.
   because the run's `NetworkRef` names the version it loaded. Such a refusal belongs to
   the version the conductor read, which the refusal carries, so the route answers 412
   against that version rather than against the one it read itself
-  (`_locate_the_item_refusal`, `_build_batch_refusal`). **A stale `If-Match` wins over an
-  item write's own refusal, as it wins over an operation's own refusal in a batch**, so a
-  create whose number cannot be read answers 412 while the client's version is stale, and
-  the number once it is current. A project `DELETE` takes no
+  (`_locate_the_item_refusal`, `_build_batch_refusal`). **Which of the two wins is
+  `_find_the_stale_version`, read by an item write and a batch alike:** a stale `If-Match`
+  wins over the refusal of the write's own edit, and loses to a refusal the version
+  carries, which is a value problem of the network and, for a write that sends none, the
+  version's own constraints. So a create whose number cannot be read answers 412 while the
+  client's version is stale and the number once it is current, and a create whose
+  reference names nothing answers 422 whatever `If-Match` names. A project `DELETE` takes no
   `If-Match`, because its storage takes no guard; a network `DELETE` takes none, though
   `NetworkWarehouse.delete` takes `expected_version_id`.
 - **A `Project` write that decides a warning returns it in its result,** as

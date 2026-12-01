@@ -2786,23 +2786,22 @@ def _build_batch_refusal(
 ) -> Exception:
     cause = refused.cause
     read = refused.read_version_id
-    stale = if_match if read is not None and if_match is not None and if_match != read else None
+    stale = _find_the_stale_version(
+        refused,
+        if_match,
+        replaces_constraints=replaces_constraints,
+        stale_wins_over=stale_wins_over,
+    )
+    if stale is not None:
+        return PreconditionFailedError(stale, str(read))
     if isinstance(cause, InvalidNetworkValuesError):
-        if stale is not None and isinstance(cause, stale_wins_over):
-            return PreconditionFailedError(stale, str(read))
         return BatchRefusedError(
             cause, relocated=_build_relocated_problems(cause, refused.written_by)
         )
     if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
-        # A batch that does not send constraints reads the version's own and refuses them as
-        # it always has, whatever If-Match says.
-        if stale is not None and replaces_constraints:
-            return PreconditionFailedError(stale, str(read))
         return cause
     if refused.edit_index is None:
         return cause
-    if stale is not None:
-        return PreconditionFailedError(stale, str(read))
     field = next(
         (field for error_type, field in _FIELD_BY_ERROR if isinstance(cause, error_type)), None
     )
@@ -2823,22 +2822,52 @@ def _build_relocated_problems(
     }
 
 
+def _find_the_stale_version(
+    refused: ComponentEditRefusedError,
+    if_match: VersionId | None,
+    *,
+    replaces_constraints: bool,
+    stale_wins_over: tuple[type[Exception], ...],
+) -> VersionId | None:
+    """The client's version when a stale ``If-Match`` wins over this refusal, and None when
+    the refusal itself is the answer.
+
+    A refusal of the write's own edit loses to a stale version, and a refusal the version
+    carries wins: a value problem of the network, and the version's own constraints, which
+    a write that replaces them has read. ``stale_wins_over`` names the value problems the
+    form keeps the older order for.
+    """
+    read = refused.read_version_id
+    if read is None or if_match is None or if_match == read:
+        return None
+    cause = refused.cause
+    if isinstance(cause, InvalidNetworkValuesError):
+        return if_match if isinstance(cause, stale_wins_over) else None
+    if isinstance(cause, (InvalidConstraintsError, ConstraintsNotSupportedError)):
+        # A write that does not send constraints reads the version's own and refuses them as
+        # it always has, whatever If-Match says.
+        return if_match if replaces_constraints else None
+    return if_match if refused.edit_index is not None else None
+
+
 @contextmanager
 def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
     """An item route answers the refusal of its one edit as it answers any other error.
 
-    A refusal that depends on the network's content belongs to the version the conductor
-    read, which another writer may have replaced since this route compared ``If-Match``.
-    The client's version is then the stale one, and that is what it is told, so its retry
-    reads the version that refused it. The refusal carries that version, as a batch's
-    does, so no second read of the record decides this.
+    A refusal of this write's own edit belongs to the version the conductor read, which
+    another writer may have replaced since this route compared ``If-Match``. The client's
+    version is then the stale one, and that is what it is told, so its retry reads the
+    version that refused it. The refusal carries that version, as a batch's does, so no
+    second read of the record decides this, and the two routes read one rule.
     """
     try:
         yield
     except ComponentEditRefusedError as refused:
-        read = refused.read_version_id
-        if if_match is not None and read is not None and if_match != read:
-            raise PreconditionFailedError(if_match, read) from refused
+        stale = _find_the_stale_version(
+            refused, if_match, replaces_constraints=False, stale_wins_over=()
+        )
+        if stale is not None:
+            raise PreconditionFailedError(stale, str(refused.read_version_id)) from refused
         raise refused.cause from refused
 
 
