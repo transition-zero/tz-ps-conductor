@@ -225,3 +225,37 @@ def test_a_refusal_lists_what_the_framework_refuses_then_the_rest_as_they_were_s
             "operations[0].p_nom_max",
             "operations[0].marginal_cost",
         ]
+
+
+def test_clearing_a_name_does_not_hide_the_other_attributes_it_cannot_clear(
+    monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, object]]
+) -> None:
+    """A component's name cannot be cleared, and neither can its bus. A client reads both
+    in one answer."""
+    # Arrange
+    with ExitStack() as stack:
+        client = build_client_on(stack, monkeypatch, storage_by_backend["versioned"])
+        _seed_a_generator_on_a_bus(client)
+
+        # Act
+        answer = post(
+            client,
+            _BATCH,
+            {
+                "operations": [
+                    {
+                        "op": "update",
+                        "type": "generators",
+                        "name": "gas",
+                        "body": {"name": None, "bus": None},
+                    }
+                ]
+            },
+        )
+
+        # Assert
+        assert answer.status_code == 422, answer.text
+        assert {error["location"] for error in answer.json()["errors"]} == {
+            "operations[0].name",
+            "operations[0].bus",
+        }

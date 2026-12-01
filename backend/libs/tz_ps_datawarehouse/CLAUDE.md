@@ -67,16 +67,10 @@ storage rules other packages can break.
   43,788 components paid six parses of 21 MB for one attribute each time. The read runs
   outside the cache's lock, so two readers that miss the same entry at once each parse, and
   the first to finish is the one that is held.
-- **Every mapping of a held document refuses the changes a caller writes by hand**
-  (`_git._SharedMapping`): `[]=`, `del`, `|=`, `update`, `setdefault`, `pop`, `popitem` and
-  `clear`. `dict.__init__` still reaches the contents, and nothing calls it by hand.
-  **`_read_document_at_commit` answers a mutable top level and a list of its own for each
-  list in it**, because a caller replaces a document's key and a caller that rewrites its
-  components appends to or sorts that list. Each list holds the cache's own mappings, which
-  refuse a change, so the copy is one of pointers. A tuple in their place would reach a
-  caller where every other backend answers a list, which 13 tests showed. **A list inside a
-  body, such as an inline series' values, is the cache's own**: copying those would cost a
-  pass over every number a version holds. `GitSettings.parsed_document_bytes` bounds what is
+- **What a reader of a held document owns, and what it must not change, is
+  `_read_document_at_commit`'s docstring and `_git._SharedMapping`'s.** Read both before
+  changing either: a reader owns the top level and each list in it, and a list inside a
+  component body is the cache's own. `GitSettings.parsed_document_bytes` bounds what is
   held, counted in the JSON a held document was parsed from; a parsed document costs about
   three times that in memory.
 - **A write that holds a record's payload passes it on rather than parsing the record

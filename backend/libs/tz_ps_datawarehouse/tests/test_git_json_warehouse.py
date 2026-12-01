@@ -765,21 +765,24 @@ class TestRecords:
     def test_a_caller_that_rewrites_the_components_it_read_leaves_the_next_read(
         self, warehouse: GitJsonNetworkWarehouse
     ) -> None:
-        """A document's own lists are the caller's, so one that appends to or sorts its
-        components reaches no other reader of that commit."""
+        """Every list of a document is the caller's own, so one that appends to or sorts any
+        of them reaches no other reader of that commit."""
         # Arrange
-        network = _network()
+        network = _network().model_copy(update={"timesteps": ("t0", "t1")})
         network.add_or_replace(_component("north"))
         warehouse._create_the_first_version(network, title="v1")
-        held = warehouse.get_document(KEY).document["components"]
-        stored = list(held)
+        read = warehouse.get_document(KEY).document
+        components, timesteps = read["components"], read["timesteps"]
+        stored = (list(components), list(timesteps))
 
         # Act
-        held.append({"component_type": "Bus", "name": "ghost"})
-        held.sort(key=lambda body: str(body["name"]))
+        components.append({"component_type": "Bus", "name": "ghost"})
+        components.sort(key=lambda body: str(body["name"]))
+        timesteps.append("t999")
 
         # Assert
-        assert warehouse.get_document(KEY).document["components"] == stored
+        again = warehouse.get_document(KEY).document
+        assert (again["components"], again["timesteps"]) == stored
         assert (
             warehouse.list_held_component_keys(
                 KEY, [ComponentKey(component_type="Bus", name="ghost")]

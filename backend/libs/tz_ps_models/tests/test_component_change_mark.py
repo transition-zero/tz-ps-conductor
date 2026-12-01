@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import functools
 import gc
 import inspect
 import textwrap
@@ -25,8 +26,7 @@ class _Store(ComponentModel):
 
 
 class _TwoOptional(ComponentModel):
-    """Two declared fields a component can hold unset, so a deletion of either leaves the
-    set fields alone."""
+    """A type declaring two fields a component can hold unset."""
 
     p_nom: float | None = None
     p_nom_min: float | None = None
@@ -335,6 +335,29 @@ def test_two_components_missing_different_unset_fields_build_different_marks() -
     # Arrange
     one = _TwoOptional(name="g", component_type="Generator")
     two = _TwoOptional(name="g", component_type="Generator")
+
+    # Act
+    del one.p_nom
+    del two.p_nom_min
+
+    # Assert
+    assert one != two
+    assert one.build_change_mark() != two.build_change_mark()
+
+
+def test_a_cached_property_does_not_hide_a_deleted_field() -> None:
+    """A cached property writes ``__dict__`` too, so a count of what a component holds
+    would read the slot it fills as the deleted field."""
+
+    class _Cached(_TwoOptional):
+        @functools.cached_property
+        def doubled(self) -> float:
+            return 2.0
+
+    # Arrange
+    one = _Cached(name="g", component_type="Generator")
+    two = _Cached(name="g", component_type="Generator")
+    assert one.doubled == two.doubled
 
     # Act
     del one.p_nom

@@ -640,19 +640,18 @@ def _validate_no_identity_among_the_attributes(
     which leaves the run holding a component it never read, and every other reserved name
     reaches ``Network.add_component``, which refuses it with a bare ``TypeError``.
 
-    ``held_name`` is the name the component holds, and a name equal to it says nothing, so
-    it passes and the patch drops it. A create holds no name yet, so it passes none and
-    every name among its attributes is refused.
+    ``held_name`` is the name the component holds. A name equal to it says nothing, so it
+    passes and the patch drops it, and a name sent as ``None`` passes too: clearing a name
+    is what the model refuses, beside every other refusal of the same write. A create holds
+    no name yet, so it passes none and every name among its attributes is refused.
     """
     for attribute in NOT_ATTRIBUTES:
         if attribute not in edit.attributes:
             continue
-        if (
-            attribute == "name"
-            and held_name is not None
-            and edit.attributes[attribute] == held_name
-        ):
-            continue
+        if attribute == "name" and held_name is not None:
+            sent = edit.attributes[attribute]
+            if sent is None or sent == held_name:
+                continue
         _raise_an_identity_refusal(
             edit, attribute, f"a component's {attribute} is not one of its attributes"
         )
@@ -667,8 +666,12 @@ def _raise_an_identity_refusal(edit: ComponentEdit, attribute: str, remedy: str)
 
 def _build_patch(edit: ComponentEdit, held: ComponentModel) -> tuple[dict[str, Any], list[str]]:
     """A ``new_name`` other than the held one is passed on as a change, which renames."""
+    # A name equal to the held one says nothing; one sent as ``None`` is a cleared name,
+    # which the model refuses beside every other refusal of the same write.
     named = {
-        attribute: value for attribute, value in edit.attributes.items() if attribute != "name"
+        attribute: value
+        for attribute, value in edit.attributes.items()
+        if attribute != "name" or value is None
     }
     if edit.new_name is not None and edit.new_name != held.name:
         named["name"] = edit.new_name

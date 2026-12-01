@@ -349,9 +349,10 @@ class ComponentModel(NamedModel):
         # __dict__, so a mark that read the value would raise rather than change.
         # The names of the fields that are gone, because `del` on a field that was never set
         # leaves its name out of the set above, and ``__eq__`` reads the fields a component
-        # holds rather than the set. Read only when one is missing, which is the rare case.
+        # holds rather than the set. By name rather than by count, because a cached property
+        # writes ``__dict__`` too and would fill the slot a deletion left.
         return (
-            () if len(held) == len(fields) else tuple(sorted(fields.keys() - held.keys())),
+            tuple(sorted(fields.keys() - held.keys())),
             *(
                 (name, _build_value_mark(held[name]) if name in held else _DELETED)
                 for name in sorted(set_fields)

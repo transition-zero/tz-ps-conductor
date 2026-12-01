@@ -20,6 +20,7 @@ from tz_ps_datawarehouse import (
     ProjectNotFoundError,
     PutComponent,
     VersionConflictError,
+    VersionNotFoundError,
     WarehouseKind,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
@@ -1057,3 +1058,27 @@ def test_a_short_save_asks_no_second_time_whether_the_project_exists(
     # Assert
     assert counts == {"selected": 1, "whole": 0}, "the batch did not take the short read"
     assert asked == []
+
+
+def test_a_version_replaced_and_a_project_deleted_names_the_project(
+    project: Project, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The conflict path reads the record to name the version that replaced this one, and
+    that read goes through the project this network holds too. Each backend answers that the
+    network is gone before it answers that the version is, so the replacement is staged
+    here."""
+    # Arrange
+    network = project.get_components_to_edit("baseline", "Generator", ["gas"])
+    network.update_component("Generator", "gas", set={"p_nom": 120.0})
+
+    def refuse_the_version(self: Project, *arguments: Any, **named: Any) -> Any:
+        raise VersionNotFoundError(
+            NetworkKey(project=project.name, name="baseline"), VersionId("gone")
+        )
+
+    monkeypatch.setattr(Project, "list_unresolved_references", refuse_the_version)
+    project.delete(cascade=True)
+
+    # Act / Assert
+    with pytest.raises(ProjectNotFoundError):
+        _save(network)
