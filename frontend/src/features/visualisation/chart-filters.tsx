@@ -4,7 +4,15 @@ import type {
 	FilterConditionOperator,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { Fragment, type ReactNode, useId, useState } from "react";
+import {
+	Fragment,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useState,
+} from "react";
+import { FILTER_PAUSE } from "@/features/visualisation/constants";
 import { FilterValues } from "@/features/visualisation/filter-values";
 import {
 	type ChartFilter,
@@ -270,7 +278,24 @@ function ChartFiltersRow({
 	const label = shown.label;
 	const noun = nounFor(i18n, shown.noun, 1);
 	const typed = condition.values[0] ?? "";
-	const applied = isApplied(condition);
+	// The box holds what is typed and saves it once typing pauses: a save rewrites the
+	// stored chart list and redraws every card on the page.
+	const [draft, setDraft] = useState(typed);
+	useEffect(() => setDraft(typed), [typed]);
+	const commit = useCallback(
+		(next: string) => onChange({ values: next === "" ? [] : [next] }),
+		[onChange],
+	);
+	useEffect(() => {
+		if (draft === typed) return;
+		const timer = setTimeout(() => commit(draft), FILTER_PAUSE);
+		return () => clearTimeout(timer);
+	}, [draft, typed, commit]);
+	const applied = isApplied(
+		shown.kind === "number"
+			? { ...condition, values: draft === "" ? [] : [draft] }
+			: condition,
+	);
 	const locked = readOnly || field === undefined;
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border p-2">
@@ -349,11 +374,13 @@ function ChartFiltersRow({
 						}
 						inputMode="decimal"
 						disabled={locked}
-						value={typed}
+						value={draft}
 						onChange={(event) => {
 							const next = event.target.value;
-							if (TYPED.test(next))
-								onChange({ values: next === "" ? [] : [next] });
+							if (TYPED.test(next)) setDraft(next);
+						}}
+						onBlur={() => {
+							if (draft !== typed) commit(draft);
 						}}
 					/>
 					{shown.unit && (

@@ -3535,6 +3535,26 @@ test("a number row with a box that holds no number says it is not applied, besid
 	);
 });
 
+test("the number box saves what is typed once typing pauses, not on each key", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Capacity p_nom/);
+	const box = within(drawer).getByRole("textbox", { name: "Capacity" });
+	const saved = () =>
+		useChartLists
+			.getState()
+			.lists.gb?.zonal?.flatMap(({ filter }) => filter.conditions)[0]?.values;
+
+	// Act
+	await userEvent.type(box, "250");
+
+	// Assert
+	expect(box).toHaveValue("250");
+	expect(saved()).toEqual([]);
+	await waitFor(() => expect(saved()).toEqual(["250"]));
+});
+
 test("each option announces its count, a spaced value, a value at 0 and a saved value the version lacks among them", async () => {
 	// Arrange
 	const chart = respond;
