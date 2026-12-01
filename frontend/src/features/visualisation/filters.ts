@@ -382,21 +382,24 @@ function either(i18n: I18n, row: Row, words: FilterWords) {
 		: i18n._(msg`${label} is ${names}`);
 }
 
-// `comma`: "after" joins with ", " unless it is the first clause; `where` makes the
-// next clause join with ", " too.
-function clause(
-	i18n: I18n,
-	row: Row,
-	words: FilterWords,
-): { text: string; comma: "always" | "after" | "never"; where?: true } {
+// `comma`: "after" joins with ", " unless it is the first clause. `where` holds what
+// follows "where": consecutive ones share one "where", and the next clause joins with
+// ", ".
+interface Clause {
+	text: string;
+	comma: "always" | "after" | "never";
+	where?: string[];
+}
+
+function clause(i18n: I18n, row: Row, words: FilterWords): Clause {
 	const out = row.condition.operator === "not in";
 	const label = row.label.toLocaleLowerCase();
 	if (row.kind === "bool") {
 		const answer = values(i18n, row, words, 2, true);
 		return {
-			text: i18n._(msg`where ${label} is ${answer}`),
+			text: "",
 			comma: "after",
-			where: true,
+			where: [i18n._(msg`${label} is ${answer}`)],
 		};
 	}
 	if (row.kind === "bus")
@@ -414,8 +417,7 @@ function clause(
 			? { text: i18n._(msg`excluding ${named}`), comma: "always" }
 			: { text: i18n._(msg`for ${named}`), comma: "never" };
 	}
-	const where = either(i18n, row, words);
-	return { text: i18n._(msg`where ${where}`), comma: "after", where: true };
+	return { text: "", comma: "after", where: [either(i18n, row, words)] };
 }
 
 /**
@@ -439,25 +441,29 @@ export function filterTitle(
 		return i18n._(msg`${base} where ${all}`);
 	}
 	const numbers = rows.filter(({ kind }) => kind === "number");
-	let title = base;
-	let first = true;
-	let afterWhere = false;
+	const clauses: Clause[] = [];
 	for (const row of rows) {
 		if (row.kind === "number" && row !== numbers[0]) continue;
-		let said: ReturnType<typeof clause>;
+		let said: Clause;
 		if (row.kind === "number") {
 			const compared = joined(i18n, numberPhrases(i18n, numbers));
 			said = { text: i18n._(msg`with ${compared}`), comma: "never" };
 		} else said = clause(i18n, row, words);
-		title =
-			afterWhere ||
-			said.comma === "always" ||
-			(said.comma === "after" && !first)
-				? `${title}, ${said.text}`
-				: `${title} ${said.text}`;
-		first = false;
-		afterWhere = said.where === true;
+		const last = clauses.at(-1);
+		if (last?.where && said.where) last.where.push(...said.where);
+		else clauses.push(said);
 	}
+	let title = base;
+	clauses.forEach((said, at) => {
+		const phrases = said.where && joined(i18n, said.where);
+		const text = phrases ? i18n._(msg`where ${phrases}`) : said.text;
+		title =
+			clauses[at - 1]?.where ||
+			said.comma === "always" ||
+			(said.comma === "after" && at > 0)
+				? `${title}, ${text}`
+				: `${title} ${text}`;
+	});
 	return title;
 }
 

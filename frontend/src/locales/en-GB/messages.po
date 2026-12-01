@@ -1266,6 +1266,10 @@ msgid "{label} has no value"
 msgstr "{label} has no value"
 
 #: src/features/visualisation/filters.ts
+msgid "{label} is {answer}"
+msgstr "{label} is {answer}"
+
+#: src/features/visualisation/filters.ts
 msgid "{label} is {compared}"
 msgstr "{label} is {compared}"
 
@@ -8884,12 +8888,8 @@ msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
 
 #: src/features/visualisation/filters.ts
-msgid "where {label} is {answer}"
-msgstr "where {label} is {answer}"
-
-#: src/features/visualisation/filters.ts
-msgid "where {where}"
-msgstr "where {where}"
+msgid "where {phrases}"
+msgstr "where {phrases}"
 
 #: src/features/runs/solve-form.tsx
 msgid "Whether the solve started could not be confirmed."
