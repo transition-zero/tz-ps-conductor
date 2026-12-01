@@ -2853,7 +2853,7 @@ test("Add filter adds a row on the attribute picked, which applies once a value 
 	// Act
 	const dialog = await picker(drawer, "Carrier values");
 	await userEvent.click(
-		within(dialog).getByRole("checkbox", { name: "solar" }),
+		await within(dialog).findByRole("checkbox", { name: "solar" }),
 	);
 	await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
@@ -3233,6 +3233,7 @@ test("search finds labels and raw values, Select all N adds every match, Clear e
 	const drawer = await filtersTab("Installed capacity by carrier");
 	await addFilter(drawer, /^Carrier carrier/);
 	const dialog = await picker(drawer, "Carrier values");
+	await within(dialog).findAllByRole("checkbox");
 	const search = within(dialog).getByRole("searchbox");
 
 	// Act
@@ -3791,7 +3792,7 @@ test("an empty yes/no row says it is not applied", async () => {
 	).toBeTruthy();
 });
 
-test("a saved yes/no row on a field not yet described still shows Yes | No", async () => {
+test("a saved yes/no row on a field not described still shows Yes | No, and cannot change it", async () => {
 	// Arrange
 	withFilter([row("unknown_flag", ["True"])]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -3800,8 +3801,11 @@ test("a saved yes/no row on a field not yet described still shows Yes | No", asy
 	const drawer = await filtersTab(/^Installed capacity by carrier/);
 
 	// Assert
-	expect(within(drawer).getByRole("button", { name: "Yes" })).toHaveAttribute(
-		"aria-pressed",
+	const yes = within(drawer).getByRole("button", { name: "Yes" });
+	expect(yes).toHaveAttribute("aria-pressed", "true");
+	expect(yes).toHaveAttribute("aria-disabled", "true");
+	expect(within(drawer).getByRole("button", { name: "No" })).toHaveAttribute(
+		"aria-disabled",
 		"true",
 	);
 });

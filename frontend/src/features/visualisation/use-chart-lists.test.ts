@@ -177,15 +177,28 @@ test("a change from an earlier version leaves the saved filter and clears none",
 	updateChart(
 		OWNER,
 		"installed-capacity",
-		{
-			type: "bar",
-			componentType: "StorageUnit",
-			filter: { match: "all", conditions: [] },
-		},
+		{ type: "bar", filter: { match: "all", conditions: [] } },
 		true,
 	);
 
 	// Assert
 	expect(card(0)?.type).toBe("bar");
 	expect(card(0)?.filter).toEqual(SOLAR);
+});
+
+test("a change of component type from an earlier version leaves a card with rows as it is", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+	const before = card(0);
+
+	// Act
+	updateChart(
+		OWNER,
+		"installed-capacity",
+		{ componentType: "StorageUnit", type: "bar" },
+		true,
+	);
+
+	// Assert
+	expect(card(0)).toEqual(before);
 });

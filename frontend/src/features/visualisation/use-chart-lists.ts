@@ -98,7 +98,10 @@ function write(
 	});
 }
 
-/** On an `earlier` version the change never writes the filter: it keeps the one saved. */
+/**
+ * On an `earlier` version the change never writes the filter: it keeps the one saved,
+ * and a card with rows keeps its component type, as those rows cannot change.
+ */
 export function updateChart(
 	owner: Owner,
 	id: string,
@@ -110,7 +113,11 @@ export function updateChart(
 			chart.id !== id
 				? chart
 				: earlier
-					? { ...chart, ...change, filter: chart.filter }
+					? chart.filter.conditions.length > 0 &&
+						change.componentType !== undefined &&
+						change.componentType !== chart.componentType
+						? chart
+						: { ...chart, ...change, filter: chart.filter }
 					: {
 							...chart,
 							...change,
