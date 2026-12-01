@@ -3,6 +3,7 @@ import type { Run, RunLogLine } from "@tz-ps-conductor/sdk/generated/model";
 import { memo, type ReactNode, type Ref, useState } from "react";
 import { writeClipboard } from "@/components/data-grid/clipboard";
 import { TooltipButton } from "@/components/tooltip-button";
+import { track } from "@/features/product-tips/track";
 import { RunStatusDot } from "@/features/runs/run-status-dot";
 import { isInFlight } from "@/features/runs/utils";
 import { useSolverLog } from "@/features/solve/use-solver-log";
@@ -151,6 +152,7 @@ export function SolverLog({
 				`run-${run.id}.log`,
 				new Blob([await readWholeLog(run.id)], { type: "text/plain" }),
 			);
+			track("run_log_downloaded");
 		} catch (error) {
 			toast.add({
 				title: problemOf(error)?.detail ?? t`Could not download the log.`,

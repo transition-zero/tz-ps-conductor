@@ -2016,7 +2016,11 @@ test.each([
 			expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
 		);
 		if (offered)
-			expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent("1,120");
+			await waitFor(() =>
+				expect(cell("Z1 wind", "measure:curtailment")).toHaveTextContent(
+					"1,120",
+				),
+			);
 		else expect(leafColumns()).not.toContain("measure:curtailment");
 	},
 );

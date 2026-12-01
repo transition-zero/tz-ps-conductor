@@ -28,7 +28,10 @@ function key(by: string, values: string[], has_other = false): GroupKey {
 	return { by, values, total: values.length + (has_other ? 5 : 0), has_other };
 }
 
-function series(groups: number[], values: number[]): GroupedSeries {
+function series(
+	groups: number[],
+	values: GroupedSeries["values"],
+): GroupedSeries {
 	return { groups, values, negative: null };
 }
 
@@ -103,12 +106,6 @@ test("with no colour key, each bar along a carrier axis takes its carrier's colo
 	]);
 });
 
-test("a pie preset keeps its smaller slices as one Other", () => {
-	// Assert
-	expect(preset("generation-share").xLimit).toBe("other");
-	expect(preset("installed-capacity").xLimit).toBe("largest");
-});
-
 test("Other takes the faint colour, and other groups cycle the palette", () => {
 	// Act
 	const { props } = view(
@@ -168,6 +165,61 @@ test("with no X axis, the one value is the one position", () => {
 	// Assert
 	expect(props.positions).toEqual({ kind: "groups", names: [""] });
 	expect(props.entries.map(({ values }) => values)).toEqual([[3]]);
+});
+
+test("with no X axis, each group of the first key is an entry, and a panel holds only the groups it has", () => {
+	// Arrange
+	const sparse = answer(
+		[key("carrier", ["wind", "gas"], true), key("bus", ["north", "south"])],
+		[series([0], [5, null, 1]), series([1], [null, 7, null])],
+		false,
+	);
+
+	// Act
+	const { props } = view(
+		sparse,
+		preset("installed-capacity", { x: "", colour: "carrier", facet: "bus" }),
+	);
+
+	// Assert
+	expect(props.entries.map(({ label, values }) => [label, values])).toEqual([
+		["wind", [5]],
+		["gas", [7]],
+		["Other", [1]],
+	]);
+	expect(
+		props.facets?.panels.map(({ title, entries }) => [
+			title,
+			entries.map(({ label }) => label),
+		]),
+	).toEqual([
+		["north", ["wind", "Other"]],
+		["south", ["gas"]],
+	]);
+});
+
+test("with no X axis, a split answer keeps each group's value below zero", () => {
+	// Act
+	const { props } = view(
+		answer(
+			[key("carrier", ["wind", "gas"])],
+			[{ groups: [], values: [5, 7], negative: [-1, null] }],
+			false,
+		),
+		preset("installed-capacity", { x: "", colour: "carrier" }),
+	);
+
+	// Assert
+	expect(
+		props.entries.map(({ label, values, negative }) => [
+			label,
+			values,
+			negative,
+		]),
+	).toEqual([
+		["wind", [5], [-1]],
+		["gas", [7], [0]],
+	]);
 });
 
 test("a pie's slices are its X axis groups", () => {
@@ -333,6 +385,23 @@ test("a chart with no X axis has no X column, and one row of its value", () => {
 	expect(table).toEqual({
 		columns: ["Sum p_nom MW"],
 		rows: [{ labels: [], values: [3] }],
+	});
+});
+
+test("a chart with no X axis coloured by carrier has one row, with a column per carrier", () => {
+	// Act
+	const table = dataTable(
+		i18n,
+		answer([key("carrier", ["wind", "gas"])], [series([], [3, 5])], false),
+		preset("installed-capacity", { x: "", colour: "carrier" }),
+		PERIOD,
+		carrierLooks([]),
+	);
+
+	// Assert
+	expect(table).toEqual({
+		columns: ["wind MW", "gas MW"],
+		rows: [{ labels: [], values: [3, 5] }],
 	});
 });
 

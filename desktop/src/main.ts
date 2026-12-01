@@ -300,7 +300,7 @@ function run(): void {
 			type: "info",
 			message: "Conductor shows product tips and surveys",
 			detail:
-				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
+				"It uses Userpilot to show tips, checklists and short surveys. Userpilot receives an anonymous id for this install, which kind of page you are on, which actions you take, such as saving a version or starting a run, with counts, the framework and the kind of component, and what you do in its tips and surveys. It receives no project, network or file names, and none of your model data.\n\nTo turn this off, open Settings, then Diagnostics.",
 			buttons: ["OK", "Turn Off"],
 			defaultId: 0,
 			cancelId: 0,

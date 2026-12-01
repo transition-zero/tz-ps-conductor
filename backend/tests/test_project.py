@@ -32,6 +32,7 @@ from tz_ps_models import (
 )
 from tz_ps_ports import WritableBinaryStream
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 from tz_ps_conductor.dependencies import (
     get_config,
@@ -183,7 +184,9 @@ class TestListNetworks:
         self, tmp_path: Path
     ) -> None:
         # Arrange
-        elsewhere = build_warehouse(StorageConfig(root_path=str(tmp_path / "elsewhere")))
+        elsewhere = build_warehouse(
+            build_warehouse_dependencies(StorageConfig(root_path=str(tmp_path / "elsewhere")))
+        )
         project = Project.build_factory(
             elsewhere, get_series_staging_space(), get_evaluation_lock()
         ).create("acme")
@@ -679,7 +682,7 @@ class _OpenedAgainBeforeTheFirstWriteIntoTheUnassignedProject:
     def add(self, network: NetworkModel, *args: Any, **kwargs: Any) -> Any:
         if network.project_name == "" and not self.has_opened:
             self.has_opened = True
-            build_warehouse(get_config(StorageConfig)).stop()
+            build_warehouse(build_warehouse_dependencies(get_config(StorageConfig))).stop()
         return self._networks.add(network, *args, **kwargs)
 
     def __getattr__(self, name: str) -> Any:
@@ -731,3 +734,19 @@ class TestWriteSeries:
 
         # Assert
         assert store.written == [ObjectKey("upload/a-request/series.parquet")]
+
+
+def test_a_network_hands_out_a_project_that_reads_its_record_again() -> None:
+    """A network holds the project it was read through, so a record held with it would
+    answer a caller after another writer changed it."""
+    # Arrange
+    owner = Project.create("acme", description="the first description")
+    owner.save_network(_network(name="baseline", project="acme"), title="v1")
+    network = owner.get_network("baseline")
+    assert network.project.description == "the first description"
+
+    # Act
+    Project.get("acme").update_description("the second description")
+
+    # Assert
+    assert network.project.description == "the second description"

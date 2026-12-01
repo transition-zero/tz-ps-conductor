@@ -398,7 +398,7 @@ test("a series loaded in Add is taken back with its ×, which returns the field'
 
 	// Assert
 	expect(add.queryByText("Time series · 3 steps")).toBeNull();
-	expect(add.getByRole("textbox", { name: /P max pu/ })).toBeVisible();
+	expect(add.getByRole("textbox", { name: /p_max_pu/ })).toBeVisible();
 	expect(
 		add.getByRole("button", { name: "Load CSV for P max pu" }),
 	).toBeVisible();
@@ -578,7 +578,7 @@ test("a duplicate waits for the series it copies: a value typed meanwhile is kep
 	const duplicate = await openDuplicate(user);
 
 	// Act
-	const typed = duplicate.getByRole("textbox", { name: /P max pu/ });
+	const typed = duplicate.getByRole("textbox", { name: /p_max_pu/ });
 	await user.clear(typed);
 	await user.type(typed, "0.7");
 	answer();
@@ -590,7 +590,7 @@ test("a duplicate waits for the series it copies: a value typed meanwhile is kep
 
 	// Assert
 	expect(duplicate.queryByText("Time series · 3 steps")).toBeNull();
-	expect(duplicate.getByRole("textbox", { name: /P max pu/ })).toHaveValue(
+	expect(duplicate.getByRole("textbox", { name: /p_max_pu/ })).toHaveValue(
 		"0.7",
 	);
 });
@@ -628,7 +628,7 @@ test("a series loaded and then removed while a duplicate reads its source's seri
 
 	// Assert
 	expect(duplicate.queryByText(/^Time series/)).toBeNull();
-	expect(duplicate.getByRole("textbox", { name: /P max pu/ })).toBeVisible();
+	expect(duplicate.getByRole("textbox", { name: /p_max_pu/ })).toBeVisible();
 });
 
 test("a duplicate with no time axis to run its series along cannot be added yet, and says why", async () => {
@@ -856,7 +856,7 @@ test("after the series is removed from Edit's Open, Edit shows the field's own v
 	// Act
 	const back = await openEdit(user, "Z2 wind");
 	expect(back.queryByText(/^Time series/)).toBeNull();
-	await user.type(back.getByRole("textbox", { name: /P max pu/ }), "0.5");
+	await user.type(back.getByRole("textbox", { name: /p_max_pu/ }), "0.5");
 
 	// Act
 	await user.click(back.getByRole("button", { name: "Apply to draft" }));
@@ -1001,7 +1001,7 @@ test("a value typed over a removed series is not applied once an Undo brings the
 	// Arrange
 	const user = await open();
 	const back = await removeSeriesInEdit(user);
-	await user.type(back.getByRole("textbox", { name: /P max pu/ }), "0.5");
+	await user.type(back.getByRole("textbox", { name: /p_max_pu/ }), "0.5");
 	await user.click(screen.getByRole("button", { name: "Undo last edit" }));
 
 	// Act
@@ -1029,8 +1029,8 @@ test("a series another tab removes while Edit is open leaves its untouched field
 			(part, at) => removeSeries(part, at, true),
 		);
 	});
-	await user.clear(edit.getByRole("textbox", { name: /P nom/ }));
-	await user.type(edit.getByRole("textbox", { name: /P nom/ }), "1000");
+	await user.clear(edit.getByRole("textbox", { name: /p_nom/ }));
+	await user.type(edit.getByRole("textbox", { name: /p_nom/ }), "1000");
 
 	// Act
 	await user.click(edit.getByRole("button", { name: "Apply to draft" }));
@@ -1063,7 +1063,7 @@ test("a value typed in Edit is refused once another tab renames the draft's new 
 	const user = await open();
 	await screen.findByTestId(gridTestId.cell("New gen", "name"));
 	const edit = await openEdit(user, "New gen");
-	await user.type(edit.getByRole("textbox", { name: /P max pu/ }), "0.5");
+	await user.type(edit.getByRole("textbox", { name: /p_max_pu/ }), "0.5");
 	act(() => {
 		updateDraft("gb", "zonal", "v7", (draft) =>
 			renameComponent(

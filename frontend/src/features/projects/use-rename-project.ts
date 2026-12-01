@@ -5,6 +5,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { holdProject } from "@/features/drafts/draft-lock";
 import { moveProjectDraftsOnRename } from "@/features/drafts/move-on-rename";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useFollowRename } from "@/lib/follow-rename";
 import { removePath } from "@/lib/query-client";
@@ -33,6 +34,7 @@ export function useRenameProject() {
 				void refresh();
 				throw error;
 			}
+			track("project_renamed");
 			queryClient.setQueryData(getGetProjectQueryKey(saved.name), saved);
 			await moveProjectDraftsOnRename(from, saved.name, locked);
 			return saved;

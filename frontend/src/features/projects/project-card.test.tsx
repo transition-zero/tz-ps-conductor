@@ -21,6 +21,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { holdElsewhere } from "@/test/web-locks";
 
 const NAME = "GB zonal · 20-zone models";
@@ -370,4 +371,111 @@ test("a refused rename keeps its dialog, with the server's refusal on the field 
 	expect(
 		screen.getByRole("link", { name: new RegExp(`^${NAME}`), hidden: true }),
 	).toBeInTheDocument();
+});
+
+test("renaming a project sends project_renamed with nothing else", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getUpdateProjectMockHandler(() => {
+			const renamed = getGetProjectResponseMock({ name: "GB zonal" });
+			projects = [renamed];
+			return renamed;
+		}),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	await userEvent.clear(name);
+	await userEvent.type(name, "GB zonal");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	await screen.findByText("Renamed to GB zonal");
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("project_renamed");
+});
+
+test("a refused rename sends no project_renamed", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.patch("*/projects/:project", () =>
+			HttpResponse.json(
+				{ status: 409, detail: "A project named other already exists." },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	await userEvent.clear(name);
+
+	// Act
+	await userEvent.type(name, "other{Enter}");
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("deleting a project sends projects_deleted with a count of one", async () => {
+	// Arrange
+	const track = startUserpilot();
+	holding(0);
+	server.use(
+		getDeleteProjectMockHandler(() => {
+			projects = projects.slice(1);
+		}),
+	);
+	await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await screen.findByText(`Deleted ${NAME}`);
+	expect(track).toHaveBeenCalledTimes(1);
+	expect(track).toHaveBeenCalledWith("projects_deleted", { count: 1 });
+});
+
+test("a refused project delete sends no projects_deleted", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		http.delete("*/projects/*", () =>
+			HttpResponse.json(
+				{ status: 500, detail: "One network could not be removed." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	await openItem("Delete project…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: `Delete ${NAME}?` }),
+	);
+	await userEvent.type(dialog.getByLabelText(`Type ${NAME} to confirm`), NAME);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
 });

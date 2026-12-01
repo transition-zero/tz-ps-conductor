@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react";
 import type { ChartScene } from "@tanstack/charts";
 import { createChartCursor } from "@tanstack/charts/cursor";
+import { serializeChartSvg } from "@tanstack/charts/export";
 import { Chart } from "@tanstack/charts/react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatTick, formatValue } from "@/components/chart/format";
@@ -23,6 +24,8 @@ import type {
 	ChartType,
 	PlotRect,
 } from "@/components/chart/types";
+
+export { serializeChartSvg };
 
 export const HEIGHT = 280;
 const PINNED_STRIP = 40;
@@ -247,6 +250,7 @@ export function ChartPanel({
 
 	return (
 		<div
+			data-slot="chart-panel"
 			data-state={scene === null ? "drawing" : "drawn"}
 			className="relative text-muted-foreground text-xs"
 			style={{ width }}
@@ -271,6 +275,7 @@ export function ChartPanel({
 					{scene.scales.x?.ticks.map((tick) => (
 						<span
 							key={tick.position}
+							data-export-text
 							className="absolute top-1 -translate-x-1/2 tabular-nums"
 							style={{ left: tick.position }}
 						>
@@ -279,6 +284,7 @@ export function ChartPanel({
 					))}
 					{unit && (
 						<span
+							data-export-text
 							className="absolute bottom-1 -translate-x-1/2 font-medium"
 							style={{ left: scene.chart.x + scene.chart.width / 2 }}
 						>
@@ -289,14 +295,21 @@ export function ChartPanel({
 			)}
 			{type === "pie" ? (
 				<div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-					<span className="font-semibold text-base text-foreground">
+					<span
+						data-export-text
+						className="font-semibold text-base text-foreground"
+					>
 						{formatTick(i18n, total)}
 					</span>
-					{unit && <span>{unit}</span>}
+					{unit && <span data-export-text>{unit}</span>}
 				</div>
 			) : (
 				unit &&
-				!horizontal && <span className="absolute top-0 start-0">{unit}</span>
+				!horizontal && (
+					<span data-export-text className="absolute top-0 start-0">
+						{unit}
+					</span>
+				)
 			)}
 			{type === "pie" && slice && sliceEntry && (
 				<div

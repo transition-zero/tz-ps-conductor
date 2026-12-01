@@ -49,6 +49,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -1765,4 +1766,64 @@ test("reopening at once after a slice opens on the sliced axis and its version",
 	// Assert
 	await waitFor(() => expect(sliced).toHaveLength(2));
 	expect(sliced[1]?.ifMatch).toBe('"v3"');
+});
+
+test("saving a time axis sends network_edited with the new snapshot count", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_edited", {
+		what: "time_axis",
+		timesteps: 48,
+	});
+});
+
+test("a refused time axis sends no network_edited", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("slicing a time axis sends network_edited with the snapshots kept", async () => {
+	// Arrange
+	const track = startUserpilot();
+	series = held(5);
+	const { user, dialog } = await openDialog();
+	await typeLabel(
+		user,
+		await dialog.findByLabelText("To (inclusive)"),
+		"2019-01-01 11:00",
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_edited", {
+		what: "time_axis_slice",
+		timesteps: 12,
+	});
 });

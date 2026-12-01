@@ -96,6 +96,7 @@ export function ColumnChooser({
 						size="default"
 						aria-label={t`Columns`}
 						title={t`Columns`}
+						className="@max-sm/toolbar:px-1.5"
 					/>
 				}
 			>
@@ -106,9 +107,9 @@ export function ColumnChooser({
 				container={container}
 				align="end"
 				aria-labelledby={title}
-				className="max-h-(--available-height) w-80 gap-1.5 rounded-2xl p-2"
+				className="max-h-(--available-height) w-80 gap-1 rounded-2xl p-1.5"
 			>
-				<div className="flex items-baseline justify-between px-2.5 pt-1.5 pb-1">
+				<div className="flex items-baseline justify-between px-2.5 pt-1 pb-0.5">
 					<span id={title} className="text-base font-semibold">
 						{t`Columns`}
 					</span>
@@ -116,7 +117,7 @@ export function ColumnChooser({
 						{t`${shownCount} of ${total} shown`}
 					</span>
 				</div>
-				<InputGroup variant="filled" className="mx-1 h-9 w-auto rounded-md">
+				<InputGroup variant="filled" className="mx-1 h-8 w-auto rounded-md">
 					<InputGroupAddon className="ps-3 text-foreground-secondary">
 						<SearchIcon />
 					</InputGroupAddon>
@@ -131,7 +132,7 @@ export function ColumnChooser({
 				</InputGroup>
 				<ScrollArea className="min-h-0 flex-1" viewportClassName="max-h-105">
 					{/* The popover's width, so a long label truncates rather than widening the list. */}
-					<div className="w-76">
+					<div className="w-77">
 						{groups.length === 0 && (
 							<p className="px-3 py-4 text-muted-foreground">
 								{t`No column matches “${needle}”.`}
@@ -148,16 +149,16 @@ export function ColumnChooser({
 								<fieldset
 									key={label}
 									aria-label={label}
-									className={index > 0 ? "border-t py-1" : "py-1"}
+									className={index > 0 ? "border-t py-0.5" : "py-0.5"}
 								>
 									{members.length === 0 ? (
-										<p className="flex h-9 items-center px-2.5 font-medium">
+										<p className="flex h-7 items-center px-2.5 font-medium">
 											{label}
 										</p>
 									) : (
 										<label
 											htmlFor={`${title}-${label}`}
-											className="flex h-9 cursor-pointer items-center gap-3 rounded-md px-2.5 hover:bg-accent"
+											className="flex h-7 cursor-pointer items-center gap-2 rounded-md px-2.5 hover:bg-accent"
 										>
 											<Checkbox
 												id={`${title}-${label}`}
@@ -176,7 +177,7 @@ export function ColumnChooser({
 										<label
 											htmlFor={`${title}-name`}
 											title={t`Every component needs a name, so it can't be hidden`}
-											className="flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
+											className="flex h-7 cursor-not-allowed items-center gap-2 rounded-md ps-7 pe-2.5"
 										>
 											<Checkbox
 												id={`${title}-name`}
@@ -193,14 +194,15 @@ export function ColumnChooser({
 									{members.map((field) => {
 										const pinned = field.required === true;
 										const name = field.display_name;
+										const statistic = isStatisticName(field.name);
 										return (
 											<label
 												key={field.name}
 												htmlFor={`${title}-${field.name}`}
 												className={
 													pinned
-														? "flex h-9 cursor-not-allowed items-center gap-3 rounded-md ps-8 pe-2.5"
-														: "flex h-9 cursor-pointer items-center gap-3 rounded-md ps-8 pe-2.5 hover:bg-accent"
+														? "flex h-7 cursor-not-allowed items-center gap-2 rounded-md ps-7 pe-2.5"
+														: "flex h-7 cursor-pointer items-center gap-2 rounded-md ps-7 pe-2.5 hover:bg-accent"
 												}
 											>
 												<Checkbox
@@ -214,11 +216,11 @@ export function ColumnChooser({
 													disabled={pinned}
 													onCheckedChange={(checked) => show([field], checked)}
 												/>
-												<span className="min-w-0 flex-1 truncate">{name}</span>
-												<span className="max-w-28 shrink-0 truncate text-xs text-foreground-faint">
-													{isStatisticName(field.name)
-														? field.unit
-														: field.name}
+												<span className="min-w-0 flex-1 truncate">
+													{statistic ? name : field.name}
+												</span>
+												<span className="max-w-36 shrink-0 truncate text-xs text-foreground-faint">
+													{statistic ? field.unit : name}
 												</span>
 												{pinned && (
 													<span className="shrink-0 text-xs text-muted-foreground">
@@ -233,10 +235,10 @@ export function ColumnChooser({
 						})}
 					</div>
 				</ScrollArea>
-				<div className="-mx-2 border-t px-2 pt-2">
+				<div className="-mx-1.5 border-t px-1.5 pt-1.5">
 					<Button
 						variant="ghost"
-						size="lg"
+						size="default"
 						onClick={onResetWidths}
 						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
 					>
@@ -245,7 +247,7 @@ export function ColumnChooser({
 					</Button>
 					<Button
 						variant="ghost"
-						size="lg"
+						size="default"
 						onClick={() => onChange(undefined)}
 						className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
 					>

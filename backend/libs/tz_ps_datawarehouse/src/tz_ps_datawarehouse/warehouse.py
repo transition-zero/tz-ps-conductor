@@ -22,7 +22,8 @@ stored body, which is where listing reads it from.
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+import math
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
@@ -55,6 +56,8 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -64,11 +67,22 @@ from tz_ps_models import (
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, WorkflowWarehouse
 
 RESERVED_PROJECT = ""
+
+
+def as_finite_aggregate(value: float | None) -> float | None:
+    """What ``read_series_aggregates`` answers for one aggregate: None where it is not a
+    finite number, as the mean of a series of every value NaN is not."""
+    if value is None or not math.isfinite(value):
+        return None
+    return float(value)
 
 
 def _stop_nothing() -> None:
@@ -83,6 +97,7 @@ async def _stop_nothing_async() -> None:
 class Warehouse:
     networks: NetworkWarehouse
     projects: ProjectWarehouse
+    workflows: WorkflowWarehouse
     stop: Callable[[], None] = _stop_nothing
     """Ends what the backend started for this warehouse, such as a connection pool. Never
     raises; no call to either half may follow it."""
@@ -92,6 +107,7 @@ class Warehouse:
 class AsyncWarehouse:
     networks: AsyncNetworkWarehouse
     projects: AsyncProjectWarehouse
+    workflows: AsyncWorkflowWarehouse
     stop: Callable[[], Awaitable[None]] = _stop_nothing_async
     """As ``Warehouse.stop``, on the event loop the warehouse was used on."""
 
@@ -189,6 +205,15 @@ class PutComponent:
     kept_series: frozenset[SeriesIdentity] = frozenset()
     """Input series of the parent that the component holds under its own key, each with the
     same attribute: its own series, or those of a component it renames."""
+
+    replaced_series: frozenset[str] = frozenset()
+    """Attributes whose value the caller set in this change, to take the place of any
+    series of that attribute under this component's name that the series change written
+    with this put removes; one the series change does not remove changes nothing. An
+    implementer refuses the change for an attribute the component holds no value for or
+    keeps a series of; otherwise it keeps that value when it removes the series, and drops
+    the component's value for every other removal, without comparing it with the
+    parent's."""
 
 
 @dataclass(frozen=True)
@@ -644,10 +669,13 @@ class NetworkWarehouse(Protocol):
         applies one, and the two make one version. The series are then checked against,
         and compared with, the document that change makes: a series names a component by
         its name after the change, may name one the change puts, and is refused for one it
-        removes. A series the change carries under a renamed component's key is compared
-        and replaced under that key. A components change that removes, puts or describes
-        anything always writes a version; one that does none of these is no change. One
-        that does not fit raises ComponentsChangeRefusedError, before anything is written.
+        removes. A removal drops the component's own value for that attribute too, unless
+        the change puts the component naming that attribute in ``replaced_series``: that
+        value then stays in place of the series. A series the change carries under a
+        renamed component's key is compared and replaced under that key. A components
+        change that removes, puts or describes anything always writes a version; one that
+        does none of these is no change. One that does not fit raises
+        ComponentsChangeRefusedError, before anything is written.
 
         ``expected_version_id`` guards the tip as ``update``'s does when a version is
         written. A change that changes nothing against the current version writes
@@ -709,6 +737,34 @@ class NetworkWarehouse(Protocol):
         implementer must not build a ``NetworkModel``, extract a series or decode a
         partition. It lists the series ``write_input_series`` would copy, and no other:
         no output a solve wrote, no constant and no curve.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        """Each of ``aggregates`` over every series one stored version holds and the
+        selection keeps, and that version's record, read in one step.
+
+        An implementer works each aggregate out where the version keeps its values, so none
+        of a stored number becomes a Python object, and answers the aggregates alone, never
+        a value. It aggregates the series ``get_series_index`` lists, and, where the
+        selection includes results, those ``get_output_series_index`` lists as well; never a
+        constant and never a curve. Each aggregate covers the series' whole length, so there
+        is no window.
+
+        A series the version does not hold, or the selection does not keep, is absent from
+        the answer. An aggregate that is not a finite number answers None, because a series
+        of every value NaN has no mean, and the maximum of such a series is a NaN too. An
+        empty ``aggregates`` answers no series.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.
@@ -813,6 +869,51 @@ class NetworkWarehouse(Protocol):
 
         Raises NetworkNotFoundError if key is absent, or VersionNotFoundError if
         version_id does not exist for a known key — the same two ``get_version`` raises.
+        """
+        ...
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of every component one stored version holds that names no
+        component it holds, sorted. With ``strength``, only the references of that strength.
+
+        An implementer reads which attributes can name a component from the version's own
+        framework name (``build_component_reference_rules``), and must not build a
+        ``NetworkModel``: a backend that stores components as rows answers with one query,
+        and a backend that stores a document reads that document's component bodies.
+
+        The answer is what ``NetworkModel.list_unresolved_references`` answers for the same
+        version, so a caller holding one component can refuse what a caller holding the
+        whole network refuses.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, in no order a caller may rely on.
+
+        A caller about to write a component asks this about the components its references
+        name. An implementer must build no ``ComponentModel`` and no document of its own:
+        a backend that stores components as rows answers with one query, and a backend that
+        stores a document reads the names its component bodies carry. A key whose type is
+        spelled in another case than the version stores it still matches, as
+        ``list_components`` matches it.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
         """
         ...
 
@@ -1094,6 +1195,15 @@ class AsyncNetworkWarehouse(Protocol):
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex: ...
 
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates: ...
+
     async def write_output_series(
         self,
         key: NetworkKey,
@@ -1126,6 +1236,22 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_record(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]: ...
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

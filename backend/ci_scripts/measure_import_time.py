@@ -52,6 +52,7 @@ from tz_ps_datawarehouse import (
     PostgresqlLimits,
     StorageConfig,
     Warehouse,
+    WarehouseDependencies,
     WarehouseKind,
     build_persistence,
     find_workflows_url,
@@ -60,7 +61,7 @@ from tz_ps_models import NetworkModel, ProjectModel
 from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from tz_ps_testing.rss_growth import PeakRssSampler
 
-from tz_ps_conductor.dependencies import get_network_file_formats
+from tz_ps_conductor.dependencies import build_object_store, get_network_file_formats
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_file_formats import get_network_file_reader
 
@@ -386,7 +387,9 @@ def _open_warehouse(measurement: Measurement) -> Iterator[tuple[Warehouse, str |
     with ExitStack() as stack:
         root = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         storage = _build_storage(stack, measurement, root)
-        persistence = build_persistence(storage)
+        persistence = build_persistence(
+            WarehouseDependencies(storage=storage, object_store=build_object_store(storage))
+        )
         stack.callback(persistence.stop)
         yield persistence.warehouse, find_workflows_url(storage)
 

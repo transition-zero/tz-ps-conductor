@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Ref } from "react";
+import { type Ref, useContext } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -41,6 +42,7 @@ export function AddMenu({
 	ref,
 }: AddMenuProps) {
 	const { t } = useLingui();
+	const container = useContext(PopupContainer);
 	const { one, other } = noun;
 	return (
 		<span className="inline-flex shrink-0 items-stretch">
@@ -49,10 +51,11 @@ export function AddMenu({
 				variant="outline"
 				disabled={disabled}
 				onClick={onRepeat}
+				title={t`Add ${one}`}
 				className={cn(OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
-				{t`Add ${one}`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
 			</Button>
 			<DropdownMenu>
 				<DropdownMenuTrigger
@@ -68,7 +71,7 @@ export function AddMenu({
 				>
 					<ChevronDownIcon />
 				</DropdownMenuTrigger>
-				<DropdownMenuContent align="end" className="w-58">
+				<DropdownMenuContent container={container} align="end" className="w-58">
 					<DropdownMenuItem onClick={onAddRow}>
 						<ListPlusIcon />
 						{t`Add a row`}

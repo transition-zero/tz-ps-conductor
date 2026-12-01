@@ -18,6 +18,7 @@ import {
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -119,7 +120,7 @@ export function ProjectsTable({
 		removeListItems<Project>(queryClient, path, (item) =>
 			chosen.some((project) => project.name === item.name),
 		);
-		await Promise.allSettled(
+		const results = await Promise.allSettled(
 			chosen.map((project) =>
 				deleteProject.mutateAsync({
 					project: project.name,
@@ -127,6 +128,8 @@ export function ProjectsTable({
 				}),
 			),
 		);
+		const count = results.filter((r) => r.status === "fulfilled").length;
+		if (count > 0) track("projects_deleted", { count });
 		await refresh();
 	};
 	const columns = useMemo<DataGridColumn<Project>[]>(
