@@ -40,7 +40,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
 - **Top right:** Zoom in, Zoom out and Fit to network.
 - **Along the bottom:** a strip of type tabs, each with its count. It is the closed table.
 - **Basemap:** OpenFreeMap's Positron style, or its dark style in dark mode, restyled in code for a quiet, nearly greyscale look with sparse labels.
-- **The map's own text** (bus names, counts, badges) is set in the app's Figtree, declared through MapLibre's `font-faces`. Non-Latin characters fall back to the style's glyphs.
+- **The map's own text** (bus names, counts) is set in the app's Figtree, declared through MapLibre's `font-faces`. Non-Latin characters fall back to the style's glyphs.
 - **Attribution:** OpenStreetMap and OpenMapTiles sit bottom right, as the style declares.
 
 ### Buses, lines and markers
@@ -63,7 +63,7 @@ The map opens fitted to every plausible bus, stopping at zoom 8. The page holds:
   - **Storage unit:** a filled pill.
   - **Store:** an outlined pill.
 
-  A bus draws one marker per type and carrier, sized by summed MW. Several components behind one marker show a count badge.
+  A bus draws one marker per type and carrier, sized by summed MW.
 - **Bus names** collide through MapLibre's label placement, so an overlapping name hides instead of piling up.
 
 ### Clustering
@@ -148,7 +148,7 @@ On the latest version the canvas draws the draft, as the inspector and the Split
 Split docks the component table under the map. Its tabs, in order, are Buses, Lines, Links, Transformers, Generators, Loads, Storage units and Stores, each with its count.
 
 - **Resizing:** drag the handle between 56 px and 75% of the window. The map keeps at least 160 px, and the 75% cap gives way on a window too short for both. Releasing below 180 px closes it back to Map, and a double-click resets the height.
-- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the drawn network, keyed as selection is, so a row the draft adds or renames counts and lists under the filter, and the filter follows a rename of its bus. A row added in a stale draft is neither counted nor listed under the filter, even when a saved component shares its name, and a struck row is not listed under the filter. A row flies the map only when it has a plotted place: a bus or marker at a bus with coordinates, and a branch when its first end and another end are plotted, even at one spot. A struck row, a row added in a stale draft and a bus without coordinates do not fly, and a fly confirmed after a redraw took the row's place away, after the draft struck the row, or after an added row's name came to name another component, does nothing. An added row opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count.
+- **Rows:** the grid is the Components page's, with the map's name cell and ⋯ in front. It shows the draft, with the Components tab's marks. The bus filter and the counts use the drawn network, keyed as selection is, so a row the draft adds or renames counts and lists under the filter, and the filter follows a rename of its bus. A row added in a stale draft is neither counted nor listed under the filter, even when a saved component shares its name, and a struck row is not listed under the filter. A row flies the map only when it has a plotted place: a bus or marker at a bus with coordinates, and a branch when its first end and another end are plotted, even at one spot. A struck row, a row added in a stale draft and a bus without coordinates do not fly, and a fly confirmed after a redraw took the row's place away, after the draft struck the row, or after an added row's name came to name another component, does nothing. An added row opens view-only. It opens on the type's default columns, and Columns shows or hides any; the choice is the one the Components page keeps for that type. A field held as a series reads its step count. On the latest version the table ends in Add a row, which adds a row to the draft as the Components page does, clearing the bus filter first.
 - **Switching to Split** with the Map | Split toggle refits the map to the network once the pane has shrunk. Show in table keeps the camera on its bus.
 - **The name cell:** clicking it flies the map to the bus, or fits a line's or link's ends. No other cell does anything until the editing epic.
 - **The ⋯ menu:** each row has one, holding **Open in inspector**. It reads **Close inspector** while that row's inspector is the one open.
@@ -201,7 +201,7 @@ These are the states and behaviours the design does not draw, or draws different
 - **The inspector is read-only on an earlier version:** no edit controls and no Delete. On the latest version, it edits through Edit and Apply to draft.
 - **Empty and failure states** use frontend-next's `Empty` component (`frontend-next/src/ui/empty.tsx`), in the design's spacing:
   - **No buses:** "This network has no buses". Read-only wording; no Add bus.
-  - **No plausible coordinates:** "This network's buses have no coordinates".
+  - **No plausible coordinates:** no bus has x or y set, or only (0, 0): "This network's buses have no coordinates". Some bus has x or y set but none can be placed as longitude and latitude: "This network's coordinates are not longitude and latitude".
   - **Some buses missing coordinates:** a "n buses not shown" notice over the map.
   - **Tiles fail:** after the style or its tiles fail, the network draws on a plain background with a "Map tiles didn't load · Retry" pill.
   - **No WebGL2:** a device that cannot draw the map shows its own message, with no Retry.

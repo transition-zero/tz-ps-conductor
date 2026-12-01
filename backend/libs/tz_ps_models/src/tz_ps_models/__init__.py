@@ -2,6 +2,7 @@ import logging
 
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -133,6 +134,7 @@ from tz_ps_models.network import (
     list_component_keys,
     list_input_parameters,
     list_output_parameters,
+    list_parameters_without_results,
     normalise_timesteps,
     parse_network_without_series,
 )
@@ -177,9 +179,12 @@ from tz_ps_models.project import (
     validate_project_name,
 )
 from tz_ps_models.references import (
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     IncomingReference,
     Referrer,
     UnresolvedReference,
+    build_component_reference_rules,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -322,6 +327,7 @@ __all__ = [
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
+    "list_parameters_without_results",
     "list_component_keys",
     "list_input_parameters",
     "list_output_parameters",
@@ -334,6 +340,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -429,7 +436,10 @@ __all__ = [
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
+    "ComponentReferenceRule",
+    "ComponentReferenceRules",
     "Referrer",
+    "build_component_reference_rules",
     "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",

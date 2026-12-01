@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -50,6 +51,7 @@ from tz_ps_models import (
     SeriesIndex,
     SeriesSelection,
     StepRecord,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     WorkflowCopiedFrom,
@@ -61,6 +63,7 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -312,6 +315,28 @@ class SyncNetworkWarehouse:
     def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
         return self._loop_thread.run_until_complete(
             self._networks.get_record(key, version_id=version_id)
+        )
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_unresolved_references(key, version_id=version_id, strength=strength)
+        )
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_held_component_keys(key, keys, version_id=version_id)
         )
 
     def list_run_value_names(

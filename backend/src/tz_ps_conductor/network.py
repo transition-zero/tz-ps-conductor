@@ -391,11 +391,16 @@ class Network:
         ConstraintsNotSupportedError for a framework that takes none, unless ``constraints``
         is False, and then the derived values, raising InvalidDerivedValuesError.
         """
-        self._model.validate_values()
+        self._model.validate_values(self._find_unresolved_references())
         self._model.validate_snapshot_weightings()
         if constraints:
             validate_constraints(self._model)
         validate_derived_values(self._model)
+
+    def _find_unresolved_references(self) -> list[UnresolvedReference] | None:
+        """What ``validate`` checks the required references against. None: this network holds
+        every component, so the model walks them itself."""
+        return None
 
     def build_constraint_check(self, constraints: Sequence[CustomConstraint]) -> ConstraintCheck:
         """Check ``constraints`` against this network as it stands, as a save would, warnings
@@ -637,7 +642,9 @@ class Network:
 
     @property
     def project(self) -> Project:
-        """The project this network belongs to."""
+        """The project this network belongs to, read for each call: a caller reads its
+        record and whether it is still there, and another caller may have deleted it or
+        changed it since this network was read."""
         from tz_ps_conductor.project import Project  # local import: project.py
 
         # imports Network at module level, so importing Project here (rather
@@ -647,6 +654,20 @@ class Network:
     @project.setter
     def project(self, project: Project) -> None:
         self._model.project_name = project.name
+
+    def _build_the_project_this_network_names(self) -> Project:
+        """For a write that the read already proved the project for, which asks whether it
+        exists no second time.
+
+        Built for the name this network holds, rather than the project it was read through:
+        that project is one object a caller holds, and a rename through it would move a
+        write already running on it. It holds no record either, which another caller can
+        change.
+        """
+        from tz_ps_conductor.project import Project  # local import: see `project` above.
+
+        factory = self._projects or Project.build_default_factory()
+        return factory.build_known_project(self.project_name)
 
     @property
     def name(self) -> str:
@@ -1156,10 +1177,14 @@ class Network:
             ComponentKey(name=name, component_type=component_type),
         )
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
         """Every reference of the network that names no component it holds. A save refuses
-        a required one, so after a save only advisory ones are left."""
-        return self._model.list_unresolved_references()
+        a required one, so after a save only advisory ones are left. With ``components``,
+        only those components' references are read, and each still resolves against the
+        whole network."""
+        return self._model.list_unresolved_references(components)
 
     def validate_no_required_referrers(self, component_type: str, name: str) -> None:
         """Raises ``ComponentHasReferrersError`` while a required reference names the

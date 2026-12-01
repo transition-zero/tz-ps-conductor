@@ -44,6 +44,7 @@ export function ChartCardMenu({
 						variant="ghost"
 						size="icon-sm"
 						aria-label={t`${title} actions`}
+						data-chart-menu
 					/>
 				}
 			>

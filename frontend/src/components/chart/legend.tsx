@@ -116,6 +116,7 @@ export const ChartLegend = memo(function ChartLegend({
 							>
 								{dashes && entry.dashed && shown ? (
 									<span
+										data-export-swatch
 										className="h-0 w-2.5 shrink-0"
 										style={{
 											borderTopWidth: 2,
@@ -125,6 +126,7 @@ export const ChartLegend = memo(function ChartLegend({
 									/>
 								) : (
 									<span
+										data-export-swatch
 										className="size-2.5 shrink-0 rounded-xs border-2"
 										style={{
 											borderColor: entry.colour,
@@ -133,6 +135,7 @@ export const ChartLegend = memo(function ChartLegend({
 									/>
 								)}
 								<span
+									data-export-text
 									className={cn(
 										"truncate",
 										!shown && "text-muted-foreground line-through",
@@ -144,6 +147,7 @@ export const ChartLegend = memo(function ChartLegend({
 									<span
 										id={`${shareId}-${index}`}
 										aria-hidden
+										data-export-text
 										className="ms-auto tabular-nums"
 									>
 										{i18n.number(Math.max(0, total) / pieTotal, {
