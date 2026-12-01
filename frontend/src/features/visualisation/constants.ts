@@ -2,9 +2,8 @@ import type { MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import type { ChartSettings, Formula } from "@/features/visualisation/utils";
 
-export const COLOUR_LIMIT = 12;
 export const FACET_LIMIT = 12;
-export const X_LIMIT = 20;
+export const X_LIMIT = 100;
 export const ZOOM_PAUSE = 350;
 /**
  * A card header's text toggle, Customise and Show data: underlined while open, and an
@@ -293,7 +292,7 @@ export const DEFAULT_CHARTS: readonly (ChartSettings & { value: Formula })[] =
 		preset: preset.id,
 		facet: null,
 		resolution: "as-modelled",
-		xLimit: preset.type === "pie" ? "other" : "largest",
+		xLimit: "largest",
 		...preset,
 		width: preset.x === "time" ? "full" : "half",
 	}));

@@ -8,6 +8,7 @@ import { getListFrameworksQueryOptions } from "@tz-ps-conductor/sdk/generated/re
 import { useEffect, useState } from "react";
 import { nameProblem, nameRefusal, nextNewName } from "@/features/forms/names";
 import { NEW_PROJECT } from "@/features/networks/constants";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { allProjectsQueryOptions } from "@/features/projects/utils";
 import { problemOf } from "@/lib/errors";
@@ -110,6 +111,7 @@ export function useNetworkDestination(initialProject?: string) {
 			const made = await createProject.mutateAsync({
 				data: { name: projectName },
 			});
+			track("project_created", { source: "new_network" });
 			form.setFieldValue("project", made.name);
 			void refreshLists();
 			return made.name;

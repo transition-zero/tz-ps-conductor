@@ -12,6 +12,7 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
+import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
 import { Button } from "@/ui/button";
@@ -87,6 +88,7 @@ export function NetworkMenu({
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
 			);
 		}
+		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		void refresh();
 	};

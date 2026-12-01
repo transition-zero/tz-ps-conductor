@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, linkOptions } from "@tanstack/react-router";
 import type { NetworkVersion } from "@tz-ps-conductor/sdk/generated/model";
 import { getCompareNetworkVersionsQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useId, useMemo, useState } from "react";
 import type { DraftRecord } from "@/features/drafts/record";
 import { CompareTable } from "@/features/history/compare-table";
 import {
@@ -27,6 +27,7 @@ import {
 	type VersionHistoryPick,
 	VersionHistoryToken,
 } from "@/features/networks/version-history";
+import { track } from "@/features/product-tips/track";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { Card, CardHeader, CardTitle } from "@/ui/card";
@@ -271,6 +272,15 @@ export function CompareVersions({
 			}
 		: comparison;
 	const shown = picked ? read.data : undefined;
+	// A pair counts each time it is shown, so a pair picked again after another counts
+	// again; a refetch of the one shown does not.
+	const shownPair =
+		picked && comparison.isSuccess && !comparison.isPlaceholderData
+			? `${pair.from}/${pair.to}`
+			: undefined;
+	useEffect(() => {
+		if (shownPair !== undefined) track("versions_compared");
+	}, [shownPair]);
 	const registry = useCompareFramework(project, name, shown);
 	const sections = useMemo(
 		() => (shown === undefined ? [] : sectionGroups(shown)),

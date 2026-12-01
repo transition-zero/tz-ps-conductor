@@ -5,6 +5,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
+	act,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -12,6 +13,7 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
+import { startUserpilot } from "@/test/usage-events";
 
 const LONG =
 	'sum(Link[carrier="battery charger"].p_nom) == 0.95 * sum(Link[carrier="battery discharger"].p_nom)';
@@ -235,6 +237,22 @@ describe("Export", () => {
 		expect((await downloads[0]?.text)?.split(/\r?\n/)).toEqual([
 			'"name","expression","description"',
 			'"wind_share","sum(Generator[carrier=""wind""].p) >= 0.4 * sum(Load.p_set)","At least 40% of demand from wind"',
+		]);
+	});
+
+	test("sends results_exported for the constraints, with no table", async () => {
+		// Arrange
+		const track = startUserpilot();
+		await open();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+		// Assert
+		await waitFor(() => expect(downloads).toHaveLength(1));
+		await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+		expect(track.mock.calls).toEqual([
+			["results_exported", { what: "constraints" }],
 		]);
 	});
 });
