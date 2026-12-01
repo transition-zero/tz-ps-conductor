@@ -3301,7 +3301,7 @@ test("search finds labels and raw values, Select all N adds every match, Clear e
 	await card("Installed capacity by carrier");
 });
 
-test("the picker shows 60 values, says how to find the rest, and Select all adds them all", async () => {
+test("the picker shows every value, and Select all adds them all", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const drawer = await filtersTab("Installed capacity by carrier");
@@ -3309,13 +3309,13 @@ test("the picker shows 60 values, says how to find the rest, and Select all adds
 	const dialog = await picker(drawer, "Bus values");
 
 	// Act
-	await within(dialog).findByText("Showing 60 of 70. Search to find the rest.");
+	await waitFor(() => expect(checkboxes(dialog)).toHaveLength(70));
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: "Select all" }),
 	);
 
 	// Assert
-	expect(checkboxes(dialog)).toHaveLength(60);
+	expect(within(dialog).queryByText(/Search to find the rest/)).toBeNull();
 	await waitFor(() =>
 		expect(sentFilters().at(-1)?.conditions?.[0]?.values).toHaveLength(70),
 	);

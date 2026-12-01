@@ -287,10 +287,9 @@ filter: {
 - **The value picker** is a popover anchored to the values field (`ui/popover`,
   `ui/checkbox`):
   - A search box searches labels and raw values.
-  - The list is sorted by count, most first. It shows 60 values, then says "Showing 60
-    of 1,024. Search to find the rest."
-  - "Select all" (or "Select all N" while searching) adds every match, not only the 60
-    shown. Clear sits at the top beside Select all, and Done at the bottom.
+  - The list is sorted by count, most first, and shows every value.
+  - "Select all" (or "Select all N" while searching) adds every match. Clear sits at
+    the top beside Select all, and Done at the bottom.
   - A line reads "2 of 13 selected · counts allow for the other filters" in "and"
     mode, and "2 of 13 selected" in "or" mode, where the counts ignore the other rows.
 - **On an earlier version,** every control is disabled.
