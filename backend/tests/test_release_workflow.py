@@ -700,6 +700,20 @@ def test_only_the_signing_job_reads_the_signing_secrets() -> None:
     assert _build_call(_package_job())["with"]["sign"] is False
 
 
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_each_publishing_workflow_forwards_the_signing_secrets_by_name(workflow: str) -> None:
+    # A called job reads an environment's secret only when the called workflow declares it
+    # and the caller forwards it by name, as a run on #2873 showed; never `inherit`.
+    declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
+    jobs = _load(workflow)["jobs"]
+    secrets = jobs[_desktop_caller(jobs)]["secrets"]
+
+    assert secrets != "inherit"
+    for name in _SIGNING_SECRETS:
+        assert declared[name]["required"] is False
+        assert _compact(secrets[name]) == f"${{{{secrets.{name}}}}}"
+
+
 def test_the_shared_build_hands_the_signing_secrets_only_to_the_installer_build() -> None:
     steps = _desktop_build_steps()["steps"]
     install = _step_named(_desktop_build_steps(), "Build the installer")
