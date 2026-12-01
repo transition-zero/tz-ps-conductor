@@ -377,7 +377,7 @@ class Project:
         network = NetworkWithoutSeriesValues.build_from_document(
             self._warehouse.networks.get_document(key, version_id=version_id)
         )
-        network._set_project(self, self._projects)
+        network._set_projects(self._projects)
         return network
 
     def update_components(
@@ -635,7 +635,7 @@ class Project:
             components=ComponentSelection(component_type, names=frozenset(names)),
         )
         network = NetworkWithoutSeriesValues.build_from_selected_document(document)
-        network._set_project(self, self._projects)
+        network._set_projects(self._projects)
         return network
 
     def _build_edit_outcome(
@@ -836,7 +836,7 @@ class Project:
         network.project_name = self.name
         network._set_saved_version(stored.version)
         # So network.save() writes back through the warehouse it was loaded from.
-        network._set_project(self, self._projects)
+        network._set_projects(self._projects)
         return network
 
     def get_results(
@@ -1954,7 +1954,7 @@ class Project:
             raise
 
         network._set_saved_version(info)
-        network._set_project(self, self._projects)
+        network._set_projects(self._projects)
         return info
 
     def _write(

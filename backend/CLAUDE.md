@@ -353,9 +353,12 @@ section keeps only what none of them states.
   still reaches the network. Check a new `{name}:<verb>` route the same way.
 - **The `If-Match` guard is the warehouse's, never the route's.** A route passes it down
   as `expected_version_id` and wraps the write in `_validate_if_match`. A route compares
-  it itself, with `_refuse_a_stale_if_match`, only before a refusal that depends on the
-  network's content, or when it writes no version: `POST …/runs` is safe that way because
-  the run's `NetworkRef` names the version it loaded. A project `DELETE` takes no
+  it itself, with `_validate_the_if_match_is_current`, only around a refusal that depends
+  on the network's content, or when it writes no version: `POST …/runs` is safe that way
+  because the run's `NetworkRef` names the version it loaded. Such a refusal belongs to
+  the version the conductor read, which the refusal carries, so the route answers 412
+  against that version rather than against the one it read itself
+  (`_locate_the_item_refusal`, `_build_batch_refusal`). A project `DELETE` takes no
   `If-Match`, because its storage takes no guard; a network `DELETE` takes none, though
   `NetworkWarehouse.delete` takes `expected_version_id`.
 - **A `Project` write that decides a warning returns it in its result,** as

@@ -114,7 +114,6 @@ from tz_ps_models import (
     list_incoming_references,
     validate_storable_text,
 )
-from tz_ps_models.errors import ModelsError
 from tz_ps_models.float_array import normalise_metadata_value
 from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.project import serialize_project_name
@@ -188,7 +187,6 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.errors import (
     ComponentEditRefusedError,
-    ConductorError,
     MalformedSeriesChangeError,
     NetworkNotSolvedError,
 )
@@ -2062,7 +2060,7 @@ def create_component(
     read = _get_batch_read(holder, name)
     declared = _get_path_component_type(read.spellings, component_type)
     _validate_component_type_matches(declared, body.component_type)
-    with _validate_if_match(if_match), _locate_the_item_refusal(holder, name, if_match):
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
         outcome = holder.update_components_from_edits(
             name,
             [
@@ -2135,7 +2133,7 @@ def delete_component(
     # Before any refusal that depends on the network's content: a client that read an older
     # version may no longer see that refusal after re-reading.
     _validate_the_if_match_is_current(read.version_id, if_match)
-    with _validate_if_match(if_match), _locate_the_item_refusal(holder, name, if_match):
+    with _validate_if_match(if_match), _locate_the_item_refusal(if_match):
         applied = holder.build_components_change_from_edits(
             name,
             [
@@ -2826,25 +2824,22 @@ def _build_relocated_problems(
 
 
 @contextmanager
-def _locate_the_item_refusal(
-    holder: Project, name: str, if_match: VersionId | None
-) -> Iterator[None]:
+def _locate_the_item_refusal(if_match: VersionId | None) -> Iterator[None]:
     """An item route answers the refusal of its one edit as it answers any other error.
 
     A refusal that depends on the network's content belongs to the version the conductor
     read, which another writer may have replaced since this route compared ``If-Match``.
     The client's version is then the stale one, and that is what it is told, so its retry
-    reads the version that refused it.
+    reads the version that refused it. The refusal carries that version, as a batch's
+    does, so no second read of the record decides this.
     """
     try:
         yield
-    except (ConductorError, ModelsError) as refused:
-        if if_match is not None:
-            current = VersionId(holder.get_network_record(name).version.version_id)
-            _validate_the_if_match_is_current(current, if_match)
-        if isinstance(refused, ComponentEditRefusedError):
-            raise refused.cause from refused
-        raise
+    except ComponentEditRefusedError as refused:
+        read = refused.read_version_id
+        if if_match is not None and read is not None and if_match != read:
+            raise PreconditionFailedError(if_match, read) from refused
+        raise refused.cause from refused
 
 
 @router.get(

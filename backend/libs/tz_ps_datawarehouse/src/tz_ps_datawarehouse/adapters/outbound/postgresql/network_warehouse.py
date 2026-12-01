@@ -796,12 +796,17 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         version_id: VersionId | None = None,
     ) -> list[ComponentKey]:
-        wanted = {(normalise_type_name(held.component_type), held.name) for held in keys}
+        wanted = {
+            ComponentKey(component_type=normalise_type_name(held.component_type), name=held.name)
+            for held in keys
+        }
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
             if not wanted:
                 return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
             rows = (
                 await connection.execute(
                     _references.build_held_component_keys_query(found.lineage, sorted(wanted))

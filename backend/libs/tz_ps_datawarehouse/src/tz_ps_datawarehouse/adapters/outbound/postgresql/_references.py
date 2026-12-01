@@ -24,13 +24,14 @@ from sqlalchemy import (
     select,
     values,
 )
-from tz_ps_models import ComponentReferenceRule, ComponentReferenceRules
+from tz_ps_models import ComponentKey, ComponentReferenceRule, ComponentReferenceRules
 from tz_ps_models.parameter import ReferenceStrength
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     VALUES,
     Lineage,
+    build_component_table,
     build_rows_in_version_query,
 )
 
@@ -237,9 +238,7 @@ def _list_declared_matches(rules: ComponentReferenceRules) -> list[tuple[str, st
     )
 
 
-def build_held_component_keys_query(
-    lineage: Lineage, keys: Sequence[tuple[str, str]]
-) -> Select[Any]:
+def build_held_component_keys_query(lineage: Lineage, keys: Sequence[ComponentKey]) -> Select[Any]:
     """Which of ``keys`` the version holds, each as the type name and the name it stores.
 
     The keys go into a table of their own and the rows join against it, so the database
@@ -247,9 +246,7 @@ def build_held_component_keys_query(
     hold the type name as ``normalise_type_name`` reads it.
     """
     rows = build_rows_in_version_query(COMPONENTS, lineage).subquery("in_version")
-    wanted = values(column("component_type", Text), column("name", Text), name="wanted_keys").data(
-        list(keys)
-    )
+    wanted = build_component_table(keys)
     return (
         select(rows.c.component_type, rows.c.name)
         .select_from(rows)
@@ -257,7 +254,7 @@ def build_held_component_keys_query(
             wanted,
             and_(
                 wanted.c.component_type == _normalise(rows.c.component_type),
-                wanted.c.name == rows.c.name,
+                wanted.c.component_name == rows.c.name,
             ),
         )
     )
