@@ -28,6 +28,7 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { SidePanelEdge } from "@/components/side-panel-edge";
 import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
@@ -1665,7 +1666,7 @@ export function CustomConstraints({
 						close();
 					}}
 				>
-					{panelWidth.handle}
+					<SidePanelEdge panel="component" initial={360} />
 					<ConstraintPanel
 						key={`${opened?.mode}/${opened?.key ?? opened?.source?.key ?? ""}`}
 						network={network.data}

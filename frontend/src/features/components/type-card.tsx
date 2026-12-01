@@ -78,8 +78,13 @@ export function TypeCardHeader({
 	);
 	return (
 		<div className="@container/toolbar flex min-h-12 shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
-			<div className="flex min-w-0 flex-1 items-center gap-3">
-				<div className="flex items-center gap-3 self-stretch max-lg:hidden">
+			<div className="flex flex-1 items-center gap-3">
+				<div
+					className={cn(
+						"flex items-center gap-3 self-stretch max-lg:hidden",
+						listCovered && "hidden",
+					)}
+				>
 					<Button
 						variant="ghost"
 						size="icon"
@@ -96,7 +101,10 @@ export function TypeCardHeader({
 					</Button>
 					<span aria-hidden className="mx-0.5 w-px self-stretch bg-border" />
 				</div>
-				<h1 id={titleId} className="flex min-w-0 items-center">
+				<h1
+					id={titleId}
+					className="flex min-w-0 items-center @max-3xl/toolbar:shrink-0"
+				>
 					<TypeSwitcher
 						project={project}
 						name={name}

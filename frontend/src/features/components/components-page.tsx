@@ -25,6 +25,7 @@ import {
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { SidePanelEdge } from "@/components/side-panel-edge";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
@@ -1704,7 +1705,7 @@ export function ComponentsPageCard({
 								barUp && "pb-20",
 							)}
 						>
-							{seriesWidth.handle}
+							<SidePanelEdge panel="series" initial={400} />
 							<SeriesPanel
 								key={panel.opened}
 								project={project}
@@ -1764,7 +1765,7 @@ export function ComponentsPageCard({
 								barUp && "pb-20",
 							)}
 						>
-							{componentWidth.handle}
+							<SidePanelEdge panel="component" initial={360} />
 							<ComponentPanel
 								key={panel.opened}
 								mode={

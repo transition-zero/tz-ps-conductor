@@ -1,40 +1,44 @@
 import { useLingui } from "@lingui/react/macro";
 import {
-	type CSSProperties,
 	type PointerEvent as ReactPointerEvent,
 	useCallback,
 	useRef,
 	useState,
 } from "react";
-import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import {
+	SIDE_PANEL_GRID_ROOM_PX,
+	SIDE_PANEL_MIN_PX,
+	useSidePanelWidths,
+} from "@/hooks/use-side-panel-width";
 
-const MIN_PX = 320;
-// What the panel leaves its row for the grid beside it, and the gap between them.
-const GRID_ROOM_PX = 396;
 const STEP_PX = 16;
 
-const useSidePanelWidths = create<Record<string, number | undefined>>()(
-	persist(() => ({}), { name: "conductor:side-panel-width" }),
-);
-
-/**
- * A docked side panel's width, kept per `panel` across visits and never more than its
- * row leaves beside the grid. Spread `style` on the panel, give it
- * `md:w-(--side-panel-width)` and `relative`, and render `handle` in it.
- */
-export function useSidePanelWidth(panel: string, initial: number) {
+export function SidePanelEdge({
+	panel,
+	initial,
+}: {
+	panel: string;
+	initial: number;
+}) {
 	const { t } = useLingui();
 	const saved = useSidePanelWidths((widths) => widths[panel]) ?? initial;
 	// Unknown until the row is measured; jsdom never measures it.
 	const [max, setMax] = useState<number>();
-	const width = max === undefined ? saved : Math.min(saved, max);
+	const width = Math.max(
+		SIDE_PANEL_MIN_PX,
+		Math.min(saved, max ?? Number.POSITIVE_INFINITY),
+	);
 	const set = (next: number | undefined) =>
 		useSidePanelWidths.setState({
 			[panel]:
 				next === undefined
 					? undefined
-					: Math.round(Math.min(Math.max(next, MIN_PX), max ?? next)),
+					: Math.round(
+							Math.max(
+								SIDE_PANEL_MIN_PX,
+								Math.min(next, max ?? Number.POSITIVE_INFINITY),
+							),
+						),
 		});
 
 	const observer = useRef<ResizeObserver>(undefined);
@@ -42,21 +46,25 @@ export function useSidePanelWidth(panel: string, initial: number) {
 		observer.current?.disconnect();
 		const row = handle?.parentElement?.parentElement;
 		if (!row) return;
-		observer.current = new ResizeObserver(() =>
+		// The content box: the panel's percentage cap ignores the row's padding.
+		observer.current = new ResizeObserver(([entry]) => {
+			const room = entry?.contentRect.width ?? 0;
 			setMax(
-				row.clientWidth > 0
-					? Math.max(MIN_PX, row.clientWidth - GRID_ROOM_PX)
+				room > 0
+					? Math.max(SIDE_PANEL_MIN_PX, room - SIDE_PANEL_GRID_ROOM_PX)
 					: undefined,
-			),
-		);
+			);
+		});
 		observer.current.observe(row);
 	}, []);
 
+	const dragging = useRef<number>(undefined);
 	const onPointerDown = (event: ReactPointerEvent<HTMLHRElement>) => {
-		if (event.button !== 0) return;
+		if (event.button !== 0 || dragging.current !== undefined) return;
 		event.preventDefault();
 		const handle = event.currentTarget;
 		const { pointerId } = event;
+		dragging.current = pointerId;
 		handle.setPointerCapture(pointerId);
 		const startX = event.clientX;
 		const startWidth = handle.parentElement?.offsetWidth ?? width;
@@ -66,6 +74,7 @@ export function useSidePanelWidth(panel: string, initial: number) {
 		};
 		const end = (ended: PointerEvent) => {
 			if (ended.pointerId !== pointerId) return;
+			dragging.current = undefined;
 			handle.removeEventListener("pointermove", move);
 			handle.removeEventListener("pointerup", end);
 			handle.removeEventListener("pointercancel", end);
@@ -77,13 +86,13 @@ export function useSidePanelWidth(panel: string, initial: number) {
 		handle.addEventListener("lostpointercapture", end);
 	};
 
-	const handle = (
+	return (
 		<hr
 			ref={attach}
 			aria-orientation="vertical"
 			aria-label={t`Resize panel`}
 			aria-valuenow={width}
-			aria-valuemin={MIN_PX}
+			aria-valuemin={SIDE_PANEL_MIN_PX}
 			aria-valuemax={max}
 			tabIndex={0}
 			title={t`Drag to resize · double-click to reset`}
@@ -104,10 +113,4 @@ export function useSidePanelWidth(panel: string, initial: number) {
 			className="absolute inset-y-0 start-0 z-10 m-0 hidden h-auto w-1.5 cursor-col-resize touch-none border-0 outline-none transition-colors hover:bg-brand-line focus-visible:bg-brand-line md:block"
 		/>
 	);
-	return {
-		style: {
-			"--side-panel-width": `min(${saved}px, max(${MIN_PX}px, calc(100% - ${GRID_ROOM_PX}px)))`,
-		} as CSSProperties,
-		handle,
-	};
 }

@@ -96,7 +96,10 @@ export function TypeSwitcher({
 	);
 	if (listShown)
 		return (
-			<span className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm font-medium text-foreground">
+			<span
+				title={typeLabel(type)}
+				className="flex h-8 min-w-0 items-center gap-2 px-2 text-sm font-medium text-foreground"
+			>
 				{face}
 			</span>
 		);
