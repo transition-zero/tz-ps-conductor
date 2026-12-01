@@ -4,7 +4,15 @@ import type {
 	FilterConditionOperator,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { Fragment, type ReactElement, useId } from "react";
+import {
+	Fragment,
+	type ReactNode,
+	useCallback,
+	useEffect,
+	useId,
+	useState,
+} from "react";
+import { FILTER_PAUSE } from "@/features/visualisation/constants";
 import { FilterValues } from "@/features/visualisation/filter-values";
 import {
 	type ChartFilter,
@@ -22,13 +30,22 @@ import {
 } from "@/features/visualisation/utils";
 import { countQueryOptions } from "@/features/visualisation/values-query";
 import { cn } from "@/lib/utils";
-import { Button } from "@/ui/button";
+import { Button, buttonVariants } from "@/ui/button";
+import {
+	Combobox,
+	ComboboxCollection,
+	ComboboxContent,
+	ComboboxEmpty,
+	ComboboxGroup,
+	ComboboxInput,
+	ComboboxItem,
+	ComboboxLabel,
+	ComboboxList,
+	ComboboxTrigger,
+} from "@/ui/combobox";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuGroup,
-	DropdownMenuItem,
-	DropdownMenuLabel,
 	DropdownMenuRadioGroup,
 	DropdownMenuRadioItem,
 	DropdownMenuTrigger,
@@ -41,7 +58,6 @@ import {
 	InputGroupText,
 } from "@/ui/input-group";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 // What the number box takes as typed: digits, commas, one decimal point, a leading minus.
 const TYPED = /^-?[\d,]*\.?\d*$/;
@@ -156,16 +172,9 @@ export function ChartFilters({
 				type={settings.componentType}
 				taken={taken()}
 				disabled={readOnly}
-				trigger={
-					<Button
-						variant="outline"
-						className="self-start border-dashed"
-						data-add-filter
-					>
-						<PlusIcon />
-						{t`Add filter`}
-					</Button>
-				}
+				name={t`Add filter`}
+				className="self-start border-dashed [&>svg:last-child]:hidden"
+				data-add-filter
 				onPick={(field) =>
 					set({
 						conditions: [
@@ -174,7 +183,10 @@ export function ChartFilters({
 						],
 					})
 				}
-			/>
+			>
+				<PlusIcon />
+				{t`Add filter`}
+			</ChartFiltersAttributes>
 		</div>
 	);
 }
@@ -267,7 +279,24 @@ function ChartFiltersRow({
 	const label = shown.label;
 	const noun = nounFor(i18n, shown.noun, 1);
 	const typed = condition.values[0] ?? "";
-	const applied = isApplied(condition);
+	// The box holds what is typed and saves it once typing pauses: a save rewrites the
+	// stored chart list and redraws every card on the page.
+	const [draft, setDraft] = useState(typed);
+	useEffect(() => setDraft(typed), [typed]);
+	const commit = useCallback(
+		(next: string) => onChange({ values: next === "" ? [] : [next] }),
+		[onChange],
+	);
+	useEffect(() => {
+		if (draft === typed) return;
+		const timer = setTimeout(() => commit(draft), FILTER_PAUSE);
+		return () => clearTimeout(timer);
+	}, [draft, typed, commit]);
+	const applied = isApplied(
+		shown.kind === "number"
+			? { ...condition, values: draft === "" ? [] : [draft] }
+			: condition,
+	);
 	const locked = readOnly || field === undefined;
 	return (
 		<div className="flex flex-col gap-2 rounded-lg border p-2">
@@ -277,22 +306,17 @@ function ChartFiltersRow({
 					type={settings.componentType}
 					taken={taken}
 					disabled={readOnly}
-					tip={`${label} ${shown.key}`}
-					trigger={
-						<Button
-							variant="outline"
-							className="min-w-0 flex-1 justify-start font-normal"
-						>
-							<span className="min-w-0 truncate">{label}</span>{" "}
-							{/* The key takes only the room the label leaves. */}
-							<span className="w-0 min-w-0 flex-1 truncate text-start font-mono text-muted-foreground text-xs">
-								{shown.key}
-							</span>
-							<ChevronDownIcon className="text-muted-foreground" />
-						</Button>
-					}
+					name={t`${label} attribute`}
+					className="min-w-0 flex-1 justify-start font-normal"
+					current={field}
 					onPick={onField}
-				/>
+				>
+					<span className="min-w-0 truncate">{label}</span>{" "}
+					{/* The key takes only the room the label leaves. */}
+					<span className="w-0 min-w-0 flex-1 truncate text-start font-mono text-muted-foreground text-xs">
+						{shown.key}
+					</span>
+				</ChartFiltersAttributes>
 				{shown.kind === "bool" ? (
 					<ToggleGroup
 						aria-label={label}
@@ -351,11 +375,13 @@ function ChartFiltersRow({
 						}
 						inputMode="decimal"
 						disabled={locked}
-						value={typed}
+						value={draft}
 						onChange={(event) => {
 							const next = event.target.value;
-							if (TYPED.test(next))
-								onChange({ values: next === "" ? [] : [next] });
+							if (TYPED.test(next)) setDraft(next);
+						}}
+						onBlur={() => {
+							if (draft !== typed) commit(draft);
 						}}
 					/>
 					{shown.unit && (
@@ -483,67 +509,99 @@ function ChartFiltersAttributes({
 	groups,
 	type,
 	taken,
+	current,
 	disabled,
-	tip,
-	trigger,
+	name,
+	className,
+	children,
 	onPick,
+	...rest
 }: {
 	groups: FilterFieldGroup[];
 	type: string;
 	taken: ReadonlySet<string>;
+	current?: FilterField;
 	disabled: boolean;
-	// The whole label and key, which the trigger may cut short.
-	tip?: string;
-	trigger: ReactElement;
+	// A combobox takes no name from its content.
+	name: string;
+	className: string;
+	children: ReactNode;
 	onPick: (field: FilterField) => void;
+	"data-add-filter"?: boolean;
 }) {
 	const { t } = useLingui();
+	const [open, setOpen] = useState(false);
+	const items = groups.map(({ through, fields }) => ({
+		value: through === null ? type : t`Through its ${through}`,
+		items: fields,
+	}));
 	return (
-		<DropdownMenu>
-			<Tooltip disabled={tip === undefined}>
-				<TooltipTrigger
-					render={<DropdownMenuTrigger disabled={disabled} render={trigger} />}
+		<Combobox<FilterField>
+			open={open}
+			onOpenChange={setOpen}
+			items={items}
+			value={current ?? null}
+			itemToStringLabel={(field) => `${field.label} ${field.key}`}
+			isItemEqualToValue={(a, b) => a.key === b.key}
+			onValueChange={(field) => {
+				if (field) onPick(field);
+			}}
+		>
+			<ComboboxTrigger
+				{...rest}
+				aria-label={name}
+				disabled={disabled}
+				className={buttonVariants({ variant: "outline", className })}
+			>
+				{children}
+			</ComboboxTrigger>
+			<ComboboxContent className="flex min-w-96 flex-col">
+				<ComboboxInput
+					showTrigger={false}
+					placeholder={t`Search attributes`}
+					aria-label={t`Search attributes`}
 				/>
-				<TooltipContent>{tip}</TooltipContent>
-			</Tooltip>
-			<DropdownMenuContent className="w-80">
-				{groups.map(({ through, fields }) => (
-					<DropdownMenuGroup key={through ?? ""}>
-						<DropdownMenuLabel>
-							{through === null ? type : t`Through its ${through}`}
-						</DropdownMenuLabel>
-						{fields.map((field) => {
-							// A number can take a lower and an upper bound.
-							const used = field.kind !== "number" && taken.has(field.key);
-							const unit = field.unit;
-							return (
-								<DropdownMenuItem
-									key={field.key}
-									disabled={used}
-									className="gap-2"
-									onClick={() => onPick(field)}
-								>
-									<span>{field.label}</span>{" "}
-									<span className="font-mono text-muted-foreground text-xs">
-										{field.key}
-									</span>
-									<span className="ms-auto text-muted-foreground text-xs">
-										{used
-											? t`In use`
-											: field.kind === "bool"
-												? t`yes / no`
-												: field.kind === "number"
-													? unit
-														? t`number · ${unit}`
-														: t`number`
-													: ""}
-									</span>
-								</DropdownMenuItem>
-							);
-						})}
-					</DropdownMenuGroup>
-				))}
-			</DropdownMenuContent>
-		</DropdownMenu>
+				<ComboboxEmpty>{t`No attribute matches.`}</ComboboxEmpty>
+				<ComboboxList>
+					{(group: (typeof items)[number]) => (
+						<ComboboxGroup key={group.value} items={group.items}>
+							<ComboboxLabel>{group.value}</ComboboxLabel>
+							<ComboboxCollection>
+								{(field: FilterField) => {
+									// A number can take a lower and an upper bound.
+									const used =
+										field.kind !== "number" &&
+										field.key !== current?.key &&
+										taken.has(field.key);
+									const unit = field.unit;
+									const kind = used
+										? t`In use`
+										: field.kind === "bool"
+											? t`yes / no`
+											: field.kind === "number"
+												? unit
+													? t`number · ${unit}`
+													: t`number`
+												: "";
+									return (
+										<ComboboxItem key={field.key} value={field} disabled={used}>
+											<span className="truncate">{field.label}</span>{" "}
+											<span className="truncate font-mono text-muted-foreground text-xs">
+												{field.key}
+											</span>
+											{kind && (
+												<span className="ms-auto shrink-0 whitespace-nowrap text-muted-foreground text-xs">
+													{kind}
+												</span>
+											)}
+										</ComboboxItem>
+									);
+								}}
+							</ComboboxCollection>
+						</ComboboxGroup>
+					)}
+				</ComboboxList>
+			</ComboboxContent>
+		</Combobox>
 	);
 }
