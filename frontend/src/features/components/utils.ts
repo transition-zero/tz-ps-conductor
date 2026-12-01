@@ -887,6 +887,14 @@ export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
 	return [...keys];
 }
 
+export const outputFamilyOf = (
+	description: ComponentTypeDescription,
+	name: string,
+) =>
+	description.port_families.find(
+		(each) => !each.input && new RegExp(each.pattern).test(name),
+	);
+
 // The input an output sits beside: for a member of an output family, the member of
 // its paired input's family held for the same label when `inputs` has it, else the
 // paired input itself, which `fallback` marks.
@@ -899,9 +907,7 @@ function pairOf(
 	if (paired === null) return null;
 	if (description.fields.some((each) => each.name === output.name))
 		return { input: paired, fallback: false };
-	const family = description.port_families.find(
-		(each) => !each.input && new RegExp(each.pattern).test(output.name),
-	);
+	const family = outputFamilyOf(description, output.name);
 	const pairedFamily = description.port_families.find(
 		(each) => each.input && each.base === paired,
 	);

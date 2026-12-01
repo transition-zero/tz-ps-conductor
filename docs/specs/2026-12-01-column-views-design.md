@@ -35,7 +35,7 @@ people or stored on the server, views in the URL, and changes to which columns
 9. Default columns is kept.
 10. User-saved views are the last rung of this epic.
 11. The picker is a View select in the toolbar beside Columns.
-12. The active view is derived from the stored column set, not stored.
+12. The active view is derived from the stored column set, not stored. When views tie, the trigger names the first in menu order, so picking Modified can read Essential.
 
 ## Why this is not trivial
 
@@ -45,7 +45,7 @@ people or stored on the server, views in the URL, and changes to which columns
   (`frontend/src/features/components/grid/column-chooser.tsx:290-343` at that tag). They
   did not survive the move to the new frontend: `column-chooser.tsx` on `main` has groups,
   search, "Reset column widths" and "Default columns" only
-  (`frontend/src/features/components/column-chooser.tsx:34-261`).
+  (`ColumnChooser` in `frontend/src/features/components/column-chooser.tsx`).
 - **The earlier design prototype differs from this brief.** It has Essentials · Advanced ·
   All, as hard-coded lists for 8 PyPSA types with a fallback to every input. It treats
   `start_up_cost` and `min_up_time` as "rarely needed", the opposite of a Unit Commitment
@@ -72,20 +72,19 @@ people or stored on the server, views in the URL, and changes to which columns
   write through it, and a stored choice from before must still load.
 - **"Default columns" already overlaps the views.** `defaultColumns` is the union of ranked,
   required, set on any row, series-held, and the UC group when any row is `committable`
-  (`frontend/src/features/components/utils.ts:688-708`), plus `defaultOutputs`
-  (`utils.ts:1551-1570`) and the storage statistics' defaults (`defaultsFor` in `components-page.tsx`).
+  (in `frontend/src/features/components/utils.ts`), plus `defaultOutputs` and the storage statistics' defaults (`defaultsFor` in `components-page.tsx`).
 - **"Modified" is cheap but not exact.** PyPSA import stores only non-default values
-  (`tz_ps_pypsa/statics.py:343-348`), so `isSet` (`utils.ts:524`) roughly means "differs
+  (`tz_ps_pypsa/statics.py:343-348`), so `isSet` roughly means "differs
   from the default", but a typed value equal to the default is stored too
-  (`utils.ts:1057-1065`). A series is known from the series index without loading values
-  (`utils.ts:98-105`).
+  (`parseValue`). A series is known from the series index without loading values
+  (`componentSeriesQueryOptions`).
 - **Results and Statistics depend on a solve.** Output columns appear only when the version
-  holds a succeeded solve (`use-results-shown.ts:3-11`, `solved` in `components-page.tsx`).
+  holds a succeeded solve (`useResultsShown`, `solved` in `components-page.tsx`).
   Statistics already exist per row from `queryRunMeasures`
-  (`use-statistic-values.ts:49-70`), behind the `run_measures` capability
-  (`use-statistic-fields.ts:75-80`), and may still be computing (`use-statistic-values.ts:34-46`).
+  (`measureQueryOptions` in `use-statistic-values.ts`), behind the `run_measures` capability
+  (`useStatisticFields`), and may still be computing (`computingIn` in `use-statistic-values.ts`).
   No new endpoint is needed.
-- **Always-shown columns.** Name is pinned left (`component-grid.tsx:1116`) and required
+- **Always-shown columns.** Name is pinned left (its column in `ComponentGrid`) and required
   fields are always shown (`pinned` in `components-page.tsx`), whatever the view.
 
 ## Changes by package

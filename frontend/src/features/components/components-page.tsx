@@ -78,6 +78,7 @@ import {
 	gridFields,
 	inDeclaredOrder,
 	isStatisticName,
+	outputFamilyOf,
 	outputKeysOf,
 	outputSeriesOf,
 	outputValuesBeside,
@@ -741,9 +742,14 @@ export function ComponentsPageCard({
 	const matchedViews = showsGrid
 		? matchingViews(chosen, visible, inputNames, views, ["default", defaults])
 		: undefined;
-	// A view sets the inputs; the outputs and statistics shown stay as they are.
+	// A view sets the inputs; the outputs and statistics shown stay as they are. An
+	// output family's member is in `outputNames` only once the version's values are.
 	const shownBeside = [...visible].filter(
-		(each) => outputNames.has(each) || isStatisticName(each),
+		(each) =>
+			outputNames.has(each) ||
+			isStatisticName(each) ||
+			(description.data !== undefined &&
+				outputFamilyOf(description.data, each) !== undefined),
 	);
 	// The export writes `name` too, which `fields` never holds.
 	const besideCount = (shows: (field: string) => boolean) =>

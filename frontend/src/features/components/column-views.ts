@@ -53,7 +53,7 @@ export function viewColumns(
 /**
  * Each of `views`, then `defaults`, whose input columns are those `shown`; outputs and
  * statistics never count. With no choice stored, `defaults` comes first, and a column
- * revealed beside the defaults matches nothing. None matching reads Custom.
+ * revealed beside the defaults matches nothing.
  */
 export function matchingViews<View extends string>(
 	chosen: ReadonlySet<string> | undefined,

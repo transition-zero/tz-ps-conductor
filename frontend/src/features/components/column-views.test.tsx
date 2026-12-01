@@ -52,6 +52,7 @@ const WITH_OUTPUT: FieldDescription[] = [
 		rank: 1,
 		pairedInput: "p_nom",
 	}),
+	field("p", { group: "operation", pairedInput: null }),
 ];
 
 const generator = (name: string, body: Record<string, unknown> = {}) =>
@@ -75,7 +76,7 @@ const SERIES = { generators: { p_max_pu: { G3: 24 } } };
 const SOLVED: ComponentOutputs = {
 	status: "succeeded",
 	values: { G1: { p_nom_opt: 120 }, G2: { p_nom_opt: 100 } },
-	series: {},
+	series: { G1: { p: 24 } },
 };
 
 const CHOICE = "conductor.columns.pypsa/generators";
@@ -452,15 +453,76 @@ const link = (body: Record<string, unknown> = {}) =>
 		...body,
 	}) as ComponentBody;
 
-async function openLinks(rows: ComponentBody[]) {
+async function openLinks(
+	rows: ComponentBody[],
+	{
+		fields = LINK_FIELDS,
+		families = LINK_FAMILIES,
+		outputs,
+	}: {
+		fields?: FieldDescription[];
+		families?: typeof LINK_FAMILIES;
+		outputs?: ComponentOutputs;
+	} = {},
+) {
 	arrange({
-		fields: { links: LINK_FIELDS },
-		families: LINK_FAMILIES,
+		fields: { links: fields },
+		families,
 		rows: { links: rows },
+		...(outputs && { outputs: { links: outputs } }),
 	});
 	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
 	await screen.findByTestId(gridTestId.cell("L1", "name"));
 }
+
+const LINK_OUTPUT_FIELDS = [
+	...LINK_FIELDS,
+	field("p0", { group: "operation", pairedInput: "bus0" }),
+	field("p1", { group: "operation", pairedInput: "bus1" }),
+];
+
+const LINK_OUTPUT_FAMILIES = {
+	links: [
+		...LINK_FAMILIES.links,
+		{
+			name: "p",
+			base: "p1",
+			input: false,
+			pattern: "^p(?:[2-9]|[1-9]\\d+)$",
+			members: "",
+			references: null,
+		},
+	],
+};
+
+test("a view on a version no solve wrote keeps an output port the choice named, for the solved version", async () => {
+	// Arrange
+	const choice = "conductor.columns.pypsa/links";
+	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1", "p2"]));
+	localStorage.setItem(`${choice}#outputs`, "true");
+	const options = {
+		fields: LINK_OUTPUT_FIELDS,
+		families: LINK_OUTPUT_FAMILIES,
+	};
+	await openLinks([link()], options);
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
+	cleanup();
+
+	// Act
+	await openLinks([link()], {
+		...options,
+		outputs: {
+			status: "succeeded",
+			values: { L1: { p0: 1, p1: -0.9, p2: -0.1 } },
+			series: {},
+		},
+	});
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
+});
 
 test("a view leaves out a port a stored choice named that no row sets now", async () => {
 	// Arrange
@@ -559,29 +621,34 @@ test("a column set stored before views that matches none loads as Custom", async
 	expect(viewButton()).toHaveAccessibleName("View: Custom");
 });
 
-test("on a solved version a view keeps the outputs shown, through Results off and on", async () => {
+test("on a solved version a view keeps the outputs as shown, not their defaults, through Results off and on", async () => {
 	// Arrange
 	arrangeSolved();
 	await open();
 	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	expect(leafColumns()).not.toContain("p");
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show P nom opt" }),
+	);
+	await userEvent.click(columns.getByRole("checkbox", { name: "Show P" }));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(leafColumns()).toContain("p"));
 
 	// Act
 	await pick(/^Essential/);
 
 	// Assert
-	await waitFor(() =>
-		expect(leafColumns()).toEqual([
-			...ESSENTIAL.slice(0, 4),
-			"p_nom_opt",
-			...ESSENTIAL.slice(4),
-		]),
-	);
+	await waitFor(() => expect(leafColumns()).toEqual([...ESSENTIAL, "p"]));
 	expect(viewButton()).toHaveAccessibleName("View: Essential");
 	const results = screen.getByRole("switch", { name: "Results" });
 	await userEvent.click(results);
 	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
 	await userEvent.click(results);
-	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	await waitFor(() => expect(leafColumns()).toEqual([...ESSENTIAL, "p"]));
 });
 
 test("on a solved version a stored Essential choice reads Essential beside its outputs", async () => {

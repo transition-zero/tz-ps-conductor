@@ -94,7 +94,9 @@ export function ViewPicker({
 						<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
 							{t`View:`}
 						</span>
-						<span className="max-w-32 truncate">{name}</span>
+						<span className="max-w-32 truncate @max-sm/toolbar:sr-only">
+							{name}
+						</span>
 					</>
 				)}
 				<ChevronDown className="size-3.5 text-muted-foreground" />
