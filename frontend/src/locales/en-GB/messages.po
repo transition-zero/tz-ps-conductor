@@ -1663,6 +1663,10 @@ msgid "{seconds}s"
 msgstr "{seconds}s"
 
 #: src/features/visualisation/filter-values.tsx
+msgid "{selected} of {total} selected"
+msgstr "{selected} of {total} selected"
+
+#: src/features/visualisation/filter-values.tsx
 msgid "{selected} of {total} selected · counts allow for the other filters"
 msgstr "{selected} of {total} selected · counts allow for the other filters"
 
@@ -4447,6 +4451,10 @@ msgstr "Filtering operator"
 #: src/features/visualisation/customise.tsx
 msgid "Filters"
 msgstr "Filters"
+
+#: src/features/visualisation/customise.tsx
+msgid "Filters are not available for Calliope networks yet."
+msgstr "Filters are not available for Calliope networks yet."
 
 #: src/features/visualisation/customise.tsx
 msgid "Filters need a chart of one component type."

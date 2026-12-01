@@ -257,7 +257,10 @@ function CustomiseDrawer({
 }) {
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
-	const filters = appliedConditions(props.settings).length;
+	const filters = appliedConditions(
+		props.settings,
+		props.network.framework,
+	).length;
 	const on =
 		filters > 0
 			? plural(filters, { one: "# filter on", other: "# filters on" })
@@ -398,16 +401,18 @@ function CustomiseOptions({
 		setWriting(undefined);
 	}
 	const solved = network.results_run_id != null;
-	const unfit = unfilterable(settings);
+	const unfit = unfilterable(settings, network.framework);
 	const filterable = unfit === undefined;
 	const one = settings.componentType.toLocaleLowerCase();
 	const why =
-		unfit === "value"
-			? t`Choose a value first.`
-			: unfit === "named"
-				? t`Filters need a value that reads every ${one}, not one named component.`
-				: t`Filters need a chart of one component type.`;
-	const filters = appliedConditions(settings).length;
+		unfit === "framework"
+			? t`Filters are not available for Calliope networks yet.`
+			: unfit === "value"
+				? t`Choose a value first.`
+				: unfit === "named"
+					? t`Filters need a value that reads every ${one}, not one named component.`
+					: t`Filters need a chart of one component type.`;
+	const filters = appliedConditions(settings, network.framework).length;
 	const typeNoun = typeLabel(
 		catalogue.types.find(
 			({ component_type }) => component_type === settings.componentType,

@@ -166,8 +166,9 @@ export function ChartCard({
 		() => ({
 			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 			carriers,
+			framework: network.framework,
 		}),
-		[catalogue.descriptions, catalogue.referenced, carriers],
+		[catalogue.descriptions, catalogue.referenced, carriers, network.framework],
 	);
 	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
@@ -225,7 +226,9 @@ export function ChartCard({
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
-	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
+	const shape = JSON.stringify(
+		valueQuery(sending, network.framework, undefined, panels),
+	);
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -246,6 +249,7 @@ export function ChartCard({
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			sending,
+			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
@@ -761,6 +765,7 @@ function ChartCardFullView({
 			...props.catalogue.referenced,
 		],
 		carriers: props.carriers,
+		framework: props.network.framework,
 	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

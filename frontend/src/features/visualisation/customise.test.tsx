@@ -3167,44 +3167,51 @@ test("the picker lists every value by count, most first, with those at 0 and a s
 	).toBeTruthy();
 });
 
-test("the picker's counts allow for the other rows", async () => {
-	// Arrange
-	withFilter([row("carrier", ["coal"]), row("bus", ["b1"])]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const drawer = await filtersTab(/^Installed capacity by carrier for coal/);
+const EVERY = { component_type: "Generator", match: "all", conditions: [] };
 
-	// Act
-	const dialog = await picker(drawer, "Carrier values");
-
-	// Assert
-	const solar = await within(dialog).findByRole("checkbox", { name: "solar" });
-	await waitFor(() => expect(solar).toHaveAccessibleDescription("131"));
-	expect(
-		bodies
-			.filter(
-				(body) =>
-					body.aggregate === "count" && body.group_by?.[0] === "carrier",
-			)
-			.map(({ filter }) => filter),
-	).toEqual(
-		expect.arrayContaining([
-			{ component_type: "Generator", match: "all", conditions: [] },
+test.each<[ChartSettings["filter"]["match"], string, string, object[]]>([
+	[
+		"all",
+		"131",
+		"1 of 4 selected · counts allow for the other filters",
+		[
+			EVERY,
 			{
 				component_type: "Generator",
 				match: "all",
 				conditions: [{ key: "bus", operator: "in", values: ["b1"] }],
 			},
-		]),
-	);
-	expect(
-		bodies.filter(
-			(body) =>
-				body.aggregate === "count" &&
-				body.group_by?.[0] === "carrier" &&
-				body.filter?.conditions?.some(({ key }) => key === "carrier"),
-		),
-	).toEqual([]);
-});
+		],
+	],
+	["any", "263", "1 of 4 selected", [EVERY]],
+])(
+	"in %s mode the picker counts %s solar, says %s, and sends exactly these counts",
+	async (match, solarCount, line, filters) => {
+		// Arrange
+		withFilter([row("carrier", ["coal"]), row("bus", ["b1"])], match);
+		await renderWithRouter({ initialLocation: PAGE });
+		const drawer = await filtersTab(/^Installed capacity by carrier/);
+
+		// Act
+		const dialog = await picker(drawer, "Carrier values");
+
+		// Assert
+		const solar = await within(dialog).findByRole("checkbox", {
+			name: "solar",
+		});
+		await waitFor(() => expect(solar).toHaveAccessibleDescription(solarCount));
+		expect(within(dialog).getByText(line)).toBeTruthy();
+		const sentCounts = new Set(
+			bodies
+				.filter(
+					(body) =>
+						body.aggregate === "count" && body.group_by?.[0] === "carrier",
+				)
+				.map(({ filter }) => JSON.stringify(filter)),
+		);
+		expect([...sentCounts].map((each) => JSON.parse(each))).toEqual(filters);
+	},
+);
 
 test("search finds labels and raw values, Select all N adds every match, Clear empties the row", async () => {
 	// Arrange
@@ -3875,6 +3882,27 @@ test.each<[string, Partial<ChartSettings>, string, string]>([
 		);
 	},
 );
+
+test("on a Calliope network the Filters tab is disabled and the card sends no filter", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+	withFilter([row("carrier", ["solar"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const drawer = await customise("Installed capacity by carrier");
+
+	// Assert
+	const tab = within(drawer).getByRole("tab", { name: /^Filters/ });
+	expect(tab).toHaveAttribute("aria-disabled", "true");
+	expect(tab).toHaveAccessibleDescription(
+		"Filters are not available for Calliope networks yet.",
+	);
+	await settle();
+	expect(sentFilters()).not.toHaveLength(0);
+	expect(sentFilters().every((filter) => filter === undefined)).toBe(true);
+	expect(bodies.some(({ aggregate }) => aggregate === "count")).toBe(false);
+});
 
 test("the Filters tab and its picker have no accessibility violations", async () => {
 	// Arrange
