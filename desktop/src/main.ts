@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { availableParallelism, homedir, tmpdir, totalmem } from "node:os";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 import {
 	app,
 	BrowserWindow,
@@ -22,14 +23,25 @@ import {
 	FORMER_DEFAULT_ROOT,
 	saveMovedConfigFile,
 } from "./config-document.ts";
+import {
+	findGurobiPin,
+	GUROBI_STAND_IN_VARIABLE,
+	installGurobi,
+	removeGurobiFolder,
+	SOLVERS_FOLDER,
+	sweepSolversAtStartUp,
+} from "./gurobi.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
 import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
 import { migrateDefaultRoot, type RootMigration } from "./root-move.ts";
-import { findBackendProgram, readSettings } from "./settings.ts";
-import { SettingsController } from "./settings-window/controller.ts";
+import { findBackendProgram, findPython, readSettings } from "./settings.ts";
+import {
+	type GurobiOptions,
+	SettingsController,
+} from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
 import {
 	BackendSupervisor,
@@ -190,6 +202,8 @@ function run(): void {
 	} catch (error) {
 		console.error(`The config file was not saved: ${(error as Error).message}`);
 	}
+	const solversFolder = path.join(app.getPath("userData"), SOLVERS_FOLDER);
+	sweepSolversAtStartUp(process.env, homedir(), solversFolder);
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
@@ -262,6 +276,7 @@ function run(): void {
 				? undefined
 				: await countRunsInProgress(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
+		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
 			backendOrigin = undefined;
 			void window?.loadURL(statusPage("Applying settings…"));
@@ -772,6 +787,31 @@ function refuseStart(
 		});
 		app.quit();
 	});
+}
+
+function gurobiOptions(
+	installation: { resourcesPath: string; platform: NodeJS.Platform },
+	solversFolder: string,
+): GurobiOptions {
+	// Never in a release: it skips the hash check. CI runs the tests on a packaged build.
+	const standIn =
+		app.isPackaged && !process.env.CI
+			? undefined
+			: process.env[GUROBI_STAND_IN_VARIABLE] || undefined;
+	return {
+		pin: findGurobiPin(process.platform, process.arch),
+		python:
+			standIn === undefined
+				? findPython(installation.resourcesPath, installation.platform)
+				: process.execPath,
+		solversFolder,
+		install:
+			standIn === undefined
+				? installGurobi
+				: async (options) =>
+						(await import(pathToFileURL(standIn).href)).install(options),
+		remove: removeGurobiFolder,
+	};
 }
 
 /** In place on Windows and in an AppImage. electron-updater's MacUpdater needs a signed
