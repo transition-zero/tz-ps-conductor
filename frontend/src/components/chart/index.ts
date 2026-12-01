@@ -17,6 +17,7 @@ export {
 	automaticResolutionOf,
 	bucketStarts,
 	bucketStartsOf,
+	openingWindow,
 	parseLabels,
 	RESOLUTION_NAMES,
 	type Resolution,

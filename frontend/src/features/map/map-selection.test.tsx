@@ -7,7 +7,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
@@ -29,7 +28,7 @@ import {
 import { useInspector } from "@/features/inspector/use-inspector";
 import { HOVER_OPACITY } from "@/features/map/constants";
 import { ABOVE_BUBBLES } from "@/features/map/map-hits";
-import { networkMapQueryOptions } from "@/features/map/network";
+import { networkMapQueryOptions } from "@/features/map/map-reads";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { PYPSA } from "@/test/components";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -45,6 +44,7 @@ import {
 } from "@/test/maplibre";
 import {
 	field,
+	mapHandlers,
 	NETWORK,
 	networkMap,
 	openMap,
@@ -264,7 +264,7 @@ test("clicking a marker opens the inspector of its largest component", async () 
 	);
 
 	// Act
-	click("marker-counts", marker);
+	click("markers", marker);
 
 	// Assert
 	expect(await inspector("big wind")).toBeVisible();
@@ -1275,7 +1275,7 @@ test("when the network moves on, an open inspector reads the new version, and sa
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...SMALL,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -1487,7 +1487,7 @@ test("while the map still draws the last version, the inspector reads that versi
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(async ({ request }) => {
+		...mapHandlers(async ({ request }) => {
 			const version = new URL(request.url).searchParams.get("version") ?? "v2";
 			if (version === "v3") await held;
 			return { ...SMALL, version_id: version };
@@ -1682,7 +1682,7 @@ test("an inspector first opened while the next version loads reads the version d
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(async ({ request }) => {
+		...mapHandlers(async ({ request }) => {
 			const version = new URL(request.url).searchParams.get("version") ?? "v2";
 			if (version === "v3") await held;
 			return { ...SMALL, version_id: version };
@@ -1962,7 +1962,7 @@ test("a new version that draws the same moves an open inspector to it, with no i
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...SMALL,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -2181,7 +2181,6 @@ test("the selection and its kept buses are drawn above the bubbles and their cou
 		"bus-selection",
 		"markers-kept",
 		"marker-marks-kept",
-		"marker-counts-kept",
 		"marker-ring",
 	];
 	for (const id of above) expect(order.indexOf(id)).toBeGreaterThan(top);
@@ -2489,7 +2488,7 @@ test("a refresh that leaves nothing to draw closes the inspector", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? { ...networkMap({ buses: [] }), version_id: "v3" }
@@ -2691,7 +2690,7 @@ test("when the network moves on, focus in a field moves to the inspector, so Esc
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...SMALL,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -2778,7 +2777,7 @@ test("a refresh that turns the focused field into a time series keeps focus in t
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...SMALL,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -2827,7 +2826,7 @@ test("a component deleted when the network moves on keeps focus in the inspector
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...SMALL,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -3860,7 +3859,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				return version === "v3"
 					? { ...moved, version_id: "v3" }
@@ -4030,7 +4029,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				return version === "v3"
 					? { ...saved, version_id: "v3" }
@@ -4135,7 +4134,7 @@ describe("editing", () => {
 			release = resolve;
 		});
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...SMALL,
 				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			})),
@@ -4319,7 +4318,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				return { ...SMALL, version_id: version ?? "v2" };
 			}),
@@ -4403,7 +4402,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				return version === "v3"
 					? { ...networkMap({ buses: [] }), version_id: "v3" }
@@ -4458,7 +4457,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				if (version === "v3")
 					throw HttpResponse.json(
@@ -4528,7 +4527,7 @@ describe("editing", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(({ request }) => {
+			...mapHandlers(({ request }) => {
 				const version = new URL(request.url).searchParams.get("version");
 				if (version === "v3" && failing)
 					throw HttpResponse.json(
@@ -4578,7 +4577,7 @@ describe("editing", () => {
 			release = resolve;
 		});
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...SMALL,
 				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			})),
@@ -4650,7 +4649,7 @@ describe("editing", () => {
 			release = resolve;
 		});
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...SMALL,
 				version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 			})),

@@ -52,13 +52,16 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapNames } from './mapNames.ts';
-import type { MapNumbers } from './mapNumbers.ts';
-import type { MapTexts } from './mapTexts.ts';
+import type { ComponentTypeColumnsColumns } from './componentTypeColumnsColumns.ts';
 
-export interface MapLoads {
-  name: MapNames;
-  bus: MapTexts;
-  /** The mean of the load's `p_set` series, or its static value. */
-  p_set: MapNumbers;
+export interface ComponentTypeColumns {
+  /** The name of each component of this type's page, in code-point order. Every column of the section holds one entry for each of these, in this order. */
+  name: string[];
+  /** One column for each attribute asked for of this type, and one for each used port of a port family asked for, keyed by the attribute's own name. */
+  columns: ComponentTypeColumnsColumns;
+  /**
+     * How many components the type holds, before `offset` and `limit`.
+     * @minimum 0
+     */
+  total: number;
 }

@@ -10,7 +10,6 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -37,6 +36,7 @@ import {
 } from "@/test/maplibre";
 import {
 	field,
+	mapHandlers,
 	NETWORK,
 	networkMap,
 	openMap,
@@ -120,7 +120,7 @@ beforeEach(() => {
 	mapReads.length = 0;
 	serveNetwork({ fields: FIELDS, rows: ROWS });
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			mapReads.push(version);
 			return { ...MAP, version_id: version ?? "v2" };
@@ -388,7 +388,7 @@ function serveSave() {
 				timesteps: ["2030-01-01T00:00", "2030-01-01T01:00"],
 			});
 		}),
-		getGetNetworkMapMockHandler(async ({ request }) => {
+		...mapHandlers(async ({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			mapReads.push(version);
 			if (version !== "v3") return { ...MAP, version_id: version ?? "v2" };
@@ -482,6 +482,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	expect(names("buses")).toContain("East");
 	expect(tab(/^Buses/)).toHaveTextContent("Buses4");
 	const east = await row("Buses", /^East/);
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 
 	// Act
 	click("buses", named("buses", "East"));
@@ -556,7 +557,7 @@ test("a failed read of the network after Save still draws the saved version", as
 test("clearing the only plotted bus's coordinates keeps the canvas, and clearing the draft redraws it without refitting", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...networkMap({
 				buses: [
 					{ name: "North", x: 10, y: 54 },
@@ -731,7 +732,7 @@ test("while Save lands, the inspector keeps the draft's series", async () => {
 test("Discard of the draft that gave the only coordinates keeps the canvas and its camera", async () => {
 	// Arrange
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...networkMap({
 				buses: [
 					{ name: "North", x: null, y: null },
@@ -924,7 +925,7 @@ describe("the Split table", () => {
 			},
 		});
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },
@@ -1458,7 +1459,7 @@ describe("marks and ghosts", () => {
 	test("a ghost marker draws only where its saved spot would draw in full, and a ghost bus at every zoom", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },
@@ -1512,7 +1513,7 @@ describe("marks and ghosts", () => {
 	test("ghost markers of deleted buses near each other draw only where the saved map drew their spots in full", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "North", x: 4, y: 54 },
@@ -1556,7 +1557,7 @@ describe("marks and ghosts", () => {
 	test("a ghost bus at a bus left at its place is outlined a ring wider than it", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },
@@ -1587,7 +1588,7 @@ describe("marks and ghosts", () => {
 	test("a deleted generator leaves its marker's group, which selects the one left", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [{ name: "North", x: 10, y: 54 }],
 					generators: [
@@ -1607,7 +1608,6 @@ describe("marks and ghosts", () => {
 
 		// Assert
 		expect(features("markers")).toHaveLength(1);
-		expect(features("markers")[0]?.properties.count).toBe(1);
 		expect(router.state.location.search).toEqual({
 			selected: "generators/wind",
 		});
@@ -1629,7 +1629,7 @@ describe("marks and ghosts", () => {
 	test("a ghost line keeps the side its saved line drew on, in a reversed parallel pair", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "Alpha", x: 10, y: 54 },
@@ -1731,7 +1731,7 @@ describe("marks and ghosts", () => {
 	test("an edit drawn nowhere on the canvas names no mark in the legend", async () => {
 		// Arrange
 		server.use(
-			getGetNetworkMapMockHandler(({ request }) => ({
+			...mapHandlers(({ request }) => ({
 				...networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },
