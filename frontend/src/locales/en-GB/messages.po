@@ -2627,6 +2627,7 @@ msgstr "Checks out"
 msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -3477,6 +3478,7 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
 #: src/features/runs/option-control.tsx
@@ -4020,6 +4022,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/series/cell-edits.ts
 msgid "Enter a number."
 msgstr "Enter a number."
 
@@ -5107,6 +5110,7 @@ msgstr "Loading installed capacity"
 msgid "Loading the map"
 msgstr "Loading the map"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
@@ -5571,7 +5575,9 @@ msgstr "no longer in {on}"
 msgid "No matching rows"
 msgstr "No matching rows"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
 msgstr "No name matches."
