@@ -1505,6 +1505,68 @@ test.each([true, false])(
 	},
 );
 
+test.each(["Meta", "Control"])(
+	"%s+Shift+Arrow extends the range to the last row and column",
+	async (command) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange
+			/>,
+		);
+		await userEvent.click(await screen.findByText("Alqueva"));
+
+		// Act
+		await userEvent.keyboard(
+			`{${command}>}{Shift>}{ArrowDown}{ArrowRight}{/Shift}{/${command}}`,
+		);
+
+		// Assert
+		const inRange = (rowId: string, colId: string) =>
+			screen
+				.getByTestId(gridTestId.cell(rowId, colId))
+				.classList.contains("data-grid-range");
+		await waitFor(() => expect(inRange("p3", "capacity")).toBe(true));
+		expect(inRange("p1", "name")).toBe(true);
+		expect(inRange("p2", "capacity")).toBe(true);
+	},
+);
+
+test.each([
+	["Shift", "p2", "name", "p1", "name"],
+	["Control", "p1", "capacity", "p2", "name"],
+])(
+	"%s+Space selects every cell of the focused cell's row or column",
+	async (modifier, inRow, inCol, outRow, outCol) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange
+			/>,
+		);
+		await userEvent.click(await screen.findByText("300"));
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}[Space]{/${modifier}}`);
+
+		// Assert
+		const inRange = (rowId: string, colId: string) =>
+			screen
+				.getByTestId(gridTestId.cell(rowId, colId))
+				.classList.contains("data-grid-range");
+		await waitFor(() => expect(inRange(inRow, inCol)).toBe(true));
+		expect(inRange(outRow, outCol)).toBe(false);
+	},
+);
+
 test("a drag across cells of one row selects them without opening the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();

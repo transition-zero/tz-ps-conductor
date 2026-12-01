@@ -338,15 +338,19 @@ export function useCellRange<TRow>({
 			if (moved) repaint();
 		}
 
-		function extendBy(grid: GridApi<TRow>, step: Step) {
+		function extendBy(grid: GridApi<TRow>, step: Step, toEnd = false) {
 			const start = store.current()?.focus ?? focusedCoord(grid);
 			const ids = rangeColumnIds(grid);
 			if (start === undefined || !ids.includes(start.colId)) return;
 			const started = store.current() === undefined && store.startAt(start);
-			const colId = ids[ids.indexOf(start.colId) + step.cols] ?? start.colId;
+			const lastRow = grid.getDisplayedRowCount() - 1;
+			const reach = toEnd ? Math.max(lastRow, ids.length) : 1;
+			const colIndex = ids.indexOf(start.colId) + step.cols * reach;
+			const colId =
+				ids[Math.min(ids.length - 1, Math.max(0, colIndex))] ?? start.colId;
 			const rowIndex = Math.min(
-				grid.getDisplayedRowCount() - 1,
-				Math.max(0, start.rowIndex + step.rows),
+				lastRow,
+				Math.max(0, start.rowIndex + step.rows * reach),
 			);
 			grid.ensureIndexVisible(rowIndex);
 			grid.ensureColumnVisible(colId);
@@ -362,6 +366,49 @@ export function useCellRange<TRow>({
 			if (last < 0 || first === undefined || end === undefined) return false;
 			const moved = store.startAt({ rowIndex: 0, colId: first });
 			changed(store.extendTo({ rowIndex: last, colId: end }) || moved);
+			return true;
+		}
+
+		// Shift+Space spans every column of the range's rows, Ctrl+Space every row of its
+		// columns, keeping the anchor's side so a later Shift+Arrow grows the same way.
+		function spanWhole(grid: GridApi<TRow>, whole: "rows" | "columns") {
+			const ids = rangeColumnIds(grid);
+			const focused = focusedCoord(grid);
+			const held =
+				store.current() ??
+				(focused === undefined
+					? undefined
+					: { anchor: focused, focus: focused });
+			const first = ids[0];
+			const end = ids.at(-1);
+			const lastRow = grid.getDisplayedRowCount() - 1;
+			if (
+				held === undefined ||
+				!ids.includes(held.focus.colId) ||
+				first === undefined ||
+				end === undefined ||
+				lastRow < 0
+			) {
+				return false;
+			}
+			const { anchor, focus } = held;
+			const [from, to] =
+				whole === "rows"
+					? [
+							{ rowIndex: anchor.rowIndex, colId: first },
+							{ rowIndex: focus.rowIndex, colId: end },
+						]
+					: [
+							{ rowIndex: 0, colId: anchor.colId },
+							{ rowIndex: lastRow, colId: focus.colId },
+						];
+			store.clear();
+			store.startAt(from);
+			store.extendTo(to);
+			grid.ensureIndexVisible(to.rowIndex);
+			grid.ensureColumnVisible(to.colId);
+			grid.setFocusedCell(to.rowIndex, to.colId);
+			changed(true);
 			return true;
 		}
 
@@ -717,7 +764,13 @@ export function useCellRange<TRow>({
 					? writable(grid, rangeOf(grid, live()), latest.current.detailRow)
 					: undefined;
 			let handled: boolean;
-			if (command && key === "a") {
+			if (
+				event.key === " " &&
+				(command || event.shiftKey) &&
+				onCellItself(event.target)
+			) {
+				handled = spanWhole(grid, command ? "columns" : "rows");
+			} else if (command && key === "a") {
 				handled = selectAll(grid);
 			} else if (command && key === "c") {
 				handled = event.shiftKey && copyRange(grid, true);
@@ -744,8 +797,8 @@ export function useCellRange<TRow>({
 				spaced.rowIds.length * spaced.colIds.length > 1
 			) {
 				handled = space?.(spaced) === true;
-			} else if (step !== undefined && event.shiftKey && !command) {
-				extendBy(grid, step);
+			} else if (step !== undefined && event.shiftKey) {
+				extendBy(grid, step, command);
 				handled = true;
 			} else {
 				if (
