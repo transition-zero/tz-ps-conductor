@@ -1,8 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo } from "react";
 import type { ChartWindow } from "@/components/chart";
+import { DataGrid, type DataGridColumn } from "@/components/data-grid";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
@@ -13,8 +14,6 @@ import {
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
-import { Button } from "@/ui/button";
-import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 
 export interface ChartDataProps {
@@ -28,13 +27,13 @@ export interface ChartDataProps {
 	window: ChartWindow | null;
 	period: readonly string[];
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
-	labelledBy: string;
-	/** In full view the page scrolls the table, not a viewport of its own. */
+	label: string;
 	fullView?: boolean;
 }
 
-// Rows mounted per page; a year of hourly rows is 8,760.
-const PAGE = 500;
+type Row = DataTable["rows"][number];
+
+const rowId = (row: Row) => row.labels.join("\u0000");
 
 export function ChartData({
 	project,
@@ -46,7 +45,7 @@ export function ChartData({
 	window,
 	period,
 	carriers,
-	labelledBy,
+	label,
 	fullView = false,
 }: ChartDataProps) {
 	const { t, i18n } = useLingui();
@@ -60,18 +59,34 @@ export function ChartData({
 		[i18n, query.data, settings, period, carriers, window],
 	);
 
-	const [page, setPage] = useState<{
-		of?: DataTable;
-		count: number;
-		revealed?: number;
-	}>({ count: PAGE });
-	// A new table starts again at its first page.
-	const { count, revealed } = page.of === table ? page : { count: PAGE };
-	const revealedRow = useRef<HTMLTableRowElement>(null);
-	// The last Show more leaves no button to hold focus, so it goes to the first new row.
-	useEffect(() => {
-		if (revealed !== undefined) revealedRow.current?.focus();
-	}, [revealed]);
+	const columns = useMemo((): DataGridColumn<Row>[] => {
+		if (!table) return [];
+		const leading = table.rows[0]?.labels.length ?? 0;
+		return table.columns.map((column, index) =>
+			index < leading
+				? {
+						colId: `label-${index}`,
+						headerName: column,
+						valueGetter: ({ data }) => data?.labels[index],
+					}
+				: {
+						colId: `value-${index}`,
+						headerName: column,
+						numeric: true,
+						valueGetter: ({ data }) => data?.values[index - leading] ?? null,
+						valueFormatter: ({ value }) =>
+							value === null
+								? "—"
+								: i18n.number(
+										value,
+										// Up to 3 decimals, as the design prints them; below 1, digits that count.
+										Math.abs(value) < 1
+											? { maximumSignificantDigits: 6 }
+											: undefined,
+									),
+					},
+		);
+	}, [table, i18n]);
 
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
@@ -112,88 +127,17 @@ export function ChartData({
 				{t`No component gives this formula a value.`}
 			</ChartCardState>
 		);
-	const leading = table.rows[0]?.labels.length ?? 0;
 	return (
-		<div className="flex flex-col items-start gap-2">
-			<ScrollArea
-				orientation="both"
-				className="w-full rounded-lg border"
-				viewportClassName={fullView ? undefined : "max-h-90"}
-			>
-				<table
-					aria-labelledby={labelledBy}
-					className="w-full text-sm tabular-nums"
-				>
-					<thead className="sticky top-0 bg-muted">
-						<tr>
-							{table.columns.map((column, index) => (
-								<th
-									key={column}
-									scope="col"
-									className={
-										index < leading
-											? "px-3 py-2 text-start font-medium"
-											: "px-3 py-2 text-end font-medium"
-									}
-								>
-									{column}
-								</th>
-							))}
-						</tr>
-					</thead>
-					<tbody>
-						{table.rows.slice(0, count).map(({ labels, values }, index) => (
-							<tr
-								key={labels.join("\u0000")}
-								ref={index === revealed ? revealedRow : undefined}
-								tabIndex={index === revealed ? -1 : undefined}
-								className="border-t"
-							>
-								{labels.map((label, index) => (
-									<th
-										key={table.columns[index]}
-										scope="row"
-										className="px-3 py-1.5 text-start font-normal"
-									>
-										{label}
-									</th>
-								))}
-								{values.map((value, index) => (
-									<td
-										key={table.columns[leading + index]}
-										className="px-3 py-1.5 text-end"
-									>
-										{value === null
-											? "—"
-											: i18n.number(
-													value,
-													// Up to 3 decimals, as the design prints them; below 1, digits that count.
-													Math.abs(value) < 1
-														? { maximumSignificantDigits: 6 }
-														: undefined,
-												)}
-									</td>
-								))}
-							</tr>
-						))}
-					</tbody>
-				</table>
-			</ScrollArea>
-			{table.rows.length > count && (
-				<Button
-					variant="ghost"
-					size="sm"
-					onClick={() =>
-						setPage({
-							of: table,
-							count: count + PAGE,
-							revealed: count + PAGE >= table.rows.length ? count : undefined,
-						})
-					}
-				>
-					{t`Show more`}
-				</Button>
-			)}
+		<div className={fullView ? "flex h-160 flex-col" : "flex h-90 flex-col"}>
+			<DataGrid<Row>
+				aria-label={label}
+				look="sheet"
+				fitContent
+				columns={columns}
+				rows={table.rows}
+				rowId={rowId}
+				cellRange
+			/>
 		</div>
 	);
 }

@@ -749,7 +749,7 @@ export function ChartCard({
 								window={shown}
 								period={period}
 								carriers={carriers}
-								labelledBy={titleId}
+								label={title}
 								fullView={fullHeight !== undefined}
 							/>
 						)}

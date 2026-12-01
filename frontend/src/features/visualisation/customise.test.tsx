@@ -1664,17 +1664,20 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
-	const table = await within(chart).findByRole("table");
+	const table = await within(chart).findByRole("grid");
+	await within(table).findAllByRole("gridcell");
 	expect(
 		within(table)
 			.getAllByRole("columnheader")
-			.map((header) => header.textContent),
+			.map((header) => header.textContent?.trim()),
 	).toEqual(["gas", "wind"]);
-	const rows = within(table).getAllByRole("row");
-	expect(rows).toHaveLength(2);
+	const rows = within(table)
+		.getAllByRole("row")
+		.filter((row) => within(row).queryAllByRole("gridcell").length > 0);
+	expect(rows).toHaveLength(1);
 	expect(
-		within(rows[1] as HTMLElement)
-			.getAllByRole("cell")
+		within(rows[0] as HTMLElement)
+			.getAllByRole("gridcell")
 			.map((cell) => cell.textContent),
 	).toEqual(["5", "7"]);
 });
