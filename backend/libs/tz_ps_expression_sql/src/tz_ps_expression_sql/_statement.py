@@ -32,13 +32,12 @@ A row holding no number is a gap, as one of a series is: a total leaves it out, 
 divides by the cells it counted, and a maximum answers nothing where every cell is a gap.
 
 A component that holds a measure's total over the horizon must hold that measure's rows
-over time as well, and must hold one row per bus and timestep and no more. The engine
-repeats a total over every timestep for a component that holds a total alone, and adds up
-two rows of one timestep, where one aggregate reads no cell for the first and reads the two
-apart for the second. An implementer refuses a read of either rather than answering a
-different number: the git and JSON adapter reads one group per component and bus, and
-counts each group's timesteps in a bitstring, so it finds both exactly without a group for
-every cell.
+over time as well. The engine repeats such a total over every timestep, where one aggregate
+reads no cell, so an implementer refuses that read rather than answering a different number.
+
+Two rows of one component, bus and timestep are refused only where the implementer adds no
+rows up. The engine adds them, so an implementer that already adds a component's port rows
+together adds a repeated row the same way, and nothing is left to refuse.
 """
 
 _COMPONENT = "component_name"

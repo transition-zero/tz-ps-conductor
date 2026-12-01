@@ -61,10 +61,7 @@ _VALUES = "values"
 
 _SERIES_COLUMNS = "component_type VARCHAR, component_name VARCHAR, attribute VARCHAR"
 
-_IN_HORIZON = "timestep_index IS NOT NULL AND timestep_index >= 0"
-"""A row a timestep outside the horizon names reaches no cell on either path, because the
-engine pads the axis and the statement joins it, so neither the check nor the read counts
-one."""
+_KEYS = "expression_measure_keys"
 
 
 def read_expression_aggregate(
@@ -77,6 +74,7 @@ def read_expression_aggregate(
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
         _create_series_view(connection, plan, document, stored)
+        _create_measure_keys(connection, plan)
         shape = _read_measure_shape(connection, plan, run_values)
         _validate_measure_shape(plan, shape)
         _create_measures_view(connection, plan, run_values, shape)
@@ -223,6 +221,46 @@ def _list_inline_series(
     ]
 
 
+def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
+    """One row per measure and component a leaf of the plan reads, which both the shape
+    check and the measures view join.
+
+    A join rather than a list each row is tested against: the test runs for every row of
+    the file, which measured 5.46 seconds at 8,000 components against 0.032 for the join.
+    The keys carry the measure as well as the component, because two leaves of one formula
+    can select different components, and a row neither of them reads must not be checked
+    or added up.
+    """
+    connection.execute(
+        f"CREATE TABLE {_KEYS} ({_COMPONENT_TYPE} VARCHAR, {_NAME} VARCHAR, component_name VARCHAR)"
+    )
+    held = [
+        (leaf.component_type.strip().lower(), leaf.name, name)
+        for leaf in plan.stored
+        if leaf.is_measure
+        for name in leaf.components
+    ]
+    if not held:
+        return
+    connection.execute(
+        f"INSERT INTO {_KEYS} SELECT unnest(?::VARCHAR[]), unnest(?::VARCHAR[]), "
+        "unnest(?::VARCHAR[])",
+        [list(column) for column in zip(*held, strict=True)],
+    )
+
+
+def _build_measure_rows(run_values: Path, bus: str) -> str:
+    """Every row of the file that a leaf of the plan reads, by measure and component."""
+    return (
+        f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_NAME}, {bus}, "
+        "held.timestep_index, held.value "
+        f"FROM read_parquet({encode_sql_literal(run_values.as_posix())}) AS held "
+        f"JOIN {_KEYS} AS keys ON lower(held.{_COMPONENT_TYPE}) = keys.{_COMPONENT_TYPE} "
+        f"AND held.{_NAME} = keys.{_NAME} AND held.component_name = keys.component_name "
+        "WHERE held.kind = 'measure'"
+    )
+
+
 def _validate_measure_shape(plan: AggregatePlan, shape: _MeasureShape) -> None:
     named = ", ".join(sorted({leaf.name for leaf in plan.stored if leaf.is_measure}))
     if shape.holds_a_total_alone:
@@ -241,34 +279,26 @@ def _read_measure_shape(
     """One pass over the rows the plan reads, grouped by component and bus.
 
     That is a few thousand groups, where a group per component and timestep would be one
-    for every cell of the network, which is what this path exists not to hold. Each group
-    counts its own timesteps in a bitstring of one bit per timestep, about a kilobyte for a
-    year of hours, so the count of distinct timesteps is exact without a group per cell.
-
-    Only the components a measure leaf reads are read. A component the formula leaves out
-    can hold rows of any shape, because no cell of the answer reads them.
+    for every cell of the network, which is what this path exists not to hold.
     """
-    read = _build_measure_filter(plan)
-    if not read or run_values is None or not run_values.is_file():
+    if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
-    bus = _BUS if _holds_a_bus_column(connection, run_values) else f"NULL::VARCHAR AS {_BUS}"
-    held = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
+    bus = f"held.{_BUS}" if _holds_a_bus_column(connection, run_values) else f"NULL AS {_BUS}"
+    named = f"{_COMPONENT_TYPE}, component_name, {_NAME}"
+    inside = _build_in_horizon(plan)
     found = connection.execute(
-        f"WITH held AS (SELECT {held}, {bus}, timestep_index "
-        f"FROM read_parquet({encode_sql_literal(run_values.as_posix())}) "
-        f"WHERE kind = 'measure' AND ({read}) "
-        "AND list_contains(?::VARCHAR[], component_name)), "
-        f"per_bus AS (SELECT {held}, {_BUS}, "
-        f"count(timestep_index) FILTER (WHERE {_IN_HORIZON}) AS over_time, "
+        f"WITH rows AS ({_build_measure_rows(run_values, bus)}), "
+        f"per_bus AS (SELECT {named}, {_BUS}, "
+        "count(timestep_index) AS over_time, "
+        f"count(timestep_index) FILTER (WHERE {inside}) AS inside, "
         "count(*) FILTER (WHERE timestep_index IS NULL) AS totals, "
-        f"{_build_counted_timesteps(plan)} AS timesteps FROM held GROUP BY ALL), "
-        f"per_component AS (SELECT {held}, count(*) AS buses, sum(over_time) AS over_time, "
-        "max(totals) AS totals, max(over_time - timesteps) AS repeated "
+        f"{_build_counted_timesteps(plan, inside)} AS timesteps FROM rows GROUP BY ALL), "
+        f"per_component AS (SELECT {named}, count(*) AS buses, sum(over_time) AS over_time, "
+        "max(totals) AS totals, max(inside - timesteps) AS repeated "
         "FROM per_bus GROUP BY ALL) "
         "SELECT coalesce(max(buses) > 1, false), "
         f"coalesce(bool_or(over_time = 0 AND ({_build_over_time_filter(plan)})), false), "
-        "coalesce(max(repeated) > 0 OR max(totals) > 1, false) FROM per_component",
-        [sorted(_list_measured_components(plan))],
+        "coalesce(max(repeated) > 0 OR max(totals) > 1, false) FROM per_component"
     ).fetchone() or (False, False, False)
     return _MeasureShape(
         is_ported=bool(found[0]),
@@ -277,19 +307,20 @@ def _read_measure_shape(
     )
 
 
-def _build_counted_timesteps(plan: AggregatePlan) -> str:
-    """How many timesteps a group holds a row at, counted once each. A bitstring holds one
-    bit per timestep of the horizon, so two rows of one timestep light one bit."""
+def _build_in_horizon(plan: AggregatePlan) -> str:
+    """A row whose timestep the horizon does not hold reaches no cell on either path: the
+    engine joins the axis and the statement joins the weights. The bitstring below counts
+    only these, because a timestep past the horizon is outside the range it covers."""
+    return f"timestep_index BETWEEN 0 AND {int(plan.timestep_count) - 1}"
+
+
+def _build_counted_timesteps(plan: AggregatePlan, inside: str) -> str:
+    """How many timesteps of the horizon a group holds a row at, counted once each. A
+    bitstring holds one bit per timestep, so two rows of one timestep light one bit."""
     if plan.timestep_count < 1:
         return "0"
     held = f"bitstring_agg(timestep_index, 0, {int(plan.timestep_count) - 1})"
-    return f"coalesce(bit_count({held} FILTER (WHERE {_IN_HORIZON})), 0)"
-
-
-def _list_measured_components(plan: AggregatePlan) -> set[str]:
-    """Every component a measure leaf reads. A divisor reads a subset of these leaves, so
-    its own components are here as well."""
-    return {name for leaf in plan.stored if leaf.is_measure for name in leaf.components}
+    return f"coalesce(bit_count({held} FILTER (WHERE {inside})), 0)"
 
 
 def _build_over_time_filter(plan: AggregatePlan) -> str:
@@ -322,33 +353,15 @@ def _build_measures_select(
     reads any of them, so a NaN at one port makes that whole cell a gap, and a filter here
     would drop the NaN and leave the other port standing. Each stored leaf drops a gap
     after this, which is the same order."""
-    read = _build_measure_filter(plan)
-    if not read or run_values is None or not run_values.is_file():
+    if run_values is None or not run_values.is_file() or not holds_a_measure(plan):
         return build_empty_measures_select()
-    literal = encode_sql_literal(run_values.as_posix())
-    rows = (
-        f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value "
-        f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read}"
-    )
+    rows = _build_measure_rows(run_values, f"NULL AS {_BUS}")
+    held = f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, value FROM ({rows})"
     if not shape.is_ported:
-        return rows
+        return held
     return (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
-        f"sum(value) AS value FROM ({rows}) GROUP BY ALL"
-    )
-
-
-def _build_measure_filter(plan: AggregatePlan) -> str:
-    """The measures the plan reads, by component type as well as by name. A measure of
-    another type can hold a row for each bus it connects, and reading its rows in would
-    make the adding below cost one group for every component and timestep of that type."""
-    return " OR ".join(
-        f"(lower({_COMPONENT_TYPE}) = lower({encode_sql_literal(leaf.component_type)}) "
-        f"AND {_NAME} = {encode_sql_literal(leaf.name)})"
-        for leaf in sorted(
-            (leaf for leaf in plan.stored if leaf.is_measure),
-            key=lambda leaf: (leaf.component_type, leaf.name),
-        )
+        f"sum(value) AS value FROM ({held}) GROUP BY ALL"
     )
 
 

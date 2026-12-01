@@ -34,11 +34,11 @@ class DuckdbLimits:
         that share one write the same file names, so one answers "Corrupt temporary file"
         or fails to remove a block while the other still runs.
 
-        Whole statements, not pairs, because every caller would otherwise quote the value
-        itself and a storage root holding a quotation mark would break the one that forgot.
+        Whole statements, not pairs: a caller that quoted the value itself would break on
+        a storage root holding a quotation mark.
 
-        The quoting is an adapter's, and importing this package must load no driver, so it
-        arrives inside the call as every other adapter import in this package does.
+        The quoting is an adapter's, and importing this package must load no driver, so the
+        import sits inside the call.
         """
         from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 

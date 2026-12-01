@@ -369,6 +369,58 @@ def test_two_totals_of_one_component_and_bus_are_refused(tmp_path: Path) -> None
         _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
 
 
+def test_a_row_past_the_horizon_reaches_no_cell(tmp_path: Path) -> None:
+    """The engine joins the axis of the horizon, so a row naming a timestep beyond it
+    reaches no cell. The check must not count one either, and must not hand it to a
+    bitstring that covers the horizon alone."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "one", BUSES[0], TIMESTEPS + 7, 99.0))
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(2.0 * TIMESTEPS)
+
+
+def test_a_component_holding_only_a_row_past_the_horizon_is_not_a_total_alone(
+    tmp_path: Path,
+) -> None:
+    """The engine pads such a group with gaps, so it is not a group holding a total
+    alone."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "two", BUSES[0], TIMESTEPS + 1, 5.0))
+    rows.append(("measure", "revenue", "Line", "two", BUSES[0], None, 5.0))
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(2.0 * TIMESTEPS)
+
+
+def test_a_measure_the_formula_leaves_out_is_not_read(tmp_path: Path) -> None:
+    """The check reads one measure's rows for the components that measure's own leaf
+    selects. A measure no leaf names can hold rows of any shape, as the two totals of
+    ``optimal_capacity`` do here, because no cell of the answer reads them."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", name, BUSES[0], step, 2.0)
+        for name in LINES
+        for step in range(TIMESTEPS)
+    ]
+    rows.extend(
+        ("measure", "optimal_capacity", "Line", "one", BUSES[0], None, value)
+        for value in (4.0, 5.0)
+    )
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(2.0 * len(LINES) * TIMESTEPS)
+
+
 def test_a_component_the_formula_leaves_out_is_not_read(tmp_path: Path) -> None:
     """A measure's selection names the components a formula reads. One it leaves out can
     hold rows of any shape, because no cell of the answer reads them."""

@@ -151,8 +151,10 @@ counts the timesteps it holds a row at in a bitstring of one bit per timestep: a
 kilobyte for a year of hours, so two rows of one timestep light one bit and the count of
 distinct timesteps comes out exact. A group per component and timestep would be one group
 for every cell of the network, which is what this path exists not to hold; the bitstring
-needs no such group. Only the components a measure leaf reads are read, because a component
-the formula leaves out reaches no cell of the answer.
+needs no such group. Only the rows a measure's own leaf reads are read, by measure name and
+by component, because a row the formula leaves out reaches no cell of the answer. A row
+whose timestep the horizon does not hold is left out as well: it reaches no cell on either
+path, because the engine joins the axis of the horizon and the statement joins the weights.
 
 A repeated timestep is refused only where nothing adds the rows up anyway. Where a
 component holds a row per bus, the adapter is already adding a component's rows together,
@@ -162,11 +164,10 @@ An implementer also adds up the several rows one component can hold of one measu
 timestep, which a framework writes once for each bus a branch connects. `RUN_VALUES_COLUMNS`
 records a row's identity as its component type, its component name and its bus, so `bus` is
 the only column that can repeat a component's measure, and this adapter decides whether to
-add anything up by counting each component's own buses. A file holding two rows of one bus,
-one component and one timestep would read them apart. The adding belongs to the implementer, which knows how
-many of its rows carry a port: a statement that added them itself would hold one group for
-every component and timestep of the network, which measured at twice the memory. On a
-version with no run values the measures table is there and empty.
+add anything up by counting each component's own buses. The adding belongs to the
+implementer, which knows how many of its rows carry a port: a statement that added them
+itself would hold one group for every component and timestep of the network, which measured
+at twice the memory. On a version with no run values the measures table is there and empty.
 
 ### The subset this part answers
 
@@ -292,7 +293,8 @@ and that a connection over the bridge filesystem takes its settings from
   on the contract and in all three backends, the shared answer reading
   (`_expression_answer.py`), the git and JSON path (`_expression_aggregates.py`), the
   PostgreSQL path in `_crossings.py`, both wrappers, `MisindexedMeasureError`, the spill
-  directory each connection takes in `_series_codec.py`, and the suites
+  directory each connection takes in `_series_codec.py`, the absent total a measure's
+  grouped reader now answers as a gap (`_run_values.py`), and the suites
   `test_warehouse_expression_aggregates.py`, `test_expression_measure_ports.py`,
   `test_expression_inline_series.py` and `test_duckdb_limits.py`.
 - `backend/src/tz_ps_conductor`: the path choice in `value_queries.py`, the wiring in
@@ -316,7 +318,7 @@ body and its answer are as they were. A read that refuses a corrupt measure file
 | A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
 | A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
 | A share of hours answers in storage | `values_query.py`: `mean(Generator.p_max_pu > 0.4)` with the cell limit lowered to 1, which answers 0.75, and the same formula refused when it must go to the engine |
-| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, the repeat the check cannot see, and the repeat it answers because the ports are added up anyway |
+| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, a repeated timestep beside a missing one, and the repeat it answers because the ports are added up anyway |
 | A measure's gap is a gap in both readers | `tests/test_measure_gaps.py` on the reader, and `test_conformance.py` over a measure holding no number at one timestep |
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |

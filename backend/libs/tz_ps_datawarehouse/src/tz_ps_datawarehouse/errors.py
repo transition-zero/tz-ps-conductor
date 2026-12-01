@@ -30,17 +30,13 @@ class NetworkRenameNotSupportedError(RuntimeError):
 
 
 class MisindexedMeasureError(ValueError):
-    """Stored measure rows that are not one per component, bus and timestep.
+    """Stored measure rows of a shape the engine reads another way: a component that holds
+    a measure's total over the horizon and none of its rows over time, or two rows of one
+    component, bus and timestep that nothing adds up.
 
     The engine's own read adds a component's rows up and pads the timesteps it holds none
-    at, so rows of this shape answer one number there and another through one aggregate. A
-    read refuses them rather than answering either.
-
-    The check behind it reads one group per component and bus, and counts each group's
-    timesteps in a bitstring, so it finds both shapes without a group for every cell of the
-    network. It refuses a repeated timestep only where nothing adds the rows up anyway: a
-    component holding a row per bus has its rows added already, which is what the engine
-    does with them.
+    at, so rows of either shape answer one number there and another through one aggregate.
+    A read refuses them rather than answering either.
     """
 
 
