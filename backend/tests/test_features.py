@@ -19,6 +19,7 @@ from tests.steps.commitment_cost_series import *  # noqa: F401, F403
 from tests.steps.component_batch_constraints import *  # noqa: F401, F403
 from tests.steps.component_batches import *  # noqa: F401, F403
 from tests.steps.component_batches_with_series import *  # noqa: F401, F403
+from tests.steps.component_columns_and_series_aggregates import *  # noqa: F401, F403
 from tests.steps.component_deletes import *  # noqa: F401, F403
 from tests.steps.component_handle import *  # noqa: F401, F403
 from tests.steps.component_items import *  # noqa: F401, F403

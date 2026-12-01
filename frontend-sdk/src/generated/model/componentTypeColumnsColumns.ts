@@ -52,9 +52,9 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapTexts } from './mapTexts.ts';
+import type { ColumnValue } from './columnValue.ts';
 
 /**
- * A column for each port beyond `bus1` that any link connects, keyed `bus2` and on, null for a link that does not connect it.
+ * One column for each attribute asked for of this type, and one for each used port of a port family asked for, keyed by the attribute's own name.
  */
-export type MapLinksPorts = {[key: string]: MapTexts};
+export type ComponentTypeColumnsColumns = {[key: string]: ColumnValue[]};

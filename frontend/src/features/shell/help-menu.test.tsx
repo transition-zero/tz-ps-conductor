@@ -129,7 +129,7 @@ test("Back returns from a form to the menu", async () => {
 	expect(screen.queryByRole("textbox")).toBeNull();
 });
 
-test("Documentation is disabled", async () => {
+test("Documentation links to the wiki in a new tab", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: "/" });
 
@@ -139,7 +139,10 @@ test("Documentation is disabled", async () => {
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("button", { name: "Documentation" }),
-	).toBeDisabled();
+	const link = await screen.findByRole("link", { name: "Documentation" });
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
 });
