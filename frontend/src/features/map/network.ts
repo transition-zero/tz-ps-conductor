@@ -1,6 +1,5 @@
 import {
 	ARROW_PX,
-	BADGE_TEXT_PX,
 	BRANCH_PX,
 	BUS_PX,
 	GLYPH_PX,
@@ -35,14 +34,9 @@ export type Group = {
 };
 
 type Marker = Omit<Group, "scale"> & {
-	count: number;
-	label: string;
 	size: number;
 	offsetXInIconUnits: number;
 	offsetYInIconUnits: number;
-	badgeXInEms: number;
-	badgeYInEms: number;
-	badgeCornerInEms: number;
 	ringXInIconUnits: number;
 	ringYInIconUnits: number;
 };
@@ -56,6 +50,13 @@ export function isPlausible(x: number | null, y: number | null) {
 		lat >= -90 &&
 		lat <= 90 &&
 		!(lon === 0 && lat === 0)
+	);
+}
+
+/** PyPSA uses (0, 0) for unset bus coordinates. */
+export function hasCoordinates(map: MapData) {
+	return map.buses.name.some(
+		(_, i) => (map.buses.x[i] ?? 0) !== 0 || (map.buses.y[i] ?? 0) !== 0,
 	);
 }
 
@@ -472,8 +473,7 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 							(MARKER_PX.max - MARKER_PX.min) *
 								Math.sqrt(Math.max(0, heldValue(marker.id)) / max)
 						: MARKER_PX.min;
-				const count = held(marker.id).length;
-				return { ...marker, count, size, label: format.count(count) };
+				return { ...marker, size };
 			},
 		);
 		const orbit =
@@ -484,7 +484,6 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 			const x = Math.cos(angle) * orbit;
 			const y = Math.sin(angle) * orbit;
 			const iconUnitsPerPixel = GLYPH_PX / marker.size;
-			const corner = marker.size * 0.4;
 			markers.push(
 				feature(
 					{ type: "Point", coordinates: spot.at },
@@ -494,9 +493,6 @@ export function drawNetwork(map: MapData, format: MapFormat) {
 						offsetYInIconUnits: y * iconUnitsPerPixel,
 						ringXInIconUnits: (x * GLYPH_PX) / (marker.size + RING_PX * 2),
 						ringYInIconUnits: (y * GLYPH_PX) / (marker.size + RING_PX * 2),
-						badgeXInEms: x / BADGE_TEXT_PX,
-						badgeYInEms: y / BADGE_TEXT_PX,
-						badgeCornerInEms: corner / BADGE_TEXT_PX,
 					},
 				),
 			);

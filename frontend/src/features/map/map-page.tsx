@@ -23,6 +23,7 @@ import { MapView } from "@/features/map/map-view";
 import {
 	drawDraft,
 	drawNetwork,
+	hasCoordinates,
 	type MapFormat,
 	type Network,
 } from "@/features/map/network";
@@ -225,6 +226,12 @@ export function MapPage({
 	if (source === undefined || drawn === null) return null;
 	if (source.buses.name.length === 0)
 		return <MapPageEmpty title={t`This network has no buses`} />;
+	if (hasCoordinates(source))
+		return (
+			<MapPageEmpty
+				title={t`This network's coordinates are not longitude and latitude`}
+			/>
+		);
 	return <MapPageEmpty title={t`This network's buses have no coordinates`} />;
 }
 

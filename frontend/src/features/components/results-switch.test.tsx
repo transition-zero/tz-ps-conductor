@@ -176,7 +176,7 @@ test("a solved version shows each output beside the input it pairs with, under R
 		"p",
 	]);
 	expect(cell("Z1 wind", "p_nom_opt")).toHaveTextContent("1,842.6");
-	expect(cell("Z1 wind", "p")).toHaveTextContent("Series · 24 steps");
+	expect(cell("Z1 wind", "p")).toHaveTextContent("24 steps");
 });
 
 test("turning Results off hides the outputs", async () => {

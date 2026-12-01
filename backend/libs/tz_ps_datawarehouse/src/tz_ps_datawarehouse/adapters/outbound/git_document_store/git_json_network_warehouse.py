@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -41,6 +41,7 @@ from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -66,16 +67,20 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
     build_document_with_derived_values,
     document_without_results,
+    list_parameters_without_results,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _document_references
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
@@ -169,6 +174,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     AggregatesBySeries,
     read_selected_aggregates,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    PARSED_DOCUMENT_CACHE_BYTES,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
@@ -494,10 +502,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
+        parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
-        self._reads = _git.CachedReads(root)
+        self._reads = _git.CachedReads(root, parsed_document_bytes)
         self._index = CurrentNetworkIndex(
             root, NetworkIndex(index_path or root / STATE_DIRECTORY / INDEX_FILE_NAME), self._reads
         )
@@ -890,6 +899,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_import_id=save.authoring_import_id,
             authoring_step=save.authoring_step,
         )
+        self._reads.set_commit_root(commit_sha, save.parent_sha)
         return _Committed(commit_sha, document, partitions)
 
     def _write_tree(
@@ -1247,7 +1257,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(content, ComponentsChange):
             return False
         parent = self._read_document_at_commit(name_segment, parent_sha)
-        return is_kept_in_place(document_without_results(parent), document, content)
+        return is_kept_in_place(list_parameters_without_results(parent), document, content)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -1274,6 +1284,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))
         if isinstance(content, DerivedValuesChange):
             return build_document_with_derived_values(parent, content.derived_values)
+        # A components change builds from the parent itself, so it answers before `cleared`,
+        # which walks every component of the network.
+        components = write_request.components
+        if components is not None:
+            validate_components_change(write_request.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
@@ -1282,10 +1298,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_constraints(cleared, content.constraints)
         if isinstance(content, SnapshotWeightingsChange):
             return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
-        components = write_request.components
-        if components is not None:
-            validate_components_change(write_request.key, components, build_parent_holdings(parent))
-            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(
@@ -1493,6 +1505,48 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 wanted=parse_partition_pairs(selected),
             )
             write_selected_series(target, selected, stored, self._limits)
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_held_component_keys(document, keys)
+        logger.debug(
+            "read %d of %d named component(s) of network %r (project %r)",
+            len(found),
+            len(keys),
+            key.name,
+            key.project,
+        )
+        return found
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_unresolved_references(document, strength)
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(found),
+            key.name,
+            key.project,
+        )
+        return found
+
+    def _read_document_mapping(
+        self, key: NetworkKey, version_id: VersionId | None
+    ) -> dict[str, Any]:
+        _, name = _build_segments(key)
+        named = None if version_id is None else _find_named_version(version_id)
+        return self._read_document_at_commit(name, self._get_commit_sha(key, named))
 
     def get_document(
         self,
@@ -1713,17 +1767,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
-        """The commit's stored network document, with no partition extracted."""
-        content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
+        """The commit's stored network document, with no partition extracted.
+
+        A copy of its top level and of each list in it, because the parse is shared: a
+        caller replaces one of a document's keys, and a caller that rewrites its components
+        appends to or sorts the list under that key. Each list holds the mappings the cache
+        holds, and every one of those refuses a change. A list inside one of them, such as
+        an inline series' values, is the cache's own, and copying those would cost a pass
+        over every number a version holds.
+        """
         try:
-            document: dict[str, Any] = json.loads(content)
+            held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")
         except json.JSONDecodeError as unreadable:
             raise_logged(
                 logger,
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return document
+        return {name: list(value) if type(value) is list else value for name, value in held.items()}
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

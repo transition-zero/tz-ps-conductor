@@ -908,28 +908,25 @@ const highlightedHours = (page: Page) =>
 	pageValues(page).locator('[role="gridcell"][aria-current="time"]');
 
 // From the keyboard, from a stop after the Time window button, to the hours of 1 Jan 2030
-// from `from` to `to`. Typing into a date-time input fills its fields in the order of
-// the language this file pins: month, day, year, hour, minute, AM or PM.
+// from `from` to `to`, through the From and To times. Typing into a time input fills its
+// fields in the order of the language this file pins: hour, minute, AM or PM.
 async function setTimeWindow(page: Page, from: number, to: number) {
 	const typed = (hour: number) =>
-		`01012030${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
+		`${String(hour % 12 || 12).padStart(2, "0")}00${hour < 12 ? "A" : "P"}`;
 	await pressUntilFocused(
 		page,
 		"Shift+Tab",
 		page.getByRole("button", { name: /^Time window/ }),
 	);
 	await page.keyboard.press("Enter");
-	const fromInput = page.getByLabel("From", { exact: true });
-	await expect(fromInput).toBeFocused();
+	const fromTime = page.getByLabel("From time");
+	await pressUntilFocused(page, "Tab", fromTime);
 	await page.keyboard.type(typed(from));
 	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Tab", page.getByLabel("To", { exact: true }));
+	await pressUntilFocused(page, "Tab", page.getByLabel("To time"));
 	await page.keyboard.type(typed(to));
 	await page.keyboard.press("Enter");
-	await pressUntilFocused(page, "Shift+Tab", fromInput);
-	await expect(fromInput).toHaveValue(
-		`2030-01-01T${String(from).padStart(2, "0")}:00`,
-	);
+	await expect(fromTime).toHaveValue(`${String(from).padStart(2, "0")}:00`);
 	await page.keyboard.press("Escape");
 }
 

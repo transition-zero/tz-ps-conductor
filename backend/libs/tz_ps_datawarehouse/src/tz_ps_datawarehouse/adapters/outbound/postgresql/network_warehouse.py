@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, insert, select
+from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -18,6 +18,8 @@ from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
@@ -47,6 +49,12 @@ from tz_ps_models import (
     VersionInfo,
     build_column_document,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_component_reference_rules,
+    normalise_type_name,
+)
 from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -59,6 +67,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network_awaiting_series,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _references
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesBytes,
@@ -106,6 +115,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAM
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     AGGREGATE_LABELS,
     COMPONENTS,
+    Lineage,
     ValueSelection,
     VersionAt,
     build_child_lineage,
@@ -186,6 +196,14 @@ from tz_ps_datawarehouse.warehouse import (
     validate_update_arguments,
     validate_version_text,
 )
+
+_UnresolvedQueryBuilder = Callable[
+    [Lineage, ComponentReferenceRules, ReferenceStrength | None], Select[Any]
+]
+
+_NAMED = _references.build_named_unresolved_query
+_GROWN = _references.build_grown_unresolved_query
+
 
 logger = logging.getLogger(__name__)
 
@@ -804,6 +822,134 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        wanted = {
+            ComponentKey(component_type=normalise_type_name(held.component_type), name=held.name)
+            for held in keys
+        }
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            if not wanted:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            rows = (
+                await connection.execute(
+                    _references.build_held_component_keys_query(found.lineage, sorted(wanted))
+                )
+            ).all()
+        return [ComponentKey(component_type=row.component_type, name=row.name) for row in rows]
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            rules = build_component_reference_rules(found.row.framework_name)
+            if rules.is_empty:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            held = [
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.named, strength, _NAMED
+                ),
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.grown, strength, _GROWN
+                ),
+                *await self._read_unresolved_with_a_chosen_type(
+                    connection, found.lineage, rules, strength
+                ),
+            ]
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(held),
+            key.name,
+            key.project,
+        )
+        return sorted(held)
+
+    async def _read_unresolved(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        held: Sequence[ComponentReferenceRule],
+        strength: ReferenceStrength | None,
+        build_query: _UnresolvedQueryBuilder,
+    ) -> list[UnresolvedReference]:
+        if not any(rule.target_keys for rule in held):
+            # Every rule of this group takes its target type from another field, and a rule
+            # table of no rows is a `VALUES ()` that PostgreSQL refuses.
+            return []
+        answered = await connection.execute(build_query(lineage, rules, strength))
+        return [
+            UnresolvedReference(
+                held[row.rule_index].referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                held[row.rule_index].target_types,
+                held[row.rule_index].strength,
+            )
+            for row in answered
+        ]
+
+    async def _read_unresolved_with_a_chosen_type(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        strength: ReferenceStrength | None,
+    ) -> list[UnresolvedReference]:
+        found: list[UnresolvedReference] = []
+        for rule in _references.list_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_chosen_type_unresolved_query(lineage, rule, rules.catalogue)
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        for rule_index, rule in _references.list_grown_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_grown_chosen_type_unresolved_query(
+                    lineage, rules, rule_index, rules.catalogue
+                )
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        return found
+
+    @staticmethod
+    def _build_chosen_type_answers(
+        rule: ComponentReferenceRule, answered: Iterable[Any]
+    ) -> Iterator[UnresolvedReference]:
+        """The target type comes from the row, because the companion field chose it."""
+        return (
+            UnresolvedReference(
+                rule.referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                (row.chosen_type,),
+                rule.strength,
+            )
+            for row in answered
+        )
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
