@@ -45,21 +45,23 @@ def build_unavailable_measures(failures: Sequence[MeasureFailure]) -> list[Unava
     ]
 
 
-def validate_measure_names(names: Sequence[str]) -> None:
-    if names:
+def validate_declared_measures(names: Sequence[str], frameworks: Sequence[Framework]) -> None:
+    """Raises the 422 of an invalid body for each name none of ``frameworks`` declares."""
+    undeclared = [
+        name
+        for name in names
+        if all(framework.find_measure(name) is None for framework in frameworks)
+    ]
+    if undeclared:
         raise RequestValidationError(
             [
                 {
                     "loc": ("body", "measures"),
-                    "msg": f"no measure is called {', '.join(map(repr, names))}",
+                    "msg": f"no measure is called {', '.join(map(repr, undeclared))}",
                     "type": "value_error",
                 }
             ]
         )
-
-
-def list_undeclared_measures(body: MeasureQuery, framework: Framework) -> list[str]:
-    return [name for name in body.measures if framework.find_measure(name) is None]
 
 
 def build_run_measures(

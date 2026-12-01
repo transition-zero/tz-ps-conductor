@@ -3,9 +3,11 @@ from __future__ import annotations
 import logging
 
 from tz_ps_expressions._checks import (
+    WORKED_OUT_BUILT_INS,
     Shape,
     build_constraint_shape,
     build_derived_shape,
+    find_declared,
     is_one_name,
     validate_derived_measures,
 )
@@ -51,6 +53,8 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "list_run_level_built_ins",
+    "WORKED_OUT_BUILT_INS",
+    "find_declared",
     "COMPONENTS",
     "Call",
     "Comparator",

@@ -33,7 +33,6 @@ from tz_ps_models.expressions import (
     Quantity,
     Reference,
 )
-from tz_ps_models.framework import ComponentModelFramework
 
 logger = logging.getLogger(__name__)
 
@@ -95,8 +94,7 @@ def list_derived_value_problems(
     if not derived_values:
         return []
     if not Framework.is_registered(model.framework_name):
-        unregistered = ComponentModelFramework(model.framework_name)
-        return tz_ps_expressions.list_derived_syntax_problems(derived_values, unregistered)
+        return tz_ps_expressions.list_derived_syntax_problems(derived_values, None)
     framework = model.framework
     lookup = framework.find_value_lookup(model)
     if lookup is None:
@@ -144,10 +142,7 @@ def has_result_reference(
 def is_result_function(function: str, framework: Framework) -> bool:
     if function == _OBJECTIVE:
         return True
-    return (
-        framework.find_measure(function) is not None
-        or framework.find_built_in(function) is not None
-    )
+    return tz_ps_expressions.find_declared(framework, function) is not None
 
 
 def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:

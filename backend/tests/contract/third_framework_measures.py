@@ -70,6 +70,12 @@ _SUM = Measure(
     unit="h",
     is_over_time=False,
 )
+_TOTAL_TIMESTEP_WEIGHT = Measure(
+    name="total_timestep_weight",
+    description="A measure that shares its name with a function of the language.",
+    unit="h",
+    is_over_time=False,
+)
 _PEAK_SHARE = Measure(
     name="peak_share",
     description="A built-in the core does not know how to work out.",
@@ -442,6 +448,27 @@ def test_a_built_in_the_core_cannot_work_out_is_refused(
 
     # Act
     problems = _check(client, "peak_share(Generator)")
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
 
     # Assert
     assert problems == ["`peak_share` can't be used in a derived value yet."]
+    assert "peak_share" not in [held["name"] for held in served["built_ins"]]
+
+
+def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = (_SUNSHINE, _WITHDRAWAL, _SUM, _TOTAL_TIMESTEP_WEIGHT)
+    monkeypatch.setattr(_StandInFramework, "measures", property(lambda _: declared))
+    network = "stand-in-unsolved"
+    _expect_ok(create_network(client, network=network, framework=_STAND_IN, timesteps=_TIMESTEPS))
+    url = f"{network_url(network=network)}/values:query"
+
+    # Act
+    summed = _expect_ok(post(client, url, {"expression": "sum(2)"})).json()
+    weight = _expect_ok(post(client, url, {"expression": "total_timestep_weight()"})).json()
+
+    # Assert
+    assert [held["values"] for held in summed["series"]] == [[2.0]]
+    assert weight["unit"] is None

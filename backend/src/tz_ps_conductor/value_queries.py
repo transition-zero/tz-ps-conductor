@@ -17,6 +17,7 @@ from tz_ps_expressions import (
     Shape,
     build_derived_shape,
     calculate_derived_value,
+    find_declared,
     iterate_calls,
     iterate_references,
     list_derived_form_problems,
@@ -281,6 +282,8 @@ def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
 def _find_measure_call(expression: Expression, framework: Framework) -> Measure | None:
     if not isinstance(expression, Call) or expression.over is not None:
         return None
+    if find_declared(framework, expression.function) is None:
+        return None
     measure = framework.find_measure(expression.function)
     if measure is None:
         return None
@@ -412,9 +415,7 @@ def _calculate_cell_count(
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):
-        measure = values.framework.find_measure(call.function) or values.framework.find_built_in(
-            call.function
-        )
+        measure = find_declared(values.framework, call.function)
         if measure is None or not measure.is_per_component:
             continue
         grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read

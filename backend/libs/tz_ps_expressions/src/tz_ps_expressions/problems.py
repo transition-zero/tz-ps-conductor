@@ -124,14 +124,17 @@ def list_syntax_problems(constraints: Sequence[CustomConstraint]) -> list[Constr
 
 
 def list_derived_syntax_problems(
-    derived_values: Sequence[DerivedValue], framework: Framework
+    derived_values: Sequence[DerivedValue], framework: Framework | None
 ) -> list[ConstraintProblem]:
     """What the shared grammar refuses, and each measure ``framework`` does not declare,
-    for a framework that offers no lookup."""
+    for a framework that offers no lookup. None checks the grammar alone, for a framework
+    this host does not register, whose measures it cannot know."""
     problems = []
     for index, held in enumerate(derived_values):
         try:
-            validate_derived_measures(parse_derived_value(held.expression), framework)
+            expression = parse_derived_value(held.expression)
+            if framework is not None:
+                validate_derived_measures(expression, framework)
         except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
             problems.append(_build_refusal(index, held.name, refusal))
     return problems

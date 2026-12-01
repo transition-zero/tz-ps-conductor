@@ -47,10 +47,16 @@ class MeasureStatus(NamedTuple):
 
 
 def read_measure_status(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    *,
+    framework: str | None = None,
 ) -> MeasureStatus:
-    """Both lists from one read, so a measure is in at most one of them."""
-    unheld, failed = _read_unheld_measures(networks, key, version, solvers)
+    """Both lists from one read, so a measure is in at most one of them. ``framework`` is
+    the version's, where the caller has read it already."""
+    unheld, failed = _read_unheld_measures(networks, key, version, solvers, framework)
     return MeasureStatus(
         [measure for measure in unheld if measure not in failed],
         [failed[measure] for measure in sorted(unheld) if measure in failed],
@@ -81,11 +87,16 @@ def list_failed_measures(
 
 
 def _read_unheld_measures(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    framework: str | None = None,
 ) -> tuple[list[str], dict[str, MeasureFailure]]:
     if not networks.keeps_run_values:
         return [], {}
-    framework = networks.get_record(key, version_id=version).framework_name
+    if framework is None:
+        framework = networks.get_record(key, version_id=version).framework_name
     if not _can_write_measures(solvers, framework):
         return [], {}
     held = {
