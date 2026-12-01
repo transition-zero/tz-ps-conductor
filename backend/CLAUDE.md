@@ -83,12 +83,17 @@ To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/tes
 
 ### The gate
 
-Before committing, opening a PR, or reporting work finished, run the whole gate and show
-the output: `make lint`, `make test`, `make test-bdd`,
-`make registry-check`, `make registry-narrowing-check`, `make calliope-registry-check`,
-`make calliope-registry-narrowing-check`, `make maintainability`. Never
-report a task done on reasoning alone: a scoped test run plus a grep is not evidence that
-nothing else broke, because `src/` and `libs/` are imported widely.
+Before committing, opening a PR, or reporting work finished, run these gates and show the
+output: `make lint`, `make registry-check`, `make registry-narrowing-check`,
+`make calliope-registry-check`, `make calliope-registry-narrowing-check`,
+`make maintainability`. Each one is quick.
+
+**Do not run `make test` or `make test-bdd` unless the owner asks for it.** Each one runs
+the whole suite, which CI runs for you. Run the test files and the directories that cover
+the files you changed, with four workers or fewer: `uv run pytest -n 4 <path>`. `src/` and
+`libs/` are imported widely, so a scoped run proves less than the whole suite. Say which
+tests you ran, and say what CI must still prove. Never report a task done on reasoning
+alone: a grep is not evidence that a test passes.
 
 ### Two things that will waste a round
 

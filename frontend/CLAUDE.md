@@ -3,8 +3,10 @@
 Conductor's React SPA. The root `CLAUDE.md` covers pre-commit, secrets, specs and
 comments; `frontend-sdk/CLAUDE.md` the SDK; `.github/CLAUDE.md` CI.
 
-**Done = `make -C frontend check` is green** (lint, typecheck, test, build,
-mocks-check).
+**Done = `make -C frontend lint typecheck build mocks-check` is green, and the tests that
+cover your change pass.** Run those tests by path: `pnpm test <path>`. **Do not run
+`make -C frontend check` or `make -C frontend test` unless the owner asks for it:** each
+one runs the whole suite, which CI runs for you.
 
 **Lint first.** A rule Biome, `tsc` or a test can enforce lives in `biome.json` or
 `lint/*.grit`, with a case in `scripts/biome-lint.test.ts`, never here. Fix the finding.

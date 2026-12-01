@@ -60,7 +60,11 @@ filtering its output for `Failed` alone; check that the commit exists.
 
 ## Conventions
 
-- **A change must pass `make check` at the root.**
+- **A change must pass the quick repo-wide gates, and CI runs the test suites.**
+  Each stack's `CLAUDE.md` names its own gates. **Do not run `make check` or `make
+  test`, at the root or in a stack, unless the owner asks for it:** each one runs every
+  test of every stack. Run only the tests that cover the files you changed, then push
+  the branch and let CI run the rest.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/`, `frontend/` or `desktop/`.
 - Branch off `main`; open PRs against `main`.
