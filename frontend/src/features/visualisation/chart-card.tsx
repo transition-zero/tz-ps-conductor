@@ -170,8 +170,9 @@ export function ChartCard({
 		() => ({
 			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 			carriers,
+			framework: network.framework,
 		}),
-		[catalogue.descriptions, catalogue.referenced, carriers],
+		[catalogue.descriptions, catalogue.referenced, carriers, network.framework],
 	);
 	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
@@ -230,7 +231,9 @@ export function ChartCard({
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
-	const shape = JSON.stringify(valueQuery(sending, undefined, panels));
+	const shape = JSON.stringify(
+		valueQuery(sending, network.framework, undefined, panels),
+	);
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -251,6 +254,7 @@ export function ChartCard({
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			sending,
+			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
@@ -367,7 +371,7 @@ export function ChartCard({
 		settings.value && captionOf(i18n, settings, settings.value, resolution);
 	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
-	const filterable = isFilterable(settings);
+	const filterable = isFilterable(settings, network.framework);
 	const typeNoun = typePlural(catalogue.framework, settings.componentType);
 	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
 	// over no component type. One whose components hold no value is Nothing to chart.
@@ -401,7 +405,7 @@ export function ChartCard({
 		noRows &&
 		!chart &&
 		error === null &&
-		appliedConditions(sending).length > 0
+		appliedConditions(sending, network.framework).length > 0
 	)
 		state = (
 			<ChartCardState
@@ -818,6 +822,7 @@ function ChartCardFullView({
 			...props.catalogue.referenced,
 		],
 		carriers: props.carriers,
+		framework: props.network.framework,
 	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

@@ -1,7 +1,7 @@
 # Saved filters on chart cards
 
 A chart card in the Visualisation tab keeps its own filters: "only solar and onshore
-wind, only in Germany and France". They are set in a Filters tab beside Customise's
+wind, only over 100 MW". They are set in a Filters tab beside Customise's
 options, saved with the card, sent with its request, and described in its title.
 
 ## Goal and scope
@@ -54,21 +54,22 @@ Settled with the owner on 30 November 2026.
    - The card type's own text and yes/no input fields, as `groupingsOf` already finds
      them.
    - The text and yes/no input fields of each type that one of the card type's fields
-     refers to, under "Through its <field>". `bus.country` is one of these. A Line
-     offers both `bus0.country` and `bus1.country`. Only a reference of kind
+     refers to, under "Through its <field>". `bus.location` is one of these. A Line
+     offers both `bus0.location` and `bus1.location`. Only a reference of kind
      `component` to exactly one type, with no `type_from_field`, is offered, because
      that is the only step a selection follows (`_find_target` in
      `tz_ps_pypsa/network_lookup.py`).
    - Output fields are not offered. A field that holds nothing on this network is still
      listed, and its picker says "No values on this network."
 4. **Departure:** a Bus filter always says "at N buses". The design's "a whole country
-   reads as the country" rule is dropped. The Bus country attribute covers that need.
-5. **"Or" stays.** Its real use is components with two ends: "bus0 country is DE **or**
-   bus1 country is DE" is every line touching Germany, including the interconnectors,
+   reads as the country" rule is dropped. A field through the bus, such as its
+   location, covers that need.
+5. **"Or" stays.** Its real use is components with two ends: "bus0 location is DE **or**
+   bus1 location is DE" is every line touching DE, including the lines that leave it,
    which "and" leaves out.
 6. **Counts use `values:query` with a new `aggregate: "count"`.** An open picker sends
-   two count queries and the match line sends two. Nothing is counted up front for every
-   row.
+   two count queries in "and" mode and one in "or" mode, and the match line sends two.
+   Nothing is counted up front for every row.
 7. **Filters do not make a default chart "customised".** A preset keeps its own title,
    with the filter clause added after it.
    - The Customise dot shows when the card is customised or has a filter applied.
@@ -129,7 +130,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
     "match": "all",                       // or "any"
     "conditions": [
       { "key": "carrier", "operator": "in", "values": ["solar", "onwind"] },
-      { "key": "bus.country", "operator": "not in", "values": ["DE"] },
+      { "key": "bus.location", "operator": "not in", "values": ["DE"] },
       { "key": "p_nom_extendable", "operator": "in", "values": ["True"] },
       { "key": "p_nom", "operator": ">", "values": ["100"] },
       { "key": "bus.v_nom", "operator": "=", "values": ["380"] }
@@ -142,7 +143,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
 - **`match`:** `all` keeps a component that meets every condition, and `any` keeps one
   that meets at least one.
 - **`key`** is one of the type's attributes, or one step through a reference
-  (`bus.country`).
+  (`bus.location`).
 - **`operator`** is `in` or `not in` for a text or yes/no key. `not in` keeps a
   component that holds no value for the key. A number key takes `>`, `>=`, `<`, `<=`,
   `=` or `!=`, which keep only components that hold a value.
@@ -163,7 +164,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
 // Request: the picker for Carrier, counting under the other rows
 { "aggregate": "count", "group_by": ["carrier"],
   "filter": { "component_type": "Generator", "match": "all",
-              "conditions": [{ "key": "bus.country", "operator": "in", "values": ["DE", "FR"] }] } }
+              "conditions": [{ "key": "bus.location", "operator": "in", "values": ["DE", "FR"] }] } }
 
 // Response 200
 { "version_id": "v8", "results_run_id": null, "expression": "", "unit": null,
@@ -185,7 +186,7 @@ field and one aggregate. Nothing else in the request or the answer changes.
 1. **Resolve the filter to a set of component names.**
    - For each condition, it reads the key's value for every component of the type,
      through the same `VersionValues.read_references` the grouping already uses.
-     `bus.country` takes two reads: Generator's `bus`, then Bus's `country`.
+     `bus.location` takes two reads: Generator's `bus`, then Bus's `location`.
    - It keeps the names whose value is in the condition's `values` as a `frozenset`.
      `not in` is every name minus those.
    - **A comparison** goes through the PyPSA selection code that already compares
@@ -289,10 +290,14 @@ filter: {
   - The list is sorted by count, most first. It shows 60 values, then says "Showing 60
     of 1,024. Search to find the rest."
   - "Select all" (or "Select all N" while searching) adds every match, not only the 60
-    shown. Clear and Done are at the bottom.
-  - A line reads "2 of 13 selected · counts allow for the other filters".
+    shown. Clear sits at the top beside Select all, and Done at the bottom.
+  - A line reads "2 of 13 selected · counts allow for the other filters" in "and"
+    mode, and "2 of 13 selected" in "or" mode, where the counts ignore the other rows.
 - **On an earlier version,** every control is disabled.
 - **On a card that reads several types,** the Filters tab is disabled with its reason.
+- **On a network that is not PyPSA,** the Filters tab is hidden and no filter is sent,
+  read from the network's `framework`. This is an exception to the Capabilities rule,
+  recorded in the root `CLAUDE.md`.
 
 ### Counts
 
@@ -301,12 +306,16 @@ Every count is a `values:query` with `aggregate: "count"`:
 | What | `group_by` | `conditions` |
 | --- | --- | --- |
 | Picker values (every value, even at 0) | `[key]` | none |
-| Picker counts | `[key]` | every applied row but this one |
+| Picker counts, "and" mode | `[key]` | every applied row but this one |
+| Picker counts, "or" mode | `[key]` | none: the picker values' query |
 | Match line, N | `[]` | every applied row |
 | Match line, M | `[]` | none |
 
 - The picker lists the first query's values and adds any saved value the version does
   not hold, with a count of 0.
+- **In "or" mode a value's count is every component with that value,** with no other
+  row applied: another row widens the chart rather than narrowing it. "And" mode counts
+  under every other applied row.
 - Count queries use `staleTime: "static"` like a chart, so going back to an earlier
   selection costs nothing.
 - **They skip the two-at-a-time `inTurn` queue in `values-query.ts`,** so they never
@@ -325,7 +334,6 @@ title is the base while the card is otherwise uncustomised.
 | "is none of", 3+ left out | count what is left out | excluding 5 carriers |
 | Carrier | "for …" | for solar |
 | Bus | "at …" | at 5 buses (decision 4) |
-| `bus.country` and other country fields | "in …" / "outside …", ISO codes as names through `Intl.DisplayNames` | in Germany and France |
 | Yes/no | "where <field> is yes/no" | where extendable is yes |
 | Number, one row | "with <field> over / at least / under / at most / of / other than <value unit>" | with capacity over 100 MW |
 | Number, a lower and an upper bound in "and" mode | "with <field> between <low> and <high>" | with capacity between 100 MW and 1 GW |
@@ -337,8 +345,10 @@ title is the base while the card is otherwise uncustomised.
 
 - **Clause order:** carrier, then the type's other text fields, then bus, then fields
   through a reference, then number fields, then yes/no.
-- **Joining clauses:** a clause starting "at", "in" or "outside" joins with a space, and
-  any other with ", ".
+- **Joining clauses:** a clause starting "for", "with" or "at" joins with a space, and
+  one starting "excluding" with ", ". A "where …" clause takes ", " after another
+  clause, and so does the clause after it. A bus or end clause labelled with its field
+  takes ", " after the first clause.
 - **Value names:** a carrier is its `nice_name` in lower case, falling back to its
   name. Other values are written as stored.
 - **Nouns:** the plural is the field's display name in lower case plus "s", with a small
@@ -348,7 +358,7 @@ title is the base while the card is otherwise uncustomised.
 ### The caption block
 
 - One line goes above the method line:
-  - "Filtered to 2 carriers and 2 countries".
+  - "Filtered to 2 carriers and 2 locations".
   - "all but 2 carriers" for "is none of".
   - "Extendable: yes" for a yes/no row.
   - "capacity over 100 MW" for a number row.
@@ -360,7 +370,9 @@ title is the base while the card is otherwise uncustomised.
 - **An empty answer while a condition is applied** shows "No generators match these
   filters" with **Clear filters**, which removes every row.
 - **"Too much data"** shows the server's detail, then "Narrow it with a filter." with
-  **Add a filter**, which opens Customise on the Filters tab.
+  **Add a filter**, which opens Customise on the Filters tab. Customise then opens from
+  two controls on the card and stays the card's own drawer, an exception to the overlay
+  rule recorded in `frontend/CLAUDE.md`.
 
 ## Out of scope
 
@@ -437,7 +449,7 @@ Everything under [The frontend](#the-frontend), in one PR.
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| `all`, `any`, `in`, `not in` and `bus.country` keep the right components | HTTP tests on a small network with known attributes |
+| `all`, `any`, `in`, `not in` and a key through the bus keep the right components | HTTP tests on a small network with known attributes |
 | Each comparison keeps the right components, on a field and through a reference (`bus.v_nom`) | HTTP tests |
 | A comparison on text, `in` on a number, a non-numeric value and a time-varying key answer 422 | HTTP tests |
 | A filtered chart answers the numbers of the same formula with a selection | HTTP test: `filter` against a hand-written `Generator[...]` selection |

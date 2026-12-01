@@ -52,13 +52,12 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapNames } from './mapNames.ts';
-import type { MapNumbers } from './mapNumbers.ts';
-import type { MapTexts } from './mapTexts.ts';
 
-export interface MapStores {
-  name: MapNames;
-  bus: MapTexts;
-  carrier: MapTexts;
-  e_nom: MapNumbers;
-}
+/**
+ * One entry of a column, for the component at the same position in `name`.
+ *
+ * A number, a string or a boolean is the component's own stored value, read as that attribute's own value type. The strings `Series` and `Curve` say that the component holds the attribute as a series or as a curve, which a column carries neither of: `aggregate` answers a number worked out from a series, and `GET /projects/{project}/networks/{name}/components` answers a curve's own breakpoints. The strings `Infinity`, `-Infinity` and `NaN` spell a number JSON cannot carry, as `ExtendedFloat` does.
+ *
+ * A null says that the component holds no value of the attribute, or holds one whose type is not the attribute's.
+ */
+export type ColumnValue = number | string | boolean | null;

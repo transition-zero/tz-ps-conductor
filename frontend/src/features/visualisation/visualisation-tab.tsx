@@ -337,6 +337,7 @@ function VisualisationTabCharts({
 					titleOf(i18n, settings, {
 						descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 						carriers: looks,
+						framework,
 					}),
 					i18n.number(at + 1),
 				)
@@ -455,6 +456,7 @@ function VisualisationTabChart({
 			...props.catalogue.referenced,
 		],
 		carriers: props.carriers,
+		framework: props.network.framework,
 	});
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });

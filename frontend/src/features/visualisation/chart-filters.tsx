@@ -201,7 +201,7 @@ function ChartFiltersMatch({
 			project,
 			name,
 			network,
-			valueFilter(settings) ?? every,
+			valueFilter(settings, network.framework) ?? every,
 		),
 		placeholderData: keepPreviousData,
 	});

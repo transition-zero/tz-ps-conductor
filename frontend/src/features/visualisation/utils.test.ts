@@ -603,6 +603,7 @@ const WORDS = {
 		{ component_type: "Carrier", name: "onwind", nice_name: "Onshore wind" },
 		{ component_type: "Carrier", name: "solar", nice_name: "Solar" },
 	]),
+	framework: "pypsa",
 };
 
 function reference(type: string): FieldDescription["references"] {
@@ -671,14 +672,14 @@ test.each<[string, Rows, string]>([
 		"Installed capacity by carrier at 2 buses",
 	],
 	[
-		"a country field says in, with each code as stored",
+		"a country field reads as any other text field, each code as stored",
 		[["bus.country", "in", "DE", "FR"]],
-		"Installed capacity by carrier in DE and FR",
+		"Installed capacity by carrier where bus country is DE or FR",
 	],
 	[
-		"a country field left out says outside",
+		"a country field left out says excluding, as any other text field",
 		[["bus.country", "not in", "DE"]],
-		"Installed capacity by carrier outside DE",
+		"Installed capacity by carrier, excluding DE",
 	],
 	[
 		"a yes/no field says where it is yes or no",
@@ -726,7 +727,7 @@ test.each<[string, Rows, string]>([
 			["control", "in", "PV"],
 			["carrier", "in", "solar"],
 		],
-		"Installed capacity by carrier for solar, where control is PV, at 1 bus in DE with p nom under 50 MW, where p nom extendable is no",
+		"Installed capacity by carrier for solar, where control is PV, at 1 bus, where bus country is DE, with p nom under 50 MW, where p nom extendable is no",
 	],
 	[
 		"rows not applied add nothing",
@@ -854,7 +855,7 @@ test("a card sends the rows applied as its filter, for its own type", () => {
 	);
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter).toEqual({
@@ -869,7 +870,7 @@ test("a card sends the rows applied as its filter, for its own type", () => {
 
 test("a card with no row applied sends no filter", () => {
 	// Act
-	const query = valueQuery(filtered([["carrier", "in"]]));
+	const query = valueQuery(filtered([["carrier", "in"]]), "pypsa");
 
 	// Assert
 	expect(query).not.toHaveProperty("filter");
@@ -969,7 +970,7 @@ test("a card that is not one component type keeps its rows but applies none", ()
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 	const caption = filterCaption(i18n, settings, WORDS);
 
@@ -984,7 +985,7 @@ test("a row can keep the components with no value", () => {
 	const settings = filtered([["carrier", "in", null]]);
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 
 	// Assert
@@ -999,7 +1000,7 @@ test.each([
 	["a comma that is not a thousands separator", "1,5"],
 ])("a number row is not applied with %s", (_, typed) => {
 	// Act
-	const query = valueQuery(filtered([["p_nom", ">", typed]]));
+	const query = valueQuery(filtered([["p_nom", ">", typed]]), "pypsa");
 
 	// Assert
 	expect(query).not.toHaveProperty("filter");
@@ -1007,7 +1008,7 @@ test.each([
 
 test("a number row sends thousands separators away and keeps its decimals", () => {
 	// Act
-	const query = valueQuery(filtered([["p_nom", ">", "1,000.5"]]));
+	const query = valueQuery(filtered([["p_nom", ">", "1,000.5"]]), "pypsa");
 
 	// Assert
 	expect(query.filter?.conditions?.[0]?.values).toEqual(["1000.5"]);
@@ -1031,7 +1032,7 @@ test("a measure of one type applies the card's rows", () => {
 	};
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter?.component_type).toBe("Generator");
@@ -1048,7 +1049,7 @@ test.each<[string, string]>([
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 
 	// Assert
@@ -1064,7 +1065,7 @@ test("a formula that reads a named component beside the whole type applies its r
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter?.component_type).toBe("Generator");
@@ -1152,7 +1153,7 @@ test.each<[string, ChartSettings["filter"]["match"], string, string]>([
 	[
 		"and",
 		"all",
-		"Line capacity from bus in DE, to bus in FR",
+		"Line capacity where from bus country is DE, where to bus country is FR",
 		"Filtered to 1 from bus country and 1 to bus country",
 	],
 	[

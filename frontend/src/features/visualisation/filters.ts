@@ -34,10 +34,14 @@ export interface ChartFilter {
 	readonly conditions: readonly ChartFilterCondition[];
 }
 
-/** What the words need beyond the card: field names and units, and carrier names. */
+/**
+ * What the words need beyond the card: field names and units, carrier names, and the
+ * network's framework.
+ */
 export interface FilterWords {
 	descriptions: readonly ComponentTypeDescription[];
 	carriers: ReadonlyMap<string, { label?: string }>;
+	framework: string;
 }
 
 const LOWER = new Set<FilterConditionOperator>([">", ">="]);
@@ -92,32 +96,36 @@ function narrows(expression: string, type: string) {
 }
 
 /**
- * Why a filter cannot narrow the card: "value" for no value, "named" for one that reads
- * only named components, "types" for one that does not read the card's one type.
- * Undefined when it can.
+ * Why a filter cannot narrow the card: "framework" on a network that is not PyPSA,
+ * "value" for no value, "named" for one that reads only named components, "types" for
+ * one that does not read the card's one type. Undefined when it can.
  */
-export function unfilterable({
-	value,
-	componentType,
-}: ChartSettings): "value" | "named" | "types" | undefined {
+export function unfilterable(
+	{ value, componentType }: ChartSettings,
+	framework: string,
+): "framework" | "value" | "named" | "types" | undefined {
+	if (framework.toLowerCase() !== "pypsa") return "framework";
 	if (value === null) return "value";
 	const read = typesRead(value.expression);
 	if (read.length !== 1 || read[0] !== componentType) return "types";
 	return narrows(value.expression, componentType) ? undefined : "named";
 }
 
-export const isFilterable = (settings: ChartSettings) =>
-	unfilterable(settings) === undefined;
+export const isFilterable = (settings: ChartSettings, framework: string) =>
+	unfilterable(settings, framework) === undefined;
 
 /** The rows the card applies: none on a card a filter cannot narrow. */
-export function appliedConditions(settings: ChartSettings) {
+export function appliedConditions(settings: ChartSettings, framework: string) {
 	const applied = settings.filter.conditions.filter(isApplied);
-	return applied.length > 0 && isFilterable(settings) ? applied : [];
+	return applied.length > 0 && isFilterable(settings, framework) ? applied : [];
 }
 
 /** The request's `filter`, or undefined while no row is applied. */
-export function valueFilter(settings: ChartSettings): ValueFilter | undefined {
-	const applied = appliedConditions(settings);
+export function valueFilter(
+	settings: ChartSettings,
+	framework: string,
+): ValueFilter | undefined {
+	const applied = appliedConditions(settings, framework);
 	if (applied.length === 0) return undefined;
 	return {
 		component_type: settings.componentType,
@@ -148,7 +156,6 @@ interface Row {
 	label: string;
 	noun: string;
 	unit: string | null;
-	country: boolean;
 	// The field a row reads through, as "from bus", or "".
 	reference: string;
 	// A row that says which bus field, or which end, it is.
@@ -251,11 +258,14 @@ export function filterFields(
 }
 
 // `or` only with two rows or more: one row in "or" mode reads as in "and" mode.
-function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
+function rowsOf(
+	settings: ChartSettings,
+	{ descriptions, framework }: FilterWords,
+) {
 	const fieldsOf = (type: string | undefined) =>
 		descriptions.find(({ component_type }) => component_type === type)
 			?.fields ?? [];
-	const rows = appliedConditions(settings).map((condition): Row => {
+	const rows = appliedConditions(settings, framework).map((condition): Row => {
 		const [first = "", step] = condition.key.split(".");
 		const own = fieldsOf(settings.componentType).find(
 			({ name }) => name === first,
@@ -288,7 +298,6 @@ function rowsOf(settings: ChartSettings, { descriptions }: FilterWords) {
 			label,
 			noun: name,
 			unit: leaf?.unit ?? null,
-			country: (step ?? first) === "country",
 			reference:
 				step === undefined
 					? ""
@@ -389,8 +398,6 @@ function valueName(
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")
 		return value === "True" ? i18n._(msg`yes`) : i18n._(msg`no`);
-	// shortcut: a country is its code, as `lint/no-intl.grit` bans Intl.DisplayNames;
-	// name it once an exception to that rule is approved.
 	return value;
 }
 
@@ -506,16 +513,6 @@ function clause(
 					? "always"
 					: "never",
 		};
-	if (row.country) {
-		const places = values(i18n, row, words, out ? 2 : 3);
-		const text = out
-			? i18n._(msg`outside ${places}`)
-			: i18n._(msg`in ${places}`);
-		const end = row.reference;
-		return row.labelled
-			? { text: i18n._(msg`${end} ${text}`), comma: "after" }
-			: { text, comma: "never" };
-	}
 	if (row.kind === "carrier" || out) {
 		const named = values(i18n, row, words, out ? 2 : 3);
 		return out
@@ -529,7 +526,7 @@ function clause(
 /**
  * The clauses a card's applied rows add to its title, in the epic's order.
  *
- * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar in DE"
+ * @example filterTitle(i18n, "Capacity", settings, words) // "Capacity for solar at 2 buses"
  */
 export function filterTitle(
 	i18n: I18n,

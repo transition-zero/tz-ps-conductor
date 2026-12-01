@@ -52,5 +52,21 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { ComponentColumnsAggregates } from './componentColumnsAggregates.ts';
+import type { ComponentColumnsTypes } from './componentColumnsTypes.ts';
 
-export type MapNames = string[];
+export interface ComponentColumns {
+  /** The version the columns were read at, as the `ETag` digests it. */
+  version_id: string;
+  /** One section for each url token the request named. */
+  types: ComponentColumnsTypes;
+  /** The limit the request named, or null for no limit. */
+  limit: number | null;
+  /**
+     * The offset the request named.
+     * @minimum 0
+     */
+  offset: number;
+  /** Keyed aggregate, then url token, then attribute, then component name. A value that is not a finite number is null, and a series the version does not hold is absent. Left out where the request asked for no aggregate. */
+  aggregates?: ComponentColumnsAggregates;
+}

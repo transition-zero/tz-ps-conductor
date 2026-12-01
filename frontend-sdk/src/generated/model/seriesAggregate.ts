@@ -52,17 +52,15 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapLinksPorts } from './mapLinksPorts.ts';
-import type { MapNames } from './mapNames.ts';
-import type { MapNumbers } from './mapNumbers.ts';
-import type { MapTexts } from './mapTexts.ts';
 
-export interface MapLinks {
-  name: MapNames;
-  bus0: MapTexts;
-  bus1: MapTexts;
-  carrier: MapTexts;
-  p_nom: MapNumbers;
-  /** A column for each port beyond `bus1` that any link connects, keyed `bus2` and on, null for a link that does not connect it. */
-  ports: MapLinksPorts;
-}
+/**
+ * One number worked out from every value of one series.
+ */
+export type SeriesAggregate = typeof SeriesAggregate[keyof typeof SeriesAggregate];
+
+
+export const SeriesAggregate = {
+  mean: 'mean',
+  min: 'min',
+  max: 'max',
+} as const;

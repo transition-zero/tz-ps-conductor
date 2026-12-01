@@ -61,16 +61,22 @@ export function FilterValues({
 		match: "all" as const,
 		conditions: [],
 	};
-	const others =
-		valueFilter({
-			...settings,
-			filter: {
-				...settings.filter,
-				conditions: settings.filter.conditions.filter(
-					({ id }) => id !== condition.id,
-				),
-			},
-		}) ?? every;
+	// In "or" mode another row widens the chart, so a value counts every component with it.
+	const any = settings.filter.match === "any";
+	const others = any
+		? every
+		: (valueFilter(
+				{
+					...settings,
+					filter: {
+						...settings.filter,
+						conditions: settings.filter.conditions.filter(
+							({ id }) => id !== condition.id,
+						),
+					},
+				},
+				network.framework,
+			) ?? every);
 	const { project, name } = network;
 	const listed = useQuery({
 		...countQueryOptions(project, name, network, every, [field.key]),
@@ -279,9 +285,11 @@ export function FilterValues({
 				</ScrollArea>
 				<div className="flex items-center gap-2 border-t p-2 ps-3 text-muted-foreground text-xs">
 					<span className="me-auto">
-						{ready
-							? t`${selected} of ${total} selected · counts allow for the other filters`
-							: t`${selected} selected`}
+						{!ready
+							? t`${selected} selected`
+							: any
+								? t`${selected} of ${total} selected`
+								: t`${selected} of ${total} selected · counts allow for the other filters`}
 					</span>
 					<Button size="sm" onClick={() => toggleOpen(false)}>
 						{t`Done`}

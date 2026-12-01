@@ -52,11 +52,9 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { MapNames } from './mapNames.ts';
-import type { MapTexts } from './mapTexts.ts';
+import type { ComponentTypeColumns } from './componentTypeColumns.ts';
 
-export interface MapCarriers {
-  name: MapNames;
-  color: MapTexts;
-  nice_name: MapTexts;
-}
+/**
+ * One section for each url token the request named.
+ */
+export type ComponentColumnsTypes = {[key: string]: ComponentTypeColumns};
