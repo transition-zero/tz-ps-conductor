@@ -1056,6 +1056,13 @@ DuckDB binds that solver alone.
   raises `MisindexedSeriesError`, because each value goes to the place its index names. A
   NULL value or index counts as absent, so the series reads as shorter than the document
   says, which is `IncompleteSeriesError`.
+- **A second way to answer a read matches the reader it replaces, not the strictest reader
+  here** (owner, 2026-12-01). `read_expression_aggregate` answers what the reader a value
+  query uses answers, for the files the shipped writers produce, and refuses only a shape
+  it cannot answer the same way. That reader (`write_input_series` into
+  `read_staged_series`) checks no index, so it reads a short series, a missing timestep and
+  a row past the horizon, where the rule above refuses the first two. Checking stored data
+  further belongs to those readers and is its own ticket.
 
 ## Naming
 

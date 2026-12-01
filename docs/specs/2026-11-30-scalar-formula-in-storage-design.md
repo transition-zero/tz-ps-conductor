@@ -99,6 +99,15 @@ database through the query `_crossings._build_series_rows_query` already had. It
 measure, so a plan naming one raises `RunValuesNotKeptError`, as a measure read there
 already does.
 
+### 7. How far this read checks what storage holds (new; a review round raised it)
+
+**Decided: it matches the reader it replaces.** The owner chose this on 1 December 2026.
+This read answers what the reader a value query uses answers, for the files the shipped
+writers produce, and refuses only a shape it cannot answer the same way. The repository
+holds two answers already: `read_series_arrays` and `_series_aggregates` refuse a
+misindexed or a short series, and the value query's own reader checks no index. Checking
+stored data further belongs to those readers, and is its own ticket.
+
 ## How it works
 
 ### The three parts
@@ -145,9 +154,10 @@ places each value at its index in an array of the horizon's length
 (`read_staged_series`); it checks no index. So a timestep no row names is a gap, a row
 past the horizon reaches no cell, and a series holding fewer rows than the document
 declares reads the rest as gaps. A sibling read refuses two of those
-(`_series_aggregates._validate_rows`), and making the value query's read refuse them
-belongs with that reader rather than here: the error would need a public home and a
-problem document of its own, which is about 25 lines over four files and the owner's call.
+(`_series_aggregates._validate_rows`). The owner settled which reader this one matches
+(decision 7): the reader it replaces, for the files the shipped writers produce. Making
+the value query's read refuse the rest is its own ticket, and needs a public home for the
+error and a problem document, about 40 lines over four files.
 
 A measure row holding no number is a gap, exactly as a series value holding none is. The
 owner settled this by one line in the measure reader, `is_held[row] = ~np.isnan(...)`,
