@@ -12,7 +12,7 @@ import {
 import type { FitBoundsOptions } from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { type RefObject, useCallback, useMemo } from "react";
-import { drawBadge, drawGlyph, quietBasemap } from "@/features/map/basemap";
+import { drawGlyph, quietBasemap } from "@/features/map/basemap";
 import {
 	BASEMAP_FALLBACK,
 	BASEMAP_INK,
@@ -127,9 +127,7 @@ export function MapCanvas({
 			const keepBrowserMenu = (event: Event) => event.stopPropagation();
 			controls?.addEventListener("contextmenu", keepBrowserMenu);
 			instance.setMissingStyleImageResolver((id) => {
-				const drawn = id.startsWith("badge|")
-					? drawBadge(id.slice("badge|".length))
-					: drawGlyph(id);
+				const drawn = drawGlyph(id);
 				if (drawn === null) return;
 				const { image, ...options } = drawn;
 				instance.addImage(id, image, options);

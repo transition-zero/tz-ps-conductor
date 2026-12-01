@@ -339,14 +339,13 @@ describe("drawNetwork", () => {
 				p.glyph,
 				p.color,
 				p.outline,
-				p.count,
 			]),
 		).toEqual([
-			["generator", "#3b82f6", false, 2],
-			["generator", null, false, 1],
-			["load", null, false, 2],
-			["storage_unit", null, false, 1],
-			["storage_unit", null, true, 1],
+			["generator", "#3b82f6", false],
+			["generator", null, false],
+			["load", null, false],
+			["storage_unit", null, false],
+			["storage_unit", null, true],
 		]);
 		expect(
 			new Set(drawn.markers.features.map((f) => f.properties.bus)),
@@ -617,26 +616,6 @@ describe("drawNetwork markers", () => {
 			expect(network.markers[0]?.properties.color).toBeNull();
 		},
 	);
-
-	test("labels a marker's count with the formatter it is given", () => {
-		// Act
-		const drawn = draw(
-			networkMap({
-				buses: FOUR_BUSES,
-				generators: [
-					{ name: "g1", bus: "a", carrier: "gas" },
-					{ name: "g2", bus: "a", carrier: "gas" },
-				],
-			}),
-			{ ...FORMAT, count: (count) => `n=${count}` },
-		);
-
-		// Assert
-		expect(drawn.markers.features[0]?.properties).toMatchObject({
-			count: 2,
-			label: "n=2",
-		});
-	});
 
 	test("draws every load marker at the minimum size, as the map reads no demand", () => {
 		// Act

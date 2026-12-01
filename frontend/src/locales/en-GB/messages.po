@@ -308,8 +308,8 @@ msgstr "{0, plural, one {Unsaved edits to # series this import replaces} other {
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { hour })
 #. placeholder {0}: formatLabel(i18n, labelOf(start), { year: !sameYear })
 #. placeholder {1}: formatLabel(i18n, labelOf(last))
-#. placeholder {1}: i18n.date( new Date(times[last] ?? 0), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
-#: src/components/chart/time-window.tsx
+#. placeholder {1}: i18n.date( new Date(lastTime), { hour: "2-digit", minute: "2-digit", hourCycle: "h23", timeZone: "UTC", }, )
+#: src/components/chart/time.ts
 msgid "{0} – {1}"
 msgstr "{0} – {1}"
 
@@ -973,6 +973,14 @@ msgctxt "a date, then a time of day"
 msgid "{date} {time}"
 msgstr "{date} {time}"
 
+#: src/ui/calendar.tsx
+msgid "{day}, selected"
+msgstr "{day}, selected"
+
+#: src/components/chart/time-window.tsx
+msgid "{days, plural, one {# day} other {# days}}"
+msgstr "{days, plural, one {# day} other {# days}}"
+
 #: src/features/series/fit.ts
 msgid "{days, plural, one {every # day} other {every # days}}"
 msgstr "{days, plural, one {every # day} other {every # days}}"
@@ -980,6 +988,10 @@ msgstr "{days, plural, one {every # day} other {every # days}}"
 #: src/lib/relative-time.ts
 msgid "{days}d ago"
 msgstr "{days}d ago"
+
+#: src/components/chart/time-window.tsx
+msgid "{daysText} · {hours, plural, one {# hour} other {# hours}}"
+msgstr "{daysText} · {hours, plural, one {# hour} other {# hours}}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "{display} for {name}"
@@ -1653,6 +1665,7 @@ msgstr "{step}, {start} to {end}"
 msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
+#: src/features/components/utils.ts
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
@@ -1829,8 +1842,8 @@ msgid "+{0} more"
 msgstr "+{0} more"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "±Infinity"
-msgstr "±Infinity"
+msgid "±Infinity count"
+msgstr "±Infinity count"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
@@ -2034,6 +2047,10 @@ msgstr "Add a row"
 msgid "Add another name"
 msgstr "Add another name"
 
+#: src/features/networks/network-card.tsx
+msgid "Add bus"
+msgstr "Add bus"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Add chart"
 msgstr "Add chart"
@@ -2058,10 +2075,6 @@ msgstr "Add files"
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
 msgstr "Add in a panel…"
-
-#: src/features/networks/network-card.tsx
-msgid "Add one in Components."
-msgstr "Add one in Components."
 
 #: src/features/runs/solve-option-field.tsx
 msgid "Add option"
@@ -3078,6 +3091,10 @@ msgstr "Could not download the series."
 msgid "Could not export {name}"
 msgstr "Could not export {name}"
 
+#: src/features/visualisation/use-chart-export.tsx
+msgid "Could not export the chart."
+msgstr "Could not export the chart."
+
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Could not finish storing your draft. Nothing was saved, and your draft is kept."
 msgstr "Could not finish storing your draft. Nothing was saved, and your draft is kept."
@@ -3337,7 +3354,6 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
-#: src/features/visualisation/run-summary.tsx
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -3648,9 +3664,21 @@ msgstr "Done"
 msgid "Download"
 msgstr "Download"
 
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download CSV"
+msgstr "Download CSV"
+
 #: src/features/series/load-series-dialog.tsx
 msgid "Download CSV template"
 msgstr "Download CSV template"
+
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download PNG"
+msgstr "Download PNG"
+
+#: src/features/visualisation/chart-card-export.tsx
+msgid "Download SVG"
+msgstr "Download SVG"
 
 #: src/features/components/import-dialog.tsx
 msgid "Download template"
@@ -4095,6 +4123,7 @@ msgstr "Exit full view (Esc)"
 #: src/features/components/export-menu.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/export-menu-items.tsx
+#: src/features/visualisation/chart-card-export.tsx
 msgid "Export"
 msgstr "Export"
 
@@ -4289,9 +4318,25 @@ msgstr "Framework, snapshots and time axis come from the file."
 msgid "From"
 msgstr "From"
 
+#: src/components/chart/time-window.tsx
+msgid "From calendar"
+msgstr "From calendar"
+
+#: src/components/chart/time-window.tsx
+msgid "From month"
+msgstr "From month"
+
+#: src/components/chart/time-window.tsx
+msgid "From time"
+msgstr "From time"
+
 #: src/features/networks/make-copy-dialog.tsx
 msgid "From version"
 msgstr "From version"
+
+#: src/components/chart/time-window.tsx
+msgid "From year"
+msgstr "From year"
 
 #: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
@@ -4473,6 +4518,10 @@ msgstr "Hide data"
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
+msgstr "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -5179,6 +5228,10 @@ msgstr "Minimum"
 msgid "Model settings"
 msgstr "Model settings"
 
+#: src/ui/calendar.tsx
+msgid "Month"
+msgstr "Month"
+
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/visualisation/utils.ts
 msgid "monthly"
@@ -5188,6 +5241,10 @@ msgstr "monthly"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Monthly"
 msgstr "Monthly"
+
+#: src/ui/calendar.tsx
+msgid "Months"
+msgstr "Months"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Months without day {day} use their last day."
@@ -5275,8 +5332,8 @@ msgid "Names"
 msgstr "Names"
 
 #: src/features/series/series-panel-statistics.tsx
-msgid "NaN"
-msgstr "NaN"
+msgid "NaN count"
+msgstr "NaN count"
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
@@ -5348,6 +5405,7 @@ msgid "New"
 msgstr "New"
 
 #: src/features/components/components-page.tsx
+#: src/features/map/map-table.tsx
 msgid "New {base}"
 msgstr "New {base}"
 
@@ -5397,6 +5455,10 @@ msgstr "Newest versions"
 msgid "Next"
 msgstr "Next"
 
+#: src/ui/calendar.tsx
+msgid "Next month"
+msgstr "Next month"
+
 #: src/features/series/series-page.tsx
 msgid "Next page"
 msgstr "Next page"
@@ -5432,7 +5494,6 @@ msgstr "No {noun} match."
 msgid "No attribute of these {noun} takes a series."
 msgstr "No attribute of these {noun} takes a series."
 
-#: src/features/map/map-table.tsx
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
@@ -5474,14 +5535,6 @@ msgstr "No differences"
 msgid "No differences to show"
 msgstr "No differences to show"
 
-#: src/features/map/map-table.tsx
-msgid "No generators at {filter} bus."
-msgstr "No generators at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No generators yet."
-msgstr "No generators yet."
-
 #: src/features/networks/constraints-card.tsx
 msgid "No global constraints."
 msgstr "No global constraints."
@@ -5490,33 +5543,9 @@ msgstr "No global constraints."
 msgid "no header"
 msgstr "no header"
 
-#: src/features/map/map-table.tsx
-msgid "No lines at {filter} bus."
-msgstr "No lines at {filter} bus."
-
 #: src/features/solve/solver-log.tsx
 msgid "No lines match"
 msgstr "No lines match"
-
-#: src/features/map/map-table.tsx
-msgid "No lines yet."
-msgstr "No lines yet."
-
-#: src/features/map/map-table.tsx
-msgid "No links at {filter} bus."
-msgstr "No links at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No links yet."
-msgstr "No links yet."
-
-#: src/features/map/map-table.tsx
-msgid "No loads at {filter} bus."
-msgstr "No loads at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No loads yet."
-msgstr "No loads yet."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "no longer in {on}"
@@ -5621,22 +5650,6 @@ msgstr "No solver found"
 msgid "No solver that can run this method was found."
 msgstr "No solver that can run this method was found."
 
-#: src/features/map/map-table.tsx
-msgid "No storage units at {filter} bus."
-msgstr "No storage units at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No storage units yet."
-msgstr "No storage units yet."
-
-#: src/features/map/map-table.tsx
-msgid "No stores at {filter} bus."
-msgstr "No stores at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No stores yet."
-msgstr "No stores yet."
-
 #: src/features/series/copy-source.ts
 msgid "No time axis"
 msgstr "No time axis"
@@ -5652,14 +5665,6 @@ msgstr "No time column, so values were read in timestep order."
 #: src/features/series/fit.ts
 msgid "No timestep needs filling."
 msgstr "No timestep needs filling."
-
-#: src/features/map/map-table.tsx
-msgid "No transformers at {filter} bus."
-msgstr "No transformers at {filter} bus."
-
-#: src/features/map/map-table.tsx
-msgid "No transformers yet."
-msgstr "No transformers yet."
 
 #: src/features/series/copy-series-dialog.tsx
 msgid "No unit into {unit}"
@@ -5810,6 +5815,10 @@ msgstr "Nothing to import. The file matches the table."
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
 msgstr "Nothing was saved. Your draft is kept."
+
+#: src/components/chart/time-window.tsx
+msgid "Now pick the end day."
+msgstr "Now pick the end day."
 
 #: src/features/networks/overview-header.tsx
 msgid "Now reads: {reads}"
@@ -6156,6 +6165,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/ui/calendar.tsx
+msgid "Previous month"
+msgstr "Previous month"
 
 #: src/features/series/series-page.tsx
 msgid "Previous page"
@@ -7601,6 +7614,14 @@ msgstr "The axis needs at least 2 snapshots to set weightings from their spacing
 msgid "The axis would pass the year 9999."
 msgstr "The axis would pass the year 9999."
 
+#: src/features/visualisation/use-chart-export.tsx
+msgid "The browser could not draw the chart. Try again."
+msgstr "The browser could not draw the chart. Try again."
+
+#: src/features/visualisation/use-chart-export.tsx
+msgid "The browser could not draw the image. Try again, or download the SVG."
+msgstr "The browser could not draw the image. Try again, or download the SVG."
+
 #: src/components/data-grid/data-grid.tsx
 msgid "The cells shown changed before the clipboard was read. Paste again."
 msgstr "The cells shown changed before the clipboard was read. Paste again."
@@ -8166,6 +8187,11 @@ msgid "This network's buses have no coordinates"
 msgstr "This network's buses have no coordinates"
 
 #: src/features/map/map-page.tsx
+#: src/features/networks/network-card.tsx
+msgid "This network's coordinates are not longitude and latitude"
+msgstr "This network's coordinates are not longitude and latitude"
+
+#: src/features/map/map-page.tsx
 msgid "This network's framework describes no buses to draw."
 msgstr "This network's framework describes no buses to draw."
 
@@ -8281,9 +8307,30 @@ msgstr "To"
 msgid "To (inclusive)"
 msgstr "To (inclusive)"
 
+#: src/components/chart/time-window.tsx
+msgid "To calendar"
+msgstr "To calendar"
+
+#: src/components/chart/time-window.tsx
+msgid "To month"
+msgstr "To month"
+
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
 msgstr "To pick up a chart, press Space or Enter. Move it with the arrow keys, then press Space or Enter to drop it, or Escape to cancel."
+
+#: src/components/chart/time-window.tsx
+msgid "To time"
+msgstr "To time"
+
+#: src/components/chart/time-window.tsx
+msgid "To year"
+msgstr "To year"
+
+#. placeholder {0}: fullDate(value)
+#: src/ui/calendar.tsx
+msgid "Today, {0}"
+msgstr "Today, {0}"
 
 #: src/features/map/map-canvas.tsx
 msgid "Toggle attribution"
@@ -8309,6 +8356,18 @@ msgstr "Top {top} of {total} {noun}, by {by}"
 #: src/components/chart/readout.tsx
 msgid "Total"
 msgstr "Total"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total CO₂ emissions"
+msgstr "Total CO₂ emissions"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total curtailment"
+msgstr "Total curtailment"
+
+#: src/features/visualisation/run-summary.tsx
+msgid "Total system cost"
+msgstr "Total system cost"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -8842,6 +8901,10 @@ msgstr "Wrote inputs to"
 #: src/features/visualisation/customise.tsx
 msgid "X axis"
 msgstr "X axis"
+
+#: src/ui/calendar.tsx
+msgid "Year"
+msgstr "Year"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "yearly"

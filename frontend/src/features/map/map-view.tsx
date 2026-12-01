@@ -242,6 +242,7 @@ export function MapView({
 				section.current?.focus();
 				useMapLayout.setState({ split: false });
 			}}
+			onClearFilter={() => setFilter(null)}
 			onFly={fly}
 			onInspect={inspect}
 		/>
