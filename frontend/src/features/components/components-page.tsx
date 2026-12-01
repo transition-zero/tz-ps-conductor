@@ -25,7 +25,6 @@ import {
 import { type DataGridHandle, inGridPopup } from "@/components/data-grid";
 import { PopupContainer } from "@/components/popup-container";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
-import { useSidePanelWidth } from "@/components/side-panel-width";
 import { TooltipButton } from "@/components/tooltip-button";
 import { ComponentPanel } from "@/features/component-panel/component-panel";
 import { DiscardDialog } from "@/features/component-panel/discard-dialog";
@@ -145,6 +144,7 @@ import {
 	WindowDropTag,
 	WindowDropTitle,
 } from "@/features/shell/window-drop";
+import { useSidePanelWidth } from "@/hooks/use-side-panel-width";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
 import { Card } from "@/ui/card";
@@ -1427,6 +1427,7 @@ export function ComponentsPageCard({
 						counts={shownCounts}
 						quickFilter={quickFilter}
 						onQuickFilterChange={setQuickFilter}
+						listCovered={full}
 						filterEnd={
 							only.size > 0 && (
 								<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">

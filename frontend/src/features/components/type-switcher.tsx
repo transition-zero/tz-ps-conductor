@@ -27,6 +27,7 @@ export interface TypeSwitcherProps {
 	type: string;
 	declared: readonly ComponentTypeSummary[];
 	counts: Readonly<Record<string, number>>;
+	listCovered?: boolean;
 }
 
 export function TypeSwitcher({
@@ -36,6 +37,7 @@ export function TypeSwitcher({
 	type,
 	declared,
 	counts,
+	listCovered = false,
 }: TypeSwitcherProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
@@ -59,7 +61,7 @@ export function TypeSwitcher({
 	const toggleAdvanced = useTypeList((state) => state.toggleAdvanced);
 	const listHidden = useTypeList((state) => state.hidden);
 	const wide = useMediaQuery("(min-width: 64rem)");
-	const listShown = !listHidden && wide;
+	const listShown = !listHidden && wide && !listCovered;
 	const glyph = current?.glyph;
 	const item = ({ token, glyph: shape, count }: ListedType) => (
 		<DropdownMenuItem
@@ -101,7 +103,10 @@ export function TypeSwitcher({
 
 	return (
 		<DropdownMenu>
-			<DropdownMenuTrigger className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent">
+			<DropdownMenuTrigger
+				title={typeLabel(type)}
+				className="flex h-8 min-w-0 items-center gap-2 rounded-md px-2 text-sm font-medium text-foreground outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring data-popup-open:bg-accent"
+			>
 				{face}
 				<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
 			</DropdownMenuTrigger>

@@ -443,8 +443,8 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 7px a character of the header's 12.5px type, plus its padding and menu button,
-// the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
+// About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
+// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
 function columnWidth(field: FieldDescription, counted: boolean): number {
 	return Math.max(headerWidth(field, counted), 136);
 }
@@ -452,10 +452,10 @@ function columnWidth(field: FieldDescription, counted: boolean): number {
 // Fitting a column to its content measures the cells, as the header renders after it.
 function headerWidth(field: FieldDescription, counted = false): number {
 	return (
-		headerOf(field).length * 7 +
-		50 +
+		headerOf(field).length * 6.5 +
+		90 +
 		(hasFieldHelp(field) ? 20 : 0) +
-		(counted ? 28 : 0)
+		(counted ? 36 : 0)
 	);
 }
 

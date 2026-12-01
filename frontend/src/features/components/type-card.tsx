@@ -28,6 +28,8 @@ export interface TypeCardHeaderProps {
 	counts: Readonly<Record<string, number>>;
 	quickFilter: string;
 	onQuickFilterChange: (filter: string) => void;
+	// Full view covers the components list, so the type needs its own menu.
+	listCovered?: boolean;
 	// After the filter, on its side of the bar.
 	filterEnd?: ReactNode;
 	// The bar's other side.
@@ -44,6 +46,7 @@ export function TypeCardHeader({
 	counts,
 	quickFilter,
 	onQuickFilterChange,
+	listCovered = false,
 	filterEnd,
 	children,
 }: TypeCardHeaderProps) {
@@ -63,7 +66,9 @@ export function TypeCardHeader({
 				onChange={(event) => onQuickFilterChange(event.target.value)}
 				onKeyDown={(event) => {
 					if (event.key !== "Escape" || quickFilter === "") return;
+					// The first Escape clears; only the next closes the pop-out.
 					event.preventDefault();
+					event.stopPropagation();
 					onQuickFilterChange("");
 				}}
 				placeholder={t`Filter rows`}
@@ -99,6 +104,7 @@ export function TypeCardHeader({
 						type={type}
 						declared={declared}
 						counts={counts}
+						listCovered={listCovered}
 					/>
 				</h1>
 				{filter("w-55 min-w-40 shrink @max-4xl/toolbar:hidden")}
@@ -108,8 +114,16 @@ export function TypeCardHeader({
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label={t`Show the filter`}
-								title={t`Filter rows`}
+								aria-label={
+									quickFilter === ""
+										? t`Show the filter`
+										: t`Show the filter, rows filtered`
+								}
+								title={
+									quickFilter === ""
+										? t`Show the filter`
+										: t`Show the filter, rows filtered`
+								}
 								className="relative hidden @max-4xl/toolbar:inline-flex"
 							/>
 						}
@@ -122,7 +136,12 @@ export function TypeCardHeader({
 							/>
 						)}
 					</PopoverTrigger>
-					<PopoverContent container={container} align="start" className="w-64">
+					<PopoverContent
+						container={container}
+						align="start"
+						aria-label={t`Filter rows`}
+						className="w-64"
+					>
 						{filter("w-full", true)}
 					</PopoverContent>
 				</Popover>

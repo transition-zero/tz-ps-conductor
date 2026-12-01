@@ -28,7 +28,6 @@ import {
 	type PastedCell,
 } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
-import { useSidePanelWidth } from "@/components/side-panel-width";
 import { AddRow } from "@/features/components/add-row";
 import { DraftMark } from "@/features/components/draft-mark";
 import { ResultsBanner } from "@/features/components/results-banner";
@@ -41,7 +40,6 @@ import {
 	TypeCardSkeleton,
 } from "@/features/components/type-card";
 import { useResultsShown } from "@/features/components/use-results-shown";
-
 import {
 	exportShown,
 	keptAs,
@@ -92,6 +90,7 @@ import { ExpressionText } from "@/features/expressions/expression-text";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
+import { useSidePanelWidth } from "@/hooks/use-side-panel-width";
 import { shownNumber } from "@/lib/format-number";
 import { unguardFormula } from "@/lib/formula-guard";
 import { saveFile } from "@/lib/save-file";
@@ -1517,10 +1516,11 @@ export function CustomConstraints({
 			variant="outline"
 			disabled={network.data === undefined}
 			onClick={() => openPanel({ mode: "add" })}
+			title={t`Add constraint`}
 			className="border-primary/30 text-primary hover:bg-primary/5 hover:text-primary dark:bg-background dark:hover:bg-primary/10"
 		>
 			<PlusIcon />
-			{t`Add constraint`}
+			<span className="@max-3xl/toolbar:sr-only">{t`Add constraint`}</span>
 		</Button>
 	);
 

@@ -1168,6 +1168,41 @@ describe("under a base path", () => {
 	});
 });
 
+test("the folded filter filters the rows, says so on its button, and Escape clears before it closes", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Show the filter" }),
+	);
+	const popout = within(
+		await screen.findByRole("dialog", { name: "Filter rows" }),
+	);
+
+	// Act
+	await userEvent.type(
+		popout.getByRole("searchbox", { name: "Filter rows" }),
+		"wind",
+	);
+	await waitFor(() => expect(shownNames()).toEqual(["Z3 wind"]));
+	const filtered = screen.getByRole("button", {
+		name: "Show the filter, rows filtered",
+	});
+	await userEvent.keyboard("{Escape}");
+	const clearedOpen = screen.queryByRole("dialog", { name: "Filter rows" });
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	expect(filtered).toBeVisible();
+	expect(clearedOpen).not.toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Filter rows" })).toBeNull(),
+	);
+	expect(screen.getByRole("searchbox", { name: "Filter rows" })).toHaveValue(
+		"",
+	);
+	expect(shownNames()).toHaveLength(GENERATORS.length);
+});
+
 test("a new type opens with an empty filter and every row", async () => {
 	// Arrange
 	arrange({
