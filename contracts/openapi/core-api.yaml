@@ -40,6 +40,19 @@ info:
         correlation id as `urn:uuid:<uuid>`, quotable when reporting a
         failure. The `Error` schema is open to extension members, which
         a client must ignore rather than reject.
+      * A server listening on a loopback address answers only a `Host`
+        of `127.0.0.1`, `localhost` or `[::1]`, on any port, and refuses
+        any other with 421 `/problems/misdirected-request`. It refuses a
+        request of any method but GET, HEAD and OPTIONS with 403
+        `/problems/cross-site-request` when its `Origin` is not a
+        loopback origin or one of `http_server.allowed_origins`, when it
+        carries more than one `Origin`, or when it carries none and
+        `Sec-Fetch-Site` is `cross-site`. A server listening on another
+        address does the same only for the names in
+        `http_server.allowed_hosts`, and then trusts only the origins in
+        `http_server.allowed_origins`. Either refusal comes before the
+        body is read, so it can answer any operation and is not listed
+        on each.
       * Optimisation is asynchronous: submission returns 202 with a run
         reference. Poll the run resource until it reaches a terminal
         state, then retrieve its results. A `succeeded` status alone does

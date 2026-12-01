@@ -23,6 +23,13 @@ class HttpServerConfig(Config):
     port: int = Field(default=DEFAULT_PORT, ge=0)
     """0 asks the OS for a free port."""
     allowed_origins: list[str] = Field(default_factory=list)
+    """Also the only origins a write is taken from when the server checks origins, so a
+    deployment that sets ``allowed_hosts`` lists the origin its own pages load from."""
+    allowed_hosts: list[str] = Field(default_factory=list)
+    """Host names, without a port. On a loopback ``host`` these are accepted beside the
+    loopback names. On any other ``host`` an empty list leaves every request unchecked,
+    and a non-empty one refuses a ``Host`` outside it and a write from an origin outside
+    ``allowed_origins``."""
     max_import_bytes: int = Field(default=DEFAULT_MAX_IMPORT_BYTES, ge=1)
     live_evaluation_max_values: int = Field(default=DEFAULT_LIVE_EVALUATION_MAX_VALUES, ge=0)
     """Components times timesteps, above which a network is not worked out on each pause
