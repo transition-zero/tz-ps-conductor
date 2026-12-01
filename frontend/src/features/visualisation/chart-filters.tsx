@@ -7,8 +7,8 @@ import type {
 import {
 	Fragment,
 	type ReactNode,
-	useCallback,
 	useEffect,
+	useEffectEvent,
 	useId,
 	useState,
 } from "react";
@@ -279,19 +279,19 @@ function ChartFiltersRow({
 	const label = shown.label;
 	const noun = nounFor(i18n, shown.noun, 1);
 	const typed = condition.values[0] ?? "";
-	// The box holds what is typed and saves it once typing pauses: a save rewrites the
-	// stored chart list and redraws every card on the page.
+	// The box holds what is typed and saves it once typing pauses: each save sends the
+	// chart's request and the count.
 	const [draft, setDraft] = useState(typed);
 	useEffect(() => setDraft(typed), [typed]);
-	const commit = useCallback(
-		(next: string) => onChange({ values: next === "" ? [] : [next] }),
-		[onChange],
-	);
+	const commit = (next: string) =>
+		onChange({ values: next === "" ? [] : [next] });
+	// The card hands a new onChange on each render, which must not restart the pause.
+	const commitLater = useEffectEvent(commit);
 	useEffect(() => {
 		if (draft === typed) return;
-		const timer = setTimeout(() => commit(draft), FILTER_PAUSE);
+		const timer = setTimeout(() => commitLater(draft), FILTER_PAUSE);
 		return () => clearTimeout(timer);
-	}, [draft, typed, commit]);
+	}, [draft, typed]);
 	const applied = isApplied(
 		shown.kind === "number"
 			? { ...condition, values: draft === "" ? [] : [draft] }

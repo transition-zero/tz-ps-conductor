@@ -28,7 +28,6 @@ import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
-	FILTER_PAUSE,
 	FOLDED_CARD,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
@@ -42,7 +41,6 @@ import {
 } from "@/features/visualisation/customise";
 import {
 	appliedConditions,
-	type ChartFilter,
 	filterCaption,
 	isFilterable,
 } from "@/features/visualisation/filters";
@@ -143,8 +141,6 @@ export interface ChartCardProps {
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
 	onStartOver?: () => void;
-	/** The filter the list card sends, which a full view sends too. */
-	sentFilter?: ChartFilter;
 }
 
 export function ChartCard({
@@ -160,7 +156,6 @@ export function ChartCard({
 	defaultOpen = false,
 	fullHeight,
 	onStartOver,
-	sentFilter,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
@@ -216,23 +211,10 @@ export function ChartCard({
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
-	// An edit in the Filters tab waits FILTER_PAUSE. A filter cleared by Reset to preset,
-	// a new type or Clear all goes at once, and drops any edit still waiting. Full view
-	// sends the list card's filter, so it waits out the same pause.
-	const cleared = settings.filter.conditions.length === 0;
-	const [paused, setPaused] = useState(settings.filter);
-	if (cleared && paused !== settings.filter) setPaused(settings.filter);
-	useEffect(() => {
-		if (settings.filter.conditions.length === 0) return;
-		const timer = setTimeout(() => setPaused(settings.filter), FILTER_PAUSE);
-		return () => clearTimeout(timer);
-	}, [settings.filter]);
-	const filter = sentFilter ?? (cleared ? settings.filter : paused);
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const sending = useMemo(() => ({ ...settings, filter }), [settings, filter]);
 	const shape = JSON.stringify(
-		valueQuery(sending, network.framework, undefined, panels),
+		valueQuery(settings, network.framework, undefined, panels),
 	);
 	const [caps, setCaps] = useState<{
 		shape: string;
@@ -253,7 +235,7 @@ export function ChartCard({
 	};
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
-			sending,
+			settings,
 			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
@@ -405,7 +387,7 @@ export function ChartCard({
 		noRows &&
 		!chart &&
 		error === null &&
-		appliedConditions(sending, network.framework).length > 0
+		appliedConditions(settings, network.framework).length > 0
 	)
 		state = (
 			<ChartCardState
@@ -652,7 +634,6 @@ export function ChartCard({
 							carriers={carriers}
 							catalogue={catalogue}
 							onStartOver={startOver}
-							sentFilter={filter}
 							open={fullView}
 							onOpenChange={setFullView}
 							className={menu && MOVED}

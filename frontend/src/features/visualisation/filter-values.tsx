@@ -1,7 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
-import { Fragment, useId, useState } from "react";
+import { Fragment, useEffect, useEffectEvent, useId, useState } from "react";
+import { FILTER_PAUSE } from "@/features/visualisation/constants";
 import {
 	type ChartFilterCondition,
 	type FilterField,
@@ -49,7 +50,21 @@ export function FilterValues({
 	const { t, i18n } = useLingui();
 	const [open, setOpen] = useState(false);
 	const [search, setSearch] = useState("");
-	const { values } = condition;
+	// Ticks wait here until they pause or the picker closes: each save sends the chart's
+	// request and the count.
+	const [ticked, setTicked] = useState<(string | null)[] | null>(null);
+	const values = ticked ?? condition.values;
+	const save = () => {
+		if (ticked === null) return;
+		onChange(ticked);
+		setTicked(null);
+	};
+	const saveLater = useEffectEvent(save);
+	useEffect(() => {
+		if (ticked === null) return;
+		const timer = setTimeout(saveLater, FILTER_PAUSE);
+		return () => clearTimeout(timer);
+	}, [ticked]);
 	const carrierOf = (value: string | null) =>
 		field.key === "carrier" && value !== null ? carriers.get(value) : undefined;
 	const labelOf = (value: string | null) =>
@@ -118,7 +133,9 @@ export function FilterValues({
 		: options;
 	const chosen = new Set(values);
 	const toggle = (value: string | null, on: boolean) =>
-		onChange(on ? [...values, value] : values.filter((each) => each !== value));
+		setTicked(
+			on ? [...values, value] : values.filter((each) => each !== value),
+		);
 	const total = i18n.number(options.length);
 	const selected = i18n.number(values.length);
 	const matched = i18n.number(matches.length);
@@ -129,7 +146,9 @@ export function FilterValues({
 	const fieldLabel = field.label;
 	const toggleOpen = (next: boolean) => {
 		setOpen(next);
-		if (!next) setSearch("");
+		if (next) return;
+		setSearch("");
+		save();
 	};
 	return (
 		<Popover open={open} onOpenChange={toggleOpen}>
@@ -201,7 +220,7 @@ export function FilterValues({
 						size="xs"
 						disabled={!ready || matches.length === 0}
 						onClick={() =>
-							onChange([
+							setTicked([
 								...values,
 								...matches
 									.map(({ value }) => value)
@@ -215,7 +234,7 @@ export function FilterValues({
 						variant="ghost"
 						size="xs"
 						disabled={empty}
-						onClick={() => onChange([])}
+						onClick={() => setTicked([])}
 					>
 						{t`Clear`}
 					</Button>

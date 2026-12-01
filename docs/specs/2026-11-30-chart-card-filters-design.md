@@ -100,8 +100,10 @@ Settled with the owner on 30 November 2026.
 15. **Departure:** the attribute menu does not show "1,024 values" beside an attribute.
     That would cost a count query for every attribute each time the menu opens. It
     shows "yes / no" and "In use" only.
-16. **Changes apply live.** The chart's request waits 300 ms after the last change in
-    the Filters tab. The count queries do not wait.
+16. **Changes apply live.** The value picker and the number box save 300 ms after the
+    last change, or at once when the picker closes or the box loses focus. The chart's
+    request and the match line's count follow the save. Every other change in the
+    Filters tab saves at once, and the picker's own counts do not wait.
 17. **Two pull requests:** the backend and contract first, for a backend reviewer, then
     every frontend change in one PR.
 18. **No usage events.** Events for the Visualisation tab are a separate piece of work.

@@ -28,9 +28,22 @@ export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 	}),
 );
 
+const stored = () => {
+	try {
+		return localStorage.getItem(useChartLists.persist?.getOptions().name ?? "");
+	} catch {
+		return null;
+	}
+};
+
+// A rehydrate hands every card new objects, which redraws every chart.
+let seen = stored();
+
 const reread = () => {
-	if (!useChartLists.getState().unsaved)
-		void useChartLists.persist?.rehydrate();
+	const now = stored();
+	if (now === seen || useChartLists.getState().unsaved) return;
+	seen = now;
+	void useChartLists.persist?.rehydrate();
 };
 
 // Another tab's save lands here before this tab writes over it.
@@ -73,6 +86,7 @@ function save(change: (lists: Lists) => Lists) {
 			unsaved: true,
 		}));
 		useChartLists.setState({ unsaved: false });
+		seen = stored();
 	} catch {
 		// The edit stands for this visit; a reload would lose it.
 		toast.add({

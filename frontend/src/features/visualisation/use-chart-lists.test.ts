@@ -202,3 +202,35 @@ test("a change of component type from an earlier version leaves a card with rows
 	// Assert
 	expect(card(0)).toEqual(before);
 });
+
+test("a save leaves another card's settings as they were", async () => {
+	// Arrange
+	const { updateChart, useChartLists } = await filteredCard();
+	const demand = () =>
+		useChartLists.getState().lists.gb?.zonal?.find(({ id }) => id === "demand");
+	const before = demand();
+
+	// Act
+	updateChart(OWNER, "installed-capacity", { type: "bar" });
+
+	// Assert
+	expect(demand()).toBe(before);
+});
+
+test("a save keeps a change another tab stored", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+	const stored = JSON.parse(
+		localStorage.getItem("conductor:chart-lists") ?? "",
+	);
+	stored.state.lists.gb.zonal.find(
+		({ id }: { id: string }) => id === "installed-capacity",
+	).aggregate = "max";
+	localStorage.setItem("conductor:chart-lists", JSON.stringify(stored));
+
+	// Act
+	updateChart(OWNER, "installed-capacity", { type: "bar" });
+
+	// Assert
+	expect([card(0)?.aggregate, card(0)?.type]).toEqual(["max", "bar"]);
+});
