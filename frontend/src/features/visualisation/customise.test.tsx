@@ -4133,10 +4133,11 @@ test("a filtered card with an empty answer says no components match, and Clear f
 	);
 
 	// Assert
-	await card("Installed capacity by carrier");
+	const drawer = await filtersTab("Installed capacity by carrier");
+	expect(within(drawer).queryByRole("button", { name: /^Remove/ })).toBeNull();
 	expect(
-		useChartLists.getState().lists.gb?.zonal?.[0]?.filter.conditions,
-	).toEqual([]);
+		within(drawer).getByRole("button", { name: "Clear all" }),
+	).toBeDisabled();
 });
 
 test("an empty answer with no row applied keeps its own message", async () => {
@@ -4304,20 +4305,24 @@ test("the no-match state stays until a tick in the picker is saved", async () =>
 	await within(filtered).findByText("No generators match these filters");
 	const drawer = await filtersTab("Installed capacity by carrier for coal");
 	const dialog = await picker(drawer, "Carrier values");
+	const coal = await within(dialog).findByRole("checkbox", { name: "coal" });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
+	fireEvent.click(coal);
+	await act(() => vi.advanceTimersByTime(299));
+	await settle();
 	const held = within(filtered).queryByText(
 		"No generators match these filters",
 	);
+	await act(() => vi.advanceTimersByTime(1));
+	await settle();
 
 	// Assert
 	expect(held).toBeTruthy();
-	await waitFor(() =>
-		expect(
-			within(filtered).queryByText("No generators match these filters"),
-		).toBeNull(),
-	);
+	expect(
+		within(filtered).queryByText("No generators match these filters"),
+	).toBeNull();
 });
 
 test("Clear filters gives the focus to the card's Customise", async () => {
@@ -4612,6 +4617,45 @@ test("an ungrouped filter whose components hold no value says Nothing to chart",
 	expect(
 		within(filtered).queryByText("No generators match these filters"),
 	).toBeNull();
+});
+
+test("a formula reduced over its components never says none match", async () => {
+	// Arrange
+	ungroupedAnswer([]);
+	withFilter([row("carrier", ["coal"])], "all", {
+		x: "",
+		value: {
+			id: "formula:mean(Generator.p_nom)",
+			name: "reduced",
+			expression: "mean(Generator.p_nom)",
+			unit: null,
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const filtered = await card(/^reduced/);
+	expect(await within(filtered).findByText("Nothing to chart")).toBeTruthy();
+	expect(
+		within(filtered).queryByRole("button", { name: "Clear filters" }),
+	).toBeNull();
+});
+
+test("Too much data in Show data gives the chart face's advice", async () => {
+	// Arrange
+	tooLarge();
+	await renderWithRouter({ initialLocation: PAGE });
+	const big = await card("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(within(big).getByRole("button", { name: "Show data" }));
+
+	// Assert
+	expect(await within(big).findByRole("alert")).toHaveTextContent(
+		"Narrow it with a filter.",
+	);
 });
 
 test("a zoom on a filtered chart whose window holds no rows keeps the chart and Reset zoom", async () => {

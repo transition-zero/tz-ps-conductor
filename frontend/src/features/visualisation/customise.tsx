@@ -427,7 +427,6 @@ function CustomiseOptions({
 		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
-	// Add a filter on an open drawer moves the focus to Add filter.
 	const tabsRef = useRef<HTMLDivElement>(null);
 	useEffect(() => {
 		if (filtersAsked)

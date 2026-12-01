@@ -58,6 +58,7 @@ import {
 	chartView,
 	limitTexts,
 	nameOf,
+	shapeOf,
 	titleOf,
 	typesRead,
 	valueQuery,
@@ -355,9 +356,19 @@ export function ChartCard({
 	const problem = problemOf(error);
 	const filterable = isFilterable(settings, network.framework);
 	const typeNoun = typePlural(catalogue.framework, settings.componentType);
+	const expression = settings.value?.expression;
+	const reduced = useMemo(
+		() =>
+			expression !== undefined &&
+			shapeOf(expression, catalogue.descriptions, catalogue.measures)
+				?.components === false,
+		[expression, catalogue.descriptions, catalogue.measures],
+	);
 	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
 	// over no component type. One whose components hold no value is Nothing to chart.
+	// A formula reduced over its components names no type either way, so it never says.
 	const noRows =
+		!reduced &&
 		query.data !== undefined &&
 		!query.isPlaceholderData &&
 		(query.data.series.length === 0 || query.data.component_types.length === 0);
