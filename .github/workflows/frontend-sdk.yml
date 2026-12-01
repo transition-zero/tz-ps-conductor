@@ -3,6 +3,7 @@ name: Frontend SDK
 # `contracts/**` is in the filter because the SDK is generated from it: a contract
 # change with no SDK change still has to prove the committed client and parser still
 # match.
+# A PR reaches this through ci.yml, which reads the paths below.
 # frontend.yml and e2e.yml filter on `frontend-sdk/**` as well, so a change
 # here also builds and tests the app. The app's lockfile is in it because `lock-check`
 # reads it: a Dependabot bump that touches only it still has to prove it.
@@ -15,14 +16,7 @@ on:
       - "contracts/**"
       - "frontend/pnpm-lock.yaml"
       - ".github/workflows/frontend-sdk.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "frontend-sdk/**"
-      - "!frontend-sdk/**/*.md"
-      - "contracts/**"
-      - "frontend/pnpm-lock.yaml"
-      - ".github/workflows/frontend-sdk.yml"
+  workflow_call:
 
 permissions:
   contents: read

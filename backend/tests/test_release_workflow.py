@@ -1017,7 +1017,7 @@ def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
     condition = _compact(jobs[name]["if"])
 
     assert f"contains(github.event.pull_request.labels.*.name,'{label}')" in condition
-    assert f"(github.event.action!='labeled'||github.event.label.name=='{label}')" in condition
+    assert "labeled" not in condition
     assert "github.event.pull_request.head.repo.full_name==github.repository" in condition
     assert "(!github.event.pull_request.draft||github.event.pull_request.base.ref=='main')" in (
         condition

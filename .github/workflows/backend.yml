@@ -12,26 +12,16 @@ on:
       - "!docs/examples/**/*.md"
       - ".github/workflows/backend.yml"
       - ".github/workflows/backend-tests.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - "backend/**"
-      - "!backend/**/*.md"
-      - "contracts/**"
-      - "docs/examples/**"
-      - "!docs/examples/**/*.md"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/backend-tests.yml"
+  workflow_call:
 
+# A PR reaches this through ci.yml, which calls it when the PR touches the paths above.
 # A PR runs the backend's tests on Linux with the floor Python alone; the nightly runs
 # them on Windows, macOS and every Python requires-python admits, before it releases.
 # A PR labelled `macos` or `windows`, from this repository and not a fork, also runs the
-# tests on GitHub's macOS runner or on Windows, but only if it touches the paths above: they
-# filter `labeled` too. `labeled` fires for every label, so each other job skips a
-# `labeled` run and only the leg the label names acts on it.
+# tests on GitHub's macOS runner or on Windows.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
-# actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
+# actions, whose paths stay repo-relative.
 defaults:
   run:
     working-directory: backend
@@ -72,7 +62,6 @@ jobs:
       (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
     needs: versions
     permissions:
       contents: read
@@ -89,7 +78,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'windows')
-      && (github.event.action != 'labeled' || github.event.label.name == 'windows')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -107,7 +95,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'macos')
-      && (github.event.action != 'labeled' || github.event.label.name == 'macos')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -211,10 +198,9 @@ jobs:
   # which needs Java. The make target fetches the tool jar and checks its checksum.
   grammar-drift:
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
+      || github.event.pull_request.base.ref == 'main'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -240,41 +226,3 @@ jobs:
 
       - name: Check the generated parser matches the grammar
         run: make grammar-check
-
-  maintainability:
-    if: >-
-      (github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.version }}
-        run: uv python install ${{ needs.versions.outputs.version }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-
-      - name: Build maintainability report
-        run: make maintainability
-
-      - name: Post sticky PR comment
-        # Only on PRs — there is no PR to comment on for push-to-main runs.
-        if: always() && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
-        with:
-          header: backend-maintainability-report
-          path: backend/maintainability_report.md
