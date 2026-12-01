@@ -17,6 +17,7 @@ import numpy.typing as npt
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    MisindexedMeasureError,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -187,6 +188,18 @@ def _read_file(text: str, root: Path, run_values: Path) -> tuple[float | None, b
     return answer.value, answer.is_held
 
 
+def _write_rows(path: Path, rows: list[_Row]) -> Path:
+    import duckdb
+
+    held = path / "run_values.parquet"
+    with duckdb.connect() as connection:
+        declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
+        connection.execute(f"CREATE TABLE held ({declared})")
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
+    return held
+
+
 def _build_plan(text: str) -> AggregatePlan:
     plan = build_aggregate_plan(parse_derived_value(text), _Facts())
     assert not isinstance(plan, UnsupportedPart), plan.reason
@@ -269,6 +282,48 @@ def test_a_measure_with_a_timestep_left_out_adds_the_rows_it_holds(tmp_path: Pat
 
     assert is_held
     assert value == pytest.approx(2.0 * (TIMESTEPS - 1))
+
+
+def test_a_component_holding_a_total_and_no_rows_over_time_is_refused(tmp_path: Path) -> None:
+    """The engine repeats that total at every timestep and one aggregate reads no cell for
+    it, so the read is refused rather than answering a different number."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "two", BUSES[0], None, 8.0))
+
+    with pytest.raises(MisindexedMeasureError, match="none of its rows over time"):
+        _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+
+def test_a_component_holding_two_rows_of_one_timestep_is_refused(tmp_path: Path) -> None:
+    """Two rows of one component, bus and timestep make more rows than the horizon has
+    timesteps, which this read counts without holding a group for every cell."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0) for step in range(TIMESTEPS)
+    ]
+    rows.append(("measure", "revenue", "Line", "one", BUSES[0], 1, 7.0))
+
+    with pytest.raises(MisindexedMeasureError, match="more rows"):
+        _read_file("sum(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+
+def test_a_repeated_timestep_beside_a_missing_one_is_not_found(tmp_path: Path) -> None:
+    """The limit of the check above, written down. The rows still number the horizon, so
+    counting them finds nothing, and the two rows are read apart where the engine adds
+    them. Finding this needs one group for every component and timestep, which measured at
+    twice the memory."""
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], step, 2.0)
+        for step in range(TIMESTEPS)
+        if step != 0
+    ]
+    rows.append(("measure", "revenue", "Line", "one", BUSES[0], 1, 7.0))
+
+    value, is_held = _read_file("max(revenue(Line))", tmp_path, _write_rows(tmp_path, rows))
+
+    assert is_held
+    assert value == pytest.approx(7.0)
 
 
 def test_a_total_of_a_ported_measure_reads_the_sum_of_its_rows(tmp_path: Path) -> None:

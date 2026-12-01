@@ -805,8 +805,9 @@ class NetworkWarehouse(Protocol):
         Raises NetworkNotFoundError if the network key does not exist,
         VersionNotFoundError if ``version_id`` names no version of this network,
         DivisionByZeroError where a division met a zero divisor among the cells it covered,
-        and RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
-        False.
+        RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
+        False, and MisindexedMeasureError where a component's stored measure rows are not
+        one per bus and timestep, which the engine reads another way.
         """
         ...
 

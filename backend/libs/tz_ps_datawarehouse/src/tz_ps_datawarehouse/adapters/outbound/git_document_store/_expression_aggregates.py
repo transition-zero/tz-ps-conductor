@@ -13,6 +13,7 @@ more than the engine's whole grid.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -70,9 +71,42 @@ def read_expression_aggregate(
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
         _create_series_view(connection, plan, document, stored)
-        _create_measures_view(connection, plan, run_values)
+        shape = _read_measure_shape(connection, plan, run_values)
+        _validate_measure_shape(plan, shape)
+        _create_measures_view(connection, plan, run_values, shape)
         found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
     return build_aggregate_answer(statement, found)
+
+
+@dataclass(frozen=True)
+class _MeasureShape:
+    """What one pass over the measures a plan reads says about their rows."""
+
+    is_ported: bool
+    """A component holds a row for more than one bus, so its rows must be added up."""
+    holds_a_total_alone: bool
+    """A component holds a measure's total over the horizon and none of its rows over
+    time. The engine repeats that total at every timestep and one aggregate reads no cell,
+    so a read of it is refused."""
+    repeats_a_timestep: bool
+    """A component and bus hold more rows over time than the horizon has timesteps, so one
+    timestep carries two. The engine adds those rows and one aggregate reads them apart,
+    so a read of it is refused."""
+
+
+class MisindexedMeasureError(ValueError):
+    """Stored measure rows that are not one per component, bus and timestep.
+
+    The engine's own read groups a component's rows and pads the timesteps it holds none
+    at, so rows of this shape answer one number there and another here. Its own type, as
+    ``MisindexedSeriesError`` is, so an adapter can report the file as corrupt.
+
+    The check behind it is not complete, and cannot be without one group per component and
+    timestep, which is the cost this path exists to avoid. It reads one group per component
+    and bus, so it finds a repeated timestep only where the rows then outnumber the
+    horizon. A file that repeats one timestep and leaves another out keeps the same count
+    and passes.
+    """
 
 
 def holds_a_measure(plan: AggregatePlan) -> bool:
@@ -198,19 +232,76 @@ def _list_inline_series(
     ]
 
 
-def _create_measures_view(
+def _validate_measure_shape(plan: AggregatePlan, shape: _MeasureShape) -> None:
+    named = ", ".join(sorted({leaf.name for leaf in plan.stored if leaf.is_measure}))
+    if shape.holds_a_total_alone:
+        raise MisindexedMeasureError(
+            f"a component holds the total of {named} and none of its rows over time"
+        )
+    if shape.repeats_a_timestep:
+        raise MisindexedMeasureError(
+            f"a component and bus hold more rows of {named} than the horizon has timesteps"
+        )
+
+
+def _read_measure_shape(
     connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
+) -> _MeasureShape:
+    """One pass over the rows the plan reads, grouped by component and bus.
+
+    That is a few thousand groups, where a group per component and timestep would be one
+    for every cell of the network, which is what this path exists not to hold.
+    """
+    read = _build_measure_filter(plan)
+    if not read or run_values is None or not run_values.is_file():
+        return _MeasureShape(is_ported=False, holds_a_total_alone=False, repeats_a_timestep=False)
+    bus = _BUS if _holds_a_bus_column(connection, run_values) else f"NULL::VARCHAR AS {_BUS}"
+    over_time = _build_over_time_filter(plan)
+    found = connection.execute(
+        f"WITH held AS (SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, {bus}, timestep_index "
+        f"FROM read_parquet({encode_sql_literal(run_values.as_posix())}) "
+        f"WHERE kind = 'measure' AND ({read})), "
+        f"per_bus AS (SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, {_BUS}, "
+        "count(timestep_index) AS over_time FROM held GROUP BY ALL), "
+        f"per_component AS (SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, "
+        "count(*) AS buses, sum(over_time) AS over_time, max(over_time) AS widest "
+        "FROM per_bus GROUP BY ALL) "
+        "SELECT coalesce(max(buses) > 1, false), "
+        f"coalesce(bool_or(over_time = 0 AND ({over_time})), false), "
+        f"coalesce(max(widest) > {int(plan.timestep_count)}, false) FROM per_component"
+    ).fetchone() or (False, False, False)
+    return _MeasureShape(
+        is_ported=bool(found[0]),
+        holds_a_total_alone=bool(found[1]),
+        repeats_a_timestep=bool(found[2]),
+    )
+
+
+def _build_over_time_filter(plan: AggregatePlan) -> str:
+    """Which of the measures the plan reads vary over time. A measure that is one number
+    over the horizon holds no row over time, and that is not a fault."""
+    named = sorted({leaf.name for leaf in plan.stored if leaf.is_measure and leaf.is_over_time})
+    if not named:
+        return "false"
+    return f"{_NAME} IN ({', '.join(encode_sql_literal(name) for name in named)})"
+
+
+def _create_measures_view(
+    connection: duckdb.DuckDBPyConnection,
+    plan: AggregatePlan,
+    run_values: Path | None,
+    shape: _MeasureShape,
 ) -> None:
     """The rows are read where they sit, so a measure the formula does not name costs
     nothing. A version with no run values, and a formula that names no measure, both get
     the view with no rows: a formula naming a measure then holds no cell, as the engine's
     read of it would."""
-    held = _build_measures_select(connection, plan, run_values)
+    held = _build_measures_select(plan, run_values, shape)
     connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {held}")
 
 
 def _build_measures_select(
-    connection: duckdb.DuckDBPyConnection, plan: AggregatePlan, run_values: Path | None
+    plan: AggregatePlan, run_values: Path | None, shape: _MeasureShape
 ) -> str:
     read = _build_measure_filter(plan)
     if not read or run_values is None or not run_values.is_file():
@@ -221,7 +312,7 @@ def _build_measures_select(
         f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read} "
         "AND value IS NOT NULL AND NOT isnan(value)"
     )
-    if not _holds_a_ported_measure(connection, run_values, read):
+    if not shape.is_ported:
         return rows
     return (
         f"SELECT {_COMPONENT_TYPE}, component_name, {_NAME}, timestep_index, "
@@ -241,31 +332,6 @@ def _build_measure_filter(plan: AggregatePlan) -> str:
             key=lambda leaf: (leaf.component_type, leaf.name),
         )
     )
-
-
-def _holds_a_ported_measure(
-    connection: duckdb.DuckDBPyConnection, run_values: Path, read: str
-) -> bool:
-    """Whether a measure the plan reads holds more than one row of one component and
-    timestep, which a framework writes once for each bus a branch connects.
-
-    ``RUN_VALUES_COLUMNS`` records a row's identity as its component type, its component
-    name and its bus, so ``bus`` is the one column that can repeat a component's measure,
-    and counting each component's own buses answers this without reading a value. A file
-    holding two rows of one bus, one component and one timestep would read them apart.
-    Adding every row up instead would hold one group for each component and timestep of
-    the network, which measured at twice the memory.
-    """
-    if not _holds_a_bus_column(connection, run_values):
-        return False
-    literal = encode_sql_literal(run_values.as_posix())
-    (found,) = connection.execute(
-        f"SELECT count(*) FROM (SELECT {_COMPONENT_TYPE}, component_name, {_NAME} FROM "
-        f"(SELECT DISTINCT {_COMPONENT_TYPE}, component_name, {_NAME}, {_BUS} "
-        f"FROM read_parquet({literal}) WHERE kind = 'measure' AND {read}) "
-        "GROUP BY ALL HAVING count(*) > 1)"
-    ).fetchone() or (0,)
-    return bool(found)
 
 
 def _holds_a_bus_column(connection: duckdb.DuckDBPyConnection, run_values: Path) -> bool:

@@ -140,9 +140,19 @@ gap, and a stored zero is unaffected, because zero is a number. `tests/test_meas
 holds that reader, and the conformance suite holds the two paths against each other over a
 measure with a gap in the middle of it.
 
-One narrower case is left. The engine repeats a measure's total over every timestep for a
-component that holds a total and no rows over time, where one aggregate reads no cell. Both
-writers write the two together, so no version they make reaches it.
+Two narrower cases are left, and a read refuses both rather than answering a different
+number. The engine repeats a measure's total over every timestep for a component that holds
+a total and no rows over time, and it adds up two rows of one component, bus and timestep,
+where one aggregate reads no cell for the first and reads the two apart for the second.
+
+The check costs one pass over the rows the formula reads, grouped by component and bus,
+which is a few thousand groups where a group per component and timestep would be one for
+every cell of the network. **It is exact for a total standing alone, and partial for a
+repeated timestep:** it finds a repeat only where the rows then outnumber the horizon, so a
+file that repeats one timestep and leaves another out keeps the same count and passes. The
+exact form needs the group per cell, which measured at twice the memory and stopped the CO₂
+figure answering at a 128 MB cap. `test_expression_measure_ports.py` holds all three: both
+refusals, and the repeat that gets through.
 
 An implementer also adds up the several rows one component can hold of one measure and
 timestep, which a framework writes once for each bus a branch connects. `RUN_VALUES_COLUMNS`
@@ -292,6 +302,8 @@ frontend: the route, its body and its answer are as they were.
 | A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
 | A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
 | A share of hours answers in storage | `values_query.py`: `mean(Generator.p_max_pu > 0.4)` with the cell limit lowered to 1, which answers 0.75, and the same formula refused when it must go to the engine |
+| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, and the repeat the check cannot see |
+| Stored measure rows of the wrong shape are refused, not answered | `test_expression_measure_ports.py`: a total standing alone, a repeated timestep, and the repeat the check cannot see |
 | A measure's gap is a gap in both readers | `tests/test_measure_gaps.py` on the reader, and `test_conformance.py` over a measure holding no number at one timestep |
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
 | A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
@@ -339,14 +351,18 @@ temporary directory grew while the read ran.
 
 | Formula | What it reads | Cap | Time | Peak RSS | MiB on disk |
 | --- | --- | --- | --- | --- | --- |
-| the run summary's CO₂ figure | one measure, 23,152,680 values | 1 GB | 0.58 s | 859 MiB | 0 |
-| | | 256 MB | 0.79 s | 452 MiB | 394 |
-| | | 128 MB | 0.92 s | 325 MiB | 482 |
-| `sum(supply(Generator) * Generator.p_max_pu)` | a measure and a series joined, 46,305,360 values | 1 GB | 1.41 s | 1,498 MiB | 977 |
-| | | 256 MB | 1.90 s | 593 MiB | 1,750 |
-| `sum(Generator.p_max_pu)` | one series held apart, 23,152,680 values | 1 GB | 0.48 s | 203 MiB | 0 |
+| the run summary's CO₂ figure | one measure, 23,152,680 values | 1 GB | 0.68 s | 864 MiB | 0 |
+| | | 256 MB | 1.03 s | 467 MiB | 390 |
+| | | 128 MB | 0.96 s | 344 MiB | 476 |
+| `sum(supply(Generator) * Generator.p_max_pu)` | a measure and a series joined, 46,305,360 values | 1 GB | 1.55 s | 1,482 MiB | 962 |
+| | | 256 MB | 1.66 s | 566 MiB | 1,738 |
+| `sum(Generator.p_max_pu)` | one series held apart, 23,152,680 values | 1 GB | 0.45 s | 202 MiB | 0 |
 | | | 64 MB | 0.46 s | 213 MiB | 6 |
 | `sum(Generator.p_max_pu)` | 2,643 series of 168 values held inline | 1 GB | 1.57 s | 536 MiB | 0 |
+
+A formula that reads a measure pays one pass for the shape check above, which the first two
+rows carry: the CO₂ figure measured 0.58 s before it and 0.68 s with it, at the same peak.
+A formula over series alone pays nothing, because there is no measure to check.
 
 Four things these show.
 
@@ -355,10 +371,10 @@ over four network sizes:
 
 | Generators | Values read | Time | Peak RSS | MiB on disk |
 | --- | --- | --- | --- | --- |
-| 330 | 2,890,800 | 0.73 s | 244 MiB | 0 |
+| 330 | 2,890,800 | 0.35 s | 253 MiB | 0 |
 | 661 | 5,790,360 | 0.71 s | 334 MiB | 0 |
 | 1,321 | 11,571,960 | 0.89 s | 437 MiB | 120 |
-| 2,643 | 23,152,680 | 1.50 s | 448 MiB | 397 |
+| 2,643 | 23,152,680 | 0.86 s | 468 MiB | 377 |
 
 Eight times the network costs 1.8 times the memory, and the rest goes to the temp
 directory, which does grow with the network. The engine's own peak grows with it in step,
