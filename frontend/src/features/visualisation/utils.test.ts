@@ -670,14 +670,14 @@ test.each<[string, Rows, string]>([
 		"Installed capacity by carrier at 2 buses",
 	],
 	[
-		"a country field says in, with each code as stored",
+		"a country field reads as any other text field, each code as stored",
 		[["bus.country", "in", "DE", "FR"]],
-		"Installed capacity by carrier in DE and FR",
+		"Installed capacity by carrier where bus country is DE or FR",
 	],
 	[
-		"a country field left out says outside",
+		"a country field left out says excluding, as any other text field",
 		[["bus.country", "not in", "DE"]],
-		"Installed capacity by carrier outside DE",
+		"Installed capacity by carrier, excluding DE",
 	],
 	[
 		"a yes/no field says where it is yes or no",
@@ -725,7 +725,7 @@ test.each<[string, Rows, string]>([
 			["control", "in", "PV"],
 			["carrier", "in", "solar"],
 		],
-		"Installed capacity by carrier for solar, where control is PV, at 1 bus in DE with p nom under 50 MW, where p nom extendable is no",
+		"Installed capacity by carrier for solar, where control is PV, at 1 bus, where bus country is DE, with p nom under 50 MW, where p nom extendable is no",
 	],
 	[
 		"rows not applied add nothing",
@@ -1151,7 +1151,7 @@ test.each<[string, ChartSettings["filter"]["match"], string, string]>([
 	[
 		"and",
 		"all",
-		"Line capacity from bus in DE, to bus in FR",
+		"Line capacity where from bus country is DE, where to bus country is FR",
 		"Filtered to 1 from bus country and 1 to bus country",
 	],
 	[
