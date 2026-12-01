@@ -485,6 +485,27 @@ test("Export waits while the results are read", async () => {
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
+test("Export does not wait for the results read while mu and its figures are hidden", async () => {
+	// Arrange
+	solved();
+	localStorage.clear();
+	server.use(
+		getGetNetworkResultsMockHandler(async () => {
+			await delay("infinite");
+			return results([APPLIED]);
+		}),
+	);
+
+	// Act
+	await open();
+
+	// Assert
+	expect(leafColumns()).toEqual(["name", "type", "constant"]);
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Export" })).toBeEnabled(),
+	);
+});
+
 test("Export waits while a read that failed after one that answered is tried again", async () => {
 	// Arrange
 	solved();

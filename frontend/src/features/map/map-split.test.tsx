@@ -974,6 +974,22 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 	).toBeInTheDocument();
 });
 
+test("a column choice holding no input of its own, as Results picked on the Components grid stores, leaves the table its default columns", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+
+	// Act
+	await openSplit();
+
+	// Assert
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	expect(
+		await within(grid).findByRole("columnheader", { name: /^v_nom/ }),
+	).toBeInTheDocument();
+	expect(localStorage.getItem(key)).toBe(JSON.stringify(["marginal_price"]));
+});
+
 test("Columns hides and shows a column", async () => {
 	// Arrange
 	await openSplit();

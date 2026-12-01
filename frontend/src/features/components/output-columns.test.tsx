@@ -4,7 +4,7 @@ import type {
 	FieldDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkSeriesIndexMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
-import { delay } from "msw";
+import { delay, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { arrange, field, NETWORK, type } from "@/test/components";
@@ -456,6 +456,34 @@ test("the old app's solved-grid choice keeps an expanded output member while the
 		getGetNetworkSeriesIndexMockHandler(async () => {
 			await delay(300);
 			return { version_id: "v7", series: {} };
+		}),
+	);
+	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));
+	localStorage.setItem(
+		`${LINK_CHOICE}#solved`,
+		JSON.stringify(["bus0", "bus1", "p0", "p2"]),
+	);
+
+	// Act
+	await show("links", "Z1 to Z2");
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(JSON.parse(localStorage.getItem(LINK_CHOICE) ?? "")).toEqual([
+		"bus0",
+		"bus1",
+		"p0",
+		"p2",
+	]);
+	expect(localStorage.getItem(`${LINK_CHOICE}#solved`)).toBeNull();
+});
+
+test("the old app's solved-grid choice keeps an expanded output member when the type's description answers after the rows", async () => {
+	// Arrange
+	arrangeLink();
+	server.use(
+		http.get("*/frameworks/:framework/component-types/:type", async () => {
+			await delay(300);
 		}),
 	);
 	localStorage.setItem(LINK_CHOICE, JSON.stringify(["bus0", "bus1"]));

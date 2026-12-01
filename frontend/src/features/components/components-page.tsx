@@ -174,7 +174,8 @@ const NO_COLUMNS: ReadonlySet<string> = new Set();
 interface OfferedView {
 	view: ColumnView;
 	columns: ReadonlySet<string> | undefined;
-	reason: string | null | undefined;
+	// Why it cannot be picked; undefined where it can.
+	reason: string | undefined;
 }
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
@@ -707,7 +708,11 @@ export function ComponentsPageCard({
 		type,
 		defaults,
 		pinned,
-		{ names: outputNames, known: outputKeys.length > 0 },
+		// `outputNames` lists the outputs only once the description is in.
+		{
+			names: outputNames,
+			known: outputKeys.length > 0 && description.data !== undefined,
+		},
 	);
 	const places = useMemo(
 		() =>
@@ -736,20 +741,21 @@ export function ComponentsPageCard({
 		);
 	}, [fields, draftRows, series, withResults, statisticFields, places]);
 	const solveFirst = t`Solve the network to see results.`;
-	// Each view the type offers, with why it cannot be picked where it cannot: null
-	// while the framework's measures are read.
+	// The framework's measures, and the custom statistics of the rows' own version.
+	const statisticsKnown =
+		measuresKnown && (statisticSource !== undefined || atRows.isError);
 	const offered = views.flatMap(([view, columns]): OfferedView[] => {
 		const statistics = view === "statistics";
 		if (statistics && measuresOff !== undefined)
 			return [{ view, columns, reason: measuresOff }];
-		if (columns === undefined && (!statistics || measuresKnown)) return [];
+		if (columns === undefined && (!statistics || statisticsKnown)) return [];
 		if ((statistics || view === "results") && !solved)
 			return [{ view, columns, reason: solveFirst }];
 		return [
 			{
 				view,
 				columns,
-				reason: statistics && !measuresKnown ? null : undefined,
+				reason: statistics && !statisticsKnown ? t`Loading…` : undefined,
 			},
 		];
 	});
@@ -785,7 +791,7 @@ export function ComponentsPageCard({
 		...offered.map(({ view, columns, reason }) =>
 			reason === undefined && columns !== undefined
 				? { view, count: countShown(columns) }
-				: { view, count: undefined, reason: reason ?? undefined },
+				: { view, count: undefined, reason },
 		),
 		{ view: "default" as const, count: countShown(defaults) },
 	];
@@ -815,7 +821,8 @@ export function ComponentsPageCard({
 	});
 	const statisticsWait =
 		statistics.loading ||
-		globals?.loading === true ||
+		(globals?.loading === true &&
+			Object.keys(globals.beside).some((field) => visible.has(field))) ||
 		waitingOnMeasures ||
 		(waitingOnNetwork && networkFailure === null);
 	const shownOutputs = useMemo(

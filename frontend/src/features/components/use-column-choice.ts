@@ -36,6 +36,9 @@ function writeChoice(
 // as the old app merged it.
 const LEGACY_SUFFIX = "#solved";
 
+// An earlier version kept a mark under this suffix beside the choice; nothing reads it.
+const MARK_SUFFIX = "#outputs";
+
 const NONE: ReadonlySet<string> = new Set();
 
 function merge(
@@ -63,6 +66,11 @@ function merge(
 }
 
 function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
+	try {
+		localStorage.removeItem(key + MARK_SUFFIX);
+	} catch {
+		// It is left for the next read.
+	}
 	const stored = readChoice(key);
 	// `outputs` holds an expanded member only once the version's output values are in,
 	// so merging earlier would drop one and delete the key. A version no solve wrote
@@ -110,13 +118,13 @@ export function useColumnChoice(
 	const { visible, revealed } = current;
 	const choose = (next: ReadonlySet<string> | undefined) => {
 		writeChoice(key, next);
-		// A waiting old key would come back as the whole choice on the next read.
-		if (next === undefined) writeChoice(key + LEGACY_SUFFIX, undefined);
+		// A waiting old key would add its outputs to the choice made here once they are
+		// known, or come back as the whole choice when none is stored.
+		writeChoice(key + LEGACY_SUFFIX, undefined);
 		setChosen({
 			key,
 			visible: next && new Set(next),
-			// The old key, still stored, merges its outputs once they are known.
-			waiting: current.waiting && next !== undefined,
+			waiting: false,
 			revealed: NONE,
 		});
 	};

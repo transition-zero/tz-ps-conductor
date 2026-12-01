@@ -47,14 +47,24 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   family members among them. A type that declares no output has no Results entry.
 - **Statistics** is the identity columns, every measure the framework offers the type,
   and the network's custom statistics. It can be picked while a run's measures are still
-  computed; their cells wait. Where the server keeps no run measures, Statistics is
-  disabled with the `run_measures` capability's `detail`, which wins over the solve
-  reason. A type with no measure and no custom statistic has no Statistics entry.
+  computed; their cells wait. It waits, reading "Loading…", until the framework's
+  measures and the network at the rows' version (which lists the custom statistics) are
+  read. Where the server keeps no run measures, Statistics is disabled with the
+  `run_measures` capability's `detail`, which wins over the solve reason, and it is
+  listed on every type: the measures list is then never read, so what a type offers is
+  unknown. Otherwise a type with no measure and no custom statistic has no Statistics
+  entry.
 - **Before a succeeded solve** the output and statistic columns are not listed, and
   Results and Statistics are disabled with "Solve the network to see results."
 - **Matching** compares the stored set with each pickable view over every column the grid
   lists (inputs, and after a solve outputs and statistics), so an output ticked beside
-  the inputs reads Custom. Picking a view stores exactly its columns.
+  the inputs reads Custom. Picking a view stores exactly its columns. Any choice a person
+  makes drops the old app's `#solved` choice, so its outputs never join a view picked
+  since; with no choice made, they join the choice once the version's outputs and the
+  type's description are both in.
+- **The Map's component table** reads the same stored choice. A choice holding no input
+  but the required ones, as Results and Statistics store, shows the Map table its
+  default columns instead, and nothing is written from that read.
 - **Default columns** is `defaultColumns`: inputs only.
 
 ## Why this is not trivial
@@ -91,8 +101,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   `frontend/src/features/components/use-column-choice.ts`). A view has to write through
   it, and a stored choice from before must still load. Before this epic it also kept an
   `#outputs` mark, which decided whether default outputs joined a choice made with the
-  Results switch off; the mark went with the switch, and a set stored beside it loads as
-  stored.
+  Results switch off; the mark went with the switch, a set stored beside it loads as
+  stored, and the mark is removed when the choice is read.
 - **"Default columns" already overlaps the views.** `defaultColumns` is the union of ranked,
   required, set on any row, series-held, and the UC group when any row is `committable`
   (in `frontend/src/features/components/utils.ts`). Before this epic the grid's defaults

@@ -5121,6 +5121,7 @@ msgid "Loading the map"
 msgstr "Loading the map"
 
 #: src/components/set-cells-dialog.tsx
+#: src/features/components/components-page.tsx
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx

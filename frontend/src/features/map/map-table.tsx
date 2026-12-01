@@ -278,12 +278,22 @@ export function MapTable({
 			),
 		[fields],
 	);
-	const [visible, choose] = useColumnChoice(
+	const [chosenColumns, choose, , stored] = useColumnChoice(
 		"pypsa",
 		type,
 		defaults,
 		required,
 		NO_OUTPUTS,
+	);
+	// The Components grid's Results and Statistics store no input but the required ones,
+	// which would leave this table only its names.
+	const visible = useMemo(
+		() =>
+			stored !== undefined &&
+			!fields.some((each) => each.required !== true && stored.has(each.name))
+				? new Set([...defaults, ...required])
+				: chosenColumns,
+		[stored, fields, defaults, required, chosenColumns],
 	);
 	const scope = useTypeEditScope({
 		project,

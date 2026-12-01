@@ -18,8 +18,15 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetFrameworkComponentTypeMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { delay, HttpResponse, http } from "msw";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
@@ -113,6 +120,10 @@ const DEFAULTS = [
 	"efficiency",
 	"p_max_pu",
 ];
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 beforeEach(() => {
 	localStorage.clear();
@@ -701,7 +712,7 @@ const LINK_OUTPUT_FAMILIES = {
 	],
 };
 
-test("a view picked while the old app's solved choice waits still takes its outputs when a solve lands", async () => {
+test("a view picked while the old app's solved choice waits stays that view when a solve lands, and the old choice is dropped", async () => {
 	// Arrange
 	const choice = "conductor.columns.pypsa/links";
 	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1"]));
@@ -720,6 +731,7 @@ test("a view picked while the old app's solved choice waits still takes its outp
 	});
 	await pick(/^Essential/);
 	await waitFor(() => expect(leafColumns()).toContain("efficiency"));
+	expect(localStorage.getItem(`${choice}#solved`)).toBeNull();
 
 	// Act
 	arrange({
@@ -737,10 +749,16 @@ test("a view picked while the old app's solved choice waits still takes its outp
 	await act(() => queryClient.invalidateQueries());
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	).findByRole("checkbox", { name: "Show P2" });
+	expect(leafColumns()).not.toContain("p2");
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
 });
 
-test("a view kept only in memory, as storage refuses it, keeps its columns when the old app's solved choice merges", async () => {
+test("a view kept only in memory, as storage refuses it and the old choice's removal, stays that view when a solve lands", async () => {
 	// Arrange
 	const choice = "conductor.columns.pypsa/links";
 	localStorage.setItem(choice, JSON.stringify(["bus0", "bus1"]));
@@ -753,7 +771,16 @@ test("a view kept only in memory, as storage refuses it, keeps its columns when 
 		.mockImplementation((key) => {
 			if (key === choice) throw new DOMException("Full", "QuotaExceededError");
 		});
-	onTestFinished(() => refuse.mockRestore());
+	const keep = vi
+		.spyOn(Storage.prototype, "removeItem")
+		.mockImplementation((key) => {
+			if (key === `${choice}#solved`)
+				throw new DOMException("Blocked", "SecurityError");
+		});
+	onTestFinished(() => {
+		refuse.mockRestore();
+		keep.mockRestore();
+	});
 	const fields = [
 		...LINK_FIELDS,
 		field("p0", { group: "operation", rank: 1, pairedInput: "bus0" }),
@@ -782,7 +809,13 @@ test("a view kept only in memory, as storage refuses it, keeps its columns when 
 	await act(() => queryClient.invalidateQueries());
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	).findByRole("checkbox", { name: "Show P2" });
+	expect(leafColumns()).not.toContain("p2");
+	expect(viewButton()).toHaveAccessibleName("View: Essential");
 	expect(leafColumns()).toContain("efficiency");
 });
 
@@ -988,13 +1021,41 @@ function arrangeStatistics({
 		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
 		resultsRunId: "run-1",
 	});
+	const answered: RunMeasures[] = [];
 	server.use(
 		getQueryRunMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
-			return runMeasures(body.measures ?? [], computing);
+			const answer = runMeasures(body.measures ?? [], computing);
+			answered.push(answer);
+			return answer;
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
 	);
+	return answered;
+}
+
+const KEEPS_NO_MEASURES = getGetCapabilitiesMockHandler({
+	network_history: { is_available: true, reason: "configured", detail: "" },
+	run_measures: {
+		is_available: false,
+		reason: "storage-keeps-no-measures",
+		detail: "This storage keeps no run measures.",
+	},
+	network_files: {
+		is_available: true,
+		reason: "configured",
+		detail: "",
+		formats: [],
+	},
+	mcp_server: { is_available: false, reason: "configured", detail: "" },
+});
+
+function hold() {
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	return { held, release };
 }
 
 const NOT_SOLVED: ComponentOutputs = {
@@ -1151,44 +1212,39 @@ test("Statistics shows Name, the required fields, the type's measures and the ne
 	);
 });
 
-test("Statistics can be picked while the run's measures are still worked out, and Export waits for them", async () => {
+test("Statistics can be picked while the run's measures are still worked out, and Export waits until they are", async () => {
 	// Arrange
-	arrangeStatistics({ computing: ["curtailment", "optimal_capacity"] });
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const computing = ["curtailment", "optimal_capacity"];
+	const answered = arrangeStatistics({ computing });
 	await open();
+	const exportButton = () => screen.getByRole("button", { name: "Export" });
 
 	// Act
 	await pick(/^Statistics/);
 
 	// Assert
 	await waitFor(() =>
-		expect(leafColumns()).toContain("measure:optimal_capacity"),
+		expect(answered.some((each) => each.measures_computing.length > 0)).toBe(
+			true,
+		),
 	);
 	expect(viewButton()).toHaveAccessibleName("View: Statistics");
-	await waitFor(() =>
-		expect(screen.getByRole("button", { name: "Export" })).toBeDisabled(),
-	);
+	expect(leafColumns()).toContain("measure:optimal_capacity");
+	expect(exportButton()).toBeDisabled();
+
+	// Act
+	computing.length = 0;
+	await act(() => vi.advanceTimersByTimeAsync(5_000));
+
+	// Assert
+	await waitFor(() => expect(exportButton()).toBeEnabled());
 });
 
 test("where the server keeps no run measures, Statistics cannot be picked and says why in the server's words", async () => {
 	// Arrange
 	arrangeStatistics();
-	server.use(
-		getGetCapabilitiesMockHandler({
-			network_history: { is_available: true, reason: "configured", detail: "" },
-			run_measures: {
-				is_available: false,
-				reason: "storage-keeps-no-measures",
-				detail: "This storage keeps no run measures.",
-			},
-			network_files: {
-				is_available: true,
-				reason: "configured",
-				detail: "",
-				formats: [],
-			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
-		}),
-	);
+	server.use(KEEPS_NO_MEASURES);
 	await open();
 
 	// Act
@@ -1204,6 +1260,53 @@ test("where the server keeps no run measures, Statistics cannot be picked and sa
 	);
 	expect(
 		menu.getByRole("menuitemcheckbox", { name: /^Results/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("on a version no solve wrote, where the server keeps no run measures, Statistics says why in the server's words", async () => {
+	// Arrange
+	arrangeStatistics({ outputs: NOT_SOLVED });
+	server.use(KEEPS_NO_MEASURES);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const statistics = await menu.findByRole("menuitemcheckbox", {
+		name: "Statistics",
+	});
+	expect(statistics).toHaveAccessibleDescription(
+		"This storage keeps no run measures.",
+	);
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: "Results" }),
+	).toHaveAccessibleDescription("Solve the network to see results.");
+});
+
+test("Statistics waits, saying it is loading, until the network at the rows' version is read", async () => {
+	// Arrange
+	arrangeStatistics();
+	const { held, release } = hold();
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ request }) => {
+			if (new URL(request.url).searchParams.has("version")) await held;
+		}),
+	);
+	await open();
+	const menu = await openMenu();
+	const statistics = menu.getByRole("menuitemcheckbox", { name: "Statistics" });
+	expect(statistics).toHaveAttribute("aria-disabled", "true");
+	expect(statistics).toHaveAccessibleDescription("Loading…");
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitemcheckbox", {
+			name: "Statistics, 5 columns",
+		}),
 	).not.toHaveAttribute("aria-disabled", "true");
 });
 
@@ -1225,8 +1328,10 @@ test("the menu leaves Results out for a type with no output fields", async () =>
 });
 
 test("a solved grid has no Results switch, and Default columns shows its inputs only", async () => {
-	// Act
+	// Arrange
 	arrangeSolved();
+
+	// Act
 	await open();
 
 	// Assert
@@ -1305,6 +1410,7 @@ test("a column set stored with the old outputs mark loads as it was stored", asy
 		expect(leafColumns()).toEqual(["name", "bus", "p_nom", "p_nom_opt"]),
 	);
 	expect(viewButton()).toHaveAccessibleName("View: Custom");
+	expect(localStorage.getItem(`${CHOICE}#outputs`)).toBeNull();
 });
 
 test("on a solved version a stored Essential set, stored without outputs, reads Essential and shows none", async () => {

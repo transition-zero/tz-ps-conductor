@@ -66,9 +66,9 @@ export function ViewPicker({
 					disabled
 					aria-label={label}
 					aria-describedby={reason === undefined ? undefined : described}
-					className="flex-col items-start gap-0"
+					className="flex-col items-start gap-0 data-disabled:opacity-100"
 				>
-					{label}
+					<span className="opacity-50">{label}</span>
 					{reason !== undefined && (
 						<span id={described} className="text-xs text-muted-foreground">
 							{reason}
