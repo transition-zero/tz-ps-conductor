@@ -1,4 +1,5 @@
-"""The refusal of a boolean in a numeric attribute, merged into the model's own refusal.
+"""The refusal of a boolean in a numeric attribute, and of what a caller refuses beside it,
+merged into the model's own refusal.
 
 Pydantic reads ``True`` as ``1.0`` in a float field, so the model alone would store it.
 """
@@ -6,7 +7,7 @@ Pydantic reads ``True`` as ``1.0`` in a float field, so the model alone would st
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
-from contextlib import contextmanager
+from contextlib import AbstractContextManager, contextmanager
 
 from tz_ps_models import AttributeFailure, ComponentType, NetworkModel, ValueShapeError, ValueType
 from tz_ps_models.values import is_curve_value
@@ -93,3 +94,30 @@ def build_attributes_error(
         + ", ".join(f"{failure.attribute} - {failure.message}" for failure in failures),
         tuple(failures),
     )
+
+
+def validate_component_numbers(
+    model: NetworkModel,
+    component_type: str,
+    name: str,
+    attributes: Mapping[str, object],
+    *,
+    refused: Sequence[AttributeFailure] = (),
+) -> AbstractContextManager[None]:
+    """Wraps the model's build of the same attributes, so one error carries every refusal:
+    the model's first, in its order, then these, in the attributes' own order. An attribute
+    the model refuses keeps the model's entry alone. ``refused`` is what the caller refuses
+    about the same attributes, such as a number JSON cannot carry."""
+    # The build refuses a boolean too, but a refused build of the values never reaches a
+    # curve's breakpoints, so every attribute is checked here.
+    booleans = {
+        failure.attribute: failure
+        for failure in list_boolean_failures(model, component_type, attributes)
+    }
+    sent = {failure.attribute: failure for failure in refused}
+    ordered = [
+        failure
+        for attribute in attributes
+        if (failure := booleans.get(attribute) or sent.get(attribute)) is not None
+    ]
+    return validate_numeric_attributes(component_type, name, ordered)

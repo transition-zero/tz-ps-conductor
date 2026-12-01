@@ -107,8 +107,7 @@ class WorkflowWarehouse(Protocol):
         object can be the code of a finished run, which stays readable after its workflow
         is gone.
 
-        #817 asks for no delete of one workflow, so no route reaches this: a project's
-        cascade delete is its one caller. Raises WorkflowNotFoundError if absent.
+        Raises WorkflowNotFoundError if absent.
         """
         ...
 

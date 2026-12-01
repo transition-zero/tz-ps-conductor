@@ -7,9 +7,15 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _json_rename
+from tz_ps_datawarehouse import CorruptRecordError
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _git_rename,
+    _json_rename,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import ProjectMirror
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_workflow_version_code_path,
     encode_project_segment,
     encode_segment,
 )
@@ -228,3 +234,38 @@ def test_a_rename_whose_source_document_delete_fails_leaves_the_source_ref_in_pl
     moved = _git.find_ref_sha(tmp_path, ref)
     assert moved is not None
     assert held in _list_commits_from(tmp_path, moved)
+
+
+def _build_projects(root: Path) -> tuple[GitJsonProjectWarehouse, GitJsonWorkflowWarehouse]:
+    """The project warehouse holding the workflow adapter it must move, as every shipped
+    composition builds it. Building it finishes every pending rename."""
+    networks = GitJsonNetworkWarehouse(root)
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
+    return GitJsonProjectWarehouse(root, networks, workflows), workflows
+
+
+def test_a_project_rename_a_workflow_refuses_leaves_no_rename_ref(tmp_path: Path) -> None:
+    """The rename reads every workflow and every module it must copy before it writes its
+    intent ref. Without that read the ref stays, with the project record not moved, and
+    every later build of a warehouse on this root raises where it tries to finish it, so
+    no call can clear it."""
+    # Arrange
+    projects, workflows = _build_projects(tmp_path)
+    projects.create(ProjectModel(name=_KEY.project))
+    record = workflows.add(_save("# first\n", "First"))
+    build_workflow_version_code_path(
+        tmp_path, _KEY.project, _KEY.name, record.version.code_hash
+    ).write_text("# written over\n", encoding="utf-8")
+
+    # Act
+    with pytest.raises(CorruptRecordError):
+        projects.rename(_KEY.project, "Zenith")
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, _git_rename.build_intent_ref(_KEY.project)) is None
+    assert _json_rename.list_intents(tmp_path) == []
+    assert (projects.exists(_KEY.project), projects.exists("Zenith")) == (True, False)
+    # A build of the warehouse still works, because there is no intent to finish.
+    _build_projects(tmp_path)

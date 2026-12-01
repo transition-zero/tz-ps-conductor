@@ -40,10 +40,17 @@ export function ExportMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				disabled={disabled}
-				render={<Button variant="ghost" size="default" />}
+				render={
+					<Button
+						variant="ghost"
+						size="default"
+						title={t`Export`}
+						className="@max-sm/toolbar:px-1.5"
+					/>
+				}
 			>
 				<Download />
-				{t`Export`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 				<ChevronDown className="size-3.5 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">
