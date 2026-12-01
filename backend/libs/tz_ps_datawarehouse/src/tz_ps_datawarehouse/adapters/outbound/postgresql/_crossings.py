@@ -25,6 +25,7 @@ from tz_ps_expression_sql import (
 from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
     build_aggregate_answer,
@@ -37,7 +38,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _create_wanted_table,
     _open_connection,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension import load_postgres
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 

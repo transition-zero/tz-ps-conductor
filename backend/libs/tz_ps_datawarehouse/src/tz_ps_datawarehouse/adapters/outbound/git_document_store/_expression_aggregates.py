@@ -27,6 +27,7 @@ from tz_ps_expression_sql import (
 from tz_ps_models import SeriesIdentity
 from tz_ps_models.float_array import build_float_array
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
     build_aggregate_answer,
@@ -40,7 +41,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
     read_series_length,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import MisindexedMeasureError
 

@@ -12,6 +12,8 @@ from pathlib import Path
 
 from tz_ps_duckdb_filesystem import build_connection_settings
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
+
 DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Measured: 110 million rows peak at 1.69 GB of process memory under this cap."""
 
@@ -36,12 +38,7 @@ class DuckdbLimits:
 
         Whole statements, not pairs: a caller that quoted the value itself would break on
         a storage root holding a quotation mark.
-
-        The quoting is an adapter's, and importing this package must load no driver, so the
-        import sits inside the call.
         """
-        from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
-
         return tuple(
             f"SET {setting}={encode_sql_literal(value)}"
             for setting, value in build_connection_settings(self.memory_limit_bytes, spilling)

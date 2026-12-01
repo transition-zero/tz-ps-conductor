@@ -27,6 +27,7 @@ from tz_ps_models.float_array import build_float_array, serialize_json_numbers
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeries,
     MisindexedSeriesError,
@@ -37,7 +38,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_view import (
     create_series_view,
     write_partitions,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 

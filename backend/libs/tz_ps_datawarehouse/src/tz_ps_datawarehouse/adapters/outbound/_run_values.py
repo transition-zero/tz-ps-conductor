@@ -26,8 +26,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 if TYPE_CHECKING:
