@@ -144,8 +144,8 @@ from a component that stores no series at all, which takes its one number instea
 A stored series that holds one timestep of the horizon twice is refused, not read. That is
 the one shape a statement cannot answer the way a read of the values answers it: the read
 puts each value at the place its index names, so one of the two wins, where the statement
-reads both as cells and adds them. `backend/CLAUDE.md` holds the rule that such a series is
-refused, and `read_series_arrays` keeps it. The check costs one group for each series the
+reads both as cells and adds them, so `read_series_arrays` refuses such a series rather
+than reading it. The check costs one group for each series the
 formula reads.
 
 Nothing else about a series' rows is refused, because the engine's own read of a value

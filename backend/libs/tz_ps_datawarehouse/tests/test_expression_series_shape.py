@@ -2,7 +2,7 @@
 
 A read of the values puts each at the place its index names, so one of the two wins; one
 aggregate reads both as cells and adds them. Neither answer is the other's, so the read is
-refused, which is the rule `backend/CLAUDE.md` holds and `read_series_arrays` keeps. The
+refused, which is what `read_series_arrays` does with such a series. The
 engine's own read of a value query keeps no such rule: it copies the rows into a handover
 and places them (`read_staged_series`), so it answers a number for this file.
 

@@ -258,8 +258,8 @@ def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: Aggregat
 
     That is the one shape a statement cannot answer as a read of the values answers it: a
     read puts each value at the place its index names, so one of the two wins, where a
-    statement reads both as cells and adds them. `backend/CLAUDE.md` holds the rule that
-    such a series is refused, not read, and `read_series_arrays` refuses it. The engine's
+    statement reads both as cells and adds them, so `read_series_arrays` refuses such a
+    series rather than reading it. The engine's
     own read of a value query does not: it copies the rows into a handover and puts each
     value at its index (`read_staged_series`), so it answers a number for this file where
     this read answers a refusal. Nothing else here is refused, because everything else the
