@@ -3360,7 +3360,63 @@ test("a count does not wait behind the charts' queue", async () => {
 	).toBeTruthy();
 });
 
-test("the chart's request waits 300 ms after the last change in the Filters tab, and goes once", async () => {
+test("a burst of ticks in the picker saves once and sends one chart request, 300 ms after the last", async () => {
+	// Arrange
+	withFilter([row("carrier", [])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	const dialog = await picker(drawer, "Carrier values");
+	await within(dialog).findByRole("checkbox", { name: "coal" });
+	let writes = 0;
+	const filterOf = ({ lists }: ReturnType<typeof useChartLists.getState>) =>
+		JSON.stringify(lists.gb?.zonal?.[0]?.filter);
+	onTestFinished(
+		useChartLists.subscribe((state, held) => {
+			if (filterOf(state) !== filterOf(held)) writes++;
+		}),
+	);
+	const counts = () =>
+		bodies.filter(
+			(body) =>
+				body.aggregate === "count" &&
+				(body.group_by ?? []).length === 0 &&
+				(body.filter?.conditions?.length ?? 0) > 0,
+		).length;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	// Act
+	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
+	await act(() => vi.advanceTimersByTime(200));
+	await settle();
+	fireEvent.click(within(dialog).getByRole("checkbox", { name: "solar" }));
+	await act(() => vi.advanceTimersByTime(299));
+	await settle();
+	const early = {
+		ticked: within(dialog).getByRole("checkbox", { name: "solar" }),
+		writes,
+		counts: counts(),
+		sent: sentFilters().filter(Boolean),
+	};
+	await act(() => vi.advanceTimersByTime(1));
+	await settle();
+
+	// Assert
+	expect(early.ticked).toBeChecked();
+	expect(early).toMatchObject({ writes: 0, counts: 0, sent: [] });
+	expect(writes).toBe(1);
+	expect(counts()).toBe(1);
+	expect(sentFilters().filter(Boolean)).toEqual([
+		{
+			component_type: "Generator",
+			match: "all",
+			conditions: [
+				{ key: "carrier", operator: "in", values: ["coal", "solar"] },
+			],
+		},
+	]);
+});
+
+test("closing the picker saves its ticks at once", async () => {
 	// Arrange
 	withFilter([row("carrier", [])]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -3371,31 +3427,15 @@ test("the chart's request waits 300 ms after the last change in the Filters tab,
 
 	// Act
 	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
-	await act(() => vi.advanceTimersByTime(200));
-	await settle();
-	const counted = bodies.some(
-		(body) =>
-			body.aggregate === "count" &&
-			(body.group_by ?? []).length === 0 &&
-			body.filter?.conditions?.[0]?.values?.join() === "coal",
-	);
-	fireEvent.click(within(dialog).getByRole("checkbox", { name: "solar" }));
-	await act(() => vi.advanceTimersByTime(299));
-	await settle();
-	const early = sentFilters().filter(Boolean);
-	await act(() => vi.advanceTimersByTime(1));
+	fireEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 	await settle();
 
 	// Assert
-	expect(counted).toBe(true);
-	expect(early).toEqual([]);
 	expect(sentFilters().filter(Boolean)).toEqual([
 		{
 			component_type: "Generator",
 			match: "all",
-			conditions: [
-				{ key: "carrier", operator: "in", values: ["coal", "solar"] },
-			],
+			conditions: [{ key: "carrier", operator: "in", values: ["coal"] }],
 		},
 	]);
 });
@@ -3483,40 +3523,24 @@ test("on an earlier version Customise's Reset to preset is off while the card ha
 	).toBeDisabled();
 });
 
-test("a filter cleared and then filled within the pause never sends the rows it cleared", async () => {
+test("the and/or pill and Clear all send at once", async () => {
 	// Arrange
-	withFilter([row("carrier", ["coal"])]);
+	withFilter([row("carrier", ["coal"]), row("bus", ["b1"])]);
 	await renderWithRouter({ initialLocation: PAGE });
-	await card("Installed capacity by carrier for coal");
+	const drawer = await filtersTab(/^Installed capacity by carrier/);
 	await waitFor(() => expect(sentFilters().length).toBeGreaterThan(0));
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-	const owner = { project: "gb", name: "zonal", framework: "pypsa" };
 
 	// Act
-	act(() =>
-		updateChart(owner, "installed-capacity", {
-			filter: { match: "all", conditions: [] },
-		}),
-	);
-	await act(() => vi.advanceTimersByTime(100));
-	act(() =>
-		updateChart(owner, "installed-capacity", {
-			aggregate: "mean",
-			filter: { match: "all", conditions: [row("bus", ["b1"])] },
-		}),
-	);
-	await act(() => vi.advanceTimersByTime(100));
+	fireEvent.click(within(drawer).getByRole("button", { name: "and" }));
+	await settle();
+	const joined = sentFilters().at(-1)?.match;
+	fireEvent.click(within(drawer).getByRole("button", { name: "Clear all" }));
 	await settle();
 
 	// Assert
-	expect(
-		bodies
-			.filter(
-				({ aggregate, expression }) =>
-					aggregate === "mean" && expression === "Generator.p_nom",
-			)
-			.map(({ filter }) => filter),
-	).toEqual([undefined]);
+	expect(joined).toBe("any");
+	expect(sentFilters().at(-1)).toBeUndefined();
 });
 
 test("a number row with a box that holds no number says it is not applied, beside the box", async () => {
@@ -3553,6 +3577,37 @@ test("the number box saves what is typed once typing pauses, not on each key", a
 	expect(box).toHaveValue("250");
 	expect(saved()).toEqual([]);
 	await waitFor(() => expect(saved()).toEqual(["250"]));
+});
+
+test("the number box saves 300 ms after the last key, though its card redraws meanwhile", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier");
+	await addFilter(drawer, /^Capacity p_nom/);
+	const box = within(drawer).getByRole("textbox", { name: "Capacity" });
+	const saved = () =>
+		useChartLists
+			.getState()
+			.lists.gb?.zonal?.flatMap(({ filter }) => filter.conditions)[0]?.values;
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+
+	// Act
+	fireEvent.change(box, { target: { value: "250" } });
+	await act(() => vi.advanceTimersByTime(200));
+	act(() =>
+		updateChart(
+			{ project: "gb", name: "zonal", framework: "pypsa" },
+			"installed-capacity",
+			{ type: "bar" },
+		),
+	);
+	await act(() => vi.advanceTimersByTime(99));
+	const early = saved();
+	await act(() => vi.advanceTimersByTime(1));
+
+	// Assert
+	expect(early).toEqual([]);
+	expect(saved()).toEqual(["250"]);
 });
 
 test("each option announces its count, a spaced value, a value at 0 and a saved value the version lacks among them", async () => {
@@ -3981,7 +4036,7 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 	expect(saved?.filter.conditions).toEqual([row("carrier", ["solar"])]);
 });
 
-test("Full view waits out the same 300 ms as the card in the list", async () => {
+test("Full view sends the same saved filter as the card in the list", async () => {
 	// Arrange
 	withFilter([row("carrier", [])]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -3992,20 +4047,23 @@ test("Full view waits out the same 300 ms as the card in the list", async () => 
 		"button",
 		{ name: "Full view" },
 	);
+	const before = bodies.length;
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
 	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
 	fireEvent.click(full);
-	await act(() => vi.advanceTimersByTime(299));
-	await settle();
-	const early = sentFilters().filter(Boolean);
-	await act(() => vi.advanceTimersByTime(1));
+	await act(() => vi.advanceTimersByTime(300));
 	await settle();
 
 	// Assert
-	expect(early).toEqual([]);
-	expect(sentFilters().filter(Boolean).length).toBeGreaterThan(0);
+	const after = bodies
+		.slice(before)
+		.filter(({ expression }) => expression === "Generator.p_nom");
+	expect(after).not.toHaveLength(0);
+	expect(after.map(({ filter }) => filter?.conditions?.[0]?.values)).toEqual(
+		after.map(() => ["coal"]),
+	);
 });
 
 test("closed controls describe what they hold: the operator, the values and the unit", async () => {
