@@ -9,7 +9,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import duckdb
 import numpy as np
 from tz_ps_expressions import (
     MAX_EXPRESSION_CELLS,
@@ -51,10 +50,20 @@ _VALUES = "values"
 _FRAMEWORK_NAME = "framework_name"
 _TIMESTEPS = "timesteps"
 
-_REFUSALS = (ValueError, RuntimeError, duckdb.Error)
-"""What a figure the write cannot answer raises: the engine's own refusals and a missing
-value source are ValueError and RuntimeError, and a measure read that outgrows its memory
-limit is DuckDB's. A refusal stores "not worked out" and never fails the write."""
+
+def _list_refusals() -> tuple[type[BaseException], ...]:
+    """What a figure the write cannot answer raises: the engine's own refusals and a value
+    the source does not hold are ValueError and RuntimeError, and a measure read that
+    outgrows its memory limit is DuckDB's. A refusal stores "not worked out" and never
+    fails the write.
+
+    DuckDB is imported here, not at module level: building a warehouse must load no driver,
+    which `tests/test_import_isolation.py` holds. An `except` clause reads this only when
+    something raises.
+    """
+    import duckdb
+
+    return (ValueError, RuntimeError, duckdb.Error)
 
 
 def build_figure_key(name: str) -> str:
@@ -243,7 +252,7 @@ def _build_stored_figure(
             )
             return StoredFigure(None, 0, digest)
         return _calculate_stored_figure(figure, expression, source, framework, digest)
-    except _REFUSALS as refusal:
+    except _list_refusals() as refusal:
         logger.warning("figure %r is not worked out: %s", figure.name, refusal)
         return StoredFigure(None, 0, digest)
 
