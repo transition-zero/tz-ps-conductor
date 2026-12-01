@@ -1,0 +1,59 @@
+version = 1
+
+# Files that are not under the repository's Apache-2.0 licence. #2832 records where each
+# came from. Within this file the last annotation that matches a file wins, so each
+# specific file is listed after any broader pattern that also matches it.
+
+[[annotations]]
+path = [
+    "docs/examples/pypsa/**/*.ipynb",
+    "backend/tests/fixtures/pypsa_examples/ac_dc_meshed.nc",
+    "backend/tests/fixtures/pypsa_examples/model_energy.nc",
+    "backend/tests/fixtures/pypsa_examples/storage_hvdc.nc",
+    "backend/tests/fixtures/example_3.nc",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "PyPSA Contributors (https://github.com/PyPSA/PyPSA); adapted by TransitionZero"
+SPDX-License-Identifier = "CC-BY-4.0"
+
+[[annotations]]
+path = "backend/tests/fixtures/pypsa_examples/scigrid_de.nc"
+precedence = "aggregate"
+SPDX-FileCopyrightText = [
+    "PyPSA Contributors (https://github.com/PyPSA/PyPSA); adapted by TransitionZero",
+    "SciGRID, DLR Institute for Networked Energy Systems",
+    "OpenStreetMap contributors (https://www.openstreetmap.org/copyright)",
+]
+SPDX-License-Identifier = "CC-BY-4.0 AND ODbL-1.0"
+
+[[annotations]]
+path = "backend/tests/fixtures/pypsa_examples/three_node_cem/p_set.csv"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Australian Energy Market Operator (AEMO)"
+SPDX-License-Identifier = "LicenseRef-AEMO-Copyright-Permissions"
+
+[[annotations]]
+path = "backend/tests/fixtures/pypsa_examples/sector_coupling_single_node/temperature.csv"
+precedence = "aggregate"
+SPDX-FileCopyrightText = "Renewables.ninja (https://www.renewables.ninja)"
+SPDX-License-Identifier = "CC-BY-NC-4.0"
+
+[[annotations]]
+path = "backend/tests/fixtures/calliope/urban_scale.nc"
+precedence = "aggregate"
+SPDX-FileCopyrightText = [
+    "Calliope contributors (https://github.com/calliope-project/calliope)",
+    "Renewables.ninja (https://www.renewables.ninja), the PV series",
+]
+SPDX-License-Identifier = "Apache-2.0 AND CC-BY-NC-4.0"
+
+[[annotations]]
+path = [
+    "docs/examples/pypsa/README.md",
+    "docs/examples/pypsa/COVERAGE.md",
+    "backend/tests/fixtures/pypsa_examples/README.md",
+    "backend/tests/fixtures/calliope/README.md",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "TransitionZero"
+SPDX-License-Identifier = "Apache-2.0"
