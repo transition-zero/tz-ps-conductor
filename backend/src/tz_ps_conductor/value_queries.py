@@ -166,10 +166,7 @@ def read_grouped_values(
     return GroupedValues(
         version_id=record.version.version_id,
         results_run_id=run_id
-        if isinstance(run_id, str)
-        and is_solved
-        and not is_count
-        and has_result_reference(expression, values)
+        if isinstance(run_id, str) and is_solved and has_result_reference(expression, values)
         else None,
         expression=query.expression,
         unit=None if is_count else _find_unit(expression, values, framework),
@@ -212,7 +209,13 @@ def _validate_keys_of_references(
     expression: Expression, values: VersionValues, query: ValueQuery, framework: str
 ) -> None:
     """An answer with no components reads no key, so nothing else checks one."""
-    read = tuple(dict.fromkeys(found.component_type for found in iterate_references(expression)))
+    read = tuple(
+        dict.fromkeys(
+            found.component_type
+            for found in iterate_references(expression)
+            if not is_one_name(found.filters)
+        )
+    )
     for key in _list_keys(query):
         _validate_key(key, read, values, framework)
 
@@ -224,7 +227,7 @@ def _build_filter_count(
     query: ValueQuery,
     record: NetworkRecord,
 ) -> GroupedValues:
-    """Reads only the keys and builds no grid, so it takes no evaluation lock."""
+    """Reads only the keys and builds no grid."""
     for key in _list_keys(query):
         _validate_key(key, (component_type,), values, record.framework_name)
     matched = tuple(sorted(names))

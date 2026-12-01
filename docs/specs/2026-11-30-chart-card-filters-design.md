@@ -152,13 +152,18 @@ field and one aggregate. Nothing else in the request or the answer changes.
 - **`values`** are written as the route writes a key's `values` in its answer. A client
   can send back what a count answered, and a yes/no value needs no other type. A
   comparison holds exactly one value, a number written as text (`"100"`).
+- **`null` in the `values`** of `in` or `not in` stands for a component that holds no
+  value for the key. `in` then keeps such a component, and `not in` leaves it out.
 - **An empty `conditions` list keeps every component.** That is how the match line
   counts its denominator.
+- **A filter reads active components only,** as a chart does. So the match line and the
+  picker count active components, and an inactive one is in neither.
 - **`aggregate: "count"`** answers how many matched components fall in each group, and
   `expression` may then be left out. The answer has the usual shape:
   - one series of counts, with `unit` null and `varies_over_time` false;
   - `expression` echoes the query's, so `""` when it was left out.
-  - `time` and `split_by_sign` are refused with `count`.
+  - `time`, `over_time`, a `time` key in `group_by` and `split_by_sign` are refused
+    with `count`.
   - With an expression, a component of the formula counts once if it holds a value in
     any time step, and the formula is worked out as a chart's is.
 
@@ -180,21 +185,24 @@ field and one aggregate. Nothing else in the request or the answer changes.
 - a key the type does not hold, or a key with a second step;
 - a comparison on a text or yes/no key, `in` or `not in` on a number key, a comparison
   without exactly one numeric value, or a key that can vary over time;
-- a `filter.component_type` the formula does not read;
-- `count` with neither an expression nor a filter.
+- a `filter.component_type` the formula does not read. The type must be written in
+  the formula: `congestion_rent()` reads only lines but names no type, so a `Line`
+  filter needs `congestion_rent(Line)`;
+- `count` with neither an expression nor a filter, or with `time`, `over_time` or a
+  `time` key in `group_by`.
 
 ### How the server answers it
 
 1. **Resolve the filter to a set of component names.**
-   - For each condition, it reads the key's value for every component of the type,
-     through the same `VersionValues.read_references` the grouping already uses.
-     `bus.location` takes two reads: Generator's `bus`, then Bus's `location`.
-   - It keeps the names whose value is in the condition's `values` as a `frozenset`.
-     `not in` is every name minus those.
-   - **A comparison** goes through the PyPSA selection code that already compares
-     numbers (`_is_within` in `tz_ps_pypsa/network_lookup.py`): `list_matches` of a
-     one-filter selection gives its names. That code also refuses a key that varies over
-     time and a comparison on text.
+   - **Every operator** goes through the PyPSA selection code
+     (`tz_ps_pypsa/network_lookup.py`): `list_matches` of a one-filter selection gives
+     the condition's names as a `frozenset`. That code follows the step of
+     `bus.location` from Generator's `bus` to Bus's `location`.
+   - The route refuses, before the read, a key that varies over time, a comparison on
+     text and `in` or `not in` on a number.
+   - `!=` drops the components that hold no value, which the selection would keep.
+   - A `null` among the `values` adds the components that hold no value to `in`, and
+     takes them from `not in`.
    - `all` intersects the sets of the conditions, and `any` unites them.
 2. **A count with no expression stops here.** It groups the matched names by the keys
    and answers.
@@ -420,7 +428,9 @@ title is the base while the card is otherwise uncustomised.
 
 ### 2. Frontend: the Filters tab, counts and words
 
-Everything under [The frontend](#the-frontend), in one PR.
+Everything under [The frontend](#the-frontend), in one PR. The picker does not offer
+`active` as a key: a filter reads active components only, so `active` could only ever
+be true.
 
 ## Why this is not trivial
 
