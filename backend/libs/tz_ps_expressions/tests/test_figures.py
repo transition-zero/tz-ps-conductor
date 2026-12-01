@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import string
 from dataclasses import replace
 
 import pytest
@@ -111,3 +113,15 @@ def test_the_hash_stays_while_the_expression_stays() -> None:
     figure = FIGURES[0]
 
     assert figure.hash_expression() == replace(figure, unit="kg").hash_expression()
+
+
+@pytest.mark.parametrize("figure", FIGURES, ids=lambda figure: figure.name)
+def test_the_hash_is_a_sha_256_digest_in_hex_with_no_prefix(figure: Figure) -> None:
+    """A stored figure whose hash does not match the registry's reads as absent, so a
+    change of digest or of spelling makes every stored figure unreadable."""
+    found = figure.hash_expression()
+
+    assert found == hashlib.sha256(figure.expression.encode()).hexdigest()
+    assert len(found) == 64
+    assert found == found.lower()
+    assert all(character in string.hexdigits for character in found)

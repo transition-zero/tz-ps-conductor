@@ -186,14 +186,14 @@ def list_framework_measures(framework: str) -> list[Measure]:
     return list_provided(MEASURES, framework)
 
 
-class FrameworkKeyed(Protocol):
+class _FrameworkKeyed(Protocol):
     # A read-only property, not an attribute: a frozen dataclass cannot satisfy a
     # Protocol that declares a settable one.
     @property
     def frameworks(self) -> frozenset[str]: ...
 
 
-_Declared = TypeVar("_Declared", bound=FrameworkKeyed)
+_Declared = TypeVar("_Declared", bound=_FrameworkKeyed)
 
 
 def list_provided(declared: tuple[_Declared, ...], framework: str) -> list[_Declared]:

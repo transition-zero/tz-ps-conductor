@@ -3893,7 +3893,7 @@ def get_framework_figures(
 ) -> schemas.FrameworkFigures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkFigures(
-        figures=[_build_figure_description(held) for held in list_framework_figures(found.name)]
+        figures=[_build_figure_description(figure) for figure in list_framework_figures(found.name)]
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)

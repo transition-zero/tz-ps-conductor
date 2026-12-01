@@ -945,9 +945,7 @@ def test_a_scalar_figure_s_declared_query_is_answered_on_a_solved_network(
     client: TestClient, solved: str, name: str
 ) -> None:
     """The expression the figures read gives, sent as it describes, answers a number rather
-    than a refusal or a gap. That a scalar figure reduces its own cells is held by
-    ``test_a_scalar_figure_s_whole_expression_reduces_both_axes``, not here: this route
-    answers one number for an unreduced formula too, once ``group_by`` is empty."""
+    than a refusal or a gap."""
     # Arrange
     figure = _read_figure(client, name)
     assert figure["group_by"] is None

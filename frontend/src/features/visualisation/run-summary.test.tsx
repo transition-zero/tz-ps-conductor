@@ -199,7 +199,7 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 		/>,
 	);
 
-	// Assert. This proves the client asked for the Calliope figures, not PyPSA's.
+	// Assert
 	await waitFor(() => expect(asked).toContain("calliope"));
 	await waitFor(async () =>
 		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
@@ -325,7 +325,8 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 });
 
 test("the tiles are the figures the server declares, not a list the app holds", async () => {
-	// Arrange. A formula and a unit the app has never held, so a hardcoded client fails.
+	// Arrange
+	// A formula and a unit the app has never held, so a hardcoded client fails.
 	const INVENTED = "sum(Generator.p_nom)";
 	figures = { [INVENTED]: 7.5 };
 	server.use(
@@ -358,7 +359,8 @@ test("the tiles are the figures the server declares, not a list the app holds", 
 });
 
 test("a grouped figure and an input figure draw no tile here", async () => {
-	// Arrange. Curtailment must draw, so the absence checks run after the list arrived.
+	// Arrange
+	// Curtailment must draw, so the absence checks run after the list arrived.
 	server.use(
 		getGetFrameworkFiguresMockHandler({
 			figures: [
