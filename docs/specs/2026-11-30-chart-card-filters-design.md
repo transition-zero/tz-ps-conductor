@@ -295,9 +295,10 @@ filter: {
     mode, and "2 of 13 selected" in "or" mode, where the counts ignore the other rows.
 - **On an earlier version,** every control is disabled.
 - **On a card that reads several types,** the Filters tab is disabled with its reason.
-- **On a network that is not PyPSA,** the Filters tab is hidden and no filter is sent,
-  read from the network's `framework`. This is an exception to the Capabilities rule,
-  recorded in the root `CLAUDE.md`.
+- **On a network that is not PyPSA,** the Filters tab is hidden: Customise shows only
+  its Chart form, without tabs. No filter is sent, and the badge, the dot and its
+  tooltip count no saved row. It is read from the network's `framework`, an exception
+  to the Capabilities rule recorded in the root `CLAUDE.md`.
 
 ### Counts
 
@@ -349,6 +350,9 @@ title is the base while the card is otherwise uncustomised.
   one starting "excluding" with ", ". A "where …" clause takes ", " after another
   clause, and so does the clause after it. A bus or end clause labelled with its field
   takes ", " after the first clause.
+- **In "and" mode, consecutive "where …" clauses share one "where"** and join with
+  "and": "where from bus country is DE and to bus country is FR". "Or" mode keeps its
+  "where …, or …" form.
 - **Value names:** a carrier is its `nice_name` in lower case, falling back to its
   name. Other values are written as stored.
 - **Nouns:** the plural is the field's display name in lower case plus "s", with a small
