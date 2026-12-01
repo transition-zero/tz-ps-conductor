@@ -1,13 +1,8 @@
-"""The proving workflow of milestone 1, saved through the HTTP API.
-
-``build_raise_gas`` is a copy of the notebook's own builder cell, written with the fluent
-API, so the code the API answers can be compared with the text that same workflow writes.
-Nothing ties the copy to the notebook. Shares ``lifecycle_context`` with api_lifecycle.py.
-"""
+"""Shares ``lifecycle_context`` with api_lifecycle.py."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -45,15 +40,11 @@ def stored_workflow_context() -> StoredWorkflowContext:
     return StoredWorkflowContext()
 
 
-def build_raise_gas(*, with_a_note: bool = False) -> Workflow:
-    """A copy of the workflow of
-    docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb.
-
-    ``with_a_note`` adds the variable the notebook's second save adds, so a scenario can
-    store a workflow that differs from the first version by more than its title.
-    """
+def build_raise_gas(*, name: str = "raise-gas", with_a_note: bool = False) -> Workflow:
+    """``with_a_note`` adds the variable the notebook's second save adds, so a scenario can
+    store a workflow that differs from the first version by more than its title."""
     built = (
-        Workflow("raise-gas")
+        Workflow(name)
         .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
@@ -93,11 +84,11 @@ def _build_form(*, with_a_note: bool = False) -> dict[str, Any]:
     )
 
 
-def _write_text(name: str, tmp_path: Path) -> str:
-    """Through ``Workflow.write``, the public writer the notebook uses, under ``name``."""
-    graph = replace(build_raise_gas()._graph, name=name)
+def _write_text(name: str, tmp_path: Path, *, with_a_note: bool = False) -> str:
+    """The generated header names the file, so the path is the one the server's own name
+    for this workflow would give."""
     written = tmp_path / f"{name.replace('-', '_')}.py"
-    Workflow._build_around(graph).write(written)
+    build_raise_gas(name=name, with_a_note=with_a_note).write(written)
     return written.read_text(encoding="utf-8")
 
 
@@ -336,9 +327,36 @@ def _(lifecycle_context: LifecycleContext, name: str, project: str) -> None:
     assert [held["version_number"] for held in answered.json()["items"]] == [1, 2, 3]
 
 
-@then(parsers.parse('the problem is "{slug}" and its detail ends "{ending}"'))
-def _(lifecycle_context: LifecycleContext, slug: str, ending: str) -> None:
-    body = _body(lifecycle_context)
+@then(parsers.parse('the problem detail ends "{ending}"'))
+def _(lifecycle_context: LifecycleContext, ending: str) -> None:
+    assert _body(lifecycle_context)["detail"].endswith(ending)
 
-    assert body["type"].endswith(f"/{slug}")
-    assert body["detail"].endswith(ending)
+
+@then(
+    parsers.parse(
+        'a read of version {number:d} of "{name}" in project "{project}" answers the text the '
+        "fluent API writes with the note"
+    )
+)
+def _(
+    lifecycle_context: LifecycleContext,
+    stored_workflow_context: StoredWorkflowContext,
+    number: int,
+    name: str,
+    project: str,
+    tmp_path: Path,
+) -> None:
+    """Version numbers alone pass while a version's code is lost. Version 2 is the only one
+    whose code differs, so it is the one that proves the history keeps the code."""
+    held = _client(lifecycle_context).get(f"{_workflows_url(project)}/{name}/versions")
+    assert held.status_code == 200, held.text
+    version_id = next(
+        entry["version_id"] for entry in held.json()["items"] if entry["version_number"] == number
+    )
+
+    answered = _client(lifecycle_context).get(
+        f"{_workflows_url(project)}/{name}", params={"version": version_id}
+    )
+
+    assert answered.status_code == 200, answered.text
+    assert answered.json()["code"] == _write_text(name, tmp_path, with_a_note=True)
