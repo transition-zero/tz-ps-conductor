@@ -267,7 +267,6 @@ export function Customise(props: CustomiseProps) {
 function CustomiseDrawer({
 	open,
 	onOpenChange,
-
 	folded = false,
 	...props
 }: CustomiseOptionsProps & {
@@ -380,6 +379,7 @@ function CustomiseOptions({
 	onApplyFormula,
 	refusal,
 	readOnly = false,
+	filtersAsked,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -424,6 +424,12 @@ function CustomiseOptions({
 		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
+	// Add a filter on an open drawer switches it to Filters, where the focus goes too.
+	const tabsRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (filtersAsked)
+			tabsRef.current?.querySelector<HTMLElement>("[data-add-filter]")?.focus();
+	}, [filtersAsked]);
 	const solved = network.results_run_id != null;
 	const unfit = unfilterable(settings);
 	const filterable = unfit === undefined;
@@ -507,8 +513,9 @@ function CustomiseOptions({
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
 
-	if (writing !== undefined)
-		return (
+	// A formula draft stays mounted, hidden, while Add a filter shows the Filters tab.
+	const formula = writing !== undefined && (
+		<div className={tab === "filters" ? "hidden" : "contents"}>
 			<CustomiseFormula
 				key={session}
 				network={network}
@@ -527,9 +534,12 @@ function CustomiseOptions({
 				}
 				onClose={closeFormula}
 			/>
-		);
+		</div>
+	);
+	if (writing !== undefined && tab === "chart") return <>{formula}</>;
 	return (
 		<>
+			{formula}
 			<DrawerHeader>
 				<DrawerTitle>{t`Customise`}</DrawerTitle>
 				<DrawerClose
@@ -539,6 +549,7 @@ function CustomiseOptions({
 				</DrawerClose>
 			</DrawerHeader>
 			<Tabs
+				ref={tabsRef}
 				value={tab}
 				onValueChange={(next) => onTab(next as CustomiseTab)}
 				className="min-h-0 flex-1 gap-0"

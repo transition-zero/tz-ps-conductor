@@ -369,12 +369,12 @@ export function ChartCard({
 	const problem = problemOf(error);
 	const filterable = isFilterable(settings);
 	const typeNoun = typePlural(catalogue.framework, settings.componentType);
-	// A filter that keeps no component answers no rows; one whose components hold no
-	// value answers rows of nulls, which is Nothing to chart.
+	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
+	// over no component type. One whose components hold no value is Nothing to chart.
 	const noRows =
 		query.data !== undefined &&
 		!query.isPlaceholderData &&
-		query.data.series.length === 0;
+		(query.data.series.length === 0 || query.data.component_types.length === 0);
 	let state: ReactNode = null;
 	if (settings.value === null)
 		state = (
