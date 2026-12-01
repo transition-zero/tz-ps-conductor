@@ -627,11 +627,11 @@ and a preset is a separate feature.
   their tests.
 - **The measures of a version on PostgreSQL,** which #2794 covers, and which the CO₂ figure
   needs on that backend.
-- **The warehouse needs a dependency on `tz_ps_expressions`.**
-  `libs/tz_ps_datawarehouse/pyproject.toml` declares none, and the hook of part 3 imports
-  the registry and the value source. `backend/CLAUDE.md` says the owner confirms a new
-  runtime dependency, with the group and the reason, so part 3 asks before it edits that
-  file. Size: one line.
+- **The warehouse takes a dependency on `tz_ps_expressions`** (owner, 2026-12-01).
+  `libs/tz_ps_datawarehouse/pyproject.toml` declares none today, and the hook of part 3
+  imports the registry and the value source. It is a runtime dependency, in
+  `[project.dependencies]`, because the hook is on the write path that every save takes.
+  Size: one line.
 - **`RunValuesReader` is declared twice.** `tz_ps_expressions.version_values` holds one, and
   `tz_ps_runner.fold` holds the same alias. The move of decision 20 did not make the second
   one, and `tz_ps_runner` declares no dependency on `tz_ps_expressions`, so one import would
