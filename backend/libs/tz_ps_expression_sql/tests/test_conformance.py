@@ -57,6 +57,9 @@ FORMULAS = [
     "min(Generator.p_nom - Generator.p_nom)",
     "max(Generator.p_nom - Generator.p_nom)",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
+    "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
+    "max(where(1 > 2, 1 / 0) + Generator.p)",
+    "sum(Generator.p + where(1 < 0, 1 / 0))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
@@ -66,6 +69,9 @@ The five that read `Generator.p_nom - Generator.p_nom` make a NaN, because g3's 
 is an infinity. numpy answers false for every comparison that reads a NaN, and true for
 `not equal`, where DuckDB holds a NaN above every number and two NaNs equal; and numpy's
 `min` answers the NaN where DuckDB's own skips it.
+
+Three divide two numbers under a condition that reads no component. The condition holds
+for no cell, so neither path refuses them.
 
 Four more hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
 component that stores no series and one that stores a series of nothing but gaps. The two

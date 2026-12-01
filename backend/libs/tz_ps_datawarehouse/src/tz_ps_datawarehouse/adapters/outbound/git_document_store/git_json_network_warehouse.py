@@ -129,8 +129,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    build_wanted_partitions,
     holds_a_measure,
-    list_wanted_partitions,
     read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
@@ -1411,7 +1411,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=list_wanted_partitions(plan, document),
+                wanted=build_wanted_partitions(plan, document),
             )
             run_values = (
                 _git.find_run_values(self._root, commit_sha, Path(scratch))

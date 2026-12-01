@@ -1,4 +1,4 @@
-"""A measure one component holds once for each bus it connects.
+"""How this adapter reads the rows of a measure.
 
 The declared measures table holds one row per component, measure and timestep, so this
 adapter adds those rows up before a statement reads them. The expression engine reads
@@ -8,6 +8,7 @@ different number if they are read apart.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -156,6 +157,36 @@ def _write_irregular_run_values(path: Path) -> Path:
     return held
 
 
+def _write_run_values_holding(path: Path, value: float | None, step: int) -> Path:
+    """Line one's revenue, with ``value`` at ``step`` and 2.0 at every other timestep. A
+    None leaves that timestep out of the file."""
+    import duckdb
+
+    rows: list[_Row] = [
+        ("measure", "revenue", "Line", "one", BUSES[0], held, 2.0)
+        for held in range(TIMESTEPS)
+        if held != step
+    ]
+    if value is not None:
+        rows.append(("measure", "revenue", "Line", "one", BUSES[0], step, value))
+    rows.append(("measure", "revenue", "Line", "one", BUSES[0], None, 2.0 * TIMESTEPS))
+    held = path / "run_values.parquet"
+    with duckdb.connect() as connection:
+        declared = ", ".join(f"{column} {_COLUMN_TYPES[column]}" for column in RUN_VALUES_COLUMNS)
+        connection.execute(f"CREATE TABLE held ({declared})")
+        connection.executemany("INSERT INTO held VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+        connection.execute(f"COPY held TO '{held.as_posix()}' (FORMAT parquet)")
+    return held
+
+
+def _read_file(text: str, root: Path, run_values: Path) -> tuple[float | None, bool]:
+    limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
+    answer = read_expression_aggregate(
+        _build_plan(text), {}, StoredSeries(root / "series", limits), run_values, limits
+    )
+    return answer.value, answer.is_held
+
+
 def _build_plan(text: str) -> AggregatePlan:
     plan = build_aggregate_plan(parse_derived_value(text), _Facts())
     assert not isinstance(plan, UnsupportedPart), plan.reason
@@ -215,6 +246,31 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
 
     assert answer.is_held
     assert answer.value == pytest.approx(9.0)
+
+
+def test_a_measure_value_that_is_not_a_number_is_held_as_one(tmp_path: Path) -> None:
+    """The engine holds a measure cell wherever the component holds that measure at all,
+    NaN or not, so a NaN value is a number here and not a gap. A sum over it is a NaN."""
+    run_values = _write_run_values_holding(tmp_path, math.nan, 1)
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, run_values)
+
+    assert is_held
+    assert value is not None
+    assert math.isnan(value)
+
+
+def test_a_measure_with_a_timestep_left_out_reads_the_rows_it_holds(tmp_path: Path) -> None:
+    """The declared table asks for a row at every timestep a component holds the measure
+    at, and this is what a version that breaks that gives: the engine would answer a NaN
+    here, because its own read pads the timestep and holds it. Neither measure writer of
+    this repository leaves a timestep out, so no version reaches this."""
+    run_values = _write_run_values_holding(tmp_path, None, 1)
+
+    value, is_held = _read_file("sum(revenue(Line))", tmp_path, run_values)
+
+    assert is_held
+    assert value == pytest.approx(2.0 * (TIMESTEPS - 1))
 
 
 def test_a_total_of_a_ported_measure_reads_the_sum_of_its_rows(tmp_path: Path) -> None:

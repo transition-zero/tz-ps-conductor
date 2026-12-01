@@ -22,11 +22,22 @@ MEASURES_TABLE = "expression_measures"
 ``component_type``, ``component_name``, ``name``, ``timestep_index`` and ``value``.
 ``timestep_index`` is NULL on the row holding the value's total over the horizon.
 
-An implementer must leave out a row holding no number, and must add up the several rows one
-component can hold of one measure and timestep: a framework writes a branch's flow once for
-each bus it connects, and the engine reads their sum. The adding belongs to the
-implementer, which knows how many of its rows carry a port, because a statement that added
-them itself would hold one group for every component and timestep of the network."""
+An implementer must add up the several rows one component can hold of one measure and
+timestep: a framework writes a branch's flow once for each bus it connects, and the engine
+reads their sum. The adding belongs to the implementer, which knows how many of its rows
+carry a port, because a statement that added them itself would hold one group for every
+component and timestep of the network.
+
+An implementer must also give one row for every timestep each component holds the measure
+at. The engine reads a measure a component holds at all as held at every timestep, so it
+answers a NaN where a group has a gap, and repeats a total over time for a group that holds
+a total alone. The statement reads neither of those, so a version whose rows are not dense
+answers a number where the engine answers a NaN. Both writers of this repository are dense:
+``tz_ps_solver_pypsa`` reindexes over every snapshot and fills zero, and
+``tz_ps_solver_calliope`` writes one whole grid through ``np.nan_to_num``.
+
+A NaN value is a number here, not a gap, because that is how the engine reads a measure.
+"""
 
 _COMPONENT = "component_name"
 
@@ -170,9 +181,13 @@ def _build_divisor_cells(
 
 def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
     """A division between two numbers reads no component, so it is one cell of its own
-    whatever the formula's own components are, and the engine refuses it the same way. A
-    division under a condition reads that condition's leaves, so it never comes here."""
-    return f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE})"
+    whatever the formula's own components are, and the engine refuses it the same way. Its
+    conditions read no component either, because one that read a leaf would put the
+    division on the joined path above, so they go in a WHERE with no table under it."""
+    return (
+        f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE}"
+        f"{_build_where(divisor.conditions)})"
+    )
 
 
 def _build_where(conditions: Sequence[str]) -> str:
@@ -230,8 +245,17 @@ def _build_leaf_subquery(leaf: StoredLeaf | GivenLeaf) -> str:
     if isinstance(leaf, StoredLeaf) and leaf.fallback is not None:
         return _build_leaf_with_fallback(leaf, leaf.fallback)
     columns = _build_leaf_columns(leaf)
-    held = _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
+    held = _build_held_value(leaf)
     return f"(SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {held})"
+
+
+def _build_held_value(leaf: StoredLeaf | GivenLeaf) -> str:
+    """The engine holds a series cell by ``~isnan``, and holds a measure cell wherever the
+    component holds that measure at all, NaN or not. So a NaN is a gap in a series and a
+    number in a measure."""
+    if isinstance(leaf, StoredLeaf) and leaf.is_measure:
+        return "value IS NOT NULL"
+    return _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
 
 
 def _build_leaf_with_fallback(leaf: StoredLeaf, fallback: str) -> str:

@@ -196,9 +196,7 @@ def read_expression_aggregate(
     """One formula worked out over the arrays this version holds, by unnesting them in the
     attached database, so none of a stored number becomes a Python object.
 
-    ``row_ids`` names every value row the plan's leaves could read. This warehouse keeps no
-    measure, so the measures table is there and empty, and a plan that names one holds no
-    cell.
+    ``row_ids`` names every value row the plan's leaves could read.
     """
     statement = build_aggregate_statement(plan)
     with _open_attached_without_parquet(attachment) as connection:
@@ -209,8 +207,7 @@ def read_expression_aggregate(
 
 def _create_expression_views(connection: duckdb.DuckDBPyConnection, row_ids: Sequence[int]) -> None:
     """Each array is unnested over its own length, so a gap arrives as a row holding no
-    number, which is what the series table declares. This warehouse keeps no measure, so
-    the measures view has no rows."""
+    number, which is what the series table declares."""
     rows = _build_series_rows_query(row_ids) if row_ids else build_empty_series_select()
     connection.execute(f"CREATE VIEW {SERIES_TABLE} AS {rows}")
     connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {build_empty_measures_select()}")

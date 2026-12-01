@@ -132,16 +132,25 @@ document or apart in parquet. A series carries a row for each value it holds, wi
 as NULL where it holds no number there: that row is what tells a series of nothing but gaps
 from a component that stores no series at all, which takes its one number instead.
 
-The measures table leaves out a row holding no number, and carries a row at every
-timestep a component holds the measure at: the engine reads a measure a component holds at
-all as held at every timestep, so a group with a gap in it would answer a NaN there. Both
-measure writers write a dense grid, `tz_ps_solver_pypsa` by reindexing over every snapshot
-and `tz_ps_solver_calliope` by writing one whole grid.
+The measures table carries a row at every timestep a component holds the measure at.
+The engine reads a measure a component holds at all as held at every timestep, so it
+answers a NaN where a group has a gap, and repeats a total over time for a group that holds
+a total alone. One aggregate reads neither of those, so a version whose measure rows are not
+dense answers a number where the engine answers a NaN. Both writers are dense:
+`tz_ps_solver_pypsa` reindexes over every snapshot and fills zero, and
+`tz_ps_solver_calliope` writes one whole grid through `np.nan_to_num`.
+`test_expression_measure_ports.py` holds both halves of this: a NaN value answers as the
+engine answers it, and a timestep left out answers the rows the version holds.
+
+A NaN measure value is a number and not a gap, because that is how the engine reads a
+measure. A NaN in a series is a gap, because that is how the engine reads a series.
 
 An implementer also adds up the several rows one component can hold of one measure and
-timestep, which a framework writes once for each bus a branch connects. `bus` is the only
-column of `RUN_VALUES_COLUMNS` that can repeat a component's measure, so this adapter
-decides whether to add anything up by counting each component's own buses. The adding belongs to the implementer, which knows how
+timestep, which a framework writes once for each bus a branch connects. `RUN_VALUES_COLUMNS`
+records a row's identity as its component type, its component name and its bus, so `bus` is
+the only column that can repeat a component's measure, and this adapter decides whether to
+add anything up by counting each component's own buses. A file holding two rows of one bus,
+one component and one timestep would read them apart. The adding belongs to the implementer, which knows how
 many of its rows carry a port: a statement that added them itself would hold one group for
 every component and timestep of the network, which measured at twice the memory. On a
 version with no run values the measures table is there and empty.
@@ -281,6 +290,9 @@ frontend: the route, its body and its answer are as they were.
 | A division between two numbers is refused | `test_conformance.py`: a filter that matches nothing beside `1 / 0` |
 | A measure's port rows are added however they are written | `test_expression_measure_ports.py`: a second port at one timestep alone, and absent from the totals |
 | A measure reads the file a solve wrote | `values_query.py`: three formulas over `supply` on the solved version, each both ways, and none of them zero |
+| A division between two numbers under a condition that holds for nothing | `test_conformance.py`: three formulas whose `where` reads no component |
+| A measure's NaN is a number, and a timestep left out is not padded | `test_expression_measure_ports.py` |
+| Only the series the formula reads are bound | `test_expression_inline_series.py`: by component and by attribute |
 | Only what the statement gets right is admitted | `test_subset.py`: each admitted shape, and each refusal by its reason |
 | What only the network says is refused too | `test_plan_refusals.py`: two component types, a step to a value over time, a formula reading no component; and the weighting and divisor facts a plan carries |
 | Every backend answers the same numbers | `test_warehouse_expression_aggregates.py`: one network held inline and held apart, read through git, JSON, both async wrappers and PostgreSQL |
@@ -354,10 +366,14 @@ the version stores it for in a part of its own. Reading its own rows again inste
 DuckDB hold all of them: the same read then needed more than a 64 MB cap and answered
 nothing at all, where it now answers in 0.46 s.
 
-The answer is the same number at each cap, to about 13 significant figures, and the same
-number the engine gives on the same values. The last digits move because DuckDB adds in a
-different order at each cap, which is why the conformance suites compare with a tolerance
-and not bit for bit.
+**How closely the two paths agree.** The answer is the same number at each cap, to about
+13 significant figures, and the same number the engine gives on the same values. The last
+digits move because DuckDB adds in a different order at each cap, and in another order again
+than numpy's own pairwise sum, which is why the conformance suites compare with a tolerance
+and not bit for bit. The tolerance holds for values of one scale. A formula whose terms
+cancel each other out, such as a series holding 1e16 beside 1 and -1e16, can answer a
+different number on each path by more than that tolerance, and neither answer is the more
+correct one. The port's docstring records this.
 
 The script is not committed: it is a measurement, not a test. The tests that hold the
 property are the lowered cell limit and the in-memory series read in

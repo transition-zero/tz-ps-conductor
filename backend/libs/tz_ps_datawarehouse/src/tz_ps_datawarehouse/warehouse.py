@@ -797,7 +797,9 @@ class NetworkWarehouse(Protocol):
 
         The answer must equal what ``tz_ps_expressions`` would work out from the same values,
         gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
-        is what holds the two together.
+        is what holds the two together, to a relative tolerance and not bit for bit: the two
+        add a sum up in a different order, so a formula whose terms cancel each other out can
+        answer a different number here, and neither answer is the more correct one.
 
         Raises NetworkNotFoundError if the network key does not exist,
         VersionNotFoundError if ``version_id`` names no version of this network,
