@@ -70,6 +70,47 @@ def _read_current_version(base: NetworkRef) -> str:
     return Project.get(base.project).get_network_record(base.name).version.version_id
 
 
+def test_a_network_variable_of_another_framework_is_refused(
+    workflows: ProjectWorkflows,
+) -> None:
+    """The stored run read the record for its version id alone, so it took a network of
+    another framework where a run of a builder refuses one."""
+    # Arrange
+    other = Network(name="other-framework", framework="calliope")
+    other.project_name = RUN_PROJECT
+    other.save(title="v1")
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=NetworkRef(project=RUN_PROJECT, name="other-framework"))
+
+    assert "must be a PyPSA network" in str(refused.value)
+    assert get_workflow_run_store().list() == []
+
+
+def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A rename writes no version, and ``open`` gives the builder the new name for the next
+    save. The run regenerated its text from that builder, so it recorded a code hash that
+    the version it names does not hold."""
+    # Arrange
+    first = _store(workflows)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=first.version.version_id)
+    opened = workflows.open("cut-gas")
+
+    # Act
+    run = opened.run(base=base)
+
+    # Assert
+    record = get_workflow_run_store().get(run.run_id).request
+    assert (record.workflow_version_id, record.code_hash) == (
+        opened.version.version_id,
+        opened.version.code_hash,
+    )
+
+
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:
@@ -169,6 +210,43 @@ def test_a_keyed_retry_naming_a_version_answers_the_first_run_after_it_stops_bei
 
     # Assert
     assert retried.run_id == first.run_id
+
+
+def test_a_keyed_retry_after_the_workflow_is_saved_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A run takes the version that is current when it starts, so the comparison must leave
+    the stored version out: it refused the retry for a change the caller did not make."""
+    # Arrange
+    first = _store(workflows)
+    started = first.run(base=base, idempotency_key="retry-3")
+    workflows.save(
+        _build().add_variable("note", str, default=""),
+        title="Second",
+        expected_version_id=first.version.version_id,
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run(base=base, idempotency_key="retry-3")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_value_the_type_only_takes_after_a_conversion_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A value a route took from JSON went through a lax conversion before the strict check,
+    so ``"20"`` reached a float variable as ``20.0`` and the check never saw the string."""
+    # Arrange
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=base, step_mw="20")
+
+    assert "step_mw" in str(refused.value)
+    assert get_workflow_run_store().list() == []
 
 
 def test_a_run_of_a_stored_workflow_runs_to_its_end(
