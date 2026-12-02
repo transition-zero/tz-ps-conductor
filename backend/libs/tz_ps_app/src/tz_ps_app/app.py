@@ -12,6 +12,7 @@ from starlette.routing import Match, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
+from tz_ps_http.cross_site import CrossSitePolicy
 from tz_ps_http.routes import API_PREFIX
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
@@ -51,9 +52,15 @@ class _FrontendRoute(Route):
 
 
 def build_app(
-    *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
+    *,
+    static_dir: Path | None = None,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    app = build_api_app(allowed_origins=allowed_origins, serves_mcp=serves_mcp)
+    app = build_api_app(
+        allowed_origins=allowed_origins, serves_mcp=serves_mcp, cross_site=cross_site
+    )
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))

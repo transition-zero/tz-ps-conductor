@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { DEFAULT_CHARTS, NO_FILTER } from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { toast } from "@/ui/toast";
 
@@ -11,24 +11,39 @@ type Lists = Record<string, Record<string, ChartSettings[]>>;
 export const useChartLists = create<{ lists: Lists; unsaved: boolean }>()(
 	persist(() => ({ lists: {} as Lists, unsaved: false as boolean }), {
 		name: "conductor:chart-lists",
-		version: 2,
+		version: 3,
 		partialize: ({ lists }) => ({ lists }),
 		migrate: (saved, version) => {
 			const { lists } = saved as { lists: Lists };
-			if (version < 2)
+			if (version < 3)
 				for (const networks of Object.values(lists ?? {}))
 					for (const charts of Object.values(networks))
-						for (const chart of charts)
+						for (const chart of charts) {
 							if ((chart.resolution as string) === "automatic")
 								chart.resolution = "as-modelled";
+							chart.filter ??= NO_FILTER;
+						}
 			return { lists: lists ?? {}, unsaved: false };
 		},
 	}),
 );
 
+const stored = () => {
+	try {
+		return localStorage.getItem(useChartLists.persist?.getOptions().name ?? "");
+	} catch {
+		return null;
+	}
+};
+
+// A rehydrate hands every card new objects, which redraws every chart.
+let seen = stored();
+
 const reread = () => {
-	if (!useChartLists.getState().unsaved)
-		void useChartLists.persist?.rehydrate();
+	const now = stored();
+	if (now === seen || useChartLists.getState().unsaved) return;
+	seen = now;
+	void useChartLists.persist?.rehydrate();
 };
 
 // Another tab's save lands here before this tab writes over it.
@@ -71,6 +86,7 @@ function save(change: (lists: Lists) => Lists) {
 			unsaved: true,
 		}));
 		useChartLists.setState({ unsaved: false });
+		seen = stored();
 	} catch {
 		// The edit stands for this visit; a reload would lose it.
 		toast.add({
@@ -96,13 +112,36 @@ function write(
 	});
 }
 
+/**
+ * On an `earlier` version the change never writes the filter: it keeps the one saved,
+ * and a card with rows keeps its component type, as those rows cannot change.
+ */
 export function updateChart(
 	owner: Owner,
 	id: string,
 	change: Partial<ChartSettings>,
+	earlier = false,
 ) {
 	write(owner, (charts) =>
-		charts.map((chart) => (chart.id === id ? { ...chart, ...change } : chart)),
+		charts.map((chart) =>
+			chart.id !== id
+				? chart
+				: earlier
+					? chart.filter.conditions.length > 0 &&
+						change.componentType !== undefined &&
+						change.componentType !== chart.componentType
+						? chart
+						: { ...chart, ...change, filter: chart.filter }
+					: {
+							...chart,
+							...change,
+							...(change.filter === undefined &&
+								change.componentType !== undefined &&
+								change.componentType !== chart.componentType && {
+									filter: NO_FILTER,
+								}),
+						},
+		),
 	);
 }
 
@@ -111,7 +150,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	result: false,
 	componentType: "",
 	value: null,
-	x: "component",
+	x: "",
 	colour: null,
 	facet: null,
 	aggregate: "sum",
@@ -119,6 +158,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	type: "column",
 	width: "full",
 	xLimit: "largest",
+	filter: NO_FILTER,
 };
 
 /** Ends the list with a blank card. */
@@ -175,12 +215,17 @@ export function restoreDefaultCharts(owner: Owner) {
 	]);
 }
 
-/** Puts a default chart's options and long x axis back; its width stays. */
-export function resetChart(owner: Owner, id: string) {
+/**
+ * Puts a default chart's options, long x axis and filter back; its width stays. On an
+ * `earlier` version a card with filter rows stays as it is, as those rows cannot change.
+ */
+export function resetChart(owner: Owner, id: string, earlier = false) {
 	write(owner, (charts) =>
 		charts.map((chart) => {
 			const preset = DEFAULT_CHARTS.find(({ id }) => id === chart.preset);
-			return chart.id === id && preset
+			return chart.id === id &&
+				preset &&
+				!(earlier && chart.filter.conditions.length > 0)
 				? { ...preset, id: chart.id, width: chart.width }
 				: chart;
 		}),

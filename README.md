@@ -434,6 +434,21 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 - [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
 
+## Licence
+
+Conductor is licensed under Apache-2.0. Some examples and test data are adapted from other
+projects under their own licences:
+
+- the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
+- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
+  Renewables.ninja and Calliope. Two Renewables.ninja series there are for
+  non-commercial use only (CC-BY-NC-4.0).
+
+[`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
+know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
+settled have no entry in `REUSE.toml`; #2832 tracks them. The README in each of those
+folders names the source of each file and what we changed.
+
 ## Continuous integration
 
 A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
@@ -441,7 +456,16 @@ Python the backend supports (3.13), only when it touches `backend/` or `contract
 Calliope tests run in a shard of their own on that leg alone; every other leg installs no
 Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gate the
 nightly release. A PR from this repository labelled `windows` or `macos` also runs the
-backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Calliope.
+backend's tests on Windows or on GitHub's macOS runner, with 3.13 and without Calliope.
+
+A pull request runs the PostgreSQL scenarios only when it changes the warehouse, the
+durable runner, the test fixtures or the lock file. It runs the Calliope tests only when it
+changes a Calliope file, the lock file or `backend/pyproject.toml`. Label the PR
+`postgresql` or `calliope` to run either anyway. The registry, release-manifest and
+grammar drift checks run on a PR only when it changes a file they read, and every night
+before the nightly release. A push to `main` runs everything. When a newer push arrives,
+the older run is cancelled. A failure on `main` opens an issue labelled `main-tests` and
+posts to Slack.
 
 ## Releases
 
@@ -454,15 +478,21 @@ so a failed build leaves no tag. The release then calls the Pages deploy, and de
 version's release candidates and betas, with their tags.
 
 **Pre-releases.** The same workflow with `prerelease` set to `rc` or `beta` publishes a
-GitHub pre-release on its own update channel, from any branch. The bump is still from the
+GitHub pre-release on its own update channel, also from `main` only. The bump is still from the
 newest release, and the number counts on from the last of that label on that version:
 after `v1.2.3`, `bump=minor prerelease=rc` gives `v1.3.0-rc.1`, then `v1.3.0-rc.2`, and a
 later `bump=minor` with no pre-release gives `v1.3.0`. The wheel is `1.3.0rc1` (or
 `1.3.0b1`). A pre-release deploys no Pages.
 
 ```bash
-gh workflow run release.yml --ref <branch> -f bump=minor -f prerelease=rc
+gh workflow run release.yml --ref main -f bump=minor -f prerelease=rc
 ```
+
+**Signing.** Only the `sign-mac` job in `desktop.yml` signs and notarizes the macOS app,
+on the self-hosted Mac. It names the `release` environment, which holds the signing
+secrets and admits only `main`. A dry run from `main` signs and notarizes the
+macOS app but publishes nothing. A dry run from another branch builds it unsigned on
+GitHub's macOS runner.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved

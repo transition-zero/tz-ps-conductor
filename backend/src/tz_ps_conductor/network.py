@@ -62,6 +62,7 @@ from tz_ps_models import (
     Referrer,
     RunMethod,
     StoredVersionInput,
+    UnknownComponentTypeError,
     UnknownFrameworkError,
     UnresolvedReference,
     VersionId,
@@ -807,6 +808,16 @@ class Network:
                 failures,
             ) from exc
 
+    def _find_declared_type_name(self, component_type: str) -> str:
+        """The framework's own spelling of a stored type, which may differ in case; the
+        stored spelling where no framework declares it."""
+        if not self.has_registered_framework:
+            return component_type
+        try:
+            return self._model.framework.get_component_type(component_type).name
+        except UnknownComponentTypeError:
+            return component_type
+
     def _validate_component_type(self, component_type: str) -> None:
         self._model.validate_component_type(component_type)
 
@@ -1155,7 +1166,17 @@ class Network:
             for attribute, value in body.items()
             if attribute not in named and attribute not in _IDENTITY_ATTRIBUTES
         }
-        rebuilt = self._build_component(held.component_type, name, {**attributes, **changed})
+        rebuilt = self._build_component(
+            self._find_declared_type_name(held.component_type), name, {**attributes, **changed}
+        )
+        if rebuilt.component_type != held.component_type:
+            # Validated under the declared spelling, which the framework's model requires,
+            # then kept as the generic component it was loaded as, under its stored key.
+            kept = rebuilt.serialize_write_body()
+            kept.pop("unmapped", None)
+            rebuilt = ComponentModel.model_validate(
+                {**kept, "component_type": held.component_type, "name": rebuilt.name}
+            )
         if unmapped:
             rebuilt.unmapped = unmapped
         # A series and a constant held as a parameter are not in the write body, so they
