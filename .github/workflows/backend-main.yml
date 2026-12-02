@@ -16,6 +16,8 @@ on:
       # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
       - "docs/examples/**"
       - "!docs/examples/**/*.md"
+      # backend/tests/test_install_git_hooks_script.py checks it.
+      - ".claude/settings.json"
       - ".github/workflows/backend-main.yml"
       - ".github/workflows/backend.yml"
       - ".github/workflows/backend-tests.yml"
