@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -30,6 +31,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.warehouse import as_finite_aggregate
+
+logger = logging.getLogger(__name__)
 
 AggregatesBySeries = dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
 
@@ -81,8 +84,6 @@ class StoredAggregates:
         return cls(read_stored_aggregates(aggregates_file, lengths, aggregates, limits), lengths)
 
     def build_lengths_still_to_read(self) -> dict[SeriesIdentity, int]:
-        """Each series the document names that the stored file does not answer, with the
-        length the document says it holds."""
         return {
             identity: length
             for identity, length in self.lengths.items()
@@ -174,9 +175,13 @@ def read_stored_aggregates(
             found = connection.execute(
                 _build_read_stored_query(aggregates_file, aggregates)
             ).fetchall()
-        except duckdb.BinderException:
+        except (duckdb.BinderException, duckdb.Error) as unreadable:
             # A file an earlier release wrote holds no column for an aggregate added since,
-            # so this release reads the partitions rather than refusing the version.
+            # and a damaged one cannot be read at all. Either way the partitions still hold
+            # the numbers, so this read answers nothing rather than refusing the version.
+            logger.warning(
+                "the stored aggregates of %s are unreadable: %s", aggregates_file, unreadable
+            )
             return {}
     answered = _parse_aggregate_rows(found, aggregates)
     stored_lengths = {
@@ -194,24 +199,28 @@ def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
     a series damaged before this write stores no row and a reader of it falls back to the
     live query that refuses it.
 
-    The rows are ordered, so the same partitions give the same bytes and git stores one
-    blob for them however many versions name it. The partitions themselves are not
-    ordered, because that would cost their write its parallel speed; this file holds one
-    row for each series, so its order is cheap.
+    The file's bytes are not reproducible: DuckDB merges its parallel partial aggregates
+    in a free order, and adding floats in another order answers another number in the last
+    bits. Nothing may hold two writes of one network to the same blob.
     """
-    pattern = f"{partitions.location.as_posix()}/**/*.parquet"
     columns = ", ".join(
         f"{_SQL_BY_AGGREGATE[aggregate]} AS {aggregate.value}" for aggregate in SeriesAggregate
     )
     identity = ", ".join(_IDENTITY_COLUMNS)
     return (
         f"SELECT {identity}, {columns}, count(*) AS {_LENGTH_COLUMN} "
-        f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
+        f"FROM read_parquet({_encode_file_list(partitions.list_files())}, "
+        "hive_partitioning=true) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL "
-        f"HAVING {_IS_SOUND} "
-        f"ORDER BY {identity}"
+        f"HAVING {_IS_SOUND}"
     )
+
+
+def _encode_file_list(files: Sequence[Path]) -> str:
+    """The files themselves, never a glob: a storage root holding "[" names a character
+    class, and the write would then match no file and raise."""
+    return "[" + ", ".join(encode_sql_literal(file.as_posix()) for file in files) + "]"
 
 
 def _build_read_stored_query(aggregates_file: Path, aggregates: Sequence[SeriesAggregate]) -> str:
@@ -221,7 +230,8 @@ def _build_read_stored_query(aggregates_file: Path, aggregates: Sequence[SeriesA
     identity = ", ".join(_IDENTITY_COLUMNS)
     return (
         f"SELECT {identity}, {columns}, {_LENGTH_COLUMN} "
-        f"FROM read_parquet({encode_sql_literal(aggregates_file.as_posix())}) "
+        f"FROM read_parquet({encode_sql_literal(aggregates_file.as_posix())}, "
+        "hive_partitioning=false) "
         f"SEMI JOIN {_WANTED} USING ({identity})"
     )
 

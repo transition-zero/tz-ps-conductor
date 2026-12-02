@@ -188,23 +188,66 @@ class TestAVersionThatStoredItsAggregates:
         # Assert
         assert [number[SeriesAggregate.MAX] for number in found.values()] == [3.0]
 
-    def test_the_same_partitions_give_the_same_bytes(self, tmp_path: Path) -> None:
-        """The file is a tree entry, so a write that answered different bytes for the same
-        numbers would make git store a blob for every version and read as a change. Several
-        series, because one row cannot come out in two orders."""
+    @pytest.mark.parametrize(
+        "directory", ["mean=999", "plain"], ids=["named for a column", "plain"]
+    )
+    def test_a_directory_named_for_a_column_does_not_answer_for_the_file(
+        self, tmp_path: Path, directory: str
+    ) -> None:
+        """DuckDB reads a "name=value" directory as a column of that name, so a storage
+        root holding one would answer 999 for every series' mean."""
         # Arrange
-        _write_many_series(tmp_path / "series")
-        stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+        root = tmp_path / directory
+        stored = _write_sound_partition(root)
+        aggregates_file = root / "aggregates.parquet"
+        write_stored_aggregates(stored, aggregates_file, stored.limits)
 
         # Act
-        written = []
-        for attempt in range(4):
-            aggregates_file = tmp_path / f"aggregates-{attempt}.parquet"
-            write_stored_aggregates(stored, aggregates_file, stored.limits)
-            written.append(aggregates_file.read_bytes())
+        found = read_selected_aggregates(
+            _build_selected(2),
+            stored,
+            [SeriesAggregate.MEAN],
+            stored.limits,
+            _hold(2, aggregates_file, stored),
+        )
 
         # Assert
-        assert len(set(written)) == 1
+        assert [number[SeriesAggregate.MEAN] for number in found.values()] == [2.0]
+
+    def test_a_storage_root_holding_a_glob_character_still_writes(self, tmp_path: Path) -> None:
+        """A path naming a character class matches no file as a glob, and the write then
+        raises rather than storing the aggregates of a version it is saving."""
+        # Arrange
+        stored = _write_sound_partition(tmp_path / "storage[old]")
+
+        # Act
+        written = write_stored_aggregates(
+            stored, tmp_path / "storage[old]" / "aggregates.parquet", stored.limits
+        )
+
+        # Assert
+        assert written
+
+    def test_a_damaged_file_is_left_for_the_query(self, tmp_path: Path) -> None:
+        """A file the reader cannot open at all answers nothing, as one holding no column
+        for a newer aggregate does, so the partitions still answer."""
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        aggregates_file = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, aggregates_file, stored.limits)
+        aggregates_file.write_bytes(b"")
+
+        # Act
+        found = read_selected_aggregates(
+            _build_selected(2),
+            stored,
+            [SeriesAggregate.MEAN],
+            stored.limits,
+            _hold(2, aggregates_file, stored),
+        )
+
+        # Assert
+        assert [number[SeriesAggregate.MEAN] for number in found.values()] == [2.0]
 
     def test_it_reads_no_partition(self, tmp_path: Path) -> None:
         # Arrange
@@ -241,9 +284,9 @@ def _write_many_series(location: Path) -> None:
     connection.close()
 
 
-def _write_sound_partition(tmp_path: Path) -> StoredSeries:
-    _write_partition(tmp_path / "series", [(0, "1.0"), (1, "3.0")])
-    return StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+def _write_sound_partition(root: Path) -> StoredSeries:
+    _write_partition(root / "series", [(0, "1.0"), (1, "3.0")])
+    return StoredSeries(root / "series", DuckdbLimits.build_default(root))
 
 
 def test_a_series_whose_partitions_are_gone_is_refused(tmp_path: Path) -> None:

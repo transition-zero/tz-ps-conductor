@@ -474,8 +474,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
 
     def _copy_or_write_aggregates(self, path: Path, fresh: str, aggregates: Path | None) -> None:
-        """The aggregates of the partitions just written: the caller's file where it has
-        one, and one pass over the copy where it has not."""
         destination = build_aggregates_path(path, fresh)
         if aggregates is not None and aggregates.is_file():
             copyfile(aggregates, destination)

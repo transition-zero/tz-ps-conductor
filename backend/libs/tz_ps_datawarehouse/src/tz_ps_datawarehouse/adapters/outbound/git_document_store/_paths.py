@@ -311,7 +311,7 @@ def discard_aggregates_except(record: Path, keep: str | None) -> None:
     """Every stored aggregates file beside ``record`` that its document no longer names,
     as ``discard_series_except`` removes the partitions."""
     kept = None if keep is None else f"{keep}{AGGREGATES_SUFFIX}"
-    for held in record.parent.glob(f"*{AGGREGATES_SUFFIX}"):
+    for held in record.parent.glob(f"{SERIES_DIRECTORY}*{AGGREGATES_SUFFIX}"):
         if held.name != kept:
             held.unlink(missing_ok=True)
 

@@ -251,7 +251,7 @@ class TestTheAggregatesTheWriteStored:
     assert the answer and the suite above holds the numbers."""
 
     @pytest.fixture
-    def refuses_a_partition_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+    def partition_read_guard(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Every read in this suite answers from the stored file alone. A backend that
         keeps the values in its own store reads no parquet either, so this holds for both
         rather than skipping the one that stores no aggregate."""
@@ -261,7 +261,7 @@ class TestTheAggregatesTheWriteStored:
 
         monkeypatch.setattr(_series_aggregates, "_read_parquet_aggregates", refuse)
 
-    @pytest.mark.usefixtures("needs_series", "refuses_a_partition_read")
+    @pytest.mark.usefixtures("needs_series", "partition_read_guard")
     def test_a_read_answers_without_the_query_over_the_partitions(
         self, stored: NetworkWarehouse, length: int
     ) -> None:
@@ -271,7 +271,7 @@ class TestTheAggregatesTheWriteStored:
         # Assert
         assert found[NORTH] == (length - 1) / 2
 
-    @pytest.mark.usefixtures("needs_series", "refuses_a_partition_read")
+    @pytest.mark.usefixtures("needs_series", "partition_read_guard")
     def test_a_series_write_moves_the_stored_aggregate(
         self, stored: NetworkWarehouse, length: int
     ) -> None:

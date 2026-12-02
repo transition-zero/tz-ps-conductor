@@ -1045,3 +1045,14 @@ states.
 - **The git mirror's republication works the aggregates out again** rather than carrying
   the file the previous commit held. The numbers are the same either way. Size: about 20
   lines in `_json_mirror.py` and its test.
+- **The stored aggregates file is not reproducible, and nothing may depend on its bytes.**
+  DuckDB works each aggregate out from parallel partial aggregates and merges them in a
+  free order. Adding floats in another order answers another number in the last bits, so
+  two writes of one network give two different numbers and two different blobs. A run of
+  the writer over 1.8 million rows in 11 series gave five different digests in five
+  attempts, and two values for one series' mean: 61110873457.71433 and 61110873457.714355.
+  git therefore stores one blob for each version's file, which costs a few kilobytes a
+  version and nothing else. An `ORDER BY` fixes the row order but not the numbers, and
+  `libs/tz_ps_datawarehouse/CLAUDE.md` forbids one for byte stability. A reproducible
+  file needs a reduction whose order is fixed, which is a later part's work if a reader
+  ever needs one.

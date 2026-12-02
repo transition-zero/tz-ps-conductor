@@ -1165,11 +1165,20 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         return network
 
     @staticmethod
-    def _stored_tree(root: Path, network: NetworkModel) -> str:
+    def _list_tree_entries(root: Path, network: NetworkModel) -> list[str]:
+        """Each entry of the version's tree as "<sha> <name>", less the stored aggregates.
+
+        That file holds a float DuckDB works out from parallel partial aggregates, and
+        adding floats in another order answers another number in the last bits, so two
+        writes of one network give two blobs for it. Every other entry is byte for byte
+        what the write put there, which is what this suite is about.
+        """
         warehouse = GitJsonNetworkWarehouse(root, max_inline_length=2)
         GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
         written = warehouse.add(network, title="first")
-        return _run_git(root, "rev-parse", f"{written.version_id}^{{tree}}").strip()
+        listed = _run_git(root, "ls-tree", "-r", f"{written.version_id}^{{tree}}").splitlines()
+        entries = [f"{line.split()[2]} {line.split()[3]}" for line in listed if line]
+        return sorted(entry for entry in entries if not entry.endswith(_git.AGGREGATES_FILE))
 
     def test_the_same_network_stores_the_same_tree(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1179,15 +1188,14 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         with monkeypatch.context() as entry_by_entry:
             entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
             entry_by_entry.setattr(_git, "write_objects_from_files", _write_objects_one_by_one)
-            expected = self._stored_tree(tmp_path / "entry-by-entry", network)
+            expected = self._list_tree_entries(tmp_path / "entry-by-entry", network)
 
         # Act
-        batched = self._stored_tree(tmp_path / "batched", network)
+        batched = self._list_tree_entries(tmp_path / "batched", network)
 
         # Assert
         assert batched == expected
-        held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
-        assert len(held.splitlines()) == 1 + 9 + 1  # the document, the partitions, the aggregates
+        assert len(batched) == 1 + 9  # the document and the partitions
 
 
 _LONG = 600

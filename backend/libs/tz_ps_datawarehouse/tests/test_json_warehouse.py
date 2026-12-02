@@ -1168,11 +1168,14 @@ class TestTheDocumentPublishesThePartitions:
         project_warehouse.create(_project())
         network_warehouse.add(_network_with_a_long_series(), "v1")
         record = build_network_record_path(tmp_path, "acme", "baseline")
+        # A file this adapter never named, to show the cleanup removes only its own.
+        unrelated = record.parent / f"backup{AGGREGATES_SUFFIX}"
+        unrelated.write_bytes(b"")
 
         network_warehouse.delete(KEY)
 
         assert list_series_directories(record) == []
-        assert list(record.parent.glob(f"*{AGGREGATES_SUFFIX}")) == []
+        assert list(record.parent.glob(f"*{AGGREGATES_SUFFIX}")) == [unrelated]
 
     def test_a_document_that_fails_to_write_leaves_the_previous_numbers(
         self,
