@@ -1167,7 +1167,7 @@ class WorkflowRunCreate(BaseModel):
     from_step_key: str | None = None
 
     @model_validator(mode="after")
-    def _check_the_start_is_whole(self) -> WorkflowRunCreate:
+    def _validate_the_start_is_whole(self) -> WorkflowRunCreate:
         if (self.from_run_id is None) != (self.from_step_key is None):
             raise ValueError("from_run_id and from_step_key are given together or not at all")
         return self
