@@ -69,7 +69,11 @@ def matches(path: str, patterns: list[str]) -> bool:
 def select(paths: list[str], rules: dict[str, list[str]]) -> dict[str, bool]:
     every = any(path in _EVERY_SUITE for path in paths)
     return {
-        suite: every or any(matches(path, patterns) for path in paths)
+        suite: every
+        # Read from the PR, the rules could leave out or negate their own workflow, and a
+        # PR that did so would skip the suite it changed.
+        or f".github/workflows/{SUITES[suite]}" in paths
+        or any(matches(path, patterns) for path in paths)
         for suite, patterns in rules.items()
     }
 

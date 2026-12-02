@@ -98,6 +98,22 @@ def test_a_pr_runs_only_the_suites_its_changed_files_need(
     assert _selected(*paths) == suites
 
 
+@pytest.mark.parametrize("suite", sorted(_SUITES))
+@pytest.mark.parametrize(
+    "patterns",
+    [["unrelated/**"], ["unrelated/**", "!.github/workflows/**"]],
+    ids=["left-out", "negated"],
+)
+def test_a_change_to_a_suites_workflow_runs_that_suite_whatever_its_paths_say(
+    suite: str, patterns: list[str]
+) -> None:
+    rules = {name: list(patterns) for name in _SUITES}
+
+    chosen = ci_changes.select([f".github/workflows/{_SUITES[suite]}"], rules)
+
+    assert {name for name, needed in chosen.items() if needed} == {suite}
+
+
 def test_each_suite_reads_its_rules_from_its_workflows_push_paths() -> None:
     rules = ci_changes.load_rules(_ROOT)
 
