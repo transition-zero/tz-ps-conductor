@@ -39,6 +39,7 @@ _LINE_END_COUNT = 2
 _DEMO_HOUR_COUNT = 24
 _DEMO_PEAK_LOAD_MW = 100.0
 _DEMO_TROUGH_LOAD_MW = 55.0
+_DEMO_PEAK_TIMESTEP = "2030-01-01T19:00"
 
 
 @pytest.fixture
@@ -153,3 +154,4 @@ def test_each_demo_network_holds_one_hourly_day_of_demand(
     assert len(profile) == _DEMO_HOUR_COUNT
     assert max(profile) == _DEMO_PEAK_LOAD_MW
     assert min(profile) == _DEMO_TROUGH_LOAD_MW
+    assert model.timesteps[list(profile).index(_DEMO_PEAK_LOAD_MW)] == _DEMO_PEAK_TIMESTEP

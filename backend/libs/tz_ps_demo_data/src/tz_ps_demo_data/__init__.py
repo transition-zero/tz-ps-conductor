@@ -23,7 +23,7 @@ _DAY = "2030-01-01"
 _TIMESTEPS = tuple(f"{_DAY}T{hour:02d}:00" for hour in range(_HOURS))
 
 GENERATION_BUS = "north"
-DEMAND_BUS = "south"
+_DEMAND_BUS = "south"
 _WEST_BUS = "west"
 _EAST_BUS = "east"
 # Four points on Burke Island, off the Marie Byrd Land coast of Antarctica, each at least
@@ -33,20 +33,20 @@ _EAST_BUS = "east"
 _POSITION_BY_BUS = {
     GENERATION_BUS: (-105.025, -72.973),
     _EAST_BUS: (-104.739, -73.108),
-    DEMAND_BUS: (-104.801, -73.193),
+    _DEMAND_BUS: (-104.801, -73.193),
     _WEST_BUS: (-105.056, -73.061),
 }
 
 _LINE_ENDS = (
     (GENERATION_BUS, _EAST_BUS),
-    (_EAST_BUS, DEMAND_BUS),
-    (DEMAND_BUS, _WEST_BUS),
+    (_EAST_BUS, _DEMAND_BUS),
+    (_DEMAND_BUS, _WEST_BUS),
     (_WEST_BUS, GENERATION_BUS),
 )
 # The ring gives the generators two paths to the load, so no line carries more than half
 # the load and no line binds.
 _LINE_MW = 200.0
-# A linearised solve gives an AC line no flow while its reactance is zero.
+# With zero reactance the linearised solve leaves the ring's flow split undetermined.
 _LINE_REACTANCE = 0.1
 
 _DEMAND = "demand"
@@ -81,6 +81,14 @@ _GAS_GENERATOR = "gas"
 _FIRST_GAS_MW = 30.0
 _GAS_PRICE = 50.0
 
+# The map page groups a bus's generators by carrier and colours each group by the
+# carrier's `color`, so two generators with no carrier draw as one grey marker.
+_COLOUR_BY_CARRIER = {
+    _WIND_GENERATOR: "#3b86d6",
+    _DIESEL_GENERATOR: "#4a4a4a",
+    _GAS_GENERATOR: "#d35f28",
+}
+
 
 def build_demo_project() -> DemoProject:
     return DemoProject(
@@ -91,23 +99,20 @@ def build_demo_project() -> DemoProject:
 
 
 def _build_island_network(name: str) -> Network:
-    """The island both demos share: one day of hourly demand on a ring of four buses."""
     network = Network(name=name, framework=FRAMEWORK_NAME)
     network.timesteps = _TIMESTEPS
     _add_island_buses(network)
     _add_ring_lines(network)
-    network.add_component("Load", _DEMAND, bus=DEMAND_BUS, p_set=list(_LOAD_MW_BY_HOUR))
+    network.add_component("Load", _DEMAND, bus=_DEMAND_BUS, p_set=list(_LOAD_MW_BY_HOUR))
     return network
 
 
 def _add_island_buses(network: Network) -> None:
-    """A bus takes `x` as its longitude."""
     for bus, (longitude, latitude) in _POSITION_BY_BUS.items():
         network.add_component("Bus", bus, x=longitude, y=latitude)
 
 
 def _add_ring_lines(network: Network) -> None:
-    """A line takes `x` as its reactance."""
     for first_bus, second_bus in _LINE_ENDS:
         network.add_component(
             "Line",
@@ -125,16 +130,30 @@ def build_dispatch_network() -> Network:
     objective is 74,390 EUR."""
     network = _build_island_network(DISPATCH_NETWORK)
     network.add_component(
-        "Generator", _WIND_GENERATOR, bus=GENERATION_BUS, p_nom=_WIND_MW, marginal_cost=_WIND_PRICE
+        "Generator",
+        _WIND_GENERATOR,
+        bus=GENERATION_BUS,
+        p_nom=_WIND_MW,
+        marginal_cost=_WIND_PRICE,
+        carrier=_WIND_GENERATOR,
     ).add_component(
         "Generator",
         _DIESEL_GENERATOR,
         bus=GENERATION_BUS,
         p_nom=_DIESEL_MW,
         marginal_cost=_DIESEL_PRICE,
+        carrier=_DIESEL_GENERATOR,
     )
+    _add_carriers(network, (_WIND_GENERATOR, _DIESEL_GENERATOR))
     _set_wind_availability(network)
     return network
+
+
+def _add_carriers(network: Network, carriers: tuple[str, ...]) -> None:
+    for carrier in carriers:
+        network.add_component(
+            "Carrier", carrier, color=_COLOUR_BY_CARRIER[carrier], nice_name=carrier.title()
+        )
 
 
 def _set_wind_availability(network: Network) -> None:
@@ -154,5 +173,7 @@ def build_short_of_supply_network() -> Network:
         bus=GENERATION_BUS,
         p_nom=_FIRST_GAS_MW,
         marginal_cost=_GAS_PRICE,
+        carrier=_GAS_GENERATOR,
     )
+    _add_carriers(network, (_GAS_GENERATOR,))
     return network
