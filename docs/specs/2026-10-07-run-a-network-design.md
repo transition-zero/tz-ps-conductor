@@ -19,7 +19,7 @@ A modeller can **run a solve from the network page, see how it is going, and get
 - capturing solver output;
 - cancel;
 - solver options and time limits;
-- charts and a results view (the product spec §4.6);
+- charts and a results view (§4.6 of the product spec of 17 Aug 2026, which is not in this repository);
 - comparing runs (§4.7);
 - re-running from the run page.
 

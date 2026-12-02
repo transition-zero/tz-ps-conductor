@@ -259,7 +259,7 @@ The problem types that already exist for components are `component-not-found` (4
 
 **Recommendation:** (i), (a) and Option A, so that one rule holds everywhere and #453 stays the source the framework routes already publish. Agree (i) with `@jed72` before #472 merges, since it changes #472's generator and model changes.
 
-**Decided:** (i) and (a). The owner agreed with `@jed72` that the owner's stacks and this epic land first. `@jed72`'s stack (#441 → #468 → #470 → #471 → #472) rebases onto them, and his fluent API follows once they have landed. So #453's `FieldReference` is the one source, sub-issue 4 builds the check on it, and #472 is reconciled onto that check. Scope: Option A, the whole network at every save.
+**Decided:** (i) and (a). The owner agreed with `@jed72` that the owner's stacks and this epic land first. `@jed72`'s stack (#441 → #468 → #470 → #471 → #472) rebases onto them, and the stack's fluent API follows once they have landed. So #453's `FieldReference` is the one source, sub-issue 4 builds the check on it, and #472 is reconciled onto that check. Scope: Option A, the whole network at every save.
 
 ### 7. How a warning reaches the client — **Decided** (owner, 2026-10-02)
 
@@ -371,7 +371,7 @@ Sub-issues 2, 5 and 6 need an in-memory update. On the base, the only one is `ad
 - **Option B: build a small composer update on the base,** such as `Network.update_component(type, name, set=…, clear=…)`, that keeps the series, and switch it to `ComponentHandle` when #468 lands. The epic is not blocked, but there are two update APIs for a time, and #468 must be rebased over it.
 - **Option C: build the merge patch on `ComponentHandle` in this epic,** taking #468's design into sub-issue 2. It duplicates `@jed72`'s open work.
 
-**Recommendation:** B. Under Decision 6's agreement, #441 and #468 land after this epic, so Option A would block it. `Network.update_component` keeps the series and is the update API the routes use. `@jed72`'s `ComponentHandle` later builds on it or replaces it, as he chooses when he rebases.
+**Recommendation:** B. Under Decision 6's agreement, #441 and #468 land after this epic, so Option A would block it. `Network.update_component` keeps the series and is the update API the routes use. `@jed72`'s `ComponentHandle` later builds on it or replaces it, as `@jed72` chooses when rebasing #468.
 
 **Decided:** B. `Network.update_component(type, name, set=…, clear=…)` on the base, keeping the series.
 
