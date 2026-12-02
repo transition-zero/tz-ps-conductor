@@ -2191,7 +2191,7 @@ export const getGetNetworkSeriesQueryKey = (project: string,
     }
 
 
-export const getGetNetworkSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -2212,7 +2212,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeries>>>
-export type GetNetworkSeriesQueryError = ErrorType<Error>
+export type GetNetworkSeriesQueryError = ErrorType<void | Error>
 
 
 /**
@@ -2235,7 +2235,7 @@ export type GetNetworkSeriesQueryError = ErrorType<Error>
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>> & Pick<
@@ -2267,7 +2267,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>> & Pick<
@@ -2299,7 +2299,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2325,7 +2325,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2344,7 +2344,7 @@ export function useGetNetworkSeries<TData = Awaited<ReturnType<typeof getNetwork
 
 
 
-export const getGetNetworkSeriesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -2365,7 +2365,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeries>>>
-export type GetNetworkSeriesSuspenseQueryError = ErrorType<Error>
+export type GetNetworkSeriesSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -2388,7 +2388,7 @@ export type GetNetworkSeriesSuspenseQueryError = ErrorType<Error>
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2414,7 +2414,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2440,7 +2440,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2466,7 +2466,7 @@ export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof ge
  * object for any number.
  * @summary Read the per-timestep series of a network.
  */
-export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2707,7 +2707,7 @@ export const getGetNetworkSeriesIndexQueryKey = (project: string,
     }
 
 
-export const getGetNetworkSeriesIndexQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesIndexQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -2728,7 +2728,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
-export type GetNetworkSeriesIndexQueryError = ErrorType<Error>
+export type GetNetworkSeriesIndexQueryError = ErrorType<void | Error>
 
 
 /**
@@ -2741,7 +2741,7 @@ export type GetNetworkSeriesIndexQueryError = ErrorType<Error>
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>> & Pick<
@@ -2763,7 +2763,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>> & Pick<
@@ -2785,7 +2785,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2801,7 +2801,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2820,7 +2820,7 @@ export function useGetNetworkSeriesIndex<TData = Awaited<ReturnType<typeof getNe
 
 
 
-export const getGetNetworkSeriesIndexSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesIndexSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -2841,7 +2841,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesIndexSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesIndex>>>
-export type GetNetworkSeriesIndexSuspenseQueryError = ErrorType<Error>
+export type GetNetworkSeriesIndexSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -2854,7 +2854,7 @@ export type GetNetworkSeriesIndexSuspenseQueryError = ErrorType<Error>
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2870,7 +2870,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2886,7 +2886,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -2902,7 +2902,7 @@ export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<type
  * may each be repeated; the three AND together.
  * @summary List which series a network holds, and how long each is.
  */
-export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -3097,7 +3097,7 @@ export const getGetNetworkSeriesItemQueryKey = (project: string,
     }
 
 
-export const getGetNetworkSeriesItemQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesItemQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     attribute: string,
@@ -3121,7 +3121,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
-export type GetNetworkSeriesItemQueryError = ErrorType<Error>
+export type GetNetworkSeriesItemQueryError = ErrorType<void | Error>
 
 
 /**
@@ -3134,7 +3134,7 @@ export type GetNetworkSeriesItemQueryError = ErrorType<Error>
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3159,7 +3159,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3184,7 +3184,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3203,7 +3203,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3225,7 +3225,7 @@ export function useGetNetworkSeriesItem<TData = Awaited<ReturnType<typeof getNet
 
 
 
-export const getGetNetworkSeriesItemSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkSeriesItemSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     attribute: string,
@@ -3249,7 +3249,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkSeriesItemSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkSeriesItem>>>
-export type GetNetworkSeriesItemSuspenseQueryError = ErrorType<Error>
+export type GetNetworkSeriesItemSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -3262,7 +3262,7 @@ export type GetNetworkSeriesItemSuspenseQueryError = ErrorType<Error>
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3281,7 +3281,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3300,7 +3300,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -3319,7 +3319,7 @@ export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeo
  * on `GET /projects/{project}/networks/{name}/series`.
  * @summary Read one series of a network.
  */
-export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -4924,7 +4924,7 @@ export const getGetNetworkOutputSeriesQueryKey = (project: string,
     }
 
 
-export const getGetNetworkOutputSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -4945,7 +4945,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeries>>>
-export type GetNetworkOutputSeriesQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesQueryError = ErrorType<void | Error>
 
 
 /**
@@ -4964,7 +4964,7 @@ export type GetNetworkOutputSeriesQueryError = ErrorType<Error>
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>> & Pick<
@@ -4992,7 +4992,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>> & Pick<
@@ -5020,7 +5020,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5042,7 +5042,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5061,7 +5061,7 @@ export function useGetNetworkOutputSeries<TData = Awaited<ReturnType<typeof getN
 
 
 
-export const getGetNetworkOutputSeriesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -5082,7 +5082,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeries>>>
-export type GetNetworkOutputSeriesSuspenseQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -5101,7 +5101,7 @@ export type GetNetworkOutputSeriesSuspenseQueryError = ErrorType<Error>
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5123,7 +5123,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5145,7 +5145,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5167,7 +5167,7 @@ export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typ
  * outputs names its version.
  * @summary Read the output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeries>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5247,7 +5247,7 @@ export const getGetNetworkOutputSeriesIndexQueryKey = (project: string,
     }
 
 
-export const getGetNetworkOutputSeriesIndexQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesIndexQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -5268,7 +5268,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesIndexQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>>
-export type GetNetworkOutputSeriesIndexQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesIndexQueryError = ErrorType<void | Error>
 
 
 /**
@@ -5281,7 +5281,7 @@ export type GetNetworkOutputSeriesIndexQueryError = ErrorType<Error>
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesIndexParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>> & Pick<
@@ -5303,7 +5303,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>> & Pick<
@@ -5325,7 +5325,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5341,7 +5341,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5360,7 +5360,7 @@ export function useGetNetworkOutputSeriesIndex<TData = Awaited<ReturnType<typeof
 
 
 
-export const getGetNetworkOutputSeriesIndexSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesIndexSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
 ) => {
@@ -5381,7 +5381,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesIndexSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>>
-export type GetNetworkOutputSeriesIndexSuspenseQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesIndexSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -5394,7 +5394,7 @@ export type GetNetworkOutputSeriesIndexSuspenseQueryError = ErrorType<Error>
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params: undefined |  GetNetworkOutputSeriesIndexParams, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5410,7 +5410,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5426,7 +5426,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5442,7 +5442,7 @@ export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnTyp
  * do the output read.
  * @summary List which output series a solve wrote, and how long each is.
  */
-export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesIndexSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     params?: GetNetworkOutputSeriesIndexParams, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof getNetworkOutputSeriesIndex>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -5616,7 +5616,7 @@ export const getGetNetworkOutputSeriesItemQueryKey = (project: string,
     }
 
 
-export const getGetNetworkOutputSeriesItemQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesItemQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     attribute: string,
@@ -5640,7 +5640,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesItemQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>>
-export type GetNetworkOutputSeriesItemQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesItemQueryError = ErrorType<void | Error>
 
 
 /**
@@ -5656,7 +5656,7 @@ export type GetNetworkOutputSeriesItemQueryError = ErrorType<Error>
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5684,7 +5684,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5712,7 +5712,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5734,7 +5734,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5756,7 +5756,7 @@ export function useGetNetworkOutputSeriesItem<TData = Awaited<ReturnType<typeof 
 
 
 
-export const getGetNetworkOutputSeriesItemSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(project: string,
+export const getGetNetworkOutputSeriesItemSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(project: string,
     name: string,
     type: string,
     attribute: string,
@@ -5780,7 +5780,7 @@ const {query: queryOptions, request: requestOptions} = options ?? {};
 }
 
 export type GetNetworkOutputSeriesItemSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>>
-export type GetNetworkOutputSeriesItemSuspenseQueryError = ErrorType<Error>
+export type GetNetworkOutputSeriesItemSuspenseQueryError = ErrorType<void | Error>
 
 
 /**
@@ -5796,7 +5796,7 @@ export type GetNetworkOutputSeriesItemSuspenseQueryError = ErrorType<Error>
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5818,7 +5818,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5840,7 +5840,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
@@ -5862,7 +5862,7 @@ export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType
  * `version`, `offset` and `limit` read as they do on the output read.
  * @summary Read one output series a solve wrote.
  */
-export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<Error>>(
+export function useGetNetworkOutputSeriesItemSuspense<TData = Awaited<ReturnType<typeof getNetworkOutputSeriesItem>>, TError = ErrorType<void | Error>>(
  project: string,
     name: string,
     type: string,
