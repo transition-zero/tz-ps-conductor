@@ -420,6 +420,22 @@ def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_la
     assert len(json.dumps(one_over)) <= whole - 1
 
 
+def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    rowless = {**_build_group("b", 0, 20), "rows": [], "next_offset": 0}
+    one_short = len(json.dumps({**_SUMMARY, "groups": [_build_group("a", 0, 20), rowless]})) - 1
+
+    # Act
+    summary = _summarise_first_pages(monkeypatch, one_short)
+
+    # Assert
+    assert [group["rows"] for group in summary["groups"]] == [[], []]
+    assert [group["next_offset"] for group in summary["groups"]] == [0, 0]
+    assert [group["total"] for group in summary["groups"]] == [1, 1]
+
+
 def test_a_summary_too_large_with_no_rows_at_all_is_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

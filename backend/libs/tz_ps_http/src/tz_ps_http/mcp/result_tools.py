@@ -422,14 +422,17 @@ def _build_summary_of_first_pages(
     names: Sequence[str],
     limit: int,
 ) -> ResultsSummary:
-    """``summary`` with the first page of each group. The whole response is measured, so
-    a group whose rows would take it over its cap answers its total alone."""
-    groups: list[SummaryGroup] = []
-    for name in names:
-        group = build(name, 0, limit)
-        if len(json.dumps({**summary, "groups": [*groups, group]})) > MAX_RESPONSE_BYTES:
-            group = {**group, "rows": [], "next_offset": 0 if group["total"] else None}
-        groups.append(group)
+    """``summary`` with the first page of each group. Every group's total has its room
+    first, and the rows then go back in, group by group, while the whole response fits
+    its cap; a group left without rows answers its total alone."""
+    pages = [build(name, 0, limit) for name in names]
+    groups: list[SummaryGroup] = [
+        {**page, "rows": [], "next_offset": 0 if page["total"] else None} for page in pages
+    ]
+    for position, page in enumerate(pages):
+        with_rows = [*groups[:position], page, *groups[position + 1 :]]
+        if len(json.dumps({**summary, "groups": with_rows})) <= MAX_RESPONSE_BYTES:
+            groups = with_rows
     filled: ResultsSummary = {**summary, "groups": groups}
     size = len(json.dumps(filled))
     if size > MAX_RESPONSE_BYTES:
