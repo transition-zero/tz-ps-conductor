@@ -1,0 +1,173 @@
+import { readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+import license, { type Dependency } from "rollup-plugin-license";
+import type { Plugin } from "vite";
+
+const NOTICES_FILE = "THIRD_PARTY_NOTICES.txt";
+
+// Fonts arrive through CSS, which the licence plugin does not scan.
+const FONT_PACKAGES = ["@fontsource/figtree", "@fontsource-variable/figtree"];
+
+// A package here ships no licence file and is listed as unresolved. Any other package
+// without one fails the build.
+const WITHOUT_LICENCE_FILE: Record<string, string> = {
+	"react-remove-scroll-bar":
+		"Declares MIT in its package.json and README, and ships no licence file.",
+};
+
+export interface Notice {
+	readonly name: string;
+	readonly version: string;
+	readonly licence: string;
+	readonly repository: string | null;
+	readonly texts: readonly string[];
+}
+
+const LICENCE_FILE = /^(licen[cs]e|copying|notice)/i;
+
+export function readLicenceTexts(directory: string): string[] {
+	return readdirSync(directory)
+		.filter((name) => LICENCE_FILE.test(name))
+		.sort()
+		.map((name) => readFileSync(path.join(directory, name), "utf-8").trim());
+}
+
+/** The package folder a bundled module came from, when the plugin stopped at a nested
+ * package.json inside it (AG Grid's `dist/package/`). */
+export function findPackageRoot(
+	name: string,
+	moduleIds: Iterable<string>,
+): string | undefined {
+	const marker = `/node_modules/${name}/`;
+	for (const id of moduleIds) {
+		const normalised = id.replaceAll("\\", "/");
+		const at = normalised.lastIndexOf(marker);
+		if (at !== -1) {
+			return normalised.slice(0, at + marker.length - 1);
+		}
+	}
+	return undefined;
+}
+
+function repositoryOf(dependency: Dependency): string | null {
+	const { repository, homepage } = dependency;
+	if (typeof repository === "string") {
+		return repository;
+	}
+	return repository?.url ?? homepage;
+}
+
+function toNotice(dependency: Dependency, moduleIds: Iterable<string>): Notice {
+	const name = dependency.name ?? "";
+	const root = findPackageRoot(name, moduleIds);
+	const texts = [dependency.licenseText, dependency.noticeText]
+		.filter((text): text is string => text !== null)
+		.map((text) => text.trim());
+	return {
+		name,
+		version: dependency.version ?? "",
+		licence: dependency.license ?? "",
+		repository: repositoryOf(dependency),
+		texts:
+			texts.length > 0 || root === undefined ? texts : readLicenceTexts(root),
+	};
+}
+
+function readFontNotice(nodeModules: string, name: string): Notice {
+	const directory = path.join(nodeModules, name);
+	const manifest = JSON.parse(
+		readFileSync(path.join(directory, "package.json"), "utf-8"),
+	);
+	return {
+		name,
+		version: manifest.version,
+		licence: manifest.license,
+		repository: manifest.repository?.url ?? null,
+		texts: readLicenceTexts(directory),
+	};
+}
+
+function renderNotice(notice: Notice): string {
+	return [
+		`Name: ${notice.name}`,
+		`Version: ${notice.version}`,
+		`Licence: ${notice.licence}`,
+		...(notice.repository === null ? [] : [`Repository: ${notice.repository}`]),
+		...notice.texts.map((text) => `\n${text}`),
+	].join("\n");
+}
+
+export function renderNotices(notices: readonly Notice[]): string {
+	const missing = notices.filter(
+		(notice) =>
+			notice.texts.length === 0 && !(notice.name in WITHOUT_LICENCE_FILE),
+	);
+	if (missing.length > 0) {
+		const names = missing.map((notice) => notice.name).join(", ");
+		throw new Error(
+			`No licence file found for ${names}. Add the package to WITHOUT_LICENCE_FILE in scripts/third-party-notices.ts only with a reason.`,
+		);
+	}
+	const sorted = [...notices].sort((a, b) => a.name.localeCompare(b.name));
+	const covered = sorted.filter((notice) => notice.texts.length > 0);
+	const unresolved = sorted.filter((notice) => notice.texts.length === 0);
+	const sections = [
+		"Third-party notices for the Conductor web interface\n\nThe web interface bundles the npm packages and fonts below, each with the licence files it ships.",
+		...covered.map(renderNotice),
+	];
+	if (unresolved.length > 0) {
+		sections.push(
+			[
+				"Unresolved\n\nThese packages ship no licence file. Each is listed with the licence it declares.",
+				...unresolved.map(
+					(notice) =>
+						`${renderNotice(notice)}\nNote: ${WITHOUT_LICENCE_FILE[notice.name]}`,
+				),
+			].join("\n\n"),
+		);
+	}
+	return `${sections.join("\n\n---\n\n")}\n`;
+}
+
+/** Writes THIRD_PARTY_NOTICES.txt into the build output, and fails the build on a
+ * bundled package without a licence file. */
+export function thirdPartyNotices(): Plugin[] {
+	const nodeModules = path.join(import.meta.dirname, "..", "node_modules");
+	const moduleIds = new Set<string>();
+	let notices: Notice[] = [];
+	const plugin = license({
+		thirdParty: {
+			output: (dependencies) => {
+				const found = dependencies.map((dependency) =>
+					toNotice(dependency, moduleIds),
+				);
+				const fonts = FONT_PACKAGES.filter(
+					(name) => !found.some((notice) => notice.name === name),
+				).map((name) => readFontNotice(nodeModules, name));
+				notices = [...found, ...fonts];
+			},
+		},
+	});
+	return [
+		// Typed against Rollup's plugin context; Vite runs Rollup plugins on Rolldown.
+		{ ...(plugin as unknown as Plugin), apply: "build" },
+		{
+			name: "third-party-notices",
+			apply: "build",
+			renderChunk(_, chunk) {
+				for (const id of Object.keys(chunk.modules)) {
+					moduleIds.add(id);
+				}
+				return null;
+			},
+			// Runs after the licence plugin's own generateBundle, which fills `notices`.
+			generateBundle() {
+				this.emitFile({
+					type: "asset",
+					fileName: NOTICES_FILE,
+					source: renderNotices(notices),
+				});
+			},
+		},
+	];
+}
