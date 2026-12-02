@@ -1946,7 +1946,10 @@ export const usePreviewNetworkExpression = <TError = ErrorType<Error>,
  *
  * A formula of inputs alone answers on any version. A formula over too many
  * components and time steps is refused before anything is read, and so is an
- * answer of more than 200,000 numbers.
+ * answer of more than 200,000 numbers, counted over every column.
+ *
+ * With `expressions`, each formula is worked out in turn and answered as one of
+ * `columns` over the same groups.
  * @summary Work a formula out, grouped and reduced over time.
  */
 export const queryNetworkValues = async (project: string,
@@ -2009,7 +2012,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * A formula of inputs alone answers on any version. A formula over too many
  * components and time steps is refused before anything is read, and so is an
- * answer of more than 200,000 numbers.
+ * answer of more than 200,000 numbers, counted over every column.
+ *
+ * With `expressions`, each formula is worked out in turn and answered as one of
+ * `columns` over the same groups.
  * @summary Work a formula out, grouped and reduced over time.
  */
 export const useQueryNetworkValues = <TError = ErrorType<Error>,

@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { GroupedColumn } from './groupedColumn.ts';
 import type { GroupedSeries } from './groupedSeries.ts';
 import type { GroupedValuesAggregate } from './groupedValuesAggregate.ts';
 import type { GroupKey } from './groupKey.ts';
@@ -81,4 +82,8 @@ export interface GroupedValues {
   keys: GroupKey[];
   /** One combination of every key after the first, each a run of values along the first key: along `time.starts` when it is `time`, and along the first key's `values` otherwise. A combination no component holds is left out. */
   series: GroupedSeries[];
+  /** The keys of `page_conditions` that were left out for at least one component type the formula reads, because that type does not hold the key, sorted. Every key, for a formula that reads no components. Empty when every condition applied. */
+  ignored_page_keys: string[];
+  /** Empty for a query of one `expression`. For `expressions`, one entry for each formula, in the order sent. `keys` is then shared: each key holds every group any of the formulas has, in the order the formulas first hold them, with no limit and no other group. Every column holds the same series in the same order, one for each group of the second key where there is one, so the columns line up value for value, and a group a formula holds no value for is null in its column. `expression`, `unit`, `component_types` and `series` then repeat the first column's, and `varies_over_time` and `time` are the first formula's. */
+  columns: GroupedColumn[];
 }
