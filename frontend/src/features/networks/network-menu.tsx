@@ -16,7 +16,7 @@ import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
@@ -87,6 +87,8 @@ export function NetworkMenu({
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 		} catch (error) {
+			if (isApiNotFound(error))
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`

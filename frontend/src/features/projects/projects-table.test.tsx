@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import { getListAllNetworksMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -151,7 +152,10 @@ test("a hover over a description the column clips shows it in full", async () =>
 	);
 }, 15000);
 
-async function deleteBoth(refused: string[]) {
+async function deleteBoth(
+	refused: string[],
+	arrange?: (queryClient: QueryClient) => void,
+) {
 	const track = startUserpilot();
 	server.use(
 		getListRunsMockHandler({ items: [], total: 0, limit: 0, offset: 0 }),
@@ -176,7 +180,10 @@ async function deleteBoth(refused: string[]) {
 	);
 	useProjectsView.setState({ view: "table" });
 	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: "/projects" });
+	const { queryClient } = await renderWithRouter({
+		initialLocation: "/projects",
+	});
+	arrange?.(queryClient);
 	for (const name of ["alpha", "beta"]) {
 		await user.click(
 			await screen.findByTestId(gridTestId.selectionColumnCheckbox(name)),
@@ -191,13 +198,13 @@ async function deleteBoth(refused: string[]) {
 		await screen.findByRole("dialog", { name: "Delete 2 projects" }),
 	);
 	await user.click(dialog.getByRole("button", { name: "Delete" }));
-	return track;
+	return { track, queryClient };
 }
 
 test("deleting several projects sends projects_deleted with the number that went", async () => {
 	// Arrange
 	// Act
-	const track = await deleteBoth(["beta"]);
+	const { track } = await deleteBoth(["beta"]);
 
 	// Assert
 	await waitFor(() =>
@@ -209,9 +216,27 @@ test("deleting several projects sends projects_deleted with the number that went
 test("several projects all refused send no projects_deleted", async () => {
 	// Arrange
 	// Act
-	const track = await deleteBoth(["alpha", "beta"]);
+	const { track } = await deleteBoth(["alpha", "beta"]);
 
 	// Assert
 	await screen.findByText(/Could not delete beta/);
 	expect(track).not.toHaveBeenCalled();
+}, 15000);
+
+test("deleting several projects forgets the cached reads of each that went", async () => {
+	// Arrange
+	const stale = [
+		"/projects/alpha/networks/base",
+		"/projects/beta/networks/base",
+	];
+
+	// Act
+	const { queryClient } = await deleteBoth(["beta"], (queryClient) => {
+		for (const key of stale) queryClient.setQueryData([key], "old");
+	});
+
+	// Assert
+	await screen.findByText(/Could not delete beta/);
+	expect(queryClient.getQueryData([stale[0]])).toBeUndefined();
+	expect(queryClient.getQueryData([stale[1]])).toBe("old");
 }, 15000);
