@@ -8,6 +8,7 @@ import logging
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import cached_property
 from typing import Any
 
 import numpy as np
@@ -53,7 +54,7 @@ _FRAMEWORK_NAME = "framework_name"
 _TIMESTEPS = "timesteps"
 
 
-def _list_refusals() -> tuple[type[BaseException], ...]:
+def _build_refusals() -> tuple[type[BaseException], ...]:
     """What a figure the write cannot answer raises: the engine's own refusals and a value
     the source does not hold are ValueError and RuntimeError, and a measure read that
     outgrows its memory limit is DuckDB's. A refusal stores "not worked out" and never
@@ -101,7 +102,7 @@ class StoredFigure:
     held_cells: int
     expression_hash: str
 
-    def encode(self) -> str:
+    def serialize(self) -> str:
         return json.dumps(
             {
                 "value": self.value,
@@ -187,14 +188,16 @@ def build_figure_metadata(
     for figure in wanted:
         if figure.is_result_figure and not fills_results:
             continue
-        stored = _find_stored_figure(figure, sources, framework, steps, counts)
-        if stored is not None:
-            built[build_figure_key(figure.name)] = stored.encode()
+        if _holds_figure(document, figure):
+            # Decision 24 of #2801: the document this write stores already answers the
+            # figure under the same hash, so nothing is worked out and nothing replaces it.
+            continue
+        stored = _calculate_figure_entry(figure, sources, framework, steps, counts)
+        built[build_figure_key(figure.name)] = stored.serialize()
     return built
 
 
 def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
-    """Whether the document already answers this figure under its own hash."""
     held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
     if not isinstance(held, str):
         return False
@@ -221,13 +224,11 @@ class _FigureSources:
     """The measures the write's run values record as computed, or None where the write
     cannot say. A measure outside the set read nothing."""
 
-    def build_source(self, figure: Figure) -> VersionValues:
-        return self.solved if figure.is_result_figure else self.without_results
-
     def can_answer(self, expression: Expression, figure: Figure) -> bool:
         """Whether this write reads everything the figure names. A write that holds the
         document alone answers a figure over the document alone."""
-        if not self.has_series and has_a_series_read(expression, self.build_source(figure)):
+        source = self.solved if figure.is_result_figure else self.without_results
+        if not self.has_series and has_a_series_read(expression, source):
             return False
         if not self.has_measures:
             return not has_a_measure_read(expression)
@@ -236,21 +237,18 @@ class _FigureSources:
         return list_measure_reads(expression) <= self.computed_measures
 
 
-def _find_stored_figure(
+def _calculate_figure_entry(
     figure: Figure,
     sources: _FigureSources,
     framework: str,
     timestep_count: int,
     component_counts: Mapping[str, int],
-) -> StoredFigure | None:
-    """None for a figure this write leaves as the document holds it."""
+) -> StoredFigure:
     digest = figure.hash_expression()
-    source = sources.build_source(figure)
+    source = sources.solved if figure.is_result_figure else sources.without_results
     try:
         expression = parse_derived_value(figure.expression)
         if not sources.can_answer(expression, figure):
-            if _holds_figure(sources.document, figure):
-                return None
             logger.info(
                 "figure %r reads a series or a measure that this write cannot, so it is not "
                 "worked out",
@@ -269,13 +267,13 @@ def _find_stored_figure(
                 MAX_EXPRESSION_CELLS,
             )
             return StoredFigure(None, 0, digest)
-        return _calculate_stored_figure(figure, expression, source, framework, digest)
-    except _list_refusals() as refusal:
+        return _calculate_figure_value(figure, expression, source, framework, digest)
+    except _build_refusals() as refusal:
         logger.warning("figure %r is not worked out: %s", figure.name, refusal)
         return StoredFigure(None, 0, digest)
 
 
-def _calculate_stored_figure(
+def _calculate_figure_value(
     figure: Figure,
     expression: Expression,
     source: VersionValues,
@@ -295,7 +293,7 @@ def _calculate_stored_figure(
         return StoredFigure(None, answer.held_cells, digest)
     value = float(cells.values[0][0])
     if not math.isfinite(value):
-        # JSON holds no infinity, and the caller encodes outside its own refusal, so a
+        # JSON holds no infinity, and the caller serializes outside its own refusal, so a
         # non-finite value here would fail the whole version write.
         logger.warning("figure %r answers %s, which no stored figure holds", figure.name, value)
         return StoredFigure(None, 0, digest)
@@ -367,8 +365,17 @@ class WrittenSeries:
             if is_a_series(parameter)
             if (identity := build_parameter_identity(parameter)) not in self.removed
         ]
-        incoming = () if self.incoming is None else self.incoming.read_lengths()
-        return list(dict.fromkeys([*held, *(key for key in incoming if key not in self.removed)]))
+        return list(
+            dict.fromkeys(
+                [*held, *(key for key in self._incoming_identities if key not in self.removed)]
+            )
+        )
+
+    @cached_property
+    def _incoming_identities(self) -> tuple[SeriesIdentity, ...]:
+        """Read once: `read_lengths` groups over the whole parquet, and the engine asks for
+        values once for each component type and attribute a figure reads."""
+        return () if self.incoming is None else tuple(self.incoming.read_lengths())
 
     def _read_inline(self) -> dict[SeriesIdentity, FloatArray]:
         """A series short enough to stay in the document holds its own numbers there."""

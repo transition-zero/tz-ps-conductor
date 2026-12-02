@@ -24,6 +24,7 @@ from tz_ps_datawarehouse import (
     SeriesChange,
     SnapshotWeightingsChange,
     SolveResult,
+    TimestepsChange,
 )
 from tz_ps_datawarehouse.adapters.outbound import _figures
 from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
@@ -442,6 +443,30 @@ class TestTheWriteThatStoresAFigure:
 
         # Assert
         assert _read_figures(warehouse)["supplied"]["value"] is None
+
+    def test_a_timestep_slice_reads_the_kept_values_of_the_parent_s_series(
+        self, warehouse: NetworkWarehouse, count: int, reads_a_series_at_a_write: bool
+    ) -> None:
+        """The parent's parquet holds every timestep, and the version keeps some of them.
+        The values rise with the timestep, so a read of the whole series, or of the wrong
+        indexes, answers another number."""
+        # Arrange
+        rising = _build_series_change(
+            {
+                SeriesIdentity("Generator", "gas", "p_max_pu"): tuple(
+                    float(index) for index in range(count)
+                )
+            }
+        )
+        warehouse.write_series(KEY, rising, "a series that rises with the timestep")
+        kept = (0, count - 1)
+
+        # Act
+        warehouse.update(KEY, TimestepsChange(kept), "keep the first and the last")
+
+        # Assert
+        stored = _read_figures(warehouse)["availability"]
+        assert stored["value"] == (float(count - 1) if reads_a_series_at_a_write else None)
 
     def test_a_series_write_moves_a_figure_that_reads_that_series(
         self, warehouse: NetworkWarehouse, count: int, reads_a_series_at_a_write: bool

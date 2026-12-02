@@ -4,6 +4,7 @@ warehouses keep beside the version's series and copy across without reading."""
 from __future__ import annotations
 
 import json
+import logging
 import shutil
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -28,6 +29,8 @@ from tz_ps_ports import ObjectNotFoundError, StoredObject
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import duckdb
@@ -222,8 +225,14 @@ def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset
     than a number summed from no cells."""
     if path is None or not path.is_file():
         return frozenset()
-    with _open_connection(limits) as connection:
-        return frozenset(_read_computed_measures(connection, path))
+    try:
+        with _open_connection(limits) as connection:
+            return frozenset(_read_computed_measures(connection, path))
+    except Exception:
+        # The caller works a figure out from this, and a figure never fails a write: an
+        # unreadable footer leaves every measure unnamed, so each one is not worked out.
+        logger.warning("the run values at %s name no computed measure", path, exc_info=True)
+        return frozenset()
 
 
 def read_run_value_table(

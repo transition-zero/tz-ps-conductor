@@ -640,9 +640,6 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
         if self._can_keep_held_partitions(payload, path, new, document):
-            # It keeps the parent's partitions, so the hook works out its input figures
-            # alone. Only a derived values change also keeps the parent's run values and
-            # its result figures; every other such save cleared the results.
             document = self._build_document_with_figures(
                 # The series this version keeps in place are the parent's, and no reader
                 # here reaches them: a figure over one would take the framework default.

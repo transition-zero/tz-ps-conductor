@@ -31,7 +31,7 @@ def calculate_cell_count(
     in_mean = {
         id(inner)
         for call in iterate_calls(expression)
-        if call.function == "mean" and call.over != COMPONENTS
+        if call.function == "mean" and call.over != COMPONENTS and call.arguments
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):

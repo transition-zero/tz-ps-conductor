@@ -739,6 +739,18 @@ and a preset is a separate feature.
   whether a figure reads a measure, and `_write_document` then copies the same object
   again. An `OSError` from either reaches the caller outside the figure refusal. Size: a
   predicate over the framework's figures, and the copy moved behind it: about 30 lines.
+- **A whole model saved with a status the model does not carry keeps the model's own
+  figures.** The document a replacement stores is built from the caller's model, metadata
+  included, so a solved model saved with a failed status keeps its figures under their own
+  hash and decision 24 then leaves them alone. The same model carries a stale `OBJECTIVE`
+  through that call, which predates this work, so the figure is not the first thing to
+  answer there. Size: the status decides whether a result figure survives the build, about
+  25 lines.
+- **A renamed component's series has no figure test.** `WrittenSeries.sources` maps the new
+  identity to the one the parent's parquet holds; a wrong map leaves the series unfound and
+  the engine answers from the framework default. The timestep slice beside it is held by
+  `test_a_timestep_slice_reads_the_kept_values_of_the_parent_s_series`. Size: one contract
+  test, about 30 lines.
 - **The rule for which component types a measure covers is written twice,**
   in `cell_counts._is_covered` and in `value_queries._list_component_types`. Size: one of
   them calls the other, about 15 lines.
