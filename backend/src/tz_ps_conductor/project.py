@@ -1313,6 +1313,37 @@ class Project:
         """One output series, read as ``read_output_series`` reads it. Raises what that
         raises, and ComponentNotFoundError or SeriesNotFoundError when the version holds no
         such series. Neither check loads the network's series."""
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        self._validate_solved(record)
+        read = self._read_series_through_staging(
+            key,
+            record.framework_name,
+            record.version.version_id,
+            url_tokens=(item.url_token,),
+            attributes=(item.attribute,),
+            component_names=(item.component_name,),
+            offset=offset,
+            limit=limit,
+            staging_id=staging_id,
+            are_outputs=True,
+        )
+        return self._validate_the_output_item_was_staged(read, name, item)
+
+    def _validate_the_output_item_was_staged(
+        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+    ) -> NetworkSeriesRead:
+        try:
+            if not read.holds_series():
+                self._validate_the_output_item_is_held(name, item, read.version_id)
+        except BaseException:
+            read.discard()
+            raise
+        return read
+
+    def _validate_the_output_item_is_held(
+        self, name: str, item: SeriesItem, version_id: VersionId
+    ) -> None:
         index = self.get_output_series_index(
             name,
             version_id=version_id,
@@ -1326,18 +1357,6 @@ class Project:
                 f"network {name!r} holds no {item.attribute} output for {item.url_token} "
                 f"{item.component_name!r}"
             )
-        return self._read_series_through_staging(
-            NetworkKey(project=self.name, name=name),
-            index.record.framework_name,
-            index.record.version.version_id,
-            url_tokens=(item.url_token,),
-            attributes=(item.attribute,),
-            component_names=(item.component_name,),
-            offset=offset,
-            limit=limit,
-            staging_id=staging_id,
-            are_outputs=True,
-        )
 
     def get_output_series_index(
         self,
@@ -1433,11 +1452,12 @@ class Project:
         """One series, read as ``read_series`` reads it. Raises what that raises, and
         ComponentNotFoundError or SeriesNotFoundError when the version holds no such
         series."""
-        index = self._get_item_index(name, item, version_id)
-        return self._read_series_through_staging(
-            NetworkKey(project=self.name, name=name),
-            index.record.framework_name,
-            index.record.version.version_id,
+        key = NetworkKey(project=self.name, name=name)
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
+        read = self._read_series_through_staging(
+            key,
+            record.framework_name,
+            record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
             component_names=(item.component_name,),
@@ -1445,6 +1465,18 @@ class Project:
             limit=limit,
             staging_id=staging_id,
         )
+        return self._validate_the_item_was_staged(read, name, item)
+
+    def _validate_the_item_was_staged(
+        self, read: NetworkSeriesRead, name: str, item: SeriesItem
+    ) -> NetworkSeriesRead:
+        try:
+            if not read.holds_series():
+                self._get_item_index(name, item, read.version_id)
+        except BaseException:
+            read.discard()
+            raise
+        return read
 
     def _read_series_through_staging(
         self,
