@@ -8308,6 +8308,10 @@ msgstr "The map didn't refresh"
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
 
+#: src/features/series/load-series-dialog.tsx
+msgid "The network moved to another version or time axis, so the file was cleared. Choose it again."
+msgstr "The network moved to another version or time axis, so the file was cleared. Choose it again."
+
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."
 msgstr "The network moved to another version while the delete was read. Delete again."
