@@ -70,6 +70,47 @@ def _read_current_version(base: NetworkRef) -> str:
     return Project.get(base.project).get_network_record(base.name).version.version_id
 
 
+def test_a_network_variable_of_another_framework_is_refused(
+    workflows: ProjectWorkflows,
+) -> None:
+    """The stored run read the record for its version id alone, so it took a network of
+    another framework where a run of a builder refuses one."""
+    # Arrange
+    other = Network(name="other-framework", framework="calliope")
+    other.project_name = RUN_PROJECT
+    other.save(title="v1")
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=NetworkRef(project=RUN_PROJECT, name="other-framework"))
+
+    assert "must be a PyPSA network" in str(refused.value)
+    assert get_workflow_run_store().list() == []
+
+
+def test_a_run_after_a_rename_writes_the_code_of_the_version_it_names(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A rename writes no version, and ``open`` gives the builder the new name for the next
+    save. The run regenerated its text from that builder, so it recorded a code hash that
+    the version it names does not hold."""
+    # Arrange
+    first = _store(workflows)
+    workflows.rename(_NAME, to_name="cut-gas", expected_version_id=first.version.version_id)
+    opened = workflows.open("cut-gas")
+
+    # Act
+    run = opened.run(base=base)
+
+    # Assert
+    record = get_workflow_run_store().get(run.run_id).request
+    assert (record.workflow_version_id, record.code_hash) == (
+        opened.version.version_id,
+        opened.version.code_hash,
+    )
+
+
 def test_a_run_of_a_stored_workflow_records_the_version_it_runs(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:

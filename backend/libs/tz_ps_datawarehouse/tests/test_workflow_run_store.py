@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     EmptyIdempotencyKeyError,
     IdempotencyConflictError,
+    IdempotencyKeyTooLongError,
     SavedProjectSpan,
     SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
@@ -18,6 +19,9 @@ from tz_ps_datawarehouse import (
     WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
+)
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
+    IDEMPOTENCY_KEY_BYTES,
 )
 from tz_ps_models import (
     NetworkRef,
@@ -864,6 +868,52 @@ def test_a_retry_whose_value_is_1_does_not_match_a_run_created_with_true(
             executor_id="executor-1",
             idempotency_key=_KEY,
         )
+
+
+def test_a_retry_that_lists_its_keys_in_another_order_answers_the_first_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The comparison read the serialised JSON, which keeps the order a caller wrote its keys
+    in, so a retry of the same request was refused for writing them in another order."""
+    # Arrange
+    first = store.create(
+        _RUN,
+        _REQUEST.model_copy(
+            update={"solve_params": {"pypsa": {"solver_name": "highs", "threads": 4}}}
+        ),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Act
+    retried = store.create(
+        "another",
+        _REQUEST.model_copy(
+            update={"solve_params": {"pypsa": {"threads": 4, "solver_name": "highs"}}}
+        ),
+        executor_id="executor-1",
+        idempotency_key=_KEY,
+    )
+
+    # Assert
+    assert retried.run_id == first.run_id
+
+
+def test_an_idempotency_key_the_index_cannot_hold_is_refused_and_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    """A PostgreSQL btree index row holds 2704 bytes, so a longer key failed the write with a
+    database error that the ``create`` contract does not name, while SQLite took it."""
+    # Act, Assert
+    with pytest.raises(IdempotencyKeyTooLongError):
+        store.create(
+            _RUN,
+            _REQUEST,
+            executor_id="executor-1",
+            idempotency_key="k" * (IDEMPOTENCY_KEY_BYTES + 1),
+        )
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get(_RUN)
 
 
 def test_an_empty_idempotency_key_is_refused_and_writes_nothing(store: WorkflowRunStore) -> None:
