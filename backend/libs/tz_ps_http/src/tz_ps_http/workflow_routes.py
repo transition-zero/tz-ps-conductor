@@ -268,7 +268,8 @@ def _read_the_copy_precondition(
         raise InvalidWorkflowError(
             "body.version_id",
             f"If-Match names version {str(if_match)!r} and the copy takes version "
-            f"{body.version_id!r}; a copy takes the version its header names",
+            f"{body.version_id!r}. Name {body.version_id!r} in If-Match, or leave "
+            "version_id out of the body to copy the current version",
         )
     return if_match
 
