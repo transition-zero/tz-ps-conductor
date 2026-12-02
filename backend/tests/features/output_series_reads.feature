@@ -17,7 +17,7 @@ Feature: Reading the output series a solve wrote
     Then the run succeeded
     When the network's results are read and remembered
     And the output series are read one timestep at a time
-    Then every page answers 200 and names the network's current version, in its body and its ETag
+    Then every page answers 200 and names the network's current version in its body
     And the pages joined hold exactly the series the results hold
     When the output index is read
     Then the API answers 200
@@ -75,7 +75,7 @@ Feature: Reading the output series a solve wrote
     And the problem is a "network-not-solved"
     When the output <read> is requested at the remembered version
     Then the API answers 200
-    And the read names the remembered version, in its body and its ETag
+    And the read names the remembered version in its body, not in its ETag
 
     Examples:
       | read                           |
@@ -94,7 +94,7 @@ Feature: Reading the output series a solve wrote
     And the response is cacheable for good
     When the output <read> is requested
     Then the API answers 200
-    And the response sets no cache policy
+    And the response must be revalidated before it is reused
 
     Examples:
       | read                           |
@@ -134,7 +134,7 @@ Feature: Reading the output series a solve wrote
     When a run is submitted for "acme"/"baseline"
     And the run is polled until it reaches a terminal state
     And the output <read> is requested at version "@latest"
-    Then the response sets no cache policy
+    Then the response is not cacheable for good
 
     Examples:
       | read                           |

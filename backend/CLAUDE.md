@@ -375,6 +375,13 @@ section keeps only what none of them states.
   framework name, because tests register stub frameworks under the same name.
 - **A framework read's `ETag` moves whenever its body would.** The headers are set by
   hand, so a new framework read answers through `_respond_unless_unchanged`.
+- **A conditional read of a stored version digests `_build_version_revision`, never the
+  bare `version_id`.** That revision holds the version id, the record's `created_at` and
+  the version's status, and the route adds every parameter the body moves with. A
+  PostgreSQL warehouse gives a network created again under a name it held before the
+  version ids of the network before it, so a tag of the version id alone would answer 304
+  for another network's body; `created_at` never moves and tells the two apart. A write's
+  `If-Match` takes the `version_id` out of the body, which every such response carries.
 - **A part of a body that few readers need is opt-in through a boolean query parameter
   named for it,** as `?descriptions=true` is. Without it the property is left out of the
   body, never sent as null, and the contract makes it optional. The read's `ETag` digests

@@ -1239,12 +1239,14 @@ JSON_MEDIA_TYPE = "application/json"
     "/projects/{project}/networks/{name}/series",
     operation_id="get_network_series",
     response_model=schemas.NetworkSeries,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "The network's input series, keyed as the PATCH takes them, with the timesteps "
         "they are aligned to. `type`, `attribute` and `component` each narrow the read and "
-        "may be repeated; `offset` and `limit` take a window of the timesteps by index."
+        "may be repeated; `offset` and `limit` take a window of the timesteps by index. "
+        "The ETag is a digest of the version and of every narrowing parameter, so poll "
+        "with `If-None-Match`, which answers 304 while the body would not change."
     ),
 )
 def get_network_series(
@@ -1258,9 +1260,18 @@ def get_network_series(
     component: Annotated[list[str] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(
+        _INPUT_SERIES, component_type, attribute, component, offset, limit
+    )
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     read = holder.read_series(
         name,
         version_id=version,
@@ -1272,7 +1283,10 @@ def get_network_series(
         staging_id=get_correlation_id(request),
     )
     return _build_series_json_response(
-        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+        read,
+        read.iterate_json(),
+        _build_series_etag(read.record, wanted),
+        immutable=_is_cacheable_for_good(holder, version),
     )
 
 
@@ -1283,8 +1297,78 @@ def _is_cacheable_for_good(holder: Project, version: VersionId | None) -> bool:
     return holder.has_unique_version_ids and version not in (None, VersionId.LATEST)
 
 
+_INPUT_SERIES = "inputs"
+
+_OUTPUT_SERIES = "outputs"
+
+
+class _SeriesRequest(NamedTuple):
+    """Every request value a series read's body moves with, so one object digests them
+    all. ``kind`` tells an input read from an output read, which share a version."""
+
+    kind: str
+    url_tokens: tuple[str, ...] = ()
+    attributes: tuple[str, ...] = ()
+    component_names: tuple[str, ...] = ()
+    offset: int = 0
+    limit: int | None = None
+
+    @classmethod
+    def build(
+        cls,
+        kind: str,
+        url_tokens: Sequence[str] | None = None,
+        attributes: Sequence[str] | None = None,
+        component_names: Sequence[str] | None = None,
+        offset: int = 0,
+        limit: int | None = None,
+    ) -> _SeriesRequest:
+        return cls(
+            kind,
+            tuple(url_tokens or ()),
+            tuple(attributes or ()),
+            tuple(component_names or ()),
+            offset,
+            limit,
+        )
+
+    @property
+    def digest_parts(self) -> list[str]:
+        return [
+            self.kind,
+            str(self.offset),
+            str(self.limit),
+            *_build_digest_parts(self.url_tokens),
+            *_build_digest_parts(self.attributes),
+            *_build_digest_parts(self.component_names),
+        ]
+
+
+def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
+    return _build_etag(_hash_revisions([_build_version_revision(record), *wanted.digest_parts]))
+
+
+def _build_item_request(
+    kind: str, item: SeriesItem, offset: int, limit: int | None
+) -> _SeriesRequest:
+    return _SeriesRequest.build(
+        kind, [item.url_token], [item.attribute], [item.component_name], offset, limit
+    )
+
+
+def _find_unchanged_series_response(
+    read_record: Callable[[], NetworkRecord], wanted: _SeriesRequest, if_none_match: str | None
+) -> Response | None:
+    """The 304 a conditional series read answers, and None where the read must run. An
+    unconditional read reads no record here, so it pays nothing for this."""
+    if if_none_match is None:
+        return None
+    etag = _build_series_etag(read_record(), wanted)
+    return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
+
+
 def _build_series_json_response(
-    read: NetworkSeriesRead, body: Iterator[bytes], *, immutable: bool = False
+    read: NetworkSeriesRead, body: Iterator[bytes], etag: str, *, immutable: bool = False
 ) -> StreamingResponse:
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
@@ -1292,8 +1376,8 @@ def _build_series_json_response(
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": f'"{read.version_id}"'}
-        | ({"Cache-Control": _IMMUTABLE} if immutable else {}),
+        headers={"ETag": etag}
+        | ({"Cache-Control": _IMMUTABLE} if immutable else {"Cache-Control": "no-cache"}),
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
@@ -1303,12 +1387,13 @@ def _build_series_json_response(
     "/projects/{project}/networks/{name}/series:index",
     operation_id="get_network_series_index",
     response_model=schemas.NetworkSeriesIndex,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "Which input series the network holds and how long each is, keyed as the series "
         "read keys them, without reading any value. `type`, `attribute` and `component` "
-        "narrow it as they narrow the read."
+        "narrow it as they narrow the read. The ETag is a digest of the version and of "
+        "every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_series_index(
@@ -1320,8 +1405,15 @@ def get_network_series_index(
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
-) -> schemas.NetworkSeriesIndex:
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(_INPUT_SERIES, component_type, attribute, component)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     index = holder.get_series_index(
         name,
         version_id=version,
@@ -1330,15 +1422,18 @@ def get_network_series_index(
         component_names=component or (),
     )
     return _build_series_index_resource(
-        index, response, immutable=_is_cacheable_for_good(holder, version)
+        index,
+        response,
+        _build_series_etag(index.record, wanted),
+        immutable=_is_cacheable_for_good(holder, version),
     )
 
 
 def _build_series_index_resource(
-    index: SeriesIndex, response: Response, *, immutable: bool = False
+    index: SeriesIndex, response: Response, etag: str, *, immutable: bool = False
 ) -> schemas.NetworkSeriesIndex:
     version_id = index.record.version.version_id
-    _set_etag(response, version_id)
+    response.headers.update(_build_validators(etag))
     if immutable:
         response.headers["Cache-Control"] = _IMMUTABLE
     return schemas.NetworkSeriesIndex(
@@ -1513,13 +1608,14 @@ SERIES_ITEM_PATH = (
     SERIES_ITEM_PATH,
     operation_id="get_network_series_item",
     response_model=schemas.NetworkSeriesItem,
-    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "One input series, by the url token of its component's type, its attribute and "
         "its component's name, with the timesteps it is aligned to. The name is the rest "
         "of the path, so a name holding a slash is read with the slash left in. `offset` "
-        "and `limit` take a window of the timesteps by index."
+        "and `limit` take a window of the timesteps by index. The ETag is a digest of the "
+        "version and of the window, so poll with `If-None-Match`."
     ),
 )
 def get_network_series_item(
@@ -1533,8 +1629,17 @@ def get_network_series_item(
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     holder = projects.get(project)
+    wanted = _build_item_request(
+        _INPUT_SERIES, SeriesItem(component_type, attribute, component_name), offset, limit
+    )
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     with _name_a_missing_path_type():
         read = holder.read_series_item(
             name,
@@ -1545,7 +1650,10 @@ def get_network_series_item(
             staging_id=get_correlation_id(request),
         )
         return _build_series_json_response(
-            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+            read,
+            read.iterate_item_json(),
+            _build_series_etag(read.record, wanted),
+            immutable=_is_cacheable_for_good(holder, version),
         )
 
 
@@ -2956,9 +3064,7 @@ def get_component_columns(
     # this read would refuse.
     validate_request(request, spellings)
     etag = _build_columns_etag(
-        record.version.version_id,
-        get_framework_or_fallback(record.framework_name).revision,
-        request,
+        record, get_framework_or_fallback(record.framework_name).revision, request
     )
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
@@ -3034,7 +3140,7 @@ def _build_digest_parts(values: Sequence[str]) -> list[str]:
     return [str(len(values)), *sorted(values)]
 
 
-def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest) -> str:
+def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRequest) -> str:
     """The body moves with the whole selection, and with the framework that spells each
     section and declares each attribute's type, so the validator digests both."""
     selection = [
@@ -3046,7 +3152,7 @@ def _build_columns_etag(version_id: str, revision: str, request: ColumnsRequest)
     for columns in sorted(request.types, key=lambda held: held.component_type):
         selection += _build_digest_parts(sorted(columns.attributes))
         selection += _build_digest_parts(sorted(columns.port_patterns))
-    return _build_etag(_hash_revisions([version_id, revision, *selection]))
+    return _build_etag(_hash_revisions([_build_version_revision(record), revision, *selection]))
 
 
 _AggregatesBody = dict[str, dict[str, dict[str, dict[str, float | None]]]]
@@ -3103,7 +3209,7 @@ def list_components(
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    etag = _build_component_page_etag(record.version.version_id, outputs)
+    etag = _build_component_page_etag(record, outputs)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
     page = holder.get_network_no_series(
@@ -3113,7 +3219,7 @@ def list_components(
     )
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    response.headers.update(_build_validators(_build_component_page_etag(version_id, outputs)))
+    response.headers.update(_build_validators(_build_component_page_etag(page.record, outputs)))
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
@@ -3124,9 +3230,27 @@ def list_components(
     )
 
 
-def _build_component_page_etag(version_id: str, outputs: bool) -> str:
+def _build_version_revision(record: NetworkRecord) -> str:
+    """What every conditional read of a stored version digests about that version.
+
+    The version id alone is not enough. A network deleted and created again under a name
+    it held before starts its versions from 1, so a tag of the network before it would
+    still match; ``created_at`` never moves and tells the two apart. The status moves
+    without the version id on a backend that keeps no history, and a body that answers
+    results moves with the status.
+    """
+    return _hash_revisions(
+        [
+            str(record.version.version_id),
+            record.created_at.isoformat(),
+            record.version.status.value,
+        ]
+    )
+
+
+def _build_component_page_etag(record: NetworkRecord, outputs: bool) -> str:
     marker = "outputs" if outputs else "no-outputs"
-    return _build_etag(_hash_revisions([version_id, marker]))
+    return _build_etag(_hash_revisions([_build_version_revision(record), marker]))
 
 
 def _build_page_outputs(
@@ -3221,12 +3345,13 @@ OUTPUT_SERIES_PATH = "/projects/{project}/networks/{name}/results/series"
     OUTPUT_SERIES_PATH,
     operation_id="get_network_output_series",
     response_model=schemas.NetworkSeries,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "The output series a solve wrote, read as `GET …/series` reads the input series. "
         "With no `version` this reads the current version, which answers 409 "
-        "`network-not-solved` once an edit follows the solve."
+        "`network-not-solved` once an edit follows the solve. The ETag is a digest of the "
+        "version, its status and every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series(
@@ -3240,8 +3365,17 @@ def get_network_output_series(
     component: Annotated[list[str] | None, Query()] = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(
+        _OUTPUT_SERIES, component_type, attribute, component, offset, limit
+    )
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     read = holder.read_output_series(
         name,
         version_id=version,
@@ -3253,7 +3387,10 @@ def get_network_output_series(
         staging_id=get_correlation_id(request),
     )
     return _build_series_json_response(
-        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+        read,
+        read.iterate_json(),
+        _build_series_etag(read.record, wanted),
+        immutable=_is_cacheable_for_good(holder, version),
     )
 
 
@@ -3261,11 +3398,12 @@ def get_network_output_series(
     f"{OUTPUT_SERIES_PATH}:index",
     operation_id="get_network_output_series_index",
     response_model=schemas.NetworkSeriesIndex,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "Which output series the version holds and how long each is, without reading any "
-        "value, narrowed as the output read narrows."
+        "value, narrowed as the output read narrows. The ETag is a digest of the version, "
+        "its status and every narrowing parameter, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series_index(
@@ -3277,8 +3415,15 @@ def get_network_output_series_index(
     component_type: Annotated[list[str] | None, Query(alias="type")] = None,
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
-) -> schemas.NetworkSeriesIndex:
+    if_none_match: IfNoneMatch = None,
+) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
+    wanted = _SeriesRequest.build(_OUTPUT_SERIES, component_type, attribute, component)
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     index = holder.get_output_series_index(
         name,
         version_id=version,
@@ -3287,7 +3432,10 @@ def get_network_output_series_index(
         component_names=component or (),
     )
     return _build_series_index_resource(
-        index, response, immutable=_is_cacheable_for_good(holder, version)
+        index,
+        response,
+        _build_series_etag(index.record, wanted),
+        immutable=_is_cacheable_for_good(holder, version),
     )
 
 
@@ -3328,12 +3476,13 @@ def get_network_output_series_csv(
     f"{OUTPUT_SERIES_PATH}/{{type}}/{{attribute}}/{{component_name:name_path}}",
     operation_id="get_network_output_series_item",
     response_model=schemas.NetworkSeriesItem,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses={**schemas.build_problem_responses(404, 409, 422, 500, 503), **_NOT_MODIFIED},
     tags=["networks"],
     description=(
         "One output series, by the url token of its component's type, its attribute and "
         "its component's name, read as `GET …/series/{type}/{attribute}/{component_name}` "
-        "reads an input series."
+        "reads an input series. The ETag is a digest of the version, its status and the "
+        "window, so poll with `If-None-Match`."
     ),
 )
 def get_network_output_series_item(
@@ -3347,8 +3496,17 @@ def get_network_output_series_item(
     version: VersionQuery = None,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
+    if_none_match: IfNoneMatch = None,
 ) -> Response:
     holder = projects.get(project)
+    wanted = _build_item_request(
+        _OUTPUT_SERIES, SeriesItem(component_type, attribute, component_name), offset, limit
+    )
+    unchanged = _find_unchanged_series_response(
+        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+    )
+    if unchanged is not None:
+        return unchanged
     with _name_a_missing_path_type():
         read = holder.read_output_series_item(
             name,
@@ -3359,7 +3517,10 @@ def get_network_output_series_item(
             staging_id=get_correlation_id(request),
         )
         return _build_series_json_response(
-            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+            read,
+            read.iterate_item_json(),
+            _build_series_etag(read.record, wanted),
+            immutable=_is_cacheable_for_good(holder, version),
         )
 
 
