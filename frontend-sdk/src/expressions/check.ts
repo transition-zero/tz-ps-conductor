@@ -615,7 +615,7 @@ function refuse(
 	values: Record<string, string> = {},
 ): CheckRefusal {
 	const message = Object.entries(values).reduce(
-		(text, [name, value]) => text.replaceAll(`{${name}}`, value),
+		(text, [name, value]) => text.replaceAll(`{${name}}`, () => value),
 		messages.checks[key],
 	);
 	return new CheckRefusal({ message, position, end });

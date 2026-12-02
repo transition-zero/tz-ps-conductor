@@ -520,23 +520,31 @@ function deferred() {
 // Lets a request that would start at once reach its handler.
 const settle = () => new Promise((resolve) => setTimeout(resolve, 50));
 
-function CheckedEditor({ initial, at = 1 }: { initial: string; at?: number }) {
+function CheckedEditor({
+	initial,
+	at = 1,
+	network = NETWORK,
+}: {
+	initial: string;
+	at?: number;
+	network?: typeof NETWORK;
+}) {
 	const [value, setValue] = useState(initial);
 	const check = useConstraintCheck({
-		network: NETWORK,
+		network,
 		constraints: [{ name: "gas_cap", expression: "sum(Generator.p) <= 10" }],
 		at,
 		expression: value,
 	});
 	return (
 		<ExpressionEditor
-			network={NETWORK}
+			network={network}
 			mode="constraint"
 			label="Expression"
 			value={value}
 			onChange={setValue}
 			check={check}
-			preview={networkPreview(NETWORK, "constraint")}
+			preview={networkPreview(network, "constraint")}
 		/>
 	);
 }
@@ -547,15 +555,19 @@ function renderChecked(
 		matches = {},
 		hold = {},
 		at,
+		network,
 	}: {
 		matches?: Record<string, string[]>;
 		hold?: Record<string, Promise<void>>;
 		at?: number;
+		network?: typeof NETWORK;
 	} = {},
 ) {
 	serveRegistry();
 	const previewed = servePreview(matches, hold);
-	const rendered = renderWithQuery(<CheckedEditor initial={initial} at={at} />);
+	const rendered = renderWithQuery(
+		<CheckedEditor initial={initial} at={at} network={network} />,
+	);
 	return {
 		...rendered,
 		previewed,
@@ -1584,18 +1596,150 @@ test("while the measures are unread, a call that may be a measure is not refused
 		() => [],
 		() => later.held,
 	);
+	const measures = deferred();
+	onTestFinished(measures.release);
 	server.use(
 		getGetFrameworkMeasuresMockHandler(async () => {
-			await later.held;
+			await measures.held;
 			return { measures: [], built_ins: [] };
 		}),
 	);
 	renderChecked("sum(heat_output(Generator)) <= 1");
 	await settle();
 	await settle();
+	const unread = screen.queryByText(/is not a function or a measure/);
+
+	// Act
+	measures.release();
+
+	// Assert
+	expect(unread).toBeNull();
+	expect(
+		await screen.findByText(/`heat_output` is not a function or a measure/),
+	).toBeVisible();
+});
+
+test("while the measures are unread, a call named like a keyword is not refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(in(Generator)) <= 1");
+	await settle();
+	await settle();
 
 	// Assert
 	expect(screen.queryByText(/is not a function or a measure/)).toBeNull();
+});
+
+test("while the measures are unread, a refusal before any call that needs them is shown", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("Generator.p_nom * Generator.p <= sum(heat_output(Generator))");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
+		),
+	).toBeVisible();
+});
+
+test("while the framework's name is unread, a measure is still refused as a result", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [HEAT_OUTPUT],
+			built_ins: [],
+		}),
+		getGetFrameworkMockHandler(async () => {
+			await later.held;
+			return getGetFrameworkResponseMock();
+		}),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("when the measures read fails, a call the language does not name is refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
+	);
+
+	// Act
+	renderChecked("sum(mediam(Generator.p)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(/`mediam` is not a function or a measure/),
+	).toBeVisible();
+});
+
+test("on a Calliope network, an unknown component type is named in Calliope's words", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("sum(Gen.p) <= 1", {
+		network: { ...NETWORK, framework: "calliope" },
+	});
+
+	// Assert
+	expect(
+		await screen.findByText("Calliope has no component type `Gen`."),
+	).toBeVisible();
 });
 
 test("while the check fails, an unknown name is still marked", async () => {

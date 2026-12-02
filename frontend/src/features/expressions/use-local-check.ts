@@ -4,13 +4,11 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
-import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
 import {
 	checkConstraint,
 	type FindAttribute,
 	type FindMeasure,
 } from "@tz-ps-conductor/sdk/expressions/check";
-import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
@@ -68,10 +66,13 @@ export function useLocalCheck({
 		...getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		enabled: !blank,
 	}).data?.quantities;
-	const measures = useQuery({
+	const measuresRead = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
 		enabled: !blank,
-	}).data;
+	});
+	// A failed read leaves the measures to the server's check.
+	const measures =
+		measuresRead.data ?? (measuresRead.isError ? NO_MEASURES : undefined);
 	const frameworkRead = useQuery({
 		...getGetFrameworkQueryOptions(framework),
 		enabled: !blank,
@@ -182,17 +183,20 @@ export function useLocalCheck({
 		}
 		const shownName =
 			declaredName ?? (nameFailed ? (label ?? framework) : undefined);
-		// A call the language does not name is a measure or nothing, which only the
-		// measures read and the framework's name can tell.
-		const callsUnsure =
-			(measures === undefined || shownName === undefined) &&
-			calledFunctions(expression).some(
-				(name) => signatureOf(name) === undefined,
-			);
+		// The checker asks only of a call the language does not name, and refuses one
+		// the framework does not declare by the framework's name.
+		let callsUnsure = false;
+		const find = measures === undefined ? undefined : measureFinder(measures);
 		const result = checkConstraint(
 			expression,
 			facts.find,
-			measures === undefined ? () => undefined : measureFinder(measures),
+			(name) => {
+				const found = find?.(name);
+				callsUnsure ||=
+					find === undefined ||
+					(found === undefined && shownName === undefined);
+				return found;
+			},
 			shownName ?? framework,
 		);
 		const refusal =
@@ -235,6 +239,8 @@ export function useLocalCheck({
 	}
 	return checked.problems;
 }
+
+const NO_MEASURES: FrameworkMeasures = { measures: [], built_ins: [] };
 
 function measureFinder({
 	measures,

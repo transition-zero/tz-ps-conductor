@@ -23,7 +23,7 @@ from tz_ps_expressions._built_ins import (
     locate_in_call,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
-from tz_ps_expressions._functions import find_function, list_functions
+from tz_ps_expressions._functions import OBJECTIVE, find_function, list_functions
 from tz_ps_expressions._messages import build_check_message
 from tz_ps_expressions._tree import (
     Call,
@@ -45,7 +45,6 @@ from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 _NAME_KEY = "name"
 _WHERE = "where"
-_OBJECTIVE = "objective"
 _RESULT_SUFFIX = "_opt"
 _WEIGHTED = frozenset({"sum", "mean", "count"})
 """The functions that count the hours each timestep stands for when they collapse time."""
@@ -236,7 +235,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     inputs_only = list_functions("inputs_only")
     framework = rules.framework
     is_result = is_declared(framework, function)
-    if not rules.is_derived and (is_result or function == _OBJECTIVE):
+    if not rules.is_derived and (is_result or function == OBJECTIVE):
         raise _build_error("measure", node.position, node.end, function=function)
     if function in list_functions("run_level"):
         return _build_checked_run_level(node)
@@ -524,7 +523,6 @@ _NO_NETWORK = _NoNetworkLookup()
 
 
 def _get_measure(node: Call, framework: Framework) -> Measure:
-    """A built-in its formula cannot be checked for is refused as not yet usable."""
     measure = find_declared(framework, node.function)
     if measure is None:
         raise _build_error("not_yet", node.position, node.end, function=node.function)

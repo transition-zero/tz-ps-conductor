@@ -19,6 +19,9 @@ _GROUP_FLAGS = {
 
 _UNITLESS = "unitless"
 
+OBJECTIVE = "objective"
+"""The one language function that only a solve gives."""
+
 _ARITY_MESSAGES = {(0, 0): "no_arguments", (1, 1): "arguments", (2, 3): "where_arguments"}
 
 
@@ -79,7 +82,7 @@ def list_run_level_built_ins(money_unit: str) -> tuple[Measure, ...]:
     units; the check and the calculation read them as the language's functions."""
     return (
         _build_run_level("total_timestep_weight", _UNITLESS),
-        _build_run_level("objective", money_unit),
+        _build_run_level(OBJECTIVE, money_unit),
     )
 
 

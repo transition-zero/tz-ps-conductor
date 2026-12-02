@@ -68,8 +68,6 @@ class _Lookup:
 
 
 class _HeatFramework(ComponentModelFramework):
-    """A framework whose one measure no other framework declares."""
-
     @property
     def measures(self) -> tuple[Measure, ...]:
         return (
@@ -173,6 +171,20 @@ def test_a_call_its_framework_does_not_declare_is_refused_in_a_constraint_naming
     # Assert
     assert [problem.message for problem in problems] == [
         "`heat_output` is not a function or a measure of a temoa network."
+    ]
+
+
+def test_the_framework_name_in_a_refusal_is_written_as_it_is_spelt() -> None:
+    # Act
+    problems = list_constraint_problems(
+        _build_constraint("sum(heat_output(Generator)) <= 1"),
+        _Lookup(),
+        ComponentModelFramework("Heat $& Power"),
+    )
+
+    # Assert
+    assert [problem.message for problem in problems] == [
+        "`heat_output` is not a function or a measure of a Heat $& Power network."
     ]
 
 

@@ -80,22 +80,36 @@ test.each(CHECKS.derived.map((one) => [one.text, one] as const))(
 );
 
 test("a derived value that calls a measure the framework does not describe is refused naming the framework", () => {
+	// Arrange
+	const findCalliopeMeasure = (name: string) =>
+		name === "supply" ? { overTime: true } : undefined;
+
 	// Act
-	const outcome = checkDerived(
+	const declared = checkDerived(
 		"supply()",
 		findAttribute,
-		() => undefined,
+		findCalliopeMeasure,
+		"Calliope",
+	);
+	const undeclared = checkDerived(
+		"revenue()",
+		findAttribute,
+		findCalliopeMeasure,
 		"Calliope",
 	);
 
 	// Assert
-	expect(outcome).toEqual({
-		refusal: {
-			position: 0,
-			end: 8,
-			message: "`supply` is not a function or a measure of a Calliope network.",
+	expect([declared, undeclared]).toEqual([
+		{ shape: { components: true, time: true } },
+		{
+			refusal: {
+				position: 0,
+				end: 9,
+				message:
+					"`revenue` is not a function or a measure of a Calliope network.",
+			},
 		},
-	});
+	]);
 });
 
 test("a constraint refuses as a result a measure the framework describes", () => {
@@ -164,4 +178,24 @@ test("a measure named for an inherited property is read as the framework's measu
 			},
 		},
 	]);
+});
+
+test("the framework name in a refusal is written as it is spelt", () => {
+	// Act
+	const outcome = checkDerived(
+		"heat_output()",
+		findAttribute,
+		() => undefined,
+		"Heat $& Power",
+	);
+
+	// Assert
+	expect(outcome).toEqual({
+		refusal: {
+			position: 0,
+			end: 13,
+			message:
+				"`heat_output` is not a function or a measure of a Heat $& Power network.",
+		},
+	});
 });
