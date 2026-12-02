@@ -82,6 +82,7 @@ class _Rules:
     """The built-in whose formula is being checked, where one is."""
     expanded: frozenset[str] = frozenset()
     """Each built-in whose formula encloses the one being checked."""
+    allows_empty_alignment: bool = False
 
 
 def build_constraint_shape(
@@ -99,13 +100,21 @@ def build_constraint_shape(
 
 
 def build_derived_shape(
-    expression: Expression, lookup: ExpressionLookup, framework: Framework
+    expression: Expression,
+    lookup: ExpressionLookup,
+    framework: Framework,
+    *,
+    allows_empty_alignment: bool = False,
 ) -> Shape:
     """The shape of a derived value on ``framework``, by the rules of a constraint's shape.
     It reads results and the measures and built-ins ``framework`` declares, and multiplies
     or divides anything, since it is evaluated after the solve. Raises
-    ``ConstraintCheckError`` at the first construct it refuses."""
-    checked = _build_checked_value(expression, _Rules(lookup, framework, is_derived=True))
+    ``ConstraintCheckError`` at the first construct it refuses. ``allows_empty_alignment``
+    answers no row, rather than refusing, where two sides share no component."""
+    checked = _build_checked_value(
+        expression,
+        _Rules(lookup, framework, is_derived=True, allows_empty_alignment=allows_empty_alignment),
+    )
     if checked.hours not in (None, 0, 1):
         raise _build_error("hours_result", find_start(expression), expression.end)
     return checked.shape
@@ -221,7 +230,8 @@ def _build_combined(
         names = left.names & right.names
         is_empty_side = not left.names or not right.names
         is_expanding = rules is not None and rules.expanding is not None
-        if not names and not (is_expanding and is_empty_side):
+        allows_empty = rules is not None and rules.allows_empty_alignment
+        if not names and not allows_empty and not (is_expanding and is_empty_side):
             raise _build_error("intersection", position, end)
     shape = Shape(
         left.shape.has_components or right.shape.has_components,

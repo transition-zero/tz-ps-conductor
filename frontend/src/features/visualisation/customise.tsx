@@ -1,4 +1,5 @@
 import type { I18n } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useForm, useStore } from "@tanstack/react-form";
 import type { Shape } from "@tz-ps-conductor/sdk/expressions/check";
@@ -31,12 +32,17 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
+import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
 } from "@/features/visualisation/constants";
+import {
+	appliedConditions,
+	unfilterable,
+} from "@/features/visualisation/filters";
 import { useFormulaCheck } from "@/features/visualisation/use-formula-check";
 import {
 	AGGREGATES,
@@ -109,11 +115,18 @@ import {
 	SelectTrigger,
 	SelectValue,
 } from "@/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface CustomiseCatalogue {
+	// The types the network holds components of.
 	types: readonly ComponentTypeSummary[];
+	// Every type the framework describes.
+	framework: readonly ComponentTypeSummary[];
 	descriptions: readonly ComponentTypeDescription[];
+	// The types the held types reference but the network holds none of, for filters
+	// through a reference.
+	referenced: readonly ComponentTypeDescription[];
 	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
 	builtIns: ReadonlySet<string>;
@@ -122,18 +135,22 @@ export interface CustomiseCatalogue {
 export interface CustomiseProps {
 	settings: ChartSettings;
 	catalogue: CustomiseCatalogue;
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	network: Network;
 	window: ChartWindow | null;
 	// The card's answer to these settings, which tells the time and types of a formula
 	// the list does not hold.
 	answer: GroupedValues | undefined;
 	onChange: (change: Partial<ChartSettings>) => void;
-	onReset: () => void;
+	// Undefined where the card cannot be reset, as an earlier version holding rows.
+	onReset?: () => void;
 	readOnly?: boolean;
 	defaultOpen?: boolean;
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	// The card is too narrow for the trigger's label, so its tooltip names it.
 	folded?: boolean;
+	// Each change opens Customise on the Filters tab.
+	filtersAsked?: number;
 }
 
 const NONE = "";
@@ -185,6 +202,14 @@ export function Customise(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
+	const asked = props.filtersAsked ?? 0;
+	const [seen, setSeen] = useState(asked);
+	const [tab, setTab] = useState<CustomiseTab>("chart");
+	if (asked !== seen) {
+		setSeen(asked);
+		setTab("filters");
+		setOpen(true);
+	}
 	const onApplyFormula = (expression: string, named: string) => {
 		const text = oneLine(expression);
 		const name = named.trim() || text;
@@ -229,7 +254,12 @@ export function Customise(props: CustomiseProps) {
 		<CustomiseDrawer
 			{...props}
 			open={open}
-			onOpenChange={setOpen}
+			onOpenChange={(next) => {
+				if (next) setTab("chart");
+				setOpen(next);
+			}}
+			tab={tab}
+			onTab={setTab}
 			onApplyFormula={readOnly ? undefined : onApplyFormula}
 			refusal={refusal}
 		/>
@@ -247,6 +277,14 @@ function CustomiseDrawer({
 }) {
 	const { t } = useLingui();
 	const customised = isCustomised(props.settings);
+	const filters = appliedConditions(
+		props.settings,
+		props.network.framework,
+	).length;
+	const on =
+		filters > 0
+			? plural(filters, { one: "# filter on", other: "# filters on" })
+			: undefined;
 	// Each open starts a fresh form: the last one stays mounted while the drawer slides out.
 	const [opens, setOpens] = useState(0);
 	const popup = useRef<HTMLDivElement>(null);
@@ -260,13 +298,19 @@ function CustomiseDrawer({
 			swipeDirection="right"
 			modal={false}
 		>
-			<Tooltip disabled={!folded}>
+			<Tooltip disabled={!folded && !on}>
 				<TooltipTrigger
 					render={
 						<DrawerTrigger
 							ref={props.triggerRef}
 							aria-label={
-								customised ? t`Customise, changed from its preset` : undefined
+								customised && on
+									? t`Customise, changed from its preset, ${on}`
+									: customised
+										? t`Customise, changed from its preset`
+										: on
+											? t`Customise, ${on}`
+											: undefined
 							}
 							className={HEADER_TOGGLE}
 						/>
@@ -274,7 +318,7 @@ function CustomiseDrawer({
 				>
 					<SlidersHorizontal />
 					<span className={HEADER_LABEL}>{t`Customise`}</span>
-					{customised && (
+					{(customised || on) && (
 						<span
 							aria-hidden
 							className="size-1.5 rounded-full bg-primary @max-2xl:absolute @max-2xl:end-0.5 @max-2xl:top-0.5 @max-2xl:ring-2 @max-2xl:ring-card"
@@ -282,14 +326,22 @@ function CustomiseDrawer({
 					)}
 				</TooltipTrigger>
 				<TooltipContent>
-					{customised ? t`Customise · changed from preset` : t`Customise`}
+					{customised && on
+						? t`Customise · changed from preset · ${on}`
+						: customised
+							? t`Customise · changed from preset`
+							: on
+								? t`Customise · ${on}`
+								: t`Customise`}
 				</TooltipContent>
 			</Tooltip>
 			<DrawerContent
 				ref={popup}
 				// Component, the first option, takes the focus, as Add chart's card needs.
 				initialFocus={() =>
-					popup.current?.querySelector<HTMLElement>("[role=combobox]") ?? true
+					popup.current?.querySelector<HTMLElement>(
+						props.tab === "filters" ? "[data-add-filter]" : "[role=combobox]",
+					) ?? true
 				}
 			>
 				<CustomiseOptions key={opens} {...props} />
@@ -308,7 +360,11 @@ const givenName = (formula: Formula) =>
 		? formula.name
 		: "";
 
+type CustomiseTab = "chart" | "filters";
+
 interface CustomiseOptionsProps extends CustomiseProps {
+	tab: CustomiseTab;
+	onTab: (tab: CustomiseTab) => void;
 	// Undefined on an earlier version, whose formula is only read.
 	onApplyFormula?: (expression: string, name: string) => void;
 	refusal: (expression: string) => string | undefined;
@@ -316,7 +372,10 @@ interface CustomiseOptionsProps extends CustomiseProps {
 
 function CustomiseOptions({
 	settings,
+	tab,
+	onTab,
 	catalogue,
+	carriers,
 	network,
 	window,
 	answer,
@@ -325,6 +384,7 @@ function CustomiseOptions({
 	onApplyFormula,
 	refusal,
 	readOnly = false,
+	filtersAsked,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -369,7 +429,27 @@ function CustomiseOptions({
 		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
+	const tabsRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (filtersAsked)
+			tabsRef.current?.querySelector<HTMLElement>("[data-add-filter]")?.focus();
+	}, [filtersAsked]);
 	const solved = network.results_run_id != null;
+	const unfit = unfilterable(settings, network.framework);
+	const filterable = unfit === undefined;
+	const token = catalogue.types.find(
+		({ component_type }) => component_type === settings.componentType,
+	)?.url_token;
+	const one =
+		(token && typeNounOne(token)) ?? settings.componentType.toLocaleLowerCase();
+	const why =
+		unfit === "value"
+			? t`Choose a value first.`
+			: unfit === "named"
+				? t`Filters need a value that reads every ${one}, not one named component.`
+				: t`Filters need a chart of one component type.`;
+	const filters = appliedConditions(settings, network.framework).length;
+	const typeNoun = typePlural(catalogue.framework, settings.componentType);
 	const choices = valueChoices(
 		i18n,
 		groupLabels,
@@ -443,10 +523,12 @@ function CustomiseOptions({
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
 
-	if (writing !== undefined)
-		return (
+	// A formula draft stays mounted, hidden, while Add a filter shows the Filters tab.
+	const formula = writing !== undefined && (
+		<div className={tab === "filters" ? "hidden" : "contents"}>
 			<CustomiseFormula
 				key={session}
+				visible={tab === "chart"}
 				network={network}
 				initial={writing}
 				initialName={naming}
@@ -463,178 +545,173 @@ function CustomiseOptions({
 				}
 				onClose={closeFormula}
 			/>
-		);
-	return (
-		<>
-			<DrawerHeader>
-				<DrawerTitle>{t`Customise`}</DrawerTitle>
-				<DrawerClose
-					render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
+		</div>
+	);
+	if (writing !== undefined && tab === "chart") return <>{formula}</>;
+	const chartForm = (
+		<ScrollArea className="h-full">
+			<div className="flex flex-col gap-3.5 p-4">
+				<CustomiseSelect
+					id={`${id}-component`}
+					icon={<Blocks />}
+					label={t`Component`}
+					value={settings.componentType}
+					items={catalogue.types.map((type) => ({
+						value: type.component_type,
+						label: typeLabel(type.url_token),
+						glyph: type.display.glyph,
+						// Another type would clear the rows an earlier version cannot change.
+						disabled:
+							readOnly &&
+							settings.filter.conditions.length > 0 &&
+							type.component_type !== settings.componentType,
+					}))}
+					onChange={(next) =>
+						onChange({
+							componentType: next,
+							value: null,
+							result: false,
+							x: "component",
+							colour: null,
+							facet: null,
+							aggregate: "sum",
+							resolution: "as-modelled",
+							type: "column",
+							xLimit: "largest",
+						})
+					}
+				/>
+				<CustomiseOption
+					id={`${id}-value`}
+					icon={<Hash />}
+					label={t`Value`}
+					className={cn(
+						"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
+						applied > 0 && "bg-brand-soft",
+					)}
 				>
-					<XIcon />
-				</DrawerClose>
-			</DrawerHeader>
-			<ScrollArea className="min-h-0 flex-1">
-				<div className="flex flex-col gap-3.5 p-4">
-					<CustomiseSelect
-						id={`${id}-component`}
-						icon={<Blocks />}
-						label={t`Component`}
-						value={settings.componentType}
-						items={catalogue.types.map((type) => ({
-							value: type.component_type,
-							label: typeLabel(type.url_token),
-							glyph: type.display.glyph,
-						}))}
-						onChange={(next) =>
-							onChange({
-								componentType: next,
-								value: null,
-								result: false,
-								x: "component",
-								colour: null,
-								facet: null,
-								aggregate: "sum",
-								resolution: "as-modelled",
-								type: "column",
-								xLimit: "largest",
-							})
-						}
-					/>
-					<CustomiseOption
+					<CustomiseValue
 						id={`${id}-value`}
-						icon={<Hash />}
-						label={t`Value`}
-						className={cn(
-							"-mx-2 -my-1.5 rounded-lg px-2 py-1.5 transition-colors duration-300",
-							applied > 0 && "bg-brand-soft",
-						)}
+						choices={choices}
+						picked={picked}
+						onPick={onValue}
+						onWriteFormula={
+							onApplyFormula && (() => openFormula("", `${id}-value`))
+						}
 					>
-						<CustomiseValue
-							id={`${id}-value`}
-							choices={choices}
-							picked={picked}
-							onPick={onValue}
-							onWriteFormula={
-								onApplyFormula && (() => openFormula("", `${id}-value`))
-							}
-						>
-							{value && (
-								<>
-									{plainAttribute(value.expression) === undefined && (
-										<span className="text-primary italic">{FORMULA}</span>
+						{value && (
+							<>
+								{plainAttribute(value.expression) === undefined && (
+									<span className="text-primary italic">{FORMULA}</span>
+								)}
+								<span
+									className={cn(
+										"truncate",
+										!current &&
+											plainAttribute(value.expression) === undefined &&
+											"font-mono text-xs",
 									)}
-									<span
-										className={cn(
-											"truncate",
-											!current &&
-												plainAttribute(value.expression) === undefined &&
-												"font-mono text-xs",
-										)}
-										title={
-											plainAttribute(value.expression) === undefined ||
-											authored(value)
-												? value.expression
-												: undefined
-										}
-									>
-										{current?.label ?? nameOf(i18n, value)}
-									</span>
-									{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
-										<span className="shrink-0 text-muted-foreground">
-											· {value.unit ?? current?.formula.unit ?? answer?.unit}
-										</span>
-									)}
-								</>
-							)}
-						</CustomiseValue>
-						{value &&
-							(plainAttribute(value.expression) === undefined ||
-								authored(value)) && (
-								<Button
-									variant="ghost"
-									size="xs"
-									className="self-end"
-									id={`${id}-edit`}
-									onClick={() =>
-										openFormula(
-											value.expression,
-											`${id}-edit`,
-											givenName(value),
-										)
+									title={
+										plainAttribute(value.expression) === undefined ||
+										authored(value)
+											? value.expression
+											: undefined
 									}
 								>
-									{readOnly ? t`View formula` : t`Edit formula`}
-									<ChevronRightIcon data-icon="inline-end" />
-								</Button>
-							)}
-					</CustomiseOption>
-					{value && (
-						<>
-							<CustomiseSelect
-								id={`${id}-x`}
-								icon={<CustomAxisIcon />}
-								label={t`X axis`}
-								value={x}
-								items={axes.x}
-								onChange={onX}
-							/>
-							{!pie && (
-								<>
-									<CustomiseSelect
-										id={`${id}-colour`}
-										icon={<CustomSwatchesIcon />}
-										label={t`Colour by`}
-										value={colour ?? NONE}
-										items={colourItems}
-										onChange={(next) =>
-											onChange({
-												colour: next === NONE ? null : next,
-												facet: facet === next ? null : facet,
-											})
-										}
-									/>
-									<CustomiseSelect
-										id={`${id}-facet`}
-										icon={<Grid2x2 />}
-										label={t`Facet by`}
-										value={facet ?? NONE}
-										items={facetItems}
-										onChange={(next) =>
-											onChange({ facet: next === NONE ? null : next })
-										}
-									/>
-								</>
-							)}
-							<CustomiseSelect
-								id={`${id}-aggregate`}
-								icon={<Sigma />}
-								label={t`Aggregation`}
-								value={settings.aggregate}
-								items={Object.entries(AGGREGATES).map(([key, label]) => ({
-									value: key,
-									label: i18n._(label),
-								}))}
-								onChange={(next) =>
-									onChange({ aggregate: next as ChartSettings["aggregate"] })
+									{current?.label ?? nameOf(i18n, value)}
+								</span>
+								{(value.unit ?? current?.formula.unit ?? answer?.unit) && (
+									<span className="shrink-0 text-muted-foreground">
+										· {value.unit ?? current?.formula.unit ?? answer?.unit}
+									</span>
+								)}
+							</>
+						)}
+					</CustomiseValue>
+					{value &&
+						(plainAttribute(value.expression) === undefined ||
+							authored(value)) && (
+							<Button
+								variant="ghost"
+								size="xs"
+								className="self-end"
+								id={`${id}-edit`}
+								onClick={() =>
+									openFormula(value.expression, `${id}-edit`, givenName(value))
 								}
 							>
-								{divides(value.expression) && (
-									<p className="text-muted-foreground text-xs">
-										{t`Combines each component's ratio, not the ratio of the totals.`}
-									</p>
-								)}
-							</CustomiseSelect>
-							{x === "time" && (
+								{readOnly ? t`View formula` : t`Edit formula`}
+								<ChevronRightIcon data-icon="inline-end" />
+							</Button>
+						)}
+				</CustomiseOption>
+				{value && (
+					<>
+						<CustomiseSelect
+							id={`${id}-x`}
+							icon={<CustomAxisIcon />}
+							label={t`X axis`}
+							value={x}
+							items={axes.x}
+							onChange={onX}
+						/>
+						{!pie && (
+							<>
 								<CustomiseSelect
-									id={`${id}-resolution`}
-									icon={<Clock3 />}
-									label={t`Time resolution`}
-									value={settings.resolution}
-									// The resolution held stays in view when the window rules it out.
-									items={(
-										Object.keys(RESOLUTION_NAMES) as Resolution[]
-									).flatMap((resolution) =>
+									id={`${id}-colour`}
+									icon={<CustomSwatchesIcon />}
+									label={t`Colour by`}
+									value={colour ?? NONE}
+									items={colourItems}
+									onChange={(next) =>
+										onChange({
+											colour: next === NONE ? null : next,
+											facet: facet === next ? null : facet,
+										})
+									}
+								/>
+								<CustomiseSelect
+									id={`${id}-facet`}
+									icon={<Grid2x2 />}
+									label={t`Facet by`}
+									value={facet ?? NONE}
+									items={facetItems}
+									onChange={(next) =>
+										onChange({ facet: next === NONE ? null : next })
+									}
+								/>
+							</>
+						)}
+						<CustomiseSelect
+							id={`${id}-aggregate`}
+							icon={<Sigma />}
+							label={t`Aggregation`}
+							value={settings.aggregate}
+							items={Object.entries(AGGREGATES).map(([key, label]) => ({
+								value: key,
+								label: i18n._(label),
+							}))}
+							onChange={(next) =>
+								onChange({
+									aggregate: next as ChartSettings["aggregate"],
+								})
+							}
+						>
+							{divides(value.expression) && (
+								<p className="text-muted-foreground text-xs">
+									{t`Combines each component's ratio, not the ratio of the totals.`}
+								</p>
+							)}
+						</CustomiseSelect>
+						{x === "time" && (
+							<CustomiseSelect
+								id={`${id}-resolution`}
+								icon={<Clock3 />}
+								label={t`Time resolution`}
+								value={settings.resolution}
+								// The resolution held stays in view when the window rules it out.
+								items={(Object.keys(RESOLUTION_NAMES) as Resolution[]).flatMap(
+									(resolution) =>
 										eligible.includes(resolution) ||
 										resolution === settings.resolution
 											? [
@@ -645,66 +722,150 @@ function CustomiseOptions({
 													},
 												]
 											: [],
-									)}
-									onChange={(next) =>
-										onChange({
-											resolution: next as ChartSettings["resolution"],
-										})
-									}
-								/>
-							)}
-							<CustomiseSelect
-								id={`${id}-type`}
-								icon={<BarChart3 />}
-								label={t`Chart type`}
-								value={settings.type}
-								items={[
-									{ value: "bar", label: t`Bar`, icon: <BarChartHorizontal /> },
-									{ value: "column", label: t`Column`, icon: <BarChart3 /> },
-									{
-										value: "stacked-column",
-										label: t`Stacked column`,
-										icon: <ChartColumnStacked />,
-									},
-									{
-										value: "pie",
-										label: t`Pie`,
-										icon: <ChartPie />,
-										disabled: axes.groupings.length === 0,
-									},
-									{ value: "line", label: t`Line`, icon: <LineChart /> },
-									{ value: "area", label: t`Area`, icon: <AreaChart /> },
-									{
-										value: "stacked-area",
-										label: t`Stacked area`,
-										icon: <AreaChart />,
-									},
-									{
-										value: "stacked-line",
-										label: t`Stacked line`,
-										icon: <LineChart />,
-									},
-								]}
+								)}
 								onChange={(next) =>
 									onChange({
-										type: next as ChartSettings["type"],
-										...(next === "pie" && {
-											x: axes.groupings.some((item) => item.value === x)
-												? x
-												: "component",
-											colour: null,
-											facet: null,
-										}),
+										resolution: next as ChartSettings["resolution"],
 									})
 								}
 							/>
-						</>
+						)}
+						<CustomiseSelect
+							id={`${id}-type`}
+							icon={<BarChart3 />}
+							label={t`Chart type`}
+							value={settings.type}
+							items={[
+								{
+									value: "bar",
+									label: t`Bar`,
+									icon: <BarChartHorizontal />,
+								},
+								{
+									value: "column",
+									label: t`Column`,
+									icon: <BarChart3 />,
+								},
+								{
+									value: "stacked-column",
+									label: t`Stacked column`,
+									icon: <ChartColumnStacked />,
+								},
+								{
+									value: "pie",
+									label: t`Pie`,
+									icon: <ChartPie />,
+									disabled: axes.groupings.length === 0,
+								},
+								{ value: "line", label: t`Line`, icon: <LineChart /> },
+								{ value: "area", label: t`Area`, icon: <AreaChart /> },
+								{
+									value: "stacked-area",
+									label: t`Stacked area`,
+									icon: <AreaChart />,
+								},
+								{
+									value: "stacked-line",
+									label: t`Stacked line`,
+									icon: <LineChart />,
+								},
+							]}
+							onChange={(next) =>
+								onChange({
+									type: next as ChartSettings["type"],
+									...(next === "pie" && {
+										x: axes.groupings.some((item) => item.value === x)
+											? x
+											: "component",
+										colour: null,
+										facet: null,
+									}),
+								})
+							}
+						/>
+					</>
+				)}
+			</div>
+		</ScrollArea>
+	);
+	return (
+		<>
+			{formula}
+			<DrawerHeader>
+				<DrawerTitle>{t`Customise`}</DrawerTitle>
+				<DrawerClose
+					render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
+				>
+					<XIcon />
+				</DrawerClose>
+			</DrawerHeader>
+			{unfit === "framework" ? (
+				<div className="min-h-0 flex-1">{chartForm}</div>
+			) : (
+				<Tabs
+					ref={tabsRef}
+					value={tab}
+					onValueChange={(next) => onTab(next as CustomiseTab)}
+					className="min-h-0 flex-1 gap-0"
+				>
+					<TabsList
+						variant="line"
+						className="w-full justify-start gap-4 border-b px-4"
+					>
+						<TabsTrigger value="chart" className="flex-none px-0.5">
+							{t`Chart`}
+						</TabsTrigger>
+						<Tooltip disabled={filterable}>
+							<TooltipTrigger
+								render={
+									<TabsTrigger
+										value="filters"
+										disabled={!filterable}
+										aria-describedby={filterable ? undefined : `${id}-why`}
+										// A disabled tab still takes the pointer, for its reason.
+										className="flex-none px-0.5 aria-disabled:pointer-events-auto"
+									/>
+								}
+							>
+								{t`Filters`}{" "}
+								{filters > 0 && (
+									<span className="min-w-5 rounded-full bg-brand px-1.5 text-brand-foreground text-xs tabular-nums">
+										{i18n.number(filters)}
+									</span>
+								)}
+							</TooltipTrigger>
+							<TooltipContent>{why}</TooltipContent>
+						</Tooltip>
+					</TabsList>
+					{!filterable && (
+						<span id={`${id}-why`} className="sr-only">
+							{why}
+						</span>
 					)}
-				</div>
-			</ScrollArea>
+					<TabsContent value="filters" className="min-h-0">
+						<ScrollArea className="h-full">
+							<ChartFilters
+								network={network}
+								settings={settings}
+								descriptions={[
+									...catalogue.descriptions,
+									...catalogue.referenced,
+								]}
+								carriers={carriers}
+								typeNoun={typeNoun}
+								readOnly={readOnly}
+								onChange={(filter) => onChange({ filter })}
+							/>
+						</ScrollArea>
+					</TabsContent>
+					<TabsContent value="chart" className="min-h-0">
+						{chartForm}
+					</TabsContent>
+				</Tabs>
+			)}
 			{settings.preset !== null && (
 				<DrawerFooter className="flex-row justify-end border-t px-4 py-3">
-					<Button variant="ghost" onClick={onReset}>
+					<Button variant="ghost" disabled={!onReset} onClick={onReset}>
 						<RotateCcw />
 						{t`Reset to preset`}
 					</Button>
@@ -715,6 +876,7 @@ function CustomiseOptions({
 }
 
 function CustomiseFormula({
+	visible,
 	network,
 	initial,
 	initialName,
@@ -722,6 +884,8 @@ function CustomiseFormula({
 	onApply,
 	onClose,
 }: {
+	// False while Add a filter shows the Filters tab over a draft kept mounted.
+	visible: boolean;
 	network: Network;
 	initial: string;
 	initialName: string;
@@ -731,7 +895,9 @@ function CustomiseFormula({
 }) {
 	const { t } = useLingui();
 	const box = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => box.current?.focus(), []);
+	useEffect(() => {
+		if (visible) box.current?.focus();
+	}, [visible]);
 	const header = (
 		<DrawerHeader className="ps-2.5">
 			<Button
@@ -742,13 +908,16 @@ function CustomiseFormula({
 			>
 				<ChevronLeftIcon />
 			</Button>
-			<DrawerTitle className="ms-1">
-				{!onApply
-					? t`View formula`
-					: initial === ""
-						? t`Write a formula`
-						: t`Edit formula`}
-			</DrawerTitle>
+			{/* The drawer's name follows the last title to mount, so only a shown one does. */}
+			{visible && (
+				<DrawerTitle className="ms-1">
+					{!onApply
+						? t`View formula`
+						: initial === ""
+							? t`Write a formula`
+							: t`Edit formula`}
+				</DrawerTitle>
+			)}
 			<DrawerClose
 				render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
 			>

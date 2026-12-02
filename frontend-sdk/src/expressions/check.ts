@@ -548,9 +548,11 @@ function checkQuantity(
 	};
 }
 
-// Only `Type["name"]` or `Type[name="x"]` names one component, so a shape never depends
-// on the data.
-function isOneName(filters: Filter[]): boolean {
+/**
+ * Whether a selection names one component: only `Type["name"]` or `Type[name="x"]` does,
+ * so a shape never depends on the data.
+ */
+export function isOneName(filters: Filter[]): boolean {
 	const [only] = filters;
 	return (
 		filters.length === 1 &&

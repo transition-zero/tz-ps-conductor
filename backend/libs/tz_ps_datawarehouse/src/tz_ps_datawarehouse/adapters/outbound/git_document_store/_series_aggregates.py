@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -132,10 +133,13 @@ def _read_parquet_aggregates(
     # A version whose partitions are gone still holds the series in its document, so the
     # validator sees no row for it and refuses, rather than leaving its aggregate out.
     found: Sequence[Sequence[Any]] = []
-    if stored.list_files():
+    files = stored.list_partition_files(
+        {(identity.component_type, identity.attribute) for identity in lengths}
+    )
+    if files:
         with _open_connection(limits) as connection:
             _create_wanted_table(connection, list(lengths), _WANTED)
-            found = connection.execute(_build_aggregate_query(stored, aggregates)).fetchall()
+            found = connection.execute(_build_aggregate_query(stored, aggregates, files)).fetchall()
     _validate_rows(found, lengths, aggregates)
     return _parse_aggregate_rows(found, aggregates)
 
@@ -150,15 +154,19 @@ def _build_parquet_lengths(selected: dict[str, Any]) -> dict[SeriesIdentity, int
     }
 
 
-def _build_aggregate_query(stored: StoredSeries, aggregates: Sequence[SeriesAggregate]) -> str:
-    """One pass over the version's partitions answers every aggregate asked for, and the
-    row count and the index bounds that say whether the partitions are sound."""
-    pattern = f"{stored.location.as_posix()}/**/*.parquet"
+def _build_aggregate_query(
+    stored: StoredSeries, aggregates: Sequence[SeriesAggregate], files: Sequence[Path]
+) -> str:
+    """One pass over the partitions holding the wanted series answers every aggregate
+    asked for, and the row count and the index bounds that say whether those partitions
+    are sound. ``files`` names them, because a directory can hold every partition of the
+    version."""
+    partitions = f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
     columns = ", ".join(_SQL_BY_AGGREGATE[aggregate] for aggregate in aggregates)
     identity = ", ".join(_IDENTITY_COLUMNS)
     return (
         f"SELECT {identity}, {columns}, {_CHECK_COLUMNS} "
-        f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
+        f"FROM read_parquet({partitions}, hive_partitioning=true) "
         f"SEMI JOIN {_WANTED} USING ({identity}) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL"
