@@ -794,6 +794,8 @@ export function ComponentsPageCard({
 		if (statisticsFailed) return t`Couldn't read the statistics.`;
 		return statisticsKnown ? undefined : t`Loading…`;
 	};
+	// What picking each saved view stores: its own columns, without the required fields.
+	const savedChoices = new Map<PickedView, ReadonlySet<string>>();
 	const saved = savedViews.flatMap(({ name, columns }): OfferedView[] => {
 		if (description.data === undefined) return [];
 		const view = savedViewId(name);
@@ -806,6 +808,7 @@ export function ComponentsPageCard({
 					reason: t`This type no longer has any of its columns.`,
 				},
 			];
+		savedChoices.set(view, kept);
 		const shows = new Set([...kept, ...pinned]);
 		const beyond = [...shows].filter((each) => !identity.has(each));
 		const reason =
@@ -878,13 +881,20 @@ export function ComponentsPageCard({
 		{ view: "default" as const, count: countShown(defaults) },
 	];
 	const pickView = (picked: PickedView) =>
-		choose(pickable.find(([each]) => each === picked)?.[1], true);
+		choose(
+			savedChoices.get(picked) ??
+				pickable.find(([each]) => each === picked)?.[1],
+			true,
+		);
 	const saveShown = (named: string, replacing?: SavedView) =>
 		saveView(
 			framework,
 			type,
 			named,
-			[...visible].filter((each) => listedNames.has(each)),
+			// A chosen statistic is listed only once the statistics are read.
+			[...visible].filter(
+				(each) => listedNames.has(each) || isStatisticName(each),
+			),
 			replacing,
 		);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
@@ -1624,6 +1634,7 @@ export function ComponentsPageCard({
 								<ViewPicker
 									matched={matchedViews}
 									entries={viewEntries}
+									saved={savedViews}
 									disabled={!showsGrid}
 									onPick={pickView}
 									onSave={saveShown}

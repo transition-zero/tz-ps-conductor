@@ -187,11 +187,12 @@ function ToastList() {
 	));
 }
 
-let container: HTMLElement | null = null;
+// The modals open, latest last; a modal that closes leaves the rest as they were.
+let containers: readonly HTMLElement[] = [];
 const containerListeners = new Set<() => void>();
 
-const setContainer = (next: HTMLElement | null) => {
-	container = next;
+const setContainers = (next: readonly HTMLElement[]) => {
+	containers = next;
 	for (const listener of containerListeners) listener();
 };
 
@@ -203,9 +204,8 @@ function useToastContainer(modal: RefObject<HTMLElement | null> | undefined) {
 	useEffect(() => {
 		const element = modal?.current;
 		if (element === undefined || element === null) return;
-		const was = container;
-		setContainer(element);
-		return () => setContainer(was);
+		setContainers([...containers, element]);
+		return () => setContainers(containers.filter((each) => each !== element));
 	}, [modal]);
 }
 
@@ -221,7 +221,7 @@ function Toaster({
 }: ToastPrimitive.Provider.Props) {
 	const target = useSyncExternalStore(
 		subscribeContainer,
-		() => container,
+		() => containers.at(-1) ?? null,
 		() => null,
 	);
 	return (

@@ -1,7 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useId, useState } from "react";
-import type { SavedView } from "@/features/components/use-saved-views";
+import {
+	type SavedView,
+	sameName,
+} from "@/features/components/use-saved-views";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -14,8 +17,8 @@ import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 
 export interface SaveViewNaming {
-	// The view being renamed, or none for a new one.
-	renaming: string | undefined;
+	// The view being renamed, as it was when the dialog opened, or none for a new one.
+	renaming: SavedView | undefined;
 	// A new one for each opening, so each starts from its own name.
 	serial: number;
 }
@@ -23,12 +26,14 @@ export interface SaveViewNaming {
 export interface SaveViewDialogProps {
 	open: boolean;
 	naming: SaveViewNaming;
+	// The names the View menu gives its own entries, which a saved view may not take.
+	reserved: readonly string[];
 	onOpenChange: (open: boolean) => void;
 	// Each writes once `replacing` is the view the name would replace, and otherwise
 	// answers that view, which the person is then asked about.
 	onSave: (name: string, replacing?: SavedView) => SavedView | undefined;
 	onRename: (
-		from: string,
+		from: SavedView,
 		to: string,
 		replacing?: SavedView,
 	) => SavedView | undefined;
@@ -56,10 +61,11 @@ export function SaveViewDialog({
 
 function SaveViewForm({
 	naming: { renaming },
+	reserved,
 	onSave,
 	onRename,
 	onDone,
-}: Pick<SaveViewDialogProps, "naming" | "onSave" | "onRename"> & {
+}: Pick<SaveViewDialogProps, "naming" | "reserved" | "onSave" | "onRename"> & {
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
@@ -68,13 +74,19 @@ function SaveViewForm({
 	// times they have been, so a question asked again is announced again.
 	const [replacing, setReplacing] = useState<SavedView>();
 	const [asked, setAsked] = useState(0);
+	const [refused, setRefused] = useState<string>();
 	const taken = replacing?.name;
 	const unchanged = (value: string) =>
-		value.trim() === "" || value.trim() === renaming;
+		value.trim() === "" || value.trim() === renaming?.name;
 	const form = useForm({
-		defaultValues: { name: renaming ?? "" },
+		defaultValues: { name: renaming?.name ?? "" },
 		onSubmit: ({ value }) => {
 			const name = value.name.trim();
+			if (reserved.some((each) => sameName(each, name))) {
+				setRefused(name);
+				setAsked(asked + 1);
+				return;
+			}
 			const other =
 				renaming === undefined
 					? onSave(name, replacing)
@@ -108,23 +120,31 @@ function SaveViewForm({
 						<Input
 							id={id}
 							required
+							maxLength={80}
 							value={field.state.value}
-							aria-describedby={replacing === undefined ? undefined : error}
+							aria-describedby={
+								replacing === undefined && refused === undefined
+									? undefined
+									: error
+							}
 							onFocus={(event) => event.currentTarget.select()}
 							onBlur={field.handleBlur}
 							onChange={(event) => {
 								setReplacing(undefined);
+								setRefused(undefined);
 								field.handleChange(event.target.value);
 							}}
 						/>
-						{replacing !== undefined && (
+						{(replacing !== undefined || refused !== undefined) && (
 							<p
 								key={asked}
 								id={error}
 								role="alert"
 								className="text-xs text-destructive"
 							>
-								{t`A view named ${taken} already exists.`}
+								{refused !== undefined
+									? t`${refused} is a name the View menu already uses.`
+									: t`A view named ${taken} already exists.`}
 							</p>
 						)}
 					</div>

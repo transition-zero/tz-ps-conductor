@@ -78,9 +78,9 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-beforeEach(() => {
+beforeEach(async () => {
 	localStorage.clear();
-	useSavedViews.setState({ views: {}, unsaved: {} });
+	await useSavedViews.persist.rehydrate();
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 });
 
@@ -192,6 +192,7 @@ test("Save view saves on Enter, and cannot save a blank name", async () => {
 
 	// Assert
 	expect(input).toHaveFocus();
+	expect(input).toHaveAttribute("maxlength", "80");
 	expect(dialog.getByRole("button", { name: "Save" })).toBeDisabled();
 	await userEvent.type(input, " Mine {Enter}");
 	await waitFor(() =>
@@ -208,7 +209,8 @@ test("the views saved here are read back from storage, as after a reload", async
 	await waitFor(() => expect(stored()["pypsa:generators"]).toHaveLength(1));
 	cleanup();
 	const kept = localStorage.getItem(STORE) ?? "";
-	useSavedViews.setState({ views: {}, unsaved: {} });
+	localStorage.removeItem(STORE);
+	await useSavedViews.persist.rehydrate();
 	localStorage.setItem(STORE, kept);
 	localStorage.removeItem(CHOICE);
 
@@ -964,4 +966,141 @@ test("in Full view the Undo of a delete sits inside it, and brings the view back
 	expect(stored()["pypsa:generators"]).toEqual([
 		{ name: "Mine", columns: ["bus"] },
 	]);
+});
+
+test("Rename of a view another tab replaced with one of the same name renames nothing", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	const dialog = await typeRename("Mine", "Capacity");
+	otherTab({
+		"pypsa:generators": [{ name: "Mine", columns: ["bus", "carrier"] }],
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Mine no longer exists, so it was not renamed."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Mine", columns: ["bus", "carrier"] },
+	]);
+});
+
+test("picking a saved view stores its columns alone, though a required field shows beside them", async () => {
+	// Arrange
+	await store({
+		"pypsa:generators": [{ name: "Carriers", columns: ["carrier"] }],
+	});
+	await open();
+
+	// Act
+	await pick(/^Carriers/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual(["name", "bus", "carrier"]),
+	);
+	expect(JSON.parse(localStorage.getItem(CHOICE) ?? "[]")).toEqual(["carrier"]);
+});
+
+test("Undo puts a view back before the view that followed it, where another tab deleted the one before it", async () => {
+	// Arrange
+	await store({
+		"pypsa:generators": [
+			{ name: "A", columns: ["bus"] },
+			{ name: "B", columns: ["bus", "carrier"] },
+			{ name: "C", columns: ["bus", "p_nom"] },
+		],
+	});
+	await open();
+	await fromSubmenu("Delete view", "B");
+	await screen.findByText("Deleted view B");
+	otherTab({
+		"pypsa:generators": [{ name: "C", columns: ["bus", "p_nom"] }],
+	});
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(stored()["pypsa:generators"]?.map(({ name }) => name)).toEqual([
+		"B",
+		"C",
+	]);
+});
+
+test("views stored by a newer version of the app are not shown, and a save neither overwrites them nor says it saved", async () => {
+	// Arrange
+	const newer = JSON.stringify({
+		state: {
+			views: { "pypsa:generators": [{ name: "Newer", columns: ["bus"] }] },
+		},
+		version: 2,
+	});
+	localStorage.setItem(STORE, newer);
+	const errors = vi.spyOn(console, "error");
+	await useSavedViews.persist.rehydrate();
+	await open();
+	expect(
+		(await openMenu()).queryByRole("menuitemcheckbox", { name: /^Newer/ }),
+	).toBeNull();
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	expect(
+		await screen.findByText("This browser did not save the view."),
+	).toBeVisible();
+	expect(screen.queryByText("Saved view Mine")).toBeNull();
+	expect(localStorage.getItem(STORE)).toBe(newer);
+	expect(errors).not.toHaveBeenCalled();
+});
+
+test("a name the View menu already uses, in any case, is refused", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const dialog = await saveAs("essential");
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"essential is a name the View menu already uses.",
+	);
+	await userEvent.clear(dialog.getByRole("textbox", { name: "Name" }));
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Custom");
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"Custom is a name the View menu already uses.",
+	);
+	expect(localStorage.getItem(STORE)).toBeNull();
+});
+
+test("a delete the browser refuses to store offers no Undo", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+		this: Storage,
+		key,
+		value,
+	) {
+		if (key === STORE) throw new DOMException("Full", "QuotaExceededError");
+		setStored.call(this, key, value);
+	});
+
+	// Act
+	await fromSubmenu("Delete view", "Mine");
+
+	// Assert
+	expect(
+		await screen.findByText("This browser did not save the view."),
+	).toBeVisible();
+	expect(screen.queryByText("Deleted view Mine")).toBeNull();
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
 });

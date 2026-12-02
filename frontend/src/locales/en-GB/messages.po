@@ -484,6 +484,11 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
+#. placeholder {0}: from.name
+#: src/features/components/use-saved-views.ts
+msgid "{0} no longer exists, so it was not renamed."
+msgstr "{0} no longer exists, so it was not renamed."
+
 #. placeholder {0}: field.name
 #. placeholder {1}: one.body.name
 #. placeholder {1}: row.body.name
@@ -1103,10 +1108,6 @@ msgstr "{first} goes to {target} too. Each {one} takes one column."
 msgid "{framework} could not write this network to a file."
 msgstr "{framework} could not write this network to a file."
 
-#: src/features/components/use-saved-views.ts
-msgid "{from} no longer exists, so it was not renamed."
-msgstr "{from} no longer exists, so it was not renamed."
-
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
@@ -1568,6 +1569,10 @@ msgstr "{points, plural, one {Curve · # point} other {Curve · # points}}"
 #: src/features/networks/import-queue.tsx
 msgid "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
 msgstr "{refused, plural, one {The server did not take the # below. Import sends it again.} other {The server did not take the # below. Import sends them again.}}"
+
+#: src/features/components/save-view-dialog.tsx
+msgid "{refused} is a name the View menu already uses."
+msgstr "{refused} is a name the View menu already uses."
 
 #: src/features/series/fit.ts
 msgid "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"

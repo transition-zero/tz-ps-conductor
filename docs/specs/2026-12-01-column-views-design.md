@@ -99,22 +99,33 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 - **Store.** One localStorage key, `conductor:column-views`, shaped
   `{"<framework>:<type>": [{name, columns}]}`, through zustand `persist` with
   `version: 1` (`use-saved-views.ts`). An entry of another shape, a blank name, or a name
-  used before it in any case is left out on read.
-- **Save** stores the columns the grid shows and lists, Name aside. It says
+  used before it in any case is left out on read. Views a newer version of the app stored
+  are read as none and never written over: a save warns that it was not saved. Storage
+  the browser blocks refuses each write the same way.
+- **Save** stores the columns the grid shows and lists, Name aside, and each statistic
+  the person chose though the statistics read has not listed it yet. It says
   "Saved view <name>" in a polite toast, as the trigger may still name a built-in view.
-- **Names** are compared without case. A name already used asks before it replaces that
-  view: the dialog says so and its button reads Replace. Rename onto another view's name
-  asks the same.
+- **Names** are compared without case, and are at most 80 characters. A name the View
+  menu gives a built-in view, or "Custom", is refused. A name already used asks before
+  it replaces that view: the dialog says so and its button reads Replace. Rename onto
+  another view's name asks the same.
 - **Every write decides on what storage holds now,** not on what the tab last rendered,
   as another tab may have written since. Replace writes only where the view it would
   replace is still the one the person was asked about; otherwise it asks again. A rename
-  whose view is gone, deleted or renamed in another tab (in case alone too), changes
-  nothing and says so. A write replaces only its own `<framework>:<type>` scope. A scope
-  the browser refused to store is kept in this tab over what storage holds until a write
-  succeeds; storage removed or cleared in another tab leaves no views here.
-- **Delete** has an Undo that puts the view back in its place, and refuses, saying so,
-  where a view has taken its name since. In Full view the toasts are drawn inside it, so
-  Undo is inside the modal.
+  acts only where its view is as it was when the dialog opened; one deleted, renamed (in
+  case alone too) or replaced in another tab changes nothing and says so. A write is one
+  write to storage, of its own `<framework>:<type>` scope over every other scope as
+  storage holds it. A scope the browser refused to store is shown in this tab only, never
+  written by a later save of another scope, and is let go once another tab changes that
+  scope or clears or removes the views.
+- **Delete** has an Undo, offered only where the browser stored the delete. It puts the
+  view back before the view that followed it, else after the one before it, else last,
+  as either may be gone; it refuses, saying so, where a view has taken its name since.
+  In Full view the toasts are drawn inside it, so Undo is inside the modal.
+- **Known limit.** localStorage has no compare-and-set: two tabs writing in the same
+  instant can each read before the other writes, and the later write wins. Rereading
+  immediately before each write, in one synchronous task, is as close as it gets; the
+  desktop app has one window.
 - **Dropped on read.** A saved column the type no longer has is left out of the view
   without changing what is stored. A port family's member is judged by its family's
   pattern, as a member is listed only while a row or series holds it. A measure is left
@@ -127,8 +138,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   gated as Statistics is (the `run_measures` detail, the solve reason, the read failure,
   "Loading…"). Any other that a version with no succeeded solve would set aside, as it
   names results and no listed input outside the identity columns, says "Solve the
-  network to see results." Picking a saved view stores exactly its columns, as decision
-  8 says.
+  network to see results." Picking a saved view stores exactly its own columns, as
+  decision 8 says, not the required fields beside them, which show as they always do.
 
 ## Why this is not trivial
 

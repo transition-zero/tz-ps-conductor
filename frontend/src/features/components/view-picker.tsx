@@ -13,6 +13,7 @@ import {
 	type SaveViewDialogProps,
 	type SaveViewNaming,
 } from "@/features/components/save-view-dialog";
+import type { SavedView } from "@/features/components/use-saved-views";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -45,6 +46,8 @@ export interface ViewPickerProps {
 	// reads Custom. Undefined until the grid's columns are known, naming no view.
 	matched: readonly PickedView[] | undefined;
 	entries: readonly ViewPickerEntry[];
+	// The type's saved views, which Rename view and Delete view list.
+	saved: readonly SavedView[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
 	onSave: SaveViewDialogProps["onSave"];
@@ -55,6 +58,7 @@ export interface ViewPickerProps {
 export function ViewPicker({
 	matched,
 	entries,
+	saved,
 	disabled,
 	onPick,
 	onSave,
@@ -69,7 +73,7 @@ export function ViewPicker({
 		serial: 0,
 	});
 	const [dialogOpen, setDialogOpen] = useState(false);
-	const openDialog = (renaming: string | undefined) => {
+	const openDialog = (renaming: SavedView | undefined) => {
 		setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
 		setDialogOpen(true);
 	};
@@ -133,18 +137,15 @@ export function ViewPicker({
 	const views = entries.filter(
 		(each) => each.view !== "default" && !isSaved(each.view),
 	);
-	const saved = entries.filter((each) => isSaved(each.view));
-	const names = saved.flatMap(({ view }) =>
-		isSaved(view) ? savedName(view) : [],
-	);
+	const savedEntries = entries.filter((each) => isSaved(each.view));
 	const reset = entries.find((each) => each.view === "default");
-	const eachSaved = (label: string, act: (name: string) => void) => (
+	const eachSaved = (label: string, act: (view: SavedView) => void) => (
 		<DropdownMenuSub>
 			<DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
 			<DropdownMenuSubContent>
-				{names.map((each) => (
-					<DropdownMenuItem key={each} onClick={() => act(each)}>
-						<span className="max-w-60 truncate">{each}</span>
+				{saved.map((each) => (
+					<DropdownMenuItem key={each.name} onClick={() => act(each)}>
+						<span className="max-w-60 truncate">{each.name}</span>
 					</DropdownMenuItem>
 				))}
 			</DropdownMenuSubContent>
@@ -188,12 +189,12 @@ export function ViewPicker({
 						<DropdownMenuLabel>{t`View`}</DropdownMenuLabel>
 						{views.map(item)}
 					</DropdownMenuGroup>
-					{saved.length > 0 && (
+					{savedEntries.length > 0 && (
 						<>
 							<DropdownMenuSeparator />
 							<DropdownMenuGroup>
 								<DropdownMenuLabel>{t`Saved views`}</DropdownMenuLabel>
-								{saved.map(item)}
+								{savedEntries.map(item)}
 							</DropdownMenuGroup>
 						</>
 					)}
@@ -207,10 +208,10 @@ export function ViewPicker({
 					<DropdownMenuItem onClick={() => openDialog(undefined)}>
 						{t`Save view…`}
 					</DropdownMenuItem>
-					{names.length > 0 && (
+					{saved.length > 0 && (
 						<>
 							{eachSaved(t`Rename view`, openDialog)}
-							{eachSaved(t`Delete view`, onDelete)}
+							{eachSaved(t`Delete view`, ({ name }) => onDelete(name))}
 						</>
 					)}
 				</DropdownMenuContent>
@@ -218,6 +219,7 @@ export function ViewPicker({
 			<SaveViewDialog
 				open={dialogOpen}
 				naming={naming}
+				reserved={Object.values(labels)}
 				onOpenChange={setDialogOpen}
 				onSave={onSave}
 				onRename={onRename}

@@ -140,9 +140,9 @@ const failed = (detail: string) =>
 		},
 	);
 
-beforeEach(() => {
+beforeEach(async () => {
 	localStorage.clear();
-	useSavedViews.setState({ views: {}, unsaved: {} });
+	await useSavedViews.persist.rehydrate();
 });
 
 function store(columns: string[]) {
@@ -284,4 +284,31 @@ test("a saved view of statistics waits, saying it is loading, until the network 
 	expect(
 		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
 	).not.toHaveAttribute("aria-disabled", "true");
+});
+
+test("Save keeps a chosen statistic the statistics read has not listed yet", async () => {
+	// Arrange
+	const network = arrangeStatistics();
+	server.use(networkAtRows(network, () => new Promise(() => {})));
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "statistic:wind_share"]));
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: /^View/ }));
+	const menu = within(await screen.findByRole("menu"));
+	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save view" }),
+	);
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
+				"pypsa:generators"
+			]?.[0]?.columns,
+		).toContain("statistic:wind_share"),
+	);
 });
