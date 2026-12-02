@@ -538,6 +538,12 @@ section keeps only what none of them states.
     newer one wrote.
   - No change reaches the git history, so both layouts must be read for ever.
 
+  **How many files a partition is written as is not the document format** (owner,
+  2026-12-02, #2969). Every reader already takes `{partition}/**/*.parquet` and reads file
+  by file, so a partition split over several files reads the same on both backends and in
+  an older app. `_series_files.py` holds the split, and a partition written before it is
+  read as it stands and split at its first series save.
+
 ### Runs & durability
 
 The run and job contracts are the `RunStore` docstrings

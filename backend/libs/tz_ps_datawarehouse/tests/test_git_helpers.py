@@ -447,3 +447,56 @@ class TestCachedDocumentsStayWithinTheirByteBudget:
 
         # Assert
         assert first == second == (1, b"Z" * 200)
+
+
+class TestExtractingManyBlobsAtOnce:
+    """One ``cat-file --batch`` process writes every file a read wants, because starting
+    a git process for each one costs about 14 ms."""
+
+    @staticmethod
+    def _build_commit(repo: Path, contents: dict[str, bytes]) -> str:
+        entries = {name: _git.write_object(repo, data) for name, data in contents.items()}
+        return _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
+
+    def test_each_blob_lands_in_its_own_file(self, repo: Path, tmp_path: Path) -> None:
+        contents = {f"series/part-{number}.parquet": bytes([number]) * 100 for number in range(5)}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {name: scratch / name for name in contents})
+
+        assert {name: (scratch / name).read_bytes() for name in contents} == contents
+
+    def test_a_blob_holding_a_newline_keeps_its_bytes(self, repo: Path, tmp_path: Path) -> None:
+        """``--batch`` ends each blob with a newline of its own, so a blob ending in one
+        would read short if the reader looked for the end rather than counting."""
+        contents = {"a.bin": b"one\ntwo\n", "b.bin": b"\n\n\n"}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {name: scratch / name for name in contents})
+
+        assert {name: (scratch / name).read_bytes() for name in contents} == contents
+
+    def test_a_blob_larger_than_one_read_block_arrives_whole(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_git, "_BATCH_CHUNK_BYTES", 8)
+        contents = {"big.bin": bytes(range(256)) * 40}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {"big.bin": scratch / "big.bin"})
+
+        assert (scratch / "big.bin").read_bytes() == contents["big.bin"]
+
+    def test_nothing_to_extract_starts_no_process(self, repo: Path) -> None:
+        _git.extract_blobs(repo, "0" * 40, {})
+
+    def test_an_entry_the_commit_does_not_hold_is_reported(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        commit_sha = self._build_commit(repo, {"a.bin": b"one"})
+
+        with pytest.raises(GitCommandError):
+            _git.extract_blobs(repo, commit_sha, {"ghost.bin": tmp_path / "ghost.bin"})

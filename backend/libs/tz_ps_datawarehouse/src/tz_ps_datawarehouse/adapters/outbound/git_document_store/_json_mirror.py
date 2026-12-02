@@ -20,7 +20,7 @@ finished committing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
@@ -140,6 +140,26 @@ class NetworkMirror:
                 run_values=run_values,
                 authoring_step=authoring_step,
             )
+            return int(path.stat().st_mtime_ns)
+
+    def save_network_over_carried_partitions(
+        self,
+        key: NetworkKey,
+        document: dict[str, Any],
+        partitions: StoredSeries,
+        carried: Collection[str],
+    ) -> int | None:
+        """Call under ``hold(key)``, and only while the mirror record holds the version
+        this one builds on, whose files ``carried`` names. ``partitions`` holds every
+        other file the document names. Returns as ``save_network`` does, or None when the
+        record holds no file for one of ``carried``, which the caller answers by
+        publishing the whole version."""
+        path = build_network_record_path(self._root, key.project, key.name)
+        with record_lock(path):
+            if not self._warehouse._write_document_over_carried_partitions(
+                path, document, StoredNetwork.payload_in(path), partitions, carried
+            ):
+                return None
             return int(path.stat().st_mtime_ns)
 
     def save_network_onto_held_partitions(

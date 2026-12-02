@@ -32,7 +32,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
+from os import link
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from uuid import uuid4
 
@@ -109,6 +111,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_files import build_document_group_plan
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -261,6 +264,19 @@ class _NewVersion:
         if isinstance(self.content, SolveResult) and self.content.handover is not None:
             return self.content.handover.run_values
         return None
+
+
+def _link_carried_files(held: StoredSeries, destination: Path, carried: Collection[str]) -> None:
+    """A hard link, so a partition file the save did not change is not copied. No write
+    ever changes a stored file in place, so two records may share one inode; a filesystem
+    that refuses the link gets a copy."""
+    for name in carried:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link(held.build_path(name), target)
+        except OSError:
+            copyfile(held.build_path(name), target)
 
 
 def _copy_run_values(path: Path, run_values: StoredObject | Path | None) -> str | None:
@@ -431,6 +447,32 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         discard_series_except(path, keep=held.location.name)
         discard_run_values_except(path, keep=run_values)
 
+    def _write_document_over_carried_partitions(
+        self,
+        path: Path,
+        document: dict[str, Any],
+        payload: dict[str, Any],
+        partitions: StoredSeries,
+        carried: Collection[str],
+    ) -> bool:
+        """``document`` over ``partitions``, with ``carried`` taken from the files the
+        record already holds. ``partitions`` holds every file the document names but
+        those, so the two together are the whole version.
+
+        Answers False, having written nothing, when the record does not hold every
+        carried file: the caller then publishes the whole version instead.
+        """
+        held = self._build_stored_series(payload, path)
+        if any(not held.build_path(name).is_file() for name in carried):
+            return False
+        created_at = StoredNetwork.parse_created_at(payload, path)
+        fresh = build_fresh_series_name()
+        destination = build_series_directory(path, fresh)
+        partitions.write_copy(destination)
+        _link_carried_files(held, destination, carried)
+        self._publish_series(path, build_unsplit_record(document, created_at), fresh)
+        return True
+
     def _write_document_over_partitions(
         self,
         path: Path,
@@ -457,6 +499,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             record.series_values,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
+            build_document_group_plan(record.payload.get("network") or {}),
         )
         self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
 
