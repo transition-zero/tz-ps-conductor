@@ -40,30 +40,38 @@ export function findStoredFigure(
 	return stored;
 }
 
-/** The figure's number, or null where it has none to show. */
 export function readFigureNumber(stored: StoredFigure): number | null {
 	return stored.heldCells === 0 ? null : stored.value;
 }
 
 type Parsed = StoredFigure & { hash: string };
 
-function parseRows(held: unknown): FigureRow[] | null {
-	if (!Array.isArray(held)) return null;
+/** A number this release can store and show: JSON carries no infinity or NaN. */
+function isNumber(held: unknown): held is number {
+	return typeof held === "number" && Number.isFinite(held);
+}
+
+const UNREADABLE = Symbol("a shape this release cannot read");
+
+function parseRows(held: unknown): FigureRow[] | null | typeof UNREADABLE {
+	if (held === null || held === undefined) return null;
+	if (!Array.isArray(held)) return UNREADABLE;
 	const rows: FigureRow[] = [];
 	for (const row of held) {
-		if (typeof row !== "object" || row === null) return null;
+		if (typeof row !== "object" || row === null) return UNREADABLE;
 		const { key, value } = row as Record<string, unknown>;
-		if (typeof value !== "number") return null;
+		if (!isNumber(value)) return UNREADABLE;
 		rows.push({ key: typeof key === "string" ? key : null, value });
 	}
 	return rows;
 }
 
-function parseOtherRows(held: unknown): OtherRows | null {
-	if (typeof held !== "object" || held === null) return null;
+function parseOtherRows(held: unknown): OtherRows | null | typeof UNREADABLE {
+	if (held === null || held === undefined) return null;
+	if (typeof held !== "object") return UNREADABLE;
 	const { count, value } = held as Record<string, unknown>;
-	if (typeof count !== "number" || typeof value !== "number") return null;
-	return { count, value };
+	if (!Number.isInteger(count) || !isNumber(value)) return UNREADABLE;
+	return { count: count as number, value };
 }
 
 function parse(held: string): Parsed | null {
@@ -82,14 +90,18 @@ function parse(held: string): Parsed | null {
 		rows: held_rows,
 		other_rows,
 	} = parsed as Record<string, unknown>;
-	if (typeof hash !== "string" || typeof heldCells !== "number") return null;
-	if (value !== null && typeof value !== "number") return null;
+	if (typeof hash !== "string" || !Number.isInteger(heldCells)) return null;
+	if (value !== null && !isNumber(value)) return null;
 	const rows = parseRows(held_rows);
+	const otherRows = parseOtherRows(other_rows);
+	// A grouped reader takes a figure with no rows for "the network holds none", so a shape
+	// this release cannot read is absent rather than a figure that answers nothing.
+	if (rows === UNREADABLE || otherRows === UNREADABLE) return null;
 	return {
 		value,
-		heldCells,
+		heldCells: heldCells as number,
 		hash,
 		rows,
-		otherRows: parseOtherRows(other_rows),
+		otherRows,
 	};
 }

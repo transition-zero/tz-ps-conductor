@@ -395,10 +395,30 @@ def _build_grouped_figure(
     held = int(cells.is_held.sum())
     rows = _build_rows_by_group(keys, cells, aggregate)
     if not rows:
-        return StoredFigure(None, held, digest, ())
+        # No held cell, so the answer is the aggregate's own over nothing: a sum of nothing
+        # is zero, which decision 12 tells from a true zero by the held count, and no other
+        # aggregate answers at all. A null here would read as decision 10's refusal.
+        return StoredFigure(_calculate_empty_reduction(aggregate), held, digest, ())
     total = _calculate_reduction(cells.values[cells.is_held], aggregate)
     kept, dropped = _build_capped_rows(rows)
+    if not _holds_finite_numbers(total, kept, dropped):
+        # JSON holds no infinity, and the caller serializes outside its own refusal.
+        logger.warning("figure %r answers a value no stored figure holds", figure.name)
+        return StoredFigure(None, 0, digest)
     return StoredFigure(total, held, digest, kept, dropped)
+
+
+def _calculate_empty_reduction(aggregate: Aggregate) -> float | None:
+    return 0.0 if aggregate is Aggregate.SUM else None
+
+
+def _holds_finite_numbers(
+    total: float, rows: tuple[FigureRow, ...], dropped: OtherRows | None
+) -> bool:
+    held = [total, *(row.value for row in rows)]
+    if dropped is not None:
+        held.append(dropped.value)
+    return all(math.isfinite(value) for value in held)
 
 
 def _read_key_values(key: str, cells: Cells, source: VersionValues) -> tuple[str | None, ...]:
@@ -420,21 +440,20 @@ def _build_rows_by_group(
     keys: tuple[str | None, ...], cells: Cells, aggregate: Aggregate
 ) -> list[FigureRow]:
     """One row for each key value that holds a cell, in the order the key values first
-    appear, so a reader sees the same order twice."""
-    rows = []
-    for key in dict.fromkeys(keys):
-        held = np.array(
-            [
-                value
-                for row, value in enumerate(cells.values)
-                if keys[row] == key
-                for value, is_held in zip(value, cells.is_held[row], strict=True)
-                if is_held
-            ]
-        )
-        if held.size:
-            rows.append(FigureRow(key, _calculate_reduction(held, aggregate)))
-    return rows
+    appear, so a reader sees the same order twice.
+
+    One pass over the grid, not one for each key value: a network of a carrier for each of
+    50,000 components would otherwise read 2.5 billion cells on the write path.
+    """
+    held: dict[str | None, list[FloatArray]] = {}
+    for row, key in enumerate(keys):
+        values = cells.values[row][cells.is_held[row]]
+        if values.size:
+            held.setdefault(key, []).append(values)
+    return [
+        FigureRow(key, _calculate_reduction(np.concatenate(parts), aggregate))
+        for key, parts in held.items()
+    ]
 
 
 def _calculate_reduction(values: FloatArray, aggregate: Aggregate) -> float:

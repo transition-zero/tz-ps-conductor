@@ -73,6 +73,15 @@ _LINE_FLOW = (-60.0, 50.0)
 """The larger flow is the negative one, so a figure that dropped `abs` reads 1 p.u., not
 the 1.2 the line is over its capacity by."""
 _LINE_CAPACITY = 50.0
+BY_STORAGE = Figure(
+    name="capacity_by_carrier_of_storage",
+    expression="StorageUnit.p_nom",
+    unit="MW",
+    frameworks=frozenset({"pypsa"}),
+    is_result_figure=False,
+    group_by="carrier",
+    aggregate=Aggregate.SUM,
+)
 BY_CARRIER = Figure(
     name="capacity_by_carrier",
     expression="Generator.p_nom",
@@ -339,28 +348,54 @@ def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
     assert stored is not None
     assert stored.rows is not None
     assert len(stored.rows) == MAX_FIGURE_ROWS
+    dropped = carriers - MAX_FIGURE_ROWS
     assert [row.value for row in stored.rows] == [
-        float(carriers - index) for index in range(MAX_FIGURE_ROWS)
+        float(value) for value in range(dropped + 1, carriers + 1)
     ]
-    assert stored.other_rows == OtherRows(6, float(sum(range(1, 7))))
+    assert stored.other_rows == OtherRows(dropped, float(sum(range(1, dropped + 1))))
     assert stored.value == float(sum(range(1, carriers + 1)))
 
 
+def test_a_grouped_figure_over_nothing_answers_an_empty_sum_not_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Decision 12 of #2801 tells an empty sum from a true zero by the held count, and
+    decision 10 keeps a null for a figure that was not worked out. A network holding none
+    of the figure's component type answers the first, so a reader says which it is."""
+    # Arrange
+    network = _build_pypsa_network()
+    monkeypatch.setattr(figures_registry, "FIGURES", (BY_STORAGE,))
+
+    # Act
+    stored = find_stored_figure(
+        build_figure_metadata(
+            network.model.serialize_with_series_lengths(),
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+        )[build_figure_key(BY_STORAGE.name)]
+    )
+
+    # Assert
+    assert stored is not None
+    assert (stored.value, stored.held_cells, stored.rows) == (0.0, 0, ())
+
+
 def _build_network_with_a_carrier_for_each_generator(count: int) -> Network:
-    """Each generator's capacity is its place from the top, so the cap's choice is plain."""
+    """The capacity rises with the component order, so the cap keeps the last rows and
+    drops the first. A cap that kept the first rows it met would answer the other way."""
     network = Network(name="figures", framework="pypsa")
     network.timesteps = list(_TIMESTEPS)
     network.add_component("Bus", "b0", v_nom=380)
     for index in range(count):
-        # Padded, so the stored order, which follows the component sort, reads as the
-        # capacities do.
+        # Padded, so the stored order follows the component sort.
         network.add_component("Carrier", f"c{index:02d}")
         network.add_component(
             "Generator",
             f"g{index:02d}",
             bus="b0",
             carrier=f"c{index:02d}",
-            p_nom=float(count - index),
+            p_nom=float(index + 1),
         )
     return network
 

@@ -512,6 +512,38 @@ test("a version that holds no capacity figure says a job is filling it", async (
 	).not.toBeInTheDocument();
 });
 
+test("a figure the write could not work out says so, and shows no total", async () => {
+	// Arrange. Decision 30 of #2801: a stored null is a refusal, not a figure still coming.
+	components.generators = [generator("a", "coal", 600)];
+	current = { ...current, component_counts: { generators: 1 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				...buildFigures({ generators: components.generators }),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: null,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: null,
+				}),
+			},
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await capacity();
+	expect(
+		await body.findByText(
+			"Installed capacity could not be worked out for this version.",
+		),
+	).toBeVisible();
+	expect(body.queryByText("600 MW")).not.toBeInTheDocument();
+});
+
 test("a network with no capacity has no Installed capacity section", async () => {
 	// Arrange
 	components.generators = [generator("a", "coal", 0)];

@@ -139,8 +139,17 @@ export function InstalledCapacity({
 				.filter((figure) => INSTALLED_CAPACITY.has(figure.name))
 				.map((figure) => findStoredFigure(network, figure))
 		: [];
-	// Each figure the version does not hold yet, which a background job is filling.
+	// Decision 30 of #2801: the three states a reader tells apart. A number from part of
+	// the pair is no headline, so each of these hides the total as well as saying why.
 	const unfilled = loaded && stored.some((figure) => figure === null);
+	const held = stored.filter(
+		(figure): figure is StoredFigure => figure !== null,
+	);
+	const refused =
+		!unfilled && loaded && held.some((figure) => figure.value === null);
+	// An empty figure keeps the section hidden, as a network with no capacity always has:
+	// decision 30's third sentence would be a state the epic's design does not draw.
+	const explained = unfilled || refused;
 	const { parts, dropped } =
 		loaded && failed.length === 0
 			? sumByCarrier(
@@ -150,7 +159,7 @@ export function InstalledCapacity({
 			: { parts: [], dropped: { count: 0, value: 0 } };
 	const total =
 		parts.reduce((sum, part) => sum + part.mw, 0) + Math.max(dropped.value, 0);
-	if (failed.length === 0 && loaded && !unfilled && total === 0) return null;
+	if (failed.length === 0 && loaded && !explained && total === 0) return null;
 
 	const power = (mw: number) =>
 		mw >= 1000
@@ -195,6 +204,12 @@ export function InstalledCapacity({
 		body = (
 			<p role="status" className="mx-2 mt-2.5 text-muted-foreground text-sm">
 				{t`Installed capacity is not worked out yet. A background job is filling it.`}
+			</p>
+		);
+	else if (refused)
+		body = (
+			<p role="status" className="mx-2 mt-2.5 text-muted-foreground text-sm">
+				{t`Installed capacity could not be worked out for this version.`}
 			</p>
 		);
 	else if (!loaded)
@@ -275,7 +290,7 @@ export function InstalledCapacity({
 					<h3 className="text-sm font-semibold text-foreground">
 						{t`Installed capacity`}
 					</h3>
-					{total > 0 && (
+					{total > 0 && !explained && (
 						<span className="text-sm text-foreground-secondary tabular-nums">
 							{power(total)}
 						</span>

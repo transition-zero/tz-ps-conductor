@@ -4664,6 +4664,10 @@ msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
 #: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity could not be worked out for this version."
+msgstr "Installed capacity could not be worked out for this version."
+
+#: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity is not worked out yet. A background job is filling it."
 msgstr "Installed capacity is not worked out yet. A background job is filling it."
 

@@ -178,7 +178,6 @@ def _list_missing_figures(record: NetworkRecord) -> list[Figure]:
     return [
         figure
         for figure in list_framework_figures(record.framework_name)
-        if not figure.is_grouped
         if fills_results or not figure.is_result_figure
         if _is_missing(record.metadata.get(build_figure_key(figure.name)), figure)
     ]

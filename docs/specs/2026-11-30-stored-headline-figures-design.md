@@ -829,6 +829,32 @@ The options, each a small change:
 
 I made no change, because the shape is settled and the choice is the owner's.
 
+## Two more points for the owner, from part 5
+
+**The overview's new sentences.** `frontend/CLAUDE.md` says a state the design does not
+draw is decided on the epic. Decision 30 named three sentences and said the design pages
+draw none of them, which decides them in the build. Two now show on the Network overview:
+"is not worked out yet. A background job is filling it" and "could not be worked out for
+this version". The third, for a figure the network holds no values for, is **not** drawn:
+the overview has always hidden its section for a network with no capacity, and a sentence
+there would be a new state. These are raised on #2801 beside the loading and failed-read
+states.
+
+**Two numbers the overview can now show differently.**
+
+- **A negative capacity.** The old overview dropped a non-positive `p_nom` for each
+  component before grouping. The stored figure sums every held cell for a carrier, so two
+  generators of 100 MW and -20 MW on one carrier now read 80 MW where the overview read
+  100 MW. `Generator.p_nom` has no lower bound, so the data can hold it. Changing it means
+  changing the figure's declared expression to `where(Generator.p_nom > 0, ...)`, which is
+  the registry's, not the reader's. Size: one expression and its tests, about 25 lines.
+- **A carrier the row cap split.** The overview adds two figures, each capped at
+  `MAX_FIGURE_ROWS` on its own. Above that many carriers, one carrier can be kept by one
+  figure and dropped by the other, so part of its capacity shows under its name and part
+  under "N more", and a carrier dropped by both is counted twice in that count. The stored
+  totals stay exact. Size: the pair is capped together, which means one figure for both
+  types or a cap applied after the merge: about 60 lines, and it needs the epic.
+
 ## What this leaves to later
 
 - **The per-component figure and the Map's read,** the epic's part 6. Decision 11 of the
