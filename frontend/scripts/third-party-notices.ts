@@ -26,8 +26,9 @@ export interface Notice {
 const LICENCE_FILE = /^(licen[cs]e|copying|notice)/i;
 
 export function readLicenceTexts(directory: string): string[] {
-	return readdirSync(directory)
-		.filter((name) => LICENCE_FILE.test(name))
+	return readdirSync(directory, { withFileTypes: true })
+		.filter((entry) => entry.isFile() && LICENCE_FILE.test(entry.name))
+		.map((entry) => entry.name)
 		.sort()
 		.map((name) => readFileSync(path.join(directory, name), "utf-8").trim());
 }
@@ -49,12 +50,16 @@ export function findPackageRoot(
 	return undefined;
 }
 
+function repositoryUrl(
+	repository: string | { url?: string } | null | undefined,
+): string | null {
+	return typeof repository === "string"
+		? repository
+		: (repository?.url ?? null);
+}
+
 function repositoryOf(dependency: Dependency): string | null {
-	const { repository, homepage } = dependency;
-	if (typeof repository === "string") {
-		return repository;
-	}
-	return repository?.url ?? homepage;
+	return repositoryUrl(dependency.repository) ?? dependency.homepage;
 }
 
 function toNotice(dependency: Dependency, moduleIds: Iterable<string>): Notice {
@@ -73,7 +78,7 @@ function toNotice(dependency: Dependency, moduleIds: Iterable<string>): Notice {
 	};
 }
 
-function readFontNotice(nodeModules: string, name: string): Notice {
+export function readFontNotice(nodeModules: string, name: string): Notice {
 	const directory = path.join(nodeModules, name);
 	const manifest = JSON.parse(
 		readFileSync(path.join(directory, "package.json"), "utf-8"),
@@ -82,7 +87,7 @@ function readFontNotice(nodeModules: string, name: string): Notice {
 		name,
 		version: manifest.version,
 		licence: manifest.license,
-		repository: manifest.repository?.url ?? null,
+		repository: repositoryUrl(manifest.repository),
 		texts: readLicenceTexts(directory),
 	};
 }

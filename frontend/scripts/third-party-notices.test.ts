@@ -1,11 +1,28 @@
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
 import {
 	findPackageRoot,
 	type Notice,
+	readFontNotice,
 	readLicenceTexts,
 	renderNotices,
 } from "./third-party-notices.ts";
+
+const packageWith = (
+	manifest: object,
+	files: Record<string, string>,
+): string => {
+	const nodeModules = mkdtempSync(path.join(tmpdir(), "notices-"));
+	const directory = path.join(nodeModules, "font");
+	mkdirSync(directory);
+	writeFileSync(path.join(directory, "package.json"), JSON.stringify(manifest));
+	for (const [name, text] of Object.entries(files)) {
+		writeFileSync(path.join(directory, name), text);
+	}
+	return nodeModules;
+};
 
 const notice = (overrides: Partial<Notice>): Notice => ({
 	name: "left-pad",
@@ -69,4 +86,29 @@ test("reads the Figtree font's OFL text", () => {
 	expect(readLicenceTexts(font).join("\n")).toContain(
 		"SIL OPEN FONT LICENSE Version 1.1",
 	);
+});
+
+test("skips a licence-named directory", () => {
+	const nodeModules = packageWith({}, { LICENSE: "MIT text" });
+	mkdirSync(path.join(nodeModules, "font", "LICENSES"));
+
+	expect(readLicenceTexts(path.join(nodeModules, "font"))).toEqual([
+		"MIT text",
+	]);
+});
+
+describe("readFontNotice", () => {
+	test.each([
+		["a string", "https://example.com/font.git"],
+		["an object", { url: "https://example.com/font.git" }],
+	])("reads a repository given as %s", (_, repository) => {
+		const nodeModules = packageWith(
+			{ version: "1.0.0", license: "OFL-1.1", repository },
+			{ LICENSE: "OFL text" },
+		);
+
+		expect(readFontNotice(nodeModules, "font").repository).toBe(
+			"https://example.com/font.git",
+		);
+	});
 });
