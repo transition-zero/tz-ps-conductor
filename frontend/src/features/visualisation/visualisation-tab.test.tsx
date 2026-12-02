@@ -204,7 +204,7 @@ function answer(body: ValueQuery): GroupedValues {
 	return {
 		version_id: current.version_id ?? "v7",
 		results_run_id: current.results_run_id ?? null,
-		expression: body.expression,
+		expression: body.expression ?? "",
 		unit: "MW",
 		varies_over_time: overTime,
 		component_types: ["Generator"],
