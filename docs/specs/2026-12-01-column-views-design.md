@@ -20,9 +20,12 @@ A person can also save the current column set as a named view of their own, stor
 their browser's localStorage, keyed by framework and component type; saved views are the
 epic's last rung (decision 10).
 
-Both frameworks (PyPSA and Calliope) are covered. Out of scope: views shared between
-people or stored on the server, views in the URL, and changes to which inputs "Default
-columns" shows. It no longer shows outputs or statistics (decision 6).
+Both frameworks (PyPSA and Calliope) are covered on the Components grid. The Map's
+component table exists only for a framework that declares buses, PyPSA today; a Calliope
+network shows the Map's empty state. Out of scope: views shared between people or stored
+on the server, views in the URL, and changes to which inputs "Default columns" shows.
+Default columns shows the inputs before a solve, adds the default outputs after one, and
+never shows statistics (decision 6).
 
 ## Decisions
 
@@ -91,6 +94,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   them, whose paired input is in the default inputs. It never holds a statistic.
 
 ## The Map's component table
+
+The Map draws a table only for a framework that declares buses (PyPSA today).
 
 - **One choice, one set of views.** The Map's component table reads and writes the same
   stored choice as the Components grid, and offers the same View picker, saved views

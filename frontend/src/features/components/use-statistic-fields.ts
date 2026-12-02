@@ -130,7 +130,8 @@ export function useStatisticFields(
 				measure.dimensions.includes("components"),
 			)?.name
 		: undefined;
-	const failure = inView ? (capabilities.error ?? measures.error) : null;
+	const failure =
+		enabled && inView ? (capabilities.error ?? measures.error) : null;
 	const told = useRef(new Set<string>());
 	useEffect(() => {
 		if (failure === null) return;

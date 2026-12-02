@@ -1,3 +1,5 @@
+import { getGetCapabilitiesQueryKey } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
@@ -689,4 +691,32 @@ test("on an earlier version, a re-read of the rows that is not found keeps the M
 	expect(
 		within(table()).getByTestId(gridTestId.cell("G1", "name")),
 	).toBeInTheDocument();
+});
+
+test("a statistics read that fails after the Map table closes tells nothing", async () => {
+	// Arrange
+	const { queryClient } = await openTable();
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Close table" }),
+	);
+	server.use(
+		getGetCapabilitiesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({ queryKey: getGetCapabilitiesQueryKey() }),
+	);
+	await act(() => new Promise((done) => setTimeout(done, 100)));
+
+	// Assert
+	expect(queryClient.getQueryState(getGetCapabilitiesQueryKey())?.status).toBe(
+		"error",
+	);
+	expect(screen.queryByText("Couldn't read the statistics.")).toBeNull();
 });

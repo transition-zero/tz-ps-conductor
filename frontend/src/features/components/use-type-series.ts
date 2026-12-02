@@ -15,8 +15,12 @@ import {
 
 const NO_SERIES: TypeSeries = {};
 
-// A type's series as the table shows them: the version's saved ones, with the draft's
-// added and without its removed, where the draft rests on the version shown.
+/**
+ * A type's series as the table shows them: the version's saved ones, with the draft's
+ * added and without its removed, where the draft rests on the version shown.
+ * `removalsApply` says whether the draft's removals are laid over `series`: the draft
+ * rests on the network's version, and on its time axis where both axes are known.
+ */
 export function useTypeSeries({
 	type,
 	held,

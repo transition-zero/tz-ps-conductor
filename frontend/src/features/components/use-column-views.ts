@@ -87,6 +87,11 @@ export interface ColumnViewsSource {
 	enabled?: boolean;
 }
 
+/**
+ * `listed` is what the Columns popover offers; `columnFields` is what the grid draws and
+ * an export of all its columns writes, leaving out a hidden statistic, which is never
+ * read; `visible` names the columns shown.
+ */
 export function useColumnViews({
 	project,
 	name,
