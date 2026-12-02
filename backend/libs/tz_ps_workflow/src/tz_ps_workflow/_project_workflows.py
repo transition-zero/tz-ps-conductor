@@ -135,7 +135,7 @@ class ProjectWorkflows:
         # The name the record is stored under, not the one in the code: a rename writes no
         # version, so the code of the versions it took still holds the old name, and a save
         # of this builder would name the workflow that name instead.
-        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)))
+        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)), graph)
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The version facts alone, which read whether or not the code still parses."""
@@ -266,7 +266,16 @@ def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:
     build_required_steps(graph)
 
 
-def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:
+def _build_stored(
+    record: WorkflowRecord, workflow: Workflow, version_graph: WorkflowGraph | None = None
+) -> StoredWorkflow:
+    """``version_graph`` is the graph of the version's own code, which differs from
+    ``workflow``'s only after a rename: the builder carries the new name for the next save,
+    and a run of this version writes the code the version stores."""
     return StoredWorkflow(
-        record.key, workflow, record.version, record.version_count, workflow._graph
+        record.key,
+        workflow,
+        record.version,
+        record.version_count,
+        workflow._graph if version_graph is None else version_graph,
     )

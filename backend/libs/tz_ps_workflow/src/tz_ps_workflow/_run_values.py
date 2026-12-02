@@ -5,7 +5,7 @@ from typing import Any
 
 from pydantic import JsonValue, TypeAdapter
 from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
-from tz_ps_models import NetworkRef
+from tz_ps_models import NetworkRecord, NetworkRef
 
 from tz_ps_conductor import Network, Project
 from tz_ps_workflow._frameworks import is_other_framework
@@ -105,12 +105,16 @@ def _get_pinned_network(variable: Variable, value: object) -> NetworkRef:
     record = Project.get(network.project).get_network_record(
         network.name, version_id=network.version_id
     )
+    _validate_the_framework(variable, network, record)
+    return network.model_copy(update={"version_id": record.version.version_id})
+
+
+def _validate_the_framework(variable: Variable, network: NetworkRef, record: NetworkRecord) -> None:
     if is_other_framework(record.framework_name, variable.framework):
         raise FrameworkMismatchError(
             f"the variable {variable.name!r} must be a {variable.framework} network; "
             f"{network.name!r} is {record.framework_name}"
         )
-    return network.model_copy(update={"version_id": record.version.version_id})
 
 
 def _build_network_ref(name: str, value: object) -> NetworkRef:
@@ -137,7 +141,11 @@ def _build_current_value(variable: Variable, given: Mapping[str, object]) -> obj
 
 
 def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
-    current = _read_current_version(network)
+    """Reads the record for the framework as well as the version: a stored run checks the
+    framework of a network variable, as a run of a builder does."""
+    record = Project.get(network.project).get_network_record(network.name)
+    _validate_the_framework(variable, network, record)
+    current = record.version.version_id
     if network.version_id in (None, current):
         return network.model_copy(update={"version_id": current})
     raise TypeMismatchError(
@@ -145,10 +153,6 @@ def _get_current_network(variable: Variable, network: NetworkRef) -> NetworkRef:
         f"network {network.name!r}, which is not its current version {current!r}; "
         "reload the network, or give no version"
     )
-
-
-def _read_current_version(network: NetworkRef) -> str:
-    return Project.get(network.project).get_network_record(network.name).version.version_id
 
 
 def _read_message(refused: Exception) -> str:
