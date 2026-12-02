@@ -1760,6 +1760,24 @@ test("Show data lists every group, from its own request sent only when opened", 
 	).toContainElement(table);
 });
 
+test("Show data's label columns do not sort, as text would put bus 10 before bus 2", async () => {
+	// Arrange
+	respond = byBus;
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await findGrid(chart);
+	const [bus, ...values] = within(table).getAllByRole("columnheader");
+	expect(bus).not.toHaveAttribute("aria-sort");
+	expect(values[0]).toHaveAttribute("aria-sort", "none");
+});
+
 test("a table refused as too large says so, and keeps the chart", async () => {
 	// Arrange
 	respond = (body) => {

@@ -67,6 +67,8 @@ export function ChartData({
 				? {
 						colId: `label-${index}`,
 						headerName: column,
+						// Labels such as "2 Jan" and "bus 10" sort wrongly as text.
+						sortable: false,
 						valueGetter: ({ data }) => data?.labels[index],
 					}
 				: {

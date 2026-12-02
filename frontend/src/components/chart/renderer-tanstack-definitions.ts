@@ -71,7 +71,6 @@ const LABEL_GAP = 6;
 /** A band scale's padding over time, as a fraction of a step, before, between and after the bands. */
 export const BAND_PADDING = 0.2;
 const TICK_PADDING = 4;
-const TICK_FONT_SIZE = 11;
 // ~160px at 11px
 const MAX_LABEL_EMS = 14.5;
 const AREA_OPACITY = 0.35;
@@ -286,23 +285,22 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
-			// A point scale puts its end labels on the plot's edges. A band scale pulls in
-			// only its last, where centred on its band it would reach past the chart's
-			// edge; the value axis leaves the first room.
-			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
-				!last ||
-				(value !== 0 && value !== last) ||
-				(bandwidth &&
-					(value === 0 ||
-						(labelEms(shortLabel(input.labels[value] ?? "")) * TICK_FONT_SIZE) /
-							2 <=
-							bandwidth / 2 +
-								(BAND_PADDING * bandwidth) / (1 - BAND_PADDING) +
-								POSITION_LABEL_ROOM))
-					? undefined
-					: value === 0
-						? ("start" as const)
-						: ("end" as const),
+			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) => {
+				if (!last || (value !== 0 && value !== last)) return undefined;
+				// A point scale puts its end labels on the plot's edges.
+				if (!bandwidth)
+					return value === 0 ? ("start" as const) : ("end" as const);
+				// The value axis leaves a band scale's first label room.
+				if (value === 0) return undefined;
+				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
+				const fontSize = input.columns < 360 ? 10 : 11;
+				const half =
+					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
+				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
+				return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM
+					? ("end" as const)
+					: undefined;
+			},
 		},
 	} as const;
 }

@@ -315,6 +315,24 @@ test("a stacked column chart over a week of hours keeps its last label inside th
 	expect(last?.getAttribute("text-anchor")).toBe("end");
 });
 
+test("a narrow column chart keeps a long last label centred where it fits at 10px", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 290,
+		positions: {
+			kind: "groups",
+			names: ["A", "expandable_generation:wind_offshore:500_16"],
+		},
+	});
+
+	// Assert
+	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+		text.textContent?.startsWith("expand"),
+	);
+	expect(last?.getAttribute("text-anchor")).toBe("middle");
+});
+
 test("a line chart over more than 48 points draws no dots", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 49 }, (_, index) => ({
