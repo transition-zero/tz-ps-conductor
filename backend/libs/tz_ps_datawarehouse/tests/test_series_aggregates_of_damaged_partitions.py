@@ -188,6 +188,24 @@ class TestAVersionThatStoredItsAggregates:
         # Assert
         assert [number[SeriesAggregate.MAX] for number in found.values()] == [3.0]
 
+    def test_the_same_partitions_give_the_same_bytes(self, tmp_path: Path) -> None:
+        """The file is a tree entry, so a write that answered different bytes for the same
+        numbers would make git store a blob for every version and read as a change. Several
+        series, because one row cannot come out in two orders."""
+        # Arrange
+        _write_many_series(tmp_path / "series")
+        stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+
+        # Act
+        written = []
+        for attempt in range(4):
+            aggregates_file = tmp_path / f"aggregates-{attempt}.parquet"
+            write_stored_aggregates(stored, aggregates_file, stored.limits)
+            written.append(aggregates_file.read_bytes())
+
+        # Assert
+        assert len(set(written)) == 1
+
     def test_it_reads_no_partition(self, tmp_path: Path) -> None:
         # Arrange
         stored = _write_sound_partition(tmp_path)
@@ -207,6 +225,20 @@ def _hold(length: int, aggregates_file: Path, stored: StoredSeries) -> StoredAgg
     return StoredAggregates.read(
         _build_selected(length), aggregates_file, [SeriesAggregate.MEAN], stored.limits
     )
+
+
+def _write_many_series(location: Path) -> None:
+    location.mkdir(parents=True, exist_ok=True)
+    values = ", ".join(
+        f"('{component_type}', 'c', '{attribute}', {index}, {float(index)}::DOUBLE)"
+        for component_type in ("Generator", "Load", "StorageUnit")
+        for attribute in ("p", "q", "p_set")
+        for index in range(3)
+    )
+    connection = duckdb.connect()
+    connection.execute(f"CREATE TABLE s AS SELECT * FROM (VALUES {values}) AS t({_ROWS})")
+    connection.execute(f"COPY s TO '{(location / 'part.parquet').as_posix()}' (FORMAT parquet)")
+    connection.close()
 
 
 def _write_sound_partition(tmp_path: Path) -> StoredSeries:

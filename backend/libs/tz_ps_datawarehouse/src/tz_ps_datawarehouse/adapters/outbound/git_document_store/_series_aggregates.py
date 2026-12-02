@@ -189,7 +189,13 @@ def read_stored_aggregates(
 def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
     """Every series the partitions hold whose indexes pass ``find_misindexed_series``, so
     a series damaged before this write stores no row and a reader of it falls back to the
-    live query that refuses it."""
+    live query that refuses it.
+
+    The rows are ordered, so the same partitions give the same bytes and git stores one
+    blob for them however many versions name it. The partitions themselves are not
+    ordered, because that would cost their write its parallel speed; this file holds one
+    row for each series, so its order is cheap.
+    """
     pattern = f"{partitions.location.as_posix()}/**/*.parquet"
     columns = ", ".join(
         f"{_SQL_BY_AGGREGATE[aggregate]} AS {aggregate.value}" for aggregate in SeriesAggregate
@@ -200,7 +206,8 @@ def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
         f"FROM read_parquet({encode_sql_literal(pattern)}, hive_partitioning=true) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL "
-        f"HAVING {_IS_SOUND}"
+        f"HAVING {_IS_SOUND} "
+        f"ORDER BY {identity}"
     )
 
 

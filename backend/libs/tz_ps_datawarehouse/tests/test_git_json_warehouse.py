@@ -1187,7 +1187,7 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         # Assert
         assert batched == expected
         held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
-        assert len(held.splitlines()) == 1 + 9
+        assert len(held.splitlines()) == 1 + 9 + 1  # the document, the partitions, the aggregates
 
 
 _LONG = 600
