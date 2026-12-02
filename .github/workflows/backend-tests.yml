@@ -50,11 +50,11 @@ defaults:
 jobs:
   test:
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
-    # each Windows shard room to slow down, and the Mac runs one job at a time, so its
-    # shards queue behind each other; a hung run is still cancelled before it holds a PR
-    # long.
-    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
+    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. A Windows
+    # shard takes 35 to 58 minutes, so 90 leaves it room to slow down. The Mac runs one job
+    # at a time, so its shards queue behind each other. A hung run is still cancelled
+    # before it holds a PR long.
+    timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || inputs.os == 'windows-latest' && 90 || 60 }}
     env:
       UV_PYTHON: ${{ matrix.python }}
     strategy:
