@@ -787,16 +787,18 @@ def test_a_signed_windows_build_checks_the_publisher_of_the_app_and_the_installe
     steps = _desktop_build_steps()
     check = _step_named(steps, "Check the Windows app and installer are signed by the publisher")
     install = _step_named(steps, "Build the installer")
+    windows = install["run"].split("$RUNNER_OS == Windows ]]; then", 1)[1].split("elif", 1)[0]
+    options = windows.split("signing=(", 1)[1].split(")", 1)[0].split()
 
     assert check["if"] == "inputs.sign == 'true' && runner.os == 'Windows'"
     assert check["env"]["WIN_PUBLISHER"] == install["env"]["WIN_PUBLISHER"]
-    assert '-c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"' in install["run"]
-    assert "-c.win.azureSignOptions.endpoint=https://neu.codesigning.azure.net/" in install["run"]
-    assert "-c.win.azureSignOptions.codeSigningAccountName=transitionzero" in install["run"]
-    assert (
-        "-c.win.azureSignOptions.certificateProfileName=transitionzero-conductor" in install["run"]
-    )
-    assert "-c.forceCodeSigning=true" in install["run"]
+    assert options == [
+        '-c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"',
+        "-c.win.azureSignOptions.endpoint=https://neu.codesigning.azure.net/",
+        "-c.win.azureSignOptions.codeSigningAccountName=transitionzero",
+        "-c.win.azureSignOptions.certificateProfileName=transitionzero-conductor",
+        "-c.forceCodeSigning=true",
+    ]
 
 
 _PWSH = shutil.which("pwsh")
