@@ -37,21 +37,25 @@ const namesOf = (
 /**
  * The required fields of `fields`, and each that names a component of a type in the
  * `nodes` section, such as a Bus or a Node: what Results and Statistics keep beside
- * their own columns.
+ * their own columns. Until the types are read, every field that names a component.
  */
 export function identityColumns(
 	fields: readonly FieldDescription[],
-	types: readonly ComponentTypeSummary[],
+	types: readonly ComponentTypeSummary[] | undefined,
 ): ReadonlySet<string> {
-	const places = new Set(
-		types.flatMap((each) =>
-			each.display.section.slug === TypeSection.nodes
-				? [each.component_type]
-				: [],
-		),
-	);
+	const places =
+		types &&
+		new Set(
+			types.flatMap((each) =>
+				each.display.section.slug === TypeSection.nodes
+					? [each.component_type]
+					: [],
+			),
+		);
 	return namesOf(fields, ({ references }) =>
-		(references?.component_types ?? []).some((type) => places.has(type)),
+		(references?.component_types ?? []).some(
+			(type) => places === undefined || places.has(type),
+		),
 	);
 }
 

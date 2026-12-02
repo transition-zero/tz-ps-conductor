@@ -212,7 +212,7 @@ export function useColumnViews({
 		[fields],
 	);
 	const identity = useMemo(
-		() => identityColumns(fields, typeItems ?? []),
+		() => identityColumns(fields, typeItems),
 		[fields, typeItems],
 	);
 	const listedNames = useMemo(

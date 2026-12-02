@@ -10,7 +10,7 @@ views are:
 
 - **Essential**: the fields most people need for that type.
 - **Unit Commitment**: Essential plus the type's unit-commitment fields.
-- **Modified**: the fields that hold a value on any row (and the identity columns).
+- **Modified**: the fields that hold a value on any row or as a series (and the required fields).
 - **Results**: the type's output fields beside the identity columns, once the version has a
   succeeded solve. It replaces the Results switch.
 - **Statistics**: the type's statistic (measure) columns and the network's custom
@@ -47,7 +47,8 @@ never shows statistics (decision 6).
 - **Identity columns** are Name, the required fields, and each input field that names a
   component of a type in the `nodes` section (a PyPSA Bus, a Calliope Node), port family
   members such as a Link's `bus2` among them, read from the framework's type list
-  (`identityColumns`).
+  (`identityColumns`). Until that list is read, as on the Map table of an earlier
+  version, every field that names a component counts.
 - **Results** is the identity columns and every output column the grid lists, port
   family members among them. A type that declares no output has no Results entry.
 - **Statistics** is the identity columns, every measure the framework offers the type,

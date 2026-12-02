@@ -1034,6 +1034,48 @@ test("a Link's choice from Results on the Components grid, its buses and an outp
 	).toBeInTheDocument();
 });
 
+test("on an earlier version, a Link's choice from Results leaves the table its default columns while the framework's types are read", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit(`${NETWORK}/versions/v1/map`);
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
 test("unticking every column the table lists leaves it without them", async () => {
 	// Arrange
 	await openSplit();
