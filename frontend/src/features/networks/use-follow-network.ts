@@ -5,8 +5,11 @@ import {
 	getGetNetworkQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useRef } from "react";
-import { pollListsWhileMcpServed } from "@/features/projects/list-poll";
-import { invalidateUnder } from "@/lib/query-client";
+import {
+	isMcpServed,
+	pollListsWhileMcpServed,
+} from "@/features/projects/list-poll";
+import { invalidateUnder, lastInvalidatedUnder } from "@/lib/query-client";
 
 /**
  * While an MCP client can edit the network, reads its version on the list poll, and when
@@ -21,23 +24,27 @@ export function useFollowNetwork(
 ) {
 	const queryClient = useQueryClient();
 	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const served =
-		!capabilities.isError &&
-		capabilities.data?.mcp_server.is_available === true;
+	const served = isMcpServed(capabilities);
 	const versionId = useQuery({
 		...getGetNetworkQueryOptions(project, name),
 		enabled,
 		refetchInterval: pollListsWhileMcpServed(capabilities),
 	}).data?.version_id;
 	// Keyed by network, so arriving at another network is not read as a new version.
-	const seen = useRef<{ network: string; version: string }>(undefined);
+	const seen = useRef<{ network: string; version: string; at: number }>(
+		undefined,
+	);
 	useEffect(() => {
 		if (!enabled || versionId == null) return;
 		const network = JSON.stringify([project, name]);
+		const path = getGetNetworkQueryKey(project, name)[0];
 		const before = seen.current;
-		seen.current = { network, version: versionId };
+		seen.current = { network, version: versionId, at: Date.now() };
 		if (!served || before?.network !== network || before.version === versionId)
 			return;
-		void invalidateUnder(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		// A move the UI made itself, such as a save or a Reload, already read again
+		// everything under the network.
+		if ((lastInvalidatedUnder(queryClient, path) ?? -1) >= before.at) return;
+		void invalidateUnder(queryClient, path);
 	}, [enabled, served, versionId, project, name, queryClient]);
 }

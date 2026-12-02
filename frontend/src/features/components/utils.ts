@@ -734,6 +734,12 @@ export const seriesLabel = (steps: number) =>
 		? t`Series`
 		: plural(steps, { one: "Series · # step", other: "Series · # steps" });
 
+/** "N steps", or "Series" where the count is not known (`NaN`). */
+export const seriesStepsLabel = (steps: number) =>
+	Number.isNaN(steps)
+		? t`Series`
+		: plural(steps, { one: "# step", other: "# steps" });
+
 // Own properties only, so a component named `constructor` holds no series.
 export function stepsOf(
 	series: TypeSeries,

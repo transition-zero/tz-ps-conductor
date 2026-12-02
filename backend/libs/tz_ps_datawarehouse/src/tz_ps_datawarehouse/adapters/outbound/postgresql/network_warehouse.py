@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, insert, select
+from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -18,6 +18,8 @@ from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
@@ -37,13 +39,23 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TypeColumns,
     VersionId,
     VersionInfo,
     build_column_document,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_component_reference_rules,
+    normalise_type_name,
+)
+from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -55,6 +67,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network_awaiting_series,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _references
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesBytes,
@@ -100,7 +113,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    AGGREGATE_LABELS,
     COMPONENTS,
+    Lineage,
     ValueSelection,
     VersionAt,
     build_child_lineage,
@@ -108,6 +123,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_parameter_values_query,
     build_rows_in_version_query,
     build_scalars_by_component_query,
+    build_series_aggregates_query,
     build_values_in_version_without_series_query,
     find_version,
 )
@@ -175,10 +191,19 @@ from tz_ps_datawarehouse.warehouse import (
     StepSave,
     TimestepsChange,
     VersionContent,
+    as_finite_aggregate,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
 )
+
+_UnresolvedQueryBuilder = Callable[
+    [Lineage, ComponentReferenceRules, ReferenceStrength | None], Select[Any]
+]
+
+_NAMED = _references.build_named_unresolved_query
+_GROWN = _references.build_grown_unresolved_query
+
 
 logger = logging.getLogger(__name__)
 
@@ -228,23 +253,42 @@ class _VersionRows(NamedTuple):
             key, self.found.row, self.components, self.scalar_groups, self.parameters
         )
 
+    def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+class _SeriesRows(NamedTuple):
+    """The value rows of one version that a selection's own series can be among: none of
+    its components, no scalar, and no series number."""
+
+    found: VersionAt
+    parameters: list[Row[Any]]
+    record: Row[Any]
+
+    def build_record(self, key: NetworkKey) -> NetworkRecord:
+        return build_network_record(key, self.record)
+
     def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
-        """``is_output`` was fixed when each row was written, from the framework registered
-        then."""
-        return [
-            row
-            for row in self.parameters
-            if row.value_kind == SERIES and row.is_output is are_outputs
-        ]
+        return _list_series_rows(self.parameters, are_outputs=are_outputs)
 
     def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
-        return tuple(
-            sorted(
-                HeldSeries(_build_series_identity(row), row.length)
-                for row in self.list_series(are_outputs=are_outputs)
-                if row.length
-            )
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[Row[Any]]:
+    """``is_output`` was fixed when each row was written, from the framework registered
+    then."""
+    return [row for row in parameters if row.value_kind == SERIES and row.is_output is are_outputs]
+
+
+def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return tuple(
+        sorted(
+            HeldSeries(_build_series_identity(row), row.length)
+            for row in _list_series_rows(parameters, are_outputs=are_outputs)
+            if row.length
         )
+    )
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -547,7 +591,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         are_outputs: bool,
     ) -> NetworkRecord:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -581,17 +625,70 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         if held is None:
             raise_logged(logger, VersionNotFoundError(key, VersionId(str(number))))
 
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        rows = await self._read_series_rows(key, version_id, selection)
+        held = rows.list_series(are_outputs=False)
+        if selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
+        selected = [
+            row
+            for row in held
+            if row.length
+            and (selection is None or selection.is_selected(_build_series_identity(row)))
+        ]
+        found = await self._read_aggregates_of(selected, aggregates)
+        await self._validate_still_held(key, rows.found)
+        return SeriesAggregates(rows.build_record(key), found)
+
+    async def _read_aggregates_of(
+        self, selected: Sequence[Row[Any]], aggregates: Sequence[SeriesAggregate]
+    ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+        if not selected or not aggregates:
+            return {}
+        statement = build_series_aggregates_query(
+            [row.row_id for row in selected], list(aggregates)
+        )
+        async with self._engine.connect() as connection:
+            found = (await connection.execute(statement)).all()
+        return {
+            _build_series_identity(row): {
+                aggregate: as_finite_aggregate(row._mapping[AGGREGATE_LABELS[aggregate]])
+                for aggregate in aggregates
+            }
+            for row in found
+        }
+
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=False))
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=True))
+
+    async def _read_series_rows(
+        self, key: NetworkKey, version_id: VersionId | None, selection: SeriesSelection | None
+    ) -> _SeriesRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            narrowed = _build_value_selection(selection, build_network_record(key, record))
+            parameters = await connection.execute(
+                build_parameter_values_query(found.lineage, narrowed)
+            )
+            return _SeriesRows(found, list(parameters), record)
 
     async def _read_version_without_series(
         self, key: NetworkKey, version_id: VersionId | None
@@ -725,6 +822,134 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        wanted = {
+            ComponentKey(component_type=normalise_type_name(held.component_type), name=held.name)
+            for held in keys
+        }
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            if not wanted:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            rows = (
+                await connection.execute(
+                    _references.build_held_component_keys_query(found.lineage, sorted(wanted))
+                )
+            ).all()
+        return [ComponentKey(component_type=row.component_type, name=row.name) for row in rows]
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            rules = build_component_reference_rules(found.row.framework_name)
+            if rules.is_empty:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            held = [
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.named, strength, _NAMED
+                ),
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.grown, strength, _GROWN
+                ),
+                *await self._read_unresolved_with_a_chosen_type(
+                    connection, found.lineage, rules, strength
+                ),
+            ]
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(held),
+            key.name,
+            key.project,
+        )
+        return sorted(held)
+
+    async def _read_unresolved(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        held: Sequence[ComponentReferenceRule],
+        strength: ReferenceStrength | None,
+        build_query: _UnresolvedQueryBuilder,
+    ) -> list[UnresolvedReference]:
+        if not any(rule.target_keys for rule in held):
+            # Every rule of this group takes its target type from another field, and a rule
+            # table of no rows is a `VALUES ()` that PostgreSQL refuses.
+            return []
+        answered = await connection.execute(build_query(lineage, rules, strength))
+        return [
+            UnresolvedReference(
+                held[row.rule_index].referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                held[row.rule_index].target_types,
+                held[row.rule_index].strength,
+            )
+            for row in answered
+        ]
+
+    async def _read_unresolved_with_a_chosen_type(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        strength: ReferenceStrength | None,
+    ) -> list[UnresolvedReference]:
+        found: list[UnresolvedReference] = []
+        for rule in _references.list_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_chosen_type_unresolved_query(lineage, rule, rules.catalogue)
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        for rule_index, rule in _references.list_grown_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_grown_chosen_type_unresolved_query(
+                    lineage, rules, rule_index, rules.catalogue
+                )
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        return found
+
+    @staticmethod
+    def _build_chosen_type_answers(
+        rule: ComponentReferenceRule, answered: Iterable[Any]
+    ) -> Iterator[UnresolvedReference]:
+        """The target type comes from the row, because the companion field chose it."""
+        return (
+            UnresolvedReference(
+                rule.referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                (row.chosen_type,),
+                rule.strength,
+            )
+            for row in answered
+        )
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -862,6 +1087,77 @@ def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
 
 def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
+
+
+_UNCOUNTED_COMPONENT_TYPE = ""
+"""``build_component_count_query`` counts no component of the empty type, so a record's
+counts name every stored type but that one."""
+
+
+def _build_value_selection(
+    selection: SeriesSelection | None, record: NetworkRecord
+) -> ValueSelection:
+    """The value rows a ``SeriesSelection``'s own series can be among, as the rows to read.
+    It narrows to no fewer rows than the selection keeps, and the caller's own
+    ``is_selected`` still decides what the read answers.
+    """
+    if selection is None or _holds_text_no_stored_row_holds(selection):
+        return ValueSelection()
+    stored = _list_selected_types(selection, record)
+    return ValueSelection(
+        frozenset(stored) if selection.component_types else None,
+        _list_selected_components(selection, stored) if selection.component_names else None,
+        _build_selected_columns(selection, stored) if selection.attributes else None,
+    )
+
+
+def _holds_text_no_stored_row_holds(selection: SeriesSelection) -> bool:
+    """Whether a name or an attribute holds text no stored row can hold, which PostgreSQL
+    refuses as a bound value. Such a read asks for every row instead, and the caller's own
+    filter leaves out the series that text names."""
+    return not all(
+        _is_storable_text(text) for text in (*selection.component_names, *selection.attributes)
+    )
+
+
+def _is_storable_text(text: str) -> bool:
+    if NUL_CHARACTER in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:
+    counted = [
+        component_type
+        for component_type in record.component_counts
+        if selection.is_type_selected(component_type)
+    ]
+    if not selection.is_type_selected(_UNCOUNTED_COMPONENT_TYPE):
+        return counted
+    return [*counted, _UNCOUNTED_COMPONENT_TYPE]
+
+
+def _list_selected_components(
+    selection: SeriesSelection, stored_types: list[str]
+) -> list[ComponentKey]:
+    return [
+        ComponentKey(component_name, component_type)
+        for component_type in stored_types
+        for component_name in selection.component_names
+    ]
+
+
+def _build_selected_columns(
+    selection: SeriesSelection, stored_types: list[str]
+) -> dict[str, TypeColumns]:
+    return {
+        component_type: TypeColumns(component_type, selection.attributes)
+        for component_type in stored_types
+    }
 
 
 async def _read_values(

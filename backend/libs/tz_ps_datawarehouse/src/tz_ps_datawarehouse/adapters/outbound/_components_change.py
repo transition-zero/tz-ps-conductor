@@ -175,13 +175,19 @@ def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, Series
 
 
 def is_kept_in_place(
-    parent: Mapping[str, Any], written: Mapping[str, Any], change: ComponentsChange
+    parent_parameters: Iterable[Mapping[str, Any]],
+    written: Mapping[str, Any],
+    change: ComponentsChange,
 ) -> bool:
     """Whether ``written`` can hold the parent's partitions as they are: no series it holds
     in parquet takes another series' rows, and it drops no series from a partition it still
     names. A partition is named by any parameter of its pair, as ``parse_partition_pairs``
-    names the partitions that a write keeps."""
-    held = _list_parquet_series(parent)
+    names the partitions that a write keeps.
+
+    ``parent_parameters`` are the parent's parameters without its results, which is all of
+    the parent this reads.
+    """
+    held = _list_parquet_series_of(parent_parameters)
     if any(source in held for source in list_renamed_series(change).values()):
         return False
     kept = _list_parquet_series(written)
@@ -194,10 +200,12 @@ def is_kept_in_place(
 
 
 def _list_parquet_series(document: Mapping[str, Any]) -> set[SeriesIdentity]:
+    return _list_parquet_series_of(document.get("parameters") or [])
+
+
+def _list_parquet_series_of(parameters: Iterable[Mapping[str, Any]]) -> set[SeriesIdentity]:
     return {
-        _build_identity(parameter)
-        for parameter in document.get("parameters") or []
-        if parameter.get("form") == _PARQUET
+        _build_identity(parameter) for parameter in parameters if parameter.get("form") == _PARQUET
     }
 
 

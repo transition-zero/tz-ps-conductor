@@ -2,6 +2,7 @@ import logging
 
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -93,6 +94,8 @@ from tz_ps_models.framework import Framework, get_series_fields, is_writable_out
 from tz_ps_models.grouped_values import (
     TIME_KEY,
     Aggregate,
+    FilterCondition,
+    FilterMatch,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -100,6 +103,7 @@ from tz_ps_models.grouped_values import (
     OverTime,
     ReducedTime,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
 )
 from tz_ps_models.job import (
@@ -109,7 +113,6 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.map_description import MapDescription
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -130,6 +133,7 @@ from tz_ps_models.network import (
     list_component_keys,
     list_input_parameters,
     list_output_parameters,
+    list_parameters_without_results,
     normalise_timesteps,
     parse_network_without_series,
 )
@@ -174,9 +178,12 @@ from tz_ps_models.project import (
     validate_project_name,
 )
 from tz_ps_models.references import (
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     IncomingReference,
     Referrer,
     UnresolvedReference,
+    build_component_reference_rules,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -242,6 +249,8 @@ from tz_ps_models.saved_step_output import SavedStepOutput
 from tz_ps_models.series_table import (
     SERIES_COLUMNS,
     HeldSeries,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
@@ -258,6 +267,8 @@ from tz_ps_models.solve_options import (
 )
 from tz_ps_models.step_preview import PREVIEW_ROW_LIMIT, PreviewTable, StepPreview
 from tz_ps_models.types import (
+    HELD_AS_CURVE,
+    HELD_AS_SERIES,
     ExtendedFloat,
     NamedModel,
     NetworkStatus,
@@ -288,7 +299,8 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "MapDescription",
+    "HELD_AS_CURVE",
+    "HELD_AS_SERIES",
     "ExtendedFloat",
     "FloatArray",
     "NamedModel",
@@ -315,6 +327,7 @@ __all__ = [
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
+    "list_parameters_without_results",
     "list_component_keys",
     "list_input_parameters",
     "list_output_parameters",
@@ -327,6 +340,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -418,7 +432,10 @@ __all__ = [
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
+    "ComponentReferenceRule",
+    "ComponentReferenceRules",
     "Referrer",
+    "build_component_reference_rules",
     "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",
@@ -465,6 +482,8 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "FilterCondition",
+    "FilterMatch",
     "GroupedSeries",
     "GroupedValues",
     "GroupKey",
@@ -472,6 +491,7 @@ __all__ = [
     "OverTime",
     "ReducedTime",
     "TimeWindow",
+    "ValueFilter",
     "ValueQuery",
     "RunValueTable",
     "COMPONENT_KEY",
@@ -492,6 +512,8 @@ __all__ = [
     "list_global_constraint_names",
     "SERIES_COLUMNS",
     "HeldSeries",
+    "SeriesAggregate",
+    "SeriesAggregates",
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",

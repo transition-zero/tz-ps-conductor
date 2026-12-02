@@ -26,15 +26,18 @@ import type {
 	ValueQueryAggregate,
 	ValueQueryLimits,
 } from "@tz-ps-conductor/sdk/generated/model";
+import Papa from "papaparse";
 import {
 	bucketStarts,
 	type ChartEntry,
 	type ChartProps,
 	type ChartWindow,
 	entryColours,
+	parseLabel,
 	type Resolution,
 	STACKED,
 } from "@/components/chart";
+import { guardFormula } from "@/components/data-grid/formula-guard";
 import {
 	isOffered,
 	measureLabel,
@@ -48,6 +51,12 @@ import {
 	PRESET_TITLES,
 	X_LIMIT,
 } from "@/features/visualisation/constants";
+import {
+	type ChartFilter,
+	type FilterWords,
+	filterTitle,
+	valueFilter,
+} from "@/features/visualisation/filters";
 
 export interface Formula {
 	// Which Value list entry it is: two entries can share an expression.
@@ -56,6 +65,8 @@ export interface Formula {
 	expression: string;
 	unit: string | null;
 }
+
+type ChartAggregate = Exclude<ValueQueryAggregate, "count">;
 
 /**
  * `x`, `colour` and `facet` are keys of the route's `group_by`: `time`, `component`,
@@ -71,15 +82,17 @@ export interface ChartSettings {
 	x: string;
 	colour: string | null;
 	facet: string | null;
-	aggregate: ValueQueryAggregate;
+	aggregate: ChartAggregate;
 	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
 	xLimit: "largest" | "all";
+	filter: ChartFilter;
 }
 
 export function valueQuery(
 	settings: ChartSettings,
+	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
 ): ValueQuery {
@@ -88,6 +101,7 @@ export function valueQuery(
 	if (x !== "time" && x !== "" && xLimit !== "all")
 		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
+	const filter = valueFilter(settings, framework);
 	return {
 		expression: value?.expression ?? "",
 		group_by: [x, colour, facet].filter(
@@ -97,10 +111,11 @@ export function valueQuery(
 		...(time && { time }),
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",
+		...(filter && { filter }),
 	};
 }
 
-export const AGGREGATES: Record<ValueQueryAggregate, MessageDescriptor> = {
+export const AGGREGATES: Record<ChartAggregate, MessageDescriptor> = {
 	sum: msg`Sum`,
 	mean: msg`Average`,
 	max: msg`Maximum`,
@@ -639,22 +654,35 @@ export function isCustomised(settings: ChartSettings): boolean {
 	);
 }
 
-/** Whether Reset to preset changes a default chart: its options, or its long x axis. */
+/**
+ * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * filter rows.
+ */
 export function canReset(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) || settings.xLimit !== preset.xLimit)
+		(isCustomised(settings) ||
+			settings.xLimit !== preset.xLimit ||
+			settings.filter.conditions.length > 0)
 	);
 }
 
 /**
  * A card's title: a default chart's own until it is customised, then written from the
- * options.
+ * options; then a clause for each filter row applied.
  *
- * @example titleOf(i18n, dispatchPerBus) // "p over time, coloured by carrier, per bus"
+ * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
  */
-export function titleOf(i18n: I18n, settings: ChartSettings): string {
+export function titleOf(
+	i18n: I18n,
+	settings: ChartSettings,
+	words: FilterWords,
+): string {
+	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
+}
+
+function baseTitle(i18n: I18n, settings: ChartSettings) {
 	const own = settings.preset && PRESET_TITLES.get(settings.preset);
 	if (own && !isCustomised(settings)) return i18n._(own);
 	if (settings.value === null) return i18n._(msg`New chart`);
@@ -984,4 +1012,32 @@ export function groupingsOf(
 			.map(({ name, display_name }) => ({ key: name, label: display_name })),
 		{ key: "component", label: i18n._(msg`Each component`) },
 	];
+}
+
+/** The Show data table as CSV: values unformatted, times in ISO 8601. */
+export function dataCsv(table: DataTable, overTime: boolean): string {
+	const iso = (label: string) =>
+		parseLabel(label) === undefined ? label : label.replace(" ", "T");
+	return Papa.unparse({
+		fields: table.columns.map(guardFormula),
+		data: table.rows.map(({ labels, values }) => [
+			...labels.map((label, index) =>
+				guardFormula(
+					overTime && index === labels.length - 1 ? iso(label) : label,
+				),
+			),
+			...values,
+		]),
+	});
+}
+
+export function exportName(
+	network: string,
+	title: string,
+	today: Date,
+): string {
+	const date = [today.getFullYear(), today.getMonth() + 1, today.getDate()]
+		.map((part) => String(part).padStart(2, "0"))
+		.join("-");
+	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
 }

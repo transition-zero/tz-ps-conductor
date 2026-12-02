@@ -172,25 +172,37 @@ its history. Each edit batch is one version, and one that changes nothing writes
   holds at most 200 components, as the HTTP listing does; it defaults to 50.
 - `summarise_series` answers each input series' length, how many of its values are NaN
   or infinite, and the minimum, maximum, mean and total of the rest, narrowed by type,
-  attribute and component and paged at most 500 to a call. DuckDB works them out from
-  the staged series (`NetworkSeriesRead.read_summaries`), so only those five numbers
-  become Python floats. No tool reads an input series' values: an hourly year is about
-  50,000 tokens of JSON, which would crowd out everything else a client holds. An output
-  series is read one window at a time, by `read_output_series` below.
+  attribute and component and paged at most 500 to a call. One DuckDB query over the
+  staged series (`NetworkSeriesRead.read_summary_page`) orders, pages and counts them,
+  takes one stored spelling of a type as the series read does, and leaves out an
+  undeclared type, so only the five numbers of each series on the page become Python
+  floats. A mean or total that overflows is null, and `total` is the plain sum of the
+  finite values, which ignores the snapshot weightings. The query still aggregates every
+  selected series, so a page costs as much as the whole selection. No tool reads an input
+  series' values: an hourly year is about 50,000 tokens of JSON, which would crowd out
+  everything else a client holds. An output series is read one window at a time, by
+  `read_output_series` below.
+- `add_components`, `update_components` and `remove_components` build `ComponentEdit`s
+  and let `Project.update_components_from_edits` apply them, as the component routes
+  do, so one sequence serves both transports.
 - `update_components` sets and clears static attributes, and renames through `name`. It
   refuses to set or clear an attribute that holds a series, as the component routes do.
 - `remove_components` refuses a component another one requires unless the batch removes
   that one too, or `cascade` removes every component that requires it. An entry an
-  earlier entry's cascade already took out is passed over. It answers each component it
-  took out, once.
+  earlier entry's cascade already took out is passed over; without `cascade`, an entry
+  named twice is refused. It answers each component it took out, once, and a warning for
+  each advisory reference the removal leaves naming nothing.
 - `slice_timesteps` and `update_constraints` write as `POST …/timesteps:slice` and
   `PUT …/constraints` do. `update_constraints` replaces the whole list.
 - `copy_component_values` copies the attributes it names from one component onto others,
   static values and series alike, as one version. The server reads the source's series
   and writes it onto each target, so no value passes through the client. An attribute
   the source leaves unset is cleared on a target, and a target's series is replaced by
-  the source's constant or series. It refuses `name` and a curve.
+  the source's constant or series. It refuses `name`, a curve, and an attribute a target's
+  type does not declare. Its edits go through the same sequence; a copy that writes a
+  series hands them to `write_series` with `build_components_change_from_edits`.
 - `list_versions`, `compare_versions` and `restore_version` read and restore the history.
+  `list_versions` names the version a copied network's first version came from.
   `compare_versions` answers names and changed fields, not the whole bodies the HTTP
   comparison answers.
 
@@ -349,6 +361,14 @@ left is never read under.
   import folder, which a client then reads with its own tools. A write of series from a
   CSV in the import folder, so a long series costs no tokens to write either.
 - A copy of a curve between components.
+- A copy of a series between components that decodes no value. `copy_component_values`
+  reads the source's series as JSON, so each of its values becomes a Python float; one
+  component's series is small, so this was left.
+- A comparison of series values. `compare_versions` lists a series added, removed or of
+  another length, but not one whose values alone changed.
+- A warning for a `keep` of `slice_timesteps` that leaves gaps, in the tool and in
+  `POST …/timesteps:slice` alike: storage and ramp limits then link timesteps that are
+  not next to each other.
 - In the UI, telling a standard type from a network's own LineType in the type picker,
   and showing which standard types the lines use. Both change what the design draws, so
   the epic decides them first.

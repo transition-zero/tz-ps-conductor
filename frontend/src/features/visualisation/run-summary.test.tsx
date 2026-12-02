@@ -45,7 +45,7 @@ function one(body: ValueQuery, value: number): GroupedValues {
 	return {
 		version_id: "v8",
 		results_run_id: "run-1",
-		expression: body.expression,
+		expression: body.expression ?? "",
 		unit: null,
 		varies_over_time: false,
 		component_types: ["Generator"],
@@ -80,7 +80,7 @@ beforeEach(() => {
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
 			bodies.push(body);
-			const figure = figures[body.expression];
+			const figure = figures[body.expression ?? ""];
 			if (figure === "refused")
 				throw HttpResponse.json(
 					{
@@ -116,7 +116,7 @@ test("a version with results shows its run and its four figures", async () => {
 		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
 	);
 	await waitFor(async () =>
-		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+		expect(await figure("Total curtailment")).toHaveTextContent("1,204 MWh"),
 	);
 	await waitFor(async () =>
 		expect(await figure("Peak line loading")).toHaveTextContent("98.1 %"),
@@ -146,9 +146,9 @@ test("a figure whose formula is refused shows a dash and the reason on hover, an
 	// Arrange
 	figures[CURTAILMENT] = "refused";
 	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-	const curtailment = await figure("Curtailment");
+	const curtailment = await figure("Total curtailment");
 	const dash = await within(curtailment).findByRole("button", {
-		name: "Curtailment: This network has no curtailment to read.",
+		name: "Total curtailment: This network has no curtailment to read.",
 	});
 
 	// Act
@@ -194,7 +194,9 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
 	);
 	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
-	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
+	expect(
+		screen.queryByRole("figure", { name: "Total curtailment" }),
+	).toBeNull();
 	expect(
 		screen.queryByRole("figure", { name: "Peak line loading" }),
 	).toBeNull();
@@ -311,4 +313,24 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 	// Assert
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
 	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
+});
+
+test("a figure whose label does not say what it is has an ⓘ that does", async () => {
+	// Arrange
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "About Objective" }),
+	);
+
+	// Assert
+	expect(await screen.findByText("Total system cost")).toBeInTheDocument();
+	for (const label of ["CO₂", "Peak line loading"])
+		expect(
+			screen.getByRole("button", { name: `About ${label}` }),
+		).toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "About Total curtailment" }),
+	).toBeNull();
 });

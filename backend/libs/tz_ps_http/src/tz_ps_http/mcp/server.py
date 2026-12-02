@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
+from typing import Annotated, Any, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
@@ -23,9 +23,7 @@ from tz_ps_models import (
     NetworkNoSeries,
     NetworkRecord,
     ProjectRecord,
-    SeriesIdentity,
     SeriesSelection,
-    SeriesSummary,
     TypeVisibility,
     VersionId,
 )
@@ -47,11 +45,6 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
-from tz_ps_http.component_checks import (
-    validate_component_name,
-    validate_component_numbers,
-    validate_no_series,
-)
 from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
@@ -72,7 +65,7 @@ from tz_ps_http.mcp.tool_support import (
     REPLACES,
     ResponseCap,
     SavedVersion,
-    as_expected_version,
+    as_version_id,
     build_saved_version,
     build_version_note,
     calculate_next_offset,
@@ -87,6 +80,8 @@ SERVER_NAME = "TZ Power System Conductor"
 MAX_COMPONENT_PAGE = 200
 """As the HTTP component listing caps a page."""
 MAX_SERIES_SUMMARY_PAGE = 500
+"""Bounds the size of one answer; the time a call takes grows with every series selected,
+whatever the page."""
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
     "The network has no components. Set its timesteps, then add components, a bus "
@@ -195,12 +190,6 @@ class CopiedNetwork(NetworkFacts):
     source_version_id: str
 
 
-class ComponentToAdd(TypedDict):
-    type: str
-    name: str
-    attributes: NotRequired[dict[str, Any]]
-
-
 class SeriesToWrite(TypedDict):
     type: str
     attribute: str
@@ -289,7 +278,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         says Conductor's UI shows the type under Advanced fields, beneath the type
         ``listed_under`` names when it is set.
         """
-        held = as_expected_version(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
@@ -334,13 +323,15 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     ) -> Annotated[CallToolResult, SeriesSummaryPage]:
         """Summarise a network's input series without their values: each series' length,
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
-        total of the rest.
+        total of the rest. A series' ``total`` is the plain sum of its finite values: it
+        ignores the snapshot weightings, so for a power series it is not the energy.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
-        of theirs. The series come sorted by type, attribute and component; ``total``
-        counts them all, so pass ``next_offset`` back as ``offset`` while it is not null.
+        of theirs. The series come sorted by type, attribute and component; the page's
+        ``total`` counts them all, so pass ``next_offset`` back as ``offset`` while it is
+        not null.
         """
-        held = as_expected_version(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
@@ -353,22 +344,30 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 attributes=attributes or (),
                 component_names=components or (),
             )
-            summaries = sorted(
-                _build_summarised_series(spellings, identity, summary)
-                for identity, summary in read.read_summaries().items()
-            )
-        listed = [entry[3] for entry in summaries[offset : offset + limit]]
+            page = read.read_summary_page(limit, offset)
+        listed: list[SummarisedSeries] = [
+            {
+                "type": summarised.url_token,
+                "attribute": summarised.attribute,
+                "component": summarised.component_name,
+                "length": summarised.summary.length,
+                "non_finite_count": summarised.summary.non_finite_count,
+                "minimum": summarised.summary.minimum,
+                "maximum": summarised.summary.maximum,
+                "mean": summarised.summary.mean,
+                "total": summarised.summary.total,
+            }
+            for summarised in page.series
+        ]
 
         def build_page(count: int) -> SeriesSummaryPage:
             return {
                 "project": owner.name,
                 "name": network,
                 "version_id": str(record.version.version_id),
-                "total": len(summaries),
+                "total": page.total,
                 "offset": offset,
-                "next_offset": calculate_next_offset(
-                    offset, min(count, len(listed)), len(summaries)
-                ),
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), page.total),
                 "series": listed[:count],
             }
 
@@ -447,7 +446,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         writes nothing.
         """
         destination = project if to_project is None else to_project
-        held = None if version_id is None else VersionId(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             source = owner.get_network_record(name, version_id=held)
@@ -496,43 +495,6 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 network,
                 labels,
                 title="set timesteps",
-                description=build_version_note(ctx),
-                expected_version_id=before,
-            )
-        return build_saved_version(owner.name, network, saved.version_id, before)
-
-    @server.tool(annotations=CREATES)
-    def add_components(
-        ctx: Context,
-        project: str,
-        network: str,
-        expected_version_id: str,
-        components: list[ComponentToAdd],
-    ) -> SavedVersion:
-        """Add a batch of components to a network, saved as one version.
-
-        Each component names its ``type`` (``Bus``, ``Generator``, or the plural URL
-        form such as ``generators``), a ``name`` free in that type, and the static
-        ``attributes`` to set. A series goes through write_series once the component
-        exists. A refusal of any component writes none of them. A type the UI keeps
-        under Advanced fields, such as LineType, is one to confirm with the user first
-        when they may have meant a field of a type it lists by default.
-        """
-        with raise_refusals_as_tool_errors():
-            owner = Project.get(project)
-            before = validate_current_version(owner, network, expected_version_id)
-            held = owner.get_network_without_series_values(network, version_id=before)
-            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
-            for component in components:
-                declared = get_declared_type(spellings, component["type"])
-                name = component["name"]
-                attributes = component.get("attributes", {})
-                validate_component_name(name)
-                validate_no_series(attributes, f"{declared.name} {name!r}")
-                with validate_component_numbers(held, declared, name, attributes):
-                    held.add_component(declared.name, name, **attributes)
-            saved = held.save(
-                title=f"add {len(components)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
@@ -767,29 +729,6 @@ def _build_listed_network(record: NetworkRecord) -> ListedNetwork:
 
 def _is_match(name: str, text: str | None) -> bool:
     return text is None or text.casefold() in name.casefold()
-
-
-def _build_summarised_series(
-    spellings: ComponentTypeSpellings, identity: SeriesIdentity, summary: SeriesSummary
-) -> tuple[str, str, str, SummarisedSeries]:
-    """Led by its sort key, since a dict does not order."""
-    token = spellings.get_declared_type(identity.component_type).url_token
-    return (
-        token,
-        identity.attribute,
-        identity.component_name,
-        {
-            "type": token,
-            "attribute": identity.attribute,
-            "component": identity.component_name,
-            "length": summary.length,
-            "non_finite_count": summary.non_finite_count,
-            "minimum": summary.minimum,
-            "maximum": summary.maximum,
-            "mean": summary.mean,
-            "total": summary.total,
-        },
-    )
 
 
 def _list_component_bodies(page: NetworkNoSeries, component_type: str) -> list[dict[str, Any]]:

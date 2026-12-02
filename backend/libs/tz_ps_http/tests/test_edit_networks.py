@@ -9,7 +9,7 @@ import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
-from tz_ps_models import ComponentKey, ComponentModel, NetworkModel
+from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, ValueKind
 
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import get_warehouse
@@ -593,14 +593,7 @@ def test_remove_components_removes_a_component_stored_under_another_casing_of_it
     call_tool: CallTool,
 ) -> None:
     # Arrange
-    Project.create("iberia")
-    stored = NetworkModel(
-        name="zonal", project_name="iberia", framework_name=tz_ps_pypsa.FRAMEWORK_NAME
-    )
-    # set_components, because adding one refuses a type not in its declared spelling,
-    # which an imported or older document can still hold.
-    stored.set_components([ComponentModel(component_type="bus", name="madrid")])
-    get_warehouse().networks.add(stored, "create network")
+    _store_bus_typed_in_lower_case()
 
     # Act
     removed = _content(
@@ -649,3 +642,152 @@ def test_summarise_series_answers_only_the_series_whose_page_fits_the_byte_cap(
     assert len(whole["series"]) == 2
     assert capped["series"] == whole["series"][:1]
     assert (capped["next_offset"], capped["total"]) == (1, 2)
+
+
+def _store_bus_typed_in_lower_case() -> None:
+    Project.create("iberia")
+    stored = NetworkModel(
+        name="zonal", project_name="iberia", framework_name=tz_ps_pypsa.FRAMEWORK_NAME
+    )
+    # set_components, because adding one refuses a type not in its declared spelling,
+    # which an imported or older document can still hold.
+    stored.set_components([ComponentModel(component_type="bus", name="madrid")])
+    get_warehouse().networks.add(stored, "create network")
+
+
+def test_update_components_updates_a_component_stored_under_another_casing_of_its_type(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    _store_bus_typed_in_lower_case()
+
+    # Act
+    updated = _edit(
+        call_tool,
+        "update_components",
+        {
+            **_NETWORK,
+            "components": [{"type": "Bus", "name": "madrid", "attributes": {"v_nom": 400.0}}],
+        },
+    )
+
+    # Assert
+    listed = _content(call_tool("list_components", {**_NETWORK, "type": "Bus"}))
+    assert _content(updated)["created"] is True
+    assert [bus["v_nom"] for bus in listed["components"]] == [400.0]
+
+
+def test_remove_components_warns_of_an_advisory_reference_it_leaves_naming_nothing(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _content(
+        _edit(
+            call_tool,
+            "add_components",
+            {**_NETWORK, "components": [{"type": "Carrier", "name": "sun"}]},
+        )
+    )
+    _content(
+        _edit(
+            call_tool,
+            "update_components",
+            {
+                **_NETWORK,
+                "components": [
+                    {"type": "Generator", "name": "solar", "attributes": {"carrier": "sun"}}
+                ],
+            },
+        )
+    )
+
+    # Act
+    removed = _content(
+        _edit(
+            call_tool,
+            "remove_components",
+            {**_NETWORK, "components": [{"type": "Carrier", "name": "sun"}]},
+        )
+    )
+
+    # Assert
+    assert len(removed["warnings"]) == 1
+    assert "solar" in removed["warnings"][0]
+
+
+def test_remove_components_refuses_a_component_named_twice_without_cascade(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = _edit(
+        call_tool,
+        "remove_components",
+        {
+            **_NETWORK,
+            "components": [
+                {"type": "Load", "name": "demand"},
+                {"type": "Load", "name": "demand"},
+            ],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert _version_numbers(held_network) == [1]
+
+
+def test_copy_component_values_copies_a_constant_the_source_holds_as_a_parameter(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    built = Network(name="zonal", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = ["t1", "t2", "t3"]
+    built.add_component("Bus", "madrid")
+    built.add_component("Generator", "solar", bus="madrid", marginal_cost=3.0)
+    built.add_component("Generator", "wind", bus="madrid", marginal_cost=9.0)
+    solar = built.model.find_component(ComponentKey(name="solar", component_type="Generator"))
+    assert solar is not None
+    solar.set_parameter(
+        Parameter(attribute="marginal_cost", value_kind=ValueKind.CONSTANT, values=(5.0,)),
+        check_capability=False,
+    )
+    owner = Project.create("iberia")
+    owner.save_network(built, title="create network")
+
+    # Act
+    _content(
+        _edit(
+            call_tool,
+            "copy_component_values",
+            {
+                **_NETWORK,
+                "source": {"type": "Generator", "name": "solar"},
+                "targets": [{"type": "Generator", "name": "wind"}],
+                "attributes": ["marginal_cost"],
+            },
+        )
+    )
+
+    # Assert
+    assert _held_generator(owner, "wind").marginal_cost == 5.0
+
+
+def test_copy_component_values_refuses_an_attribute_the_target_type_does_not_declare(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Act
+    result = _edit(
+        call_tool,
+        "copy_component_values",
+        {
+            **_NETWORK,
+            "source": {"type": "Generator", "name": "solar"},
+            "targets": [{"type": "Generator", "name": "wind"}],
+            "attributes": ["p_max_pux"],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "p_max_pux" in _text(result)
+    assert _version_numbers(held_network) == [1]

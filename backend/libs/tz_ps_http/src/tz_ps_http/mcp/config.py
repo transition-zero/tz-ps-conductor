@@ -9,10 +9,10 @@ from pydantic import Field
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
+from tz_ps_http.cross_site import is_loopback_host
 
 logger = logging.getLogger(__name__)
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 IMPORT_FOLDER_NAME = "mcp-imports"
 EXPORT_FOLDER_NAME = "mcp-exports"
 DEFAULT_MAX_RESPONSE_BYTES = 60_000
@@ -80,10 +80,6 @@ def _is_overlap(folder: Path, other: Path) -> bool:
 
 def _normalise_folder(folder: Path) -> Path:
     return folder.expanduser().resolve()
-
-
-def is_loopback_host(host: str) -> bool:
-    return host.strip("[]") in _LOOPBACK_HOSTS
 
 
 def is_mcp_served(host: str) -> bool:

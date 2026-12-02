@@ -21,7 +21,7 @@ export interface ChartState {
 
 export type ChartStore = ReturnType<typeof createChartStore>;
 
-export const createChartStore = () =>
+export const createChartStore = (window: ChartWindow | null = null) =>
 	createStore<ChartState>()((set) => ({
 		hidden: new Set(),
 		hovered: null,
@@ -37,7 +37,7 @@ export const createChartStore = () =>
 		showAll: () => set({ hidden: new Set() }),
 		hover: (hovered) => set({ hovered }),
 		highlight: (highlighted) => set({ highlighted }),
-		window: null,
+		window,
 		zoom: (window) =>
 			set((state) =>
 				state.window?.offset === window?.offset &&

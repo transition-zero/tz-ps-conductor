@@ -41,9 +41,11 @@ def build_selection(
     url_tokens: Collection[str],
     attributes: Collection[str],
     component_names: Collection[str],
+    *,
+    includes_results: bool = False,
 ) -> SeriesSelection | None:
     """Raises UnknownComponentTypeError for a url token the framework does not declare."""
-    if not (url_tokens or attributes or component_names):
+    if not (url_tokens or attributes or component_names or includes_results):
         return None
     return SeriesSelection(
         component_types=frozenset(
@@ -51,7 +53,22 @@ def build_selection(
         ),
         attributes=frozenset(attributes),
         component_names=frozenset(component_names),
+        includes_results=includes_results,
     )
+
+
+@dataclass(frozen=True)
+class SummarisedSeries:
+    url_token: str
+    attribute: str
+    component_name: str
+    summary: SeriesSummary
+
+
+@dataclass(frozen=True)
+class SeriesSummaryPage:
+    total: int
+    series: tuple[SummarisedSeries, ...]
 
 
 @dataclass(frozen=True)
@@ -144,6 +161,17 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def holds_series(self) -> bool:
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        with duckdb.connect() as connection:
+            _open_staged_series(connection, self)
+            found = connection.execute(
+                f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
+            ).fetchone()
+        return found is not None
+
     def read_means(self) -> dict[SeriesIdentity, float | None]:
         """The mean of each series over its whole length, whatever the window, and None
         for one whose mean is not a finite number."""
@@ -169,34 +197,56 @@ class NetworkSeriesRead:
             for component_type, name, attribute, mean in rows
         }
 
-    def read_summaries(self) -> dict[SeriesIdentity, SeriesSummary]:
-        """Each series' statistics over its whole length, whatever the window. No value
-        becomes a Python float but the five each series answers."""
+    def read_summary_page(self, limit: int, offset: int) -> SeriesSummaryPage:
+        """Each series' statistics over its whole length, whatever the window, sorted by url
+        token, attribute and component, and cut to the page. A series two stored spellings
+        of its type both hold is summarised once, as ``_build_winner_clause`` picks it, and
+        one of a type the framework does not declare is left out. No value becomes a Python
+        float but the five each series on the page answers."""
         import duckdb
-        from tz_ps_duckdb_filesystem import SERIES_URL
 
         try:
             with duckdb.connect() as connection:
                 _open_staged_series(connection, self)
-                rows = connection.execute(
-                    f"""
-                    SELECT component_type, component_name, attribute,
-                        count(*),
-                        count(*) FILTER (WHERE NOT isfinite(value)),
-                        min(value) FILTER (WHERE isfinite(value)),
-                        max(value) FILTER (WHERE isfinite(value)),
-                        avg(value) FILTER (WHERE isfinite(value)),
-                        sum(value) FILTER (WHERE isfinite(value))
-                    FROM read_parquet('{SERIES_URL}')
-                    GROUP BY ALL
-                    """
+                rows = _read_type_lookup_rows(connection, self.staging.spellings)
+                _create_type_lookup_table(connection, rows)
+                winner = _build_winner_clause(rows)
+                found = connection.execute(
+                    _build_summary_query(winner) + " LIMIT ? OFFSET ?", [limit, offset]
                 ).fetchall()
+                total = found[0][-1] if found else _count_summaries(connection, winner)
         finally:
             self.discard()
-        return {
-            SeriesIdentity(component_type, name, attribute): SeriesSummary(*statistics)
-            for component_type, name, attribute, *statistics in rows
-        }
+        return SeriesSummaryPage(
+            total=total,
+            series=tuple(
+                SummarisedSeries(
+                    url_token,
+                    attribute,
+                    component_name,
+                    SeriesSummary(
+                        length,
+                        non_finite_count,
+                        minimum,
+                        maximum,
+                        _as_finite(mean),
+                        _as_finite(total_of_values),
+                    ),
+                )
+                for (
+                    url_token,
+                    attribute,
+                    component_name,
+                    length,
+                    non_finite_count,
+                    minimum,
+                    maximum,
+                    mean,
+                    total_of_values,
+                    _,
+                ) in found
+            ),
+        )
 
     def discard(self) -> None:
         self.staging.discard()
@@ -204,8 +254,11 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    _create_type_lookup_table(connection, read.staging.spellings)
-    return connection.execute(_build_series_query(), [read.start, read.stop])
+    rows = _read_type_lookup_rows(connection, read.staging.spellings)
+    _create_type_lookup_table(connection, rows)
+    return connection.execute(
+        _build_series_query(_build_winner_clause(rows)), [read.start, read.stop]
+    )
 
 
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
@@ -250,35 +303,54 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _create_type_lookup_table(
+def _read_type_lookup_rows(
     connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
-) -> None:
-    """Each stored spelling of a declared type, matched in Python so the join normalises a
-    type as ``SeriesSelection`` does."""
+) -> list[tuple[str, str, bool]]:
+    """Each stored spelling of a declared type, as its url token, that spelling and
+    whether it is the declared one. Matched in Python so the join normalises a type as
+    ``SeriesSelection`` does."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
-    connection.execute(
-        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
-        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
-    )
     stored = connection.execute(
         f"SELECT DISTINCT component_type FROM read_parquet('{SERIES_URL}')"
     ).fetchall()
-    rows = [
+    return [
         (declared.url_token, name, name == declared.name)
         for (name,) in stored
         if name.strip() and (declared := spellings.find_declared_type(name)) is not None
     ]
+
+
+def _create_type_lookup_table(
+    connection: DuckDBPyConnection, rows: list[tuple[str, str, bool]]
+) -> None:
+    connection.execute(
+        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
+        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
+    )
     if rows:
         connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
 
 
-def _build_series_query() -> str:
+def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
+    """Where two stored spellings of a type hold one series, the declared spelling wins,
+    then the first in code-point order, so their values are never merged. The clause is
+    empty where each url token has one stored spelling, because the window sorts every
+    staged row."""
+    if len({url_token for url_token, _, _ in rows}) == len(rows):
+        return ""
+    return """
+        QUALIFY dense_rank() OVER (
+            PARTITION BY lookup.url_token, held.attribute, held.component_name
+            ORDER BY lookup.is_declared_spelling DESC, held.component_type
+        ) = 1
+        """
+
+
+def _build_series_query(winner_clause: str) -> str:
     """One row per series, its values already JSON text. A series in the window's range
     holding no value there answers ``[]``. A component type the framework does not
-    declare has no url token to be keyed by, so it is left out. Where two stored spellings
-    of a type hold one series, the declared spelling wins, then the first in code-point
-    order, so their values are never merged."""
+    declare has no url token to be keyed by, so it is left out."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
@@ -292,11 +364,44 @@ def _build_series_query() -> str:
         SELECT lookup.url_token, held.*
         FROM read_parquet('{SERIES_URL}') AS held
         JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        QUALIFY dense_rank() OVER (
-            PARTITION BY lookup.url_token, held.attribute, held.component_name
-            ORDER BY lookup.is_declared_spelling DESC, held.component_type
-        ) = 1
+        {winner_clause}
     ) AS series
     GROUP BY series.url_token, series.attribute, series.component_name
     ORDER BY series.url_token, series.attribute, series.component_name
     """
+
+
+def _build_summary_query(winner_clause: str) -> str:
+    from tz_ps_duckdb_filesystem import SERIES_URL
+
+    return f"""
+    SELECT series.url_token, series.attribute, series.component_name,
+        count(*),
+        count(*) FILTER (WHERE NOT isfinite(series.value)),
+        min(series.value) FILTER (WHERE isfinite(series.value)),
+        max(series.value) FILTER (WHERE isfinite(series.value)),
+        avg(series.value) FILTER (WHERE isfinite(series.value)),
+        sum(series.value) FILTER (WHERE isfinite(series.value)),
+        count(*) OVER ()
+    FROM (
+        SELECT lookup.url_token, held.*
+        FROM read_parquet('{SERIES_URL}') AS held
+        JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
+        {winner_clause}
+    ) AS series
+    GROUP BY series.url_token, series.attribute, series.component_name
+    ORDER BY series.url_token, series.attribute, series.component_name
+    """
+
+
+def _count_summaries(connection: DuckDBPyConnection, winner_clause: str) -> int:
+    """For a page past the last series, which carries no row to read the count from."""
+    counted = connection.execute(
+        f"SELECT count(*) FROM ({_build_summary_query(winner_clause)})"
+    ).fetchone()
+    return 0 if counted is None else int(counted[0])
+
+
+def _as_finite(statistic: float | None) -> float | None:
+    """A mean or total of finite values can still overflow to an infinity."""
+    return statistic if statistic is not None and math.isfinite(statistic) else None
