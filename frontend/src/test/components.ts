@@ -299,6 +299,8 @@ export function arrange({
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
+	// What a read with no `version` answers.
+	return network;
 }
 
 export function field(
