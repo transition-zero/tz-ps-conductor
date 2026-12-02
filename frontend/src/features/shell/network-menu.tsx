@@ -12,6 +12,7 @@ import {
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
@@ -100,7 +101,17 @@ export function NetworkMenu() {
 	);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const deleteNetwork = useDeleteNetwork();
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, deleted) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({
+						project: deleted.project,
+						network: deleted.name,
+					}),
+				}),
+		},
+	});
 	const [deleting, setDeleting] = useState(false);
 	const latest = liveOrLatest(
 		useQuery({

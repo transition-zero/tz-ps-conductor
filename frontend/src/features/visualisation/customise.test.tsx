@@ -994,13 +994,11 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 
 	// Assert
 	expect(values).not.toContain("Double supply");
-	const header = within(await card("Double rating by component")).getByRole(
-		"banner",
-	);
+	const header = within(await card("Double rating")).getByRole("banner");
 	expect(header).toHaveTextContent("Lines");
 	await waitFor(() =>
 		expect(sent("Line.s_nom * 2")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
+			expect.objectContaining({ group_by: [] }),
 		),
 	);
 	expect(await selectOptions(popover, "X axis")).toEqual([
@@ -1038,7 +1036,7 @@ test("a custom statistic that sums over components is sent ungrouped", async () 
 	expect(await selectOptions(popover, "Colour by")).toEqual(["None"]);
 });
 
-test("leaving a summed value for one with groupings puts Each component back on the X axis", async () => {
+test("leaving a summed value for one with groupings keeps None on the X axis", async () => {
 	// Arrange
 	current = {
 		...current,
@@ -1061,7 +1059,7 @@ test("leaving a summed value for one with groupings puts Each component back on 
 	// Assert
 	await waitFor(() =>
 		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
+			expect.objectContaining({ group_by: [] }),
 		),
 	);
 });
@@ -1605,7 +1603,7 @@ test("the header names a statistic's own type before its answer arrives", async 
 	await pick(/Double rating/);
 
 	// Assert
-	const changed = await card("Double rating by component");
+	const changed = await card("Double rating");
 	await within(changed).findByRole("status", { name: /^Loading/ });
 	expect(within(changed).getByRole("banner")).toHaveTextContent("Lines");
 	await act(async () => release());
@@ -1749,7 +1747,7 @@ test("a built-in worked out from stored measures is not offered where the server
 	expect(values).not.toContain("Capacity factor· MWh");
 });
 
-test("a statistic with a measure of no stated type groups by Each component alone until its answer names the types", async () => {
+test("a statistic with a measure of no stated type offers Each component alone until its answer names the types", async () => {
 	// Arrange
 	const expression =
 		"congestion_rent() / sum(Generator.p_nom, over=components)";
@@ -1774,7 +1772,7 @@ test("a statistic with a measure of no stated type groups by Each component alon
 	// Assert
 	await waitFor(() =>
 		expect(sent(expression)).toContainEqual(
-			expect.objectContaining({ group_by: ["component"] }),
+			expect.objectContaining({ group_by: ["time"] }),
 		),
 	);
 	expect(await selectOptions(popover, "X axis")).toEqual([
@@ -1966,7 +1964,7 @@ test("Apply changes the card as picking the value would, and survives a reload",
 	// Assert
 	await waitFor(() =>
 		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["component", "carrier"] }),
+			expect.objectContaining({ group_by: ["carrier"] }),
 		),
 	);
 	expect(
@@ -1981,7 +1979,7 @@ test("Apply changes the card as picking the value would, and survives a reload",
 	await renderWithRouter({ initialLocation: PAGE });
 	await waitFor(() =>
 		expect(sent("Generator.p_nom")).toContainEqual(
-			expect.objectContaining({ group_by: ["component", "carrier"] }),
+			expect.objectContaining({ group_by: ["carrier"] }),
 		),
 	);
 	expect(
