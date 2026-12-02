@@ -1,6 +1,7 @@
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { Dependency } from "rollup-plugin-license";
 import { describe, expect, test } from "vitest";
 import {
 	findPackageRoot,
@@ -8,6 +9,7 @@ import {
 	readFontNotice,
 	readLicenceTexts,
 	renderNotices,
+	toNotice,
 } from "./third-party-notices.ts";
 
 const packageWith = (
@@ -95,6 +97,26 @@ test("skips a licence-named directory", () => {
 	expect(readLicenceTexts(path.join(nodeModules, "font"))).toEqual([
 		"MIT text",
 	]);
+});
+
+test("keeps every licence file of a dual-licensed package once", () => {
+	const root = path.join(
+		mkdtempSync(path.join(tmpdir(), "notices-")),
+		"node_modules",
+		"dual",
+	);
+	mkdirSync(root, { recursive: true });
+	writeFileSync(path.join(root, "LICENSE-APACHE"), "Apache text");
+	writeFileSync(path.join(root, "LICENSE-MIT"), "MIT text");
+	const dependency = {
+		name: "dual",
+		licenseText: "Apache text\n",
+		noticeText: null,
+	} as Dependency;
+
+	const notice = toNotice(dependency, [path.join(root, "index.js")]);
+
+	expect(notice.texts).toEqual(["Apache text", "MIT text"]);
 });
 
 describe("readFontNotice", () => {

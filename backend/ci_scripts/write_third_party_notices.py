@@ -27,6 +27,7 @@ OWN_PREFIX = "tz-ps-"
 LICENCE_FILE = re.compile(r"^(licen[cs]e|copying|notice|copyright|authors)", re.IGNORECASE)
 LGPL = re.compile(r"LGPL|Lesser General Public", re.IGNORECASE)
 LGPL_3 = re.compile(r"LGPL-3\.0|LGPLv3", re.IGNORECASE)
+LGPL_NAME = re.compile(r"LGPL-\d\.\d(?:-only|-or-later|\+)?|LGPLv\d\+?", re.IGNORECASE)
 
 # Where the source of an LGPL package's exact version is, when PyPI holds no sdist for it.
 SOURCE_AT_VERSION = {
@@ -105,7 +106,15 @@ def _licence_of(distribution: Distribution) -> str:
     ]
     if classifiers:
         return ", ".join(classifiers)
-    return "see the licence files below" if declared else "not declared"
+    if not declared:
+        return "not declared"
+    # A full licence text in License is not shown, but the LGPL section must still find it.
+    named = sorted(set(LGPL_NAME.findall(declared)))
+    if named:
+        return f"{', '.join(named)}, see the licence files below"
+    if LGPL.search(declared):
+        return "LGPL, see the licence files below"
+    return "see the licence files below"
 
 
 def _source_of(distribution: Distribution) -> str | None:

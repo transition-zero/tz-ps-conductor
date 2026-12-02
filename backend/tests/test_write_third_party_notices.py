@@ -30,10 +30,11 @@ def _install(
     version: str,
     licence: str,
     files: dict[str, str],
+    field: str = "License-Expression",
 ) -> None:
     dist_info = f"{name.replace('-', '_')}-{version}.dist-info"
     metadata = f"Metadata-Version: 2.4\nName: {name}\nVersion: {version}\n"
-    metadata += f"License-Expression: {licence}\n"
+    metadata += f"{field}: {licence}\n"
     written = {f"{dist_info}/METADATA": metadata, **files}
     for relative, text in written.items():
         (site / relative).parent.mkdir(parents=True, exist_ok=True)
@@ -139,6 +140,28 @@ def test_psycopg_names_its_source_bundled_libraries_and_the_gnu_texts(tmp_path: 
     for title in ("GPL-3.0", "LGPL-3.0", "LGPL-2.1"):
         assert f"\n{title} licence text\n" in lgpl
     assert "Version 3, 29 June 2007" in lgpl
+
+
+def test_an_lgpl_package_that_declares_only_a_full_licence_text_gets_its_section(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _install(
+        tmp_path,
+        "lesser",
+        "1.0",
+        "GNU LESSER GENERAL PUBLIC LICENSE\n        Version 3\n        SPDX: LGPL-3.0-only",
+        {"lesser-1.0.dist-info/licenses/COPYING": "GNU LESSER GENERAL PUBLIC"},
+        field="License",
+    )
+
+    # Act
+    text = _build(tmp_path)
+
+    # Assert
+    lgpl = text.partition("Packages under the GNU LGPL")[2]
+    assert "--- lesser 1.0 (LGPL-3.0-only, see the licence files below) ---" in lgpl
+    assert "lesser" not in _unresolved(text)
 
 
 def test_a_bundled_library_with_no_recorded_licence_is_unresolved(tmp_path: Path) -> None:

@@ -62,19 +62,24 @@ function repositoryOf(dependency: Dependency): string | null {
 	return repositoryUrl(dependency.repository) ?? dependency.homepage;
 }
 
-function toNotice(dependency: Dependency, moduleIds: Iterable<string>): Notice {
+export function toNotice(
+	dependency: Dependency,
+	moduleIds: Iterable<string>,
+): Notice {
 	const name = dependency.name ?? "";
 	const root = findPackageRoot(name, moduleIds);
+	// The plugin keeps only the first licence file, so a dual-licensed package's second
+	// text comes from the package folder.
 	const texts = [dependency.licenseText, dependency.noticeText]
 		.filter((text): text is string => text !== null)
-		.map((text) => text.trim());
+		.map((text) => text.trim())
+		.concat(root === undefined ? [] : readLicenceTexts(root));
 	return {
 		name,
 		version: dependency.version ?? "",
 		licence: dependency.license ?? "",
 		repository: repositoryOf(dependency),
-		texts:
-			texts.length > 0 || root === undefined ? texts : readLicenceTexts(root),
+		texts: [...new Set(texts)],
 	};
 }
 
