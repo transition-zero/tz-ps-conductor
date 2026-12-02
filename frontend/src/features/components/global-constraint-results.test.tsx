@@ -112,6 +112,13 @@ function solved(
 	showMu();
 }
 
+function hideMu() {
+	localStorage.setItem(
+		"conductor.columns.pypsa/global_constraints",
+		JSON.stringify(["type", "constant"]),
+	);
+}
+
 function showMu() {
 	localStorage.setItem(
 		"conductor.columns.pypsa/global_constraints",
@@ -201,7 +208,7 @@ test("the View menu counts value, slack and binding beside mu under Results, as 
 	expect(await exportCounts()).toEqual(["5", "7"]);
 });
 
-test("Default columns on a solved version shows no figures, and keeps the Not applied badge", async () => {
+test("Default columns on a solved version shows mu and its figures, and the Not applied badge", async () => {
 	// Arrange
 	solved();
 	localStorage.clear();
@@ -210,7 +217,13 @@ test("Default columns on a solved version shows no figures, and keeps the Not ap
 	await open();
 
 	// Assert
-	expect(leafColumns()).toEqual(["name", "type", "constant"]);
+	await waitFor(() =>
+		expect(figures("co2_limit")).toEqual(["-82.4", "18.2", "0", "Yes"]),
+	);
+	expect(leafColumns()).toEqual(["name", "type", "constant", "mu", ...RESULTS]);
+	expect(screen.getByRole("button", { name: /^View: / })).toHaveAccessibleName(
+		"View: Default columns",
+	);
 	expect(
 		await within(cell("gas_cap", "name")).findByText("Not applied"),
 	).toBeVisible();
@@ -488,7 +501,7 @@ test("Export waits while the results are read", async () => {
 test("Export does not wait for the results read while mu and its figures are hidden", async () => {
 	// Arrange
 	solved();
-	localStorage.clear();
+	hideMu();
 	server.use(
 		getGetNetworkResultsMockHandler(async () => {
 			await delay("infinite");
@@ -509,7 +522,7 @@ test("Export does not wait for the results read while mu and its figures are hid
 test("with mu hidden, CSV (all columns) waits for the results read and then holds them, while CSV (shown columns) does not wait", async () => {
 	// Arrange
 	solved();
-	localStorage.clear();
+	hideMu();
 	let release = () => {};
 	const held = new Promise<void>((done) => {
 		release = done;

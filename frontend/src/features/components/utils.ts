@@ -1550,6 +1550,28 @@ export async function loadRenameScope(
 	};
 }
 
+// The ranked outputs; where the type ranks none, each one whose input among `fields`
+// it pairs with is in `inputs`.
+export function defaultOutputs(
+	description: ComponentTypeDescription,
+	fields: readonly FieldDescription[],
+	inputs: ReadonlySet<string>,
+): string[] {
+	const outputs = fields.filter((each) => each.is_output);
+	const ranked = outputs.filter((each) => each.default_rank !== null);
+	const held = new Set(
+		fields.filter((each) => !each.is_output).map((each) => each.name),
+	);
+	return (
+		ranked.length > 0
+			? ranked
+			: outputs.filter((each) => {
+					const pair = pairOf(description, each, held);
+					return pair !== null && inputs.has(pair.input);
+				})
+	).map((each) => each.name);
+}
+
 // A created row keeps its id through a rename, which changes its key.
 export const tickId = (row: DraftRow) => row.id ?? row.key;
 
