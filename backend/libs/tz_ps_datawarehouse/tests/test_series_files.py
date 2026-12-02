@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     calculate_group_count,
     find_group_of_file,
     is_laid_out_in_groups,
+    list_group_files_holding,
 )
 from tz_ps_models import SeriesIdentity
 
@@ -132,3 +133,54 @@ class TestTheGroupPlanOfADocument:
 
         assert len(groups) > 1
         assert max(groups) < 8
+
+
+def _build_split_partition(series_count: int) -> dict[SeriesIdentity, int]:
+    """Each series fills one file, so the partition is split into ``series_count`` groups
+    less the ones the hash leaves empty."""
+    return {
+        SeriesIdentity("Generator", f"g{number}", "p_max_pu"): _VALUES_FOR_ONE_FILE
+        for number in range(series_count)
+    }
+
+
+class TestTheFilesThatHoldASeries:
+    def test_a_split_partition_gives_the_files_of_the_wanted_group(self) -> None:
+        # Arrange
+        lengths = _build_split_partition(4)
+        wanted = SeriesIdentity("Generator", "g1", "p_max_pu")
+        group = calculate_group("g1", 4)
+        names = [build_group_file_name(number, part) for number in range(4) for part in (0, 1)]
+
+        # Act
+        found = list_group_files_holding(names, lengths, [wanted])
+
+        # Assert
+        assert found == [build_group_file_name(group, 0), build_group_file_name(group, 1)]
+
+    def test_a_partition_stored_before_this_layout_gives_every_file(self) -> None:
+        names = ["data_0.parquet", "data_1.parquet"]
+
+        found = list_group_files_holding(
+            names, _build_split_partition(4), [SeriesIdentity("Generator", "g1", "p_max_pu")]
+        )
+
+        assert found == names
+
+    def test_a_file_of_a_group_the_count_does_not_reach_gives_every_file(self) -> None:
+        names = [build_group_file_name(number, 0) for number in range(5)]
+
+        found = list_group_files_holding(
+            names, _build_split_partition(4), [SeriesIdentity("Generator", "g1", "p_max_pu")]
+        )
+
+        assert found == names
+
+    def test_a_series_the_partition_does_not_hold_gives_every_file(self) -> None:
+        names = [build_group_file_name(number, 0) for number in range(4)]
+
+        found = list_group_files_holding(
+            names, _build_split_partition(4), [SeriesIdentity("Generator", "absent", "p_max_pu")]
+        )
+
+        assert found == names

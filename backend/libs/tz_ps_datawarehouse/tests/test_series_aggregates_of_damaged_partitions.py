@@ -17,6 +17,9 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
     StoredSeries,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
+    SelectedDocument,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     read_selected_aggregates,
 )
@@ -37,7 +40,11 @@ def _write_partition(location: Path, rows: list[tuple[int, str]]) -> None:
     connection.close()
 
 
-def _build_selected(length: int) -> dict[str, Any]:
+def _build_selected(length: int) -> SelectedDocument:
+    return SelectedDocument.build(_build_document(length), dict)
+
+
+def _build_document(length: int) -> dict[str, Any]:
     return {
         "parameters": [
             {

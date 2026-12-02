@@ -1,4 +1,5 @@
-"""Which file of a partition holds a series, so a save writes one file and carries the rest.
+"""Which file of a partition holds a series, so a save writes one file and carries the
+rest, and a read opens the one file.
 
 A partition's series are split into groups, one file for each group. A series goes in the
 group its component name hashes to, so it stays in its file when another component is
@@ -9,7 +10,7 @@ added or renamed. The design is
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from hashlib import md5
 from math import ceil
@@ -70,6 +71,29 @@ def is_laid_out_in_groups(file_names: Collection[str], groups: AbstractSet[int])
     """
     found = [find_group_of_file(name) for name in file_names]
     return None not in found and set(found) == set(groups)
+
+
+def list_group_files_holding(
+    file_names: Sequence[str],
+    partition_lengths: Mapping[SeriesIdentity, int],
+    wanted: Collection[SeriesIdentity],
+) -> list[str]:
+    """The files of one partition that the plan would put ``wanted`` in, given every file
+    of that partition and the length of every parquet series the version holds in it.
+
+    Every file where a file is not a group's, or names a group the plan's count does not
+    reach, or the partition holds no wanted series. A caller must still check that the
+    files hold each wanted series in full: this hashes the wanted names alone, so it cannot
+    prove the files were written by this plan.
+    """
+    count = calculate_group_count(len(partition_lengths), sum(partition_lengths.values()))
+    found = [find_group_of_file(name) for name in file_names]
+    if any(group is None or group >= count for group in found):
+        return list(file_names)
+    if not all(identity in partition_lengths for identity in wanted):
+        return list(file_names)
+    groups = {calculate_group(identity.component_name, count) for identity in wanted}
+    return [name for name, group in zip(file_names, found, strict=True) if group in groups]
 
 
 def build_group_plan(

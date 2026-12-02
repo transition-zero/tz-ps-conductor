@@ -56,6 +56,8 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesToCopy,
     StoredSeries,
     VersionToWrite,
+    build_partition_files,
+    build_partition_of,
     build_version_to_write,
     holds_a_partition,
     parse_partition_pair,
@@ -1042,6 +1044,43 @@ def extract_series(
         destinations[path] = dataset.build_path(relative)
     extract_blobs(root, commit_sha, destinations)
     return dataset
+
+
+def extract_series_holding(
+    root: Path,
+    commit_sha: str,
+    scratch: Path,
+    limits: DuckdbLimits,
+    wanted: Collection[SeriesIdentity],
+    parquet_lengths: Mapping[SeriesIdentity, int],
+) -> StoredSeries:
+    """``extract_series`` for the files of this commit that hold ``wanted``, chosen as
+    ``StoredSeries.list_files_holding`` chooses them, so a read of one series of a split
+    partition extracts the files of its group alone. A partition whose narrowed files hold
+    a wanted series short of its length is extracted whole."""
+    pairs = {build_partition_of(identity) for identity in wanted}
+    relatives = [
+        path[len(SERIES_DIRECTORY) + 1 :]
+        for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY)
+    ]
+    partitions = build_partition_files(
+        [relative for relative in relatives if parse_partition_pair(relative) in pairs],
+        wanted,
+        parquet_lengths,
+    )
+    dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
+    narrowed = [name for partition in partitions.values() for name in partition.narrowed]
+    extract_blobs(root, commit_sha, _build_series_destinations(dataset, narrowed))
+    short = dataset.list_short_partitions(partitions, wanted, parquet_lengths)
+    rest = [name for pair in short for name in partitions[pair].every if name not in narrowed]
+    extract_blobs(root, commit_sha, _build_series_destinations(dataset, rest))
+    return dataset
+
+
+def _build_series_destinations(dataset: StoredSeries, relatives: Iterable[str]) -> dict[str, Path]:
+    return {
+        f"{SERIES_DIRECTORY}/{relative}": dataset.build_path(relative) for relative in relatives
+    }
 
 
 def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:

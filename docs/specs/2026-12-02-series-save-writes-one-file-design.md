@@ -101,10 +101,24 @@ and one a components change rewrote.
   write splits a group into a different number of files, after which no save could carry
   any of them.
 
+## Which files a read opens
+
+Issue #3001. A read that names its series opens only the files of their groups. The
+read takes the group count from the parquet series its document holds in each wanted
+partition, and hashes only the wanted component names. A partition whose files are not
+all named `group_{group}_{part}.parquet`, or name a group the count does not reach, is
+read whole.
+
+The hash cannot prove which plan wrote the files, so a read counts the rows of each
+wanted series in the narrowed files before it trusts them. A count other than the length
+the document gives sends that partition's read to every file of the partition. DuckDB
+reads only the name column for that count.
+
+The git backend narrows by file name before it extracts an older version, and extracts
+the rest of a partition only when that count fails.
+
 ## What this leaves out
 
 - The git store still grows by the size of each rewritten file at each save, because a
   partition is stored uncompressed. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
-- A read still opens every file of a partition it needs. A read of one series could open
-  the one file that holds it. That is a further change, and this one does not make it.

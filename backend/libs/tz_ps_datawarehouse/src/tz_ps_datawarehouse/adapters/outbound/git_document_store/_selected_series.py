@@ -3,8 +3,9 @@ parquet object."""
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping
-from pathlib import Path
+from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Set as AbstractSet
+from dataclasses import dataclass
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
@@ -28,34 +29,71 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _create_wanted_sources_table,
     build_version_to_write,
     is_a_series,
+    list_parquet_series,
     open_series_connection,
+    parse_partition_pairs,
     read_series_length,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.adapters.outbound._series_view import SERIES_VIEW
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
 
+@dataclass(frozen=True)
+class SelectedDocument:
+    """What ``build_selected_inputs`` or ``build_selected_outputs`` answers for a stored
+    network document, and the length of every series the whole document sends to parquet
+    in a partition the selection names, which says the file each selected series lies in."""
+
+    selected: dict[str, Any]
+    parquet_lengths: dict[SeriesIdentity, int]
+
+    @classmethod
+    def build(
+        cls, document: dict[str, Any], select: Callable[[dict[str, Any]], dict[str, Any]]
+    ) -> SelectedDocument:
+        selected = select(document)
+        return cls(
+            selected, _build_lengths_of_partitions(document, parse_partition_pairs(selected))
+        )
+
+    def list_parquet_series(self) -> list[SeriesIdentity]:
+        return list_parquet_series(self.selected)
+
+
+def _build_lengths_of_partitions(
+    document: dict[str, Any], pairs: AbstractSet[tuple[str, str]]
+) -> dict[SeriesIdentity, int]:
+    """Only the parameters of ``pairs``: every parameter of a document of 43,788 components
+    takes 30 ms."""
+    kept = [
+        parameter
+        for parameter in document.get("parameters") or []
+        if (parameter.get("component_type"), parameter.get("attribute")) in pairs
+    ]
+    return read_parquet_series_lengths({"parameters": kept})
+
+
 def write_selected_series(
     target: StoredObject,
-    selected: dict[str, Any],
+    selected: SelectedDocument,
     stored: StoredSeries,
     limits: DuckdbLimits,
 ) -> None:
-    """``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
-    for the stored network document, and ``stored`` the parquet that same version owns,
-    holding at least the partitions ``selected`` names. A series held inline passes through
-    Python, as a handover's does.
+    """``stored`` is the parquet the selected document's version owns, holding at least
+    the files of the series it selects. A series held inline passes through Python, as a
+    handover's does.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.
     """
-    version_to_write = build_version_to_write(selected, HANDOVER_INLINE_LIMIT)
+    version_to_write = build_version_to_write(selected.selected, HANDOVER_INLINE_LIMIT)
     try:
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
             query = f"SELECT * FROM {SERIES_VIEW}"
-            files = _list_the_files_holding(stored, kept)
+            files = stored.list_files_holding(kept, selected.parquet_lengths) if kept else []
             if files:
                 copy = SeriesToCopy(stored, list(kept))
                 _create_wanted_sources_table(connection, copy, _WANTED_FROM_THE_PREVIOUS_VERSION)
@@ -68,16 +106,6 @@ def write_selected_series(
     except Exception:
         target.discard()
         raise
-
-
-def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:
-    """A read must open no other partition of a directory that holds every partition of a
-    version."""
-    if not kept:
-        return []
-    return stored.list_partition_files(
-        {(identity.component_type, identity.attribute) for identity in kept}
-    )
 
 
 def list_held_inputs(document: dict[str, Any]) -> list[HeldSeries]:

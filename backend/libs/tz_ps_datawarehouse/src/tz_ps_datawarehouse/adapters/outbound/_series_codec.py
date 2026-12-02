@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
@@ -35,6 +35,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     SERIES_GROUP_COLUMN,
     build_group_file_name,
+    list_group_files_holding,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
     SERIES_VIEW,
@@ -465,12 +466,125 @@ class StoredSeries:
             if _can_hold_a_wanted_series(self.build_relative_name(file), wanted)
         ]
 
+    def list_files_holding(
+        self, wanted: Collection[SeriesIdentity], parquet_lengths: Mapping[SeriesIdentity, int]
+    ) -> list[Path]:
+        """The files that hold ``wanted``, where ``parquet_lengths`` holds every series the
+        version's whole document sends to parquet, which says the group of each series.
+
+        A partition split into groups gives only the files of the wanted series' groups. A
+        partition whose narrowed files hold a wanted series short of its length gives every
+        file, so a file the plan did not write cannot make a read answer a short series.
+        """
+        files = self.list_partition_files({build_partition_of(identity) for identity in wanted})
+        partitions = build_partition_files(
+            [self.build_relative_name(file) for file in files], wanted, parquet_lengths
+        )
+        short = self.list_short_partitions(partitions, wanted, parquet_lengths)
+        return [
+            self.build_path(relative)
+            for pair, partition in partitions.items()
+            for relative in (partition.every if pair in short else partition.narrowed)
+        ]
+
+    def list_short_partitions(
+        self,
+        partitions: Mapping[tuple[str, str], PartitionFiles],
+        wanted: Collection[SeriesIdentity],
+        lengths: Mapping[SeriesIdentity, int],
+    ) -> list[tuple[str, str]]:
+        """Each narrowed partition whose narrowed files, read from this directory, hold a
+        series of ``wanted`` in a row count other than its length. DuckDB reads only the
+        name column."""
+        narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
+        checked = [identity for identity in wanted if build_partition_of(identity) in narrowed]
+        if not checked:
+            return []
+        files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
+        held = self._read_row_counts(checked, files) if files else {}
+        short = {
+            build_partition_of(identity)
+            for identity in checked
+            if held.get(identity, 0) != lengths.get(identity)
+        }
+        return sorted(short)
+
+    def _read_row_counts(
+        self, wanted: Sequence[SeriesIdentity], files: Sequence[Path]
+    ) -> dict[SeriesIdentity, int]:
+        with _open_connection(self.limits) as connection:
+            _create_wanted_table(connection, wanted, _WANTED_FROM_THE_PREVIOUS_VERSION)
+            return _read_row_counts_of_wanted_series(connection, files)
+
     def build_path(self, relative: str) -> Path:
         return self.location / relative
 
     def discard(self) -> None:
         if self.location.exists():
             rmtree(self.location)
+
+
+@dataclass(frozen=True)
+class PartitionFiles:
+    """Every file of one partition below the series directory, and the ones that hold the
+    wanted series of it."""
+
+    every: list[str]
+    narrowed: list[str]
+
+    @property
+    def is_narrowed(self) -> bool:
+        return len(self.narrowed) < len(self.every)
+
+
+def build_partition_files(
+    relatives: Sequence[str],
+    wanted: Collection[SeriesIdentity],
+    parquet_lengths: Mapping[SeriesIdentity, int],
+) -> dict[tuple[str, str], PartitionFiles]:
+    """``relatives`` names files below a version's series directory, and
+    ``parquet_lengths`` every series the version's document sends to parquet."""
+    by_pair: dict[tuple[str, str], list[str]] = {}
+    for relative in relatives:
+        by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
+    return {
+        pair: PartitionFiles(
+            files,
+            list_group_files_holding(
+                files,
+                _build_lengths_in_partition(pair, parquet_lengths),
+                [identity for identity in wanted if build_partition_of(identity) == pair],
+            ),
+        )
+        for pair, files in by_pair.items()
+    }
+
+
+def build_partition_of(identity: SeriesIdentity) -> tuple[str, str]:
+    return identity.component_type, identity.attribute
+
+
+def _build_lengths_in_partition(
+    pair: tuple[str, str], parquet_lengths: Mapping[SeriesIdentity, int]
+) -> dict[SeriesIdentity, int]:
+    return {
+        identity: length
+        for identity, length in parquet_lengths.items()
+        if build_partition_of(identity) == pair
+    }
+
+
+def _read_row_counts_of_wanted_series(
+    connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
+) -> dict[SeriesIdentity, int]:
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    found = connection.execute(
+        f"SELECT {identity}, count(*) "
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
+        f"SEMI JOIN {_WANTED_FROM_THE_PREVIOUS_VERSION} USING ({identity}) "
+        "GROUP BY ALL"
+    ).fetchall()
+    return {SeriesIdentity(*(str(column) for column in row[:3])): int(row[3]) for row in found}
 
 
 @contextmanager
@@ -675,6 +789,10 @@ def _build_previous_version_rows_query(
 def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | None) -> str:
     if files is None:
         return encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    return _encode_file_list(files)
+
+
+def _encode_file_list(files: Sequence[Path]) -> str:
     return f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
 
 
