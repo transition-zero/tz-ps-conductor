@@ -250,10 +250,10 @@ def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:
     gen.main(["--stage", str(destination), "--version", "1.2.3"])
 
     # Assert
-    mit = (destination / "LICENSES" / "MIT.txt").read_text("utf-8")
+    mit = (destination / "LICENSES" / "MIT.txt").read_text(encoding="utf-8")
     assert "Copyright (c) 2015-2026 PyPSA contributors" in mit
     assert "The above copyright notice and this permission notice shall be included" in mit
-    notice = (destination / "NOTICE").read_text("utf-8")
+    notice = (destination / "NOTICE").read_text(encoding="utf-8")
     assert "PyPSA v1.4.0" in notice
     assert "Copyright since 2013 Calliope contributors listed in AUTHORS" in notice
 
