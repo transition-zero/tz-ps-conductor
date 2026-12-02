@@ -76,6 +76,7 @@ class _Taken:
 
     cells: HeldGrid
     components: tuple[str, ...] | None
+    component_types: tuple[str, ...]
     has_time: bool
 
 
@@ -230,8 +231,13 @@ class _Calculation:
             return bool(cells.any())
         holder = next((operand for operand in operands if operand.components is not None), None)
         has_time = any(operand.has_time for operand in operands)
-        components = holder.components if holder is not None else None
-        return bool((cells & _build_projection(self._taken, components, has_time)).any())
+        if holder is None:
+            projection = _build_projection(self._taken, None, (), has_time)
+        else:
+            projection = _build_projection(
+                self._taken, holder.components, holder.component_types, has_time
+            )
+        return bool((cells & projection).any())
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
@@ -295,13 +301,15 @@ class _Calculation:
 
     def _build_narrowed(self, condition: Cells, chosen: HeldGrid) -> _Taken:
         if self._taken is None:
-            return _Taken(chosen, condition.components, condition.has_time)
-        components = (
-            condition.components if condition.components is not None else self._taken.components
-        )
+            return _Taken(
+                chosen, condition.components, condition.component_types, condition.has_time
+            )
+        named = condition if condition.components is not None else self._taken
         has_time = condition.has_time or self._taken.has_time
-        enclosing = _build_projection(self._taken, components, has_time)
-        return _Taken(chosen & enclosing, components, has_time)
+        enclosing = _build_projection(
+            self._taken, named.components, named.component_types, has_time
+        )
+        return _Taken(chosen & enclosing, named.components, named.component_types, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
@@ -484,7 +492,10 @@ def _find_solved_attribute(source: ValueSource, component_type: str, attribute: 
 
 
 def _build_projection(
-    taken: _Taken, components: tuple[str, ...] | None, has_time: bool
+    taken: _Taken,
+    components: tuple[str, ...] | None,
+    component_types: tuple[str, ...],
+    has_time: bool,
 ) -> HeldGrid:
     """``taken`` as a grid that broadcasts over cells of these dimensions. A cell feeding
     several taken cells is taken where any of them is, and a component ``taken`` does not
@@ -496,42 +507,64 @@ def _build_projection(
         return cells
     if components is None:
         return cells.any(axis=0, keepdims=True)
-    rows = {name: row for row, name in enumerate(taken.components)}
+    taken_keys, keys = _list_row_keys(
+        (taken.components, taken.component_types), (components, component_types)
+    )
+    rows = {key: row for row, key in enumerate(taken_keys)}
     padded = np.vstack([cells, np.zeros((1, cells.shape[1]), dtype=np.bool_)])
-    return padded[[rows.get(name, len(cells)) for name in components]]
+    return padded[[rows.get(key, len(cells)) for key in keys]]
 
 
 def _build_widened(taken: _Taken, over: str | None) -> _Taken:
     """A collapse's argument is taken in every cell that it collapses into a taken cell."""
     axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
     components = None if 0 in axes else taken.components
+    component_types = () if 0 in axes else taken.component_types
     has_time = taken.has_time and 1 not in axes
-    return _Taken(_build_projection(taken, components, has_time), components, has_time)
+    projection = _build_projection(taken, components, component_types, has_time)
+    return _Taken(projection, components, component_types, has_time)
 
 
 def _build_aligned(left: Cells, right: Cells) -> tuple[Cells, Cells]:
     """Both kept to the components both hold, in the left side's order."""
     if left.components is None or right.components is None:
         return left, right
-    rows = {name: row for row, name in enumerate(right.components)}
-    kept = [row for row, name in enumerate(left.components) if name in rows]
-    return _build_rows(left, kept), _build_rows(right, [rows[left.components[row]] for row in kept])
+    left_keys, right_keys = _list_row_keys(
+        (left.components, left.component_types), (right.components, right.component_types)
+    )
+    rows = {key: row for row, key in enumerate(right_keys)}
+    kept = [row for row, key in enumerate(left_keys) if key in rows]
+    return _build_rows(left, kept), _build_rows(right, [rows[left_keys[row]] for row in kept])
 
 
 def _build_all_aligned(*operands: Cells) -> list[Cells]:
     """Each kept to the components every one holds, in the first one's order."""
-    named = [operand.components for operand in operands if operand.components is not None]
+    named = [operand for operand in operands if operand.components is not None]
     if not named:
         return list(operands)
-    shared = set(named[0]).intersection(*named[1:])
-    order = [name for name in named[0] if name in shared]
+    keys = _list_row_keys(*((operand.components, operand.component_types) for operand in named))
+    shared = set(keys[0]).intersection(*keys[1:])
+    order = [key for key in keys[0] if key in shared]
+    rows = iter(keys)
     aligned = []
     for operand in operands:
         if operand.components is not None:
-            rows = {name: row for row, name in enumerate(operand.components)}
-            operand = _build_rows(operand, [rows[name] for name in order])
+            index = {key: row for row, key in enumerate(next(rows))}
+            operand = _build_rows(operand, [index[key] for key in order])
         aligned.append(operand)
     return aligned
+
+
+def _list_row_keys(
+    *named: tuple[tuple[str, ...] | None, tuple[str, ...]],
+) -> list[list[tuple[str, str]]]:
+    """Each row's type and name, so a generator and a link of one name stay apart; the
+    name alone where any of them has no types."""
+    is_typed = all(types for _, types in named)
+    return [
+        list(zip(types if is_typed else ("",) * len(names or ()), names or (), strict=True))
+        for names, types in named
+    ]
 
 
 def _build_rows(cells: Cells, rows: list[int]) -> Cells:
