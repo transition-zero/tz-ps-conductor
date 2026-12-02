@@ -791,6 +791,11 @@ def test_a_signed_windows_build_checks_the_publisher_of_the_app_and_the_installe
     assert check["if"] == "inputs.sign == 'true' && runner.os == 'Windows'"
     assert check["env"]["WIN_PUBLISHER"] == install["env"]["WIN_PUBLISHER"]
     assert '-c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"' in install["run"]
+    assert "-c.win.azureSignOptions.endpoint=https://neu.codesigning.azure.net/" in install["run"]
+    assert "-c.win.azureSignOptions.codeSigningAccountName=transitionzero" in install["run"]
+    assert (
+        "-c.win.azureSignOptions.certificateProfileName=transitionzero-conductor" in install["run"]
+    )
     assert "-c.forceCodeSigning=true" in install["run"]
 
 
