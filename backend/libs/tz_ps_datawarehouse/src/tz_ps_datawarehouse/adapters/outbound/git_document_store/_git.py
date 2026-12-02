@@ -1345,38 +1345,62 @@ def _extract_blobs(root: Path, commit_sha: str, entries: Sequence[tuple[str, Pat
             commit_sha,
             " ".join(_BATCH),
         )
-        for entry_name, destination in entries:
-            process.stdin.write(f"{commit_sha}:{entry_name}\n".encode())
-            process.stdin.flush()
-            _write_one_blob(process.stdout, destination, entry_name)
-        process.stdin.close()
+        is_whole = _write_each_blob(process.stdin, process.stdout, commit_sha, entries)
         stderr = process.stderr.read() if process.stderr is not None else b""
     _raise_when_git_failed(_BATCH, process.returncode, stderr)
-
-
-def _write_one_blob(stream: IO[bytes], destination: Path, entry_name: str) -> None:
-    """One blob of a ``cat-file --batch`` stream: a header line of the object, its type and
-    its size, then that many bytes and a newline."""
-    header = stream.readline().split()
-    if len(header) != 3:
+    if not is_whole:
         raise_logged(
             logger,
             GitCommandError(
-                _BATCH, 0, f"{entry_name}: {b' '.join(header).decode() or 'no header'}"
+                _BATCH, process.returncode, stderr.decode("utf-8", errors="replace").strip()
             ),
         )
+
+
+def _write_each_blob(
+    sink: IO[bytes], source: IO[bytes], commit_sha: str, entries: Sequence[tuple[str, Path]]
+) -> bool:
+    """False where git stopped before the last name, which leaves its own reason on stderr,
+    as a root that holds no repository does."""
+    try:
+        for entry_name, destination in entries:
+            sink.write(f"{commit_sha}:{entry_name}\n".encode())
+            sink.flush()
+            if not _write_one_blob(source, destination, entry_name):
+                return False
+        sink.close()
+    except BrokenPipeError:
+        return False
+    return True
+
+
+def _write_one_blob(stream: IO[bytes], destination: Path, entry_name: str) -> bool:
+    """One blob of a ``cat-file --batch`` stream: a header line of the object, its type and
+    its size, then that many bytes and a newline. False where the stream ended first.
+
+    A header of any other shape is git's answer that the commit holds no such name.
+    """
+    header = stream.readline().split()
+    if not header:
+        return False
+    if len(header) != 3:
+        raise_logged(
+            logger, GitCommandError(_BATCH, 0, f"{entry_name}: {b' '.join(header).decode()}")
+        )
     destination.parent.mkdir(parents=True, exist_ok=True)
-    remaining = int(header[2])
+    return _write_blob_bytes(stream, destination, int(header[2]))
+
+
+def _write_blob_bytes(stream: IO[bytes], destination: Path, remaining: int) -> bool:
     with destination.open("wb") as sink:
         while remaining:
             chunk = stream.read(min(remaining, _BLOB_CHUNK_BYTES))
             if not chunk:
-                raise_logged(
-                    logger, GitCommandError(_BATCH, 0, f"{entry_name}: the blob stopped short")
-                )
+                return False
             sink.write(chunk)
             remaining -= len(chunk)
     stream.read(1)
+    return True
 
 
 UNBORN = "0" * 40
