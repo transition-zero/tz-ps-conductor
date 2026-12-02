@@ -6,6 +6,7 @@ import {
 	getGetNetworkQueryKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
@@ -51,8 +52,12 @@ export function DeleteNetworksBar({
 		setConfirming((prev) => ({ ...prev, open: false }));
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
-			onSuccess: (_, { project, name }) =>
-				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
+			onSuccess: (_, { project, name }) => {
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({ project, network: name }),
+				});
+			},
 			onError: (error, { name }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({

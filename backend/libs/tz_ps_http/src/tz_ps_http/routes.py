@@ -52,7 +52,6 @@ from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
     AuthoringStep,
-    ComponentModel,
     ComponentSelection,
     ComponentType,
     ConstraintCheck,
@@ -215,6 +214,7 @@ from tz_ps_conductor.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
+    get_held_component,
     list_numbers_json_cannot_carry,
     validate_component_name,
     validate_no_series,
@@ -2251,7 +2251,7 @@ def get_component_referrers(
 ) -> schemas.ComponentReferrers:
     no_series = _get_network_no_series(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    held = _get_component(
+    held = get_held_component(
         no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
@@ -3887,22 +3887,7 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
-
 _HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
-
-
-def _get_component(
-    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
-) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored
-    under another casing of the type is found, as the listing finds it."""
-    for component in network.list_components(declared.name):
-        if component.name == component_name:
-            return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {declared.name} {component_name!r}"
-    )
 
 
 def _validate_the_if_match_is_current(read: VersionId, if_match: VersionId | None) -> None:

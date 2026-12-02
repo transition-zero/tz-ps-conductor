@@ -106,8 +106,9 @@ Out of scope, and the milestone that adds it:
   layout;
 - the deletion of code objects, and retention by plan: milestone 9, under the rule of #956,
   decision 11 ("a code object stays while a run or a version names its hash");
-- the rename and the delete of one workflow: no milestone yet. #817 does not ask for them.
-  A project delete must still remove the workflows of the project (decision 12);
+- the delete of one workflow: no milestone yet. #817 does not ask for it. A project delete
+  must still remove the workflows of the project (decision 12). The rename of one workflow
+  is part of the save, under decision 8;
 - a user identity, and log-in: no milestone yet. Decision 9 says what the author of a
   version is until then.
 
@@ -144,7 +145,7 @@ wf = (
 
 workflows = ProjectWorkflows.get("Demo")
 first = workflows.add(wf, title="Raise gas by 20 MW")            # version 1
-stored = workflows.get("raise-gas")                              # StoredWorkflow
+stored = workflows.open("raise-gas")                             # StoredWorkflow
 second = workflows.save(
     stored.workflow.add_variable("note", str, default=""),
     title="Add a note",
@@ -156,32 +157,35 @@ for version in workflows.list_versions("raise-gas"):
 # 1 Raise gas by 20 MW None 3f9a1c0e
 # 2 Add a note None 8b27d4aa
 
-earlier = workflows.get("raise-gas", version_id=first.version_id)
+earlier = workflows.open("raise-gas", version_id=first.version.version_id)
 restored = workflows.restore_version(
-    "raise-gas", first.version_id, expected_version_id=second.version_id
+    "raise-gas", first.version.version_id, expected_version_id=second.version.version_id
 )                                                                # version 3, code of version 1
-copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version_id)
+copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version.version_id)
 ```
 
 A save from the copy that the modeller opened before version 3 raises
 `WorkflowChangedError`:
 
 ```python
-workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version_id)
+workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version.version_id)
 # WorkflowChangedError: the workflow 'raise-gas' of the project 'Demo' changed after you
 # opened version '...'; it is now at version '...'. Reload it, and make the edit again.
 ```
 
 ### The stored code
 
+> Superseded in part by `docs/specs/2026-11-23-workflow-code-storage-design.md`: a
+> version's code now lives where the workflow lives, and the warehouse writes it. A run
+> still writes its own module to the object store, for the reasons that design gives.
+
 Each version names the hash of one module, and `code_hash` stays that identity on every
 backend. The module is the text that a run writes for the same workflow
 (`_launch.py:45`, `:48`).
 
-**Where a version's bytes sit changed after this design.**
-`docs/specs/2026-11-23-workflow-code-storage-design.md` moves them into the workflow's own
-directory on the file-backed backends, so a copy of a project directory carries the code of
-the workflows in it. A run keeps its own copy in the object store, at
+**Where a version's bytes sit changed after this design.** The later design moves them into
+the workflow's own directory on the file-backed backends, so a copy of a project directory
+carries the code of the workflows in it. A run keeps its own copy in the object store, at
 `workflow-code/<hash>.py` (`_stored_code.py`), because a finished run must stay readable
 after its workflow is gone. The later design controls each sentence below that puts a
 version's code in the object store.
@@ -486,10 +490,18 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
 `tz_ps_workflow`, so `Project` cannot return a `Workflow`.
 
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`
-  gives `add`, `save`, `get`, `list`, `list_versions`, `restore_version` and `copy`. `get`
-  answers a `StoredWorkflow` holding a `Workflow` and a `WorkflowVersionInfo`. A notebook
-  and an HTTP route call the same methods. It reaches the warehouse through the composition
-  root, as `run_workflow` does (`_launch.py:10-16`).
+  gives `add`, `save`, `open`, `get_record`, `read_code`, `list`, `list_versions`,
+  `restore_version`, `rename` and `copy`. `open` answers a `StoredWorkflow` holding a
+  `Workflow` and a `WorkflowVersionInfo`, under the name the record is stored under, so a
+  save of that builder names the workflow it was read from. `get_record` answers the
+  version facts alone, which read whether or not the code still parses. `rename` moves one
+  workflow within its project, as the warehouse call of that name does. The read is `open`, not `get`, because `ProjectWorkflows.get`
+  already names the project's workflows, as `Project.get` and `Project.get_network` are
+  named apart. `restore_version` answers the `WorkflowRecord` alone and never parses the
+  code: its write has already happened, so a step package that has gone since would
+  otherwise raise for a version that is stored. A notebook and an HTTP route call the same
+  methods. It reaches the warehouse through the composition root, as `run_workflow` does
+  (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
   `Workflow.parse_code()` in `tz_ps_workflow`, joined by the route. A notebook then calls
   two objects for one save, and the check that the text is generated code sits in the
@@ -551,15 +563,28 @@ matches `[a-z][a-z0-9]*(-[a-z0-9]+)*` (`_names.py:15`, `:19-22`), which is narro
 network name.
 
 - **Option A: one name.** The stored name is the name in `Workflow(name)` and in the form's
-  `name` field. The route takes it from the path or the create body, and a save whose
-  document names another workflow is refused. A copy rebuilds the graph under the new name
-  and stores new code with a new hash. The copy's first version records `copied_from`.
+  `name` field. The route takes it from the path or the create body. A copy rebuilds the
+  graph under the new name and stores new code with a new hash. The copy's first version
+  records `copied_from`.
 - **Option B: two names.** The stored name is any network-style name and the code keeps its
   own. A copy then stores the same hash, but a notebook that opens the copy sees the old
   name, and a run of the copy writes code under the old name.
 
 **Decided: A**, by Claude (ledger D8). B would have been right if a stored workflow had to
 take a name the Python grammar cannot hold; nothing in #817 asks for that.
+
+**A save whose document names another workflow renames the workflow** (owner, 2026-11-18).
+The first form of A refused such a save, which left no path through the API that renames a
+stored workflow. The save now moves the workflow instead:
+
+- the move takes the workflow's whole version history to the new name, and writes no
+  version of its own. The new version the save writes sits on top of that history;
+- a move to a name the project already stores is refused with 409 `workflow-exists`;
+- `If-Match` keeps its meaning. It names the version the editor read, under the old name.
+  The move keeps every version id, so the save that follows names that same version;
+- `WorkflowWarehouse.rename` is the port's call for the move, named from the verb table.
+  The code of the versions the move took still holds the old name, and the save's new
+  version is the first to hold the new one.
 
 ### 9. #2004 — The author of a version — **Decided**
 
@@ -594,8 +619,8 @@ refuses the stored code.
 
 - **Option A: answer the code, and leave out the JSON form with a reason.** The body has
   `workflow: null` and `unreadable_reason`, the message of the parser's error. A save from
-  that read is still possible once the package is installed. In Python, `get` raises the
-  parser's error and `get_code` answers the text.
+  that read is still possible once the package is installed. In Python, `open` raises the
+  parser's error, and `read_code` and `get_record` answer the text and the version facts.
 - **Option B: refuse the read with 409 `workflow-unreadable`.** The modeller cannot then
   see the code of their own workflow until the package is back.
 
@@ -608,8 +633,9 @@ readable. This matches what milestone 1b already does for the graph of a run
 - **Option A: a workflow counts as content of the project.** A rename moves its workflows.
   A delete without cascade refuses a project with workflows, with a new 409
   `project-has-workflows`. A cascade deletes them, and the code objects stay (#956,
-  decision 11). A file-backed backend deletes the code in the workflow directory with the
-  directory, which `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
+  decision 11). A file-backed backend deletes the code in the workflow directory with its
+  document, and the directory and its lock file stay, which
+  `docs/specs/2026-11-23-workflow-code-storage-design.md` settles.
 - **Option B: the same slug, `project-has-networks`, for both.** The slug then says the
   wrong thing for a project with only workflows, and a slug must not change later.
 
@@ -727,6 +753,8 @@ if no step module declared an enum a variable can hold; `OnInfeasible` is one
 | A save that names a stale version writes nothing | the same suite, with two writers |
 | A restore writes a new version that names the old hash and `restored_from` | the same suite |
 | A copy is a new workflow that records `copied_from` | the same suite |
+| A rename takes a workflow's whole history to the new name and writes no version | the same suite |
+| A rename onto a name the project holds, or from a stale version, moves nothing | the same suite |
 | A project rename moves its workflows, and a delete without cascade refuses them | the same suite, and an HTTP check for 409 `project-has-workflows` |
 | A stored workflow reads back as a `Workflow` that generates the same text | `ProjectWorkflows` tests |
 | The hash of a version equals the hash a run of the same workflow writes | `ProjectWorkflows` tests, against `build_module_text` and `write_module_text` |
@@ -798,12 +826,16 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 ### 4. #1999 — Rename and delete a project with its workflows
 
 - **Goal:** a project rename and a project delete include the workflows of the project.
-- **Scope:** each adapter of `ProjectWarehouse`; `ProjectHasWorkflowsError`.
+- **Scope:** each adapter of `ProjectWarehouse`; `ProjectHasWorkflowsError`;
+  `WorkflowWarehouse.rename`, which moves one workflow within its project, in each adapter
+  and both wrappers.
 - **Acceptance criteria:**
   - A rename moves each workflow and keeps every version id.
   - A delete without cascade raises `ProjectHasWorkflowsError`.
   - A cascade deletes the workflows, the code in each workflow directory included, and
     leaves the code objects of the runs.
+  - A workflow rename takes the whole history to the new name and writes no version.
+  - A workflow rename onto a name the project holds raises `WorkflowAlreadyExistsError`.
 - **Depends on:** #1997, #1998
 - **Size:** M
 
@@ -816,8 +848,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
   - A stored workflow reads back as a `Workflow` that generates the same text.
   - The hash of a version equals the hash a run of the same workflow writes.
   - A copy has the new name in its code and its own hash.
-  - `get` of code that no longer parses raises the parser's error, and `get_code` answers
-    the text.
+  - `open` of code that no longer parses raises the parser's error, and `read_code`
+    answers the text.
 - **Depends on:** #1996, #1997
 - **Size:** M
 
@@ -843,6 +875,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
 - **Acceptance criteria:**
   - A save with a stale `If-Match` answers 412 with "Reload" in its detail.
   - A save with no `If-Match` answers 428.
+  - A save whose document names another workflow renames the workflow, and a rename onto a
+    name the project holds answers 409 `workflow-exists`.
   - A read of unreadable code answers the code and `unreadable_reason`.
   - A delete of a project with workflows answers 409 `project-has-workflows`.
   - The contract conformance scenarios pass.

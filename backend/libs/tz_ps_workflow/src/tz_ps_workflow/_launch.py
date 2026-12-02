@@ -21,9 +21,8 @@ from tz_ps_conductor.dependencies import (
     get_workflow_run_store,
 )
 from tz_ps_conductor.project import ProjectFactory
-from tz_ps_workflow._generator import build_module_text
+from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._names import build_python_name
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run import RunContents, WorkflowRun
 from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
@@ -47,10 +46,10 @@ def run_workflow(graph: WorkflowGraph, arguments: RunArguments) -> WorkflowRun:
     """Checks the project, the steps and the values before anything runs, and answers once
     the store holds the run and the durable runtime has it."""
     project = _validate_project(arguments.project)
-    steps = _build_required_steps(graph)
+    steps = build_required_steps(graph)
     values = build_run_values(graph, arguments.values)
     run_params = build_run_solve_params(arguments.solve_params)
-    text = build_module_text(graph, f"{build_python_name(graph.name)}.py")
+    text = build_stored_module_text(graph)
     executor = get_workflow_run_executor()
     store = get_workflow_run_store()
     code_hash = write_module_text(get_object_store(), text)
@@ -140,7 +139,7 @@ def _validate_project(project: object) -> str:
     return project
 
 
-def _build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
+def build_required_steps(graph: WorkflowGraph) -> tuple[RequiredStep, ...]:
     """Refuses a step that no run can use, before anything runs."""
     registry = discover_steps()
     required = set()

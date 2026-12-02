@@ -177,13 +177,16 @@ function valueChange(
 	const offered = asPie
 		? groupings
 		: [...(choice.shape.time ? ["time"] : []), ...groupings, NONE];
-	// None was forced on a summed value, so a value with groupings goes back to one.
-	const keeps = offered.includes(x) && (x !== NONE || groups.size === 0);
-	const nextX = keeps
+	// A dropped axis falls to None, or to Time for a value over time.
+	const nextX = offered.includes(x)
 		? x
-		: groups.has("component")
-			? "component"
-			: (offered[0] ?? NONE);
+		: asPie
+			? groups.has("component")
+				? "component"
+				: (offered[0] ?? NONE)
+			: choice.shape.time
+				? "time"
+				: NONE;
 	const kept = (key: string | null) =>
 		key !== null && key !== nextX && groups.has(key) ? key : null;
 	return {

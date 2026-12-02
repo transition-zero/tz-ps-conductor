@@ -7,6 +7,7 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type RefObject, useMemo, useState } from "react";
 import {
 	DataGrid,
@@ -98,6 +99,10 @@ export function ProjectsTable({
 	}>({ open: false, projects: [] });
 	const deleteProject = useDeleteProject({
 		mutation: {
+			onSuccess: (_, { project }) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({ project }),
+				}),
 			onError: (error, { project }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({
