@@ -4229,7 +4229,7 @@ components:
 
     Run:
       type: object
-      required: [id, status, submitted_at, method, solve_params, warnings]
+      required: [id, status, submitted_at, method, solve_params, warnings, facts]
       properties:
         id: {type: string}
         status:
@@ -4307,6 +4307,36 @@ components:
             What a run that succeeded reports about its results, such as a power flow's
             timesteps that did not converge. Empty until the run succeeds, for a run that
             failed, and for a run that succeeded before runs kept warnings.
+        facts:
+          type: array
+          items: {$ref: '#/components/schemas/RunFact'}
+          description: >-
+            The numbers the run holds of its own, which cost nothing to read. Empty
+            until the run succeeds; a run that succeeded lists `objective` and
+            `solve_seconds`. Names are added over time, so a client reads a fact by
+            its `name`, never by its place, and ignores one it does not know.
+
+    RunFact:
+      type: object
+      required: [name, label, value, unit, description]
+      properties:
+        name:
+          type: string
+          description: A fixed slug to match on, such as `objective`.
+        label:
+          type: string
+          description: English text a client may show, such as `Objective`.
+        value:
+          type: [number, 'null']
+          description: >-
+            Null where the run holds no number for the fact: a solver that reported
+            none, or a value no number can hold.
+        unit:
+          type: [string, 'null']
+          description: The unit of `value`, such as `s`, or null for a number with none.
+        description:
+          type: string
+          description: English text that says what the fact is.
 
     RunWarning:
       type: object

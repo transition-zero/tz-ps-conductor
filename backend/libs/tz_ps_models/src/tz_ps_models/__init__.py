@@ -232,7 +232,12 @@ from tz_ps_models.run import (
     RunView,
     StoredVersionInput,
 )
-from tz_ps_models.run_facts import OBJECTIVE_FACT, SOLVE_SECONDS_FACT
+from tz_ps_models.run_facts import (
+    OBJECTIVE_FACT,
+    SOLVE_SECONDS_FACT,
+    RunFact,
+    build_run_facts,
+)
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_method import (
     MethodAvailability,
@@ -329,6 +334,8 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "RunFact",
+    "build_run_facts",
     "MAXIMUM_CARDS",
     "Card",
     "CardContent",

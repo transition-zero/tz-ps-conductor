@@ -46,6 +46,7 @@ from tz_ps_models import (
     ProblemSeverity,
     ReferenceKind,
     ReferenceStrength,
+    RunFact,
     RunLogLine,
     RunWarning,
     SeriesSupport,
@@ -1054,6 +1055,7 @@ class Run(BaseModel):
     method: str
     solve_params: dict[str, JsonValue]
     warnings: list[RunWarning]
+    facts: list[RunFact]
 
 
 class RunPage(BaseModel):

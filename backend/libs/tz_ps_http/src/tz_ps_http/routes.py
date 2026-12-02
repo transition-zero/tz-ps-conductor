@@ -116,6 +116,7 @@ from tz_ps_models import (
     VersionId,
     VersionInfo,
     WorkflowRunRecord,
+    build_run_facts,
     list_incoming_references,
     validate_storable_text,
 )
@@ -4829,9 +4830,11 @@ _RUN_STATUS_BY_JOB_STATUS = {
 
 
 def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
+    status = _RUN_STATUS_BY_JOB_STATUS[attempt.status]
+    has_succeeded = status is schemas.RunStatus.SUCCEEDED
     return schemas.Run(
         id=run.run_id,
-        status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
+        status=status,
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.input),
@@ -4844,6 +4847,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         method=run.method,
         solve_params=dict(run.solve_params),
         warnings=list(run.warnings),
+        facts=[*build_run_facts(run.objective, run.solve_seconds)] if has_succeeded else [],
     )
 
 

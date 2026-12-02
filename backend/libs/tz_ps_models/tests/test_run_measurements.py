@@ -1,7 +1,13 @@
 from __future__ import annotations
 
 import pytest
-from tz_ps_models import OBJECTIVE, SOLVE_TIME, RunMeasurements
+from tz_ps_models import (
+    OBJECTIVE,
+    SOLVE_TIME,
+    ExtendedFloat,
+    RunMeasurements,
+    build_run_facts,
+)
 from tz_ps_models.values import MetadataValue
 
 
@@ -50,3 +56,19 @@ def test_a_solve_time_is_kept_only_as_a_finite_number(
 
     # Assert
     assert measurements.solve_seconds == expected
+
+
+@pytest.mark.parametrize(
+    "objective", ["Infinity", "-Infinity", "NaN", float("inf"), float("nan"), None]
+)
+def test_an_objective_no_number_can_hold_is_a_fact_with_no_value(
+    objective: ExtendedFloat | None,
+) -> None:
+    # Act
+    facts = build_run_facts(objective, 1.5)
+
+    # Assert
+    assert [(fact.name, fact.value) for fact in facts] == [
+        ("objective", None),
+        ("solve_seconds", 1.5),
+    ]
