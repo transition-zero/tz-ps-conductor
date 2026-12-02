@@ -10,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _BACKEND = Path(__file__).parents[1]
 
@@ -318,7 +319,7 @@ def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None
 def test_the_drift_check_runs_in_ci() -> None:
     import yaml
 
-    workflow = _BACKEND.parent / ".github" / "workflows" / "backend-drift.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
         name: [

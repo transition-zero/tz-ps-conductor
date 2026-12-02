@@ -82,11 +82,15 @@ jobs:
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
+  # Every job but the `windows` and `macos` legs needs this one, so a draft onto a
+  # feature branch, or a label that opts into nothing, runs none of them.
   changes:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && (github.event.action != 'labeled'
+      || contains(fromJSON('["postgresql", "calliope"]'), github.event.label.name))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -107,9 +111,11 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
+      # `shell: bash` adds pipefail, so a failed diff cannot select nothing and pass.
       - name: Choose the jobs this run needs
         id: choose
         working-directory: .
+        shell: bash
         env:
           EVENT: ${{ github.event_name }}
           ACTION: ${{ github.event.action }}
@@ -181,6 +187,10 @@ jobs:
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   drift:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
     needs: [versions, changes]
     permissions:
       contents: read

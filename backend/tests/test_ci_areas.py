@@ -55,6 +55,8 @@ def _areas(
             {"calliope", "calliope_drift", "pypsa_drift"},
         ),
         (["contracts/grammar/Expression.g4"], (), {"grammar_drift"}),
+        (["backend/Makefile"], (), {"pypsa_drift", "calliope_drift", "grammar_drift"}),
+        (["docs/examples/calliope/a.ipynb"], (), {"calliope", "calliope_drift"}),
         (
             ["backend/src/tz_ps_conductor/network.py"],
             ("calliope", "postgresql"),
@@ -136,13 +138,18 @@ def test_every_area_the_script_names_switches_its_jobs() -> None:
 
 
 def test_the_nightly_runs_every_drift_check() -> None:
+    # Arrange
+    jobs = _jobs("nightly-release.yml")
+    callee = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
+    inputs = yaml.safe_load(callee.read_text(encoding="utf-8"))[True]["workflow_call"]["inputs"]
+
     # Act
     [drift] = [
-        job
-        for job in _jobs("nightly-release.yml").values()
-        if job.get("uses") == "./.github/workflows/backend-drift.yml"
+        job for job in jobs.values() if job.get("uses") == "./.github/workflows/backend-drift.yml"
     ]
 
     # Assert
+    assert "if" not in drift
     assert set(drift["with"]) == {"python"}
-    assert "drift" in _jobs("nightly-release.yml")["build"]["needs"]
+    assert all(spec["default"] is True for name, spec in inputs.items() if name != "python")
+    assert "drift" in jobs["build"]["needs"]

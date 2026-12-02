@@ -34,8 +34,9 @@ _POSTGRESQL = (
     "backend/tests/postgresql_expected_failures.txt",
 )
 
-# Calliope's own libraries, scripts, fixtures and scenarios all carry its name, and the
-# version it runs is pinned in the lock and in backend/pyproject.toml.
+# Calliope's own libraries, scripts, fixtures and example notebooks carry its name, and
+# the version it runs is pinned in the lock and in backend/pyproject.toml. A Calliope test
+# in a file without the name, or a `@calliope` scenario, runs on a PR only with the label.
 _CALLIOPE_FILES = (
     "backend/uv.lock",
     "backend/pyproject.toml",
@@ -44,6 +45,7 @@ _CALLIOPE_FILES = (
 
 _PYPSA_DRIFT = (
     "backend/uv.lock",
+    "backend/Makefile",
     "backend/release/",
     "backend/libs/tz_ps_pypsa/",
     "backend/ci_scripts/generate_registry.py",
@@ -51,7 +53,10 @@ _PYPSA_DRIFT = (
     "backend/ci_scripts/generate_release_manifest.py",
 )
 
-_CALLIOPE_DRIFT_FILES = ("backend/libs/tz_ps_models/src/tz_ps_models/values.py",)
+_CALLIOPE_DRIFT_FILES = (
+    "backend/Makefile",
+    "backend/libs/tz_ps_models/src/tz_ps_models/values.py",
+)
 
 _GRAMMAR_DRIFT = (
     "contracts/grammar/",
@@ -120,7 +125,9 @@ def _under(entries: Sequence[str]) -> Callable[[str], bool]:
 
 
 def _is_calliope(path: str) -> bool:
-    return path in _CALLIOPE_FILES or (path.startswith("backend/") and "calliope" in path.lower())
+    return path in _CALLIOPE_FILES or (
+        path.startswith(("backend/", "docs/examples/")) and "calliope" in path.lower()
+    )
 
 
 def _is_pypsa_drift(path: str) -> bool:

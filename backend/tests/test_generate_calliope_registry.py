@@ -263,7 +263,7 @@ def test_the_committed_artefact_agrees_with_both_pins() -> None:
     assert artefact == generator.pinned_runtime_version(generator.RUNTIME_PYPROJECT)
 
 
-def test_the_drift_job_carries_no_condition() -> None:
+def test_the_drift_job_carries_only_its_input() -> None:
     import yaml
 
     workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
