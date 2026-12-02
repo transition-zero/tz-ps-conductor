@@ -12,10 +12,12 @@ import {
 	getCheckNetworkConstraintsMockHandler,
 	getPreviewNetworkExpressionMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
 	getGetFrameworkMeasuresMockHandler,
+	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
@@ -1412,6 +1414,15 @@ test("an unknown component type is marked from the registry", async () => {
 	).toBeVisible();
 });
 
+const HEAT_OUTPUT = {
+	name: "heat_output",
+	arguments: ["components?"],
+	description: "Heat put out.",
+	unit: "MWh",
+	dimensions: ["components" as const, "time" as const],
+	component_types: null,
+};
+
 test("a measure of the framework is refused in a constraint before the server answers", async () => {
 	// Arrange
 	const later = deferred();
@@ -1422,16 +1433,7 @@ test("a measure of the framework is refused in a constraint before the server an
 	);
 	server.use(
 		getGetFrameworkMeasuresMockHandler({
-			measures: [
-				{
-					name: "heat_output",
-					arguments: ["components?"],
-					description: "Heat put out.",
-					unit: "MWh",
-					dimensions: ["components", "time"],
-					component_types: null,
-				},
-			],
+			measures: [HEAT_OUTPUT],
 			built_ins: [],
 		}),
 	);
@@ -1447,13 +1449,70 @@ test("a measure of the framework is refused in a constraint before the server an
 	).toBeVisible();
 });
 
-test("a call the framework does not declare is named as the server names it", async () => {
+test("a built-in of the framework is refused in a constraint before the server answers", async () => {
 	// Arrange
 	const later = deferred();
 	onTestFinished(later.release);
 	serveCheck(
 		() => [],
 		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [],
+			built_ins: [{ ...HEAT_OUTPUT, name: "curtailment" }],
+		}),
+	);
+
+	// Act
+	renderChecked("sum(curtailment(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`curtailment` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("a call the framework does not declare names the framework as its read names it", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMockHandler(({ params }) => ({
+			...getGetFrameworkResponseMock(),
+			name: params.framework === "pypsa" ? "Heat" : "",
+		})),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is not a function or a measure of a Heat network.",
+		),
+	).toBeVisible();
+});
+
+test("a call the framework does not declare names the framework by its known spelling when its read fails", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMockHandler(() => {
+			throw problem(503, "Down.");
+		}),
 	);
 
 	// Act
@@ -1465,6 +1524,78 @@ test("a call the framework does not declare is named as the server names it", as
 			"`heat_output` is not a function or a measure of a PyPSA network.",
 		),
 	).toBeVisible();
+});
+
+test("while the measures are unread, a constraint of language functions alone is still checked", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(Generator.p_nom * Generator.p) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Two variables can't be multiplied: a constraint must be linear, so a variable can only be multiplied by an input or a number.",
+		),
+	).toBeVisible();
+});
+
+test("while the measures are unread, an unknown component type is still marked", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+
+	// Act
+	renderChecked("sum(Gen.p) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText("PyPSA has no component type `Gen`."),
+	).toBeVisible();
+});
+
+test("while the measures are unread, a call that may be a measure is not refused", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(async () => {
+			await later.held;
+			return { measures: [], built_ins: [] };
+		}),
+	);
+	renderChecked("sum(heat_output(Generator)) <= 1");
+	await settle();
+	await settle();
+
+	// Assert
+	expect(screen.queryByText(/is not a function or a measure/)).toBeNull();
 });
 
 test("while the check fails, an unknown name is still marked", async () => {

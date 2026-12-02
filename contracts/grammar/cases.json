@@ -1180,6 +1180,14 @@
         }
       },
       {
+        "text": "curtailment(Generator) >= 1",
+        "refusal": {
+          "position": 0,
+          "end": 22,
+          "message": "`curtailment` is a result, which a constraint can't use."
+        }
+      },
+      {
         "text": "objective() >= 1",
         "refusal": {
           "position": 0,

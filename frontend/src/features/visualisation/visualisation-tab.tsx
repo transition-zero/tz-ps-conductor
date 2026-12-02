@@ -259,6 +259,7 @@ function VisualisationTabCharts({
 			description.data ? [description.data] : [],
 		),
 		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
+		builtIns: new Set(measures.data?.built_ins.map(({ name }) => name)),
 	};
 	const shown = availableCharts(
 		charts,

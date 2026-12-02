@@ -4,11 +4,13 @@ import {
 	useQueries,
 	useQuery,
 } from "@tanstack/react-query";
+import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
 import {
 	checkConstraint,
 	type FindAttribute,
 	type FindMeasure,
 } from "@tz-ps-conductor/sdk/expressions/check";
+import { signatureOf } from "@tz-ps-conductor/sdk/expressions/functions";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ComponentTypeDescription,
@@ -21,6 +23,7 @@ import type {
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
@@ -69,6 +72,12 @@ export function useLocalCheck({
 		...getGetFrameworkMeasuresQueryOptions(framework),
 		enabled: !blank,
 	}).data;
+	const frameworkRead = useQuery({
+		...getGetFrameworkQueryOptions(framework),
+		enabled: !blank,
+	});
+	const declaredName = frameworkRead.data?.name;
+	const nameFailed = frameworkRead.isError;
 	const named = useMemo(() => namedReferences(expression), [expression]);
 	const [asked, setAsked] = useState<readonly string[]>([]);
 	const tokenOf = (type: string) =>
@@ -83,7 +92,7 @@ export function useLocalCheck({
 
 	const checked = useMemo(() => {
 		const none = { problems: [], wanted: new Set<string>() };
-		if (blank || vocabulary === undefined || measures === undefined) {
+		if (blank || vocabulary === undefined) {
 			return none;
 		}
 		const quantities = vocabulary;
@@ -171,14 +180,25 @@ export function useLocalCheck({
 		if (unknown.length > 0) {
 			return { problems: unknown, wanted: facts.wanted };
 		}
+		const shownName =
+			declaredName ?? (nameFailed ? (label ?? framework) : undefined);
+		// A call the language does not name is a measure or nothing, which only the
+		// measures read and the framework's name can tell.
+		const callsUnsure =
+			(measures === undefined || shownName === undefined) &&
+			calledFunctions(expression).some(
+				(name) => signatureOf(name) === undefined,
+			);
 		const result = checkConstraint(
 			expression,
 			facts.find,
-			measureFinder(measures),
-			label ?? framework,
+			measures === undefined ? () => undefined : measureFinder(measures),
+			shownName ?? framework,
 		);
 		const refusal =
-			"refusal" in result && !facts.isUnsure() ? result.refusal : undefined;
+			"refusal" in result && !facts.isUnsure() && !callsUnsure
+				? result.refusal
+				: undefined;
 		return {
 			problems:
 				refusal === undefined
@@ -190,6 +210,8 @@ export function useLocalCheck({
 		blank,
 		vocabulary,
 		measures,
+		declaredName,
+		nameFailed,
 		types,
 		asked,
 		described,

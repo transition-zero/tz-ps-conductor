@@ -558,7 +558,30 @@ test("a formula calling a measure only its framework declares has that measure's
 	};
 
 	// Act
-	const shape = shapeOf("heat_output()", [], [heat]);
+	const shape = shapeOf("heat_output()", [], [heat], new Set());
+
+	// Assert
+	expect(shape).toEqual({ components: true, time: true });
+});
+
+test("a framework's power built-in times an energy measure has a shape, its hours left to the server", () => {
+	// Arrange
+	const described = (name: string) => ({
+		name,
+		arguments: ["components?"],
+		description: name,
+		unit: "MW",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	});
+
+	// Act
+	const shape = shapeOf(
+		"power_trace() * heat_output()",
+		[],
+		[described("power_trace"), described("heat_output")],
+		new Set(["power_trace"]),
+	);
 
 	// Assert
 	expect(shape).toEqual({ components: true, time: true });

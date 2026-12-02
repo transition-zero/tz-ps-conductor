@@ -78,7 +78,6 @@ class _Rules:
     lookup: ExpressionLookup
     framework: Framework
     is_derived: bool = False
-    """False for a constraint."""
     expanding: Formula | None = None
     """The built-in whose formula is being checked, where one is."""
     expanded: frozenset[str] = frozenset()

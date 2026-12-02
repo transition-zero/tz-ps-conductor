@@ -77,7 +77,7 @@ class _HeatFramework(ComponentModelFramework):
         )
 
 
-_FRAMEWORK = ComponentModelFramework("osemosys")
+_FRAMEWORK = ComponentModelFramework("temoa")
 
 
 def _build_constraint(expression: str) -> list[CustomConstraint]:
@@ -172,7 +172,7 @@ def test_a_call_its_framework_does_not_declare_is_refused_in_a_constraint_naming
 
     # Assert
     assert [problem.message for problem in problems] == [
-        "`heat_output` is not a function or a measure of a osemosys network."
+        "`heat_output` is not a function or a measure of a temoa network."
     ]
 
 

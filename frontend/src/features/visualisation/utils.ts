@@ -7,6 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/expressions/check";
 import {
 	listLanguageFunctions,
+	OBJECTIVE,
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
@@ -718,8 +719,6 @@ function fieldIn(
 	);
 }
 
-const OBJECTIVE = "objective";
-
 // shapeOf keeps the shape alone, so a refusal's framework name is never read.
 const UNREAD_FRAMEWORK = "";
 
@@ -767,6 +766,7 @@ export function shapeOf(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): Shape | undefined {
 	const checked = checkDerived(
 		expression,
@@ -787,6 +787,7 @@ export function shapeOf(
 				measure && {
 					overTime: measure.dimensions.includes("time"),
 					componentTypes: measure.component_types ?? undefined,
+					isBuiltIn: builtIns.has(name),
 				}
 			);
 		},
@@ -808,8 +809,9 @@ export function formulaChoice(
 	formula: Formula,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): ValueChoice | undefined {
-	const shape = shapeOf(formula.expression, descriptions, measures);
+	const shape = shapeOf(formula.expression, descriptions, measures, builtIns);
 	return (
 		shape && {
 			label: formula.name,
@@ -832,6 +834,7 @@ export function valueChoices(
 	type: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
 ): ValueGroup[] {
@@ -901,7 +904,7 @@ export function valueChoices(
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
 	const names = measures.map(({ name }) => name);
 	const checked = (label: string, formula: Formula, result: boolean) => {
-		const choice = formulaChoice(formula, descriptions, measures);
+		const choice = formulaChoice(formula, descriptions, measures, builtIns);
 		return choice &&
 			(solved || !result) &&
 			readsKnown(formula.expression, descriptions, names)

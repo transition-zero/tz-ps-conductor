@@ -116,3 +116,52 @@ test("a constraint refuses as a result a measure the framework describes", () =>
 		},
 	});
 });
+
+test("a power built-in times an energy measure is left to the server, which reads the built-in's formula", () => {
+	// Act
+	const outcome = checkDerived(
+		"power_trace() * heat_output()",
+		findAttribute,
+		(name) =>
+			({
+				power_trace: { overTime: true, isBuiltIn: true },
+				heat_output: { overTime: true },
+			})[name],
+		"Heat",
+	);
+
+	// Assert
+	expect(outcome).toEqual({ shape: { components: true, time: true } });
+});
+
+test("a measure named for an inherited property is read as the framework's measure", () => {
+	// Arrange
+	const findConstructor = (name: string) =>
+		name === "constructor" ? { overTime: false } : undefined;
+
+	// Act
+	const derived = checkDerived(
+		"constructor()",
+		findAttribute,
+		findConstructor,
+		"Heat",
+	);
+	const constraint = checkConstraint(
+		"constructor() >= 1",
+		findAttribute,
+		findConstructor,
+		"Heat",
+	);
+
+	// Assert
+	expect([derived, constraint]).toEqual([
+		{ shape: { components: true, time: false } },
+		{
+			refusal: {
+				position: 0,
+				end: 13,
+				message: "`constructor` is a result, which a constraint can't use.",
+			},
+		},
+	]);
+});

@@ -2,6 +2,7 @@ import type { ParserRuleContext, Token } from "antlr4ng";
 import {
 	findArityMessage,
 	isInGroup,
+	OBJECTIVE,
 	resolveAlias,
 	signatureOf,
 } from "./functions";
@@ -52,6 +53,9 @@ export type FindAttribute = (
 
 export interface MeasureFacts {
 	overTime: boolean;
+	/** A built-in's formula is not served, so whether its value over time counts the
+	 * hours of each timestep is left to the server. */
+	isBuiltIn?: boolean;
 	/** The types the measure has rows of; undefined for every type. */
 	componentTypes?: string[];
 }
@@ -64,11 +68,8 @@ interface Rules {
 	findMeasure: FindMeasure;
 	/** The framework's name as the server writes it in a refusal. */
 	framework: string;
-	/** False for a constraint. */
 	derived: boolean;
 }
-
-const OBJECTIVE = "objective";
 
 /** Code points, as the API counts them; `end` is just past the text. */
 interface Span {
@@ -121,9 +122,15 @@ interface Checked {
 	variable: string | undefined;
 	isCondition?: boolean;
 	// How many times a value over time counts the hours of each timestep: 1 for an
-	// energy, 0 for a power; undefined where it has no time dimension.
+	// energy, 0 for a power; undefined where it has no time dimension, and UNKNOWN_HOURS
+	// where only the server can tell.
 	hours?: number;
 }
+
+const UNKNOWN_HOURS = Number.NaN;
+
+const isKnown = (hours: number | undefined): hours is number =>
+	hours !== undefined && !Number.isNaN(hours);
 
 const WEIGHTED = new Set(["sum", "mean", "count"]);
 
@@ -202,11 +209,7 @@ export function checkDerived(
 			framework,
 			derived: true,
 		});
-		if (
-			checked.hours !== undefined &&
-			checked.hours !== 0 &&
-			checked.hours !== 1
-		) {
+		if (isKnown(checked.hours) && checked.hours !== 0 && checked.hours !== 1) {
 			throw refuse("hours_result", { position: startOf(node), end: node.end });
 		}
 		return checked.shape;
@@ -293,8 +296,8 @@ function refuseOtherHours(
 	where: Span,
 ): void {
 	if (
-		left.hours !== undefined &&
-		right.hours !== undefined &&
+		isKnown(left.hours) &&
+		isKnown(right.hours) &&
 		left.hours !== right.hours
 	) {
 		throw refuse(key, where);
@@ -414,6 +417,7 @@ function checkCall(
 	if (
 		collapsesTime &&
 		WEIGHTED.has(fn) &&
+		!Number.isNaN(argument.hours) &&
 		argument.hours !== 0 &&
 		argument.hours !== 1
 	) {
@@ -473,7 +477,8 @@ function checkMeasure(
 		throw refuse("arguments", node, { function: fn });
 	}
 	const [selection] = node.args;
-	const hours = measure.overTime ? 1 : undefined;
+	const energy = measure.isBuiltIn ? UNKNOWN_HOURS : 1;
+	const hours = measure.overTime ? energy : undefined;
 	if (selection === undefined) {
 		return {
 			shape: { components: true, time: measure.overTime },
