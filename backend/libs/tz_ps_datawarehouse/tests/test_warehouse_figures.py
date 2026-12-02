@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
 from tz_ps_expressions import Figure, FigureAnswer, version_values
 from tz_ps_models import (
     Aggregate,
+    ComponentKey,
     ComponentModel,
     NetworkKey,
     NetworkModel,
@@ -366,12 +367,13 @@ class TestTheWriteThatStoresAFigure:
             "rows": None,
         }
 
-    def test_a_document_the_parse_refuses_stores_no_figure_and_still_saves(
+    def test_a_document_the_parse_refuses_still_saves_the_version(
         self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """The warehouse stores a component the framework's own model refuses, such as a
         Load with no bus, so this parse raises for a document the write accepts. An
-        unguarded refusal would fail the whole version write."""
+        unguarded refusal fails the whole version write, which is what this holds. What
+        the version then holds for each figure is the next suite's subject."""
         # Arrange
         monkeypatch.setattr(version_values, "parse_network_without_series", _refuse_to_parse)
 
@@ -380,7 +382,7 @@ class TestTheWriteThatStoresAFigure:
 
         # Assert
         assert info.status is NetworkStatus.NOT_RUN
-        assert _read_metadata_keys(warehouse) == []
+        assert _read_capacity(warehouse) == 80.0
 
     def test_a_run_publish_reads_the_series_and_the_measure_its_handover_carries(
         self,
@@ -500,6 +502,16 @@ class TestTheWriteThatStoresAFigure:
         # Assert
         stored = _read_figures(warehouse)["availability"]
         assert stored["value"] == (2.0 * count if reads_a_series_at_a_write else None)
+
+
+def _read_capacity(warehouse: NetworkWarehouse) -> float:
+    """The generator's stored capacity, so a write that answered without saving is caught."""
+    held = warehouse.get_version(KEY).network.find_component(
+        ComponentKey(name="gas", component_type="Generator")
+    )
+    assert held is not None
+    values = {parameter.attribute: parameter.values for parameter in held.parameters}
+    return float(values["p_nom"][0])
 
 
 def _refuse_to_parse(document: Any) -> Any:
