@@ -2,16 +2,33 @@
 
 from __future__ import annotations
 
+import types
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowNotFoundError
-from tz_ps_models import hash_workflow_code
+from tz_ps_models import WorkflowSave, hash_workflow_code
 from tz_ps_testing.workflow_runs import RUN_PROJECT
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow
-from tz_ps_workflow._generator import build_module_text
-from tz_ps_workflow.errors import MalformedNameError
+from tz_ps_workflow._generator import build_stored_module_text
+from tz_ps_workflow._module_parser import parse_generated_text
+from tz_ps_workflow.errors import (
+    MalformedNameError,
+    NotGeneratedCodeError,
+    ReservedNameError,
+    UnknownStepError,
+)
 from tz_ps_workflow.steps import load, save
+
+_LOOSE_STEPS = """\
+from tz_ps_workflow import step
+
+
+@step(name="loose.add_two", version=1)
+def add_two(value: float) -> float:
+    return value + 2.0
+"""
 
 _NAME = "raise-gas"
 
@@ -61,12 +78,13 @@ def test_a_stored_workflow_reads_back_as_a_workflow_that_generates_the_same_text
 def test_the_hash_of_a_version_is_the_hash_a_run_of_the_same_workflow_writes(
     workflows: ProjectWorkflows,
 ) -> None:
+    """``build_stored_module_text`` is the one place either writer takes its text from, so
+    the file name in the generated header cannot differ between them."""
     built = _build()
 
     stored = workflows.add(built, title="First")
 
-    text = build_module_text(built._graph, "raise_gas.py")
-    assert stored.version.code_hash == hash_workflow_code(text)
+    assert stored.version.code_hash == hash_workflow_code(build_stored_module_text(built._graph))
 
 
 def test_each_save_makes_a_version_and_a_stale_save_is_refused(
@@ -178,8 +196,8 @@ def test_a_rename_takes_every_version_to_the_new_name(workflows: ProjectWorkflow
 def test_a_rename_leaves_the_code_it_took_under_the_old_name(
     workflows: ProjectWorkflows,
 ) -> None:
-    """The move writes no version, so the code of the versions it took still names the old
-    workflow. The save that follows the move is the first version to name the new one."""
+    """The move writes no version, so the next save is the first version to name the new
+    workflow."""
     first = workflows.add(_build(), title="First")
 
     workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
@@ -199,6 +217,58 @@ def test_a_save_after_a_rename_writes_the_code_of_the_new_name(
 
     assert saved.version.version_number == 2
     assert workflows.read_code(_MOVED).startswith("# raise_gas_fast.py")
+
+
+def test_a_save_that_moves_the_workflow_writes_the_version_and_the_move_together(
+    workflows: ProjectWorkflows,
+) -> None:
+    first = workflows.add(_build(), title="First")
+
+    saved = workflows.save(
+        _build(_MOVED),
+        title="Renamed",
+        expected_version_id=first.version.version_id,
+        moved_from=_NAME,
+    )
+
+    assert (saved.key.name, saved.version.version_number) == (_MOVED, 2)
+    assert [held.title for held in workflows.list_versions(_MOVED)] == ["First", "Renamed"]
+    assert workflows.read_code(_MOVED).startswith("# raise_gas_fast.py")
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record(_NAME)
+
+
+def test_a_save_that_moves_onto_a_name_the_fluent_api_refuses_writes_nothing(
+    workflows: ProjectWorkflows,
+) -> None:
+    first = workflows.add(_build(), title="First")
+
+    with pytest.raises(MalformedNameError):
+        workflows.save(
+            _build("Raise Gas"),
+            title="Renamed",
+            expected_version_id=first.version.version_id,
+            moved_from=_NAME,
+        )
+
+    assert workflows.get_record(_NAME).version.version_id == first.version.version_id
+
+
+def test_a_copy_that_names_a_version_the_workflow_moved_past_is_refused(
+    workflows: ProjectWorkflows,
+) -> None:
+    """``expected_version_id`` is the version the caller read, so a copy of the current
+    version takes the one the caller saw."""
+    first = workflows.add(_build(), title="First")
+    workflows.save(
+        _build(with_a_note=True), title="Note", expected_version_id=first.version.version_id
+    )
+
+    with pytest.raises(WorkflowChangedError):
+        workflows.copy(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record(_MOVED)
 
 
 def test_a_rename_to_a_name_the_fluent_api_refuses_moves_nothing(
@@ -222,3 +292,91 @@ def test_a_save_of_a_renamed_builder_names_a_workflow_that_does_not_exist(
         workflows.save(
             _build("another"), title="Wrong", expected_version_id=first.version.version_id
         )
+
+
+def test_an_opened_builder_takes_the_name_the_record_is_stored_under(
+    workflows: ProjectWorkflows,
+) -> None:
+    """A rename writes no version, so the code still names the old workflow. A builder
+    under that old name would send the next save to the old name."""
+    first = workflows.add(_build(), title="First")
+    workflows.rename(_NAME, to_name=_MOVED, expected_version_id=first.version.version_id)
+
+    read = workflows.open(_MOVED)
+    saved = workflows.save(
+        read.workflow, title="Renamed", expected_version_id=read.version.version_id
+    )
+
+    assert read.workflow._graph.name == _MOVED
+    assert (saved.key.name, saved.version.version_number) == (_MOVED, 2)
+    assert workflows.read_code(_MOVED).startswith("# raise_gas_fast.py")
+
+
+def test_open_of_code_that_no_longer_parses_raises_and_read_code_answers_the_text(
+    workflows: ProjectWorkflows,
+) -> None:
+    """A step package gone or changed leaves text the parser refuses. The version facts and
+    the text still read, so the modeller can see what is stored (#1438, decision 11)."""
+    first = workflows.add(_build(), title="First")
+    stored_by_hand = "# raise_gas.py\nTARGET = 1\n"
+    workflows.warehouse.save(
+        WorkflowSave(key=first.key, code=stored_by_hand, title="By hand"),
+        expected_version_id=first.version.version_id,
+    )
+
+    with pytest.raises(NotGeneratedCodeError):
+        workflows.open(_NAME)
+
+    assert workflows.read_code(_NAME) == stored_by_hand
+    assert workflows.get_record(_NAME).version.title == "By hand"
+
+
+def test_a_copy_onto_a_name_the_generated_module_already_uses_stores_nothing(
+    workflows: ProjectWorkflows,
+) -> None:
+    """The module imports the ``load`` step, so a workflow of that name would be a function
+    named ``load`` beside that import, and the parser would refuse the stored text."""
+    workflows.add(_build(), title="First")
+
+    with pytest.raises(ReservedNameError):
+        workflows.copy(_NAME, to_name="load")
+
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record("load")
+
+
+def test_a_save_of_a_step_that_no_entry_point_announces_is_refused(
+    workflows: ProjectWorkflows,
+    build_step_module: Callable[[str, str], types.ModuleType],
+) -> None:
+    """``open`` parses the stored text, and the parser refuses an import no entry point
+    announces, so such a version could never be read back."""
+    loose = build_step_module("loose_steps", _LOOSE_STEPS)
+    built = (
+        Workflow(_NAME).add_variable("start", float).add_step("add", loose.add_two, Var("start"))
+    )
+
+    with pytest.raises(UnknownStepError, match="'loose_steps'"):
+        workflows.add(built, title="First")
+
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record(_NAME)
+
+
+def test_the_editor_s_own_route_name_is_refused_for_a_stored_workflow(
+    workflows: ProjectWorkflows,
+) -> None:
+    with pytest.raises(ReservedNameError):
+        workflows.add(_build("new"), title="First")
+
+
+def test_code_written_under_the_editor_s_route_name_still_reads_back(
+    workflows: ProjectWorkflows,
+) -> None:
+    """The reservation holds where a stored name is made, not in the parser: a module
+    written under that name before the reservation still opens and still runs."""
+    del workflows
+
+    graph = parse_generated_text(build_stored_module_text(_build("new")._graph))
+
+    assert graph.name == "new"

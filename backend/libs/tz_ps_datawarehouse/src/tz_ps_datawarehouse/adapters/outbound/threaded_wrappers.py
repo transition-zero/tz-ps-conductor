@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 from asyncio import to_thread
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -44,8 +45,11 @@ from tz_ps_models import (
     RunValuesQuery,
     RunValueTable,
     RunView,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     WorkflowCopiedFrom,
@@ -54,6 +58,7 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.export_store import ExportStore
@@ -213,6 +218,22 @@ class ThreadedNetworkWarehouse:
     ) -> SeriesIndex:
         return await to_thread(self._networks.get_series_index, key, version_id=version_id)
 
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        return await to_thread(
+            self._networks.read_series_aggregates,
+            key,
+            aggregates,
+            version_id=version_id,
+            selection=selection,
+        )
+
     async def write_output_series(
         self,
         key: NetworkKey,
@@ -259,6 +280,31 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord:
         return await to_thread(self._networks.get_record, key, version_id=version_id)
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return await to_thread(
+            self._networks.list_unresolved_references,
+            key,
+            version_id=version_id,
+            strength=strength,
+        )
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return await to_thread(
+            self._networks.list_held_component_keys, key, keys, version_id=version_id
+        )
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -529,10 +575,17 @@ class ThreadedWorkflowWarehouse:
         return await to_thread(self._workflows.add, workflow, copied_from=copied_from)
 
     async def save(
-        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
     ) -> WorkflowRecord:
         return await to_thread(
-            self._workflows.save, workflow, expected_version_id=expected_version_id
+            self._workflows.save,
+            workflow,
+            expected_version_id=expected_version_id,
+            moved_from=moved_from,
         )
 
     async def get(

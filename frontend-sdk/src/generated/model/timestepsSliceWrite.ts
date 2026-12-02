@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthoringStep } from './authoringStep.ts';
 import type { CopiedFrom } from './copiedFrom.ts';
 import type { TimestepsSliceWriteStatus } from './timestepsSliceWriteStatus.ts';
 import type { WriteWarning } from './writeWarning.ts';
@@ -73,6 +74,8 @@ export interface TimestepsSliceWrite {
   restored_from?: string | null;
   status?: TimestepsSliceWriteStatus;
   copied_from?: CopiedFrom | null;
+  /** The workflow run and the step that saved this version, or null. */
+  authoring_step?: AuthoringStep | null;
   /**
      * What the version answered holds that a solve may not expect.
      * `part-year-investment`, located at `snapshot_weightings.objective`: the

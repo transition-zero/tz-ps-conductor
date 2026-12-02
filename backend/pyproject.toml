@@ -149,6 +149,9 @@ ignore = ["UP040", "UP046", "UP047"]
 
 [tool.mypy]
 strict = true
+# Checked as on Linux wherever it runs: CI checks there, and on Windows the POSIX-only
+# calls (resource, os.fork, signal.SIGKILL) would fail a commit.
+platform = "linux"
 # mutmut's copy of a package (`make mutation-check`), which git ignores and mypy does not,
 # and the parser `make grammar` generates, which is not ours to type.
 exclude = ["/mutants/", "libs/tz_ps_expressions/src/tz_ps_expressions/_generated/"]
