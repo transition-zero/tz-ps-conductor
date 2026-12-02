@@ -148,6 +148,12 @@ export interface KnownStatistics {
 	custom: ReadonlySet<string> | undefined;
 }
 
+/** Whether statistic column `name` may still be offered, as `known` does not rule it out. */
+export const mayOffer = (name: string, known: KnownStatistics) =>
+	(statisticKind(name) === "measure" ? known.measures : known.custom)?.has(
+		name,
+	) ?? true;
+
 /**
  * The columns of a saved view the type still has. A port family's member is judged by
  * its family, as it is listed only while a row or series holds it; a statistic is kept
@@ -159,11 +165,7 @@ export function savedColumns(
 	known: KnownStatistics,
 ): ReadonlySet<string> {
 	const kept = (name: string) => {
-		const kind = statisticKind(name);
-		if (kind !== undefined)
-			return (
-				(kind === "measure" ? known.measures : known.custom)?.has(name) ?? true
-			);
+		if (statisticKind(name) !== undefined) return mayOffer(name, known);
 		return (
 			description.fields.some((each) => each.name === name) ||
 			familyMember(description, name) !== undefined

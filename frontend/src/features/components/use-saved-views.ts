@@ -55,55 +55,51 @@ const storage: PersistStorage<Persisted> = {
 	removeItem: () => localStorage.removeItem(NAME),
 };
 
-// `stored`: what storage holds as last read, with this tab's own writes. `unsaved`: the
-// scopes this tab changed that the browser refused, shown here over `stored` while
-// storage still holds `base` for them.
-interface State {
-	stored: Views;
-	unsaved: Record<string, { views: SavedView[]; base: string }>;
-}
-
 const baseOf = (views: Views, key: string) =>
 	JSON.stringify(Object.hasOwn(views, key) ? views[key] : null);
 
-// Set while another tab's clear or removal of the views is read, which keeps nothing
-// this tab could not store.
-let cleared = false;
-
-export const useSavedViews = create<State>()(
-	persist(() => ({ stored: {}, unsaved: {} }) as State, {
+// What storage holds as last read, with this tab's own writes.
+export const useSavedViews = create<{ stored: Views }>()(
+	persist(() => ({ stored: {} as Views }), {
 		name: NAME,
 		version: VERSION,
 		storage,
 		partialize: ({ stored }) => ({ views: stored }),
 		merge: (persisted, current) => {
 			const views = (persisted as { views?: unknown } | undefined)?.views;
-			const stored =
-				typeof views === "object" && views !== null ? (views as Views) : {};
-			const unsaved = cleared
-				? {}
-				: Object.fromEntries(
-						Object.entries(current.unsaved).filter(
-							([key, { base }]) => baseOf(stored, key) === base,
-						),
-					);
-			return { ...current, stored, unsaved };
+			return {
+				...current,
+				stored:
+					typeof views === "object" && views !== null ? (views as Views) : {},
+			};
 		},
 	}),
 );
 
+// The scopes this tab changed that the browser refused, shown here over `stored` while
+// storage still holds `base` for them. Kept out of the persisted state, so recording one
+// is no write.
+const useUnsaved = create<Record<string, { views: SavedView[]; base: string }>>(
+	() => ({}),
+);
+
 // Rehydration from localStorage runs synchronously, so the state read after it is fresh.
-const reread = () => {
+// `cleared`: another tab cleared or removed the views, which keeps nothing unsaved.
+const reread = (cleared = false) => {
 	void useSavedViews.persist?.rehydrate();
-	return useSavedViews.getState();
+	const { stored } = useSavedViews.getState();
+	const unsaved = useUnsaved.getState();
+	const kept = Object.entries(unsaved).filter(
+		([key, { base }]) => !cleared && baseOf(stored, key) === base,
+	);
+	if (kept.length < Object.keys(unsaved).length)
+		useUnsaved.setState(Object.fromEntries(kept), true);
+	return stored;
 };
 
 // Another tab's save lands here before this tab writes over it; a null key is a clear.
 window.addEventListener("storage", (event) => {
-	if (event.key !== NAME && event.key !== null) return;
-	cleared = event.newValue === null;
-	reread();
-	cleared = false;
+	if (event.key === NAME || event.key === null) reread(event.newValue === null);
 });
 
 const NO_VIEWS: readonly SavedView[] = [];
@@ -131,7 +127,11 @@ function valid(views: unknown): readonly SavedView[] {
 	return kept;
 }
 
-const shown = ({ stored, unsaved }: State, key: string) =>
+const shown = (
+	stored: Views,
+	unsaved: ReturnType<typeof useUnsaved.getState>,
+	key: string,
+) =>
 	Object.hasOwn(unsaved, key)
 		? valid(unsaved[key]?.views)
 		: Object.hasOwn(stored, key)
@@ -144,41 +144,39 @@ const sameView = (a: SavedView, b: SavedView | undefined) =>
 	a.columns.length === b.columns.length &&
 	a.columns.every((column, index) => column === b.columns[index]);
 
-/** The views saved in this browser for a framework's component type, in the order saved. */
+/** In the order saved. */
 export function useTypeViews(
 	framework: string,
 	type: string,
 ): readonly SavedView[] {
 	const stored = useSavedViews((state) => state.stored);
-	const unsaved = useSavedViews((state) => state.unsaved);
+	const unsaved = useUnsaved();
 	return useMemo(
-		() => shown({ stored, unsaved }, keyOf(framework, type)),
+		() => shown(stored, unsaved, keyOf(framework, type)),
 		[stored, unsaved, framework, type],
 	);
 }
 
 // What storage holds now: another tab's save may not have reached this one yet.
-const fresh = (key: string) => shown(reread(), key);
+const fresh = (key: string) => shown(reread(), useUnsaved.getState(), key);
 
 // Writes the one scope over the others as storage holds them, never another scope this
 // tab could not store; answers whether storage took it.
 function write(key: string, views: SavedView[]): boolean {
-	const { stored, unsaved } = useSavedViews.getState();
+	const { stored } = useSavedViews.getState();
 	try {
-		// A refused write throws after the state is set, so the change is kept unsaved in
-		// the same, single write. Once storage takes it, the next read finds `base` gone.
-		useSavedViews.setState({
-			stored: { ...stored, [key]: views },
-			unsaved: { ...unsaved, [key]: { views, base: baseOf(stored, key) } },
-		});
-		return true;
+		useSavedViews.setState({ stored: { ...stored, [key]: views } });
 	} catch {
+		useUnsaved.setState({ [key]: { views, base: baseOf(stored, key) } });
 		toast.add({
 			title: t`This browser did not save the view.`,
 			type: "warning",
 		});
 		return false;
 	}
+	const { [key]: was, ...rest } = useUnsaved.getState();
+	if (was !== undefined) useUnsaved.setState(rest, true);
+	return true;
 }
 
 /**
@@ -243,15 +241,23 @@ export function renameView(
 }
 
 /**
- * Deletes `name`, with an Undo that puts it back before the view that followed it, or
- * after the one before it, while its name is free.
+ * Deletes `shown` where storage still holds it as it was shown, with an Undo that puts it
+ * back before the view that followed it, or after the one before it, while its name is
+ * free.
  */
-export function deleteView(framework: string, type: string, name: string) {
+export function deleteView(framework: string, type: string, shown: SavedView) {
 	const key = keyOf(framework, type);
 	const views = fresh(key);
-	const index = views.findIndex((each) => each.name === name);
+	const index = views.findIndex((each) => sameView(each, shown));
 	const view = views[index];
-	if (view === undefined) return;
+	const { name } = shown;
+	if (view === undefined) {
+		toast.add({
+			title: t`${name} no longer exists, so it was not deleted.`,
+			type: "warning",
+		});
+		return;
+	}
 	const deleted = write(
 		key,
 		views.filter((each) => each !== view),

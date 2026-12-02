@@ -1,6 +1,6 @@
 import { useRef } from "react";
 import { expect, test } from "vitest";
-import { act, renderWithQuery, screen } from "@/test/render";
+import { act, renderWithQuery, screen, within } from "@/test/render";
 import { Toaster, toast, useToastContainer } from "@/ui/toast";
 
 function Modal({ label }: { label: string }) {
@@ -9,7 +9,7 @@ function Modal({ label }: { label: string }) {
 	return <div ref={modal} role="dialog" aria-label={label} />;
 }
 
-test("toasts show on the page once two modals close, the first opened closing first", async () => {
+test("toasts stay in the modal still open when the one opened before it closes, and show on the page once both close", async () => {
 	// Arrange
 	const { rerender } = renderWithQuery(
 		<Toaster>
@@ -22,6 +22,14 @@ test("toasts show on the page once two modals close, the first opened closing fi
 			<Modal key="second" label="Second" />
 		</Toaster>,
 	);
+	act(() => {
+		toast.add({ title: "In the second" });
+	});
+	expect(
+		await within(screen.getByRole("dialog", { name: "Second" })).findByText(
+			"In the second",
+		),
+	).toBeVisible();
 
 	// Act
 	rerender(<Toaster>{null}</Toaster>);

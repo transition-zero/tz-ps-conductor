@@ -104,13 +104,13 @@ const WIND_SHARE: DerivedValueResults = {
 const CHOICE = "conductor.columns.pypsa/generators";
 const STORE = "conductor:column-views";
 
-function arrangeStatistics() {
+function arrangeStatistics({ custom = ["wind_share"] } = {}) {
 	const network = arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: ROWS },
 		outputs: { generators: SOLVED },
 		measures: MEASURES,
-		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		derivedValues: custom.map((name) => ({ name, expression: "x", unit: "%" })),
 		resultsRunId: "run-1",
 	});
 	server.use(
@@ -140,9 +140,10 @@ const failed = (detail: string) =>
 		},
 	);
 
-beforeEach(async () => {
+beforeEach(() => {
 	localStorage.clear();
-	await useSavedViews.persist.rehydrate();
+	// As another tab's clear, which also lets go of what this tab could not store.
+	window.dispatchEvent(new StorageEvent("storage", { key: null }));
 });
 
 function store(columns: string[]) {
@@ -310,5 +311,31 @@ test("Save keeps a chosen statistic the statistics read has not listed yet", asy
 				"pypsa:generators"
 			]?.[0]?.columns,
 		).toContain("statistic:wind_share"),
+	);
+});
+
+test("Save leaves out a chosen custom statistic the network, once read, does not have", async () => {
+	// Arrange
+	arrangeStatistics({ custom: [] });
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "statistic:wind_share"]));
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: /^View/ }));
+	const menu = within(await screen.findByRole("menu"));
+	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save view" }),
+	);
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
+				"pypsa:generators"
+			]?.[0]?.columns,
+		).toEqual(["bus"]),
 	);
 });

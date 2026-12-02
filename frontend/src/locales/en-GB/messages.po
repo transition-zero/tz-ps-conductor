@@ -1482,6 +1482,10 @@ msgstr "{name} is required"
 msgid "{name} isn't a .nc file. Drop only .nc files."
 msgstr "{name} isn't a .nc file. Drop only .nc files."
 
+#: src/features/components/use-saved-views.ts
+msgid "{name} no longer exists, so it was not deleted."
+msgstr "{name} no longer exists, so it was not deleted."
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."
 msgstr "{name} now has a newer version, so nothing was solved."
@@ -3534,6 +3538,10 @@ msgstr "Delete {count, plural, one {# network} other {# networks}}"
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Delete {count, plural, one {# project} other {# projects}}"
 msgstr "Delete {count, plural, one {# project} other {# projects}}"
+
+#: src/features/components/view-picker.tsx
+msgid "Delete {name}"
+msgstr "Delete {name}"
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
@@ -6498,6 +6506,10 @@ msgstr "Removed in your draft, drawn where it was saved"
 #: src/features/components/save-view-dialog.tsx
 msgid "Rename"
 msgstr "Rename"
+
+#: src/features/components/view-picker.tsx
+msgid "Rename {name}"
+msgstr "Rename {name}"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"

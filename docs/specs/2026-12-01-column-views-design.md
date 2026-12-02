@@ -99,16 +99,21 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 - **Store.** One localStorage key, `conductor:column-views`, shaped
   `{"<framework>:<type>": [{name, columns}]}`, through zustand `persist` with
   `version: 1` (`use-saved-views.ts`). An entry of another shape, a blank name, or a name
-  used before it in any case is left out on read. Views a newer version of the app stored
+  used before it in any case is left out on read, and is gone from storage once the next
+  write in that `<framework>:<type>` scope stores what was read. Views a newer version of the app stored
   are read as none and never written over: a save warns that it was not saved. Storage
   the browser blocks refuses each write the same way.
-- **Save** stores the columns the grid shows and lists, Name aside, and each statistic
-  the person chose though the statistics read has not listed it yet. It says
+- **Save** stores the columns the grid shows and lists, Name aside; each output or other
+  result column chosen though this version does not list it, as before a solve; and each
+  statistic chosen, unless the statistics read says the type or network has none of
+  that name. It says
   "Saved view <name>" in a polite toast, as the trigger may still name a built-in view.
 - **Names** are compared without case, and are at most 80 characters. A name the View
   menu gives a built-in view, or "Custom", is refused. A name already used asks before
   it replaces that view: the dialog says so and its button reads Replace. Rename onto
-  another view's name asks the same.
+  another view's name asks the same. A name the menu cuts short shows in full on hover,
+  and the Rename view and Delete view items are named "Rename <name>" and
+  "Delete <name>".
 - **Every write decides on what storage holds now,** not on what the tab last rendered,
   as another tab may have written since. Replace writes only where the view it would
   replace is still the one the person was asked about; otherwise it asks again. A rename
@@ -117,8 +122,11 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   write to storage, of its own `<framework>:<type>` scope over every other scope as
   storage holds it. A scope the browser refused to store is shown in this tab only, never
   written by a later save of another scope, and is let go once another tab changes that
-  scope or clears or removes the views.
-- **Delete** has an Undo, offered only where the browser stored the delete. It puts the
+  scope or clears or removes the views, or a later write of it is stored. An accepted
+  write records nothing of the kind, so a view another tab deletes stays deleted here.
+- **Delete** acts only on the view as the submenu showed it (same name and columns); one
+  another tab replaced or renamed, in case alone too, is not deleted, and a warning says
+  so. It has an Undo, offered only where the browser stored the delete. It puts the
   view back before the view that followed it, else after the one before it, else last,
   as either may be gone; it refuses, saying so, where a view has taken its name since.
   In Full view the toasts are drawn inside it, so Undo is inside the modal.

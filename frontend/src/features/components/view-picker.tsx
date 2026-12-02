@@ -46,13 +46,12 @@ export interface ViewPickerProps {
 	// reads Custom. Undefined until the grid's columns are known, naming no view.
 	matched: readonly PickedView[] | undefined;
 	entries: readonly ViewPickerEntry[];
-	// The type's saved views, which Rename view and Delete view list.
 	saved: readonly SavedView[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
 	onSave: SaveViewDialogProps["onSave"];
 	onRename: SaveViewDialogProps["onRename"];
-	onDelete: (name: string) => void;
+	onDelete: (view: SavedView) => void;
 }
 
 export function ViewPicker({
@@ -105,7 +104,9 @@ export function ViewPicker({
 					aria-describedby={reason === undefined ? undefined : described}
 					className="flex-col items-start gap-0 data-disabled:opacity-100"
 				>
-					<span className="max-w-full truncate opacity-50">{label}</span>
+					<span className="max-w-full truncate opacity-50" title={label}>
+						{label}
+					</span>
 					{reason !== undefined && (
 						<span id={described} className="text-xs text-muted-foreground">
 							{reason}
@@ -124,7 +125,9 @@ export function ViewPicker({
 					other: `${label}, # columns`,
 				})}
 			>
-				<span className="min-w-0 truncate">{label}</span>
+				<span className="min-w-0 truncate" title={label}>
+					{label}
+				</span>
 				<DropdownMenuShortcut
 					aria-hidden
 					className="me-5 tracking-normal tabular-nums"
@@ -139,12 +142,21 @@ export function ViewPicker({
 	);
 	const savedEntries = entries.filter((each) => isSaved(each.view));
 	const reset = entries.find((each) => each.view === "default");
-	const eachSaved = (label: string, act: (view: SavedView) => void) => (
+	const eachSaved = (
+		label: string,
+		itemLabel: (name: string) => string,
+		act: (view: SavedView) => void,
+	) => (
 		<DropdownMenuSub>
 			<DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
 			<DropdownMenuSubContent>
 				{saved.map((each) => (
-					<DropdownMenuItem key={each.name} onClick={() => act(each)}>
+					<DropdownMenuItem
+						key={each.name}
+						aria-label={itemLabel(each.name)}
+						title={each.name}
+						onClick={() => act(each)}
+					>
 						<span className="max-w-60 truncate">{each.name}</span>
 					</DropdownMenuItem>
 				))}
@@ -210,8 +222,12 @@ export function ViewPicker({
 					</DropdownMenuItem>
 					{saved.length > 0 && (
 						<>
-							{eachSaved(t`Rename view`, openDialog)}
-							{eachSaved(t`Delete view`, ({ name }) => onDelete(name))}
+							{eachSaved(
+								t`Rename view`,
+								(name) => t`Rename ${name}`,
+								openDialog,
+							)}
+							{eachSaved(t`Delete view`, (name) => t`Delete ${name}`, onDelete)}
 						</>
 					)}
 				</DropdownMenuContent>

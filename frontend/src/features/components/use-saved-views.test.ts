@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import {
-	saveView,
-	useSavedViews,
-	useTypeViews,
-} from "@/features/components/use-saved-views";
+import { saveView, useTypeViews } from "@/features/components/use-saved-views";
 import { act, renderHook } from "@/test/render";
 
 const STORE = "conductor:column-views";
@@ -37,9 +33,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-beforeEach(async () => {
+beforeEach(() => {
 	localStorage.clear();
-	await useSavedViews.persist.rehydrate();
+	// As another tab's clear, which also lets go of what this tab could not store.
+	window.dispatchEvent(new StorageEvent("storage", { key: null }));
 });
 
 test("a view this tab could not store rides on no later write, so another tab's views of that type stay", () => {
@@ -128,4 +125,31 @@ test("where the browser blocks storage from the start, a save warns that it was 
 	expect(added.mock.calls.map(([options]) => options.title)).toEqual([
 		"This browser did not save the view.",
 	]);
+});
+
+test("a view saved here and deleted in another tab stays deleted here, and a later save does not bring it back", () => {
+	// Arrange
+	otherTab({ "pypsa:generators": [] });
+	saveView("pypsa", "generators", "Mine", ["bus"]);
+	const { result } = renderHook(() => useTypeViews("pypsa", "generators"));
+
+	// Act
+	otherTab({ "pypsa:generators": [] });
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
+	act(() => {
+		saveView("pypsa", "generators", "Other", ["carrier"]);
+	});
+
+	// Assert
+	expect(result.current).toEqual([{ name: "Other", columns: ["carrier"] }]);
+	expect(stored()).toEqual({
+		"pypsa:generators": [{ name: "Other", columns: ["carrier"] }],
+	});
 });

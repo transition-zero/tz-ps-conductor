@@ -78,9 +78,10 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-beforeEach(async () => {
+beforeEach(() => {
 	localStorage.clear();
-	await useSavedViews.persist.rehydrate();
+	// As another tab's clear, which also lets go of what this tab could not store.
+	window.dispatchEvent(new StorageEvent("storage", { key: null }));
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 });
 
@@ -143,7 +144,10 @@ async function fromSubmenu(submenu: string, view: string) {
 	const menu = await openMenu();
 	await userEvent.click(menu.getByRole("menuitem", { name: submenu }));
 	const views = await screen.findByRole("menu", { name: submenu });
-	await userEvent.click(within(views).getByRole("menuitem", { name: view }));
+	const verb = submenu.split(" ")[0];
+	await userEvent.click(
+		within(views).getByRole("menuitem", { name: `${verb} ${view}` }),
+	);
 }
 
 async function typeRename(from: string, to: string) {
@@ -954,7 +958,7 @@ test("in Full view the Undo of a delete sits inside it, and brings the view back
 	await userEvent.click(
 		within(
 			await within(full).findByRole("menu", { name: "Delete view" }),
-		).getByRole("menuitem", { name: "Mine" }),
+		).getByRole("menuitem", { name: "Delete Mine" }),
 	);
 
 	// Act
@@ -1103,4 +1107,89 @@ test("a delete the browser refuses to store offers no Undo", async () => {
 	).toBeVisible();
 	expect(screen.queryByText("Deleted view Mine")).toBeNull();
 	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("Delete of a view another tab replaced with other columns deletes nothing, and says so", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Costs", columns: ["bus"] }] });
+	await open();
+	otherTab({
+		"pypsa:generators": [{ name: "Costs", columns: ["bus", "carrier"] }],
+	});
+
+	// Act
+	await fromSubmenu("Delete view", "Costs");
+
+	// Assert
+	expect(
+		await screen.findByText("Costs no longer exists, so it was not deleted."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Costs", columns: ["bus", "carrier"] },
+	]);
+	expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+});
+
+test("Delete of a view another tab renamed in case only deletes nothing, and says so", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "mine", columns: ["bus"] }] });
+	await open();
+	otherTab({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+
+	// Act
+	await fromSubmenu("Delete view", "mine");
+
+	// Assert
+	expect(
+		await screen.findByText("mine no longer exists, so it was not deleted."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Mine", columns: ["bus"] },
+	]);
+});
+
+test("Save keeps an output a version with no solve does not list", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p", { group: "operation", pairedInput: null }),
+			],
+		},
+		rows: { generators: ROWS },
+		outputs: { generators: NOT_SOLVED },
+	});
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom", "p"]));
+	await open();
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]?.[0]?.columns).toContain("p"),
+	);
+});
+
+test("a long saved name can be read in full where the menu cuts it short", async () => {
+	// Arrange
+	const name = "Every capacity and cost column for the offshore wind review";
+	await store({ "pypsa:generators": [{ name, columns: ["bus"] }] });
+	await open();
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(menu.getByRole("menuitem", { name: "Rename view" }));
+
+	// Assert
+	expect(
+		within(
+			menu.getByRole("menuitemcheckbox", { name: `${name}, 2 columns` }),
+		).getByTitle(name),
+	).toBeVisible();
+	const renames = await screen.findByRole("menu", { name: "Rename view" });
+	expect(
+		within(renames).getByRole("menuitem", { name: `Rename ${name}` }),
+	).toHaveAttribute("title", name);
 });

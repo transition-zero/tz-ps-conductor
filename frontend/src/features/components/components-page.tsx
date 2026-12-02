@@ -37,6 +37,7 @@ import {
 	COLUMN_VIEWS,
 	identityColumns,
 	matchingViews,
+	mayOffer,
 	savedColumns,
 	savedViewId,
 	viewColumns,
@@ -808,7 +809,6 @@ export function ComponentsPageCard({
 					reason: t`This type no longer has any of its columns.`,
 				},
 			];
-		savedChoices.set(view, kept);
 		const shows = new Set([...kept, ...pinned]);
 		const beyond = [...shows].filter((each) => !identity.has(each));
 		const reason =
@@ -818,6 +818,7 @@ export function ComponentsPageCard({
 					!solved && holdsResults(shows) && !holdsListedInput(shows)
 					? solveFirst
 					: undefined;
+		if (reason === undefined) savedChoices.set(view, kept);
 		return [
 			{ view, columns: reason === undefined ? shows : undefined, reason },
 		];
@@ -891,9 +892,15 @@ export function ComponentsPageCard({
 			framework,
 			type,
 			named,
-			// A chosen statistic is listed only once the statistics are read.
-			[...visible].filter(
-				(each) => listedNames.has(each) || isStatisticName(each),
+			// A result is listed only on a solved version, and a statistic only once the
+			// statistics are read.
+			[...visible].filter((each) =>
+				listedNames.has(each)
+					? true
+					: isStatisticName(each)
+						? mayOffer(each, knownStatistics)
+						: description.data !== undefined &&
+							isResultColumn(description.data, each),
 			),
 			replacing,
 		);
@@ -1641,7 +1648,7 @@ export function ComponentsPageCard({
 									onRename={(from, to, replacing) =>
 										renameView(framework, type, from, to, replacing)
 									}
-									onDelete={(named) => deleteView(framework, type, named)}
+									onDelete={(view) => deleteView(framework, type, view)}
 								/>
 								<ColumnChooser
 									container={full ? fullView : undefined}
