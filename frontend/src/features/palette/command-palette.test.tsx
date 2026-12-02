@@ -28,6 +28,7 @@ import {
 	vi,
 } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { draftsSettled, updateDraft } from "@/features/drafts/store";
 import { arrange, NETWORK } from "@/test/components";
 import {
 	act,
@@ -2279,10 +2280,11 @@ test("inside gb, its networks failing to load says so at once even where the app
 	);
 });
 
-function arrangeComponents() {
+function arrangeComponents(more: Record<string, string[]> = {}) {
 	const rows: Record<string, string[]> = {
 		buses: ["Bus_NI", "NI North", "NI South", "Scotland"],
 		generators: ["NI gas", "Wales wind"],
+		...more,
 	};
 	arrange({
 		rows: Object.fromEntries(
@@ -2319,9 +2321,9 @@ function arrangeComponents() {
 	return asked;
 }
 
-test("in a network, a type's name then some text finds that type's components alone, from one read of every name", async () => {
+test("in a network, a type's name then some text ranks that type's components first, then the whole text in every type, from one read of every name", async () => {
 	// Arrange
-	const asked = arrangeComponents();
+	const asked = arrangeComponents({ links: ["Bus NI - Scotland"] });
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: "Search" });
 	const dialog = await openWithKeys();
@@ -2336,7 +2338,12 @@ test("in a network, a type's name then some text finds that type's components al
 	await waitFor(() =>
 		expect(
 			found.getAllByRole("option").map((option) => option.textContent),
-		).toEqual(["NI NorthBuses", "NI SouthBuses", "Bus_NIBuses"]),
+		).toEqual([
+			"NI NorthBuses",
+			"NI SouthBuses",
+			"Bus_NIBuses",
+			"Bus NI - ScotlandLinks",
+		]),
 	);
 	expect(asked).toEqual([
 		["buses", "links", "transformers", "generators", "loads", "carriers"],
@@ -2379,7 +2386,7 @@ test("in a network, text alone finds names holding it in every type, those start
 	expect(types.getByRole("option").textContent).toBe("Generators20");
 });
 
-test("picking a component opens its type's table with its name cell focused once the palette closes", async () => {
+test("picking a component opens its type's table with its name cell focused and marked revealed until focus leaves the grid", async () => {
 	// Arrange
 	arrangeComponents();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
@@ -2403,6 +2410,97 @@ test("picking a component opens its type's table with its name cell focused once
 	await waitFor(() => expect(cell).toHaveFocus());
 	// The ring shows only for :focus-visible, which a click in the palette does not give.
 	expect(cell.closest("[data-grid]")).toHaveAttribute("data-revealed");
+
+	// Act
+	act(() => screen.getByRole("button", { name: "Search" }).focus());
+
+	// Assert
+	expect(cell.closest("[data-grid]")).not.toHaveAttribute("data-revealed");
+});
+
+test("in a network, the search finds the names the draft gives, not the saved ones, and opens the row the table shows", async () => {
+	// Arrange
+	arrangeComponents();
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [
+				{ op: "create", type: "buses", name: "NI East", body: {} },
+				{
+					op: "delete",
+					type: "buses",
+					name: "NI North",
+					cascade: false,
+					referrers: [],
+				},
+				{
+					op: "update",
+					type: "buses",
+					name: "NI South",
+					patch: { name: "NI Down" },
+					before: { name: "NI South" },
+				},
+			],
+		}));
+	});
+	await act(() => draftsSettled());
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI DownBuses", "NI EastBuses", "Bus_NIBuses"]),
+	);
+
+	// Act
+	await userEvent.click(found.getByRole("option", { name: /NI Down/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("NI South", "name")),
+		).toHaveFocus(),
+	);
+});
+
+test("in a network, the names read failing says Couldn't load this network's components., not Keep typing to retry.", async () => {
+	// Arrange
+	arrangeComponents();
+	server.use(
+		getGetComponentColumnsMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.has("attribute"))
+				return { version_id: "v7", limit: null, offset: 0, types: {} };
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
+	);
 });
 
 test("in a network, before typing, Components lists the types it holds above Recent", async () => {

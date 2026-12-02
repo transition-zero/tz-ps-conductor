@@ -3496,6 +3496,10 @@ msgid "Couldn't import {name}."
 msgstr "Couldn't import {name}."
 
 #: src/features/palette/command-palette.tsx
+msgid "Couldn't load this network's components."
+msgstr "Couldn't load this network's components."
+
+#: src/features/palette/command-palette.tsx
 msgid "Couldn't load this project's networks."
 msgstr "Couldn't load this project's networks."
 

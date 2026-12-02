@@ -23,9 +23,12 @@ import {
 	type ReactNode,
 	type RefObject,
 	useEffect,
+	useMemo,
 	useRef,
 	useState,
 } from "react";
+import { overlayRows } from "@/features/drafts/draft";
+import { useDraft } from "@/features/drafts/use-draft";
 import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
@@ -44,7 +47,12 @@ import {
 	same,
 } from "@/features/palette/recent-networks";
 import { useSpinDelay } from "@/features/palette/use-spin-delay";
-import { namesType, scopeSearch } from "@/features/palette/utils";
+import {
+	type Named,
+	namesType,
+	searchComponents,
+	type TypeNames,
+} from "@/features/palette/utils";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -268,19 +276,22 @@ function CommandPaletteBody({
 		enabled: network.data !== undefined,
 		retry: false,
 	});
-	const held =
-		network.data && declared.data
-			? declared.data.items
-					.filter(
-						({ url_token }) =>
-							(network.data.component_counts?.[url_token] ?? 0) > 0,
-					)
-					.sort(
-						(a, b) =>
-							a.display.section.rank - b.display.section.rank ||
-							a.display.rank - b.display.rank,
-					)
-			: undefined;
+	const held = useMemo(
+		() =>
+			network.data && declared.data
+				? declared.data.items
+						.filter(
+							({ url_token }) =>
+								(network.data.component_counts?.[url_token] ?? 0) > 0,
+						)
+						.sort(
+							(a, b) =>
+								a.display.section.rank - b.display.section.rank ||
+								a.display.rank - b.display.rank,
+						)
+				: undefined,
+		[network.data, declared.data],
+	);
 	// Every held type's names in one read, which the search then filters as typed.
 	const names = useQuery({
 		...getGetComponentColumnsQueryOptions(project ?? "", networkName ?? "", {
@@ -289,6 +300,32 @@ function CommandPaletteBody({
 		enabled: inNetwork && typing && held !== undefined && held.length > 0,
 		retry: false,
 	});
+	const draft = useDraft(project ?? "", networkName ?? "", inNetwork);
+	// The names the table shows, the draft over the saved read, lower-cased once per read.
+	const named = useMemo(
+		(): TypeNames[] | undefined =>
+			names.data &&
+			held?.map((type) => ({
+				type,
+				names: overlayRows(
+					draft,
+					type.url_token,
+					type.component_type,
+					(names.data.types[type.url_token]?.name ?? []).map((name) => ({
+						component_type: type.component_type,
+						name,
+					})),
+				)
+					.filter((row) => row.status !== "deleted")
+					.map(({ key, body: { name } }) => ({
+						type,
+						key,
+						name,
+						lower: name.toLowerCase(),
+					})),
+			})),
+		[names.data, held, draft],
+	);
 
 	const networkItem = (network: Network | NetworkSummary): Row => ({
 		value: JSON.stringify(["network", network.project, network.name]),
@@ -331,8 +368,8 @@ function CommandPaletteBody({
 				},
 			}),
 	});
-	const componentItem = (type: ComponentTypeSummary, component: string) => ({
-		value: JSON.stringify(["component", type.url_token, component]),
+	const componentItem = ({ type, key, name: component }: Named) => ({
+		value: JSON.stringify(["component", type.url_token, key]),
 		// The grid focuses the component's cell.
 		takesFocus: true,
 		content: (
@@ -350,9 +387,7 @@ function CommandPaletteBody({
 				name: networkName ?? "",
 				type: type.url_token,
 			};
-			useSaveVersion
-				.getState()
-				.goTo({ ...params, key: component, field: "name" });
+			useSaveVersion.getState().goTo({ ...params, key, field: "name" });
 			navigate({
 				to: "/projects/$project/networks/$name/components/$type",
 				params,
@@ -427,26 +462,12 @@ function CommandPaletteBody({
 
 	const componentGroups = (): Group[] => {
 		if (network.isError || declared.isError) return [];
-		const scope = scopeSearch(needle, held ?? []);
-		const text = scope.text.toLowerCase();
 		const found =
 			held?.length === 0
 				? []
-				: names.data &&
-					scope.types
-						.flatMap((type) =>
-							(names.data.types[type.url_token]?.name ?? [])
-								.filter((name) => name.toLowerCase().includes(text))
-								.map((name) => ({ type, name })),
-						)
-						// Stable, so each half keeps the types' order, then the names'.
-						.sort(
-							(a, b) =>
-								Number(!a.name.toLowerCase().startsWith(text)) -
-								Number(!b.name.toLowerCase().startsWith(text)),
-						)
-						.slice(0, LIMIT)
-						.map(({ type, name }) => componentItem(type, name));
+				: named && !names.isFetching
+					? searchComponents(named, needle, LIMIT).map(componentItem)
+					: undefined;
 		return [
 			{
 				heading: t`Component types`,
@@ -458,7 +479,9 @@ function CommandPaletteBody({
 				placeholders: 4,
 				withProject: true,
 				rows: found,
-				failed: names.isError ? searchFailed : undefined,
+				failed: names.isError
+					? t`Couldn't load this network's components.`
+					: undefined,
 			},
 		];
 	};

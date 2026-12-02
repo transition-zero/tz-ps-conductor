@@ -528,7 +528,7 @@ export function DataGrid<TRow>({
 			return;
 		pendingFocus.current = undefined;
 		// A target reached by a click elsewhere is not :focus-visible, which the theme
-		// needs to draw the ring; the next click in the grid takes this off.
+		// needs to draw the ring; a click in the grid, or focus leaving it, takes this off.
 		if (outcome === "focused") root.current?.setAttribute("data-revealed", "");
 		focusUsed.current?.();
 	}, []);
@@ -719,6 +719,10 @@ export function DataGrid<TRow>({
 			onPointerDownCapture={() =>
 				root.current?.removeAttribute("data-revealed")
 			}
+			onBlurCapture={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget))
+					event.currentTarget.removeAttribute("data-revealed");
+			}}
 			onPaste={
 				paste &&
 				((event) => {
