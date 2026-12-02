@@ -1169,3 +1169,29 @@ test("a column dropped on one component is put aside when the network moves to a
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
 });
+
+test("an earlier drop whose read ends after a later drop's does not replace it", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	let finish: (text: string) => void = () => {};
+	const slow = csv(["0.9", "0.9", "0.9"], "slow.csv");
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				finish = resolve;
+			}),
+	});
+	dropOnWindow([slow]);
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await dialog.findByText("g2.csv");
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(dialog.getByText("g2.csv")).toBeVisible();
+	expect(dialog.queryByText("slow.csv")).toBeNull();
+});

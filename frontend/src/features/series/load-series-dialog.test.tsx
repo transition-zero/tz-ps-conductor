@@ -1202,8 +1202,7 @@ async function moveTo(
 	queryClient: QueryClient,
 	version: string,
 	timesteps: string[],
-	// Whether the panel has already read the new version's series.
-	cached = true,
+	seriesRead = true,
 ) {
 	arrange({
 		fields: { generators: FIELDS },
@@ -1236,7 +1235,7 @@ async function moveTo(
 			}),
 		),
 	);
-	if (cached)
+	if (seriesRead)
 		queryClient.setQueryData(
 			seriesQueryOptions({
 				project: "gb",
@@ -1281,7 +1280,7 @@ test("a move to another version closes Load CSV in the panel and says so, so the
 	);
 });
 
-test("a file chosen before the time axis changes within the same version is cleared", async () => {
+test("the dialog's own reset clears a file when the axis it was read on changes under it", async () => {
 	// Arrange
 	const { dialog, queryClient } = await fitted();
 	const shifted = HOURLY.map((label, index) =>

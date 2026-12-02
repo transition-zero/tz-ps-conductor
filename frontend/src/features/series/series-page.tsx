@@ -463,7 +463,8 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
-	// A dropped file is fitted to the version it came at, so a move puts it aside.
+	// A slow read of an earlier drop must not replace a later drop.
+	const lastDrop = useRef<File>(undefined);
 	const [loading, setLoading] = useState<{
 		file: File;
 		version: string | undefined;
@@ -504,6 +505,7 @@ export function SeriesPage({
 					accept: [".csv"],
 					onDrop: (drop) => {
 						const [only] = drop.files;
+						lastDrop.current = only;
 						if (
 							only === undefined ||
 							drop.files.length !== 1 ||
@@ -517,6 +519,7 @@ export function SeriesPage({
 							return;
 						}
 						void only.text().then((text) => {
+							if (lastDrop.current !== only) return;
 							if (isOneColumn(text, axis))
 								setLoading({ file: only, version: rowsVersion });
 							else openSheet(only);
