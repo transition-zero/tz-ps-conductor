@@ -172,6 +172,9 @@ function LoadSeriesContent({
 	const form = useForm({
 		defaultValues,
 		onSubmit: async ({ value }) => {
+			// The form counts as submitting before this runs, so the reset below skips a
+			// move made in that gap; this catches it.
+			if (readOn.current !== basis) return;
 			const column = fittedColumn(value);
 			if (column === undefined) return;
 			if (onTake !== undefined) {
@@ -239,14 +242,14 @@ function LoadSeriesContent({
 		message: string;
 		at: LoadValues;
 	}>();
-	// A file is fitted to the version and axis it was read on; a move clears it rather
-	// than fit it again unseen.
 	const basis = useMemo(
 		() => JSON.stringify([version, axisFingerprint(timesteps)]),
 		[version, timesteps],
 	);
 	const readOn = useRef(basis);
 	const submittingNow = useStore(form.store, (each) => each.isSubmitting);
+	// Not while submitting: reset() clears isSubmitting, which would unlock the dialog
+	// while its write is still pending.
 	useEffect(() => {
 		if (readOn.current === basis || submittingNow) return;
 		readOn.current = basis;

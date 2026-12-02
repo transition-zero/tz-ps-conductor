@@ -1277,19 +1277,24 @@ test("a file chosen before the network moves to another version is cleared, so i
 	expect(
 		dialog.getByRole("button", { name: "Load into draft" }),
 	).toBeDisabled();
-	expect(await stored()).toBeUndefined();
 });
 
-test("a file chosen before the network moves to a version on another time axis is cleared", async () => {
+test("a file chosen before the time axis changes within the same version is cleared", async () => {
 	// Arrange
 	const { dialog, queryClient } = await fitted();
+	const shifted = HOURLY.map((label, index) =>
+		index === 3 ? "2030-01-01 03:30" : label,
+	);
 
 	// Act
-	await moveTo(queryClient, "v8", [...HOURLY, "2030-01-01 07:00"]);
+	await moveTo(queryClient, "v7", shifted);
 
 	// Assert
 	expect(await dialog.findByText(MOVED)).toBeVisible();
 	expect(dialog.queryByText("wind.csv")).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
 });
 
 test("the same version read again keeps the file", async () => {

@@ -463,7 +463,19 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
-	const [loading, setLoading] = useState<File>();
+	// A dropped file is fitted to the version it came at, so a move puts it aside.
+	const [loading, setLoading] = useState<{
+		file: File;
+		version: string | undefined;
+	}>();
+	useEffect(() => {
+		if (loading === undefined || loading.version === rowsVersion) return;
+		setLoading(undefined);
+		toast.add({
+			title: t`The network moved to another version or time axis, so the file was cleared. Choose it again.`,
+			type: "warning",
+		});
+	}, [loading, rowsVersion, t]);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
 		setLoading(undefined);
@@ -505,7 +517,8 @@ export function SeriesPage({
 							return;
 						}
 						void only.text().then((text) => {
-							if (isOneColumn(text, axis)) setLoading(only);
+							if (isOneColumn(text, axis))
+								setLoading({ file: only, version: rowsVersion });
 							else openSheet(only);
 						});
 					},
@@ -598,22 +611,25 @@ export function SeriesPage({
 									if (!next) setSheet(undefined);
 								}}
 							/>
-							{canImport && one !== undefined && loading !== undefined && (
-								<SeriesPageLoad
-									key={one.key}
-									project={project}
-									network={name}
-									version={rows.data.version_id}
-									type={type}
-									field={field}
-									row={one}
-									savedSteps={stepsOf(inputSeries, field.name, one.key)}
-									timesteps={timesteps}
-									file={loading}
-									onRefuse={refuseLoad}
-									onClose={closeLoad}
-								/>
-							)}
+							{canImport &&
+								one !== undefined &&
+								loading !== undefined &&
+								loading.version === rowsVersion && (
+									<SeriesPageLoad
+										key={one.key}
+										project={project}
+										network={name}
+										version={rows.data.version_id}
+										type={type}
+										field={field}
+										row={one}
+										savedSteps={stepsOf(inputSeries, field.name, one.key)}
+										timesteps={timesteps}
+										file={loading.file}
+										onRefuse={refuseLoad}
+										onClose={closeLoad}
+									/>
+								)}
 						</>
 					)}
 				{field !== undefined && rows.data !== undefined && (

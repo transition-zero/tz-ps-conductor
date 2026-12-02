@@ -1,3 +1,4 @@
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
@@ -79,14 +80,14 @@ const PAGE = `${NETWORK}/components/generators/series?attribute=p_max_pu`;
 
 async function open(location = PAGE) {
 	const user = userEvent.setup();
-	await renderWithRouter({ initialLocation: location });
+	const { queryClient } = await renderWithRouter({ initialLocation: location });
 	const grid = await screen.findByRole("grid", { name: "Values" });
 	await waitFor(() =>
 		expect(
 			within(grid).getByTestId(gridTestId.cell("1", "c:G2")),
 		).toHaveTextContent("0.5"),
 	);
-	return { user, grid };
+	return { user, grid, queryClient };
 }
 
 const csv = (lines: readonly string[], name = "sheet.csv") =>
@@ -1134,4 +1135,38 @@ test("a component whose name holds a time word takes a timed paste as cell edits
 	expect(await storedSeries()).toEqual({
 		generators: { p_max_pu: { "night time wind": { "0": "0.1", "1": "0.2" } } },
 	});
+});
+
+test("a column dropped on one component is put aside when the network moves to another version before the load", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await dialog.findByText("g2.csv");
+
+	// Act
+	const rows = ["G1", "G2", "G3"].map(generator);
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: rows,
+			total: rows.length,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"The network moved to another version or time axis, so the file was cleared. Choose it again.",
+		),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	expect(await storedValues()).toBeUndefined();
 });
