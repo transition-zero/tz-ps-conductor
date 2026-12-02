@@ -212,6 +212,43 @@ def test_a_keyed_retry_naming_a_version_answers_the_first_run_after_it_stops_bei
     assert retried.run_id == first.run_id
 
 
+def test_a_keyed_retry_after_the_workflow_is_saved_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A run takes the version that is current when it starts, so the comparison must leave
+    the stored version out: it refused the retry for a change the caller did not make."""
+    # Arrange
+    first = _store(workflows)
+    started = first.run(base=base, idempotency_key="retry-3")
+    workflows.save(
+        _build().add_variable("note", str, default=""),
+        title="Second",
+        expected_version_id=first.version.version_id,
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run(base=base, idempotency_key="retry-3")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def test_a_value_the_type_only_takes_after_a_conversion_is_refused(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A value a route took from JSON went through a lax conversion before the strict check,
+    so ``"20"`` reached a float variable as ``20.0`` and the check never saw the string."""
+    # Arrange
+    stored = _store(workflows)
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        stored.run(base=base, step_mw="20")
+
+    assert "step_mw" in str(refused.value)
+    assert get_workflow_run_store().list() == []
+
+
 def test_a_run_of_a_stored_workflow_runs_to_its_end(
     workflows: ProjectWorkflows, base: NetworkRef
 ) -> None:

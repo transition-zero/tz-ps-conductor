@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import Any
+from typing import Any, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
 from tz_ps_datawarehouse import NetworkNotFoundError, ProjectNotFoundError
@@ -71,6 +71,9 @@ def parse_run_values(
     }
 
 
+_REF: Final = TypeAdapter(NetworkRef)
+
+
 def _build_adapter(variable: Variable) -> TypeAdapter[Any]:
     return TypeAdapter(variable.value_type)
 
@@ -138,18 +141,20 @@ def _build_network_ref(name: str, value: object) -> NetworkRef:
 
 
 def _build_current_value(variable: Variable, given: Mapping[str, object]) -> object:
-    value = _parse_json_value(variable, _get_given_value(variable, given))
+    value = _get_given_value(variable, given)
     if variable.value_type is not NetworkRef:
         return _validate_plain_value(variable, value)
-    return _get_current_network(variable, _build_network_ref(variable.name, value))
+    return _get_current_network(variable, _build_network_ref(variable.name, _parse_ref(value)))
 
 
-def _parse_json_value(variable: Variable, value: object) -> object:
-    """A value the HTTP route took from JSON becomes the variable's own type, so a mapping
-    becomes a ``NetworkRef``. A value the type refuses is answered unchanged, so the checks
-    below raise this package's own error rather than pydantic's."""
+def _parse_ref(value: object) -> object:
+    """A network a route took from JSON arrives as a mapping, which becomes a ``NetworkRef``.
+    Only a network: a plain value must reach the strict check as the caller sent it, or the
+    lax conversion here would take ``"20"`` for a float and ``"yes"`` for a bool. A value
+    the type refuses is answered unchanged, so the check raises this package's own error
+    rather than pydantic's."""
     try:
-        return _build_adapter(variable).validate_python(value)
+        return _REF.validate_python(value)
     except ValidationError:
         return value
 
