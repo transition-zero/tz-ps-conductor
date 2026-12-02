@@ -718,6 +718,30 @@ and a preset is a separate feature.
   recorded where the built-in is declared, and getting it wrong stores a number worked out
   from a measure that read nothing. The safe answer is the one in place. Size: one field on
   `Measure`, its three built-in declarations and the predicate: about 30 lines.
+- **An empty answer and "not worked out" are stored the same way, for a reduction that
+  marks an empty answer unheld.** `sum` over nothing answers a held zero, which decision 7
+  tells from a true zero by `held_cells`. `max` and `mean` over nothing answer unheld, so
+  the hook stores `{value: null, held_cells: 0}`, which is the marker of decision 10. A
+  version with no lines therefore has its `peak_line_loading` worked out again on every
+  pass of the filling job, and records no failure. Telling the two apart needs a third
+  state in the stored object, which decision 12 settles, so it is the owner's call. The
+  filling job of part 3 is where it is seen. Size: one field on the stored object, its
+  reader on each side, and the job's selection: about 70 lines.
+- **The cell cap bounds what a figure's grid holds, not what the read materialises.** A
+  timestep slice is counted at its new width while the parent's parquet series is read at
+  its full width, and the inline fallback builds an array for each series in the document
+  before it filters to the identities the figure asked for. Both can hold more than
+  `MAX_EXPRESSION_CELLS` values for a figure that passed the check. Size: the identity
+  filter moves ahead of the array build, and the slice reads only the kept rows: about 50
+  lines in `_figures.py`.
+- **A figure's own scratch work can fail a JSON write.** `_build_document_with_figures`
+  makes a temporary directory and copies the run values into it before anything asks
+  whether a figure reads a measure, and `_write_document` then copies the same object
+  again. An `OSError` from either reaches the caller outside the figure refusal. Size: a
+  predicate over the framework's figures, and the copy moved behind it: about 30 lines.
+- **The rule for which component types a measure covers is written twice,**
+  in `cell_counts._is_covered` and in `value_queries._list_component_types`. Size: one of
+  them calls the other, about 15 lines.
 - **`calculate_figure` reports the held cells of the last reduction to finish,** not the
   outermost one, so `sum(A) + sum(B)` counts only `B`. No figure of that shape is declared.
   Size: about 20 lines in `evaluation.py` and a test.

@@ -68,7 +68,12 @@ from tz_ps_expressions.problems import (
     list_quantity_match_counts,
     list_syntax_problems,
 )
-from tz_ps_expressions.reads import has_a_measure_read, has_a_series_read, is_over_time
+from tz_ps_expressions.reads import (
+    has_a_measure_read,
+    has_a_series_read,
+    is_over_time,
+    list_measure_reads,
+)
 from tz_ps_expressions.version_values import (
     RunValuesReader,
     SeriesValuesReader,
@@ -135,6 +140,7 @@ __all__ = [
     "list_form_problems",
     "list_framework_built_ins",
     "list_framework_figures",
+    "list_measure_reads",
     "list_framework_measures",
     "list_quantity_match_counts",
     "list_syntax_problems",

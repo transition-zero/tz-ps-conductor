@@ -98,6 +98,7 @@ from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     RUN_VALUES_FILE,
     copy_run_values,
+    read_computed_measures,
     read_measure_failures,
     read_run_value_names,
     read_run_value_table,
@@ -723,6 +724,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if run_values is None
             else lambda query: read_run_value_table(run_values, save.document, query, self._limits),
             fills_results=_holds_results(save),
+            computed_measures=read_computed_measures(run_values, self._limits),
         )
         return replace(save, document=document)
 

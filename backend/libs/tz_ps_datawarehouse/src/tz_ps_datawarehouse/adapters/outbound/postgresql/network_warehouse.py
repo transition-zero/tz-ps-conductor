@@ -293,12 +293,14 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     ) -> VersionInfo:
         validate_version_text(title, description)
         incoming = await asyncio.to_thread(build_incoming_model, network)
+        # Off the loop, as the parse above is: this reads every series of the model.
+        metadata = await asyncio.to_thread(_build_metadata_with_figures, network, incoming.document)
         fields = replace(
             build_fields(incoming.document, title, description),
             copied_from=copied_from,
             authoring_import_id=authoring_import_id,
             authoring_step=authoring_step,
-            metadata=_build_metadata_with_figures(network, incoming.document),
+            metadata=metadata,
         )
         content = incoming.content
         change = Change(

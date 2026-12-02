@@ -95,6 +95,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._run_values import (
     copy_run_values,
+    read_computed_measures,
     read_measure_failures,
     read_run_value_names,
     read_run_value_table,
@@ -643,11 +644,11 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             # alone. Only a derived values change also keeps the parent's run values and
             # its result figures; every other such save cleared the results.
             document = self._build_document_with_figures(
-                WrittenSeries(document, carried_from=self._build_stored_series(payload, path)),
-                run_values=None,
-                fills_results=False,
                 # The series this version keeps in place are the parent's, and no reader
                 # here reaches them: a figure over one would take the framework default.
+                WrittenSeries(document),
+                run_values=None,
+                fills_results=False,
                 reads_series=False,
             )
             self._write_document_onto_held_partitions(
@@ -976,6 +977,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                     copied, series.document, query, self._limits
                 ),
                 fills_results=fills_results,
+                computed_measures=read_computed_measures(copied, self._limits),
             )
 
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:

@@ -282,7 +282,7 @@ def _read_measure_groups(
     timestep_count = len(record.timesteps)
     filters: dict[str, frozenset[str]] = {}
     if selection is None:
-        matched = _calculate_component_counts(measure, record)
+        matched = _calculate_component_count(measure, record)
     else:
         names = values.list_matches(selection)
         matched = len(names)
@@ -382,7 +382,7 @@ def _calculate_cell_count(
     )
 
 
-def _calculate_component_counts(measure: Measure, record: NetworkRecord) -> int:
+def _calculate_component_count(measure: Measure, record: NetworkRecord) -> int:
     return sum(record.component_counts[held] for held in _list_component_types(measure, record))
 
 

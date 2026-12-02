@@ -3,6 +3,7 @@ guard on the current version."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -257,6 +258,17 @@ async def create_version(
     return await write_figures(connection, key, parent, row)
 
 
+def _build_figures_of_version(
+    key: NetworkKey, row: Row[Any], components: Sequence[Row[Any]], values: Sequence[Row[Any]]
+) -> dict[str, str]:
+    return build_figure_metadata(
+        build_document_without_series(key, row, components, values),
+        read_series=None,
+        read_run_values=None,
+        fills_results=row.status == NetworkStatus.SUCCEEDED.value,
+    )
+
+
 async def write_figures(
     connection: AsyncConnection, key: NetworkKey, parent: VersionAt, row: Row[Any]
 ) -> Row[Any]:
@@ -270,12 +282,9 @@ async def write_figures(
     lineage = build_child_lineage(parent.lineage, row)
     components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
     values = (await connection.execute(build_values_in_version_without_series_query(lineage))).all()
-    figures = build_figure_metadata(
-        build_document_without_series(key, row, components, values),
-        read_series=None,
-        read_run_values=None,
-        fills_results=row.status == NetworkStatus.SUCCEEDED.value,
-    )
+    # Off the loop, as every other parse in this adapter is: the engine runs over every
+    # component of the version, inside the save's open transaction.
+    figures = await asyncio.to_thread(_build_figures_of_version, key, row, components, values)
     if not figures:
         return row
     statement = (

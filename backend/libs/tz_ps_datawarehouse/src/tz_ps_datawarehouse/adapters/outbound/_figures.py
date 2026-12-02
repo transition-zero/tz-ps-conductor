@@ -24,6 +24,7 @@ from tz_ps_expressions import (
     has_a_measure_read,
     has_a_series_read,
     list_framework_figures,
+    list_measure_reads,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -71,6 +72,26 @@ def build_figure_key(name: str) -> str:
     return f"{_FIGURE_PREFIX}{name}"
 
 
+def find_stored_figure(text: str) -> StoredFigure | None:
+    """None for text no release of this code wrote, so a reader shows a dash rather than
+    failing on a value another version of the shape left behind."""
+    try:
+        held = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
+        return None
+    value = held.get("value")
+    if value is not None and not isinstance(value, (int, float)):
+        return None
+    count = held.get("held_cells")
+    return StoredFigure(
+        None if value is None else float(value),
+        int(count) if isinstance(count, int) else 0,
+        str(held["hash"]),
+    )
+
+
 @dataclass(frozen=True)
 class StoredFigure:
     """One figure as the version's metadata holds it. ``value`` is None for a figure the
@@ -91,26 +112,6 @@ class StoredFigure:
             allow_nan=False,
         )
 
-    @classmethod
-    def parse(cls, text: str) -> StoredFigure | None:
-        """None for text no release of this code wrote, so a reader shows a dash rather
-        than failing on a value another version of the shape left behind."""
-        try:
-            held = json.loads(text)
-        except (TypeError, ValueError):
-            return None
-        if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
-            return None
-        value = held.get("value")
-        if value is not None and not isinstance(value, (int, float)):
-            return None
-        count = held.get("held_cells")
-        return cls(
-            None if value is None else float(value),
-            int(count) if isinstance(count, int) else 0,
-            str(held["hash"]),
-        )
-
 
 def build_document_with_figures(
     document: Mapping[str, Any],
@@ -118,6 +119,7 @@ def build_document_with_figures(
     read_series: SeriesValuesReader | None,
     read_run_values: RunValuesReader | None,
     fills_results: bool,
+    computed_measures: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """``document`` with each figure its framework provides in its metadata, as the stored
     network document the version will hold.
@@ -137,6 +139,7 @@ def build_document_with_figures(
             read_series=read_series,
             read_run_values=read_run_values,
             fills_results=fills_results,
+            computed_measures=computed_measures,
         ),
     }
     built[_METADATA] = metadata
@@ -149,6 +152,7 @@ def build_figure_metadata(
     read_series: SeriesValuesReader | None,
     read_run_values: RunValuesReader | None,
     fills_results: bool,
+    computed_measures: frozenset[str] | None = None,
 ) -> dict[str, str]:
     """One metadata entry for each figure this write fills.
 
@@ -175,6 +179,7 @@ def build_figure_metadata(
         values.build_without_results(),
         has_series=read_series is not None,
         has_measures=read_run_values is not None,
+        computed_measures=computed_measures,
     )
     counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
@@ -182,7 +187,7 @@ def build_figure_metadata(
     for figure in wanted:
         if figure.is_result_figure and not fills_results:
             continue
-        stored = _build_stored_figure(figure, sources, framework, steps, counts)
+        stored = _find_stored_figure(figure, sources, framework, steps, counts)
         if stored is not None:
             built[build_figure_key(figure.name)] = stored.encode()
     return built
@@ -193,7 +198,7 @@ def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
     held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
     if not isinstance(held, str):
         return False
-    stored = StoredFigure.parse(held)
+    stored = find_stored_figure(held)
     return stored is not None and stored.expression_hash == figure.hash_expression()
 
 
@@ -212,19 +217,26 @@ class _FigureSources:
     without_results: VersionValues
     has_series: bool
     has_measures: bool
+    computed_measures: frozenset[str] | None = None
+    """The measures the write's run values record as computed, or None where the write
+    cannot say. A measure outside the set read nothing."""
 
-    def find(self, figure: Figure) -> VersionValues:
+    def build_source(self, figure: Figure) -> VersionValues:
         return self.solved if figure.is_result_figure else self.without_results
 
     def can_answer(self, expression: Expression, figure: Figure) -> bool:
         """Whether this write reads everything the figure names. A write that holds the
         document alone answers a figure over the document alone."""
-        if not self.has_series and has_a_series_read(expression, self.find(figure)):
+        if not self.has_series and has_a_series_read(expression, self.build_source(figure)):
             return False
-        return self.has_measures or not has_a_measure_read(expression)
+        if not self.has_measures:
+            return not has_a_measure_read(expression)
+        if self.computed_measures is None:
+            return True
+        return list_measure_reads(expression) <= self.computed_measures
 
 
-def _build_stored_figure(
+def _find_stored_figure(
     figure: Figure,
     sources: _FigureSources,
     framework: str,
@@ -233,7 +245,7 @@ def _build_stored_figure(
 ) -> StoredFigure | None:
     """None for a figure this write leaves as the document holds it."""
     digest = figure.hash_expression()
-    source = sources.find(figure)
+    source = sources.build_source(figure)
     try:
         expression = parse_derived_value(figure.expression)
         if not sources.can_answer(expression, figure):
@@ -283,7 +295,7 @@ def _calculate_stored_figure(
         return StoredFigure(None, answer.held_cells, digest)
     value = float(cells.values[0][0])
     if not math.isfinite(value):
-        # JSON holds no infinity, and `encode` runs outside the refusal below, so a
+        # JSON holds no infinity, and the caller encodes outside its own refusal, so a
         # non-finite value here would fail the whole version write.
         logger.warning("figure %r answers %s, which no stored figure holds", figure.name, value)
         return StoredFigure(None, 0, digest)
@@ -345,12 +357,18 @@ class WrittenSeries:
         }
 
     def _list_identities(self) -> list[SeriesIdentity]:
-        return [
+        """The document names the series it carries itself, and a solver's topology
+        document names none of the series it wrote: `build_output_document` leaves each one
+        to the parquet, which the writer discovers after this runs. So the incoming reader
+        is asked for its own identities as well."""
+        held = [
             identity
             for parameter in self.document.get(_PARAMETERS) or []
             if is_a_series(parameter)
             if (identity := build_parameter_identity(parameter)) not in self.removed
         ]
+        incoming = () if self.incoming is None else self.incoming.read_lengths()
+        return list(dict.fromkeys([*held, *(key for key in incoming if key not in self.removed)]))
 
     def _read_inline(self) -> dict[SeriesIdentity, FloatArray]:
         """A series short enough to stay in the document holds its own numbers there."""
@@ -381,4 +399,5 @@ __all__ = [
     "build_document_with_figures",
     "build_figure_key",
     "build_figure_metadata",
+    "find_stored_figure",
 ]

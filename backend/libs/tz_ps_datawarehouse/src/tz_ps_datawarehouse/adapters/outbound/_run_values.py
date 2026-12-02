@@ -216,6 +216,16 @@ def _read_failures(connection: duckdb.DuckDBPyConnection, path: Path) -> dict[st
     }
 
 
+def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset[str]:
+    """Each measure the file records as computed, including one that yielded no rows. A
+    measure outside this set read nothing, so a figure over it is not worked out rather
+    than a number summed from no cells."""
+    if path is None or not path.is_file():
+        return frozenset()
+    with _open_connection(limits) as connection:
+        return frozenset(_read_computed_measures(connection, path))
+
+
 def read_run_value_table(
     path: Path | None, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
 ) -> RunValueTable:

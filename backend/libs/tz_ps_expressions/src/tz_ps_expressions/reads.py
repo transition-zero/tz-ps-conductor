@@ -32,10 +32,20 @@ def has_a_measure_read(expression: Expression) -> bool:
     )
 
 
+def list_measure_reads(expression: Expression) -> frozenset[str]:
+    """Each measure it calls by name. A built-in is left out: a solver records the measures
+    it computed, never the built-ins an engine works out from them."""
+    return frozenset(
+        call.function
+        for call in iterate_calls(expression)
+        if find_measure(call.function) is not None
+    )
+
+
 def is_over_time(quantity: Quantity, source: ValueSource) -> bool:
     """Whether the attribute the quantity names holds one value for each timestep."""
     facts = find_attribute_facts(quantity, source)
     return facts is not None and facts.is_over_time
 
 
-__all__ = ["has_a_measure_read", "has_a_series_read", "is_over_time"]
+__all__ = ["has_a_measure_read", "has_a_series_read", "is_over_time", "list_measure_reads"]

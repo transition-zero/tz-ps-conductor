@@ -7,7 +7,7 @@ hook's behaviour rather than the registry this repository happens to ship.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import numpy as np
@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     PutComponent,
     SeriesChange,
     SnapshotWeightingsChange,
+    SolveResult,
 )
 from tz_ps_datawarehouse.adapters.outbound import _figures
 from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
@@ -36,6 +37,7 @@ from tz_ps_models import (
     ObjectKey,
     Parameter,
     ProjectModel,
+    RunAttempt,
     SeriesIdentity,
     ValueKind,
 )
@@ -312,8 +314,6 @@ class TestTheWriteThatStoresAFigure:
     def test_a_grouped_figure_is_not_stored_yet(
         self, warehouse: NetworkWarehouse, declared: list[Figure]
     ) -> None:
-        """This write stores no grouped figure, and leaves it out rather
-        than storing a scalar for it."""
         # Arrange
         declared.append(BY_CARRIER)
 
@@ -364,6 +364,84 @@ class TestTheWriteThatStoresAFigure:
             "hash": CAPACITY.hash_expression(),
             "rows": None,
         }
+
+    def test_a_run_publish_reads_the_series_and_the_measure_its_handover_carries(
+        self,
+        warehouse: NetworkWarehouse,
+        declared: list[Figure],
+        build_solved_handover: Callable[..., Any],
+        keeps_run_values: bool,
+        reads_a_series_at_a_write: bool,
+        record_run: Callable[[str], None],
+        count: int,
+    ) -> None:
+        """A solver names none of the series it wrote in its topology document, so the hook
+        has to ask the incoming parquet for its own identities. The measure comes from the
+        handover's run values, which is the one path that fills a figure from a run."""
+        # Arrange
+        declared.append(SUPPLIED)
+        record_run("run-1")
+        parent = warehouse.get_record(KEY).version.version_id
+        supplied: list[tuple[Any, ...]] = [
+            ("measure", "supply", "Generator", "gas", None, None, 900.0)
+        ]
+        supplied += [
+            ("measure", "supply", "Generator", "gas", None, index, 900.0 / count)
+            for index in range(count)
+        ]
+        solved = build_solved_handover(
+            status=NetworkStatus.SUCCEEDED,
+            series={"p": tuple(4.0 for _ in range(count))},
+            timesteps=tuple(f"t{index}" for index in range(count)),
+            run_values=supplied,
+            computed_measures=("supply",),
+        )
+
+        # Act
+        warehouse.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), solved.handover),
+            "results",
+            parent_version_id=parent,
+        )
+
+        # Assert
+        stored = _read_figures(warehouse)
+        assert stored["dispatch"]["value"] == (4.0 * count if reads_a_series_at_a_write else None)
+        assert stored["supplied"]["value"] == (pytest.approx(900.0) if keeps_run_values else None)
+
+    def test_a_run_whose_values_computed_no_measure_leaves_the_figure_over_it(
+        self,
+        warehouse: NetworkWarehouse,
+        declared: list[Figure],
+        build_solved_handover: Callable[..., Any],
+        record_run: Callable[[str], None],
+        count: int,
+    ) -> None:
+        """A run values file exists and records that it computed another measure, so the
+        one this figure names read nothing. Summing no cells would store a held zero under
+        the current hash, which no later pass revisits (decision 24)."""
+        # Arrange
+        declared.append(SUPPLIED)
+        record_run("run-1")
+        parent = warehouse.get_record(KEY).version.version_id
+        solved = build_solved_handover(
+            status=NetworkStatus.SUCCEEDED,
+            timesteps=tuple(f"t{index}" for index in range(count)),
+            run_values=[("measure", "revenue", "Generator", "gas", None, None, 70.0)],
+            computed_measures=("revenue",),
+        )
+
+        # Act
+        warehouse.update(
+            KEY,
+            SolveResult(RunAttempt(run_id="run-1", attempt_id="job-1"), solved.handover),
+            "results",
+            parent_version_id=parent,
+        )
+
+        # Assert
+        assert _read_figures(warehouse)["supplied"]["value"] is None
 
     def test_a_series_write_moves_a_figure_that_reads_that_series(
         self, warehouse: NetworkWarehouse, count: int, reads_a_series_at_a_write: bool
