@@ -185,7 +185,7 @@ Feature: Choosing how a run is solved
   Scenario: A raw solver option that could write to the server's disk is refused, and no run starts
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" with the dispatch components
-    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-composer-solution.txt"}}'
+    When a run is submitted for "acme"/"baseline" with solve params '{"solver_options": {"write_solution_to_file": true, "solution_file": "/tmp/tz-ps-conductor-solution.txt"}}'
     Then the API answers 422
     And the problem is a "invalid-solve-params"
     And the refusal locates "body.solve_params.solver_options.solution_file", "body.solve_params.solver_options.write_solution_to_file" in that order

@@ -10,7 +10,7 @@ as Layout does below.
 ## Layout
 
 ```
-tz-ps-composer/
+tz-ps-conductor/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
   frontend-sdk/  # the API SDK and expression language the frontend depends on (pnpm +

@@ -3,7 +3,7 @@
 # labels.sh migrate  move bug -> type:bug and enhancement -> type:feature, then delete both
 set -euo pipefail
 
-repo=transition-zero/tz-ps-composer
+repo=transition-zero/tz-ps-conductor
 here=$(cd "$(dirname "$0")" && pwd)
 
 ensure() {

@@ -28,7 +28,7 @@ defaults:
 # One-off setup: create a Slack app with "Incoming Webhooks" on, add a webhook for the
 # channel, then
 #
-#   gh secret set SLACK_NIGHTLY_WEBHOOK_URL --repo transition-zero/tz-ps-composer
+#   gh secret set SLACK_NIGHTLY_WEBHOOK_URL --repo transition-zero/tz-ps-conductor
 #
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
