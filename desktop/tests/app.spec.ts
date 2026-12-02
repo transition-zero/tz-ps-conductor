@@ -36,6 +36,7 @@ import {
 	type UpdateState,
 } from "../src/updates.ts";
 import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
+import { installFailingGh } from "./fixtures/failing-gh.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -129,7 +130,7 @@ function environment(
 	root: string,
 	extra: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
-	// GH_TOKEN, which gh prefers to its own login, keeps a real token out of the tests.
+	// A token the update checks must never send.
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		[ROOT_VARIABLE]: root,
@@ -732,10 +733,24 @@ function withoutGitOrPython(): NodeJS.ProcessEnv {
 	return withoutTools(["git", "python", "python3"]);
 }
 
-/** A PATH without these tools. On macOS the app takes the login shell's PATH, so the
- * login shell is a stand-in that has this one. */
+/** A PATH without these tools. */
 function withoutTools(names: readonly string[]): NodeJS.ProcessEnv {
-	const bare = withoutOnPath(names);
+	return asLoginPath(withoutOnPath(names));
+}
+
+/** A PATH with this directory first. */
+function withFirstOnPath(directory: string): NodeJS.ProcessEnv {
+	const key =
+		Object.keys(process.env).find((name) => name.toUpperCase() === "PATH") ??
+		"PATH";
+	return asLoginPath({
+		[key]: `${directory}${path.delimiter}${process.env[key] ?? ""}`,
+	});
+}
+
+/** On macOS the app takes the login shell's PATH, so the login shell is a stand-in that
+ * has this one. */
+function asLoginPath(bare: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 	if (process.platform !== "darwin") {
 		return bare;
 	}
@@ -884,7 +899,7 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		"Only macOS looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page, userData } = await launch({
 		[GITHUB_VARIABLE]: github.url,
 	});
@@ -952,7 +967,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 		"Only macOS looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
 	await expectHomePage(page);
 	await recordDialogs(app);
@@ -1010,13 +1025,17 @@ test("Help → Open Logs opens the log folder", async () => {
 	await app.close();
 });
 
-test("with no gh, does not fail and links the releases page", async () => {
+test("checks for updates without running gh or sending a token", async () => {
+	test.skip(
+		process.platform === "win32",
+		"A stand-in gh would be a script, which Windows runs only through a shell",
+	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
+	const gh = installFailingGh(path.join(scratch, "gh-bin"));
 	const { app, page } = await launch({
 		[GITHUB_VARIABLE]: github.url,
-		GH_TOKEN: undefined,
-		...withoutTools(["gh"]),
+		...withFirstOnPath(gh.directory),
 	});
 	await expectHomePage(page);
 	await recordDialogs(app);
@@ -1027,15 +1046,11 @@ test("with no gh, does not fail and links the releases page", async () => {
 	);
 
 	// Assert
-	await expect
-		.poll(() => recorded(app))
-		.toEqual({
-			offered: ["Conductor cannot check for updates"],
-			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
-		});
-	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
-	expect(github.requests.some((request) => request.authorized)).toBe(false);
-	await expectHomePage(page);
+	await expect.poll(async () => (await recorded(app)).offered).toHaveLength(1);
+	expect(gh.ran()).toBe(false);
+	expect(github.requests.some((request) => request.sentAuthorization)).toBe(
+		false,
+	);
 	await app.close();
 });
 

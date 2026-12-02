@@ -1,4 +1,3 @@
-import { spawnSync } from "node:child_process";
 import {
 	channelOf,
 	compare,
@@ -10,7 +9,6 @@ import {
 import {
 	type ChannelFeedOptions,
 	noReleaseOnChannel,
-	PrivateChannelProvider,
 	PublicChannelProvider,
 } from "./update-providers.ts";
 
@@ -23,7 +21,6 @@ export const REPO = "tz-ps-composer";
 export const GITHUB_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_GITHUB";
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1_000;
 const LOOKUP_TIMEOUT_MS = 30_000;
-const GH_TIMEOUT_MS = 5_000;
 const RUNS_PAGE = 200;
 const RUNS_TIMEOUT_MS = 5_000;
 const IN_PROGRESS = new Set(["queued", "running"]);
@@ -33,10 +30,6 @@ const NOTHING_ON_CHANNEL = new Set([
 	"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
 	"ERR_UPDATER_NO_PUBLISHED_VERSIONS",
 ]);
-// The private GitHub provider gives this code for any failure to read the releases, a
-// refused connection or a 401 among them, with the cause only in the message.
-const LATEST_NOT_FOUND = "ERR_UPDATER_LATEST_VERSION_NOT_FOUND";
-const HTTP_404 = /: 404\b/;
 
 export type UpdateStatus =
 	| "idle"
@@ -114,8 +107,6 @@ export interface UpdateOptions {
 	readonly updater: Updater | undefined;
 	/** See `GITHUB_VARIABLE`; undefined for github.com. */
 	readonly github: string | undefined;
-	/** Read at every check and never kept, so it is not stored or logged. */
-	readToken(): string | undefined;
 	runInProgress(): Promise<boolean>;
 	openExternal(url: string): Promise<void>;
 	onState(state: UpdateState): void;
@@ -128,7 +119,6 @@ export class UpdateController {
 	#checking: Promise<void> | undefined;
 	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
-	#token: string | undefined;
 	#lastError: unknown;
 	#warnedUnavailable = false;
 	readonly #options: UpdateOptions;
@@ -237,37 +227,28 @@ export class UpdateController {
 	}
 
 	async #check(): Promise<void> {
-		this.#token = this.#options.readToken();
-		try {
-			if (this.#options.platform === "darwin") {
-				await this.#checkReleases();
-			} else if (this.#options.updater === undefined) {
-				this.#unavailable("this build cannot update itself");
-			} else {
-				await this.#checkFeed(this.#options.updater);
-			}
-		} finally {
-			this.#token = undefined;
+		if (this.#options.platform === "darwin") {
+			await this.#checkReleases();
+		} else if (this.#options.updater === undefined) {
+			this.#unavailable("this build cannot update itself");
+		} else {
+			await this.#checkFeed(this.#options.updater);
 		}
 	}
 
-	/** The providers pick the release for the channel, and read its update metadata
-	 * under the latest*.yml names every release carries. */
+	/** The provider picks the release for the channel, and reads its update metadata
+	 * under its label's names. */
 	async #checkFeed(updater: Updater): Promise<void> {
 		updater.channel = "latest";
 		updater.allowPrerelease = false;
 		updater.allowDowngrade = !this.#onChannel();
 		updater.setFeedURL({
 			provider: "custom",
-			updateProvider:
-				this.#token === undefined
-					? PublicChannelProvider
-					: PrivateChannelProvider,
+			updateProvider: PublicChannelProvider,
 			owner: OWNER,
 			repo: REPO,
 			updateChannel: this.#channel,
 			...this.#feedHost(),
-			...(this.#token === undefined ? {} : { token: this.#token }),
 		});
 		try {
 			const result = await updater.checkForUpdates();
@@ -308,9 +289,6 @@ export class UpdateController {
 					headers: {
 						accept: "application/vnd.github+json",
 						"user-agent": "tz-ps-conductor-desktop",
-						...(this.#token === undefined
-							? {}
-							: { authorization: `Bearer ${this.#token}` }),
 					},
 					signal: AbortSignal.timeout(LOOKUP_TIMEOUT_MS),
 				},
@@ -381,9 +359,8 @@ export class UpdateController {
 		this.#lastError = error;
 		const message = error instanceof Error ? error.message : String(error);
 		const checking = this.#state.status === "checking";
-		// GitHub answered, so a missing token is not the cause. Either GitHub provider wraps
-		// the error in a code of its own, so it is matched by its message, which the public
-		// one pads with the whole releases feed, so it is not logged.
+		// The GitHub provider wraps the error in a code of its own, so it is matched by its
+		// message, which the provider pads with the whole releases feed, so it is not logged.
 		if (
 			checking &&
 			message.includes(noReleaseOnChannel(OWNER, REPO, this.#channel))
@@ -391,18 +368,8 @@ export class UpdateController {
 			this.#nothingOnChannel();
 			return;
 		}
-		if (checking && this.#token === undefined) {
-			this.#unavailable(
-				"GitHub refused an update check without a token; log in with `gh auth login` to get updates while the repository is private",
-			);
-			return;
-		}
 		const code = (error as { code?: unknown } | null)?.code;
-		const nothingOnChannel =
-			typeof code === "string" &&
-			(NOTHING_ON_CHANNEL.has(code) ||
-				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
-		if (checking && nothingOnChannel) {
+		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
 			this.#nothingOnChannel(message);
 			return;
 		}
@@ -426,10 +393,7 @@ export class UpdateController {
 	}
 
 	#log(message: string): void {
-		const token = this.#token;
-		this.#options.log(
-			token === undefined ? message : message.replaceAll(token, "***"),
-		);
+		this.#options.log(message);
 	}
 
 	#base(): UpdateState {
@@ -449,24 +413,6 @@ export class UpdateController {
 		this.#state = next;
 		this.#options.onState(next);
 	}
-}
-
-/** The token of the user's own `gh` login for github.com, or undefined with no `gh` or
- * no login. On macOS pass the login shell's PATH, where Homebrew's `gh` is. */
-export function readGhToken(env: NodeJS.ProcessEnv): string | undefined {
-	const result = spawnSync(
-		"gh",
-		["auth", "token", "--hostname", "github.com"],
-		{
-			env,
-			encoding: "utf8",
-			stdio: ["ignore", "pipe", "ignore"],
-			timeout: GH_TIMEOUT_MS,
-			windowsHide: true,
-		},
-	);
-	const token = result.status === 0 ? result.stdout.trim() : "";
-	return token === "" ? undefined : token;
 }
 
 export async function isRunInProgress(origin: string): Promise<boolean> {

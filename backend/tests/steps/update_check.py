@@ -22,7 +22,6 @@ from tz_ps_conductor import update_check
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 _REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
-_STUB_LOOKUP_SECONDS = 60.0
 
 
 def _releases(tags: str) -> list[dict[str, Any]]:
@@ -48,6 +47,7 @@ class GitHubRest:
     status: int = 200
     body: bytes = b"[]"
     requests: list[str] = field(default_factory=list)
+    authorizations: list[str | None] = field(default_factory=list)
     answers: list[str] = field(default_factory=list)
     answer_allowed: threading.Event = field(default_factory=_open_event)
 
@@ -59,6 +59,7 @@ def github_rest(monkeypatch: pytest.MonkeyPatch) -> Generator[GitHubRest]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             state.requests.append(self.path)
+            state.authorizations.append(self.headers.get("Authorization"))
             state.answer_allowed.wait(10)
             state.answers.append(self.path)
             self.send_response(state.status)
@@ -112,10 +113,6 @@ class FakeGh:
             )
             launcher.chmod(0o755)
         monkeypatch.setenv("PATH", f"{self.directory}{os.pathsep}{os.environ['PATH']}")
-        monkeypatch.setattr(update_check, "GH_EXECUTABLE", "gh")
-        # The stub is a cold Python start, which a loaded runner can take past the 3 s the
-        # real gh gets; the lookup then falls back to GitHub's REST API.
-        monkeypatch.setattr(update_check, "LOOKUP_TIMEOUT_SECONDS", _STUB_LOOKUP_SECONDS)
 
     def run_count(self) -> int:
         return len(self.runs.read_text().splitlines()) if self.runs.exists() else 0
@@ -128,29 +125,15 @@ def fake_gh(tmp_path: Path) -> FakeGh:
     return FakeGh(directory, tmp_path / "gh-runs")
 
 
-@given(parsers.parse('the GitHub CLI is logged in and lists the releases "{tags}"'))
-def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
-    listing = fake_gh.directory / "releases.json"
-    listing.write_text(json.dumps(_releases(tags)), encoding="utf-8")
-    fake_gh.install(
-        "expected = 'repos/transition-zero/tz-ps-composer/releases'\n"
-        "if sys.argv[1:2] == ['api'] and sys.argv[2].startswith(expected):\n"
-        f"    sys.stdout.write(open({str(listing)!r}).read())\n"
-        "else:\n"
-        "    sys.stderr.write('unexpected arguments\\n')\n"
-        "    sys.exit(2)",
-        monkeypatch,
-    )
-
-
-@given("the GitHub CLI is not logged in")
+@given("a GitHub CLI that fails the test if it runs is on the PATH")
 def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch) -> None:
-    fake_gh.install(
-        'print(\'{"message": "Requires authentication"}\')\n'
-        "sys.stderr.write('gh: Requires authentication (HTTP 401)\\n')\n"
-        "sys.exit(4)",
-        monkeypatch,
-    )
+    fake_gh.install("sys.exit(1)", monkeypatch)
+
+
+@given("the environment holds a GitHub token")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("GH_TOKEN", "test-token-never-sent")
+    monkeypatch.setenv("GITHUB_TOKEN", "test-token-never-sent")
 
 
 @given(parsers.parse('GitHub\'s REST API lists the releases "{tags}"'))
@@ -274,6 +257,12 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse("the GitHub CLI has been run {count:d} times"))
 def _(fake_gh: FakeGh, count: int) -> None:
     assert fake_gh.run_count() == count
+
+
+@then("no request to GitHub carries an Authorization header")
+def _(github_rest: GitHubRest) -> None:
+    assert github_rest.requests
+    assert github_rest.authorizations == [None] * len(github_rest.requests)
 
 
 @then("GitHub has not answered yet")

@@ -1,8 +1,6 @@
 // Stands in for github.com and its API, as a GitHub Enterprise host would: the API under
-// /api/v3, release pages and downloads under /<owner>/<repo>/releases. A private
-// repository answers 404 to any request without its token, as GitHub does, and serves an
-// asset only through the API, redirecting to storage that refuses an Authorization
-// header, as S3 does.
+// /api/v3, release pages and downloads under /<owner>/<repo>/releases. An asset read
+// through the API redirects to storage that refuses an Authorization header, as S3 does.
 import { readFileSync, statSync } from "node:fs";
 import {
 	createServer,
@@ -25,15 +23,13 @@ export interface FakeRelease {
 export interface FakeGitHubOptions {
 	/** Newest first, as GitHub lists them. */
 	readonly releases: readonly FakeRelease[];
-	/** Set, the repository is private and every request needs it. */
-	readonly token?: string;
 }
 
 export interface ServedRequest {
 	readonly path: string;
 	readonly status: number;
 	readonly range?: string;
-	readonly authorized: boolean;
+	readonly sentAuthorization: boolean;
 	readonly bytes: number;
 }
 
@@ -74,15 +70,6 @@ export async function startFakeGitHub(
 	let storageUrl = "";
 	const repoPath = `/${OWNER}/${REPO}`;
 	const apiPath = `/api/v3/repos/${OWNER}/${REPO}`;
-
-	function authorized(request: IncomingMessage): boolean {
-		const header = request.headers.authorization;
-		return (
-			header !== undefined &&
-			options.token !== undefined &&
-			header.replace(/^(token|Bearer) /, "") === options.token
-		);
-	}
 
 	function releaseJson(release: FakeRelease) {
 		return {
@@ -157,7 +144,6 @@ export async function startFakeGitHub(
 			return { status, bytes: 0 };
 		};
 		const notFound = () => json(404, { message: "Not Found" });
-		const isPrivate = options.token !== undefined;
 		if (pathname.startsWith("/__storage/")) {
 			const asset = assets.find(
 				(candidate) =>
@@ -172,9 +158,6 @@ export async function startFakeGitHub(
 				});
 			}
 			return { status: 200, bytes: sendFile(request, response, asset) };
-		}
-		if (isPrivate && !authorized(request)) {
-			return notFound();
 		}
 		if (pathname === `${apiPath}/releases`) {
 			const query = new URL(request.url ?? "/", url).searchParams;
@@ -215,7 +198,7 @@ export async function startFakeGitHub(
 		const downloadMatch = new RegExp(
 			`^${repoPath}/releases/download/([^/]+)/([^/]+)$`,
 		).exec(pathname);
-		if (downloadMatch !== null && !isPrivate) {
+		if (downloadMatch !== null) {
 			const asset = assets.find(
 				(candidate) =>
 					candidate.release.tag ===
@@ -235,7 +218,7 @@ export async function startFakeGitHub(
 			path: request.url ?? "",
 			status,
 			range: request.headers.range,
-			authorized: authorized(request),
+			sentAuthorization: request.headers.authorization !== undefined,
 			bytes,
 		});
 	};

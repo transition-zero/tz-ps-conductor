@@ -107,23 +107,15 @@ background and installs when you quit with no run queued or running; **Restart t
 appears in the Help menu when one is ready. A Linux build that is not an AppImage cannot
 update itself.
 
-The feed is the GitHub Releases of this repository, and it is private, so a check needs the
-GitHub CLI:
-
-1. Install [`gh`](https://cli.github.com) and run `gh auth login`.
-2. Make sure `gh` is on the PATH the app sees. On macOS this is your login shell's PATH.
-
-At each check the app runs `gh auth token` and gives the token to the updater. It does not
-store or log the token. With no token, the check cannot read the releases: the app does not
-fail, **Check for Updates…** says so and offers the releases page, and the log notes it
-once.
+The feed is the public GitHub Releases of this repository. A check needs no GitHub login:
+the app never runs `gh` and never sends a token. When a check fails, the app does not
+fail: **Check for Updates…** says so and offers the releases page.
 
 The app picks the newest release on its channel from the repository's list of releases
 (`src/update-providers.ts`), and electron-updater then reads and downloads that release.
-Windows and Linux updates download only the blocks that changed when the public feed is
-used. While the repository is private, the updater downloads the whole installer. On macOS
-the app finds the newest release on the channel that carries an arm64 dmg and offers its
-page; you replace the app by hand.
+Windows and Linux updates download only the blocks that changed. On macOS the app finds
+the newest release on the channel that carries an arm64 dmg and offers its page; you
+replace the app by hand.
 
 ## Building the app
 
