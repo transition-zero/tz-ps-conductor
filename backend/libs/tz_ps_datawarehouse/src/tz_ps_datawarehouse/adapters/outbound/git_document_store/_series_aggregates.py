@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-import duckdb
 import numpy as np
 from tz_ps_models import FloatArray, SeriesAggregate, SeriesIdentity
 from tz_ps_models.float_array import build_float_array
@@ -163,6 +162,10 @@ def read_stored_aggregates(
     A row whose length is not the length the document names is left out, so a file written
     for other partitions than these answers nothing rather than a wrong number.
     """
+    # duckdb is imported here, never at module level: building a warehouse must load no
+    # driver, which `tests/test_import_isolation.py` holds.
+    import duckdb
+
     if aggregates_file is None or not lengths or not aggregates or not aggregates_file.is_file():
         return {}
     with _open_connection(limits) as connection:
