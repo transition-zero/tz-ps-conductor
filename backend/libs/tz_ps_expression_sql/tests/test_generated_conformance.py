@@ -108,11 +108,11 @@ def _list_generated_formulas() -> list[str]:
     choose = random.Random(SEED)
     formulas: list[str] = []
     for _ in range(_ATTEMPT_LIMIT):
-        if len(formulas) == FORMULA_COUNT:
-            return formulas
         text = _build_formula(choose)
         if find_unsupported_part(parse_derived_value(text), FRAMEWORK) is None:
             formulas.append(text)
+            if len(formulas) == FORMULA_COUNT:
+                return formulas
     raise AssertionError(
         f"seed {SEED} gave {len(formulas)} formulas the gate accepts "
         f"of {_ATTEMPT_LIMIT} tries, where {FORMULA_COUNT} are wanted"
