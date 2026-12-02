@@ -140,7 +140,7 @@ function VisualisationTabCharts({
 			focus
 				.map((id) =>
 					document.querySelector<HTMLElement>(
-						`[data-chart-id="${id}"] [aria-haspopup="menu"]`,
+						`[data-chart-id="${id}"] [data-chart-menu]`,
 					),
 				)
 				.find((menu) => menu !== null) ?? addRef.current;

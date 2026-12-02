@@ -92,10 +92,57 @@ export function click(position: number) {
 	fireEvent.pointerUp(plot(), { clientX: centre(position), clientY: Y });
 }
 
-export function setDate(label: string, value: string) {
-	const input = screen.getByLabelText(label);
-	fireEvent.change(input, { target: { value } });
+const MONTHS = [
+	"January",
+	"February",
+	"March",
+	"April",
+	"May",
+	"June",
+	"July",
+	"August",
+	"September",
+	"October",
+	"November",
+	"December",
+];
+
+function pickDay(value: string, side: 0 | 1) {
+	const [year = "", month = "", day = ""] = value.slice(0, 10).split("-");
+	const name = new RegExp(
+		` ${Number(day)} ${MONTHS[Number(month) - 1]} ${year}`,
+	);
+	const find = () =>
+		screen
+			.queryAllByRole("button", { name })
+			.find((button) => !button.hasAttribute("disabled"));
+	if (!find()) {
+		const edge = side === 0 ? "From" : "To";
+		const years = screen.queryByRole("combobox", { name: `${edge} year` });
+		if (years) fireEvent.change(years, { target: { value: year } });
+		fireEvent.change(screen.getByRole("combobox", { name: `${edge} month` }), {
+			target: { value: String(Number(month) - 1) },
+		});
+	}
+	const button = find();
+	if (!button) throw new Error(`${value} is not a day the calendars offer`);
+	fireEvent.click(button);
+}
+
+function setTime(label: string, value: string) {
+	const input = screen.queryByLabelText(label);
+	const time = value.slice(11);
+	if (!input || !time || (input as HTMLInputElement).value === time) return;
+	fireEvent.change(input, { target: { value: time } });
 	fireEvent.blur(input);
+}
+
+/** Picks the window `from` to `to`, such as `2011-01-01T02:00`, in an open time window popover. */
+export function setWindow(from: string, to: string) {
+	pickDay(from, 0);
+	pickDay(to, 1);
+	setTime("From time", from);
+	setTime("To time", to);
 }
 
 export function handles() {

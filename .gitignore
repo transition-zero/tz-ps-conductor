@@ -301,6 +301,8 @@ terraform.rc
 ## Frontend
 node_modules
 /frontend/a11y-report/
+# `tsc --noEmit` writes it beside the config it reads.
+*.tsbuildinfo
 dist-ssr
 *.local
 .nitro

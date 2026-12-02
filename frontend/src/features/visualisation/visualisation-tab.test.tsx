@@ -35,7 +35,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
@@ -45,6 +45,7 @@ import {
 } from "@/features/visualisation/use-chart-lists";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
+import { captureDownloads } from "@/test/download";
 import {
 	act,
 	cleanup,
@@ -55,6 +56,9 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
+
+const downloads = captureDownloads();
 
 // The most positions over time the server answers; only its refusal steps a
 // chart's resolution down.
@@ -555,6 +559,7 @@ test("a chart over time on a network with no snapshots sends nothing and says wh
 	expect(
 		within(chart).getByRole("button", { name: "Show data" }),
 	).toBeDisabled();
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeDisabled();
 	await waitFor(() => expect(sent("Generator.marginal_cost")).toHaveLength(1));
 	expect(sent("Generator.p_max_pu")).toEqual([]);
 });
@@ -914,14 +919,271 @@ test("a chart over time asks as modelled first, and steps down only once the ser
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
+	const steps = (limit: number) =>
+		sent("Generator.p_max_pu")
+			.filter(({ body }) => body.time?.limit === limit)
+			.map(({ body }) => body.time?.bucket_starts?.length ?? limit);
+	await waitFor(() => {
+		expect(steps(168)).toEqual([168, 7]);
+		expect(steps(720)).toEqual([720, 30]);
+	});
+	expect(screen.queryByText("Too much data")).toBeNull();
+});
+
+function asModelled(timesteps: string[]) {
+	current = { ...current, timesteps };
+	const [chart] = DEFAULT_CHARTS.filter(({ id }) => id === "availability");
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [{ ...(chart as ChartSettings), resolution: "as-modelled" }],
+			},
+		},
+	});
+}
+
+test("a chart over hourly snapshots opens on the first week, and Reset zoom shows the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
 	await waitFor(() =>
 		expect(
-			sent("Generator.p_max_pu").map(
-				({ body }) => body.time?.bucket_starts?.length ?? body.time?.limit,
-			),
-		).toEqual([720, 30]),
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 7 Jan 2011"),
 	);
-	expect(screen.queryByText("Too much data")).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 30 Jan 2011"),
+	);
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 168 },
+		{ offset: 0, limit: 720 },
+	]);
+});
+
+test("a chart whose first week holds no values opens on the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	onTestFinished(release);
+	respond = async (body) => {
+		const answered = answer(body);
+		if (body.time?.limit === 720) await held;
+		return body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	await waitFor(() =>
+		expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+			{ offset: 0, limit: 168 },
+			{ offset: 0, limit: 720 },
+		]),
+	);
+	await delay(50);
+	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
+	expect(within(chart).getByRole("status", { name: /^Loading/ })).toBeTruthy();
+	await act(async () => release());
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: /^Time window/ }),
+		).toHaveTextContent("1 Jan – 30 Jan 2011"),
+	);
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+});
+
+test("a chart changed from outside after an empty first week tries the first week again", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.aggregate === "mean" && body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+
+	// Act
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
+				},
+			},
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+});
+
+test("a zoom stays on a chart changed from outside after an empty first week", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	respond = (body) => {
+		const answered = answer(body);
+		return body.time?.limit === 168
+			? {
+					...answered,
+					series: answered.series.map((series) => ({
+						...series,
+						values: series.values.map(() => null),
+					})),
+				}
+			: answered;
+	};
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+	await userEvent.click(dates());
+	setWindow("2011-01-10T00:00", "2011-01-12T00:00");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
+	);
+	await delay(400);
+
+	// Act
+	act(() =>
+		useChartLists.setState({
+			lists: {
+				gb: {
+					zonal: [{ ...(settings as ChartSettings), aggregate: "sum" }],
+				},
+			},
+		}),
+	);
+
+	// Assert
+	const summed = () =>
+		sent("Generator.p_max_pu")
+			.filter(({ body }) => body.aggregate === "sum")
+			.map(({ body }) => body.time);
+	await waitFor(() =>
+		expect(summed()).toContainEqual({ offset: 216, limit: 49 }),
+	);
+	expect(summed()).not.toContainEqual({ offset: 0, limit: 168 });
+	await waitFor(() =>
+		expect(dates()).toHaveTextContent("10 Jan – 12 Jan 2011"),
+	);
+	expect(within(chart).queryByText("Nothing to chart")).toBeNull();
+	expect(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	).toBeTruthy();
+});
+
+test("a chart moved back to As modelled from outside the card opens on its first week", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 720 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	);
+	const [settings] = useChartLists.getState().lists.gb?.zonal ?? [];
+	const at = (resolution: ChartSettings["resolution"]) =>
+		act(() =>
+			useChartLists.setState({
+				lists: {
+					gb: { zonal: [{ ...(settings as ChartSettings), resolution }] },
+				},
+			}),
+		);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	const dates = () =>
+		within(chart).getByRole("button", { name: /^Time window/ });
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+	at("daily");
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 30 Jan 2011"));
+
+	// Act
+	at("as-modelled");
+
+	// Assert
+	await waitFor(() => expect(dates()).toHaveTextContent("1 Jan – 7 Jan 2011"));
+	expect(
+		within(chart).getByRole("button", { name: "Reset zoom" }),
+	).toBeTruthy();
+});
+
+test("a chart over daily snapshots opens on the whole period", async () => {
+	// Arrange
+	asModelled(
+		Array.from({ length: 365 }, (_, day) =>
+			new Date(Date.UTC(2011, 0, 1 + day)).toISOString().slice(0, 10),
+		),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const chart = await card("p_max_pu over time, coloured by carrier");
+	await within(chart).findByRole("img", {
+		name: "p_max_pu over time, coloured by carrier",
+	});
+	expect(
+		within(chart).queryByRole("button", { name: "Reset zoom" }),
+	).toBeNull();
+	expect(sent("Generator.p_max_pu").map(({ body }) => body.time)).toEqual([
+		{ offset: 0, limit: 365 },
+	]);
 });
 
 test("a chart over time whose labels are not dates captions the resolution it was answered at", async () => {
@@ -1090,8 +1352,7 @@ test("a window change sends one request after the pause, and keeps the old chart
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	act(() => vi.advanceTimersByTime(349));
 	await settle();
 
@@ -1136,8 +1397,7 @@ test("a failed zoom keeps the chart, and after Try again Reset zoom returns to t
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await userEvent.keyboard("{Escape}");
 	await within(chart).findByText("The store is down.");
 	expect(
@@ -1197,20 +1457,17 @@ test("a window is checked against the answer it holds, not one shown while anoth
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
+	setWindow("2011-01-02T00:00", "2011-01-02T09:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
 	);
 
 	// Act
-	setDate("From", "2011-01-01T04:00");
-	setDate("To", "2011-01-01T09:00");
+	setWindow("2011-01-01T04:00", "2011-01-01T09:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1251,15 +1508,13 @@ test("a pan from a window the server refused to one that fits asks as modelled a
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(3),
 	);
 
 	// Act
-	setDate("To", "2011-01-02T09:00");
-	setDate("From", "2011-01-02T00:00");
+	setWindow("2011-01-02T00:00", "2011-01-02T09:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1287,8 +1542,7 @@ test("a window the held points already cover at one per snapshot sends no reques
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await new Promise((resolve) => setTimeout(resolve, 400));
 
 	// Assert
@@ -1646,8 +1900,7 @@ test("Show data on a chart over time lists its snapshots, and follows a zoom", a
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1813,7 +2066,7 @@ test("an open table whose version was retired reads the network again, without i
 	await waitFor(() => expect(bodies.at(-1)?.version).toBe("v8"));
 });
 
-test("full view names the types its formula spans, and its header runs Customise, Show data, Full view, then the menu", async () => {
+test("full view names the types its formula spans, and its header runs Customise, Show data, Export, Full view, then the menu", async () => {
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
@@ -1829,16 +2082,18 @@ test("full view names the types its formula spans, and its header runs Customise
 	);
 
 	// Assert
-	await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("dialog", {
 		name: "Several types · Installed capacity by carrier",
 	});
+	expect(within(dialog).getByRole("button", { name: "Export" })).toBeVisible();
 	const actions = within(chart)
 		.getAllByRole("button", { hidden: true })
 		.map((button) => button.getAttribute("aria-label") ?? button.textContent)
 		.filter((name) => name !== null && !name.startsWith("Drag"));
-	expect(actions.slice(0, 4)).toEqual([
+	expect(actions.slice(0, 5)).toEqual([
 		expect.stringMatching(/^Customise/),
 		"Show data",
+		"Export",
 		"Full view",
 		"Installed capacity by carrier actions",
 	]);
@@ -1860,8 +2115,7 @@ test("a Customise change in full view starts the card in the list over", async (
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);
@@ -1969,8 +2223,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 	);
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
 	);
@@ -3039,4 +3292,421 @@ test("a card 672px wide or more gives its labelled Customise no tooltip", async 
 	// Assert
 	await settle();
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+});
+
+test("Export offers a PNG, an SVG and a CSV", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await userEvent.click(within(chart).getByRole("button", { name: "Export" }));
+
+	// Assert
+	expect(
+		texts(within(await screen.findByRole("menu")).getAllByRole("menuitem")),
+	).toEqual(["Download PNG", "Download SVG", "Download CSV"]);
+});
+
+async function exportAs(chart: HTMLElement, item: string) {
+	await userEvent.click(within(chart).getByRole("button", { name: "Export" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+test("Download CSV saves every row of the Show data table, with plain numbers and ISO times, named for the network, title and day", async () => {
+	// Arrange
+	vi.useFakeTimers({ toFake: ["Date"] });
+	vi.setSystemTime(new Date(2026, 10, 30, 9));
+	const track = startUserpilot();
+	current = {
+		...current,
+		results_run_id: "run-1",
+		component_counts: { buses: 585 },
+	};
+	respond = (body) => {
+		const answered = answer(body);
+		return {
+			...answered,
+			series: answered.series.map((series) => ({
+				...series,
+				values: series.values.map((value) =>
+					value === null ? null : Number(value) * 1234.5,
+				),
+			})),
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toBe(
+		"zonal - Nodal prices over time by bus - 2026-11-30.csv",
+	);
+	const lines = (await downloads[0]?.text)?.split("\r\n") ?? [];
+	expect(lines).toHaveLength(49);
+	expect(lines.slice(0, 3)).toEqual([
+		"Time,component a MW",
+		"2011-01-01T00:00,12345",
+		"2011-01-01T01:00,13579.5",
+	]);
+	expect(lines[48]).toBe("2011-01-02T23:00,70366.5");
+	expect(track.mock.calls).toEqual([
+		["results_exported", { what: "chart", format: "csv" }],
+	]);
+});
+
+test("a failed export says so in a toast with the reason, and the Export menu is offered again", async () => {
+	// Arrange
+	respond = (body) => {
+		if (body.group_by?.[0] === "carrier" && body.limits?.carrier === undefined)
+			throw problem(
+				422,
+				"/problems/query-too-large",
+				"This formula reads too many values.",
+			);
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	expect(await screen.findByText("Could not export the chart.")).toBeVisible();
+	expect(screen.getByText("This formula reads too many values.")).toBeVisible();
+	expect(downloads).toEqual([]);
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("while an export is being made, its Export button is off", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	respond = async (body) => {
+		if (body.group_by?.[0] === "carrier" && body.limits?.carrier === undefined)
+			await held;
+		return answer(body);
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download CSV");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(chart).getByRole("button", { name: "Export" }),
+		).toBeDisabled(),
+	);
+	release();
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(within(chart).getByRole("button", { name: "Export" })).toBeEnabled();
+});
+
+test("a card under 448px wide moves Export into its menu, as a submenu of the same three downloads", async () => {
+	// Arrange
+	cardWidth = 400;
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	const menu = await cardMenu("Installed capacity by carrier");
+	await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
+
+	// Assert
+	expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 3)).toEqual([
+		"Show data",
+		"Export",
+		"Full view",
+	]);
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const submenu = screen.getAllByRole("menu")[1] as HTMLElement;
+	expect(texts(within(submenu).getAllByRole("menuitem"))).toEqual([
+		"Download PNG",
+		"Download SVG",
+		"Download CSV",
+	]);
+	act(() =>
+		within(submenu).getByRole("menuitem", { name: "Download CSV" }).focus(),
+	);
+	await user.keyboard("{Enter}");
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toMatch(
+		/^zonal - Installed capacity by carrier - \d{4}-\d{2}-\d{2}\.csv$/,
+	);
+});
+
+test("Download SVG saves the chart drawn light, under its title and a subtitle of its type and caption", async () => {
+	// Arrange
+	document.documentElement.classList.add("dark");
+	onTestFinished(() => document.documentElement.classList.remove("dark"));
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect(downloads[0]?.fileName).toMatch(/\.svg$/);
+	const svg = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	);
+	const root = svg.documentElement;
+	expect(root.getAttribute("width")).toBe("1200");
+	expect(root.getAttribute("font-family")).toMatch(/sans-serif$/);
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines.slice(0, 2)).toEqual([
+		"Installed capacity by carrier",
+		"Generators · Sum of p_nom by carrier",
+	]);
+	expect(lines.join()).not.toMatch(/2011/);
+	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(1);
+	expect(document.querySelector(".light[inert]")).toBeNull();
+});
+
+test("Download SVG of a chart over time names its date range on a line of its own", async () => {
+	// Arrange
+	current = { ...current, results_run_id: "run-1" };
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Nodal prices over time by bus");
+	await within(chart).findByRole("img", {
+		name: "Nodal prices over time by bus",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines[2]).toMatch(/^1 Jan.*2011$/);
+	expect(lines[1]).not.toMatch(/2011/);
+});
+
+test("Download SVG wraps a title too long for one line, as the export frame does", async () => {
+	// Arrange
+	const rects = vi
+		.spyOn(Range.prototype, "getBoundingClientRect")
+		.mockImplementation(function (this: Range) {
+			return new DOMRect(0, this.startOffset < 10 ? 0 : 20, 1, 1);
+		});
+	onTestFinished(() => rects.mockRestore());
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const title = new DOMParser()
+		.parseFromString((await downloads[0]?.text) ?? "", "image/svg+xml")
+		.documentElement.querySelector(":scope > svg > text");
+	expect(
+		[...(title?.querySelectorAll("tspan") ?? [])].map(
+			(line) => line.textContent,
+		),
+	).toEqual(["Installed", "capacity by carrier"]);
+});
+
+test("Download SVG of a chart limited to its largest groups says so under the plot", async () => {
+	// Arrange
+	respond = (body) =>
+		body.expression === "Generator.p_nom" && body.group_by?.[0] === "bus"
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "bus",
+							values: Array.from({ length: 20 }, (_, index) => `bus ${index}`),
+							total: 585,
+							has_other: false,
+						},
+						{ by: "carrier", values: ["c0"], total: 13, has_other: false },
+					],
+					series: [
+						{
+							groups: [0],
+							values: Array.from({ length: 20 }, () => 5),
+							negative: Array.from({ length: 20 }, () => 0),
+						},
+					],
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByText("Top 100 of 585 bus groups, by p_nom");
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines).toEqual(
+		expect.arrayContaining([
+			"Top 100 of 585 bus groups, by p_nom",
+			"Largest 1 of 13 by carrier",
+		]),
+	);
+});
+
+test("Download SVG leaves out an entry hidden on the card", async () => {
+	// Arrange
+	respond = (body) =>
+		body.group_by?.join() === "bus,carrier"
+			? {
+					...answer(body),
+					keys: [
+						{ by: "bus", values: ["bus 0"], total: 1, has_other: false },
+						{
+							by: "carrier",
+							values: ["carrier a", "carrier b"],
+							total: 2,
+							has_other: false,
+						},
+					],
+					series: [0, 1].map((carrier) => ({
+						groups: [carrier],
+						values: [carrier + 1],
+						negative: null,
+					})),
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await userEvent.click(
+		await within(chart).findByRole("button", {
+			name: "carrier a",
+			pressed: true,
+		}),
+	);
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	expect(
+		root.querySelectorAll("svg.ts-chart rect[data-ts-key*=bar]"),
+	).toHaveLength(1);
+});
+
+test("Download SVG of a faceted chart holds every panel, each under its title, in well-formed XML", async () => {
+	// Arrange
+	withPerBus();
+	respond = (body) => {
+		if (body.group_by?.join() !== "carrier,bus") return answer(body);
+		return {
+			...answer(body),
+			keys: [
+				{ by: "carrier", values: ["carrier a"], total: 1, has_other: false },
+				{
+					by: "bus",
+					values: ["bus 0", "bus 1", "bus\f2"],
+					total: 3,
+					has_other: false,
+				},
+			],
+			series: [0, 1, 2].map((bus) => ({
+				groups: [bus],
+				values: [bus + 1],
+				negative: null,
+			})),
+		};
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("p_nom by carrier, per bus");
+	await waitFor(() =>
+		expect(chart.querySelectorAll("svg.ts-chart")).toHaveLength(3),
+	);
+
+	// Act
+	await exportAs(chart, "Download SVG");
+
+	// Assert
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	const root = new DOMParser().parseFromString(
+		(await downloads[0]?.text) ?? "",
+		"image/svg+xml",
+	).documentElement;
+	expect(root.querySelector("parsererror")).toBeNull();
+	expect(root.querySelectorAll(":scope > svg.ts-chart")).toHaveLength(3);
+	const lines = [...root.querySelectorAll(":scope > svg > text")].map(
+		(text) => text.textContent,
+	);
+	expect(lines).toEqual(
+		expect.arrayContaining(["bus 0", "bus 1", "bus\uFFFD2"]),
+	);
+});
+
+test("a PNG the browser cannot draw says so, and points to the SVG", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+
+	// Act
+	await exportAs(chart, "Download PNG");
+
+	// Assert
+	expect(await screen.findByText("Could not export the chart.")).toBeVisible();
+	expect(
+		screen.getByText(
+			"The browser could not draw the image. Try again, or download the SVG.",
+		),
+	).toBeVisible();
+	expect(downloads).toEqual([]);
 });
