@@ -12,6 +12,7 @@ from tz_ps_models.expressions import (
     FilterOperator,
     Quantity,
     Reference,
+    ReferenceRules,
     Selection,
 )
 
@@ -488,14 +489,32 @@ def _iterate_formula_references(
             )
 
 
+def list_built_in_refusals(
+    expression: Expression, framework: Framework, rules: ReferenceRules
+) -> list[ConstraintCheckError]:
+    """A "not yet" for each call written in ``expression`` of a built-in whose formula, or
+    one it calls, holds a reference ``rules`` refuses, checked for each declared type with
+    no selection."""
+    refused: list[Call] = []
+    for call, reference in iterate_formula_references(expression, framework):
+        if call not in refused and rules.list_reference_problems(reference):
+            refused.append(call)
+    return [
+        _build_error("not_yet", call.position, call.end, function=call.function) for call in refused
+    ]
+
+
 def _build_description(framework: Framework, formula: Formula) -> Measure | None:
     """None for a built-in its formula cannot be checked for on ``framework``, such as one
     reading an attribute of a framework with no value lookup, which no derived value can
     then call."""
-    lookup = framework.find_value_lookup(None) or _NO_NETWORK
+    value_lookup = framework.find_value_lookup(None)
+    call = Call(formula.name, (), 0, end=0)
+    if value_lookup is not None and list_built_in_refusals(call, framework, value_lookup):
+        return None
     try:
         checked = _build_checked_built_in(
-            Call(formula.name, (), 0, end=0), _Rules(lookup, framework, is_derived=True), formula
+            call, _Rules(value_lookup or _NO_NETWORK, framework, is_derived=True), formula
         )
     except ConstraintCheckError:
         return None

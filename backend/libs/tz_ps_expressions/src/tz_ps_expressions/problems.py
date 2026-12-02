@@ -26,6 +26,7 @@ from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
     iterate_formula_references,
+    list_built_in_refusals,
     validate_derived_measures,
 )
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
@@ -91,7 +92,10 @@ def list_derived_form_problems(
     in_formulas = list(iterate_formula_references(expression, framework))
     errors = [
         *_list_reference_errors(held, lookup),
-        *_list_formula_problems(in_formulas, lookup.list_reference_problems),
+        *(
+            ExpressionProblem(refusal.message, refusal.position, refusal.end)
+            for refusal in list_built_in_refusals(expression, framework, lookup)
+        ),
     ]
     if errors:
         return errors

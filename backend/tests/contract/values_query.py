@@ -661,7 +661,7 @@ def test_a_built_in_that_reads_a_result_needs_a_solved_network(
     _assert_problem(response, 409, "network-not-solved")
 
 
-def test_a_misspelt_filter_in_a_built_in_s_formula_is_refused_on_the_call(
+def test_a_misspelt_filter_in_a_built_in_s_formula_refuses_the_call_as_not_yet(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -669,12 +669,13 @@ def test_a_misspelt_filter_in_a_built_in_s_formula_is_refused_on_the_call(
 
     # Act
     response = _query(inputs, {"expression": "2 * own(Generator)"})
-    inline = _query(inputs, {"expression": 'Generator[carier="gas"].p_max_pu'})
 
     # Assert
     (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
-    (written,) = _assert_problem(inline, 422, "invalid-derived-values")["errors"]
-    assert (error["message"], error["position"]) == (written["message"], 4)
+    assert (error["message"], error["position"]) == (
+        "`own` can't be used in a derived value yet.",
+        4,
+    )
 
 
 def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
