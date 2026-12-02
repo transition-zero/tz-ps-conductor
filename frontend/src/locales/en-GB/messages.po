@@ -1999,6 +1999,14 @@ msgstr "A variable."
 msgid "A version needs a title."
 msgstr "A version needs a title."
 
+#: src/features/components/use-saved-views.ts
+msgid "A view named {name} exists now, so Undo was not applied."
+msgstr "A view named {name} exists now, so Undo was not applied."
+
+#: src/features/components/save-view-dialog.tsx
+msgid "A view named {replacing} already exists."
+msgstr "A view named {replacing} already exists."
+
 #: src/features/forms/field-help.tsx
 msgid "About {label}"
 msgstr "About {label}"
@@ -2484,6 +2492,7 @@ msgstr "Can't check on this import. Trying again."
 #: src/features/component-panel/form-panel.tsx
 #: src/features/components/delete-dialog.tsx
 #: src/features/components/import-dialog.tsx
+#: src/features/components/save-view-dialog.tsx
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/drafts/reapply-draft-dialog.tsx
 #: src/features/networks/blank-network-panel.tsx
@@ -3533,6 +3542,10 @@ msgstr "delete {parts}"
 msgid "Delete project…"
 msgstr "Delete project…"
 
+#: src/features/components/view-picker.tsx
+msgid "Delete view"
+msgstr "Delete view"
+
 #: src/features/networks/delete-networks-bar.tsx
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/projects-table.tsx
@@ -3559,6 +3572,10 @@ msgstr "Deleted {name}"
 #: src/features/inspector/component-inspector.tsx
 msgid "Deleted in the draft"
 msgstr "Deleted in the draft"
+
+#: src/features/components/use-saved-views.ts
+msgid "Deleted view {name}"
+msgstr "Deleted view {name}"
 
 #: src/features/components/delete-dialog.tsx
 msgid "Deleted with it"
@@ -5324,6 +5341,7 @@ msgstr "MW installed"
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
 #: src/features/components/name-editor.tsx
+#: src/features/components/save-view-dialog.tsx
 #: src/features/constraints/constraint-panel.tsx
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/make-copy-dialog.tsx
@@ -6468,6 +6486,7 @@ msgstr "Removed in your draft, drawn where it was saved"
 
 #: src/components/rename-dialog.tsx
 #: src/features/components/import-dialog.tsx
+#: src/features/components/save-view-dialog.tsx
 msgid "Rename"
 msgstr "Rename"
 
@@ -6478,6 +6497,11 @@ msgstr "Rename network"
 #: src/components/rename-dialog.tsx
 msgid "Rename project"
 msgstr "Rename project"
+
+#: src/features/components/save-view-dialog.tsx
+#: src/features/components/view-picker.tsx
+msgid "Rename view"
+msgstr "Rename view"
 
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
@@ -6495,6 +6519,7 @@ msgstr "Renamed from {0}"
 msgid "Renamed to {to}"
 msgstr "Renamed to {to}"
 
+#: src/features/components/save-view-dialog.tsx
 #: src/features/networks/import-network-panel.tsx
 msgid "Replace"
 msgstr "Replace"
@@ -6774,6 +6799,10 @@ msgstr "Same length, labels start {label}"
 msgid "Same resolution, so nothing is filled."
 msgstr "Same resolution, so nothing is filled."
 
+#: src/features/components/save-view-dialog.tsx
+msgid "Save"
+msgstr "Save"
+
 #: src/features/history/compare-versions.tsx
 msgid "Save a change or solve it to compare."
 msgstr "Save a change or solve it to compare."
@@ -6814,6 +6843,14 @@ msgstr "Save v{0}"
 msgid "Save version"
 msgstr "Save version"
 
+#: src/features/components/save-view-dialog.tsx
+msgid "Save view"
+msgstr "Save view"
+
+#: src/features/components/view-picker.tsx
+msgid "Save view…"
+msgstr "Save view…"
+
 #: src/features/series/series-chart.tsx
 msgid "Saved"
 msgstr "Saved"
@@ -6836,6 +6873,10 @@ msgstr "Saved v{0}"
 #: src/features/networks/export-menu-items.tsx
 msgid "Saved version"
 msgstr "Saved version"
+
+#: src/features/components/view-picker.tsx
+msgid "Saved views"
+msgstr "Saved views"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
 msgid "Saves a new version. The network will need to be run again."
@@ -8172,6 +8213,10 @@ msgstr "These versions hold the same inputs."
 msgid "This browser did not save the change to the chart."
 msgstr "This browser did not save the change to the chart."
 
+#: src/features/components/use-saved-views.ts
+msgid "This browser did not save the view."
+msgstr "This browser did not save the view."
+
 #: src/features/drafts/move-on-rename.ts
 msgid "This browser would not move your draft of {network} to {to}."
 msgstr "This browser would not move your draft of {network} to {to}."
@@ -8268,6 +8313,10 @@ msgstr "This server does not import {framework} files."
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/components/components-page.tsx
+msgid "This type no longer has any of its columns."
+msgstr "This type no longer has any of its columns."
 
 #. placeholder {0}: i18n.number(values)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
@@ -8536,6 +8585,7 @@ msgid "Unavailable"
 msgstr "Unavailable"
 
 #: src/features/components/use-range-writes.tsx
+#: src/features/components/use-saved-views.ts
 #: src/features/constraints/custom-constraints.tsx
 msgid "Undo"
 msgstr "Undo"

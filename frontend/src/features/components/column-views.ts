@@ -1,11 +1,17 @@
 import {
 	type ComponentBody,
+	type ComponentTypeDescription,
 	type ComponentTypeSummary,
 	type FieldDescription,
 	ParameterGroup,
 	TypeSection,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { isSet, type TypeSeries } from "@/features/components/utils";
+import {
+	familyMember,
+	isSet,
+	isStatisticName,
+	type TypeSeries,
+} from "@/features/components/utils";
 
 export interface ViewSource {
 	// The type's input fields as the grid lists them.
@@ -88,6 +94,16 @@ const VIEWS = {
 
 export type ColumnView = keyof typeof VIEWS;
 
+const SAVED = "saved:";
+
+export type SavedViewId = `${typeof SAVED}${string}`;
+
+export const savedViewId = (name: string): SavedViewId => `${SAVED}${name}`;
+
+/** The name of the saved view `view` names; undefined for a built-in view. */
+export const savedName = (view: string) =>
+	view.startsWith(SAVED) ? view.slice(SAVED.length) : undefined;
+
 export const COLUMN_VIEWS = Object.keys(VIEWS) as ColumnView[];
 
 /** The columns `view` shows, required fields among them; Name is the grid's own. */
@@ -122,4 +138,23 @@ export function matchingViews<View extends string>(
 	return chosen === undefined
 		? [defaults[0], ...found]
 		: [...found, defaults[0]];
+}
+
+/**
+ * The columns of a saved view the type still has. A port family's member is judged by
+ * its family, as it is listed only while a row or series holds it; a statistic is the
+ * network's, not the type's, and is kept.
+ */
+export function savedColumns(
+	description: ComponentTypeDescription,
+	columns: readonly string[],
+): ReadonlySet<string> {
+	return new Set(
+		columns.filter(
+			(name) =>
+				isStatisticName(name) ||
+				description.fields.some((each) => each.name === name) ||
+				familyMember(description, name) !== undefined,
+		),
+	);
 }

@@ -35,9 +35,10 @@ import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import {
 	COLUMN_VIEWS,
-	type ColumnView,
 	identityColumns,
 	matchingViews,
+	savedColumns,
+	savedViewId,
 	viewColumns,
 } from "@/features/components/column-views";
 import { ComponentGrid } from "@/features/components/component-grid";
@@ -59,6 +60,12 @@ import { useAddWay } from "@/features/components/use-add-way";
 import { useColumnChoice } from "@/features/components/use-column-choice";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
+import {
+	deleteView,
+	renameView,
+	saveView,
+	useTypeViews,
+} from "@/features/components/use-saved-views";
 import { useStatisticFields } from "@/features/components/use-statistic-fields";
 import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
@@ -173,7 +180,7 @@ const NO_TIMESTEPS: readonly string[] = [];
 const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 interface OfferedView {
-	view: ColumnView;
+	view: PickedView;
 	columns: ReadonlySet<string> | undefined;
 	// Why it cannot be picked; undefined where it can.
 	reason: string | undefined;
@@ -753,7 +760,31 @@ export function ComponentsPageCard({
 		measuresFailed || (statisticSource === undefined && atRows.isError);
 	const statisticsKnown =
 		measuresKnown && statisticSource !== undefined && !statisticsFailed;
-	const offered = views.flatMap(([view, columns]): OfferedView[] => {
+	const savedViews = useTypeViews(framework, type);
+	const holdsResults = (columns: ReadonlySet<string>) =>
+		description.data !== undefined &&
+		[...columns].some((name) => isResultColumn(description.data, name));
+	const holdsListedInput = (columns: ReadonlySet<string>) =>
+		[...columns].some((name) => listedNames.has(name) && !identity.has(name));
+	const saved = savedViews.flatMap(({ name, columns }): OfferedView[] => {
+		if (description.data === undefined) return [];
+		const view = savedViewId(name);
+		const kept = savedColumns(description.data, columns);
+		if (kept.size === 0)
+			return [
+				{
+					view,
+					columns: undefined,
+					reason: t`This type no longer has any of its columns.`,
+				},
+			];
+		const shows = new Set([...kept, ...pinned]);
+		// As a stored choice of results with no input is set aside before a solve.
+		if (!solved && holdsResults(shows) && !holdsListedInput(shows))
+			return [{ view, columns: undefined, reason: solveFirst }];
+		return [{ view, columns: shows, reason: undefined }];
+	});
+	const builtIn = views.flatMap(([view, columns]): OfferedView[] => {
 		const statistics = view === "statistics";
 		if (statistics && measuresOff !== undefined)
 			return [{ view, columns, reason: measuresOff }];
@@ -770,6 +801,7 @@ export function ComponentsPageCard({
 			},
 		];
 	});
+	const offered = [...builtIn, ...saved];
 	const pickable = offered.flatMap(({ view, columns, reason }) =>
 		reason === undefined && columns !== undefined
 			? [[view, columns] as const]
@@ -812,6 +844,13 @@ export function ComponentsPageCard({
 	];
 	const pickView = (picked: PickedView) =>
 		choose(pickable.find(([each]) => each === picked)?.[1], true);
+	const saveShown = (named: string) =>
+		saveView(
+			framework,
+			type,
+			named,
+			[...visible].filter((each) => listedNames.has(each)),
+		);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
 	const showsStatistic = solved && [...visible].some(isStatisticName);
@@ -1551,6 +1590,9 @@ export function ComponentsPageCard({
 									entries={viewEntries}
 									disabled={!showsGrid}
 									onPick={pickView}
+									onSave={saveShown}
+									onRename={(from, to) => renameView(framework, type, from, to)}
+									onDelete={(named) => deleteView(framework, type, named)}
 								/>
 								<ColumnChooser
 									container={full ? fullView : undefined}

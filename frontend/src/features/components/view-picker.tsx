@@ -1,22 +1,34 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useContext, useId } from "react";
+import { useContext, useId, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
-import type { ColumnView } from "@/features/components/column-views";
+import {
+	type ColumnView,
+	type SavedViewId,
+	savedName,
+} from "@/features/components/column-views";
+import {
+	SaveViewDialog,
+	type SaveViewNaming,
+} from "@/features/components/save-view-dialog";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuCheckboxItem,
 	DropdownMenuContent,
 	DropdownMenuGroup,
+	DropdownMenuItem,
 	DropdownMenuLabel,
 	DropdownMenuSeparator,
 	DropdownMenuShortcut,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { ChevronDown, LayersIcon } from "@/ui/icons";
 
-export type PickedView = ColumnView | "default";
+export type PickedView = ColumnView | "default" | SavedViewId;
 
 export interface ViewPickerEntry {
 	view: PickedView;
@@ -33,6 +45,9 @@ export interface ViewPickerProps {
 	entries: readonly ViewPickerEntry[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
+	onSave: (name: string) => void;
+	onRename: (from: string, to: string) => void;
+	onDelete: (name: string) => void;
 }
 
 export function ViewPicker({
@@ -40,11 +55,23 @@ export function ViewPicker({
 	entries,
 	disabled,
 	onPick,
+	onSave,
+	onRename,
+	onDelete,
 }: ViewPickerProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
 	const id = useId();
-	const labels: Record<PickedView | "custom", string> = {
+	const [naming, setNaming] = useState<SaveViewNaming>({
+		renaming: undefined,
+		serial: 0,
+	});
+	const [dialogOpen, setDialogOpen] = useState(false);
+	const openDialog = (renaming: string | undefined) => {
+		setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
+		setDialogOpen(true);
+	};
+	const labels: Record<ColumnView | "default" | "custom", string> = {
 		essential: t`Essential`,
 		unitCommitment: t`Unit Commitment`,
 		modified: t`Modified`,
@@ -53,11 +80,15 @@ export function ViewPicker({
 		default: t`Default columns`,
 		custom: t`Custom`,
 	};
-	const name = matched && labels[matched[0] ?? "custom"];
+	const labelOf = (view: PickedView | "custom") =>
+		savedName(view) ?? labels[view as keyof typeof labels];
+	const name = matched && labelOf(matched[0] ?? "custom");
 	const title = name === undefined ? t`View` : t`View: ${name}`;
-	const item = ({ view, count, reason }: ViewPickerEntry) => {
-		const label = labels[view];
-		const described = `${id}-${view}`;
+	const item = (entry: ViewPickerEntry) => {
+		const { view, count, reason } = entry;
+		const label = labelOf(view);
+		// A saved view's name may hold a space, which would split the reference.
+		const described = `${id}-${entries.indexOf(entry)}`;
 		if (count === undefined)
 			return (
 				<DropdownMenuCheckboxItem
@@ -68,7 +99,7 @@ export function ViewPicker({
 					aria-describedby={reason === undefined ? undefined : described}
 					className="flex-col items-start gap-0 data-disabled:opacity-100"
 				>
-					<span className="opacity-50">{label}</span>
+					<span className="max-w-full truncate opacity-50">{label}</span>
 					{reason !== undefined && (
 						<span id={described} className="text-xs text-muted-foreground">
 							{reason}
@@ -87,7 +118,7 @@ export function ViewPicker({
 					other: `${label}, # columns`,
 				})}
 			>
-				{label}
+				<span className="min-w-0 truncate">{label}</span>
 				<DropdownMenuShortcut
 					aria-hidden
 					className="me-5 tracking-normal tabular-nums"
@@ -97,52 +128,97 @@ export function ViewPicker({
 			</DropdownMenuCheckboxItem>
 		);
 	};
-	const views = entries.filter((each) => each.view !== "default");
+	const views = entries.filter(
+		(each) => each.view !== "default" && savedName(each.view) === undefined,
+	);
+	const saved = entries.filter((each) => savedName(each.view) !== undefined);
+	const names = saved.flatMap(({ view }) => savedName(view) ?? []);
 	const reset = entries.find((each) => each.view === "default");
+	const eachSaved = (label: string, act: (name: string) => void) => (
+		<DropdownMenuSub>
+			<DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
+			<DropdownMenuSubContent>
+				{names.map((each) => (
+					<DropdownMenuItem key={each} onClick={() => act(each)}>
+						<span className="max-w-60 truncate">{each}</span>
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuSubContent>
+		</DropdownMenuSub>
+	);
 	return (
-		<DropdownMenu>
-			<DropdownMenuTrigger
-				disabled={disabled}
-				render={
-					<Button
-						variant="ghost"
-						size="default"
-						aria-label={title}
-						title={title}
-						className="@max-sm/toolbar:px-1.5"
-					/>
-				}
-			>
-				<LayersIcon />
-				{name === undefined ? (
-					<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
-				) : (
-					<>
-						<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
-							{t({
-								message: "View:",
-								context: "Followed by the name of the column view in use",
-							})}
-						</span>
-						<span className="max-w-32 truncate @max-sm/toolbar:sr-only">
-							{name}
-						</span>
-					</>
-				)}
-				<ChevronDown className="size-3.5 text-muted-foreground" />
-			</DropdownMenuTrigger>
-			<DropdownMenuContent container={container} align="end" className="w-60">
-				<DropdownMenuGroup>
-					<DropdownMenuLabel>{t`View`}</DropdownMenuLabel>
-					{views.map(item)}
+		<>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					disabled={disabled}
+					render={
+						<Button
+							variant="ghost"
+							size="default"
+							aria-label={title}
+							title={title}
+							className="@max-sm/toolbar:px-1.5"
+						/>
+					}
+				>
+					<LayersIcon />
+					{name === undefined ? (
+						<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
+					) : (
+						<>
+							<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
+								{t({
+									message: "View:",
+									context: "Followed by the name of the column view in use",
+								})}
+							</span>
+							<span className="max-w-32 truncate @max-sm/toolbar:sr-only">
+								{name}
+							</span>
+						</>
+					)}
+					<ChevronDown className="size-3.5 text-muted-foreground" />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent container={container} align="end" className="w-60">
+					<DropdownMenuGroup>
+						<DropdownMenuLabel>{t`View`}</DropdownMenuLabel>
+						{views.map(item)}
+					</DropdownMenuGroup>
+					{saved.length > 0 && (
+						<>
+							<DropdownMenuSeparator />
+							<DropdownMenuGroup>
+								<DropdownMenuLabel>{t`Saved views`}</DropdownMenuLabel>
+								{saved.map(item)}
+							</DropdownMenuGroup>
+						</>
+					)}
 					{reset !== undefined && (
 						<>
 							<DropdownMenuSeparator />
 							{item(reset)}
 						</>
 					)}
-				</DropdownMenuGroup>
-			</DropdownMenuContent>
-		</DropdownMenu>
+					<DropdownMenuSeparator />
+					<DropdownMenuItem onClick={() => openDialog(undefined)}>
+						{t`Save view…`}
+					</DropdownMenuItem>
+					{names.length > 0 && (
+						<>
+							{eachSaved(t`Rename view`, openDialog)}
+							{eachSaved(t`Delete view`, onDelete)}
+						</>
+					)}
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<SaveViewDialog
+				open={dialogOpen}
+				naming={naming}
+				names={names}
+				onOpenChange={setDialogOpen}
+				onSave={onSave}
+				onRename={onRename}
+			/>
+		</>
 	);
 }
