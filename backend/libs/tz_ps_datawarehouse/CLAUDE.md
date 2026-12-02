@@ -48,10 +48,12 @@ storage rules other packages can break.
   read-then-write atomic and nothing above that call. It is exclusive: do not swap in
   filelock's `ReadWriteLock`, which counts its level per instance, so a reader thread
   makes a writer thread in the same process raise `RuntimeError`.
-- **The lock order: a project before its networks.** A rename takes both project locks
-  sorted by path, then the old project's network locks sorted by path, then the alias
-  lock. Anything that nests locks takes them in this order, the PostgreSQL row locks
-  included.
+- **The lock order: a project before its networks, and a workflow record last.** A rename
+  takes both project locks sorted by path, then the old project's network locks sorted by
+  path, then the alias lock, then one workflow record lock at a time. A workflow write
+  takes the project lock and then its own record lock. Where two workflow record locks are
+  held, a rename of one workflow to another name, they go sorted by path. Anything that
+  nests locks takes them in this order, the PostgreSQL row locks included.
 
 ## The git adapter
 

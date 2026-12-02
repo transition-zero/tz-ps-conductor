@@ -1,6 +1,6 @@
 # Opening a build's draft PR
 
-Adapted from the team's `/pr` skill, for tz-ps-composer only: work tracked in GitHub
+Adapted from the team's `/pr` skill, for tz-ps-conductor only: work tracked in GitHub
 issues. `<base>` is the build's base branch: `main`, or the head branch of the PR it is
 stacked on.
 
@@ -36,7 +36,7 @@ For a change to what a screen shows, put this line first in the body:
 `> **Screenshots needed** — the nightly run has no browser; a local session adds them.`
 
 ```bash
-R=repos/transition-zero/tz-ps-composer
+R=repos/transition-zero/tz-ps-conductor
 number=$(gh api "$R/pulls" -f title="<title under 70 characters>" -f head=<branch> \
   -f base=<base> -F body=@<file> -F draft=true --jq .number)
 gh api -X POST "$R/issues/$number/labels" -f "labels[]=nightly:generated"

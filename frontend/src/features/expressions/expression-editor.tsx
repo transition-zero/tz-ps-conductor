@@ -271,6 +271,20 @@ export function ExpressionEditor({
 			setCursor(at + 1);
 			return true;
 		}
+		if (
+			event.key === " " &&
+			afterIn(value, at) &&
+			!WORD.test(value[at] ?? "") &&
+			!/^\s*\(/u.test(value.slice(at))
+		) {
+			event.preventDefault();
+			write(at, at, " ()", `${value.slice(0, at)} ()${value.slice(at)}`);
+			pendingCursor.current = at + 2;
+			setCursor(at + 2);
+			setChosen(undefined);
+			setOpen(true);
+			return true;
+		}
 		const closer = PAIRS[event.key];
 		const before = value[at - 1] ?? "";
 		const after = value[at] ?? "";
@@ -602,6 +616,26 @@ function decoded(completion: Completion | undefined): Completion | undefined {
 		return completion;
 	}
 	return { ...completion, typed: completion.typed.replace(/\\(.)/gu, "$1") };
+}
+
+// Whether the caret sits right after a filter's `in` or `not in`, whose list takes
+// brackets. `in` also lexes as IN where it is a name (`].in`) or a value (`= in`); only
+// after a key is it the keyword.
+function afterIn(text: string, cursor: number): boolean {
+	const before = text.slice(0, cursor);
+	const tokens = tokenStream(before)
+		.getTokens()
+		.filter(
+			({ type }) =>
+				type !== ExpressionParser.EOF && type !== ExpressionParser.WS,
+		);
+	const last = tokens.at(-1);
+	const negated = tokens.at(-2)?.type === ExpressionParser.NOT;
+	return (
+		last?.type === ExpressionParser.IN &&
+		last.stop === [...before].length - 1 &&
+		tokens.at(negated ? -3 : -2)?.type === ExpressionParser.WORD
+	);
 }
 
 // The quoted value the caret is inside, if any, and whether it sits on its closing quote.

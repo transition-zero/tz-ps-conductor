@@ -57,6 +57,8 @@ person's approval first,** and states its reason.
   opened through a Zustand store in its feature** (`use-make-copy.ts`). One opened from
   one place keeps local state. A store holds which overlay is open and with what;
   server data stays in TanStack Query.
+  A drawer that belongs to one card may open from several controls on that card, and
+  stays card-owned.
 
 ## Data and routes
 

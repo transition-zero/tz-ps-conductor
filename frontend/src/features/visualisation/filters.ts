@@ -12,6 +12,7 @@ import {
 import { tokenStream } from "@tz-ps-conductor/sdk/expressions/syntax";
 import type {
 	ComponentTypeDescription,
+	FieldDescription,
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -33,10 +34,14 @@ export interface ChartFilter {
 	readonly conditions: readonly ChartFilterCondition[];
 }
 
-/** What the words need beyond the card: field names and units, and carrier names. */
+/**
+ * What the words need beyond the card: field names and units, carrier names, and the
+ * network's framework.
+ */
 export interface FilterWords {
 	descriptions: readonly ComponentTypeDescription[];
 	carriers: ReadonlyMap<string, { label?: string }>;
+	framework: string;
 }
 
 const LOWER = new Set<FilterConditionOperator>([">", ">="]);
@@ -90,39 +95,52 @@ function narrows(expression: string, type: string) {
 	return visit(parser.constraint());
 }
 
-const FILTERABLE = new Map<string, boolean>();
+const UNFILTERABLE = new Map<string, "named" | "types" | null>();
 
 /**
- * Whether the card's value reads its one component type, through at least one reference
- * a filter narrows.
+ * Why a filter cannot narrow the card: "framework" on a network that is not PyPSA,
+ * "value" for no value, "named" for one that reads only named components, "types" for
+ * one that does not read the card's one type. Undefined when it can.
  */
-export function isFilterable({ value, componentType }: ChartSettings) {
-	if (value === null) return false;
+export function unfilterable(
+	{ value, componentType }: ChartSettings,
+	framework: string,
+): "framework" | "value" | "named" | "types" | undefined {
+	if (framework.toLowerCase() !== "pypsa") return "framework";
+	if (value === null) return "value";
 	const key = `${componentType}\n${value.expression}`;
-	let answer = FILTERABLE.get(key);
+	let answer = UNFILTERABLE.get(key);
 	if (answer === undefined) {
 		const read = typesRead(value.expression);
 		answer =
-			read.length === 1 &&
-			read[0] === componentType &&
-			narrows(value.expression, componentType);
+			read.length !== 1 || read[0] !== componentType
+				? "types"
+				: narrows(value.expression, componentType)
+					? null
+					: "named";
 		// A render asks several times per card, and each answer costs three parses.
-		if (FILTERABLE.size >= 500)
-			FILTERABLE.delete(FILTERABLE.keys().next().value ?? "");
-		FILTERABLE.set(key, answer);
+		if (UNFILTERABLE.size >= 500)
+			UNFILTERABLE.delete(UNFILTERABLE.keys().next().value ?? "");
+		UNFILTERABLE.set(key, answer);
 	}
-	return answer;
+	return answer ?? undefined;
 }
 
+export const isFilterable = (settings: ChartSettings, framework: string) =>
+	unfilterable(settings, framework) === undefined;
+
 /** The rows the card applies: none on a card a filter cannot narrow. */
-export function appliedConditions(settings: ChartSettings) {
+export function appliedConditions(settings: ChartSettings, framework: string) {
 	const applied = settings.filter.conditions.filter(isApplied);
-	return applied.length > 0 && isFilterable(settings) ? applied : [];
+	return applied.length > 0 && isFilterable(settings, framework) ? applied : [];
 }
 
 /** The request's `filter`, or undefined while no row is applied. */
-export function valueFilter(settings: ChartSettings): ValueFilter | undefined {
-	const applied = appliedConditions(settings);
+export function valueFilter(
+	settings: ChartSettings,
+	framework: string,
+): ValueFilter | undefined {
+	const applied = appliedConditions(settings, framework);
 	if (applied.length === 0) return undefined;
 	return {
 		component_type: settings.componentType,
@@ -160,19 +178,110 @@ interface Row {
 }
 
 const PLURALS: Readonly<Record<string, MessageDescriptor>> = {
+	bus: msg`buses`,
 	country: msg`countries`,
 };
+
+/** A field's noun, such as "carrier", for `count` of them: "carriers" for 2. */
+export function nounFor(i18n: I18n, noun: string, count: number) {
+	const own = PLURALS[noun];
+	// shortcut: a field's own plural is its name plus "s" in any language, as the
+	// registry gives no plural; ask the registry for one when the app is translated.
+	return count === 1 ? noun : own ? i18n._(own) : `${noun}s`;
+}
+
+export interface FilterField {
+	key: string;
+	label: string;
+	noun: string;
+	unit: string | null;
+	kind: "text" | "bool" | "number";
+}
+
+export interface FilterFieldGroup {
+	// The reference field's name in lower case, as "bus"; null for the type's own fields.
+	through: string | null;
+	fields: FilterField[];
+}
+
+const offered = (field: FieldDescription) =>
+	!field.is_output && field.series_support === "none";
+
+const filterField = (
+	field: FieldDescription,
+	key: string,
+	label: string,
+): FilterField => ({
+	key,
+	label,
+	noun: field.display_name.toLocaleLowerCase(),
+	unit: field.unit,
+	kind:
+		field.value_type === "bool"
+			? "bool"
+			: field.value_type === "string"
+				? "text"
+				: "number",
+});
+
+/** The one type a reference names, which a filter can follow; undefined for any other field. */
+export function followedType(field: FieldDescription): string | undefined {
+	const reference = field.references;
+	return reference?.kind === "component" &&
+		reference.component_types.length === 1 &&
+		reference.type_from_field === null
+		? reference.component_types[0]
+		: undefined;
+}
+
+/**
+ * What a row can filter on: the type's input fields that hold one value per component,
+ * then, for each reference a selection can follow (one component type, not chosen by
+ * another field), that type's fields under the same rule.
+ */
+export function filterFields(
+	type: string,
+	descriptions: readonly ComponentTypeDescription[],
+): FilterFieldGroup[] {
+	const fieldsOf = (name: string | undefined) =>
+		(
+			descriptions.find(({ component_type }) => component_type === name)
+				?.fields ?? []
+		).filter(offered);
+	const own = fieldsOf(type);
+	return [
+		{
+			through: null,
+			fields: own.map((field) =>
+				filterField(field, field.name, field.display_name),
+			),
+		},
+		...own.flatMap((field) => {
+			const target = followedType(field);
+			if (target === undefined) return [];
+			const through = field.display_name.toLocaleLowerCase();
+			const fields = fieldsOf(target).map((target) =>
+				filterField(
+					target,
+					`${field.name}.${target.name}`,
+					`${field.display_name} ${target.display_name.toLocaleLowerCase()}`,
+				),
+			);
+			return fields.length > 0 ? [{ through, fields }] : [];
+		}),
+	];
+}
 
 // `or` only with two rows or more: one row in "or" mode reads as in "and" mode.
 function rowsOf(
 	i18n: I18n,
 	settings: ChartSettings,
-	{ descriptions }: FilterWords,
+	{ descriptions, framework }: FilterWords,
 ) {
 	const fieldsOf = (type: string | undefined) =>
 		descriptions.find(({ component_type }) => component_type === type)
 			?.fields ?? [];
-	const rows = appliedConditions(settings).map((condition): Row => {
+	const rows = appliedConditions(settings, framework).map((condition): Row => {
 		const [first = "", step] = condition.key.split(".");
 		const own = fieldsOf(settings.componentType).find(
 			({ name }) => name === first,
@@ -213,6 +322,7 @@ function rowsOf(
 	const or = settings.filter.match === "any" && rows.length > 1;
 	const buses = rows.filter(({ kind }) => kind === "bus").length;
 	const leaf = (row: Row) => row.condition.key.split(".")[1];
+	// A row through a reference says its end beside a row it would read the same as.
 	const labelled = (row: Row) =>
 		row.kind === "bus"
 			? or || buses > 1
@@ -221,8 +331,8 @@ function rowsOf(
 					rows.some(
 						(other) =>
 							other !== row &&
-							other.reference !== "" &&
-							leaf(other) === leaf(row),
+							((other.reference !== "" && leaf(other) === leaf(row)) ||
+								other.noun === row.noun),
 					));
 	return {
 		or,
@@ -251,10 +361,7 @@ const named = (row: Row) =>
 
 function counted(i18n: I18n, row: Row) {
 	const count = named(row);
-	const own = PLURALS[row.noun];
-	// shortcut: a field's own plural is its name plus "s" in any language, as the
-	// registry gives no plural; ask the registry for one when the app is translated.
-	const plain = count === 1 ? row.noun : own ? i18n._(own) : `${row.noun}s`;
+	const plain = nounFor(i18n, row.noun, count);
 	const end = row.labelled ? row.reference : "";
 	const noun = end === "" ? plain : i18n._(msg`${end} ${plain}`);
 	const number = i18n.number(count);
@@ -299,6 +406,7 @@ function valueName(
 		const one = singular(i18n, row);
 		return i18n._(msg`no ${one}`);
 	}
+	if (value === "") return i18n._(msg`empty text`);
 	if (row.kind === "carrier")
 		return (words.carriers.get(value)?.label ?? value).toLocaleLowerCase();
 	if (row.kind === "bool")
@@ -501,7 +609,9 @@ export function filterCaption(
 		if (row.kind === "bus" && row.labelled) return buses(i18n, row, true);
 		const count = counted(i18n, row);
 		if (row.condition.operator === "in") return count;
-		const one = singular(i18n, row);
+		const one = row.labelled
+			? `${row.reference} ${row.noun}`
+			: singular(i18n, row);
 		return named(row) === 0
 			? i18n._(msg`all with any ${one}`)
 			: i18n._(msg`all but ${count}`);

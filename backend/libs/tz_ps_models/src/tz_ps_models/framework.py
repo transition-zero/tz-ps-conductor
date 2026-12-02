@@ -18,6 +18,7 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
+from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
@@ -219,6 +220,9 @@ class Framework(Protocol):
             "supports_constraints": self.supports_constraints,
             "constraint_vocabulary": self.constraint_vocabulary.model_dump(mode="json"),
             "measure_keys": self.measure_keys,
+            "measures": [measure.serialize() for measure in self.measures],
+            "built_ins": [built_in.serialize() for built_in in self.built_ins],
+            "money_unit": self.money_unit,
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -267,9 +271,9 @@ class Framework(Protocol):
 
     @property
     def energy_weighting_name(self) -> str | None:
-        """The snapshot weighting that counts energy, which a derived value's
-        ``capacity_factor``, ``curtailment`` and ``total_timestep_weight`` read. It must
-        be one of ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        """The snapshot weighting that counts energy, which ``total_timestep_weight``,
+        ``capacity_factor`` and each ``is_energy`` built-in read. It must be one of
+        ``snapshot_weighting_names``, or None to count each snapshot 1."""
         return None
 
     @property
@@ -291,6 +295,29 @@ class Framework(Protocol):
         holds. By default each filter key of ``constraint_vocabulary`` but ``name``, read
         from the field of its own name."""
         return {key: (key,) for key in self.constraint_vocabulary.filter_keys if key != _NAME_KEY}
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        """What a solve of this framework's networks computes and stores per component. Its
+        solver must compute each one."""
+        return ()
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        """The framework's own formulas a derived value on its networks may call, besides
+        its measures and the generic built-ins the expression language offers on them."""
+        return ()
+
+    @property
+    def money_unit(self) -> str | None:
+        """The unit of ``objective()``, or None for a framework whose solves report none."""
+        return None
+
+    def find_measure(self, name: str) -> Measure | None:
+        return next((measure for measure in self.measures if measure.name == name), None)
+
+    def find_built_in(self, name: str) -> BuiltIn | None:
+        return next((built_in for built_in in self.built_ins if built_in.name == name), None)
 
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup | None:
         """What a derived value's check and calculation read of the framework and of

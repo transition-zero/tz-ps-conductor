@@ -235,8 +235,8 @@ function SeriesCard({
 			) : stale ? (
 				<p className="mt-3 text-foreground-secondary text-xs">
 					{axisChanged
-						? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
-						: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
+						? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
+						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 				</p>
 			) : (
 				<>

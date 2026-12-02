@@ -340,6 +340,21 @@ test("the steps follow the import, and success opens the network", async () => {
 	).toBeNull();
 });
 
+test("a finished import forgets what was cached under its name", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { queryClient } = await startImport();
+	const stale = ["/projects/vn/networks/scigrid-de 2/versions"];
+	queryClient.setQueryData(stale, "old");
+
+	// Act
+	current = succeeded();
+	await poll();
+
+	// Assert
+	await waitFor(() => expect(queryClient.getQueryData(stale)).not.toBe("old"));
+});
+
 test("the dialog lists the three steps of the import", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
@@ -1488,6 +1503,29 @@ test("Show in the Importing toast opens the tray, and Open there goes to the net
 		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
 	);
 	expect(screen.queryByRole("button", { name: /^Imports/ })).toBeNull();
+});
+
+test("Open in the tray forgets what this tab cached under the name, as another tab may have landed the import", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	const { queryClient } = await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+	current = succeeded();
+	await trayPoll();
+	const stale = ["/projects/vn/networks/scigrid-de 2/versions"];
+	queryClient.setQueryData(stale, "old");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Activity" }),
+	);
+	const tray = within(await screen.findByRole("dialog", { name: "Activity" }));
+	await userEvent.click(tray.getByRole("button", { name: "Open" }));
+
+	// Assert
+	await waitFor(() => expect(queryClient.getQueryData(stale)).not.toBe("old"));
 });
 
 test("a failure the dialog shows toasts its next action and stays in the tray once the dialog closes", async () => {

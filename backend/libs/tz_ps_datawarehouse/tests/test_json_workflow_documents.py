@@ -26,7 +26,7 @@ _SECOND_CODE = "# raise-gas\nTARGET = 2\n"
 
 @pytest.fixture()
 def workflows(tmp_path: Path) -> JsonWorkflowWarehouse:
-    return JsonWorkflowWarehouse(tmp_path, lambda project: True)
+    return JsonWorkflowWarehouse(tmp_path, lambda project: True, lambda project: None)
 
 
 def _build_save(code: str = _FIRST_CODE, title: str = "First") -> WorkflowSave:
@@ -164,6 +164,51 @@ def test_an_unfiltered_listing_holds_a_workflow_whose_project_has_no_record(
     assert [record.key for record in workflows.list()] == [_STORED]
 
 
+def test_a_rename_from_a_key_that_was_never_stored_leaves_no_lock_behind(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """A move holds both records' locks, and `record_lock` makes each one's directory, so
+    a move from a name nobody stored would leave two behind."""
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.rename(_KEY, "moved", expected_version_id=VersionId("whatever"))
+
+    assert not build_workflow_record_path(tmp_path, *_KEY).parent.exists()
+    assert not build_workflow_record_path(tmp_path, _KEY.project, "moved").parent.exists()
+
+
+def test_a_delete_takes_the_code_with_the_document(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The workflow's directory holds the code of that workflow alone, so a delete that
+    left it would leave every version's module behind for good."""
+    workflows.add(_build_save())
+    directory = build_workflow_record_path(tmp_path, *_STORED).parent
+
+    workflows.delete(_STORED)
+
+    assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+    assert not (directory / "code").exists()
+
+
+def test_a_rename_copies_the_code_before_it_clears_the_old_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse
+) -> None:
+    """The copy goes before the delete, as the document write does: a stop between them
+    must leave the workflow readable where it still is."""
+    first = workflows.add(_build_save())
+    moved = WorkflowKey(_STORED.project, "raise-gas-fast")
+
+    workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+
+    assert build_workflow_code_path(tmp_path, *moved).read_text(encoding="utf-8") == _FIRST_CODE
+    assert (
+        build_workflow_version_code_path(tmp_path, *moved, first.version.code_hash).read_text(
+            encoding="utf-8"
+        )
+        == _FIRST_CODE
+    )
+
+
 def test_a_read_answers_a_module_with_windows_line_endings_unchanged(
     workflows: JsonWorkflowWarehouse,
 ) -> None:
@@ -211,6 +256,67 @@ def test_an_add_whose_document_write_fails_leaves_no_module_beside_the_absent_do
         workflows.add(_build_save())
 
     assert not build_workflow_code_path(tmp_path, *_STORED).exists()
+
+
+def test_a_rename_whose_source_delete_fails_leaves_the_workflow_under_its_old_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The destination is published before the source goes. A delete that fails there
+    would leave the record under both names, and the retry would then be refused."""
+    # Arrange
+    moved = WorkflowKey(_STORED.project, "plan")
+    first = workflows.add(_build_save())
+    delete_record = JsonWorkflowWarehouse._delete_record
+
+    def refuse_the_source(self: JsonWorkflowWarehouse, path: Path) -> None:
+        if path == build_workflow_record_path(tmp_path, _STORED.project, _STORED.name):
+            raise OSError("the process stopped here")
+        delete_record(self, path)
+
+    # Act
+    monkeypatch.setattr(JsonWorkflowWarehouse, "_delete_record", refuse_the_source)
+    with pytest.raises(OSError):
+        workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    monkeypatch.undo()
+
+    # Assert
+    assert workflows.exists(_STORED)
+    assert not workflows.exists(moved)
+    retried = workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    assert retried.key == moved
+    assert [version.title for version in workflows.list_versions(moved)] == ["First"]
+
+
+def test_a_rename_whose_code_unlink_fails_leaves_the_workflow_under_its_new_name(
+    tmp_path: Path, workflows: JsonWorkflowWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``_delete_record`` removes the source document before its code, so a failure between
+    the two leaves no source document to go back to. The destination must then stand: a
+    withdrawal there would leave no readable record under either name."""
+    # Arrange
+    moved = WorkflowKey(_STORED.project, "plan")
+    first = workflows.add(_build_save())
+
+    def refuse_the_code_unlink(root: Path, project: str, name: str) -> Path:
+        if (project, name) == (_STORED.project, _STORED.name):
+            raise OSError("the disk refused the code file")
+        return build_workflow_code_path(root, project, name)
+
+    # Act
+    monkeypatch.setattr(
+        "tz_ps_datawarehouse.adapters.outbound.git_document_store."
+        "json_workflow_warehouse.build_workflow_code_path",
+        refuse_the_code_unlink,
+    )
+    renamed = workflows.rename(_STORED, moved.name, expected_version_id=first.version.version_id)
+    monkeypatch.undo()
+
+    # Assert
+    assert renamed.key == moved
+    assert workflows.exists(moved)
+    assert not workflows.exists(_STORED)
+    assert [version.title for version in workflows.list_versions(moved)] == ["First"]
+    assert workflows.read_code(moved, version_id=first.version.version_id) == _FIRST_CODE
 
 
 def test_a_stored_document_that_is_not_utf_8_reads_as_a_corrupt_record(
