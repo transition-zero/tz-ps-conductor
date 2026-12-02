@@ -105,7 +105,7 @@ export function LogsSheet({
 				<section
 					data-solver-log
 					aria-label={t`Solver logs`}
-					className="flex flex-1 animate-in flex-col rounded-t-xl border-t border-border-strong bg-card text-card-foreground shadow-float duration-200 slide-in-from-bottom motion-reduce:animate-none"
+					className="flex min-w-0 flex-1 animate-in flex-col rounded-t-xl border-t border-border-strong bg-card text-card-foreground shadow-float duration-200 slide-in-from-bottom motion-reduce:animate-none"
 				>
 					<header className="flex h-11 shrink-0 items-center gap-2.5 border-b ps-5 pe-3">
 						<h2 className="shrink-0 text-sm font-medium">{t`Solver logs`}</h2>

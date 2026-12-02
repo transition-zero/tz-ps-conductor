@@ -505,6 +505,23 @@ test("a generator's name flies the map to its bus", async () => {
 	);
 });
 
+test("a double-click on a placed row's name flies the map once and opens its editor", async () => {
+	// Arrange
+	await openSplit();
+	await userEvent.click(tab(/^Generators/));
+
+	// Act
+	await userEvent.dblClick(
+		within(await row("Generators", "wind")).getByRole("button", {
+			name: "wind",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveFocus();
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledOnce();
+});
+
 const rightClickName = async (rowElement: HTMLElement) => {
 	await userEvent.pointer({
 		keys: "[MouseRight]",

@@ -110,7 +110,12 @@ function MapTableName({ data }: DataGridCellProps<DraftRow>) {
 					variant="link"
 					size="xs"
 					className="h-full min-w-0 flex-1 justify-start rounded-none px-2.5 text-foreground"
-					onClick={() => actions.onFly({ type: actions.type, name }, data.id)}
+					// The second click of a double-click opens the name's editor rather than flying
+					// the map again.
+					onClick={(event) => {
+						if (event.detail > 1) return;
+						actions.onFly({ type: actions.type, name }, data.id);
+					}}
 				>
 					{label}
 				</Button>

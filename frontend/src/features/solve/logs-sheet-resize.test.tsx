@@ -32,6 +32,7 @@ const panels = vi.hoisted(() => ({
 	onLayoutChanged: undefined as GroupProps["onLayoutChanged"],
 	defaultSize: undefined as PanelProps["defaultSize"],
 	behaviour: undefined as PanelProps["groupResizeBehavior"],
+	minSize: {} as Record<string, PanelProps["minSize"]>,
 	resize: vi.fn(),
 	gapPx: 0,
 	sheetPx: 0,
@@ -59,7 +60,9 @@ vi.mock("react-resizable-panels", () => {
 			panelRef,
 			defaultSize,
 			groupResizeBehavior,
+			minSize,
 		}: PanelProps) => {
+			if (id !== undefined) panels.minSize[id] = minSize;
 			if (panelRef && "current" in panelRef) {
 				if (id === "logs-gap")
 					panelRef.current = handle(
@@ -186,6 +189,14 @@ test("a layout change the user did not make is not saved", async () => {
 
 	// Assert
 	expect(useLogsSheetHeight.getState().height).toBeNull();
+});
+
+test("the sheet keeps 80 px above it and is never shorter than 200 px", async () => {
+	// Act
+	await openSheet();
+
+	// Assert
+	expect(panels.minSize).toEqual({ "logs-gap": 80, "logs-sheet": 200 });
 });
 
 test("a saved height opens the sheet at that height and keeps it as the window resizes", async () => {
