@@ -5,7 +5,7 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getGetComponentColumnsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	ComponentTypeSummary,
 	Network,
@@ -281,19 +281,13 @@ function CommandPaletteBody({
 							a.display.rank - b.display.rank,
 					)
 			: undefined;
-	const scope = scopeSearch(searched, held ?? []);
-	// shortcut: one prefix read per held type, as the API has no search across types;
-	// add a server-side search once a network holds enough types for this to be slow.
-	const components = useQueries({
-		queries: (inNetwork && searched !== "" ? scope.types : []).map((type) => ({
-			...getListComponentsQueryOptions(
-				project ?? "",
-				networkName ?? "",
-				type.url_token,
-				{ name_prefix: scope.prefix, limit: LIMIT },
-			),
-			retry: false,
-		})),
+	// Every held type's names in one read, which the search then filters as typed.
+	const names = useQuery({
+		...getGetComponentColumnsQueryOptions(project ?? "", networkName ?? "", {
+			type: (held ?? []).map(({ url_token }) => url_token),
+		}),
+		enabled: inNetwork && typing && held !== undefined && held.length > 0,
+		retry: false,
 	});
 
 	const networkItem = (network: Network | NetworkSummary): Row => ({
@@ -433,22 +427,26 @@ function CommandPaletteBody({
 
 	const componentGroups = (): Group[] => {
 		if (network.isError || declared.isError) return [];
-		const found = components.every(
-			(result) => result.data !== undefined || result.isError,
-		)
-			? components.flatMap((result, at) => {
-					const type = scope.types[at];
-					return type === undefined
-						? []
-						: (result.data?.items ?? []).map(({ name }) =>
-								componentItem(type, name),
-							);
-				})
-			: undefined;
-		const pending =
-			held === undefined ||
-			!settled ||
-			components.some((result) => result.isFetching);
+		const scope = scopeSearch(needle, held ?? []);
+		const text = scope.text.toLowerCase();
+		const found =
+			held?.length === 0
+				? []
+				: names.data &&
+					scope.types
+						.flatMap((type) =>
+							(names.data.types[type.url_token]?.name ?? [])
+								.filter((name) => name.toLowerCase().includes(text))
+								.map((name) => ({ type, name })),
+						)
+						// Stable, so each half keeps the types' order, then the names'.
+						.sort(
+							(a, b) =>
+								Number(!a.name.toLowerCase().startsWith(text)) -
+								Number(!b.name.toLowerCase().startsWith(text)),
+						)
+						.slice(0, LIMIT)
+						.map(({ type, name }) => componentItem(type, name));
 		return [
 			{
 				heading: t`Component types`,
@@ -459,11 +457,8 @@ function CommandPaletteBody({
 				heading: t`Components`,
 				placeholders: 4,
 				withProject: true,
-				rows: pending && !found?.length ? undefined : found?.slice(0, LIMIT),
-				failed:
-					!found?.length && components.some((result) => result.isError)
-						? searchFailed
-						: undefined,
+				rows: found,
+				failed: names.isError ? searchFailed : undefined,
 			},
 		];
 	};
@@ -591,7 +586,7 @@ function CommandPaletteBody({
 			(local.isFetching ||
 				networks.isFetching ||
 				projects.isFetching ||
-				components.some((result) => result.isFetching)),
+				names.isFetching),
 	);
 
 	// cmdk selects its first item on every search and mount, even under a group still

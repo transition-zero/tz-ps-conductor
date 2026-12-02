@@ -1,5 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
-import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import { getGetComponentColumnsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -2281,7 +2281,7 @@ test("inside gb, its networks failing to load says so at once even where the app
 
 function arrangeComponents() {
 	const rows: Record<string, string[]> = {
-		buses: ["NI North", "NI South", "Scotland"],
+		buses: ["Bus_NI", "NI North", "NI South", "Scotland"],
 		generators: ["NI gas", "Wales wind"],
 	};
 	arrange({
@@ -2292,30 +2292,34 @@ function arrangeComponents() {
 			]),
 		),
 	});
-	const asked: string[] = [];
+	const asked: string[][] = [];
 	server.use(
-		getListComponentsMockHandler(({ params, request }) => {
+		getGetComponentColumnsMockHandler(({ request }) => {
 			const search = new URL(request.url).searchParams;
-			const prefix = search.get("name_prefix");
-			if (prefix !== null) asked.push(`${String(params.type)}:${prefix}`);
-			const items = (rows[String(params.type)] ?? [])
-				.filter((name) =>
-					name.toLowerCase().startsWith((prefix ?? "").toLowerCase()),
-				)
-				.map((name) => ({ component_type: String(params.type), name }));
+			const types = search.getAll("type");
+			// The palette's read asks for names alone; the map preview's asks for more.
+			if (!search.has("attribute")) asked.push(types);
 			return {
 				version_id: "v7",
-				items,
-				total: items.length,
 				limit: null,
 				offset: 0,
+				types: Object.fromEntries(
+					types.map((type) => [
+						type,
+						{
+							name: rows[type] ?? [],
+							columns: {},
+							total: rows[type]?.length ?? 0,
+						},
+					]),
+				),
 			};
 		}),
 	);
 	return asked;
 }
 
-test("in a network, a type's name then a prefix finds that type's components alone", async () => {
+test("in a network, a type's name then some text finds that type's components alone, from one read of every name", async () => {
 	// Arrange
 	const asked = arrangeComponents();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2332,12 +2336,14 @@ test("in a network, a type's name then a prefix finds that type's components alo
 	await waitFor(() =>
 		expect(
 			found.getAllByRole("option").map((option) => option.textContent),
-		).toEqual(["NI NorthBuses", "NI SouthBuses"]),
+		).toEqual(["NI NorthBuses", "NI SouthBuses", "Bus_NIBuses"]),
 	);
-	expect(new Set(asked)).toEqual(new Set(["buses:NI"]));
+	expect(asked).toEqual([
+		["buses", "links", "transformers", "generators", "loads", "carriers"],
+	]);
 });
 
-test("in a network, a prefix alone searches every type it holds, and a type's name offers its table", async () => {
+test("in a network, text alone finds names holding it in every type, those starting with it first, and a type's name offers its table", async () => {
 	// Arrange
 	arrangeComponents();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2354,7 +2360,12 @@ test("in a network, a prefix alone searches every type it holds, and a type's na
 	await waitFor(() =>
 		expect(
 			found.getAllByRole("option").map((option) => option.textContent),
-		).toEqual(["NI NorthBuses", "NI SouthBuses", "NI gasGenerators"]),
+		).toEqual([
+			"NI NorthBuses",
+			"NI SouthBuses",
+			"NI gasGenerators",
+			"Bus_NIBuses",
+		]),
 	);
 
 	// Act
