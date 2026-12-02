@@ -30,10 +30,11 @@ carries every other file by its blob sha.
 
 A series goes in a group of its partition. The group is the first eight bytes of the
 md5 digest of the component name, read as a big-endian integer, modulo `group_count`. A
-component keeps its group when another component is added or renamed, which is why the
-owner chose a hash over a name order (decision 2 of the issue).
+component keeps its group when another component is added or renamed, while `group_count`
+stays the same, which is why the owner chose a hash over a name order (decision 2 of the
+issue).
 
-`group_count` comes from the partition's size, so each file holds about 32 MB:
+`group_count` comes from the partition's size, so each group holds about 32 MB:
 
 ```
 group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, series_count)
@@ -42,11 +43,12 @@ group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, 
 `BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
 is 32 MB, the middle of the 16 MB to 64 MB the owner asked for.
 
-`group_count` is a function of the partition's series count and its value count, so it
-stays the same only while the partition holds the same series, each of the same length. A
+`group_count` is a function of the partition's series count and its value count. A
+partition that holds the same series, each of the same length, therefore keeps its count. A
 save that adds a series, removes one, moves one between the document and parquet, or writes
-a series of another length can move every series of the partition to another file. Such a
-save writes the partition whole.
+a series of another length can move every series of the partition to another file. The save
+writes such a partition whole, and does not first ask whether the count moved: the carry
+reads the document, where a length is cheap to compare, and not the stored files.
 
 ## The file name
 
