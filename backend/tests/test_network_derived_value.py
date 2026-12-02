@@ -5,19 +5,21 @@ from typing import Any, Final
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_expressions import ConstraintCheckError, ConstraintSyntaxError
+from tz_ps_expressions import ConstraintCheckError, ConstraintSyntaxError, parse_derived_value
 from tz_ps_models import DerivedValue, Framework
 from tz_ps_models.expressions import Cells
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
 from tests.support.waits import wait_until
-from tz_ps_composer.errors import (
+from tz_ps_conductor.derived_value_results import build_network_values
+from tz_ps_conductor.errors import (
     DerivedValuesNotSupportedError,
     NetworkNotSolvedError,
     RunValuesNotHeldError,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.expression_checks import has_result_reference
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "wind"
@@ -164,6 +166,40 @@ def test_calculate_derived_value_refuses_an_expression_that_the_check_refuses(
         solved_wind_network.calculate_derived_value(expression)
 
 
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "sum(Generator.p_nom_opt)",
+        "sum(Generator.p_nom)",
+        "sum(supply(Generator))",
+        "objective()",
+    ],
+    ids=["result", "variable", "measure", "objective"],
+)
+def test_calculate_derived_value_refuses_a_result_on_a_network_that_holds_none(
+    expression: str,
+) -> None:
+    # Arrange
+    network = _build_wind_network()
+
+    # Act and assert
+    with pytest.raises(NetworkNotSolvedError, match="not_run"):
+        network.calculate_derived_value(expression)
+
+
+def test_calculate_derived_value_takes_an_expression_of_inputs_on_a_network_that_never_solved() -> (
+    None
+):
+    # Arrange
+    network = _build_wind_network()
+
+    # Act
+    cells = network.calculate_derived_value("sum(Generator.capital_cost)")
+
+    # Assert
+    assert cells.values.tolist() == [[100.0]]
+
+
 def test_calculate_derived_value_refuses_a_network_that_holds_no_successful_solve() -> None:
     # Arrange
     network = _build_wind_network()
@@ -185,3 +221,74 @@ def test_calculate_derived_value_refuses_a_framework_that_cannot_calculate_one(
     # Act and assert
     with pytest.raises(DerivedValuesNotSupportedError, match="stub-fw"):
         network.calculate_derived_value("sum(Generator.p_nom)")
+
+
+def test_calculate_derived_value_refuses_an_unknown_attribute_on_a_network_that_never_solved() -> (
+    None
+):
+    """A misspelt name is refused as a name, not reported as a result that needs a solve."""
+    # Arrange
+    network = _build_wind_network()
+
+    # Act and assert
+    with pytest.raises(ConstraintCheckError, match="p_nmo"):
+        network.calculate_derived_value("sum(Generator.p_nmo)")
+
+
+def test_an_unknown_attribute_is_not_read_as_a_result() -> None:
+    # Arrange
+    values = build_network_values(_build_wind_network().model, None)
+    assert values is not None
+
+    # Act
+    is_result = has_result_reference(parse_derived_value("sum(Generator.p_nmo)"), values)
+
+    # Assert
+    assert is_result is False
+
+
+def test_calculate_derived_value_refuses_an_unset_input_that_has_no_default() -> None:
+    """The editor's check refuses this, so a calculation refuses it too (decision 4c), where
+    Project.calculate_derived_values gives the mean of the generators that hold one."""
+    # Arrange
+    network = _build_wind_network()
+    network.update_component("Generator", "gas", set={"ramp_limit_up": 0.4})
+
+    # Act and assert
+    with pytest.raises(ConstraintCheckError, match="`wind` has no ramp_limit_up"):
+        network.calculate_derived_value("mean(Generator.ramp_limit_up)")
+
+
+@pytest.mark.calliope
+def test_calculate_derived_value_refuses_an_input_that_the_network_holds_for_each_label() -> None:
+    """Without the check over the network this gives a held 0.0, which is the registry
+    default and not the 100.0 the network holds."""
+    # Arrange
+    import tz_ps_calliope  # noqa: F401, PLC0415
+
+    network = Network(name="model", framework="calliope")
+    network.add_component("Node", "region1")
+    network.add_component(
+        "Tech", "ccgt", base_tech="supply", **{"carrier_out[carriers=power]": True}
+    )
+    network.add_component(
+        "TechNode",
+        "ccgt@region1",
+        tech="ccgt",
+        node="region1",
+        **{"flow_cap_max[carriers=power]": 100.0},
+    )
+
+    # Act and assert
+    with pytest.raises(ConstraintCheckError, match="held for each of its carriers"):
+        network.calculate_derived_value("sum(TechNode.flow_cap_max)")
+
+
+def test_calculate_derived_value_refuses_a_filter_on_an_attribute_held_per_timestep(
+    solved_wind_network: Network,
+) -> None:
+    """The editor refuses this filter and add_step refuses it, so a direct call refuses it too
+    (decision 4c), where Project.calculate_derived_values gives cells for it."""
+    # Act and assert
+    with pytest.raises(ConstraintCheckError, match="`p_max_pu` can hold a value per timestep"):
+        solved_wind_network.calculate_derived_value("sum(Generator[p_max_pu > 0.5].p_nom)")

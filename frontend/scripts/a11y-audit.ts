@@ -9,20 +9,17 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { chromium } from "@playwright/test";
-import type { NetworkImport } from "@tz-ps-composer/sdk/generated/model/networkImport";
+import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import lighthouse, {
 	desktopConfig,
 	type Flags,
 	type Result,
 	type RunnerResult,
-	snapshot,
 } from "lighthouse";
 import puppeteer, { type Page } from "puppeteer-core";
 import {
 	collect,
 	type Failure,
-	HOVER_LABEL,
-	HOVER_PATH,
 	NETWORK,
 	PROJECT,
 	report,
@@ -35,7 +32,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = resolve(HERE, "../../backend/tests/fixtures/example_3.nc");
 const ROUTE_TREE = resolve(HERE, "../src/routeTree.gen.ts");
 
-const START_PATHS = ["/projects"];
+const START_PATHS = ["/"];
 
 const { values: options } = parseArgs({
 	options: {
@@ -77,7 +74,10 @@ async function seed(): Promise<void> {
 
 	const form = new FormData();
 	form.append("file", new Blob([readFileSync(FIXTURE)]), "example_3.nc");
-	const query = new URLSearchParams({ name: NETWORK, framework: "pypsa" });
+	const query = new URLSearchParams({
+		name: NETWORK,
+		format: "pypsa-netcdf",
+	});
 	const accepted = await api(`/projects/${PROJECT}/networks:import?${query}`, {
 		method: "POST",
 		body: form,
@@ -146,11 +146,14 @@ async function crawl(page: Page): Promise<string[]> {
 	return pages;
 }
 
-// The theme provider reads the `theme` key; Lighthouse would clear it between pages, hence
-// `disableStorageReset` below.
+// The theme provider reads the `vite-ui-theme` key; Lighthouse would clear it between
+// pages, hence `disableStorageReset` below.
 async function applyTheme(page: Page, theme: Theme): Promise<void> {
 	await page.goto(base.href, { waitUntil: "load" });
-	await page.evaluate((value) => localStorage.setItem("theme", value), theme);
+	await page.evaluate(
+		(value) => localStorage.setItem("vite-ui-theme", value),
+		theme,
+	);
 }
 
 const flags: Flags = {
@@ -176,17 +179,6 @@ async function audit(page: Page, path: string, theme: Theme): Promise<Result> {
 		page,
 	);
 	return keep(run, page, path, theme);
-}
-
-// The rail's row actions stay transparent until their row is hovered, and Lighthouse
-// passes over what cannot be seen. Hovering the deepest row shows its ancestors' too.
-async function auditRailHover(page: Page, theme: Theme): Promise<Result> {
-	await open(page, HOVER_PATH);
-	const row = (await page.$$(':has(> [data-sidebar="menu-action"])')).at(-1);
-	if (!row) throw new Error(`The rail on ${HOVER_PATH} shows no row actions`);
-	await row.hover();
-	const run = await snapshot(page, { config: desktopConfig, flags });
-	return keep(run, page, HOVER_LABEL, theme);
 }
 
 async function keep(
@@ -240,11 +232,8 @@ try {
 			const lhr = await audit(page, path, theme);
 			collect(failures, lhr, path, theme);
 		}
-		console.error(`Auditing ${HOVER_LABEL} (${theme})`);
-		const lhr = await auditRailHover(page, theme);
-		collect(failures, lhr, HOVER_LABEL, theme);
 	}
-	const markdown = report([...pages, HOVER_LABEL], failures);
+	const markdown = report(pages, failures);
 	writeFileSync(join(outDir, "report.md"), markdown);
 	writeFileSync(
 		join(outDir, "failing.json"),

@@ -34,8 +34,9 @@ from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest
 from tz_ps_runner import HandoverSpace, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
+    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -65,11 +66,13 @@ class BlockingSolver:
 
 
 def _stored() -> NetworkRef:
-    from tz_ps_composer.project import Project
+    from tz_ps_conductor.project import Project
 
     warehouse = get_warehouse()
     if not warehouse.projects.exists("acme"):
-        Project.build_factory(warehouse, get_series_staging_space()).create("acme")
+        Project.build_factory(warehouse, get_series_staging_space(), get_evaluation_lock()).create(
+            "acme"
+        )
     network = NetworkModel(project_name="acme", name="crash-me", framework_name=FRAMEWORK)
     version = warehouse.networks.add(network, "create network")
     return NetworkRef(project="acme", name="crash-me", version_id=version.version_id)

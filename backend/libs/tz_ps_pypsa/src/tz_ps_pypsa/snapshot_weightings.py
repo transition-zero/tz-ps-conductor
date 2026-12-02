@@ -29,6 +29,10 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
     frame = getattr(pypsa_network, "snapshot_weightings", None)
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         return
+    # A model without timesteps keeps PyPSA's row for the default "now" snapshot, and every
+    # weighting in that row would read as left out.
+    if not base_model.timesteps:
+        return
     kept: dict[str, list[float]] = {}
     for name, position in _build_column_positions(frame.columns).items():
         values = frame.iloc[:, position].tolist()
@@ -39,7 +43,7 @@ def import_snapshot_weightings(base_model: NetworkModel, pypsa_network: Any) -> 
             snapshot_count=len(base_model.timesteps),
         )
         if problems:
-            _log_weighting_left_out(name, _build_problems_text(problems))
+            _log_weighting_left_out(name, _build_problems_text(problems, name))
             continue
         kept[name] = [float(value) for value in values]
     base_model.snapshot_weightings = normalise_snapshot_weightings(kept)
@@ -63,25 +67,30 @@ def _build_column_positions(labels: pd.Index) -> dict[str, int]:
 
 def _log_duplicate_left_out(name: str) -> None:
     logger.warning(
-        "A snapshot weighting named `%s` is left out, because another column has that name.",
-        name,
+        "Another column has this name, so this snapshot weighting is left out.",
         extra=NetworkFileWarning.build_log_extra(_LOCATION, name, value_left_out=True),
     )
 
 
-def _build_problems_text(problems: list[WeightingProblem]) -> str:
+def _build_problems_text(problems: list[WeightingProblem], name: str) -> str:
     first, *rest = problems
-    text = f"{first.message} at {first.location}"
+    text = f"{first.message}{_build_where(first.location, name)}"
     if rest:
         noun = "problem" if len(rest) == 1 else "problems"
         text += f", and {len(rest)} more {noun}"
     return text
 
 
+def _build_where(location: str, name: str) -> str:
+    """Which snapshot a problem sits at. A ``WeightingProblem`` locates itself as
+    ``name[index]``, and the warning's own location carries the name already."""
+    position = location.removeprefix(name)
+    return f" at snapshot {position[1:-1]}" if position.startswith("[") else ""
+
+
 def _log_weighting_left_out(name: str, reason: str) -> None:
     logger.warning(
-        "The snapshot weighting `%s` is left out, so it is 1 at every snapshot: %s.",
-        name,
+        "This snapshot weighting is left out, so it is 1 at every snapshot: %s.",
         reason,
         extra=NetworkFileWarning.build_log_extra(_LOCATION, name, value_left_out=True),
     )

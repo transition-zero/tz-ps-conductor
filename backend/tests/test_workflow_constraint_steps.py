@@ -21,7 +21,7 @@ from tz_ps_workflow.steps import (
     update_constraint,
 )
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 _GAS_CAP_EXPRESSION = 'sum(Generator[carrier="gas"].p) <= 1800'
 _WIND_FLOOR = CustomConstraint(name="wind-floor", expression="sum(Generator.p_nom) >= 10")

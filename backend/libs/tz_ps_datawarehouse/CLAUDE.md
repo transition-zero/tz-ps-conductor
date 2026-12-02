@@ -48,18 +48,38 @@ storage rules other packages can break.
   read-then-write atomic and nothing above that call. It is exclusive: do not swap in
   filelock's `ReadWriteLock`, which counts its level per instance, so a reader thread
   makes a writer thread in the same process raise `RuntimeError`.
-- **The lock order: a project before its networks.** A rename takes both project locks
-  sorted by path, then the old project's network locks sorted by path, then the alias
-  lock. Anything that nests locks takes them in this order, the PostgreSQL row locks
-  included.
+- **The lock order: a project before its networks, and a workflow record last.** A rename
+  takes both project locks sorted by path, then the old project's network locks sorted by
+  path, then the alias lock, then one workflow record lock at a time. A workflow write
+  takes the project lock and then its own record lock. Where two workflow record locks are
+  held, a rename of one workflow to another name or a save that moves one there, they go
+  sorted by path. Anything that
+  nests locks takes them in this order, the PostgreSQL row locks included.
 
 ## The git adapter
 
 - **Start git through `_git._build_git_command`, never as `["git", ...]`,** so every
   call runs the binary `git --exec-path` names.
-- **A save commits outside the record lock.** `_write_version` takes the lock only
+- **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
-  committing a year of hourly results.
+  committing a year of hourly results. A workflow save commits under the record lock, where
+  the text is one module.
+- **A commit's document is parsed once, and a reader that finds that parse shares it**
+  (`CachedReads.read_document_at_path`). A commit names one tree of one content, so nothing
+  invalidates it. One save reads the version it writes onto six times, so a network of
+  43,788 components paid six parses of 21 MB for one attribute each time. The read runs
+  outside the cache's lock, so two readers that miss the same entry at once each parse, and
+  the first to finish is the one that is held.
+- **What a reader of a held document owns, and what it must not change, is
+  `_read_document_at_commit`'s docstring and `_git._SharedMapping`'s.** Read both before
+  changing either: a reader owns the top level and each list in it, and a list inside a
+  component body is the cache's own. `GitSettings.parsed_document_bytes` bounds what is
+  held, counted in the JSON a held document was parsed from; a parsed document costs about
+  three times that in memory.
+- **A write that holds a record's payload passes it on rather than parsing the record
+  again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
+  mirror and the non-versioned replacement path each paid a second parse of the whole
+  record for a creation date and a directory name.
 - **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
   documented where it runs: `_json_mirror.py`, `_git.MirrorPublish`,
@@ -99,7 +119,8 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `write_input_series` copy rows out by row id through `postgres_query`.
 - **DuckDB downloads the `postgres` extension the first time a machine runs `INSTALL`,**
   into `~/.duckdb/extensions`, and a later `INSTALL` reads nothing from the network. The CI
-  runners download it; the release image installs it at build time for the serving user.
+  runners download it; the release image installs it at build time for the serving user,
+  and the desktop payload carries it (`postgresql.bundled_extension`).
   The session connects with the warehouse URL less its driver (`PostgresqlAttachment`), so
   a query option only asyncpg reads would fail the attach.
 - **A version takes a keyframe when its save brings `changes_since_keyframe` to
@@ -153,7 +174,13 @@ The design is `docs/specs/2026-10-07-postgresql-warehouse-design.md`.
   `PostgresqlImportStore` in a `POSTGRESQL` warehouse's database, and `SqliteImportStore`
   in `jobs.sqlite` for every other kind. Both read their statements from
   `_import_statements.ImportStatements` and build their models in `_import_records`. On
-  PostgreSQL its `warnings` column is JSON text, as on SQLite.
+  PostgreSQL its `warnings` and `problems` columns are JSON text, as on SQLite.
+  The export store follows the same shape (`_export_statements`, `_export_records`), and
+  both statement classes take their claim, start and guard from
+  `_job_statements.JobStatements`.
+- **A job's located problems go through the one codec in `_located_messages`.** The
+  import store and the export store keep the same list in the same JSON text, so a
+  second codec would let the two read one column two ways.
 - **The warehouse kind chooses the workflow run store and the heartbeat store in the same
   way.** Both kinds read their statements from `_workflow_run_statements.WorkflowRunStatements`
   and build their models in `_workflow_run_records`; each passes in its own dialect's

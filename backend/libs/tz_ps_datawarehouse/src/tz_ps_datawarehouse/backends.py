@@ -16,12 +16,14 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from tz_ps_datawarehouse.config import StorageConfig
+    from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
     from tz_ps_datawarehouse.heartbeat_store import ExecutorHeartbeatStore
     from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
     from tz_ps_datawarehouse.log_cap import LogCap
     from tz_ps_datawarehouse.persistence import Persistence
     from tz_ps_datawarehouse.run_store import AsyncDurableRunStore, DurableRunStore
     from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
+    from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
     from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
     from tz_ps_datawarehouse.workflow_run_store import WorkflowRunStore
 
@@ -53,11 +55,14 @@ class WarehouseBackend(Protocol):
         SQLite under the storage root."""
         ...
 
-    def build_warehouse(self, storage: StorageConfig) -> Warehouse: ...
+    def build_warehouse(self, dependencies: WarehouseDependencies) -> Warehouse:
+        """The bundle, not the storage config alone: a backend that keeps no file of its
+        own holds a stored workflow version's module in the object store."""
+        ...
 
-    def build_async_warehouse(self, storage: StorageConfig) -> AsyncWarehouse: ...
+    def build_async_warehouse(self, dependencies: WarehouseDependencies) -> AsyncWarehouse: ...
 
-    def build_persistence(self, storage: StorageConfig, log_cap: LogCap) -> Persistence: ...
+    def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence: ...
 
     def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore: ...
 
@@ -68,6 +73,10 @@ class WarehouseBackend(Protocol):
     def build_import_store(self, storage: StorageConfig) -> ImportStore: ...
 
     def build_async_import_store(self, storage: StorageConfig) -> AsyncImportStore: ...
+
+    def build_export_store(self, storage: StorageConfig) -> ExportStore: ...
+
+    def build_async_export_store(self, storage: StorageConfig) -> AsyncExportStore: ...
 
     def build_workflow_run_store(self, storage: StorageConfig) -> WorkflowRunStore: ...
 

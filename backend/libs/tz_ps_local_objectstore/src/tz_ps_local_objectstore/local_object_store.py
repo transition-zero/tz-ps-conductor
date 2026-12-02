@@ -67,9 +67,9 @@ class LocalObjectStore:
 
     def discard(self, key: ObjectKey) -> None:
         path = self._build_path(key)
-        if not path.is_file():
-            return
-        path.unlink(missing_ok=True)
+        if path.is_file():
+            path.unlink(missing_ok=True)
+        self._discard_the_writes_in_flight(path)
         self._discard_the_directories_it_emptied(path, key.count(_SEPARATOR))
 
     def iterate_keys_under(self, prefix: ObjectKey) -> Iterator[ObjectKey]:
@@ -103,6 +103,15 @@ class LocalObjectStore:
 
     def _build_key(self, path: Path) -> ObjectKey:
         return ObjectKey(path.relative_to(self._root).as_posix())
+
+    def _discard_the_writes_in_flight(self, path: Path) -> None:
+        """A process killed between the write and the rename leaves a part file that no
+        listing shows, so a discard of its key is the only thing that can reach it."""
+        if not path.parent.is_dir():
+            return
+        for entry in path.parent.iterdir():
+            if entry.name.startswith(f"{path.name}.") and _PART_NAME.search(entry.name):
+                entry.unlink(missing_ok=True)
 
     def _discard_the_directories_it_emptied(self, path: Path, depth: int) -> None:
         """``depth`` holds the directories between the root and the object, never the root."""

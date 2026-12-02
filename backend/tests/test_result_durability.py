@@ -52,12 +52,13 @@ from tz_ps_ports import (
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_testing.solved_handover import write_solved_handover
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_object_store,
+    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
-from tz_ps_composer.project import Project
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "faux"
 _GAS = ComponentKey(name="gas", component_type="Generator")
@@ -217,7 +218,9 @@ def _baseline_model() -> NetworkModel:
 
 def _store_the_baseline() -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse, get_series_staging_space()).create("acme")
+    Project.build_factory(warehouse, get_series_staging_space(), get_evaluation_lock()).create(
+        "acme"
+    )
     version = warehouse.networks.add(_baseline_model(), "create network")
     return NetworkRef(project="acme", name="baseline", version_id=version.version_id)
 

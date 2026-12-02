@@ -16,8 +16,8 @@ from tz_ps_testing.workflow_runs import get_finished_run
 from tz_ps_workflow import Var, Workflow
 from tz_ps_workflow.steps import load
 
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _NETWORK = "base"
 

@@ -11,6 +11,7 @@ import {
 	writeFileSync,
 } from "node:fs";
 import { createRequire } from "node:module";
+import { createServer } from "node:net";
 import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
@@ -34,6 +35,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
+import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -53,8 +55,8 @@ const backend =
 				"backend",
 				".venv",
 				...(process.platform === "win32"
-					? ["Scripts", "tz-ps-composer.exe"]
-					: ["bin", "tz-ps-composer"]),
+					? ["Scripts", "tz-ps-conductor.exe"]
+					: ["bin", "tz-ps-conductor"]),
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
@@ -66,6 +68,7 @@ interface Launched {
 	app: ElectronApplication;
 	page: Page;
 	root: string;
+	/** Empty when the app pinned its own folder. */
 	userData: string;
 	backendPids(): number[];
 	/** The app's stdout and stderr as they came, which carry the backend's own. */
@@ -83,7 +86,7 @@ test.beforeAll(() => {
 	if (backend === undefined) {
 		return;
 	}
-	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-composer`;
+	const missing = `No backend at ${backend}; set ${BACKEND_VARIABLE} to a tz-ps-conductor`;
 	if (process.env.CI && !existsSync(backend)) {
 		throw new Error(missing);
 	}
@@ -110,8 +113,9 @@ test.afterEach(async () => {
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
-function commandLine(userData: string) {
-	const appArgs = [`--user-data-dir=${userData}`];
+/** No `userData` leaves the app to pin its own folder. */
+function commandLine(userData: string | undefined) {
+	const appArgs = userData === undefined ? [] : [`--user-data-dir=${userData}`];
 	return packaged === undefined
 		? {
 				// Resolved only here: resolving it downloads Electron when it is missing.
@@ -131,6 +135,9 @@ function environment(
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
 		GH_TOKEN: TOKEN,
+		// Off: the backend writes a demo project into an empty storage root, which costs
+		// each launch two network saves these tests do not read.
+		TZ_PS_CONDUCTOR_SEED: "0",
 	};
 	if (backend !== undefined) {
 		env[BACKEND_VARIABLE] = backend;
@@ -139,17 +146,25 @@ function environment(
 	return { ...env, ...extra };
 }
 
-async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
+/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
+ * given a `preferences.json` there that dismisses its first-run notice, unless the folder
+ * must start `empty`. */
+async function launch(
+	extra: NodeJS.ProcessEnv = {},
+	{
+		userData = path.join(scratch, "user-data"),
+		empty = false,
+	}: { userData?: string | null; empty?: boolean } = {},
+): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	const userData = path.join(scratch, "user-data");
-	if (packaged !== undefined) {
+	if (packaged !== undefined && !empty && userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
 			JSON.stringify({ productTipsNoticeShown: true }),
 		);
 	}
-	const { executablePath, args } = commandLine(userData);
+	const { executablePath, args } = commandLine(userData ?? undefined);
 	const { app, stdout, output } = await launchReadingStdout({
 		executablePath,
 		args,
@@ -161,7 +176,14 @@ async function launch(extra: NodeJS.ProcessEnv = {}): Promise<Launched> {
 	running.add(app);
 	app.on("close", () => running.delete(app));
 	const page = await app.firstWindow();
-	return { app, page, root, userData, backendPids, output };
+	return {
+		app,
+		page,
+		root,
+		userData: userData ?? "",
+		backendPids,
+		output,
+	};
 }
 
 /** Runs while a failed test's app is still up, so a hung backend can still be read, and
@@ -248,11 +270,11 @@ async function launchReadingStdout(
 	};
 }
 
-async function expectProjectsPage(page: Page) {
+async function expectHomePage(page: Page) {
 	await expect(
 		page.getByRole("main").getByRole("button", { name: "New project" }).first(),
 	).toBeVisible();
-	expect(new URL(page.url()).pathname).toBe("/projects");
+	expect(new URL(page.url()).pathname).toBe("/");
 }
 
 async function minimize(app: ElectronApplication): Promise<boolean> {
@@ -284,12 +306,12 @@ function isAlive(pid: number) {
 	}
 }
 
-test("shows the projects page from the backend it starts, and stops that backend on quit", async () => {
+test("shows the home page from the backend it starts, and stops that backend on quit", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launch();
 
 	// Act
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const [pid] = backendPids();
 	await app.close();
 
@@ -301,14 +323,14 @@ test("shows the projects page from the backend it starts, and stops that backend
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
 	// Arrange
 	const first = await launch();
-	await expectProjectsPage(first.page);
+	await expectHomePage(first.page);
 	const origin = new URL(first.page.url()).origin;
 	await first.page.evaluate(() => localStorage.setItem("kept", "yes"));
 	await first.app.close();
 
 	// Act
 	const second = await launch();
-	await expectProjectsPage(second.page);
+	await expectHomePage(second.page);
 
 	// Assert
 	expect(new URL(second.page.url()).origin).toBe(origin);
@@ -318,10 +340,60 @@ test("serves the next launch from the same origin, so the page keeps its storage
 	await second.app.close();
 });
 
+test("a packaged app keeps its projects in the PostgreSQL database its config names, and solves with DuckDB downloading nothing", async () => {
+	// desktop.yml sets it to the runner's own server, with PGPASSWORD beside it.
+	const url = process.env.DESKTOP_POSTGRESQL_URL;
+	if (process.env.CI && packaged !== undefined && url === undefined) {
+		throw new Error(
+			"desktop.yml starts PostgreSQL before the packaged smoke test",
+		);
+	}
+	test.skip(
+		packaged === undefined || url === undefined,
+		"Needs DESKTOP_APP_EXECUTABLE and DESKTOP_POSTGRESQL_URL, an empty database",
+	);
+	// Arrange
+	const home = path.join(scratch, "home");
+	mkdirSync(home);
+
+	// Act
+	const { app, page } = await launch({
+		[CONFIG_VARIABLE]: JSON.stringify({
+			storage: { warehouse_kind: "POSTGRESQL", warehouse_settings: { url } },
+		}),
+		TZ_PS_CONDUCTOR_SEED: "1",
+		HOME: home,
+		USERPROFILE: home,
+	});
+
+	// Assert
+	await expect(
+		page.getByRole("main").getByRole("link", { name: "Demo" }),
+	).toBeVisible();
+	// A solve's input handover crosses through DuckDB's postgres extension.
+	const api = new URL("/api/", page.url());
+	const submitted = await page.request.post(
+		new URL("projects/Demo/networks/dispatch/runs", api).href,
+	);
+	expect(submitted.status()).toBe(202);
+	const { id } = (await submitted.json()) as { id: string };
+	await expect
+		.poll(
+			async () => {
+				const run = await page.request.get(new URL(`runs/${id}`, api).href);
+				return ((await run.json()) as { status: string }).status;
+			},
+			{ timeout: 120_000 },
+		)
+		.toBe("succeeded");
+	expect(existsSync(path.join(home, ".duckdb"))).toBe(false);
+	await app.close();
+});
+
 test("gives the page the desktop bridge and no Node", async () => {
 	// Arrange
 	const { app, page } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 
 	// Act
 	const seen = await page.evaluate(() => ({
@@ -360,20 +432,135 @@ test("gives the page the desktop bridge and no Node", async () => {
 test("is named for the product, not the package", async () => {
 	// Arrange
 	const { app, page } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 
 	// Act
 	const name = await app.evaluate(({ app }) => app.name);
 
 	// Assert
-	expect(name).toBe("TZ Power System Composer");
+	expect(name).toBe("Conductor");
 	await app.close();
 });
+
+test("keeps the old app's drafts and remembered columns on the first launch", async () => {
+	// Arrange
+	const appData = path.join(scratch, "app-data");
+	const old = await launch(
+		{},
+		{ userData: path.join(appData, OLD_USER_DATA_FOLDER) },
+	);
+	await expectHomePage(old.page);
+	const origin = new URL(old.page.url()).origin;
+	await old.page.evaluate(seedStorage);
+	await old.app.close();
+
+	// Act
+	const current = await launch(
+		{},
+		{ userData: path.join(appData, USER_DATA_FOLDER), empty: true },
+	);
+	await expectHomePage(current.page);
+
+	// Assert
+	expect(new URL(current.page.url()).origin).toBe(origin);
+	expect(await current.page.evaluate(readStorage)).toEqual({
+		columns: '["p_nom"]',
+		draft: { seeded: true },
+	});
+	await current.app.close();
+});
+
+test("pins its folder to tz-ps-conductor in the app data folder, and copies the old app's into it", async () => {
+	test.skip(
+		process.platform !== "linux",
+		"Only Linux lets a test move the app data folder, with XDG_CONFIG_HOME",
+	);
+	// Arrange
+	const appData = path.join(scratch, "config");
+	const old = path.join(appData, OLD_USER_DATA_FOLDER);
+	mkdirSync(old, { recursive: true });
+	const port = await freePort();
+	writeFileSync(path.join(old, "backend.json"), JSON.stringify({ port }));
+	writeFileSync(
+		path.join(old, "preferences.json"),
+		JSON.stringify({ productTipsNoticeShown: true }),
+	);
+
+	// Act
+	const { app, page } = await launch(
+		{ XDG_CONFIG_HOME: appData },
+		{ userData: null },
+	);
+
+	// Assert
+	expect(await app.evaluate(({ app }) => app.getPath("userData"))).toBe(
+		path.join(appData, USER_DATA_FOLDER),
+	);
+	await expect
+		.poll(() => page.url())
+		.toMatch(new RegExp(`^http://127\\.0\\.0\\.1:${port}/`));
+	await app.close();
+});
+
+function freePort(): Promise<number> {
+	return new Promise((resolve, reject) => {
+		const server = createServer();
+		server.once("error", reject);
+		server.listen(0, "127.0.0.1", () => {
+			const address = server.address();
+			server.close(() =>
+				resolve(typeof address === "object" && address ? address.port : 0),
+			);
+		});
+	});
+}
+
+/** The frontend's remembered columns and drafts, written as an old build stores them. */
+async function seedStorage(): Promise<void> {
+	localStorage.setItem("composer.columns.PyPSA/generators", '["p_nom"]');
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer", 1);
+		request.onupgradeneeded = () => request.result.createObjectStore("drafts");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	await new Promise<void>((resolve, reject) => {
+		const transaction = database.transaction("drafts", "readwrite");
+		transaction.objectStore("drafts").put({ seeded: true }, "smoke/grid");
+		transaction.oncomplete = () => resolve();
+		transaction.onerror = () => reject(transaction.error);
+	});
+	database.close();
+}
+
+async function readStorage(): Promise<{
+	columns: string | null;
+	draft: unknown;
+}> {
+	const database = await new Promise<IDBDatabase>((resolve, reject) => {
+		const request = indexedDB.open("composer");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	const draft = await new Promise<unknown>((resolve, reject) => {
+		const request = database
+			.transaction("drafts")
+			.objectStore("drafts")
+			.get("smoke/grid");
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	database.close();
+	return {
+		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
+		draft,
+	};
+}
 
 test("a second launch focuses the first window", async () => {
 	// Arrange
 	const { app, page, root, userData } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const minimized = await minimize(app);
 	if (!minimized) {
 		expect(
@@ -413,7 +600,7 @@ test("a second launch focuses the first window", async () => {
 test("restarts a crashed backend and offers its log", async () => {
 	// Arrange
 	const { app, page, root, backendPids } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await app.evaluate(({ dialog, shell }) => {
 		const seen = globalThis as { offered?: string[]; opened?: string[] };
 		seen.offered = [];
@@ -438,7 +625,7 @@ test("restarts a crashed backend and offers its log", async () => {
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
 	expect(backendPids()[1]).not.toBe(first);
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const seen = await app.evaluate(() => {
 		const { offered, opened } = globalThis as {
 			offered?: string[];
@@ -447,7 +634,7 @@ test("restarts a crashed backend and offers its log", async () => {
 		return { offered, opened };
 	});
 	expect(seen).toEqual({
-		offered: ["Composer stopped unexpectedly"],
+		offered: ["Conductor stopped unexpectedly"],
 		opened: [path.join(root, "logs")],
 	});
 	await app.close();
@@ -456,7 +643,7 @@ test("restarts a crashed backend and offers its log", async () => {
 test("sends other origins to the system browser, not the window", async () => {
 	// Arrange
 	const { app, page } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await app.evaluate(({ shell }) => {
 		const seen = globalThis as { openedExternally?: string[] };
 		seen.openedExternally = [];
@@ -565,7 +752,7 @@ test("keeps version history with the system git", async () => {
 	// Arrange
 	const cold = await timeToListening({});
 	const { app, page } = cold.launched;
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await createNetwork(page);
 
 	// Act
@@ -602,7 +789,7 @@ test("starts with no Python or git on the path, and reports history unavailable"
 	);
 	// Arrange
 	const { app, page } = await launch(withoutGitOrPython());
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 
 	// Act
 	await createNetwork(page);
@@ -624,7 +811,7 @@ test("starts with no Python or git on the path, and reports history unavailable"
 test("a packaged app offers PyPSA as its only framework", async () => {
 	// Arrange
 	const { app, page } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 
 	// Act
 	const frameworks = await json(
@@ -701,7 +888,7 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 	const { app, page, userData } = await launch({
 		[GITHUB_VARIABLE]: github.url,
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>
 		(
@@ -748,8 +935,8 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		.poll(() => recorded(app))
 		.toEqual({
 			offered: [
-				`Composer ${stable} is available`,
-				`Composer ${nightly} is available`,
+				`Conductor ${stable} is available`,
+				`Conductor ${nightly} is available`,
 			],
 			opened: [`${releasePage}/v${stable}`, `${releasePage}/v${nightly}`],
 		});
@@ -767,7 +954,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 	// Arrange
 	github = await startFakeGitHub({ releases: [], token: TOKEN });
 	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>
 		(
@@ -792,7 +979,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 		.toBe("available");
 	await page.waitForTimeout(500);
 	expect((await recorded(app)).offered).toEqual([
-		`Composer ${stable} is available`,
+		`Conductor ${stable} is available`,
 	]);
 	await app.close();
 });
@@ -800,7 +987,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 test("Help → Open Logs opens the log folder", async () => {
 	// Arrange
 	const { app, page, root } = await launch();
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await app.evaluate(({ shell }) => {
 		const seen = globalThis as { logsOpened?: string[] };
 		seen.logsOpened = [];
@@ -831,7 +1018,7 @@ test("with no gh, does not fail and links the releases page", async () => {
 		GH_TOKEN: undefined,
 		...withoutTools(["gh"]),
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await recordDialogs(app);
 
 	// Act
@@ -843,12 +1030,12 @@ test("with no gh, does not fail and links the releases page", async () => {
 	await expect
 		.poll(() => recorded(app))
 		.toEqual({
-			offered: ["Composer cannot check for updates"],
+			offered: ["Conductor cannot check for updates"],
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
 	expect(github.requests.some((request) => request.authorized)).toBe(false);
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	await app.close();
 });
 
@@ -867,11 +1054,8 @@ function readSettingsFile(): unknown {
 	return JSON.parse(readFileSync(settingsFile(), "utf8"));
 }
 
-/** The app on the fake backend, with its config document at `settingsFile()`. */
-async function launchOnFakeBackend(
-	document: unknown,
-	extra: NodeJS.ProcessEnv = {},
-): Promise<Launched> {
+/** The fake backend in place of the real one, keeping its events in `fakeBackendEvents()`. */
+function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	test.skip(
 		process.platform === "win32",
 		"The stand-in backend is a script, which Windows will not run as a backend",
@@ -884,11 +1068,41 @@ async function launchOnFakeBackend(
 	);
 	const state = path.join(scratch, "fake-backend-state");
 	mkdirSync(state, { recursive: true });
+	return { [BACKEND_VARIABLE]: command, FAKE_BACKEND_STATE: state };
+}
+
+function fakeBackendEvents(): string[] {
+	return readFileSync(
+		path.join(scratch, "fake-backend-state", "events"),
+		"utf8",
+	)
+		.trim()
+		.split("\n")
+		.map((line) => line.replace(/^\d+ /, ""));
+}
+
+/** A home holding the default storage folder from before the rename, with a config file
+ * that sets 3 solves at once. */
+function homeWithOldRoot(): string {
+	const home = path.join(scratch, "home");
+	const old = path.join(home, "tz-ps-composer");
+	mkdirSync(old, { recursive: true });
+	writeFileSync(
+		path.join(old, "config.json"),
+		JSON.stringify({ durable: { worker_concurrency: 3 } }),
+	);
+	return home;
+}
+
+/** The app on the fake backend, with its config document at `settingsFile()`. */
+async function launchOnFakeBackend(
+	document: unknown,
+	extra: NodeJS.ProcessEnv = {},
+): Promise<Launched> {
 	writeFileSync(settingsFile(), JSON.stringify(document));
 	const launched = await launch({
-		[BACKEND_VARIABLE]: command,
+		...fakeBackendEnvironment(),
 		[CONFIG_VARIABLE]: settingsFile(),
-		FAKE_BACKEND_STATE: state,
 		...extra,
 	});
 	await expect.poll(() => launched.backendPids().length).toBe(1);
@@ -1017,14 +1231,14 @@ test("the Solving tab shows the memory for solves as a share of the machine's, a
 	const settings = await openSettings(app, "Solving");
 
 	// Act
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByLabel("Solves at once").fill("2");
 
 	// Assert
 	await expect(settings.getByLabel("Memory for all solves")).toHaveValue("50");
 	await expect(
 		settings.getByText(`% of ${(memory / GB).toFixed(1)} GB`),
 	).toBeVisible();
-	const each = calculateSolveMemory(memory, 0.5, 1).solveBytes;
+	const each = calculateSolveMemory(memory, 0.5, 2).solveBytes;
 	await expect(
 		settings.getByText(
 			`Each solve may use up to ${(each / GB).toFixed(1)} GB.`,
@@ -1058,9 +1272,29 @@ test("a hand-set limit shows as fixed, and Use a share of memory brings the shar
 	await app.close();
 });
 
-test("No limit warns that a solve may use swap, runs one solve at a time, and saves the choice", async () => {
-	// Arrange
+test("No limit is the default, warns that a solve may use swap, and runs one solve at a time", async () => {
+	// Act
 	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "Solving");
+
+	// Assert
+	await expect(settings.locator("#unlimited")).toHaveText("No limit");
+	await expect(settings.locator("#unlimited")).toHaveAccessibleDescription(
+		"A large solve may use swap and take a long time.",
+	);
+	await expect(settings.getByLabel("Solves at once")).toHaveValue("1");
+	await expect(settings.getByLabel("Solves at once")).toBeDisabled();
+	await expect(
+		settings.getByRole("button", { name: "Save and apply" }),
+	).toBeDisabled();
+	await app.close();
+});
+
+test("No limit chosen over a share runs one solve at a time, and saves the choice", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({
+		durable: { worker_concurrency: 2 },
+	});
 	const settings = await openSettings(app, "Solving");
 	await expect(settings.getByText(/^Each solve may use up to/)).toBeVisible();
 
@@ -1079,7 +1313,6 @@ test("No limit warns that a solve may use swap, runs one solve at a time, and sa
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	await expect.poll(readSettingsFile).toEqual({
 		compute: { solve_memory_unlimited: true },
-		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
 });
@@ -1101,6 +1334,7 @@ test("a file whose no limit is not a boolean shows the refusal, and Use a share 
 
 	// Assert
 	await expect.poll(readSettingsFile).toEqual({
+		compute: { solve_memory_unlimited: false },
 		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
@@ -1131,7 +1365,9 @@ test("a file with no limit shows it, and Use a share of memory brings the share 
 
 test("Save is disabled until something changes, and a share out of range is refused on its control", async () => {
 	// Arrange
-	const { app } = await launchOnFakeBackend({});
+	const { app } = await launchOnFakeBackend({
+		durable: { worker_concurrency: 2 },
+	});
 	const settings = await openSettings(app, "Solving");
 	const save = settings.getByRole("button", { name: "Save and apply" });
 	const share = settings.getByLabel("Memory for all solves");
@@ -1161,7 +1397,7 @@ test("with solves queued or running, Save warns with the count and restarts only
 	const origin = new URL(page.url()).origin;
 	const shown = recordShown(page);
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
 	const save = settings.getByRole("button", { name: "Save and apply" });
 	await save.click();
 	const warning = settings.getByRole("alertdialog");
@@ -1180,7 +1416,9 @@ test("with solves queued or running, Save warns with the count and restarts only
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(shown.some((text) => text.includes("Applying settings…"))).toBe(true);
-	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_unlimited: false },
+	});
 	await expect.poll(() => app.windows().length).toBe(1);
 	await app.close();
 });
@@ -1205,7 +1443,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 	const warning = settings.getByRole("alertdialog");
 	await expect(warning.getByRole("button")).toHaveText([
@@ -1222,7 +1460,9 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 		"Settings are waiting to apply. 2 solves are running.",
 		{ timeout: 5_000 },
 	);
-	expect(readSettingsFile()).toEqual({ durable: { worker_concurrency: 1 } });
+	expect(readSettingsFile()).toEqual({
+		compute: { solve_memory_unlimited: false },
+	});
 	await expect(
 		settings.getByRole("button", { name: "Save and apply" }),
 	).toBeDisabled();
@@ -1233,6 +1473,7 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(documentsStarted().at(-1)).toMatchObject({
+		compute: { solve_memory_unlimited: false },
 		durable: { worker_concurrency: 1 },
 	});
 	await app.close();
@@ -1241,8 +1482,8 @@ test("Apply when they finish writes the settings, shows them waiting, and restar
 test("a save the backend refuses is rolled back, and the window says why", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
-		{ other: { kept: true } },
-		{ FAKE_BACKEND_REFUSE: "durable" },
+		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
+		{ FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1" },
 	);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
@@ -1253,9 +1494,12 @@ test("a save the backend refuses is rolled back, and the window says why", async
 
 	// Assert
 	await expect(settings.getByRole("alert")).toHaveText(
-		"The server refused the new Solves at once, so Composer went back to the previous settings.",
+		"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 	);
-	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	expect(readSettingsFile()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 2 },
+	});
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
 	expect(new URL(page.url()).origin).toBe(origin);
@@ -1265,8 +1509,11 @@ test("a save the backend refuses is rolled back, and the window says why", async
 test("a pending save the backend refuses once the solves finish is rolled back, and a message box says why when the window is closed", async () => {
 	// Arrange
 	const { app, page, backendPids } = await launchOnFakeBackend(
-		{ other: { kept: true } },
-		{ FAKE_BACKEND_RUNS: "running", FAKE_BACKEND_REFUSE: "durable" },
+		{ other: { kept: true }, durable: { worker_concurrency: 2 } },
+		{
+			FAKE_BACKEND_RUNS: "running",
+			FAKE_BACKEND_REFUSE: "durable.worker_concurrency=1",
+		},
 	);
 	await app.evaluate(({ dialog }) => {
 		const seen = globalThis as { shown?: Electron.MessageBoxOptions[] };
@@ -1306,18 +1553,21 @@ test("a pending save the backend refuses once the solves finish is rolled back, 
 		)
 		.toEqual([
 			expect.objectContaining({
-				message: "Composer could not apply the settings",
+				message: "Conductor could not apply the settings",
 				detail:
-					"The server refused the new Solves at once, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once, so Conductor went back to the previous settings.",
 			}),
 		]);
-	expect(readSettingsFile()).toEqual({ other: { kept: true } });
+	expect(readSettingsFile()).toEqual({
+		other: { kept: true },
+		durable: { worker_concurrency: 2 },
+	});
 	await expect.poll(() => backendPids().length).toBe(2);
 	await expect(page.getByText("fake backend")).toBeVisible();
 	await app.close();
 });
 
-test("settings given inline in TZ_PS_COMPOSER_CONFIG show read-only", async () => {
+test("settings given inline in TZ_PS_CONDUCTOR_CONFIG show read-only", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend(
 		{},
@@ -1375,22 +1625,23 @@ test("Save and apply runs the real backend with the new settings, on the same or
 	const { app, page, backendPids } = await launch({
 		[CONFIG_VARIABLE]: settingsFile(),
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app, "Solving");
 
 	// Act
-	await settings.getByLabel("Solves at once").fill("1");
+	await settings.getByRole("button", { name: "Use a share of memory" }).click();
+	await settings.getByLabel("Solves at once").fill("2");
 	await settings.getByLabel("Memory for all solves").fill("50");
 	await settings.getByRole("button", { name: "Save and apply" }).click();
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({
-		compute: { solve_memory_fraction: 0.5 },
-		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_fraction: 0.5, solve_memory_unlimited: false },
+		durable: { worker_concurrency: 2 },
 	});
 	await app.close();
 });
@@ -1440,6 +1691,64 @@ function listFiles(folder: string): string[] {
 		.sort();
 }
 
+test("refuses to start, making no new folder, when the move fails", async () => {
+	// Arrange
+	const home = homeWithOldRoot();
+	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
+
+	// Act
+	const refused = spawn(executablePath, args, {
+		env: environment(path.join(scratch, "root"), {
+			...fakeBackendEnvironment(),
+			HOME: home,
+			USERPROFILE: home,
+			[ROOT_VARIABLE]: undefined,
+			FAKE_BACKEND_MIGRATE: "failed",
+		}),
+		stdio: ["ignore", "ignore", "pipe"],
+	});
+	try {
+		await untilSaid(refused, "stderr", "Conductor could not move");
+	} finally {
+		await kill(refused);
+	}
+
+	// Assert
+	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
+	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
+		true,
+	);
+	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
+});
+
+test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
+	// Arrange
+	const home = homeWithOldRoot();
+
+	// Act
+	const { app, page } = await launch({
+		HOME: home,
+		USERPROFILE: home,
+		[ROOT_VARIABLE]: undefined,
+	});
+	await expectHomePage(page);
+
+	// Assert
+	expect(existsSync(path.join(home, "tz-ps-composer"))).toBe(false);
+	expect(existsSync(path.join(home, "tz-ps-conductor", "config.json"))).toBe(
+		true,
+	);
+	const settings = await openSettings(app, "Solving");
+	await expect(
+		settings.getByLabel("Solves at once", { exact: true }),
+	).toHaveValue("3");
+	await settings.getByRole("tab", { name: "Storage" }).click();
+	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
+		path.join(home, "tz-ps-conductor"),
+	);
+	await app.close();
+});
+
 test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
@@ -1453,7 +1762,7 @@ test("Change… switches the storage folder: the backend serves from the new one
 		[ROOT_VARIABLE]: undefined,
 		[CONFIG_VARIABLE]: settingsFile(),
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const origin = new URL(page.url()).origin;
 	const settings = await openSettings(app);
 	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
@@ -1462,7 +1771,9 @@ test("Change… switches the storage folder: the backend serves from the new one
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
 	await expect(
-		settings.getByText(`Composer does not move your data. It stays in ${old}.`),
+		settings.getByText(
+			`Conductor does not move your data. It stays in ${old}.`,
+		),
 	).toBeVisible();
 	const before = listFiles(old);
 
@@ -1471,11 +1782,11 @@ test("Change… switches the storage folder: the backend serves from the new one
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	expect(new URL(page.url()).origin).toBe(origin);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: fresh } });
 	expect(listFiles(fresh)).toEqual(
-		expect.arrayContaining([".git", path.join("logs", "tz-ps-composer.log")]),
+		expect.arrayContaining([".git", path.join("logs", "tz-ps-conductor.log")]),
 	);
 	expect(listFiles(old)).toEqual(before);
 	await recordOpenedPaths(app);
@@ -1522,7 +1833,7 @@ test("a folder that cannot be written to, or that nests with the current one, is
 	await app.close();
 });
 
-test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
+test("TZ_PS_CONDUCTOR_DESKTOP_ROOT disables the folder control, and names the variable", async () => {
 	// Arrange
 	const { app, root } = await launchOnFakeBackend({});
 
@@ -1547,7 +1858,7 @@ test("TZ_PS_COMPOSER_DESKTOP_ROOT disables the folder control, and names the var
 	await app.close();
 });
 
-test("a folder another Composer holds rolls back, and the window says it is in use", async () => {
+test("a folder another Conductor holds rolls back, and the window says it is in use", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
 	const held = path.join(scratch, "held");
@@ -1565,7 +1876,7 @@ test("a folder another Composer holds rolls back, and the window says it is in u
 
 	// Assert
 	await expect(settings.getByRole("alert")).toContainText(
-		"Another Composer is using that folder, so Composer went back to the previous settings.",
+		"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	);
 	expect(readSettingsFile()).toEqual({ storage: { root_path: old } });
 	await expect.poll(() => backendPids().length).toBe(2);
@@ -1668,7 +1979,7 @@ test("Write a log file Off writes a null file and takes Log detail away, and On 
 test("Log detail sets the level beside a hand-set log file, and Off then On again changes nothing", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({
-		logging: { file: { path: "/var/log/composer.log" } },
+		logging: { file: { path: "/var/log/conductor.log" } },
 	});
 	const settings = await openSettings(app, "Diagnostics");
 	const logFile = settings.getByRole("checkbox", { name: "Write a log file" });
@@ -1683,7 +1994,7 @@ test("Log detail sets the level beside a hand-set log file, and Off then On agai
 
 	// Assert
 	expect(readSettingsFile()).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	await app.close();
 });
@@ -1858,7 +2169,7 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 		[ROOT_VARIABLE]: undefined,
 		[CONFIG_VARIABLE]: settingsFile(),
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	const settings = await openSettings(app);
 	await chooseFolder(app, fresh);
 	await settings.getByRole("button", { name: "Change…" }).click();
@@ -1870,12 +2181,12 @@ test("Log detail reaches the real backend's log file, which follows a folder cha
 
 	// Assert
 	await expect.poll(() => backendPids().length).toBe(2);
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 	expect(readSettingsFile()).toEqual({
 		storage: { root_path: fresh },
 		logging: { file: { level: "DEBUG" } },
 	});
-	const log = path.join(fresh, "logs", "tz-ps-composer.log");
+	const log = path.join(fresh, "logs", "tz-ps-conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
@@ -1893,7 +2204,7 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		settingsFile(),
 		JSON.stringify({
 			storage: { root_path: root },
-			logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+			logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 		}),
 	);
 
@@ -1902,10 +2213,10 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		[ROOT_VARIABLE]: undefined,
 		[CONFIG_VARIABLE]: settingsFile(),
 	});
-	await expectProjectsPage(page);
+	await expectHomePage(page);
 
 	// Assert
-	const log = path.join(root, "diagnostics", "composer.log");
+	const log = path.join(root, "diagnostics", "conductor.log");
 	await expect
 		.poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""))
 		.toMatch(/ DEBUG /);
@@ -1917,3 +2228,34 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });
+
+async function untilSaid(
+	child: ChildProcess,
+	stream: "stdout" | "stderr",
+	text: string,
+): Promise<void> {
+	let said = "";
+	child[stream]?.setEncoding("utf8");
+	await new Promise<void>((resolve, reject) => {
+		const timer = setTimeout(
+			() => reject(new Error(`Never said "${text}": ${said}`)),
+			60_000,
+		);
+		child[stream]?.on("data", (chunk: string) => {
+			said += chunk;
+			if (said.includes(text)) {
+				clearTimeout(timer);
+				resolve();
+			}
+		});
+	});
+}
+
+async function kill(child: ChildProcess): Promise<void> {
+	if (child.exitCode !== null || child.signalCode !== null) {
+		return;
+	}
+	const exited = new Promise((resolve) => child.once("exit", resolve));
+	child.kill("SIGKILL");
+	await exited;
+}

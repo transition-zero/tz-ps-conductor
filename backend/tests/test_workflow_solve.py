@@ -38,10 +38,10 @@ from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.steps import OnInfeasible, SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer import dependencies, get_object_store, get_runner
-from tz_ps_composer.dependencies import get_workflow_run_executor, get_workflow_run_store
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor import dependencies, get_object_store, get_runner
+from tz_ps_conductor.dependencies import get_workflow_run_executor, get_workflow_run_store
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _HOURS = 24
 
@@ -122,19 +122,21 @@ def test_a_feasible_solve_answers_its_objective_and_the_solved_network(tmp_path:
     assert result["network"]["objective"] == pytest.approx(result["objective"])
 
 
-def test_the_solve_writes_its_handovers_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+def test_the_solve_writes_its_handover_under_the_run_and_its_step_key(tmp_path: Path) -> None:
+    """The input handover goes when the step ends, and the record names the target, so one
+    copy of the solved network is left; decision 4 of
+    ``docs/specs/2026-11-03-workflow-step-previews-design.md``."""
     _save_one_bus(gas_mw=200.0)
 
     run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
 
     prefix = f"workflow-run/{run.run_id}/solve"
-    handovers = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
-    assert handovers == [
-        f"{prefix}/input/series.parquet",
-        f"{prefix}/input/topology.json",
+    written = [key for key in _list_keys_under(prefix) if f"{prefix}/recorded/" not in key]
+    assert written == [
         f"{prefix}/output/run_values.parquet",
         f"{prefix}/output/series.parquet",
         f"{prefix}/output/topology.json",
+        f"{prefix}/preview.json",
     ]
 
 
@@ -206,6 +208,80 @@ def test_an_infeasible_solve_fails_the_run_by_default(tmp_path: Path) -> None:
     assert (failed.status, failed.error_type) == (StepStatus.FAILED, "SolveFailedError")
     assert failed.error_message is not None and "infeasible" in failed.error_message
     assert not kept.exists()
+
+
+def test_an_infeasible_solve_that_fails_leaves_no_object_of_its_own(tmp_path: Path) -> None:
+    """The end of a run reaches a handover only through a recorded output, and a step that
+    fails records none, so the step frees its input and its target itself. A step that fails
+    writes no preview either."""
+    _save_one_bus(gas_mw=30.0)
+
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve") == []
+
+
+def test_a_solve_whose_result_read_fails_keeps_its_target(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The solve itself succeeded, and a replay of the step gets that same solve run through
+    its idempotency key and writes no target, so the target is the only copy of the result."""
+    _save_one_bus(gas_mw=200.0)
+
+    def _raise_a_store_error(*arguments: object) -> None:
+        raise OSError("the object store is unreachable")
+
+    monkeypatch.setattr("tz_ps_workflow.steps._build_solve_result", _raise_a_store_error)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.FAILED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/output") == [
+        f"workflow-run/{run.run_id}/solve/output/run_values.parquet",
+        f"workflow-run/{run.run_id}/solve/output/series.parquet",
+        f"workflow-run/{run.run_id}/solve/output/topology.json",
+    ]
+
+
+def test_a_solve_whose_input_discard_fails_still_answers_its_result(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Freeing storage must not change the outcome of a solve. The store itself refuses, so
+    the test holds whatever function owns the policy."""
+    _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
+
+    def _refuse_an_input(key: ObjectKey) -> None:
+        if "/input/" in key:
+            raise OSError("the object store is unreachable")
+        discard(key)
+
+    monkeypatch.setattr(object_store, "discard", _refuse_an_input)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    assert run.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert _get_step(run, "solve").status is StepStatus.SUCCEEDED
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") != []
+
+
+def test_a_refused_input_topology_still_frees_the_input_series(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One object the store refuses must not keep the other object of the same input."""
+    _save_one_bus(gas_mw=200.0)
+    object_store = get_object_store()
+    discard = object_store.discard
+
+    def _refuse_the_topology(key: ObjectKey) -> None:
+        if key.endswith("/input/topology.json"):
+            raise OSError("the object store is unreachable")
+        discard(key)
+
+    monkeypatch.setattr(object_store, "discard", _refuse_the_topology)
+    run = _run(_build_one_solve(), tmp_path / "kept.jsonl")
+
+    prefix = f"workflow-run/{run.run_id}/solve/input"
+    assert _list_keys_under(prefix) == [f"{prefix}/topology.json"]
 
 
 class _TimingOutSolver:

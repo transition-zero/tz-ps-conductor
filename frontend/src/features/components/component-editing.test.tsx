@@ -1,176 +1,210 @@
-import type { ComponentBody } from "@tz-ps-composer/sdk/generated/model/componentBody";
-import type { ComponentTypeDescription } from "@tz-ps-composer/sdk/generated/model/componentTypeDescription";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type {
+	ComponentBody,
+	ComponentOutputs,
+	FieldDescription,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getListFrameworkStandardTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
 import {
-	getGetNetworkMockHandler,
-	getGetNetworkSeriesIndexMockHandler,
-	getListNetworksMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListProjectsMockHandler } from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+	DRAFT_STORE,
+	draftKey,
+	draftsSettled,
+	forgetLoadedDrafts,
+} from "@/features/drafts/store";
+import { arrange, field, NETWORK } from "@/test/components";
 import {
-	getListFrameworkComponentTypesMockHandler,
-	getListFrameworkStandardTypesMockHandler,
-} from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
-import { afterEach, expect, test, vi } from "vitest";
-import { gridTestId } from "#/lib/data-grid/testing";
-import { storeDraft, storedDraft } from "#/test/draft";
-import { tree } from "#/test/explorer";
+	abortIndexedDbCommits,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 import {
-	component,
-	componentPage,
-	componentTypeDescription,
-	componentTypeSummary,
-	componentTypeSummaryPage,
-	field,
-	fieldReference,
-	network,
-	networkPage,
-	project,
-	projectPage,
-} from "#/test/fixtures";
-import { holdIndexedDbWrites, refuseIndexedDbWrites } from "#/test/indexed-db";
-import { renderComponentGrid } from "#/test/networks";
-import { fireEvent, screen, userEvent, waitFor, within } from "#/test/render";
-import { server } from "#/test/server";
-import { draftKey, draftsSettled } from "./draft/store";
+	act,
+	fireEvent,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
 
-const DESCRIPTIONS: Record<string, ComponentTypeDescription> = {
-	generators: componentTypeDescription("Generator", "generators", {
-		fields: [
-			field("bus", {
-				display_name: "Bus",
-				value_type: "string",
-				required: true,
-				references: fieldReference("Bus"),
-			}),
-			field("p_nom", { display_name: "P Nom", unit: "MW", default: 0 }),
-			field("p_nom_max", {
-				display_name: "P Nom Max",
-				unit: "MW",
-				default: "Infinity",
-			}),
-			field("marginal_cost", {
-				display_name: "Marginal Cost",
-				unit: "currency/MWh",
-				default: 0,
-			}),
-		],
+const KEY = draftKey("gb", "zonal");
+
+const SWITCH = "P nom extendable of Z1 gas";
+
+const FIELDS: FieldDescription[] = [
+	{
+		...field("bus", { value_type: "string", required: true, rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: ["Bus"],
+			type_from_field: null,
+			component_type: null,
+			strength: null,
+			also_catalogue: false,
+		},
+	},
+	field("carrier", { value_type: "string", required: true, rank: 2 }),
+	field("p_nom", { group: "capacity", unit: "MW", default: 0, rank: 3 }),
+	field("p_nom_extendable", {
+		group: "capacity",
+		value_type: "bool",
+		default: false,
+		rank: 4,
 	}),
-	buses: componentTypeDescription("Bus", "buses", {
-		fields: [field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 })],
-		referenced_by: [
-			{
-				component_type: "Generator",
-				field: "bus",
-				pattern: null,
-			},
-			{
-				component_type: "Line",
-				field: "bus0",
-				pattern: null,
-			},
-		],
+	field("p_nom_opt", {
+		group: "capacity",
+		unit: "MW",
+		default: 0,
+		rank: 5,
+		pairedInput: "p_nom",
 	}),
-	lines: componentTypeDescription("Line", "lines", {
-		fields: [
-			field("bus0", {
-				display_name: "Bus0",
-				value_type: "string",
-				required: true,
-				references: fieldReference("Bus"),
-			}),
-			field("type", {
-				display_name: "Type",
-				value_type: "string",
-				default: "",
-				references: fieldReference("LineType", {
-					strength: "advisory",
-					also_catalogue: true,
-				}),
-			}),
-			field("carrier", {
-				display_name: "Carrier",
-				value_type: "string",
-				default: "",
-				references: {
-					kind: "attribute",
-					component_types: [],
-					type_from_field: null,
-					component_type: "Carrier",
-					strength: null,
-					also_catalogue: false,
-				},
-			}),
-		],
+	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
+	field("min_up_time", {
+		group: "operation",
+		value_type: "int",
+		default: 0,
+		rank: 6,
 	}),
+	field("p_nom_max", {
+		group: "capacity",
+		unit: "MW",
+		default: "Infinity",
+		rank: 7,
+	}),
+];
+
+const LINE_FIELDS: FieldDescription[] = [
+	{
+		...field("type", { value_type: "string", rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: ["LineType"],
+			type_from_field: null,
+			component_type: null,
+			strength: null,
+			also_catalogue: true,
+		},
+	},
+];
+
+const STANDARD = "Al/St 240/40 4-bundle 380.0";
+
+const LINES = [
+	{ component_type: "Line", name: "L1" },
+	{ component_type: "Line", name: "L2", type: STANDARD },
+] as ComponentBody[];
+
+const SHAPE_FIELDS: FieldDescription[] = [
+	{
+		...field("idx", { value_type: "string", rank: 1 }),
+		references: {
+			kind: "component",
+			component_types: [],
+			type_from_field: "component",
+			component_type: null,
+			strength: null,
+			also_catalogue: false,
+		},
+	},
+];
+
+const SHAPES = [
+	{ component_type: "Shape", name: "S1", component: "Bus", idx: "Z1" },
+] as ComponentBody[];
+
+const LINE_TYPES = [
+	{ component_type: "LineType", name: "Own type" },
+] as ComponentBody[];
+
+const GENERATORS = [
+	{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 1600 },
+	{
+		component_type: "Generator",
+		name: "Z2 wind",
+		bus: "Z2",
+		p_nom: 900,
+		p_nom_extendable: true,
+	},
+] as ComponentBody[];
+
+const BUSES = [
+	{ component_type: "Bus", name: "Z1" },
+	{ component_type: "Bus", name: "Z2" },
+	{ component_type: "Bus", name: "Z3" },
+] as ComponentBody[];
+
+const SOLVED: ComponentOutputs = {
+	status: "succeeded",
+	values: { "Z1 gas": { p_nom_opt: 1700 }, "Z2 wind": { p_nom_opt: 950 } },
+	series: {},
 };
 
-const ROWS: Record<string, ComponentBody[]> = {
-	generators: [
-		component("Generator", "ES1-solar", {
-			bus: "ES1",
-			p_nom: 4200,
-			p_nom_max: 5000,
-		}),
-		component("Generator", "ES1-ccgt", {
-			bus: "ES1",
-			p_nom: 3300,
-			marginal_cost: 61,
-		}),
-	],
-	buses: [
-		component("Bus", "ES1", { v_nom: 380 }),
-		component("Bus", "ES2", { v_nom: 380 }),
-		component("Bus", "ES3", { v_nom: 220 }),
-	],
-	lines: [
-		component("Line", "L1", { bus0: "ES1", type: "my-type", carrier: "AC" }),
-		component("Line", "L2", { bus0: "ES2" }),
-	],
-	line_types: [component("LineType", "my-type")],
-};
-
-const IBERIA = network("Iberia 2035", "iberia-base", {
-	version_id: "v-8",
-	component_counts: { generators: 2, buses: 3, lines: 2, line_types: 1 },
-});
-
-function arrange() {
+function setUp(
+	outputs?: ComponentOutputs,
+	{
+		generators = FIELDS,
+		lines = LINE_FIELDS,
+		rows = GENERATORS,
+	}: {
+		generators?: FieldDescription[];
+		lines?: FieldDescription[];
+		rows?: ComponentBody[];
+	} = {},
+) {
+	arrange({
+		fields: { generators, lines, shapes: SHAPE_FIELDS },
+		rows: {
+			generators: rows,
+			buses: BUSES,
+			lines: LINES,
+			line_types: LINE_TYPES,
+			shapes: SHAPES,
+		},
+		series: { generators: { p_max_pu: { "Z2 wind": 24 } } },
+		...(outputs && { outputs: { generators: outputs } }),
+	});
 	server.use(
-		getListProjectsMockHandler(
-			projectPage([project("_unassigned"), project("Iberia 2035")]),
-		),
-		getGetNetworkMockHandler(IBERIA),
-		getListNetworksMockHandler(networkPage([IBERIA])),
-		getListFrameworkComponentTypesMockHandler(
-			componentTypeSummaryPage([
-				componentTypeSummary("Bus", "buses"),
-				componentTypeSummary("Generator", "generators"),
-				componentTypeSummary("Line", "lines"),
-				componentTypeSummary("LineType", "line_types"),
-			]),
-		),
-		http.get("*/frameworks/:framework/component-types/:type", ({ params }) =>
-			HttpResponse.json(
-				DESCRIPTIONS[String(params.type)] ??
-					componentTypeDescription("LineType", "line_types"),
-			),
-		),
-		http.get(
-			"*/projects/:project/networks/:name/components/:type",
-			({ params }) =>
-				HttpResponse.json(componentPage(ROWS[String(params.type)] ?? [])),
-		),
-		getGetNetworkSeriesIndexMockHandler({ version_id: "v-8", series: {} }),
-		getListFrameworkStandardTypesMockHandler({
-			items: [{ name: "Al/St 240/40", values: {} }],
-		}),
+		getListFrameworkStandardTypesMockHandler(({ params }) => ({
+			items:
+				params.type === "line_types"
+					? [{ name: STANDARD, values: { r_per_length: 0.03 } }]
+					: [],
+		})),
 	);
 }
 
-async function cell(row: string, column: string) {
-	return screen.findByTestId(gridTestId.cell(row, column));
+beforeEach(() => {
+	localStorage.clear();
+	setUp();
+});
+
+async function open(
+	path = `${NETWORK}/components/generators`,
+	first = "Z1 gas",
+) {
+	const rendered = await renderWithRouter({ initialLocation: path });
+	await screen.findByTestId(gridTestId.cell(first, "name"));
+	return rendered;
 }
+
+function cell(row: string, column: string) {
+	return screen.getByTestId(gridTestId.cell(row, column));
+}
+
+// What a cell shows, without the text only a screen reader gets.
+function shown(row: string, column: string) {
+	const copy = cell(row, column).cloneNode(true) as HTMLElement;
+	for (const hidden of copy.querySelectorAll(".sr-only")) hidden.remove();
+	return copy.textContent;
+}
+
+// The design's corner mark on a cell the draft changes or a row it adds.
+const marked = (row: string, column: string) =>
+	cell(row, column).querySelector("[data-drafted]") !== null;
 
 async function editCell(
 	row: string,
@@ -178,1005 +212,2474 @@ async function editCell(
 	label: string,
 	text: string,
 ) {
-	await userEvent.dblClick(await cell(row, column));
-	const input = await screen.findByRole("textbox", { name: label });
+	await userEvent.dblClick(cell(row, column));
+	const input = await screen.findByRole("textbox", {
+		name: `${label} of ${row}`,
+	});
 	await userEvent.clear(input);
 	await userEvent.type(input, `${text}{Enter}`);
 }
 
-function draftBar() {
-	return screen.queryByRole("region", { name: "Draft" });
+async function stored() {
+	await act(() => draftsSettled());
+	return storedInIndexedDb("conductor", DRAFT_STORE, KEY);
 }
 
-afterEach(() => {
-	vi.restoreAllMocks();
+const update = (name: string, patch: object, before: object) => ({
+	op: "update",
+	type: "generators",
+	name,
+	patch,
+	before,
 });
 
-test("a cell edit joins the draft, survives a remount, and the bar counts it", async () => {
+test("an edit lands in the draft, survives a reload, and shows in the chip, the list and the cell", async () => {
 	// Arrange
-	arrange();
-	const { unmount } = await renderComponentGrid();
+	const first = await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	await stored();
+	first.unmount();
+	forgetLoadedDrafts();
 
 	// Act
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
-	unmount();
-	await renderComponentGrid();
+	await open();
 
 	// Assert
-	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,450");
-	const bar = await screen.findByRole("region", { name: "Draft" });
-	expect(within(bar).getByText("1 unsaved change")).toBeInTheDocument();
-	expect(bar).toHaveTextContent("Generator ×1");
-	expect(storedDraft()).toEqual({
-		baseVersion: "v-8",
+	expect(await stored()).toMatchObject({
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000"),
+	);
+	expect(
+		within(cell("Z1 gas", "p_nom")).getByTitle("Draft · saved value 1,600"),
+	).toBeVisible();
+	expect(marked("Z1 gas", "p_nom")).toBe(true);
+	expect(
+		within(cell("Z1 gas", "p_nom")).getByText("Edited in your draft"),
+	).toHaveClass("sr-only");
+	expect(marked("Z2 wind", "p_nom")).toBe(false);
+	expect(
+		screen.getByRole("button", { name: /^V3 · Draft · 1 change/ }),
+	).toBeVisible();
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
+	expect(list.getByTitle("1 edited in your draft")).toHaveTextContent("1");
+	expect(
+		list.getByRole("link", { name: /1 edited in your draft/ }),
+	).toBeVisible();
+});
+
+test("a value that does not parse stays in the editor with the reason", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "lots");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+// Safari reports a composing IME's key by keyCode 229 alone.
+const COMPOSING = [
+	["a composition", { isComposing: true, keyCode: 229 }],
+	["a composition Safari reports", { keyCode: 229 }],
+] as const;
+
+test.each(COMPOSING)(
+	"Enter that ends %s leaves the editor open",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z1 gas",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, "5");
+
+		// Act
+		fireEvent.keyDown(input, { key: "Enter", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveValue("5");
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test.each(COMPOSING)(
+	"Escape that ends %s leaves the editor open, and a click elsewhere keeps the edit",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+		const input = await screen.findByRole("textbox", {
+			name: "P nom of Z1 gas",
+		});
+		await userEvent.clear(input);
+		await userEvent.type(input, "2000");
+
+		// Act
+		fireEvent.keyDown(input, { key: "Escape", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveValue("2000");
+		await userEvent.click(cell("Z2 wind", "name"));
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		});
+	},
+);
+
+test.each([
+	["digits grouped in threes", "p_nom", "P nom", "1,600", 1600, { p_nom: 900 }],
+	[
+		"Infinity, where the default is not finite",
+		"p_nom_max",
+		"P nom max",
+		"Infinity",
+		"Infinity",
+		{},
+	],
+	[
+		"∞, where the default is not finite",
+		"p_nom_max",
+		"P nom max",
+		"∞",
+		"Infinity",
+		{},
+	],
+])("a number cell takes %s", async (_, column, label, text, value, before) => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", column, label, text);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { [column]: value }, before)],
+	});
+});
+
+test("a number cell opens a saved unbounded value as ∞", async () => {
+	// Arrange
+	setUp(undefined, {
+		rows: [
+			{ ...GENERATORS[0], p_nom_max: "-Infinity" },
+			GENERATORS[1],
+		] as ComponentBody[],
+	});
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_max"));
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P nom max of Z1 gas" }),
+	).toHaveValue("-∞");
+});
+
+test.each([
+	["digits grouped wrongly", "1,60"],
+	["Infinity, where the default is finite", "Infinity"],
+])("a number cell refuses %s", async (_, text) => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", text);
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z2 wind" })).toHaveValue(
+		text,
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Escape leaves the cell as it was", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "5");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
+	);
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+	expect(cell("Z1 gas", "p_nom")).toHaveFocus();
+	expect(await stored()).toBeUndefined();
+});
+
+test("editing a cell back to its saved value takes it out of the draft", async () => {
+	// Arrange
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	await stored();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "1600");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	expect(marked("Z1 gas", "p_nom")).toBe(false);
+});
+
+test("an emptied number cell resets the field to its default", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", " ");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: null }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(shown("Z1 gas", "p_nom")).toBe("0"));
+});
+
+test("a changed cell's Revert takes it out of the draft", async () => {
+	// Arrange
+	await open();
+	await editCell("Z1 gas", "carrier", "Carrier", "coal");
+	await stored();
+
+	// Act
+	await userEvent.click(
+		within(cell("Z1 gas", "carrier")).getByRole("button", {
+			name: "Revert Carrier of Z1 gas",
+		}),
+	);
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(cell("Z1 gas", "carrier")).not.toHaveTextContent("coal"),
+	);
+});
+
+test("Undo takes back a cell edit", async () => {
+	// Arrange
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom")).toHaveTextContent("900"),
+	);
+});
+
+test("a true/false cell reads True or False, its default muted", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	const unset = cell("Z1 gas", "p_nom_extendable");
+	const own = cell("Z2 wind", "p_nom_extendable");
+
+	// Assert
+	expect(unset).toHaveTextContent("False");
+	expect(within(unset).getByText("False")).toHaveClass("italic");
+	expect(own).toHaveTextContent("True");
+	expect(within(own).getByText("True")).not.toHaveClass("italic");
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test.each([
+	["Enter", "{Enter}"],
+	["F2", "{F2}"],
+])(
+	"%s opens a true/false cell's switch, which edits the draft",
+	async (_, key) => {
+		// Arrange
+		await open();
+		await userEvent.click(cell("Z1 gas", "p_nom_extendable"));
+
+		// Act
+		await userEvent.keyboard(key);
+		await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [
+				update(
+					"Z1 gas",
+					{ p_nom_extendable: true },
+					{ p_nom_extendable: null },
+				),
+			],
+		});
+		expect(screen.getByRole("switch", { name: SWITCH })).toBeChecked();
+		expect(marked("Z1 gas", "p_nom_extendable")).toBe(true);
+	},
+);
+
+test("a double-click opens a true/false cell's switch", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+
+	// Assert
+	expect(await screen.findByRole("switch", { name: SWITCH })).not.toBeChecked();
+});
+
+test("Space on a true/false cell flips it", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "p_nom_extendable"));
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: true }, { p_nom_extendable: null }),
+		],
+	});
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("True"),
+	);
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("a set true/false cell resets to its default", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Reset to default (False)" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
+		],
+	});
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom_extendable")).toHaveTextContent("False"),
+	);
+	expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus();
+});
+
+test("an unset true/false cell offers no reset", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+
+	// Assert
+	await screen.findByRole("switch", { name: SWITCH });
+	expect(
+		screen.queryByRole("button", { name: /^Reset to default/ }),
+	).toBeNull();
+});
+
+test("a reference cell picks from the names its target type holds", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await userEvent.clear(picker);
+	await userEvent.type(picker, "Z3");
+	await screen.findByRole("option", { name: "Z3" });
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
+	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveTextContent("Z3"));
+});
+
+test("Enter picks the name typed into a reference cell", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.type(picker, "Z3{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
+test("Ctrl+Enter in a reference cell sets the matched name into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", {
+		name: "Bus of Z2 wind",
+	});
+	await screen.findByRole("option", { name: "Z3" });
+	await user.clear(picker);
+	await user.type(picker, "Z3");
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				update("Z1 gas", { bus: "Z3" }, { bus: "Z1" }),
+				update("Z2 wind", { bus: "Z3" }, { bus: "Z2" }),
+			],
+		}),
+	);
+	expect(screen.queryByRole("combobox", { name: "Bus of Z2 wind" })).toBeNull();
+	expect(cell("Z1 gas", "bus")).toHaveTextContent("Z3");
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveTextContent("Z1"));
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
+});
+
+test("Ctrl+Enter in a reference cell sets the name moved to with the arrow keys, not the first match", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", {
+		name: "Bus of Z2 wind",
+	});
+	await screen.findByRole("option", { name: "Z3" });
+	await user.clear(picker);
+	await user.type(picker, "Z");
+	await screen.findByRole("option", { name: "Z1" });
+
+	// Act
+	await user.keyboard("{ArrowDown}{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { bus: "Z2" }, { bus: "Z1" })],
+		}),
+	);
+});
+
+test("Ctrl+Enter in a reference cell before any search sets the cell's own name into the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z1 gas", "bus"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	await screen.findByRole("combobox", { name: "Bus of Z2 wind" });
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { bus: "Z2" }, { bus: "Z1" })],
+		}),
+	);
+	expect(cell("Z2 wind", "bus")).toHaveTextContent("Z2");
+});
+
+test("Enter after an edit keeps it and moves down one row", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+});
+
+test("Enter after an edit on the last row keeps it and stays on that row", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+});
+
+test("Enter picking a reference's name moves down one row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.type(picker, "Z3{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "bus")).toHaveFocus());
+});
+
+test("a click on a reference's name keeps the focus on its row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+
+	// Act
+	await userEvent.click(await screen.findByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveFocus());
+});
+
+test("Enter on a switch moves down one row", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z2 wind", "p_nom_extendable")).toHaveFocus(),
+	);
+});
+
+async function typeIntoCell(
+	row: string,
+	column: string,
+	label: string,
+	text: string,
+) {
+	await userEvent.dblClick(cell(row, column));
+	const input = await screen.findByRole("textbox", {
+		name: `${label} of ${row}`,
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, text);
+}
+
+test("Shift+Enter after an edit keeps it and moves up one row", async () => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z2 wind", "p_nom", "P nom", "1000");
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test("Shift+Enter after an edit on the first row keeps it and stays on that row", async () => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test.each([
+	["Alt+Enter", "{Alt>}{Enter}{/Alt}"],
+	["Ctrl+Enter outside a range", "{Control>}{Enter}{/Control}"],
+])("%s after an edit keeps it and stays on its row", async (_, keys) => {
+	// Arrange
+	await open();
+	await typeIntoCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Act
+	await userEvent.keyboard(keys);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	await waitFor(() => expect(cell("Z1 gas", "p_nom")).toHaveFocus());
+});
+
+test("Enter after an edit that re-sorts the rows moves to the row that was below it", async () => {
+	// Arrange
+	setUp(undefined, {
+		rows: [
+			{ component_type: "Generator", name: "Z1 gas", bus: "Z1", p_nom: 10 },
+			{ component_type: "Generator", name: "Z2 wind", bus: "Z2", p_nom: 20 },
+			{ component_type: "Generator", name: "Z3 solar", bus: "Z3", p_nom: 30 },
+		] as ComponentBody[],
+	});
+	await open();
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+	await userEvent.click(within(header).getByText("p_nom"));
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+
+	// Act
+	await editCell("Z1 gas", "p_nom", "P nom", "25");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 25 }, { p_nom: 10 })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+});
+
+test("a header clicked after Enter on an unchanged cell keeps the focus through its sort", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.keyboard("{Enter}");
+	await waitFor(() => expect(cell("Z2 wind", "p_nom")).toHaveFocus());
+	const header = await screen.findByRole("columnheader", { name: /^p_nom\b/ });
+
+	// Act
+	await userEvent.click(within(header).getByText("p_nom"));
+
+	// Assert
+	await waitFor(() => expect(header).toHaveAttribute("aria-sort", "ascending"));
+	expect(header).toContainElement(document.activeElement as HTMLElement);
+});
+
+test.each([
+	["Alt+Enter", "{Alt>}{Enter}{/Alt}"],
+	["Enter on the last row", "{Enter}"],
+])(
+	"%s renaming a row the draft adds keeps the focus on the renamed row",
+	async (_, keys) => {
+		// Arrange
+		storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+			baseVersion: "v7",
+			entries: [
+				{
+					op: "create",
+					type: "generators",
+					name: "Z3 solar",
+					id: "c1",
+					body: { bus: "Z3", p_nom: 300 },
+				},
+			],
+			series: {},
+		});
+		await open();
+		const header = await screen.findByRole("columnheader", { name: /^name\b/ });
+		await userEvent.click(within(header).getByText("name"));
+		await waitFor(() =>
+			expect(header).toHaveAttribute("aria-sort", "ascending"),
+		);
+		await userEvent.dblClick(cell("Z3 solar", "name"));
+		const input = await screen.findByRole("textbox", { name: "Name" });
+		await userEvent.clear(input);
+		await userEvent.type(input, "A solar");
+
+		// Act
+		await userEvent.keyboard(keys);
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+			).toBeNull(),
+		);
+		const rowIndex = (name: string) =>
+			Number(cell(name, "name").closest("[role=row]")?.ariaRowIndex);
+		expect(rowIndex("A solar")).toBeLessThan(rowIndex("Z1 gas"));
+		await waitFor(() => expect(cell("A solar", "name")).toHaveFocus());
+	},
+);
+
+test("a series cell reads its steps and opens no editor", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z2 wind", "p_max_pu"));
+
+	// Assert
+	expect(cell("Z2 wind", "p_max_pu")).toHaveTextContent("24 steps");
+	expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("an output cell opens no editor, and a drafted row's outputs are left out", async () => {
+	// Arrange
+	setUp(SOLVED);
+	await open();
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom_opt")).toHaveTextContent("1,700"),
+	);
+
+	// Act
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_opt"));
+	expect(screen.queryByRole("textbox")).toBeNull();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z1 gas", "p_nom_opt")).toHaveTextContent("—"),
+	);
+	expect(cell("Z2 wind", "p_nom_opt")).toHaveTextContent("950");
+});
+
+test("a component the draft adds shows as a marked row", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z3 solar",
+				body: { bus: "Z3", p_nom: 300 },
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await open();
+
+	// Assert
+	await waitFor(() =>
+		expect(cell("Z3 solar", "p_nom")).toHaveTextContent("300"),
+	);
+	expect(marked("Z3 solar", "name")).toBe(true);
+	expect(
+		within(cell("Z3 solar", "name")).getByText("Added in your draft"),
+	).toHaveClass("sr-only");
+	expect(marked("Z1 gas", "name")).toBe(false);
+	expect(
+		within(cell("Z1 gas", "name")).queryByText("Added in your draft"),
+	).toBeNull();
+});
+
+test("a port only a component the draft adds holds gets its column", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{ component_type: "Link", name: "L1", bus0: "Z1", bus1: "Z2" },
+			] as ComponentBody[],
+		},
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L2",
+				body: { bus0: "Z1", bus1: "Z2", bus2: "Z3" },
+			},
+		],
+		series: {},
+	});
+
+	// Act
+	await open(`${NETWORK}/components/links`, "L1");
+
+	// Assert
+	await waitFor(() => expect(cell("L2", "bus2")).toHaveTextContent("Z3"));
+});
+
+test("an earlier version opens no editor", async () => {
+	// Arrange
+	setUp();
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		versionRows: { generators: GENERATORS },
+	});
+
+	// Act
+	await open(`${NETWORK}/versions/v3/components/generators`);
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+
+	// Assert
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("an earlier version shows none of the draft", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		versionRows: { generators: GENERATORS },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+	});
+
+	// Act
+	await open(`${NETWORK}/versions/v3/components/generators`);
+
+	// Assert
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("1,600");
+	expect(marked("Z1 gas", "p_nom")).toBe(false);
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
+	expect(list.getByRole("link", { name: /^Generators/ })).toBeVisible();
+	expect(list.queryByTitle(/edited in your draft/)).toBeNull();
+});
+
+test("Enter on a drafted cell opens its editor holding the draft value", async () => {
+	// Arrange
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "P nom of Z1 gas" }),
+	).toHaveValue("2000");
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
+test("Enter on text left as it was records no step for Undo", async () => {
+	// Arrange
+	await open();
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toHaveFocus(),
+	);
+	await userEvent.keyboard("{Enter}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test.each([
+	["a saved text with spaces round it", "carrier", "Carrier", " AC "],
+	["a blank optional text", "notes", "Notes", ""],
+])(
+	"Enter on %s left as it was stores nothing",
+	async (_, column, label, saved) => {
+		// Arrange
+		arrange({
+			fields: {
+				generators: [
+					...FIELDS,
+					field("notes", { value_type: "string", rank: 8 }),
+				],
+			},
+			rows: {
+				generators: [
+					{
+						component_type: "Generator",
+						name: "Z1 gas",
+						bus: "Z1",
+						carrier: saved,
+						notes: saved,
+					},
+				] as ComponentBody[],
+				buses: BUSES,
+			},
+		});
+		await open();
+		await userEvent.click(cell("Z1 gas", column));
+		await userEvent.keyboard("{Enter}");
+		await screen.findByRole("textbox", { name: `${label} of Z1 gas` });
+
+		// Act
+		await userEvent.keyboard("{Enter}");
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("textbox", { name: `${label} of Z1 gas` }),
+			).toBeNull(),
+		);
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test("Enter on an empty required field left empty closes with no reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "carrier"));
+	await waitFor(() =>
+		expect(
+			screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Carrier of Z1 gas" }),
+		).toBeNull(),
+	);
+	expect(screen.queryByRole("alert")).toBeNull();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a required field emptied stays in the editor with the reason", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "carrier", "Carrier", " ");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Carrier is required.",
+	);
+	expect(
+		screen.getByRole("textbox", { name: "Carrier of Z1 gas" }),
+	).toHaveValue(" ");
+	expect(await stored()).toBeUndefined();
+});
+
+test("typing over a selected cell starts an edit with what was typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+
+	// Act
+	await userEvent.keyboard("7");
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.type(input, "5{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 75 }, { p_nom: 1600 })],
+	});
+});
+
+test("typing over a selected reference cell starts its search with what was typed", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+
+	// Act
+	await userEvent.keyboard("Z");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	expect(picker).toHaveValue("Z");
+	await userEvent.type(picker, "3");
+	await screen.findByRole("option", { name: "Z3" });
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
+	await userEvent.click(screen.getByRole("option", { name: "Z3" }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
+test("Enter straight after typing over a selected reference cell picks the first match", async () => {
+	// Arrange
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("3");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+	await waitFor(() => expect(cell("Z2 wind", "bus")).toHaveFocus());
+});
+
+test.each(COMPOSING)(
+	"Enter that ends %s in a reference cell typed over picks nothing",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.click(cell("Z1 gas", "bus"));
+		await userEvent.keyboard("3");
+		const picker = await screen.findByRole("combobox", {
+			name: "Bus of Z1 gas",
+		});
+		await screen.findByRole("option", { name: "Z3" });
+
+		// Act
+		fireEvent.keyDown(picker, { key: "Enter", ...composing });
+
+		// Assert
+		expect(screen.getByRole("combobox", { name: "Bus of Z1 gas" })).toHaveValue(
+			"3",
+		);
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test.each(COMPOSING)(
+	"Escape that ends %s in a reference cell leaves the picker open",
+	async (_, composing) => {
+		// Arrange
+		await open();
+		await userEvent.dblClick(cell("Z1 gas", "bus"));
+		const picker = await screen.findByRole("combobox", {
+			name: "Bus of Z1 gas",
+		});
+		await screen.findByRole("option", { name: "Z3" });
+
+		// Act
+		fireEvent.keyDown(picker, { key: "Escape", ...composing });
+
+		// Assert
+		expect(
+			screen.getByRole("combobox", { name: "Bus of Z1 gas" }),
+		).toBeVisible();
+		expect(await stored()).toBeUndefined();
+	},
+);
+
+test("Tab on a number that does not parse keeps it in the editor with the reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "lots");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Tab on a number that parses keeps the edit", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000");
+
+	// Act
+	await userEvent.tab();
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+	expect(screen.queryByRole("textbox", { name: "P nom of Z1 gas" })).toBeNull();
+});
+
+test("a click elsewhere keeps the edit", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000");
+
+	// Act
+	await userEvent.click(cell("Z2 wind", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
+});
+
+test("a click elsewhere keeps a number that does not parse in the editor with the reason", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+	const input = await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "lots");
+
+	// Act
+	await userEvent.click(cell("Z2 wind", "name"));
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
+	expect(screen.getByRole("textbox", { name: "P nom of Z1 gas" })).toHaveValue(
+		"lots",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("Ctrl+Enter on an emptied reference search resets the range, not to the name it held", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(LINE_PATH, "L1");
+	await user.click(cell("L1", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByRole("option", { name: STANDARD });
+	await user.clear(picker);
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "L2",
+					patch: { type: null },
+					before: { type: STANDARD },
+				},
+			],
+		}),
+	);
+	expect(shown("L2", "type")).not.toContain(STANDARD);
+});
+
+test("Ctrl+Enter after a name moved to with the arrow keys is searched away resets the range", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open(LINE_PATH, "L1");
+	await user.click(cell("L1", "type"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByRole("option", { name: STANDARD });
+	await user.keyboard("{ArrowDown}");
+	await user.clear(picker);
+	await user.type(picker, "   ");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect(await stored()).toMatchObject({
+			entries: [
+				{
+					op: "update",
+					type: "lines",
+					name: "L2",
+					patch: { type: null },
+					before: { type: STANDARD },
+				},
+			],
+		}),
+	);
+});
+
+test("a reference emptied, then a click elsewhere, resets the field to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+
+	// Act
+	await userEvent.click(cell("L1", "name"));
+
+	// Assert
+	expect(await stored()).toMatchObject({
 		entries: [
 			{
 				op: "update",
-				type: "generators",
-				name: "ES1-ccgt",
-				patch: { p_nom: 3450 },
-				before: { p_nom: 3300 },
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
 			},
 		],
 	});
 });
 
-test("editing a cell back to its saved value takes it out of the draft", async () => {
+test("an editor left open a moment still takes what is typed", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
-	await screen.findByRole("region", { name: "Draft" });
+	await open();
+	const anchor = cell("Z1 gas", "p_nom");
+	await userEvent.dblClick(anchor);
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	// AG Grid measures a popup editor's cell every 200 ms; wait for one check.
+	const measured = vi.spyOn(Element.prototype, "getBoundingClientRect");
+	onTestFinished(() => measured.mockRestore());
+	await waitFor(() => expect(measured.mock.contexts).toContain(anchor));
 
 	// Act
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "3300");
+	const input = screen.getByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "2000{Enter}");
 
 	// Assert
-	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
-	expect(storedDraft()).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+	});
 });
 
-test("a changed cell is marked and its Revert takes it out of the draft", async () => {
+test("a whole number too large to keep exactly stays in the editor with the reason", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await editCell("ES1-ccgt", "marginal_cost", "Marginal Cost", "58.4");
+	await open();
 
 	// Act
-	await waitFor(async () =>
-		expect(await cell("ES1-ccgt", "marginal_cost")).toHaveClass(
-			"bg-warning-accent/25",
-		),
-	);
-	await userEvent.click(
-		within(await cell("ES1-ccgt", "marginal_cost")).getByRole("button", {
-			name: "Revert Marginal Cost",
-		}),
-	);
+	await editCell("Z1 gas", "min_up_time", "Min up time", "9007199254740993");
 
 	// Assert
-	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
-	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
-	expect(await cell("ES1-ccgt", "marginal_cost")).not.toHaveClass(
-		"bg-warning-accent/25",
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"That number is too large to keep exactly.",
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a reference cell lists a component the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [{ op: "create", type: "buses", name: "Z4", body: {} }],
+		series: {},
+	});
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "Z4" })).toBeVisible();
+	expect(screen.getByRole("option", { name: "Z1" })).toHaveAttribute(
+		"aria-selected",
+		"true",
 	);
 });
 
-test("a value that does not parse as its field's type stays in the editor with the reason", async () => {
+test("a reference emptied, then typed back, then a click elsewhere, leaves the field as it was", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, STANDARD);
 
 	// Act
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "lots");
-
-	// Assert
-	expect(await screen.findByRole("alert")).toHaveTextContent("Enter a number.");
-	expect(screen.getByLabelText("P Nom")).toHaveValue("lots");
-	expect(draftBar()).not.toBeInTheDocument();
-	expect(storedDraft()).toBeNull();
-});
-
-test("typing over a selected number cell replaces its value", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const user = userEvent.setup();
-	await user.click(await cell("ES1-ccgt", "p_nom"));
-
-	// Act
-	await user.keyboard("75{Enter}");
+	await userEvent.click(cell("L1", "name"));
 
 	// Assert
 	await waitFor(() =>
-		expect(storedDraft().entries[0].patch).toEqual({ p_nom: 75 }),
+		expect(screen.queryByRole("combobox", { name: "Type of L2" })).toBeNull(),
 	);
-	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("75");
+	expect(await stored()).toBeUndefined();
+	expect(cell("L2", "type")).toHaveTextContent(STANDARD);
 });
 
-test("an Enter that confirms a composed character keeps the editor open", async () => {
+test("a reference emptied, typed in and emptied again, then a click elsewhere, resets the field to its default", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P Nom" });
-	await userEvent.clear(input);
-	await userEvent.type(input, "500");
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await userEvent.clear(picker);
+	await userEvent.type(picker, "Al");
+	await userEvent.clear(picker);
 
 	// Act
-	fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+	await userEvent.click(cell("L1", "name"));
 
 	// Assert
-	expect(screen.getByLabelText("P Nom")).toHaveValue("500");
-	expect(storedDraft()).toBeNull();
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
 });
 
-test.each(["0x10", "0b1", "0o7"])(
-	"a float refuses %s, which is not decimal",
-	async (text) => {
+const LINE_PATH = `${NETWORK}/components/lines`;
+
+test("a line's type can be set to a standard type from the catalogue", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L1", "type"));
+	await screen.findByRole("option", { name: STANDARD });
+
+	// Act
+	await userEvent.click(screen.getByRole("option", { name: STANDARD }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L1",
+				patch: { type: STANDARD },
+				before: { type: null },
+			},
+		],
+	});
+	await waitFor(() => expect(cell("L1", "type")).toHaveTextContent(STANDARD));
+});
+
+test("a reference holding a standard type opens with it picked", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+
+	// Act
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: STANDARD })).toHaveAttribute(
+		"aria-selected",
+		"true",
+	);
+});
+
+test("an optional reference resets to its default", async () => {
+	// Arrange
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
+test("a required reference offers no reset", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	await screen.findByRole("option", { name: "Z1" });
+	expect(
+		screen.queryByRole("option", { name: /^Reset to default/ }),
+	).toBeNull();
+});
+
+test("a reference whose names cannot be read says so, and tries again", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Act
+	const failed = await screen.findByRole("alert");
+	fail = false;
+	await userEvent.click(
+		within(failed).getByRole("button", { name: "Try again" }),
+	);
+
+	// Assert
+	expect(failed).toHaveTextContent("Names are unavailable.");
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+});
+
+test("an edit to the value a cell already holds records no step for Undo", async () => {
+	// Arrange
+	await open();
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo last edit" }));
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+});
+
+test("a true/false editor on a solved row stays open as it flips", async () => {
+	// Arrange
+	setUp({ ...SOLVED, series: { "Z1 gas": { p: 24 } } });
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await stored();
+
+	// Act
+	await userEvent.click(screen.getByRole("switch", { name: SWITCH }));
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z1 gas", { p_nom_extendable: false }, { p_nom_extendable: null }),
+		],
+	});
+	expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked();
+});
+
+test("a reference whose type another field names is typed in", async () => {
+	// Arrange
+	await open(`${NETWORK}/components/shapes`, "S1");
+
+	// Act
+	await editCell("S1", "idx", "Idx", "Z3");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "shapes",
+				name: "S1",
+				patch: { idx: "Z3" },
+				before: { idx: "Z1" },
+			},
+		],
+	});
+});
+
+test.each(["Delete", "Backspace"])(
+	"%s clears a cell to its default, drafted or not",
+	async (key) => {
 		// Arrange
-		arrange();
-		await renderComponentGrid();
+		await open();
+		await editCell("Z1 gas", "p_nom", "P nom", "2000");
+		await stored();
 
 		// Act
-		await editCell("ES1-ccgt", "p_nom", "P Nom", text);
+		await userEvent.click(cell("Z1 gas", "p_nom"));
+		await userEvent.keyboard(`{${key}}`);
+		await userEvent.click(cell("Z2 wind", "p_nom_extendable"));
+		await userEvent.keyboard(`{${key}}`);
 
 		// Assert
-		expect(await screen.findByRole("alert")).toHaveTextContent(
-			"Enter a number.",
-		);
-		expect(storedDraft()).toBeNull();
+		expect(await stored()).toMatchObject({
+			entries: [
+				update("Z1 gas", { p_nom: null }, { p_nom: 1600 }),
+				update(
+					"Z2 wind",
+					{ p_nom_extendable: null },
+					{ p_nom_extendable: true },
+				),
+			],
+		});
+		await waitFor(() => expect(shown("Z1 gas", "p_nom")).toBe("0"));
+		expect(shown("Z2 wind", "p_nom_extendable")).toBe("False");
+		expect(
+			screen.queryByRole("textbox", { name: "P nom of Z1 gas" }),
+		).toBeNull();
+		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull();
 	},
 );
 
-test("a float whose default is not finite takes Infinity", async () => {
+test.each([
+	["a required cell", "Z1 gas", "bus"],
+	["a series cell", "Z2 wind", "p_max_pu"],
+])(
+	"Delete on %s changes nothing and warns of nothing",
+	async (_, row, column) => {
+		// Arrange
+		const warn = vi.spyOn(console, "warn");
+		onTestFinished(() => warn.mockRestore());
+		await open();
+		await editCell("Z2 wind", "p_nom", "P nom", "1000");
+		await stored();
+		await userEvent.click(cell(row, column));
+
+		// Act
+		await userEvent.keyboard("{Delete}");
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [update("Z2 wind", { p_nom: 1000 }, { p_nom: 900 })],
+		});
+		expect(warn).not.toHaveBeenCalled();
+	},
+);
+
+test("an editor on a row the draft adds writes nothing once another tab discards the draft", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-
-	// Act
-	await editCell("ES1-solar", "p_nom_max", "P Nom Max", "-Infinity");
-
-	// Assert
-	await waitFor(async () =>
-		expect(await cell("ES1-solar", "p_nom_max")).toHaveTextContent("-Infinity"),
-	);
-	expect(storedDraft().entries[0].patch).toEqual({ p_nom_max: "-Infinity" });
-});
-
-test("emptying a cell resets it to the default its placeholder names", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
-	const input = await screen.findByRole("textbox", { name: "Marginal Cost" });
-
-	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z3 solar",
+				body: { bus: "Z3", p_nom: 300 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
 	await userEvent.clear(input);
-	await userEvent.type(input, "{Enter}");
-
-	// Assert
-	expect(input).toHaveAttribute("placeholder", "default 0");
-	await waitFor(async () =>
-		expect(
-			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
-		).toHaveClass("italic"),
-	);
-	expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null });
-});
-
-test("emptying a cell set to its default's value shows the default again", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await editCell("ES1-ccgt", "marginal_cost", "Marginal Cost", "0");
-	await waitFor(async () =>
-		expect(
-			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
-		).not.toHaveClass("italic"),
-	);
+	await userEvent.type(input, "400");
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, undefined);
 
 	// Act
-	await userEvent.dblClick(await cell("ES1-ccgt", "marginal_cost"));
-	await userEvent.clear(
-		await screen.findByRole("textbox", { name: "Marginal Cost" }),
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
 	);
+});
+
+test("an editor on a row another tab's draft no longer adds leaves that draft as stored and tells no tab", async () => {
+	// Arrange
+	const told = vi.spyOn(BroadcastChannel.prototype, "postMessage");
+	onTestFinished(() => told.mockRestore());
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "generators",
+				name: "Z3 solar",
+				body: { bus: "Z3", p_nom: 300 },
+			},
+		],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toEqual(theirs);
+	await waitFor(() =>
+		expect(
+			screen.queryByTestId(gridTestId.cell("Z3 solar", "name")),
+		).toBeNull(),
+	);
+	expect(told).not.toHaveBeenCalled();
+});
+
+test("an editor on a row the draft adds writes nothing once another tab renames that create and gives its name to another", async () => {
+	// Arrange
+	const solar = {
+		op: "create",
+		type: "generators",
+		name: "Z3 solar",
+		id: "c1",
+		body: { bus: "Z3", p_nom: 300 },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [solar],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
+	await userEvent.clear(input);
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...solar, name: "Z3 solar old" },
+			{ ...solar, id: "c2", body: { bus: "Z1", p_nom: 50 } },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
+
+	// Act
 	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	await waitFor(() =>
-		expect(storedDraft().entries[0].patch).toEqual({ marginal_cost: null }),
-	);
-	await waitFor(async () =>
 		expect(
-			within(await cell("ES1-ccgt", "marginal_cost")).getByText("0"),
-		).toHaveClass("italic"),
+			screen.queryByRole("textbox", { name: "P nom of Z3 solar" }),
+		).toBeNull(),
 	);
+	expect(await stored()).toEqual(theirs);
 });
 
-test("clicking away from a cell's editor keeps the edit", async () => {
+test("an editor on a row the draft adds without an id writes nothing once another tab renames that create and gives its name to one with an id", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P Nom" });
+	const solar = {
+		op: "create",
+		type: "generators",
+		name: "Z3 solar",
+		body: { bus: "Z3", p_nom: 300 },
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [solar],
+		series: {},
+	});
+	await open();
+	await userEvent.dblClick(cell("Z3 solar", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z3 solar",
+	});
 	await userEvent.clear(input);
-	await userEvent.type(input, "3450");
+	await userEvent.type(input, "400");
+	const theirs = {
+		baseVersion: "v7",
+		entries: [
+			{ ...solar, name: "Z3 solar old" },
+			{ ...solar, id: "c2", body: { bus: "Z1", p_nom: 50 } },
+		],
+		series: {},
+		stamp: "another-tab",
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, theirs);
 
 	// Act
-	await userEvent.click(await cell("ES1-solar", "bus"));
-
-	// Assert
-	await waitFor(() =>
-		expect(storedDraft()?.entries[0]?.patch).toEqual({ p_nom: 3450 }),
-	);
-	expect(
-		screen.queryByRole("textbox", { name: "P Nom" }),
-	).not.toBeInTheDocument();
-});
-
-test("clicking outside the grid closes a reference picker", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
-	await screen.findByRole("combobox", { name: "Find a name for Bus" });
-
-	// Act
-	await userEvent.click(screen.getByRole("heading", { level: 1 }));
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("combobox", { name: "Find a name for Bus" }),
-		).not.toBeInTheDocument(),
+			screen.queryByRole("textbox", { name: "P nom of Z3 solar" }),
+		).toBeNull(),
 	);
-	expect(storedDraft()).toBeNull();
+	expect(await stored()).toEqual(theirs);
 });
 
-test("Escape leaves a cell as it was", async () => {
+test("Enter on Try again, after typing over a type cell whose catalogue cannot be read, tries again and picks nothing", async () => {
 	// Arrange
-	arrange();
-	await renderComponentGrid();
-	await userEvent.dblClick(await cell("ES1-ccgt", "p_nom"));
-	const input = await screen.findByRole("textbox", { name: "P Nom" });
-	await userEvent.clear(input);
-	await userEvent.type(input, "3450");
-
-	// Act
-	await userEvent.keyboard("{Escape}");
-
-	// Assert
-	await waitFor(() =>
-		expect(
-			screen.queryByRole("textbox", { name: "P Nom" }),
-		).not.toBeInTheDocument(),
-	);
-	expect(storedDraft()).toBeNull();
-	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
-});
-
-test("a reference picker lists the target type's names as the draft leaves them", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{ op: "create", type: "buses", name: "ES9", body: {} },
-		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
-	]);
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.dblClick(await cell("ES1-ccgt", "bus"));
-
-	// Assert
-	const group = await screen.findByRole("group", { name: "Bus (3)" });
-	expect(
-		within(group)
-			.getAllByRole("option")
-			.map((option) => option.textContent),
-	).toEqual(["ES1", "ES3", "ES9"]);
-	await userEvent.click(within(group).getByRole("option", { name: "ES3" }));
-	await waitFor(async () =>
-		expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3"),
-	);
-	expect(screen.getByRole("region", { name: "Draft" })).toHaveTextContent(
-		"Generator ×1",
-	);
-});
-
-test("a field that may name a standard type also lists the framework's", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid("lines");
-
-	// Act
-	await userEvent.dblClick(await cell("L1", "type"));
-
-	// Assert
-	expect(
-		within(
-			await screen.findByRole("group", { name: "LineType (1)" }),
-		).getByRole("option", { name: "my-type" }),
-	).toBeInTheDocument();
-	await userEvent.click(
-		within(
-			await screen.findByRole("group", { name: "Standard types (1)" }),
-		).getByRole("option", { name: "Al/St 240/40" }),
-	);
-	await waitFor(async () =>
-		expect(await cell("L1", "type")).toHaveTextContent("Al/St 240/40"),
-	);
-});
-
-test("a reference picker's reset names a default it can show, and not NaN", async () => {
-	// Arrange
-	arrange();
+	let fail = true;
 	server.use(
-		http.get("*/frameworks/:framework/component-types/lines", () =>
-			HttpResponse.json(
-				componentTypeDescription("Line", "lines", {
-					fields: [
-						field("bus0", {
-							display_name: "Bus0",
-							value_type: "string",
-							required: true,
-							references: fieldReference("Bus"),
-						}),
-						field("type", {
-							display_name: "Type",
-							value_type: "string",
-							default: "NaN",
-							references: fieldReference("LineType", {
-								strength: "advisory",
-								also_catalogue: true,
-							}),
-						}),
-					],
-				}),
-			),
-		),
-	);
-	await renderComponentGrid("lines");
-
-	// Act
-	await userEvent.dblClick(await cell("L1", "type"));
-
-	// Assert
-	expect(
-		await screen.findByRole("option", { name: "Reset to default" }),
-	).toBeInTheDocument();
-});
-
-test("a rename rewrites a draft reference to the old name", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { bus: "ES3" },
-			before: { bus: "ES1" },
-		},
-	]);
-	const { unmount } = await renderComponentGrid("buses");
-
-	// Act
-	await editCell("ES3", "name", "Name", "ES3-north");
-	await waitFor(async () =>
-		expect(await cell("ES3", "name")).toHaveTextContent("ES3-north"),
-	);
-	unmount();
-	await renderComponentGrid("generators");
-
-	// Assert
-	expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3-north");
-	expect(
-		within(screen.getByRole("region", { name: "Draft" })).getByText(
-			"2 unsaved changes",
-		),
-	).toBeInTheDocument();
-});
-
-test("a rename rewrites each member its referrer's family pattern matches", async () => {
-	// Arrange
-	arrange();
-	server.use(
-		getListFrameworkComponentTypesMockHandler(
-			componentTypeSummaryPage([
-				componentTypeSummary("Bus", "buses"),
-				componentTypeSummary("Generator", "generators"),
-				componentTypeSummary("Line", "lines"),
-				componentTypeSummary("LineType", "line_types"),
-				componentTypeSummary("Link", "links"),
-			]),
-		),
-		http.get("*/frameworks/:framework/component-types/buses", () =>
-			HttpResponse.json(
-				componentTypeDescription("Bus", "buses", {
-					fields: [
-						field("v_nom", { display_name: "V Nom", unit: "kV", default: 1 }),
-					],
-					referenced_by: [
-						{
-							component_type: "Link",
-							field: "bus",
-							pattern: String.raw`^bus(?:[2-9]|[1-9]\d+|\[[^\]]+\])(?![\s\S])`,
-						},
-					],
-				}),
-			),
-		),
-	);
-	storeDraft([
-		{
-			op: "create",
-			type: "links",
-			name: "ES3-link",
-			body: { bus2: "ES3", "bus[nodes=north]": "ES3", busy: "ES3" },
-		},
-	]);
-	await renderComponentGrid("buses");
-
-	// Act
-	await editCell("ES3", "name", "Name", "ES3-north");
-
-	// Assert
-	await waitFor(() =>
-		expect(storedDraft().entries).toContainEqual({
-			op: "create",
-			type: "links",
-			name: "ES3-link",
-			body: {
-				bus2: "ES3-north",
-				"bus[nodes=north]": "ES3-north",
-				busy: "ES3",
-			},
+		getListFrameworkStandardTypesMockHandler(() => {
+			if (fail)
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "The catalogue is unavailable.",
+					},
+					{ status: 503 },
+				);
+			return { items: [{ name: STANDARD, values: { r_per_length: 0.03 } }] };
 		}),
 	);
-});
-
-test("a rename onto a name in use stays in the editor with the reason", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid("buses");
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L1", "type"));
+	await userEvent.keyboard("O");
+	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
+	const failed = await screen.findByRole("alert");
+	await screen.findByRole("option", { name: "Own type" });
+	await waitFor(() => expect(picker).toHaveFocus());
+	await userEvent.keyboard("{Tab}");
+	expect(
+		within(failed).getByRole("button", { name: "Try again" }),
+	).toHaveFocus();
+	fail = false;
 
 	// Act
-	await editCell("ES3", "name", "Name", "ES1");
+	await userEvent.keyboard("{Enter}");
 
 	// Assert
+	await waitFor(() =>
+		expect(screen.queryByText("The catalogue is unavailable.")).toBeNull(),
+	);
+	expect(screen.getByRole("combobox", { name: "Type of L1" })).toBeVisible();
+	expect(await stored()).toBeUndefined();
+});
+
+test("a reference picker lists names when the results cannot be read", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params, request }) => {
+			if (
+				params.type === "buses" &&
+				new URL(request.url).searchParams.has("outputs")
+			) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Results are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("a drafted cell whose saved value is empty text says so", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => ({
+			version_id: "v7",
+			items:
+				params.type === "buses"
+					? BUSES
+					: GENERATORS.map((each) => ({ ...each, carrier: "" })),
+			total: 0,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await open();
+
+	// Act
+	await editCell("Z1 gas", "carrier", "Carrier", "coal");
+
+	// Assert
+	expect(
+		await within(cell("Z1 gas", "carrier")).findByTitle(
+			"Draft · saved value empty",
+		),
+	).toBeVisible();
+});
+
+test("the open switch shows the value Undo takes it back to", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	await userEvent.click(await screen.findByRole("switch", { name: SWITCH }));
+	await stored();
+
+	// Act
+	await userEvent.keyboard("{Control>}z{/Control}");
+
+	// Assert
+	expect(await stored()).toBeUndefined();
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: SWITCH })).not.toBeChecked(),
+	);
+});
+
+const WIND_SWITCH = "P nom extendable of Z2 wind";
+
+test("Tab moves from the switch to Reset to default, where Enter resets", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	expect(
+		screen.getByRole("button", { name: "Reset to default (False)" }),
+	).toHaveFocus();
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			update("Z2 wind", { p_nom_extendable: null }, { p_nom_extendable: true }),
+		],
+	});
+	const control = screen.getByRole("switch", { name: WIND_SWITCH });
+	await waitFor(() => expect(control).not.toBeChecked());
+	expect(control).toHaveFocus();
+});
+
+test("Enter on the switch closes the editor without a flip", async () => {
+	// Arrange
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+	await waitFor(() =>
+		expect(screen.getByRole("switch", { name: WIND_SWITCH })).toHaveFocus(),
+	);
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("switch", { name: WIND_SWITCH })).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+});
+
+test("a catalogue that cannot be read still offers the network's own types and the reset", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkStandardTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "about:blank",
+					title: "Unavailable",
+					status: 503,
+					detail: "The catalogue is unavailable.",
+				},
+				{ status: 503 },
+			);
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L1", "type"));
 	expect(await screen.findByRole("alert")).toHaveTextContent(
-		"ES1 is already in use.",
+		"The catalogue is unavailable.",
 	);
-	expect(storedDraft()).toBeNull();
-});
-
-test("created rows come first and deleted rows are struck through", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
-		{ op: "create", type: "buses", name: "ES9", body: { v_nom: 110 } },
-	]);
-
-	// Act
-	await renderComponentGrid("buses");
-
-	// Assert
-	const created = await screen.findByTestId(gridTestId.rowNode("ES9"));
-	expect(created.getAttribute("row-index")).toBe("0");
-	expect(created).toHaveClass("[&_.ag-cell]:bg-success/10");
-	expect(screen.getByTestId(gridTestId.rowNode("ES2"))).toHaveClass(
-		"[&_.ag-cell]:line-through",
-	);
-});
-
-test("Discard lists the changes it will revert, as Save does", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1 },
-			before: { p_nom: 3300 },
-		},
-		{
-			op: "create",
-			type: "generators",
-			name: "ES1-wind",
-			body: { bus: "ES1" },
-		},
-	]);
-	await renderComponentGrid();
 
 	// Act
 	await userEvent.click(
-		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
-			"button",
-			{ name: "Discard" },
-		),
+		await screen.findByRole("option", { name: "Own type" }),
+	);
+	await waitFor(() => expect(cell("L1", "type")).toHaveTextContent("Own type"));
+	await userEvent.dblClick(cell("L2", "type"));
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default" }),
 	);
 
 	// Assert
-	const changes = within(
-		within(await screen.findByRole("alertdialog")).getByRole("list", {
-			name: "Changes to discard",
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L1",
+				patch: { type: "Own type" },
+				before: { type: null },
+			},
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: null },
+				before: { type: STANDARD },
+			},
+		],
+	});
+});
+
+test("an edit to the value a cell already holds tells no other tab", async () => {
+	// Arrange
+	const heard: unknown[] = [];
+	const otherTab = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => otherTab.close());
+	otherTab.onmessage = (event) => heard.push(event.data);
+	await open();
+	await editCell("Z1 gas", "p_nom", "P nom", "1600.0");
+	await stored();
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(heard).toEqual([]);
+
+	// Act
+	await editCell("Z2 wind", "p_nom", "P nom", "1000");
+	await stored();
+
+	// Assert
+	await waitFor(() => expect(heard).toEqual([KEY]));
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(heard).toEqual([KEY]);
+});
+
+test("Export counts the components the draft adds", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [{ op: "create", type: "generators", name: "Z3 solar", body: {} }],
+		series: {},
+	});
+	await open();
+	await screen.findByTestId(gridTestId.cell("Z3 solar", "name"));
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Export" }));
+
+	// Assert
+	expect(await screen.findByText("All 3 rows")).toBeVisible();
+});
+
+const withDefault = (
+	fields: FieldDescription[],
+	name: string,
+	fallback: FieldDescription["default"],
+) =>
+	fields.map((each) =>
+		each.name === name ? { ...each, default: fallback } : each,
+	);
+
+test("an emptied number cell shows its default as the locale writes it", async () => {
+	// Arrange
+	setUp(undefined, { generators: withDefault(FIELDS, "p_nom", 1600) });
+	await open();
+	await userEvent.dblClick(cell("Z2 wind", "p_nom"));
+	const input = await screen.findByRole("textbox", {
+		name: "P nom of Z2 wind",
+	});
+
+	// Act
+	await userEvent.clear(input);
+
+	// Assert
+	expect(input).toHaveAttribute("placeholder", "default 1,600");
+});
+
+test("a set true/false cell's reset names the default, in its title too", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await userEvent.dblClick(cell("Z2 wind", "p_nom_extendable"));
+
+	// Assert
+	const reset = await screen.findByRole("button", {
+		name: "Reset to default (False)",
+	});
+	expect(reset).toHaveAttribute("title", "Reset to default (False)");
+});
+
+test("an optional reference with a default names it in its reset", async () => {
+	// Arrange
+	setUp(undefined, { lines: withDefault(LINE_FIELDS, "type", "Own type") });
+	await open(LINE_PATH, "L1");
+	await userEvent.dblClick(cell("L2", "type"));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("option", { name: "Reset to default (Own type)" }),
+	);
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{ op: "update", type: "lines", name: "L2", patch: { type: null } },
+		],
+	});
+});
+
+test("names that arrive late leave the search as typed", async () => {
+	// Arrange
+	const arrive = namesArriveLate("buses", BUSES);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "Z3");
+
+	// Act
+	arrive();
+
+	// Assert
+	await waitFor(() => expect(screen.queryByText("Loading…")).toBeNull());
+	expect(picker).toHaveValue("Z3");
+	expect(screen.getByRole("option", { name: "Z3" })).toBeVisible();
+	expect(screen.queryByRole("option", { name: "Z1" })).toBeNull();
+});
+
+test("Tab reaches Try again when a reference's names cannot be read, and back", async () => {
+	// Arrange
+	let fail = true;
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses" && fail) {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: params.type === "buses" ? BUSES : GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
 		}),
 	);
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	const failed = await screen.findByRole("alert");
+	const retry = within(failed).getByRole("button", { name: "Try again" });
+	await waitFor(() => expect(picker).toHaveFocus());
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	expect(retry).toHaveFocus();
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+	expect(picker).toHaveFocus();
+	await userEvent.keyboard("{Tab}");
+	fail = false;
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("option", { name: "Z3" })).toBeVisible();
+	expect(picker).toHaveFocus();
+	expect(await stored()).toBeUndefined();
+});
+
+test("Escape on Try again closes the editor, writes nothing and returns to the cell", async () => {
+	// Arrange
+	server.use(
+		getListComponentsMockHandler(({ params }) => {
+			if (params.type === "buses") {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Unavailable",
+						status: 503,
+						detail: "Names are unavailable.",
+					},
+					{ status: 503 },
+				);
+			}
+			return {
+				version_id: "v7",
+				items: GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open();
+	await userEvent.click(cell("Z1 gas", "bus"));
+	await userEvent.keyboard("{Enter}");
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	const failed = await screen.findByRole("alert");
+	await waitFor(() => expect(picker).toHaveFocus());
+	await userEvent.keyboard("{Tab}");
 	expect(
-		changes.getAllByRole("listitem").map((item) => item.textContent),
-	).toEqual([
-		"updateGenerator ES1-ccgtp_nom 3,300 → 1",
-		"createGenerator ES1-wind1 fields set",
-	]);
-});
-
-test("Discard asks first, then empties the draft", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1 },
-			before: { p_nom: 3300 },
-		},
-	]);
-	await renderComponentGrid();
+		within(failed).getByRole("button", { name: "Try again" }),
+	).toHaveFocus();
 
 	// Act
-	await userEvent.click(
-		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
-			"button",
-			{ name: "Discard" },
-		),
-	);
-	await userEvent.click(
-		within(await screen.findByRole("alertdialog")).getByRole("button", {
-			name: "Discard changes",
-		}),
-	);
-
-	// Assert
-	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
-	expect(storedDraft()).toBeNull();
-	expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300");
-});
-
-test("Discard keeps its dialog open until the stored draft is emptied", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1 },
-			before: { p_nom: 3300 },
-		},
-	]);
-	await renderComponentGrid();
-	await userEvent.click(
-		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
-			"button",
-			{ name: "Discard" },
-		),
-	);
-	const dialog = await screen.findByRole("alertdialog");
-	const release = holdIndexedDbWrites();
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Discard changes" }),
-	);
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.getByRole("alertdialog")).toBe(dialog);
-	expect(
-		within(dialog).getByRole("button", { name: "Keep editing" }),
-	).toBeDisabled();
-	expect(
-		within(dialog).getByRole("button", { name: "Discard changes" }),
-	).toBeDisabled();
-	expect(storedDraft()).not.toBeNull();
-	release();
 	await waitFor(() =>
-		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-	);
-	expect(storedDraft()).toBeNull();
-	expect(draftBar()).not.toBeInTheDocument();
-});
-
-test("a Discard the browser will not store still empties the draft, and says so", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1 },
-			before: { p_nom: 3300 },
-		},
-	]);
-	await renderComponentGrid();
-	await userEvent.click(
-		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
-			"button",
-			{ name: "Discard" },
-		),
-	);
-	refuseIndexedDbWrites();
-
-	// Act
-	await userEvent.click(
-		within(await screen.findByRole("alertdialog")).getByRole("button", {
-			name: "Discard changes",
-		}),
-	);
-
-	// Assert
-	expect(
-		await screen.findByText("This browser would not store your draft."),
-	).toBeInTheDocument();
-	await waitFor(() =>
-		expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument(),
-	);
-	expect(draftBar()).not.toBeInTheDocument();
-});
-
-test("leaving the page asks first only while a draft write is not yet stored", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-	const release = holdIndexedDbWrites();
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
-
-	// Act
-	const whilePending = new Event("beforeunload", { cancelable: true });
-	window.dispatchEvent(whilePending);
-	release();
-	await draftsSettled();
-	const onceStored = new Event("beforeunload", { cancelable: true });
-	window.dispatchEvent(onceStored);
-
-	// Assert
-	expect(whilePending.defaultPrevented).toBe(true);
-	expect(onceStored.defaultPrevented).toBe(false);
-});
-
-test("after Discard, the next edit does not reopen the discard dialog", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1 },
-			before: { p_nom: 3300 },
-		},
-	]);
-	await renderComponentGrid();
-	await userEvent.click(
-		within(await screen.findByRole("region", { name: "Draft" })).getByRole(
-			"button",
-			{ name: "Discard" },
-		),
-	);
-	await userEvent.click(
-		within(await screen.findByRole("alertdialog")).getByRole("button", {
-			name: "Discard changes",
-		}),
-	);
-	await waitFor(() => expect(draftBar()).not.toBeInTheDocument());
-
-	// Act
-	await editCell("ES1-ccgt", "p_nom", "P Nom", "3450");
-
-	// Assert
-	await screen.findByRole("region", { name: "Draft" });
-	expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-});
-
-test("the tree marks a network with a draft and each type it changes", async () => {
-	// Arrange
-	arrange();
-	storeDraft([{ op: "create", type: "buses", name: "ES9", body: {} }]);
-
-	// Act
-	await renderComponentGrid();
-
-	// Assert
-	const types = await waitFor(() =>
-		tree().getByRole("list", { name: "iberia-base types" }),
-	);
-	expect(
-		within(types).getByRole("link", { name: /^Bus/ }),
-	).toHaveAccessibleName(/unsaved changes/);
-	expect(
-		within(types).getByRole("link", { name: /^Generator/ }),
-	).not.toHaveAccessibleName(/unsaved changes/);
-	expect(
-		tree().getByRole("link", { name: "iberia-base, unsaved changes" }),
-	).toBeInTheDocument();
-});
-
-test("an editable reference cell's dropdown opens its picker, and the pick joins the draft", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		within(await cell("ES1-ccgt", "bus")).getByRole("button", {
-			name: "Choose Bus for ES1-ccgt",
-		}),
-	);
-	await userEvent.click(
-		within(await screen.findByRole("group", { name: "Bus (3)" })).getByRole(
-			"option",
-			{ name: "ES3" },
-		),
-	);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await cell("ES1-ccgt", "bus")).toHaveTextContent("ES3"),
-	);
-	expect(storedDraft().entries).toEqual([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { bus: "ES3" },
-			before: { bus: "ES1" },
-		},
-	]);
-});
-
-test("a reference cell with no value still has its dropdown", async () => {
-	// Arrange
-	arrange();
-
-	// Act
-	await renderComponentGrid("lines");
-
-	// Assert
-	expect(
-		within(await cell("L2", "type")).getByRole("button", {
-			name: "Choose Type for L2",
-		}),
-	).toBeInTheDocument();
-});
-
-test("clicking a reference's name goes to its type, not the picker", async () => {
-	// Arrange
-	arrange();
-	await renderComponentGrid();
-
-	// Act
-	await userEvent.click(
-		within(await cell("ES1-ccgt", "bus")).getByRole("link", { name: "ES1" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByRole("heading", { level: 1, name: /^Bus/ }),
-	).toBeInTheDocument();
-	expect(screen.queryByRole("group", { name: "Bus (3)" })).toBeNull();
-});
-
-test("a reference that cannot be picked has no dropdown", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "delete",
-			type: "generators",
-			name: "ES1-solar",
-			cascade: false,
-			referrers: [],
-		},
-	]);
-
-	// Act
-	await renderComponentGrid();
-
-	// Assert
-	expect(
-		within(await cell("ES1-solar", "bus")).queryByRole("button"),
-	).toBeNull();
-	expect(
-		within(await cell("ES1-ccgt", "bus")).getByRole("button", {
-			name: "Choose Bus for ES1-ccgt",
-		}),
-	).toBeInTheDocument();
-});
-
-test("an attribute reference has no dropdown", async () => {
-	// Arrange
-	arrange();
-
-	// Act
-	await renderComponentGrid("lines");
-
-	// Assert
-	expect(await cell("L1", "carrier")).toHaveTextContent("AC");
-	expect(within(await cell("L1", "carrier")).queryByRole("button")).toBeNull();
-});
-
-test("Reset returns every changed cell of a row and takes it out of the draft", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { p_nom: 1, marginal_cost: 2 },
-			before: { p_nom: 3300, marginal_cost: 61 },
-		},
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-solar",
-			patch: { p_nom: 4000 },
-			before: { p_nom: 4200 },
-		},
-	]);
-	await renderComponentGrid();
-	expect(
-		within(await screen.findByRole("region", { name: "Draft" })).getByText(
-			"2 unsaved changes",
-		),
-	).toBeInTheDocument();
-
-	// Act
-	await userEvent.click(
-		within(await cell("ES1-ccgt", "actions")).getByRole("button", {
-			name: "Reset ES1-ccgt",
-		}),
-	);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await cell("ES1-ccgt", "p_nom")).toHaveTextContent("3,300"),
-	);
-	expect(await cell("ES1-ccgt", "marginal_cost")).toHaveTextContent("61");
-	expect(
-		within(screen.getByRole("region", { name: "Draft" })).getByText(
-			"1 unsaved change",
-		),
-	).toBeInTheDocument();
-	expect(storedDraft().entries).toEqual([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-solar",
-			patch: { p_nom: 4000 },
-			before: { p_nom: 4200 },
-		},
-	]);
-});
-
-test("only a changed row has Reset: not an unchanged, created or deleted one", async () => {
-	// Arrange
-	arrange();
-	storeDraft([
-		{ op: "create", type: "buses", name: "ES9", body: {} },
-		{ op: "delete", type: "buses", name: "ES2", cascade: false, referrers: [] },
-		{
-			op: "update",
-			type: "buses",
-			name: "ES3",
-			patch: { v_nom: 110 },
-			before: { v_nom: 220 },
-		},
-	]);
-
-	// Act
-	await renderComponentGrid("buses");
-
-	// Assert
-	expect(
-		within(await cell("ES3", "actions")).getByRole("button", {
-			name: "Reset ES3",
-		}),
-	).toBeInTheDocument();
-	for (const row of ["ES1", "ES2", "ES9"]) {
 		expect(
-			within(await cell(row, "actions")).queryByRole("button", {
-				name: `Reset ${row}`,
-			}),
-		).toBeNull();
-	}
+			screen.queryByRole("combobox", { name: "Bus of Z1 gas" }),
+		).toBeNull(),
+	);
+	await waitFor(() => expect(cell("Z1 gas", "bus")).toHaveFocus());
+	expect(await stored()).toBeUndefined();
 });
 
-test("a renamed row's Reset restores its old name and the references to it", async () => {
+test("a type whose only rows the draft adds stays listed, with its badge, on another type", async () => {
 	// Arrange
-	arrange();
-	storeDraft([
-		{
-			op: "update",
-			type: "buses",
-			name: "ES3",
-			patch: { name: "ES3-north", v_nom: 110 },
-			before: { name: "ES3", v_nom: 220 },
-		},
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { bus: "ES3-north" },
-			before: { bus: "ES1" },
-		},
-	]);
-	await renderComponentGrid("buses");
-	expect(await cell("ES3", "name")).toHaveTextContent("ES3-north");
+	arrange({
+		counts: { generators: 2, links: 0 },
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+	});
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [
+			{
+				op: "create",
+				type: "links",
+				name: "L1",
+				body: { bus0: "Z1", bus1: "Z2" },
+			},
+		],
+		series: {},
+	});
+	await open(`${NETWORK}/components/links`, "L1");
+	const list = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	);
 
 	// Act
-	await userEvent.click(
-		within(await cell("ES3", "actions")).getByRole("button", {
-			name: "Reset ES3",
+	await userEvent.click(list.getByRole("link", { name: /^Generators/ }));
+
+	// Assert
+	await screen.findByRole("heading", { level: 1, name: "Generators" });
+	const links = within(
+		screen.getByRole("navigation", { name: "Component types" }),
+	).getByRole("link", { name: /^Links/ });
+	expect(links).toHaveTextContent("1 edited in your draft");
+	expect(links).toHaveTextContent(/0$/);
+});
+
+test("typing a reference cell's own value over it and Enter keeps that value", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: FIELDS },
+		rows: {
+			generators: [
+				{ component_type: "Generator", name: "G1", bus: "B", carrier: "gas" },
+			] as ComponentBody[],
+			buses: [
+				{ component_type: "Bus", name: "A" },
+				{ component_type: "Bus", name: "B" },
+			] as ComponentBody[],
+		},
+	});
+	await open(`${NETWORK}/components/generators`, "G1");
+	await userEvent.click(cell("G1", "bus"));
+	await userEvent.keyboard("B");
+	const picker = await screen.findByRole("combobox", { name: "Bus of G1" });
+	await screen.findByRole("option", { name: "B" });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("combobox", { name: "Bus of G1" })).toBeNull(),
+	);
+	expect(await stored()).toBeUndefined();
+	await waitFor(() => expect(cell("G1", "bus")).toHaveTextContent("B"));
+});
+
+async function enterUntouched(open: string) {
+	await userEvent.click(cell("Z1 gas", "p_nom"));
+	await userEvent.keyboard(open);
+	await screen.findByRole("textbox", { name: "P nom of Z1 gas" });
+	await userEvent.keyboard("{Enter}");
+}
+
+test.each([
+	["typed with grouping", () => editCell("Z1 gas", "p_nom", "P nom", "2,000")],
+	["typed exactly", () => editCell("Z1 gas", "p_nom", "P nom", "2000")],
+	["kept by Enter, then Enter", () => enterUntouched("{Enter}")],
+	["kept by F2, then Enter", () => enterUntouched("{F2}")],
+])(
+	"a value entered again after its write failed, %s, is stored as one step for Undo",
+	async (_, enterAgain) => {
+		// Arrange
+		await open();
+		const stopAborts = abortIndexedDbCommits();
+		await editCell("Z1 gas", "p_nom", "P nom", "2000");
+		expect(await stored()).toBeUndefined();
+		stopAborts();
+
+		// Act
+		await enterAgain();
+
+		// Assert
+		expect(await stored()).toMatchObject({
+			entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		});
+		await userEvent.click(
+			screen.getByRole("button", { name: "Undo last edit" }),
+		);
+		expect(await stored()).toBeUndefined();
+		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
+	},
+);
+
+test("Enter after a second character typed over an optional reference while its names load picks nothing", async () => {
+	// Arrange
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "line_types") await arrived;
+			return {
+				version_id: "v7",
+				items: params.type === "line_types" ? LINE_TYPES : LINES,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
 		}),
 	);
-
-	// Assert
-	await waitFor(async () =>
-		expect(await cell("ES3", "name")).toHaveTextContent(/^ES3$/),
-	);
-	expect(await cell("ES3", "v_nom")).toHaveTextContent("220");
-	expect(storedDraft().entries).toEqual([
-		{
-			op: "update",
-			type: "generators",
-			name: "ES1-ccgt",
-			patch: { bus: "ES3" },
-			before: { bus: "ES1" },
-		},
-	]);
-});
-
-test("storage that throws does not stop an edit joining the draft", async () => {
-	// Arrange
-	arrange();
-	const getItem = Storage.prototype.getItem;
-	const setItem = Storage.prototype.setItem;
-	vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
-		this: Storage,
-		key,
-	) {
-		if (key === draftKey("Iberia 2035", "iberia-base")) {
-			throw new DOMException("denied", "SecurityError");
-		}
-		return getItem.call(this, key);
-	});
-	vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
-		this: Storage,
-		key,
-		value,
-	) {
-		if (key === draftKey("Iberia 2035", "iberia-base")) {
-			throw new DOMException("denied", "SecurityError");
-		}
-		setItem.call(this, key, value);
-	});
-	await renderComponentGrid("lines");
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L2", "type"));
+	await userEvent.keyboard("r");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "e");
+	await screen.findByRole("option", { name: "Reset to default" });
 
 	// Act
-	await userEvent.dblClick(await cell("L1", "type"));
-	await userEvent.click(
-		await screen.findByRole("option", { name: "Al/St 240/40" }),
-	);
+	await userEvent.type(picker, "{Enter}");
 
 	// Assert
-	expect(
-		await screen.findByRole("region", { name: "Draft" }),
-	).toHaveTextContent("1 unsaved change");
-	expect(await cell("L1", "type")).toHaveTextContent("Al/St 240/40");
+	expect(await stored()).toBeUndefined();
+});
+
+test("Enter straight after typing over an optional reference while its names load picks nothing", async () => {
+	// Arrange
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === "line_types") await arrived;
+			return {
+				version_id: "v7",
+				items: params.type === "line_types" ? LINE_TYPES : LINES,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L1", "type"));
+	await userEvent.keyboard("e");
+	const picker = await screen.findByRole("combobox", { name: "Type of L1" });
+	await screen.findByRole("option", { name: STANDARD });
+	await screen.findByText("Loading…");
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(picker).toHaveAttribute("aria-expanded", "true");
+	expect(picker).toHaveValue("e");
+	expect(await stored()).toBeUndefined();
+});
+
+function namesArriveLate(type: string, items: ComponentBody[]) {
+	let arrive = () => {};
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
+	});
+	onTestFinished(() => arrive());
+	server.use(
+		getListComponentsMockHandler(async ({ params }) => {
+			if (params.type === type) await arrived;
+			return {
+				version_id: "v7",
+				items:
+					params.type === type
+						? items
+						: params.type === "lines"
+							? LINES
+							: GENERATORS,
+				total: 0,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	return arrive;
+}
+
+test("Enter after the names arrive picks the match for what was typed while they loaded", async () => {
+	// Arrange
+	const arrive = namesArriveLate("buses", BUSES);
+	await open();
+	await userEvent.dblClick(cell("Z1 gas", "bus"));
+	const picker = await screen.findByRole("combobox", { name: "Bus of Z1 gas" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "Z3");
+	arrive();
+	await screen.findByRole("option", { name: "Z3" });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [update("Z1 gas", { bus: "Z3" }, { bus: "Z1" })],
+	});
+});
+
+test("Enter after the names arrive picks the first match for two characters typed over an optional reference", async () => {
+	// Arrange
+	const arrive = namesArriveLate("line_types", [
+		{ component_type: "LineType", name: "Rebuilt" },
+	] as ComponentBody[]);
+	await open(LINE_PATH, "L1");
+	await userEvent.click(cell("L2", "type"));
+	await userEvent.keyboard("r");
+	const picker = await screen.findByRole("combobox", { name: "Type of L2" });
+	await screen.findByText("Loading…");
+	await userEvent.type(picker, "e");
+	arrive();
+	await screen.findByRole("option", { name: "Rebuilt" });
+
+	// Act
+	await userEvent.type(picker, "{Enter}");
+
+	// Assert
+	expect(await stored()).toMatchObject({
+		entries: [
+			{
+				op: "update",
+				type: "lines",
+				name: "L2",
+				patch: { type: "Rebuilt" },
+				before: { type: STANDARD },
+			},
+		],
+	});
 });

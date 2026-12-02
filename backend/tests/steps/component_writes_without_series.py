@@ -4,7 +4,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import parsers, then, when
 from starlette.testclient import TestClient
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
@@ -19,7 +19,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
 
 from tests.steps.api_client import components_url, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tz_ps_composer import Project
+from tz_ps_conductor import Project
 
 
 def _send_merge_patch(client: TestClient, url: str, body: str) -> Response:

@@ -21,15 +21,15 @@ from tz_ps_workflow import (
 )
 from tz_ps_workflow.steps import load, save
 
-from tz_ps_composer import Network, Project
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor import Network, Project
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _NAME = "raise-gas"
 
 _NETWORK = "base"
 
 _OTHER_STEPS = """\
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -56,7 +56,7 @@ def base() -> NetworkRef:
 def _build(name: str = _NAME) -> Workflow:
     return (
         Workflow(name)
-        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_variable("step_mw", float, default=20.0)
         .add_step("load", load, Var("base"))
         .add_step("save", save, as_new_version_of=Var("base"))
@@ -296,22 +296,23 @@ def test_a_network_variable_with_no_version_is_pinned_to_the_current_version(
 
 def test_a_step_that_this_process_does_not_install_is_refused_before_the_run_is_recorded(
     workflows: ProjectWorkflows,
-    base: NetworkRef,
     build_step_module: Callable[[str, str], ModuleType],
 ) -> None:
+    """The save refuses it, so no run can name it: ``_validate_every_step_is_installed``
+    reads the required steps, because ``open`` parses the stored text and the parser
+    refuses an import no entry point announces."""
     # Arrange
     steps = build_step_module("my_cost_steps", _OTHER_STEPS)
     built = (
         Workflow(_NAME)
-        .add_network_variable("base", framework="pypsa")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_step("load", load, Var("base"))
         .add_step("fuel", steps.set_fuel_cost)
     )
-    stored = workflows.add(built, title="With a step no entry point announces")
 
     # Act, Assert
     with pytest.raises(UnknownStepError):
-        stored.run(base=base)
+        workflows.add(built, title="With a step no entry point announces")
     assert get_workflow_run_store().list() == []
 
 
