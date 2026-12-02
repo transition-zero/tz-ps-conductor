@@ -9,9 +9,8 @@ from typing import cast
 import numpy as np
 import pandas as pd
 import pypsa
-from tz_ps_expressions import Measure, list_framework_measures
-from tz_ps_models import RUN_VALUES_COLUMNS, RunValueKind
-from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_models import RUN_VALUES_COLUMNS, Measure, RunValueKind
+from tz_ps_pypsa.measures import MEASURES
 
 from tz_ps_solver_pypsa.errors import UnweightedMeasureError
 
@@ -61,8 +60,8 @@ _OVER_TIME = {"groupby": _GROUPS, "groupby_time": False, "nice_names": False, "r
 """``round=0`` here and on the totals, because PyPSA rounds every statistic to five decimal
 places by default, and a value rounded before it is weighted does not add up to its total."""
 
-_LEFT_OUT = {"optimal_capacity": frozenset({"Store"}), "installed_capacity": frozenset({"Store"})}
-"""A Store's capacity is its ``e_nom``, in MWh, where these measures are in MW."""
+_OF_DECLARED_TYPES = frozenset({"optimal_capacity", "installed_capacity"})
+"""PyPSA counts a Store's ``e_nom``, in MWh, in these, where they are in MW."""
 
 _STORAGE_STATISTICS = {
     "optimal_energy_capacity": "optimal_capacity",
@@ -89,11 +88,7 @@ def build_measure_values(
 
     ``names`` keeps the measures named, and every one PyPSA provides by default.
     """
-    measures = [
-        measure
-        for measure in list_framework_measures(FRAMEWORK_NAME)
-        if names is None or measure.name in names
-    ]
+    measures = [measure for measure in MEASURES if names is None or measure.name in names]
     name_dtype = pd.CategoricalDtype([measure.name for measure in measures])
     frames = [
         frame
@@ -114,11 +109,7 @@ def build_measure_values(
 
 
 def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
-    return tuple(
-        measure.name
-        for measure in list_framework_measures(FRAMEWORK_NAME)
-        if names is None or measure.name in names
-    )
+    return tuple(measure.name for measure in MEASURES if names is None or measure.name in names)
 
 
 def _build_measure_frames(
@@ -136,9 +127,9 @@ def _build_measure_frames(
         statistic = partial(network.statistics.revenue, components=_REVENUE_OF_TYPES[measure.name])
     else:
         statistic = getattr(network.statistics, measure.name)
-    if measure.name in _LEFT_OUT:
-        components = network.branch_components | network.one_port_components
-        statistic = partial(statistic, components=sorted(components - _LEFT_OUT[measure.name]))
+    if measure.name in _OF_DECLARED_TYPES:
+        assert measure.component_types is not None
+        statistic = partial(statistic, components=sorted(measure.component_types))
     totals = statistic(groupby=_GROUPS, nice_names=False, drop_zero=False, round=0).dropna()
     if measure.name in _OPEX_PARTS:
         totals = totals.reindex(

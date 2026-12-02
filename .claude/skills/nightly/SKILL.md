@@ -1,12 +1,12 @@
 ---
 name: nightly
-description: The nightly routine for tz-ps-composer — triage issues with type and size labels, build up to two small tickets as draft PRs (stacked on an open PR when that is their only blocker), report housekeeping, and keep a "Needs you" checklist and a digest on the pinned "Nightly triage" issue. Run by a scheduled cloud routine; `/nightly preflight` runs only the setup checks.
+description: The nightly routine for tz-ps-conductor — triage issues with type and size labels, build up to two small tickets as draft PRs (stacked on an open PR when that is their only blocker), report housekeeping, and keep a "Needs you" checklist and a digest on the pinned "Nightly triage" issue. Run by a scheduled cloud routine; `/nightly preflight` runs only the setup checks.
 argument-hint: "[preflight]"
 ---
 
 # Nightly
 
-One run a night, unattended, on `transition-zero/tz-ps-composer`. **The owner** is the
+One run a night, unattended, on `transition-zero/tz-ps-conductor`. **The owner** is the
 GitHub account the routine runs as, `ME` (Phase 0 step 1). The team agrees on one person
 to schedule it, and the pinned issue records who (Phase 0 step 3). The design is
 `docs/specs/2026-09-27-nightly-agent-design.md`; this skill is the contract the run
@@ -51,7 +51,7 @@ Every PR the run opens carries the `nightly:generated` label.
 **GitHub's GraphQL API answers 403 in a cloud session**, and most `gh issue …` and
 `gh pr …` subcommands use it. Use `gh api` with the REST paths below, and never those
 subcommands. `gh label create` and `gh label delete` are REST and fine. `R` below is
-`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
+`repos/transition-zero/tz-ps-conductor`, and `ME` is `gh api user --jq .login`, read once
 in Phase 0.
 
 | To | Call |

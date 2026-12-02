@@ -10,7 +10,7 @@ as Layout does below.
 ## Layout
 
 ```
-tz-ps-composer/
+tz-ps-conductor/
   backend/       # Python service (uv + hatchling). See backend/CLAUDE.md: its rules.
   frontend/      # React SPA (pnpm + Vite). See frontend/CLAUDE.md: its rules.
   frontend-sdk/  # the API SDK and expression language the frontend depends on (pnpm +
@@ -174,6 +174,8 @@ shape of another response or from the config.
   page writes its own context around it.
 - **The capability types live in `backend/src/tz_ps_conductor/capabilities.py`,** not in
   `tz_ps_models`: they describe the server, not the domain.
+- **Exception: chart filters are gated on the network's `framework`, PyPSA only,** until
+  a capability for them exists.
 
 ## Decisions
 

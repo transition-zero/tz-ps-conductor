@@ -6,7 +6,7 @@ argument-hint: "[preflight|dry-run]"
 
 # PR Steward
 
-One run an hour, unattended, on `transition-zero/tz-ps-composer`. **The owner**
+One run an hour, unattended, on `transition-zero/tz-ps-conductor`. **The owner**
 is the GitHub account the routine runs as, `ME` (Setup step 1). Each person who wants a
 steward schedules their own routine; it works only on that person's PRs and keeps its own
 tracker. The design is
@@ -54,7 +54,7 @@ if they are deferred, load them with ToolSearch first.
 
 GitHub's GraphQL API answers 403 from the shell in a cloud session, and most `gh pr …`
 and `gh issue …` subcommands use it, so reads use `gh api` with REST paths only. `R` is
-`repos/transition-zero/tz-ps-composer`, and `ME` is `gh api user --jq .login`, read once
+`repos/transition-zero/tz-ps-conductor`, and `ME` is `gh api user --jq .login`, read once
 in Setup. The scripts read their input from the shell, which is why reads stay there.
 
 | To read | Call |
