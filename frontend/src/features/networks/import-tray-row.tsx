@@ -184,6 +184,9 @@ function FailedRowReason({ entry }: { entry: TrayEntry }) {
 					const held = query.state.data;
 					return held && isFinished(held.status) ? Number.POSITIVE_INFINITY : 0;
 				},
+				// The rows unmount with the panel, so the record must outlive the five
+				// minutes the default keeps it for.
+				gcTime: Number.POSITIVE_INFINITY,
 			},
 		}),
 	);
