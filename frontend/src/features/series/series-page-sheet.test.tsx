@@ -1,3 +1,4 @@
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
@@ -1162,41 +1163,46 @@ test("a column dropped on one component is put aside when the network moves to a
 	await act(() => queryClient.invalidateQueries());
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"The network moved to another version or time axis, so the file was cleared. Choose it again.",
-		),
-	).toBeVisible();
+	expect(await screen.findByText(CLEARED)).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
 });
 
-test("an earlier drop whose read ends after a later drop's does not replace it", async () => {
-	// Arrange
-	await open(`${PAGE}&component=G2`);
-	let finish: (text: string) => void = () => {};
-	const slow = csv(["0.9", "0.9", "0.9"], "slow.csv");
-	Object.defineProperty(slow, "text", {
-		value: () =>
-			new Promise<string>((resolve) => {
-				finish = resolve;
-			}),
+const BUSES = `${NETWORK}/components/buses/series?attribute=p_max_pu`;
+
+function withBuses() {
+	arrange({
+		fields: { generators: FIELDS, buses: FIELDS },
+		rows: {
+			generators: ["G1", "G2", "G3"].map(generator),
+			buses: [{ component_type: "Bus", name: "Z1" } as ComponentBody],
+		},
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
 	});
-	dropOnWindow([slow]);
-	dropOnWindow([ONE_COLUMN]);
-	const dialog = within(
-		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+}
+
+// The overview and the rows both move to `version`.
+function moveTo(version: string) {
+	const rows = ["G1", "G2", "G3"].map(generator);
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: rows },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: version,
+	});
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: version,
+			items: rows,
+			total: rows.length,
+			limit: null,
+			offset: 0,
+		})),
 	);
-	await dialog.findByText("g2.csv");
-
-	// Act
-	await act(async () => finish("0.9\n0.9\n0.9"));
-
-	// Assert
-	expect(dialog.getByText("g2.csv")).toBeVisible();
-	expect(dialog.queryByText("slow.csv")).toBeNull();
-});
+}
 
 const CLEARED =
 	"The network moved to another version or time axis, so the file was cleared. Choose it again.";
@@ -1212,6 +1218,25 @@ function slowColumn() {
 	});
 	return { slow, finish: (text: string) => finish(text) };
 }
+
+test("an earlier drop whose read ends after a later drop's does not replace it", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	dropOnWindow([ONE_COLUMN]);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await dialog.findByText("g2.csv");
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(dialog.getByText("g2.csv")).toBeVisible();
+	expect(dialog.queryByText("slow.csv")).toBeNull();
+});
 
 test("a dropped column is put aside once the network reports another version, though the rows still read the old one", async () => {
 	// Arrange
@@ -1241,17 +1266,17 @@ test("a column whose read ends after the network moves is put aside, not opened"
 	const { queryClient } = await open(`${PAGE}&component=G2`);
 	const { slow, finish } = slowColumn();
 	dropOnWindow([slow]);
-	const rows = ["G1", "G2", "G3"].map(generator);
-	server.use(
-		getListComponentsMockHandler(() => ({
-			version_id: "v8",
-			items: rows,
-			total: rows.length,
-			limit: null,
-			offset: 0,
-		})),
-	);
+	moveTo("v8");
 	await act(() => queryClient.invalidateQueries());
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryData<{ version_id: string }>(
+				getListComponentsQueryKey("gb", "zonal", "generators", {
+					outputs: true,
+				}),
+			)?.version_id,
+		).toBe("v8"),
+	);
 
 	// Act
 	await act(async () => finish("0.9\n0.9\n0.9"));
@@ -1261,23 +1286,47 @@ test("a column whose read ends after the network moves is put aside, not opened"
 	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });
 
-test("a dropped column is put aside without a word when the page moves to another type", async () => {
+test("a dropped column is put aside without a word when the page moves to another type, and stays aside on the way back", async () => {
 	// Arrange
+	withBuses();
 	const { router } = await open(`${PAGE}&component=G2`);
 	dropOnWindow([ONE_COLUMN]);
 	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
 
 	// Act
-	await act(() =>
-		router.navigate({
-			to: `${NETWORK}/components/buses/series`,
-			search: { attribute: "p_max_pu" },
-		} as never),
-	);
+	await act(() => router.history.push(BUSES));
+	await screen.findByRole("grid", { name: "Values" });
+	await act(() => router.history.push(`${PAGE}&component=G2`));
+	await screen.findByRole("grid", { name: "Values" });
 
 	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+	expect(screen.queryByText(CLEARED)).toBeNull();
+});
+
+test("a drop still being read when the page moves to another type and back does not open", async () => {
+	// Arrange
+	withBuses();
+	const { user, router } = await open(`${PAGE}&component=G2`);
+	// Load read once, so a dialog the read wrongly opens draws at once.
+	dropOnWindow([ONE_COLUMN]);
+	const first = within(
+		await screen.findByRole("dialog", { name: "Load p_max_pu for G2" }),
+	);
+	await user.click(first.getByRole("button", { name: "Cancel" }));
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
-	expect(screen.queryByText(CLEARED)).toBeNull();
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	await act(() => router.history.push(BUSES));
+	await screen.findByRole("grid", { name: "Values" });
+	await act(() => router.history.push(`${PAGE}&component=G2`));
+	await screen.findByRole("grid", { name: "Values" });
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
 });

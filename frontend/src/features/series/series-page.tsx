@@ -402,12 +402,21 @@ export function SeriesPage({
 		go({ ...kept, ...change }, replace);
 	};
 	const [importing, setImporting] = useState(false);
-	// The page stays mounted across types, and an import's columns are matched to one
-	// type's components: another type closes it before it renders there.
+	// A slow read of an earlier drop must not replace a later drop.
+	const lastDrop = useRef<File>(undefined);
+	const [loading, setLoading] = useState<{
+		file: File;
+		version: string | undefined;
+	}>();
+	// The page stays mounted across types, and an import's columns, like a dropped
+	// column, are matched to one type's components: another type closes both, and
+	// forgets a drop still being read, before it renders there.
 	const [importType, setImportType] = useState(type);
 	if (importType !== type) {
 		setImportType(type);
 		setImporting(false);
+		setLoading(undefined);
+		lastDrop.current = undefined;
 	}
 	// The axis stays only while the network is read again at a new version, so an open
 	// import keeps its fit until it is matched again; an empty axis read turns Import off.
@@ -463,20 +472,9 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
-	// A slow read of an earlier drop must not replace a later drop.
-	const lastDrop = useRef<File>(undefined);
-	const [loading, setLoading] = useState<{
-		file: File;
-		version: string | undefined;
-		type: string;
-	}>();
 	const currentVersion = network.data?.version_id ?? undefined;
 	useEffect(() => {
 		if (loading === undefined) return;
-		if (loading.type !== type) {
-			setLoading(undefined);
-			return;
-		}
 		// The overview can report a move before the rows do.
 		const moved = [rowsVersion, currentVersion].some(
 			(seen) => seen !== undefined && seen !== loading.version,
@@ -487,7 +485,7 @@ export function SeriesPage({
 			title: t`The network moved to another version or time axis, so the file was cleared. Choose it again.`,
 			type: "warning",
 		});
-	}, [loading, rowsVersion, currentVersion, type, t]);
+	}, [loading, rowsVersion, currentVersion, t]);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
 		setLoading(undefined);
@@ -532,7 +530,7 @@ export function SeriesPage({
 						void only.text().then((text) => {
 							if (lastDrop.current !== only) return;
 							if (isOneColumn(text, axis))
-								setLoading({ file: only, version: rowsVersion, type });
+								setLoading({ file: only, version: rowsVersion });
 							else openSheet(only);
 						});
 					},
@@ -628,7 +626,6 @@ export function SeriesPage({
 							{canImport &&
 								one !== undefined &&
 								loading !== undefined &&
-								loading.type === type &&
 								loading.version === rowsVersion && (
 									<SeriesPageLoad
 										key={one.key}
