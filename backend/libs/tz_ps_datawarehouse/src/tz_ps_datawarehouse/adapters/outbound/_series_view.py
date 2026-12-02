@@ -11,8 +11,8 @@ import numpy as np
 import numpy.typing as npt
 from tz_ps_models import SERIES_COLUMNS, FloatArray, SeriesIdentity
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_files import GroupPlan, build_group_file_name
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 
 if TYPE_CHECKING:
     import duckdb

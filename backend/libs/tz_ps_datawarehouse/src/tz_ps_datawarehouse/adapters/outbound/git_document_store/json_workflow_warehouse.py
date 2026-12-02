@@ -144,17 +144,65 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 self._write(document, workflow.code)
                 return document.build_record(version)
 
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+    def save(
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
+    ) -> WorkflowRecord:
+        if moved_from is not None and moved_from != workflow.key.name:
+            return self._save_under_another_name(
+                workflow, WorkflowKey(workflow.key.project, moved_from), expected_version_id
+            )
         with self._get_lock_with_no_pending_rename(workflow.key):
             document = self._read(workflow.key)
             self._validate_current(document, expected_version_id)
-            version = _build_version(
-                workflow,
-                number=document.current.version_number + 1,
-                created_at=datetime.now(UTC),
-                parent_version_id=document.current.version_id,
+            return self._append(document, self._build_next(document, workflow), workflow.code)
+
+    def _save_under_another_name(
+        self, workflow: WorkflowSave, source: WorkflowKey, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        """The move and the new version in one document write, under the locks of both
+        names, so neither can happen without the other."""
+        self._rename_every_pending_project(source.project)
+        # The project lock for the same reason rename takes it: a cascade project delete
+        # that listed the old name would otherwise leave the moved workflow behind.
+        with project_lock(self._root, source.project):
+            if not self.exists(source) or self._is_a_rename_pending_from(source.project):
+                raise_logged(logger, WorkflowNotFoundError(source))
+            validate_storable_text(workflow.key.name)
+            return self._save_held_under_another_name(workflow, source, expected_version_id)
+
+    def _save_held_under_another_name(
+        self, workflow: WorkflowSave, source: WorkflowKey, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        with _build_rename_lock(self._build_path(source), self._build_path(workflow.key)):
+            document = self._read(source)
+            if self._build_path(workflow.key).exists():
+                raise_logged(logger, WorkflowAlreadyExistsError(workflow.key))
+            self._validate_current(document, expected_version_id)
+            version = self._build_next(document, workflow)
+            # Under the source, because the move copies every module the document names
+            # from there. The source document names no version holding it, and the move
+            # takes the whole directory, so a move that fails leaves nothing a read reaches.
+            self._write_version_code(source, workflow.code)
+            return self._rename_the_record(
+                source,
+                workflow.key,
+                document.model_copy(update={"versions": (*document.versions, version)}),
+                moved_version_count=len(document.versions),
             )
-            return self._append(document, version, workflow.code)
+
+    def _build_next(
+        self, document: StoredWorkflowDocument, workflow: WorkflowSave
+    ) -> WorkflowVersionInfo:
+        return _build_version(
+            workflow,
+            number=document.current.version_number + 1,
+            created_at=datetime.now(UTC),
+            parent_version_id=document.current.version_id,
+        )
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         with self._get_lock(key):
@@ -254,10 +302,17 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
             if new_path.exists():
                 raise_logged(logger, WorkflowAlreadyExistsError(moved))
             self._validate_current(document, expected_version_id)
-            return self._rename_the_record(key, moved, document)
+            return self._rename_the_record(
+                key, moved, document, moved_version_count=len(document.versions)
+            )
 
     def _rename_the_record(
-        self, key: WorkflowKey, moved: WorkflowKey, document: StoredWorkflowDocument
+        self,
+        key: WorkflowKey,
+        moved: WorkflowKey,
+        document: StoredWorkflowDocument,
+        *,
+        moved_version_count: int,
     ) -> WorkflowRecord:
         """Call under ``_build_rename_lock``.
 
@@ -268,7 +323,7 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         """
         written = document.model_copy(update={"name": moved.name})
         self._copy_code(key, moved, written)
-        self._write_moved_document(written, moved_from=key)
+        self._write_moved_document(written, moved_from=key, moved_version_count=moved_version_count)
         try:
             self._delete_record(self._build_path(key))
         except Exception as failed:
@@ -400,11 +455,16 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
         return code
 
     def _write_moved_document(
-        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey, moved_version_count: int
     ) -> None:
         """The document under its new name. The git adapter overrides this to continue the
-        history that the old name's ref holds."""
-        del moved_from
+        history that the old name's ref holds.
+
+        ``moved_version_count`` is how many of the document's versions the record held when
+        it moved. A save that moves the workflow writes the move and its new version in
+        this one call, so the versions after that count are the save's.
+        """
+        del moved_from, moved_version_count
         self._write_document(document)
 
     def _validate_no_stored_history(self, key: WorkflowKey) -> None:
@@ -529,7 +589,9 @@ class JsonWorkflowWarehouse(WorkflowWarehouse):
                 self._validate_the_destination_is_this_record(document, moved_key)
             else:
                 self._copy_code(key, moved_key, moved)
-                self._write_moved_document(moved, moved_from=key)
+                self._write_moved_document(
+                    moved, moved_from=key, moved_version_count=len(moved.versions)
+                )
             self._delete_record(old_path)
 
     def _validate_the_destination_is_this_record(

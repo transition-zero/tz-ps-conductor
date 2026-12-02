@@ -3,7 +3,13 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from tz_ps_models import COMPONENTS_PLACEHOLDER, Framework, Measure
+from tz_ps_models import (
+    COMPONENTS_PLACEHOLDER,
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    Framework,
+    Measure,
+)
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -42,7 +48,6 @@ from tz_ps_expressions._tree import (
     iterate_calls,
     iterate_references,
 )
-from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 _NAME_KEY = "name"
 _WHERE = "where"

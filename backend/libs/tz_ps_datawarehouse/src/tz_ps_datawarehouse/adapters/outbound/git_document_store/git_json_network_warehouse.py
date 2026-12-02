@@ -38,6 +38,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, NamedTuple, TypeVar
 
 from pydantic import ValidationError
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -91,6 +92,9 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -129,6 +133,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git_network_rename,
     _git_rename,
     _json_network_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    build_wanted_partitions,
+    holds_a_measure,
+    read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror import (
     NetworkMirror,
@@ -205,6 +214,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     NetworkWarehouse,
     SeriesChange,
@@ -1518,6 +1528,35 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)
+
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """A commit holds the partitions and the run values as blobs, so the query reads
+        them from one extraction of the partitions the plan names, and of the run values
+        only where the plan reads a measure."""
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=build_wanted_partitions(plan, document),
+            )
+            run_values = (
+                _git.find_run_values(self._root, commit_sha, Path(scratch))
+                if holds_a_measure(plan)
+                else None
+            )
+            answer = read_expression_aggregate(plan, document, stored, run_values, self._limits)
+        validate_no_zero_divisor(plan, answer)
+        logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return ExpressionAggregate(at_key, answer.value, answer.is_held)
 
     def write_output_series(
         self,

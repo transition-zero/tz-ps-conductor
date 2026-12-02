@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import calculate_derived_value
 from tz_ps_models import (
     Aggregate,
@@ -66,6 +67,10 @@ _GENERATORS = (
 )
 _AVAILABLE = "Generator.marginal_cost * Generator.p_max_pu"
 """Per generator and snapshot: g1 10 5 5 0, g2 10 10 20 20, g3 0 6 12 30, g4 5 5 5 5."""
+
+_DIVIDED = "Generator.marginal_cost / Generator.p_max_pu"
+"""g1 holds a p_max_pu of zero at the last snapshot and g3 at the first, so a division by
+it refuses the formula unless a condition leaves those two cells out."""
 
 
 @pytest.fixture
@@ -140,6 +145,19 @@ def _write_weightings(client: TestClient, weights: list[float]) -> None:
 def _query(client: TestClient, body: Mapping[str, Any], version: str | None = None) -> Any:
     url = f"{network_url()}/values:query" + ("" if version is None else f"?version={version}")
     return client.post(url, json=body)
+
+
+def _query_in_storage(
+    client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """A request only the compiled path can answer: one cell is over the limit the engine's
+    path meets, so a 200 proves storage worked the formula out and not the engine. The
+    limit goes back, so a later request of the same test reaches the engine."""
+    held = grouped_values.MAX_QUERY_CELLS
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    answer = _query(client, body)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", held)
+    return answer
 
 
 def _answer(client: TestClient, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -371,6 +389,169 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     # Assert
     assert measure.status_code == 200, measure.text
     _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A formula that states its own reduction answers however many values it reads, and
+    the same formula without one still meets the limit."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+
+    # Act
+    compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+    engine = _query(inputs, {"expression": _AVAILABLE})
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_scalar_formula_answers_what_the_engine_answers(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One formula, both ways: storage works it out, then the engine does, and the two
+    answer the same number."""
+    # Arrange
+    body = {"expression": f"sum({_AVAILABLE})"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(inputs, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+def test_a_share_of_hours_is_worked_out_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mean of a condition counts the hours it holds for, which is how a user asks what
+    share of the time a plant runs. Storage works it out, so the cell limit never applies.
+
+    The four generators hold a p_max_pu above 0.4 for 6, 8, 2 and 8 of the 8 weighted hours
+    each, which is 24 of 32, so the share is 0.75. The same formula is refused when it must
+    go to the engine, because that builds the whole grid.
+    """
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(inputs, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+    ((_, shares),) = _series(compiled.json())
+    assert shares == pytest.approx([0.75])
+
+
+def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """g1 holds a p_max_pu of zero at the last snapshot, and storage finds it. The refusal
+    reaches the client in the form the engine's takes: the same status, the same problem
+    and the same place in the text."""
+    # Arrange
+    text = f"sum({_DIVIDED})"
+
+    # Act
+    response = _query_in_storage(inputs, {"expression": text}, monkeypatch)
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.expression"
+    assert error["position"] == text.index("/")
+
+
+def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_ways(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A condition inside the formula decides which cells the division reads, so neither
+    path refuses it, and both answer the same number."""
+    # Arrange
+    body = {"expression": f"sum(where(Generator.p_max_pu > 0, {_DIVIDED}))"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(inputs, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sum(supply(Generator))",
+        "max(supply(Generator))",
+        "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+    ],
+    ids=["sum", "max", "the co2 shape"],
+)
+def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
+    client: TestClient, solved: str, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A solved version keeps its measures where the warehouse keeps run values, so this is
+    the one check that the statement reads them from the file the solve wrote."""
+    # Arrange
+    body = {"expression": text}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(client, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(client, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+    assert compiled_values != [0.0]
+
+
+def test_a_scalar_formula_reads_no_series_into_memory(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read into memory")
+
+    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+
+    # Act
+    response = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+
+    # Assert
+    assert response.status_code == 200, response.text
 
 
 def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(

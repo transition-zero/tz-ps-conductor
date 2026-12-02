@@ -97,6 +97,15 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Name of the network within its project.
+    WorkflowName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'}
+      description: >-
+        Name of the workflow within its project: the name a stored workflow is stored
+        under, and the name the runs of a workflow give it. The pattern holds because the
+        generated module names its entry function after the workflow.
     VersionId:
       name: version_id
       in: path
@@ -119,6 +128,30 @@ components:
 
         Replaying a key whose run failed returns that failed run and starts no
         further attempt. Submit again without the key for a fresh run.
+    RequiredIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It is required: a
+        write without it could lose another person's edit with no message, and one
+        person edits a workflow at a time. A write that omits it answers 428, and one
+        that names a version that is no longer current answers 412.
+
+    WorkflowCopyIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It must name the
+        version the copy takes. A copy that names no `version_id` takes the current
+        version, so it carries the header and answers 428 without it; a copy that names a
+        `version_id` needs no header. A tag that is not the version the copy takes answers
+        412.
     IfMatch:
       name: If-Match
       in: header
@@ -244,14 +277,6 @@ components:
       description: >-
         Opaque id of a workflow run, as the notebook that started the run gives it and
         list_workflow_runs reports it.
-    WorkflowName:
-      name: name
-      in: path
-      required: true
-      schema: {type: string, minLength: 1}
-      description: >-
-        The name of a workflow, as the runs that name it give it and list_workflows
-        reports it.
   schemas:
 
     Error:
@@ -4124,14 +4149,27 @@ components:
     Workflow:
       type: object
       description: >-
-        A workflow that a run of the project names. The server stores no workflow, so a
-        workflow is the name that its runs give it.
-      required: [name, latest_run]
+        One workflow of the project: one the server stores, one a run names, or both.
+      required: [name, version, latest_run]
       properties:
         name:
           type: string
-          description: The name of the workflow, as the notebook gave it.
-        latest_run: {$ref: '#/components/schemas/WorkflowRun'}
+          description: The name of the workflow.
+        version:
+          oneOf:
+            - $ref: '#/components/schemas/StoredWorkflowVersion'
+            - type: 'null'
+          description: >-
+            The current stored version, and null for a workflow the server stores no
+            version of: a run started from Python names its workflow, and the server
+            stores nothing of it.
+        latest_run:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowRun'
+            - type: 'null'
+          description: >-
+            The newest run of the workflow, and null for a stored workflow that no run has
+            started.
 
     WorkflowPage:
       type: object
@@ -4140,6 +4178,117 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/Workflow'}
+
+    WorkflowCopiedFrom:
+      type: object
+      required: [project, workflow, version_id]
+      properties:
+        project: {type: string}
+        workflow: {type: string}
+        version_id: {type: string}
+
+    StoredWorkflowVersion:
+      type: object
+      description: >-
+        One version of a stored workflow. `code_hash` names the module in the object
+        store, and is the hash a run of the same workflow writes, so a run and a version
+        share one code object.
+      required:
+        [version_id, version_number, title, description, author, code_hash, created_at,
+         parent_version_id, restored_from, copied_from]
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        author:
+          type: [string, 'null']
+          description: >-
+            Who saved the version. Always null until the service has log-in; a field no
+            one can trust would be worse than an empty one.
+        code_hash: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        restored_from:
+          type: [string, 'null']
+          description: The version a restore took this one's code from.
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowCopiedFrom'
+            - type: 'null'
+
+    StoredWorkflowVersionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+
+    StoredWorkflow:
+      type: object
+      description: >-
+        A stored workflow read at one version. `code` is the Python module the fluent API
+        generates, and is the source of truth.
+      required: [project, name, version, version_count, code, workflow, unreadable_reason]
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+        version_count: {type: integer}
+        code: {type: string}
+        workflow:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowForm'
+            - type: 'null'
+          description: >-
+            The stored module read back into the JSON form, or null when it no longer
+            reads back.
+        unreadable_reason:
+          type: [string, 'null']
+          description: Why `workflow` is null, such as a step package this server does not have.
+
+    StoredWorkflowCreate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowUpdate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowRestore:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: [string, 'null']
+          description: The new version's title. Left out, the restored version's own title.
+
+    StoredWorkflowCopy:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        version_id:
+          type: [string, 'null']
+          pattern: '^[^@]'
+          description: >-
+            The version to copy. Left out, the workflow's current version, which the
+            request must then name in `If-Match`. A value starting with `@` is refused:
+            `VersionId` keeps those tokens for its own sentinels, and no stored version
+            holds one, so `@latest` would copy the current version with no `If-Match`.
+        title: {type: [string, 'null']}
 
     WorkflowRunStep:
       type: object
@@ -5081,17 +5230,18 @@ paths:
         still holds networks; delete each first with
         `DELETE /projects/{project}/networks/{name}` (`delete_network`).
 
-        With `cascade=true`, deletes every network of the project and then the
-        project. Runs that solved those networks keep their records, and their
-        results answer 409 `results-expired`. A file-backed warehouse deletes the
-        networks one at a time, so a cascade that fails part way can leave some of
-        them deleted; sending it again finishes the job.
+        With `cascade=true`, deletes every network and every stored workflow of the
+        project and then the project. The code objects of the workflows stay, because a run
+        of a stored version names the same object. Runs that solved those networks keep
+        their records, and their results answer 409 `results-expired`. A file-backed
+        warehouse deletes the records one at a time, so a cascade that fails part way can
+        leave some of them deleted; sending it again finishes the job.
       parameters:
         - name: cascade
           in: query
           required: false
           schema: {type: boolean, default: false}
-          description: Delete the project's networks with it.
+          description: Delete the project's networks and stored workflows with it.
       responses:
         '204':
           description: Deleted.
@@ -5102,8 +5252,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks and `cascade` is not true
-            (`project-has-networks`).
+            The project still holds networks (`project-has-networks`) or stored workflows
+            (`project-has-workflows`), and `cascade` is not true.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9274,18 +9424,314 @@ paths:
     get:
       tags: [workflow-runs]
       operationId: list_workflows
-      summary: List the workflows of a project, each with its latest run.
+      summary: List the workflows of a project, stored and run.
       description: |
-        Each workflow that a run of the project names, with its newest run, newest
-        first. A run that names no workflow is in no workflow. As for
-        list_workflow_runs, a name that the server holds no project for lists the
-        workflows of the runs that name it, and is not a 404.
+        Each workflow of the project: the ones the server stores and the ones a run of
+        the project names. A workflow that a run names comes first, newest run first,
+        and the stored workflows that no run names follow by name. A run that names no
+        workflow is in no workflow. As for list_workflow_runs, a name that the server
+        holds no project for lists the workflows of the runs that name it, and is not a
+        404; it stores no workflow, so every item of such a listing has a `latest_run`.
       responses:
         '200':
-          description: The workflows of the project, newest first.
+          description: The workflows of the project.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
+    post:
+      tags: [workflows]
+      operationId: create_workflow
+      summary: Store a workflow's first version.
+      description: |
+        The document is replayed as calls to the fluent API, which generates the Python
+        module the version names. The server runs no Python the request carries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCreate'}
+      responses:
+        '201':
+          description: The workflow's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Project not found (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project already has a workflow of that name (`workflow-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`),
+            or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: get_workflow
+      summary: Read a workflow at a version.
+      description: |
+        `code` is the Python module and is the source of truth. `workflow` is that module
+        read back into the JSON form, and is null with `unreadable_reason` set when a step
+        package this server does not have, or has in another version, stops it reading
+        back; `code` answers either way.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string, pattern: '^$|^[^@]'}
+          description: >-
+            The version to read. Left out or empty, the workflow's current version. A
+            value starting with `@` is refused, as it is on a network read.
+      responses:
+        '200':
+          description: The workflow at that version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or the workflow has no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [workflows]
+      operationId: save_workflow
+      summary: Store a new version of a workflow.
+      description: |
+        `If-Match` names the version the editor read, and is required. A write without it
+        could lose another person's edit with no message, and one person edits a workflow
+        at a time.
+
+        A document that names another workflow renames this one. The move takes the whole
+        version history to the new name, the new version sits on top of that history, and
+        the old name then answers 404. `If-Match` still names the version the editor read,
+        under the old name. The move and the new version are one write: a refused save
+        leaves the workflow under its old name at the version you read.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowUpdate'}
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The document names a workflow the project already stores (`workflow-exists`),
+            so the rename is refused and nothing is written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow changed since the version the `If-Match` names
+            (`precondition-failed`). The `detail` ends with the remedy: reload, and make
+            the edit again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`), or
+            the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: list_workflow_versions
+      summary: List every version of a workflow.
+      description: |
+        Oldest first. A workflow's history is one straight line, so the last version is
+        the current one, and every version is kept whatever the storage keeps for a
+        network.
+      responses:
+        '200':
+          description: Every version, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflowVersionPage'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The workflow name is not a name (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions/{version_id}:restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+      - name: version_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, pattern: '^[^@]'}
+        description: >-
+          The version whose code the new version takes. A value starting with `@` is
+          refused: `VersionId` keeps those tokens for its own sentinels, and no stored
+          version holds one.
+    post:
+      tags: [workflows]
+      operationId: restore_workflow_version
+      summary: Restore a version of a workflow.
+      description: |
+        Stores the code of the named version as a new version on top of the current one,
+        so the history keeps every version. Restoring the current version writes nothing.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowRestore'}
+      responses:
+        '200':
+          description: The restored version, or the current version when it is the one named.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: The workflow changed since the `If-Match` (`precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:copy:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflows]
+      operationId: copy_workflow
+      summary: Copy a workflow under a new name.
+      description: |
+        Stores a version of the workflow as the first version of a new one. The copy's
+        code holds its own name, so its hash differs from the source's, and its first
+        version records what it was copied from.
+
+        `If-Match` names the version the editor read, and must be the version the copy
+        takes. A copy that names no `version_id` takes the current version, so it carries
+        the header: without it the copy could take a version another person saved after the
+        editor read the workflow. A copy that names a `version_id` needs no header.
+      parameters:
+        - $ref: '#/components/parameters/WorkflowCopyIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCopy'}
+      responses:
+        '201':
+          description: The copy's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The project already has a workflow of the new name (`workflow-exists`), or the
+            stored code of the version to copy no longer reads back
+            (`workflow-unreadable`). A copy writes that code with its own name in it, so it
+            has to read it first; a read of the same version still answers the code.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow is not at the version the `If-Match` names
+            (`precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body, or a name the grammar refuses.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: |
+            The copy names no `version_id` and carries no `If-Match`
+            (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/workflows/{name}/saved-versions:
     parameters:

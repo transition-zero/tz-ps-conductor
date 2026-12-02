@@ -14,6 +14,7 @@ import tz_ps_expressions
 from tz_ps_expressions import ValueSource
 from tz_ps_models import (
     ConstraintCheck,
+    ConstraintCheckError,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     CustomConstraint,
@@ -121,9 +122,7 @@ def validate_expression_names(
     problems = tz_ps_expressions.list_derived_form_problems(expression, lookup, framework)
     errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
     if errors:
-        raise tz_ps_expressions.ConstraintCheckError(
-            errors[0].message, errors[0].position, errors[0].end
-        )
+        raise ConstraintCheckError(errors[0].message, errors[0].position, errors[0].end)
 
 
 def has_result_reference(
