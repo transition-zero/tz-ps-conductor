@@ -16,5 +16,6 @@ copy definitions from PyPSA v1.4.0: Copyright (c) 2015-2026 PyPSA contributors, 
 licence. The full text is in LICENSES/MIT.txt.
 
 tz_ps_calliope/registry/calliope.gen.json copies definitions from Calliope v0.7.0:
-Copyright since 2013 Calliope contributors listed in AUTHORS, Apache License 2.0. The
-full text is in the LICENSE file.
+Copyright since 2013 Calliope contributors listed in AUTHORS
+(https://github.com/calliope-project/calliope/blob/v0.7.0/AUTHORS), Apache License 2.0.
+The full text is in the LICENSE file.

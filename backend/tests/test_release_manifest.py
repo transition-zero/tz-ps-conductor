@@ -239,8 +239,25 @@ def test_the_manifest_declares_the_licence_and_its_files() -> None:
     project = _committed()["project"]
 
     # Assert
-    assert project["license"] == "Apache-2.0"
+    assert project["license"] == "Apache-2.0 AND MIT"
     assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def test_the_image_build_copies_every_licence_file() -> None:
+    # No CI job builds the Dockerfile, so a licence file it does not copy fails only there.
+    dockerfile = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    wheel_stage = dockerfile.partition(" AS wheel\n")[2].partition("\nFROM ")[0]
+
+    # Act
+    copied = {
+        source
+        for line in wheel_stage.splitlines()
+        if line.startswith("COPY ") and "--from" not in line
+        for source in line.split()[1:-1]
+    }
+
+    # Assert
+    assert set(gen.LICENCE_FILES) <= copied
 
 
 def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:

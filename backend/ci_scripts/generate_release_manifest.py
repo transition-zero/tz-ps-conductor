@@ -29,12 +29,12 @@ BACKEND_DIR = Path(__file__).resolve().parent.parent
 REPOSITORY_DIR = BACKEND_DIR.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
-LICENCE = "Apache-2.0"
+LICENCE = "Apache-2.0 AND MIT"
 LICENCE_FILES = ("LICENSE", "NOTICE", "LICENSES/MIT.txt")
 """Paths from the repository root, which ``--stage`` keeps beside the packages.
 
 ``LICENSES/MIT.txt`` is PyPSA's licence, which must ship with the definitions copied from
-PyPSA. Calliope's credit is in ``NOTICE``, and its licence is ``LICENSE``.
+PyPSA.
 """
 
 DISTRIBUTION = "tz-ps-conductor"

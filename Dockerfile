@@ -25,8 +25,9 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
 COPY backend backend
-# The staged release project takes a copy of each, so the wheel carries both.
+# The staged release project takes a copy of each, so the wheel carries them all.
 COPY LICENSE NOTICE ./
+COPY LICENSES/MIT.txt LICENSES/MIT.txt
 COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static backend/libs/tz_ps_app/src/tz_ps_app/static
 # `make release` reaches the backend through `uv run`, which would rewrite a stale lock
 # rather than fail on it.
