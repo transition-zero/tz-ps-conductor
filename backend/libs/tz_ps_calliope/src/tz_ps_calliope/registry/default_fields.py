@@ -7,16 +7,18 @@ base_tech.
 from typing import Final
 
 DEFAULT_INPUTS: Final[dict[str, tuple[str, ...]]] = {
-    "Global": ("mode", "objective", "ensure_feasibility", "timestep_resolution"),
+    "Global": ("mode", "objective", "ensure_feasibility"),
     "Node": ("latitude", "longitude"),
     "TechNode": (
         "tech",
         "node",
         "flow_cap_max",
         "storage_cap_max",
+        "lifetime",
         "source_use_max",
         "sink_use_equals",
         "cost_flow_cap",
+        "cost_interest_rate",
     ),
     "Tech": (
         "base_tech",
@@ -26,11 +28,13 @@ DEFAULT_INPUTS: Final[dict[str, tuple[str, ...]]] = {
         "link_to",
         "flow_cap_max",
         "storage_cap_max",
+        "lifetime",
         "source_use_max",
         "sink_use_equals",
         "flow_out_eff",
         "cost_flow_cap",
         "cost_flow_out",
+        "cost_interest_rate",
     ),
 }
 

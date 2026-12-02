@@ -446,6 +446,65 @@ test("on a Calliope Tech the menu lists Unit Commitment, and it shows the intege
 	expect(viewButton()).toHaveAccessibleName("View: Unit Commitment");
 });
 
+test("on a Calliope Tech Essential shows the members a ranked family holds, and none of an unranked one", async () => {
+	// Arrange
+	const family = (name: string) => ({
+		name,
+		base: name,
+		input: true,
+		pattern: `^${name}\\[[^\\[\\]]+\\](?![\\s\\S])`,
+		members: "",
+		references: null,
+	});
+	arrange({
+		framework: "calliope",
+		types: CALLIOPE,
+		counts: { techs: 1 },
+		fields: {
+			techs: [
+				field("base_tech", { value_type: "string", required: true, rank: 1 }),
+				field("carrier_out", { value_type: "bool", rank: 2 }),
+				field("flow_cap_max", { group: "capacity", rank: 3 }),
+				field("cost_flow_cap", { group: "costs", rank: 4 }),
+				field("cost_flow_in", { group: "costs" }),
+			],
+		},
+		families: {
+			techs: ["carrier_out", "cost_flow_cap", "cost_flow_in"].map(family),
+		},
+		rows: {
+			techs: [
+				{
+					component_type: "Tech",
+					name: "T1",
+					base_tech: "supply",
+					"carrier_out[carriers=power]": true,
+					"cost_flow_cap[costs=monetary]": 750,
+					"cost_flow_in[costs=monetary]": 3,
+				} as ComponentBody,
+			],
+		},
+	});
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/techs` });
+	await screen.findByTestId(gridTestId.cell("T1", "name"));
+
+	// Act
+	await pick(/^Essential/);
+
+	// Assert
+	await waitFor(() =>
+		expect(leafColumns()).toEqual([
+			"name",
+			"base_tech",
+			"carrier_out",
+			"carrier_out[carriers=power]",
+			"flow_cap_max",
+			"cost_flow_cap",
+			"cost_flow_cap[costs=monetary]",
+		]),
+	);
+});
+
 test("a stored Essential and unit-commitment set reads as Unit Commitment", async () => {
 	// Arrange
 	arrangeUnitCommitment();

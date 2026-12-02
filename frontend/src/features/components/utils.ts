@@ -496,6 +496,9 @@ export function gridFields(
 				.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
 				.map(({ key, suffix }) => ({
 					...memberField(base, key, suffix),
+					// A labelled member holds the family's value, so Essential shows it; a
+					// port past the first is an extra, which it does not.
+					default_rank: isPortNumber(suffix) ? null : base.default_rank,
 					references: family.references,
 				})),
 		);
