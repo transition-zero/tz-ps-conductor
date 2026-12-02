@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
+    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -191,7 +192,9 @@ class Runner:
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
         """A filter naming a project, and a network beside it, also keeps the runs
-        submitted under each earlier name a rename moved to it."""
+        submitted under each earlier name a rename moved to it, and leaves out each run
+        submitted before that network was created, which belongs to a deleted network
+        that had its name."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
@@ -206,7 +209,25 @@ class Runner:
             filter.project,
             filter.network,
         )
+        if filter.network is not None:
+            spans = self._build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network)
+            )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
+
+    def _build_spans_since_creation(
+        self, spans: list[RunNameSpan], key: NetworkKey
+    ) -> list[RunNameSpan]:
+        try:
+            created_at = self.networks.get_record(key).created_at
+        except NetworkNotFoundError:
+            return spans
+        return [
+            span
+            if span.created_from is not None and span.created_from >= created_at
+            else span.model_copy(update={"created_from": created_at})
+            for span in spans
+        ]
 
     def read_unfinished_run_statuses(
         self, networks: Iterable[NetworkSummary]

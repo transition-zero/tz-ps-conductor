@@ -31,6 +31,16 @@ Feature: Listing runs, by network and a page at a time
     And the run listing reads "second"
     And the run listing reports 3 runs in total, at limit 1 and offset 1
 
+  Scenario: A network created under a deleted network's name lists none of its runs
+    Given a run of "acme"/"baseline" is submitted as "deleted network's"
+    And network "baseline" of project "acme" is deleted
+    And network "baseline" of project "acme" holds the dispatch components
+    And a run of "acme"/"baseline" is submitted as "new network's"
+    When the runs are listed with "project=acme&network=baseline"
+    Then the API answers 200
+    And the run listing reads "new network's"
+    And the run listing reports 1 runs in total, at limit 50 and offset 0
+
   Scenario: A project's runs are listed across its networks
     Given a run of "acme"/"baseline" is submitted as "first"
     And a run of "beta"/"baseline" is submitted as "elsewhere"
