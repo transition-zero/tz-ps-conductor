@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import numpy
 import pytest
 from tz_ps_demo_data import (
     DEMO_PROJECT,
@@ -10,7 +11,7 @@ from tz_ps_demo_data import (
 )
 from tz_ps_models import OBJECTIVE, FailureReason
 from tz_ps_ports import SolverDependencies
-from tz_ps_pypsa.models import Bus, Line
+from tz_ps_pypsa.models import Bus, Line, Load
 from tz_ps_runner import JobStatus, SolverRegistry, SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -18,10 +19,10 @@ from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_conductor import Network, Project
 
 _TIMEOUT_SECONDS = 120.0
-# 90x10 + 5x100, 50x10 + 45x100, 20x10 + 75x100: the cheap unit capped by its p_max_pu.
-_DISPATCH_OBJECTIVE = 14100.0
-# 23 hours of 60 MW and one of 100 MW, all of it from gas at 50 EUR/MWh.
-_SHORT_OF_SUPPLY_OBJECTIVE = 74000.0
+# The wind gives 1,229 MWh at 10 EUR/MWh and the diesel the other 621 MWh at 100.
+_DISPATCH_OBJECTIVE = 74390.0
+# 1,850 MWh of demand, all of it from gas at 50 EUR/MWh.
+_SHORT_OF_SUPPLY_OBJECTIVE = 92500.0
 _FEASIBLE_GAS_MW = 110.0
 _GAS_PRICE = 50.0
 # Marie Byrd Land runs from 158 degrees west to 103 degrees 24 minutes west,
@@ -35,6 +36,9 @@ _DEMO_LINE_COUNT = 4
 _LINES_PER_BUS = 2
 # A line that joins a bus to itself has one end, not two.
 _LINE_END_COUNT = 2
+_DEMO_HOUR_COUNT = 24
+_DEMO_PEAK_LOAD_MW = 100.0
+_DEMO_TROUGH_LOAD_MW = 55.0
 
 
 @pytest.fixture
@@ -132,3 +136,20 @@ def test_the_short_of_supply_network_solves_once_the_gas_is_raised(
 
     assert run.get_status() is JobStatus.SUCCEEDED
     assert run.get_result().attribute(OBJECTIVE) == pytest.approx(_SHORT_OF_SUPPLY_OBJECTIVE)
+
+
+@pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
+def test_each_demo_network_holds_one_hourly_day_of_demand(
+    demo_project: Project, network: str
+) -> None:
+    model = demo_project.get_network(network).model
+    loads = [component for component in model.components if isinstance(component, Load)]
+    profile = loads[0].p_set
+    assert isinstance(profile, numpy.ndarray)
+
+    assert len(model.timesteps) == _DEMO_HOUR_COUNT
+    assert model.timesteps[0] == "2030-01-01T00:00"
+    assert model.timesteps[-1] == "2030-01-01T23:00"
+    assert len(profile) == _DEMO_HOUR_COUNT
+    assert max(profile) == _DEMO_PEAK_LOAD_MW
+    assert min(profile) == _DEMO_TROUGH_LOAD_MW

@@ -19,11 +19,8 @@ SHORT_OF_SUPPLY_NETWORK = "short-of-supply"
 _DEMO_DESCRIPTION = "A demo project to explore Conductor"
 
 _HOURS = 24
-_PEAK_HOUR = 18
-_BASE_LOAD_MW = 60.0
-_PEAK_LOAD_MW = 100.0
-_FIRST_GAS_MW = 30.0
-_GAS_PRICE = 50.0
+_DAY = "2030-01-01"
+_TIMESTEPS = tuple(f"{_DAY}T{hour:02d}:00" for hour in range(_HOURS))
 
 GENERATION_BUS = "north"
 DEMAND_BUS = "south"
@@ -52,6 +49,38 @@ _LINE_MW = 200.0
 # A linearised solve gives an AC line no flow while its reactance is zero.
 _LINE_REACTANCE = 0.1
 
+_DEMAND = "demand"
+# One day of demand on a small island: a night trough of 55 MW, a morning rise, a flat
+# afternoon and an evening peak of 100 MW at 19:00. The 24 values total 1,850 MWh.
+# fmt: off
+_LOAD_MW_BY_HOUR = (
+    62.0, 58.0, 56.0, 55.0, 56.0, 60.0, 68.0, 78.0,
+    84.0, 86.0, 85.0, 84.0, 82.0, 80.0, 79.0, 80.0,
+    84.0, 91.0, 97.0, 100.0, 95.0, 86.0, 76.0, 68.0,
+)
+# fmt: on
+
+_WIND_GENERATOR = "wind"
+_WIND_MW = 100.0
+_WIND_PRICE = 10.0
+# The share of the wind farm's 100 MW that each hour can give. The wind blows hardest
+# before dawn and drops through the afternoon.
+# fmt: off
+_WIND_AVAILABILITY_BY_HOUR = (
+    0.62, 0.65, 0.68, 0.70, 0.71, 0.69, 0.64, 0.58,
+    0.50, 0.43, 0.37, 0.32, 0.29, 0.28, 0.30, 0.35,
+    0.42, 0.50, 0.57, 0.62, 0.66, 0.68, 0.67, 0.64,
+)
+# fmt: on
+
+_DIESEL_GENERATOR = "diesel"
+_DIESEL_MW = 100.0
+_DIESEL_PRICE = 100.0
+
+_GAS_GENERATOR = "gas"
+_FIRST_GAS_MW = 30.0
+_GAS_PRICE = 50.0
+
 
 def build_demo_project() -> DemoProject:
     return DemoProject(
@@ -62,9 +91,12 @@ def build_demo_project() -> DemoProject:
 
 
 def _build_island_network(name: str) -> Network:
+    """The island both demos share: one day of hourly demand on a ring of four buses."""
     network = Network(name=name, framework=FRAMEWORK_NAME)
+    network.timesteps = _TIMESTEPS
     _add_island_buses(network)
     _add_ring_lines(network)
+    network.add_component("Load", _DEMAND, bus=DEMAND_BUS, p_set=list(_LOAD_MW_BY_HOUR))
     return network
 
 
@@ -88,26 +120,39 @@ def _add_ring_lines(network: Network) -> None:
 
 
 def build_dispatch_network() -> Network:
-    """The demo case that solves at the first try."""
+    """The demo case that solves at the first try. The wind takes every hour it can and the
+    diesel covers the rest; the diesel alone meets the peak, so no hour can fall short. The
+    objective is 74,390 EUR."""
     network = _build_island_network(DISPATCH_NETWORK)
-    network.timesteps = ("t0", "t1", "t2")
-    network.add_component("Load", "demand", bus=DEMAND_BUS, p_set=95.0).add_component(
-        "Generator", "cheap", bus=GENERATION_BUS, p_nom=100.0, marginal_cost=10.0
-    ).add_component("Generator", "backup", bus=GENERATION_BUS, p_nom=100.0, marginal_cost=100.0)
-    cheap = network.find_component("Generator", "cheap")
-    assert cheap is not None
-    network.set_parameter(cheap, Parameter(attribute="p_max_pu", values=(0.9, 0.5, 0.2)))
+    network.add_component(
+        "Generator", _WIND_GENERATOR, bus=GENERATION_BUS, p_nom=_WIND_MW, marginal_cost=_WIND_PRICE
+    ).add_component(
+        "Generator",
+        _DIESEL_GENERATOR,
+        bus=GENERATION_BUS,
+        p_nom=_DIESEL_MW,
+        marginal_cost=_DIESEL_PRICE,
+    )
+    _set_wind_availability(network)
     return network
 
 
+def _set_wind_availability(network: Network) -> None:
+    wind = network.find_component("Generator", _WIND_GENERATOR)
+    assert wind is not None
+    network.set_parameter(wind, Parameter(attribute="p_max_pu", values=_WIND_AVAILABILITY_BY_HOUR))
+
+
 def build_short_of_supply_network() -> Network:
-    """30 MW of gas meets no hour, so the solve is infeasible until a person raises it; at
-    110 MW the objective is 74,000 EUR. It is the network of
+    """30 MW of gas meets no hour of the day, so the solve is infeasible until a person
+    raises it; at 110 MW the objective is 92,500 EUR. It is the network of
     `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`."""
     network = _build_island_network(SHORT_OF_SUPPLY_NETWORK)
-    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
-    load_mw = [_PEAK_LOAD_MW if hour == _PEAK_HOUR else _BASE_LOAD_MW for hour in range(_HOURS)]
-    network.add_component("Load", "demand", bus=DEMAND_BUS, p_set=load_mw).add_component(
-        "Generator", "gas", bus=GENERATION_BUS, p_nom=_FIRST_GAS_MW, marginal_cost=_GAS_PRICE
+    network.add_component(
+        "Generator",
+        _GAS_GENERATOR,
+        bus=GENERATION_BUS,
+        p_nom=_FIRST_GAS_MW,
+        marginal_cost=_GAS_PRICE,
     )
     return network
