@@ -143,10 +143,9 @@ class NetworkSeriesRead:
             self.discard()
 
     def holds_series(self) -> bool:
-        import duckdb
         from tz_ps_duckdb_filesystem import SERIES_URL
 
-        with duckdb.connect() as connection:
+        with open_limited_connection(self.staging.limits) as connection:
             _open_staged_series(connection, self)
             found = connection.execute(
                 f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
@@ -183,10 +182,8 @@ class NetworkSeriesRead:
         of its type both hold is summarised once, as ``_build_winner_clause`` picks it, and
         one of a type the framework does not declare is left out. No value becomes a Python
         float but the five each series on the page answers."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.staging.limits) as connection:
                 _open_staged_series(connection, self)
                 rows = _read_type_lookup_rows(connection, self.staging.spellings)
                 _create_type_lookup_table(connection, rows)

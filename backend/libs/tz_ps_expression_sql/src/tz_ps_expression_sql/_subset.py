@@ -73,6 +73,10 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
             f"a {expression.function} over {expression.over} answers more than one number",
             expression,
         )
+    if not expression.arguments:
+        return _build_part(
+            f"a {expression.function} with no argument has no value to answer", expression
+        )
     refusal = _find_once_charged_measure(expression)
     if refusal is not None:
         return refusal

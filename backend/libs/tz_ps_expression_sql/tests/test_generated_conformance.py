@@ -99,14 +99,24 @@ def _build_formula(choose: random.Random) -> str:
     return f"{choose.choice(REDUCTIONS)}({value})"
 
 
+_ATTEMPT_LIMIT = FORMULA_COUNT * 20
+"""A gate that refuses every candidate would otherwise loop here for ever, and pytest
+would stall in collection rather than report the regression."""
+
+
 def _list_generated_formulas() -> list[str]:
     choose = random.Random(SEED)
     formulas: list[str] = []
-    while len(formulas) < FORMULA_COUNT:
+    for _ in range(_ATTEMPT_LIMIT):
+        if len(formulas) == FORMULA_COUNT:
+            return formulas
         text = _build_formula(choose)
         if find_unsupported_part(parse_derived_value(text), FRAMEWORK) is None:
             formulas.append(text)
-    return formulas
+    raise AssertionError(
+        f"seed {SEED} gave {len(formulas)} formulas the gate accepts "
+        f"of {_ATTEMPT_LIMIT} tries, where {FORMULA_COUNT} are wanted"
+    )
 
 
 GENERATED = _list_generated_formulas()

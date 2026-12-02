@@ -92,3 +92,14 @@ def test_the_refused_part_is_located_in_the_formula() -> None:
 
     assert found is not None
     assert text[found.position : found.end] == "curtailment(Generator)"
+
+
+@pytest.mark.parametrize("text", ["sum()", "mean()", "max()", "min()"])
+def test_a_reduction_with_no_argument_is_refused_rather_than_raising(text: str) -> None:
+    """The parser accepts a reduction with no argument, and the gate is exported, so a
+    caller that has not checked the count of arguments reaches it."""
+    found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
+
+    assert found is not None
+    assert "no value to answer" in found.reason
+    assert text[found.position : found.end] == text
