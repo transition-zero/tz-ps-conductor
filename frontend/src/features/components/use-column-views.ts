@@ -83,11 +83,10 @@ export interface ColumnViewsSource {
 	ready: boolean;
 	// Columns drawn beside a field, counted as the field's.
 	beside?: Readonly<Record<string, readonly unknown[]>>;
+	// False while the table is not shown: nothing is read for its statistics.
+	enabled?: boolean;
 }
 
-// The columns a type's table lists and shows, its outputs and statistics after a solve,
-// and the View picker over them; the Components grid and the Map table share it, and so
-// the stored choice and the views.
 export function useColumnViews({
 	project,
 	name,
@@ -105,6 +104,7 @@ export function useColumnViews({
 	outputs,
 	ready,
 	beside,
+	enabled = true,
 }: ColumnViewsSource) {
 	const { t } = useLingui();
 	const solved = outputs?.status === "succeeded";
@@ -131,7 +131,7 @@ export function useColumnViews({
 			version === undefined
 				? [...atRowsOptions.queryKey, "statistics"]
 				: atRowsOptions.queryKey,
-		enabled: versionId !== undefined,
+		enabled: enabled && versionId !== undefined,
 	});
 	const [listedFrom, setListedFrom] = useState(atRows.data);
 	if (atRows.data !== undefined && atRows.data !== listedFrom)
@@ -150,7 +150,7 @@ export function useColumnViews({
 		measuresFailed,
 		probe,
 	} = useStatisticFields(
-		framework,
+		enabled ? framework : "",
 		componentType,
 		listedFrom?.derived_values,
 		solved,

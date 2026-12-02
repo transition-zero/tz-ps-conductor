@@ -55,24 +55,21 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useTypeSeries } from "@/features/components/use-type-series";
 import {
 	canStartSeries,
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	deletedReferenceIn,
-	draftOnlySeries,
 	exportShown,
 	gridFields,
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
 	stepsOf,
-	type TypeSeries,
 	tableOf,
 	tickId,
-	withoutRemoved,
-	withSeries,
 } from "@/features/components/utils";
 import { ViewPicker } from "@/features/components/view-picker";
 import {
@@ -93,13 +90,7 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import {
-	axisCompatible,
-	axisFingerprint,
-	fallbackOf,
-	seriesAt,
-	seriesPartAt,
-} from "@/features/drafts/series-draft";
+import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
 import {
 	createIdOf,
 	draftKey,
@@ -146,7 +137,6 @@ import {
 } from "@/ui/icons";
 import { toast, useToastContainer } from "@/ui/toast";
 
-const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
@@ -498,50 +488,13 @@ export function ComponentsPageCard({
 			),
 		);
 	}, [loadedRows, items]);
-	const indexed = current?.held;
-	const savedSeries =
-		indexed !== undefined && Object.hasOwn(indexed, type)
-			? (indexed[type] ?? NO_SERIES)
-			: NO_SERIES;
-	const recordSeries = seriesPart(record);
-	// The network's axis counts a series only where the series part rests on its version.
-	const timesteps =
-		network.data !== undefined &&
-		network.data.version_id === recordSeries?.baseVersion
-			? network.data.timesteps?.length
-			: undefined;
-	const shownAxis = network.data?.timesteps;
-	// A removal is laid over the series only where the series part rests on the shown
-	// version and axis.
-	const removalsApply =
-		networkVersion !== undefined &&
-		(recordSeries?.baseVersion ?? record?.baseVersion ?? networkVersion) ===
-			networkVersion &&
-		(recordSeries?.baseAxis === undefined ||
-			shownAxis === undefined ||
-			axisCompatible(recordSeries.baseAxis, axisFingerprint(shownAxis)));
-	const draftSeries = useMemo(
-		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
-		[savedSeries, recordSeries, type, timesteps],
-	);
-	const series = useMemo(
-		() =>
-			withoutRemoved(
-				withSeries(savedSeries, draftSeries),
-				removalsApply
-					? seriesPartAt(recordSeries, current?.version ?? "", undefined)
-					: undefined,
-				type,
-			),
-		[
-			savedSeries,
-			draftSeries,
-			recordSeries,
-			removalsApply,
-			current?.version,
-			type,
-		],
-	);
+	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
+		type,
+		held: current?.held,
+		record,
+		network: network.data,
+		versionId: current?.version,
+	});
 	const fields = useMemo(
 		() =>
 			description.data === undefined

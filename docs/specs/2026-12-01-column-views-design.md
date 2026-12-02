@@ -94,21 +94,28 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 
 - **One choice, one set of views.** The Map's component table reads and writes the same
   stored choice as the Components grid, and offers the same View picker, saved views
-  included, beside its Columns popover. Both tables work out their columns and views in
-  one hook (`useColumnViews` in `frontend/src/features/components/use-column-views.ts`),
-  so a view picked in one is the view the other names, with the same columns, for the
-  same type and version.
+  included, beside its Columns popover. Both tables work out their series
+  (`useTypeSeries`: the version's saved series, with the draft's added and without its
+  removed) and their columns and views (`useColumnViews`) in the same hooks, in
+  `frontend/src/features/components/`, so a view picked in one is the view the other
+  names, with the same columns, for the same type, version and draft.
 - **After a solve** it reads its rows with their outputs, as the grid does, and lists the
   output and statistic columns with their values; Results and Statistics are disabled
-  under the same conditions and with the same reasons as on the grid.
-- **Toolbar.** The picker compacts as it does on the grid's narrow toolbar: below 48rem
-  "View:" is read only by a screen reader, below 24rem the view's name too.
+  under the same conditions and with the same reasons as on the grid. A failed outputs
+  read shows the table's read error, where before it showed the inputs.
+- **Reads.** The View picker waits for the framework's types on every version, as the
+  views' identity columns and statistics need them. On an earlier version the rows show
+  without them, as before, so where that read fails the picker stays disabled and says
+  "Couldn't read the component types." A read that fails again after it once answered
+  keeps what it answered. While the table is closed, nothing is read for its statistics.
+- **Toolbar.** "View:" is read only by a screen reader below 48rem, as on the grid. The
+  Map table's toolbar also holds the type strip, the bus filter's chip and its actions,
+  so the view's name goes below 36rem and the picker's chevron below 24rem, and below
+  24rem the chip keeps only its Clear button (the map draws the bus's name in its own
+  chip). The type strip keeps about 80px at 320px wide and 140px or more from 384px.
 - **Full view.** The Map's Full view is a modal, so the toasts (a saved view's, a delete's
-  Undo) are drawn inside it, as in the grid's.
-- **Known difference.** The Map table counts a series only as the version saved it; the
-  grid also counts one the draft adds or removes. Where a draft adds or removes a series,
-  Modified and Default columns can differ between the two, and one can read Custom where
-  the other names a view.
+  Undo) are drawn inside it, as in the grid's. Escape in the View menu or its dialogs
+  closes only them.
 
 ## Saved views
 
@@ -253,6 +260,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   the columns, outputs, statistics and views both tables share.
 - `frontend/src/features/map`: the Map table reads its rows with their outputs and shows
   the View picker; the Map's Full view draws the toasts inside it.
+- `frontend/src/features/components/use-type-series.ts`: a type's series with the draft's,
+  shared by both tables.
 - `frontend/e2e/column-views.spec.ts`: a journey through the views.
 - `docs/specs/2026-12-01-column-views-design.md`: the design.
 
@@ -273,4 +282,6 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 | A person picks each view on a real network | Playwright journey in `column-views.spec.ts` |
 | Each view picked in the Map table shows the grid's columns for it, and is the grid's view; one picked on the grid is the Map table's | vitest across the Map page and the Components page (`map-table-views.test.tsx`) |
 | Results and Statistics in the Map table are disabled before a solve with the grid's reason; Results shows each row's outputs after one | vitest on the Map page |
-| A view saved in the Map table is picked there and offered on the grid; its toast is drawn inside the Map's Full view | vitest on the Map page |
+| A view saved in the Map table is picked there and offered on the grid; its toast is drawn inside the Map's Full view, and Undo of a delete works in Split and Full view | vitest on the Map page |
+| A series only the draft adds gives Modified the same columns in both tables | vitest across the Map page and the Components page |
+| On an earlier version the Map table's View menu waits for the framework's types, and a failed read of them is shown | vitest on the Map page |

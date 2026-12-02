@@ -1,3 +1,5 @@
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	ComponentOutputs,
@@ -6,12 +8,17 @@ import type {
 	MeasureQuery,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { beforeEach, expect, test } from "vitest";
+import { delay, HttpResponse } from "msw";
+import { beforeEach, expect, onTestFinished, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
-import { arrange, field, NETWORK } from "@/test/components";
+import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { arrange, field, NETWORK, PYPSA } from "@/test/components";
+import { storeInIndexedDb } from "@/test/indexed-db";
 import { mapHandlers, networkMap } from "@/test/network-map";
 import {
+	act,
 	cleanup,
 	renderWithRouter,
 	screen,
@@ -28,6 +35,7 @@ const FIELDS: FieldDescription[] = [
 	field("marginal_cost", { group: "costs", default: 0, rank: 4 }),
 	field("efficiency", { group: "operation", default: 1 }),
 	field("min_up_time", { group: "unit_commitment", default: 0 }),
+	field("p_max_pu", { group: "operation", default: 1, series: "optional" }),
 	field("p_nom_opt", {
 		group: "capacity",
 		default: 0,
@@ -104,7 +112,7 @@ function arrangeNetwork(outputs: ComponentOutputs) {
 		resultsRunId: "run-1",
 	});
 	server.use(
-		...mapHandlers({
+		...mapHandlers(({ request }) => ({
 			...networkMap({
 				buses: [{ name: "Z1", x: 10, y: 54 }],
 				generators: [
@@ -112,8 +120,8 @@ function arrangeNetwork(outputs: ComponentOutputs) {
 					{ name: "G2", bus: "Z1", carrier: "gas", p_nom: 100 },
 				],
 			}),
-			version_id: "v7",
-		}),
+			version_id: new URL(request.url).searchParams.get("version") ?? "v7",
+		})),
 		getQueryRunMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			return runMeasures(body.measures ?? []);
@@ -128,17 +136,32 @@ beforeEach(() => {
 
 const table = () => screen.getByRole("region", { name: "Component table" });
 
-async function openTable() {
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await screen.findByTestId("map");
-	await userEvent.click(screen.getByRole("button", { name: "Split" }));
+async function showGenerators(scope: HTMLElement = document.body) {
+	await userEvent.click(within(scope).getByRole("button", { name: "Split" }));
 	await userEvent.click(
-		within(screen.getByRole("group", { name: "Component types" })).getByRole(
-			"button",
-			{ name: /^Generators/ },
-		),
+		within(
+			within(scope).getByRole("group", { name: "Component types" }),
+		).getByRole("button", { name: /^Generators/ }),
 	);
+}
+
+async function openTable(path = `${NETWORK}/map`) {
+	const rendered = await renderWithRouter({ initialLocation: path });
+	await screen.findByTestId("map");
+	await showGenerators();
 	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
+	return rendered;
+}
+
+async function openFullTable() {
+	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Full view" }),
+	);
+	const full = screen.getByRole("dialog", { name: "Map, full view" });
+	await showGenerators(full);
+	await within(full).findByTestId(gridTestId.cell("G1", "name"));
+	return full;
 }
 
 async function openGrid() {
@@ -214,11 +237,26 @@ test("after a solve, Results in the Map table shows each row's outputs", async (
 	await pick(/^Results/, table());
 
 	// Assert
+	const cell = (row: string) =>
+		within(table()).getByTestId(gridTestId.cell(row, "p_nom_opt"));
+	await waitFor(() => expect(cell("G1")).toHaveTextContent("120"));
+	expect(cell("G2")).toHaveTextContent("100");
+});
+
+test("after a solve, Statistics in the Map table shows each row's measure", async () => {
+	// Arrange
+	await openTable();
+
+	// Act
+	await pick(/^Statistics/, table());
+
+	// Assert
 	await waitFor(() =>
 		expect(
-			within(table()).getByTestId(gridTestId.cell("G1", "p_nom_opt")),
-		).toHaveTextContent("120"),
+			within(table()).getByTestId(gridTestId.cell("G1", "measure:curtailment")),
+		).toHaveTextContent("5"),
 	);
+	expect(leafColumns(table())).toContain("measure:curtailment");
 });
 
 test("a view picked on the Components grid is the Map table's view", async () => {
@@ -291,18 +329,7 @@ test("a view saved in the Map table is picked there again, and offered on the Co
 
 test("in the Map's Full view the View menu opens inside it, and a saved view's toast is drawn inside it", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: `${NETWORK}/map` });
-	await userEvent.click(
-		await screen.findByRole("button", { name: "Full view" }),
-	);
-	const full = screen.getByRole("dialog", { name: "Map, full view" });
-	await userEvent.click(within(full).getByRole("button", { name: "Split" }));
-	await userEvent.click(
-		within(
-			within(full).getByRole("group", { name: "Component types" }),
-		).getByRole("button", { name: /^Generators/ }),
-	);
-	await within(full).findByTestId(gridTestId.cell("G1", "name"));
+	const full = await openFullTable();
 	const menu = await openMenu(full);
 	expect(full).toContainElement(
 		menu.getByRole("menuitem", { name: "Save view…" }),
@@ -320,4 +347,235 @@ test("in the Map's Full view the View menu opens inside it, and a saved view's t
 	expect(
 		await within(full).findByRole("dialog", { name: "Saved view Mine" }),
 	).toBeVisible();
+});
+
+test("Escape in the View menu in the Map's Full view closes the menu and keeps Full view", async () => {
+	// Arrange
+	const full = await openFullTable();
+	await openMenu(full);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	await act(() => new Promise((done) => setTimeout(done, 10)));
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+test("Escape in the Save view dialog in the Map's Full view closes the dialog and keeps Full view", async () => {
+	// Arrange
+	const full = await openFullTable();
+	await userEvent.click(
+		(await openMenu(full)).getByRole("menuitem", { name: "Save view…" }),
+	);
+	const dialog = await screen.findByRole("dialog", { name: "Save view" });
+	await userEvent.type(
+		within(dialog).getByRole("textbox", { name: "Name" }),
+		"Mine",
+	);
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Save view" })).toBeNull(),
+	);
+	await act(() => new Promise((done) => setTimeout(done, 10)));
+	expect(screen.getByRole("dialog", { name: "Map, full view" })).toBeVisible();
+});
+
+async function saveAndDelete(scope: HTMLElement) {
+	await userEvent.click(
+		(await openMenu(scope)).getByRole("menuitem", { name: "Save view…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save view" }),
+	);
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+	await screen.findByRole("dialog", { name: "Saved view Mine" });
+	const menu = await openMenu(scope);
+	menu.getByRole("menuitem", { name: "Delete view" }).focus();
+	await userEvent.keyboard("{ArrowRight}");
+	const views = await screen.findByRole("menu", { name: "Delete view" });
+	await userEvent.click(
+		within(views).getByRole("menuitem", { name: "Delete Mine" }),
+	);
+	return screen.findByRole("dialog", { name: "Deleted view Mine" });
+}
+
+test.each([
+	["Split", false],
+	["Full view", true],
+])(
+	"Undo after a saved view is deleted in the Map table, in %s, brings it back",
+	async (_, inFull) => {
+		// Arrange
+		const scope = inFull ? await openFullTable() : (await openTable(), table());
+		const deleted = await saveAndDelete(scope);
+		if (inFull) expect(scope).toContainElement(deleted);
+
+		// Act
+		await userEvent.click(
+			within(deleted).getByRole("button", { name: "Undo" }),
+		);
+
+		// Assert
+		const menu = await openMenu(scope);
+		expect(
+			menu.getByRole("menuitemcheckbox", { name: /^Mine/ }),
+		).toBeInTheDocument();
+	},
+);
+
+test("with a series only the draft adds, Modified picked in the Map table is the grid's Modified, with the same columns", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
+		baseVersion: "v7",
+		entries: [],
+		series: {},
+		values: {
+			generators: { p_max_pu: { G2: new Float64Array(24).fill(0.5) } },
+		},
+	});
+	await openTable();
+
+	// Act
+	await pick(/^Modified/, table());
+
+	// Assert
+	await waitFor(() =>
+		expect(viewButton(table())).toHaveAccessibleName("View: Modified"),
+	);
+	const onMap = leafColumns(table());
+	expect(onMap).toContain("p_max_pu");
+	cleanup();
+	await openGrid();
+	await waitFor(() =>
+		expect(viewButton()).toHaveAccessibleName("View: Modified"),
+	);
+	expect(leafColumns()).toEqual(onMap);
+});
+
+test("on an earlier version, the View menu waits for the framework's types", async () => {
+	// Arrange
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(async () => {
+			await held;
+			return { items: PYPSA };
+		}),
+	);
+	const { queryClient } = await renderWithRouter({
+		initialLocation: `${NETWORK}/versions/v6/map`,
+	});
+	await screen.findByTestId("map");
+
+	// Act
+	await showGenerators();
+	await waitFor(() =>
+		expect(
+			queryClient
+				.getQueriesData({
+					queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
+				})
+				.some(([, data]) => data !== undefined),
+		).toBe(true),
+	);
+	await act(() => new Promise((done) => setTimeout(done, 50)));
+
+	// Assert
+	expect(within(table()).getByRole("button", { name: /^View/ })).toBeDisabled();
+	await act(async () => release());
+	await waitFor(() =>
+		expect(
+			within(table()).getByRole("button", { name: /^View/ }),
+		).toBeEnabled(),
+	);
+});
+
+test("on an earlier version, a failed read of the framework's types leaves the rows and disables the View menu, saying why", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6/map` });
+	await screen.findByTestId("map");
+
+	// Act
+	await showGenerators();
+
+	// Assert
+	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
+	const view = within(table()).getByRole("button", { name: /^View/ });
+	expect(view).toBeDisabled();
+	await waitFor(() =>
+		expect(view).toHaveAccessibleDescription(
+			"Couldn't read the component types.",
+		),
+	);
+});
+
+test("a failed re-read of the rows keeps the Map table's rows", async () => {
+	// Arrange
+	const { queryClient } = await openTable();
+	server.use(
+		getListComponentsMockHandler(async () => {
+			await delay(1);
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
+		}),
+	);
+
+	// Assert
+	await act(() => new Promise((done) => setTimeout(done, 50)));
+	expect(
+		within(table()).getByTestId(gridTestId.cell("G1", "name")),
+	).toBeInTheDocument();
+});
+
+test("with the Map table closed, nothing is read again for its statistics", async () => {
+	// Arrange
+	const { queryClient } = await openTable();
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Close table" }),
+	);
+	const asked: string[] = [];
+	const listen = ({ request }: { request: Request }) => {
+		const url = new URL(request.url);
+		if (
+			url.pathname.endsWith("/frameworks/pypsa/measures") ||
+			(url.pathname.endsWith("/networks/zonal") &&
+				url.searchParams.has("version"))
+		)
+			asked.push(`${url.pathname}${url.search}`);
+	};
+	server.events.on("request:start", listen);
+	onTestFinished(() => server.events.removeListener("request:start", listen));
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+	await act(() => new Promise((done) => setTimeout(done, 50)));
+
+	// Assert
+	expect(asked).toEqual([]);
 });

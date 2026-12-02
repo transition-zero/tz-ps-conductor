@@ -26,17 +26,18 @@ import { DraftMark } from "@/features/components/draft-mark";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useTypeSeries } from "@/features/components/use-type-series";
 import {
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
 	gridFields,
 	referenceFields,
-	type TypeSeries,
 } from "@/features/components/utils";
 import { ViewPicker } from "@/features/components/view-picker";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
@@ -50,7 +51,12 @@ import { useMapTable } from "@/features/map/use-map-table";
 import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeNoun,
+	typeNounOne,
+} from "@/features/networks/utils";
 import { placeLink } from "@/features/shell/place-link";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -72,7 +78,6 @@ type MapTableRow = {
 
 const RowActions = createContext<MapTableRow | null>(null);
 
-const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
@@ -204,6 +209,15 @@ export function MapTable({
 		pinned === undefined && heldDraft === undefined,
 	);
 	const draft = heldDraft ?? live;
+	const liveRecord = useDraftRecord(
+		project,
+		name,
+		pinned === undefined && heldDraft === undefined,
+	);
+	const network = useQuery({
+		...networkOverviewQueryOptions(project, name, pinned),
+		enabled: open,
+	});
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -213,11 +227,13 @@ export function MapTable({
 	);
 	const inspected = inspecting ? picked : null;
 	const items = rows.data?.items;
-	const held = seriesIndex.data?.series;
-	const series =
-		held !== undefined && Object.hasOwn(held, type)
-			? (held[type] ?? NO_SERIES)
-			: NO_SERIES;
+	const { draftSeries, series } = useTypeSeries({
+		type,
+		held: seriesIndex.data?.series,
+		record: heldDraft ?? liveRecord,
+		network: network.data,
+		versionId: rows.data?.version_id,
+	});
 	const references = useMemo(
 		() =>
 			description.data === undefined || typeItems === undefined
@@ -255,19 +271,23 @@ export function MapTable({
 				: gridFields(description.data, bodies, series),
 		[description.data, bodies, series],
 	);
-	// Only the draft's references need the framework's types, and an earlier version
-	// shows no draft.
+	// Only the draft's references need the framework's types to show the rows, and an
+	// earlier version shows no draft. A read that failed again after it once answered
+	// keeps what it answered.
 	const drafted = pinned === undefined;
 	const error =
-		rows.error ??
-		description.error ??
-		(drafted ? types.error : null) ??
-		seriesIndex.error;
+		(rows.data === undefined && rows.error) ||
+		(description.data === undefined && description.error) ||
+		(drafted && typeItems === undefined && types.error) ||
+		(seriesIndex.data === undefined && seriesIndex.error) ||
+		null;
 	const loading =
 		rows.data === undefined ||
 		description.data === undefined ||
 		(drafted && typeItems === undefined) ||
 		seriesIndex.data === undefined;
+	// The views' identity columns and statistics need the types on every version.
+	const viewsReady = !loading && !error && typeItems !== undefined;
 	const {
 		shownFields,
 		shownSeries,
@@ -292,7 +312,8 @@ export function MapTable({
 		series,
 		versionId: rows.data?.version_id,
 		outputs: rows.data?.outputs,
-		ready: !loading && !error,
+		ready: viewsReady,
+		enabled: open,
 	});
 	const scope = useTypeEditScope({
 		project,
@@ -403,9 +424,18 @@ export function MapTable({
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
-				<div className="min-w-2 flex-1" />
+				<div className="min-w-2 flex-1 @max-sm/toolbar:min-w-0" />
 				{open && (
-					<ViewPicker {...picker} disabled={loading || Boolean(error)} />
+					<ViewPicker
+						{...picker}
+						disabled={!viewsReady}
+						disabledReason={
+							typeItems === undefined && types.error
+								? t`Couldn't read the component types.`
+								: undefined
+						}
+						crowded
+					/>
 				)}
 				{open && (
 					<ColumnChooser
@@ -419,7 +449,11 @@ export function MapTable({
 						}
 					/>
 				)}
-				{chip && <div className="flex min-w-24 max-w-64 shrink-4">{chip}</div>}
+				{chip && (
+					<div className="flex min-w-24 max-w-64 shrink-4 @max-sm/toolbar:min-w-14">
+						{chip}
+					</div>
+				)}
 				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
@@ -499,6 +533,7 @@ export function MapTable({
 									visible={visible}
 									rows={listed}
 									series={shownSeries}
+									draftSeries={draftSeries}
 									outputs={shownOutputs}
 									identity={IDENTITY}
 									editing={editing}

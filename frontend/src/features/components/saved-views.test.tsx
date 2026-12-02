@@ -697,6 +697,30 @@ test("where the browser refuses the save, the view is kept for this visit and a 
 	await waitFor(() => expect(viewButton()).toHaveAccessibleName("View: Mine"));
 });
 
+test("where the browser refuses to read the views, a save is refused too and a warning says so", async () => {
+	// Arrange
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom"]));
+	await open();
+	const getItem = Storage.prototype.getItem;
+	vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
+		this: Storage,
+		key,
+	) {
+		if (key === STORE) throw new DOMException("Blocked", "SecurityError");
+		return getItem.call(this, key);
+	});
+	const write = vi.spyOn(Storage.prototype, "setItem");
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	expect(
+		await screen.findByText("This browser did not save the view."),
+	).toBeVisible();
+	expect(write.mock.calls.filter(([key]) => key === STORE)).toEqual([]);
+});
+
 test("in Full view Save view opens over it and saves, and the Rename view menu opens inside it", async () => {
 	// Arrange
 	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom"]));

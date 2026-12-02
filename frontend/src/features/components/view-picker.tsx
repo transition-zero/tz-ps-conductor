@@ -14,6 +14,7 @@ import {
 	type SaveViewNaming,
 } from "@/features/components/save-view-dialog";
 import type { SavedView } from "@/features/components/use-saved-views";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -48,10 +49,15 @@ export interface ViewPickerProps {
 	entries: readonly ViewPickerEntry[];
 	saved: readonly SavedView[];
 	disabled: boolean;
+	// Why it is disabled, where a failed read is the cause.
+	disabledReason?: string;
 	onPick: (view: PickedView) => void;
 	onSave: SaveViewDialogProps["onSave"];
 	onRename: SaveViewDialogProps["onRename"];
 	onDelete: (view: SavedView) => void;
+	// A toolbar that holds more drops the view's name below 36rem, not 24rem, and the
+	// chevron below 24rem.
+	crowded?: boolean;
 }
 
 export function ViewPicker({
@@ -59,10 +65,12 @@ export function ViewPicker({
 	entries,
 	saved,
 	disabled,
+	disabledReason,
 	onPick,
 	onSave,
 	onRename,
 	onDelete,
+	crowded = false,
 }: ViewPickerProps) {
 	const { t, i18n } = useLingui();
 	const container = useContext(PopupContainer);
@@ -178,6 +186,11 @@ export function ViewPicker({
 	);
 	return (
 		<>
+			{disabledReason !== undefined && (
+				<span id={`${id}-reason`} hidden>
+					{disabledReason}
+				</span>
+			)}
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					disabled={disabled}
@@ -186,7 +199,10 @@ export function ViewPicker({
 							variant="ghost"
 							size="default"
 							aria-label={title}
-							title={title}
+							aria-describedby={
+								disabledReason === undefined ? undefined : `${id}-reason`
+							}
+							title={disabledReason ?? title}
 							className="@max-sm/toolbar:px-1.5"
 						/>
 					}
@@ -202,12 +218,24 @@ export function ViewPicker({
 									context: "Followed by the name of the column view in use",
 								})}
 							</span>
-							<span className="max-w-32 truncate @max-sm/toolbar:sr-only">
+							<span
+								className={cn(
+									"max-w-32 truncate",
+									crowded
+										? "@max-xl/toolbar:sr-only"
+										: "@max-sm/toolbar:sr-only",
+								)}
+							>
 								{name}
 							</span>
 						</>
 					)}
-					<ChevronDown className="size-3.5 text-muted-foreground" />
+					<ChevronDown
+						className={cn(
+							"size-3.5 text-muted-foreground",
+							crowded && "@max-sm/toolbar:hidden",
+						)}
+					/>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent container={container} align="end" className="w-60">
 					<DropdownMenuGroup>

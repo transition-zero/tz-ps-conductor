@@ -28,7 +28,7 @@ export function MapFilterChip({
 				onClick={onClear}
 			>
 				<XIcon />
-				{t`Clear`}
+				<span className="@max-sm/toolbar:sr-only">{t`Clear`}</span>
 			</Button>
 		</span>
 	);

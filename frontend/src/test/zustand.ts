@@ -27,6 +27,13 @@ export const createStore = (<T>(creator?: Zustand.StateCreator<T>) =>
 
 afterEach(() => {
 	act(() => {
-		for (const reset of resets) reset();
+		for (const reset of resets) {
+			try {
+				reset();
+			} catch (error) {
+				// A persisted store's reset writes to storage, which a test may still block.
+				if (!(error instanceof DOMException)) throw error;
+			}
+		}
 	});
 });
