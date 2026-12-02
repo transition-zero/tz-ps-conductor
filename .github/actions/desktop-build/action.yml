@@ -272,8 +272,8 @@ runs:
       run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
 
     # A script piped to `pwsh -Command -` runs line by line, as at a prompt, so a block
-    # with no blank line after it never runs and the step passes. The CN is compared as
-    # electron-updater compares it.
+    # with no blank line after it never runs and the step passes. The CN is read from the
+    # subject and compared with case, as electron-updater compares it.
     - name: Check the Windows app and installer are signed by the publisher
       if: inputs.sign == 'true' && runner.os == 'Windows'
       shell: bash
@@ -291,15 +291,15 @@ runs:
         foreach ($file in @(Get-Item release/win-unpacked/Conductor.exe) + $installers) {
           $signature = Get-AuthenticodeSignature -FilePath $file.FullName
           $signer = $signature.SignerCertificate
-          $name = if ($signer) { $signer.GetNameInfo("SimpleName", $false) } else { "" }
-          if ($signature.Status -ne "Valid" -or $name -ne $env:WIN_PUBLISHER) {
+          $name = if ($signer -and $signer.Subject -cmatch "(?:^|,\s*)CN=([^,]+)") { $Matches[1] } else { "" }
+          if ($signature.Status -ne "Valid" -or $name -cne $env:WIN_PUBLISHER) {
             Write-Output "::error::$($file.Name) is not validly signed by $env:WIN_PUBLISHER ($($signature.Status), $name)."
             exit 1
           }
           Write-Output "$($file.Name): $($signer.Subject)"
         }
         $config = Get-Content -Raw release/win-unpacked/resources/app-update.yml
-        if ($config -notmatch "(?m)^publisherName:(\s*\n\s*-)?\s*$([regex]::Escape($env:WIN_PUBLISHER))\s*$") {
+        if ($config -cnotmatch "(?m)^publisherName:(\s*\n\s*-)?\s*$([regex]::Escape($env:WIN_PUBLISHER))\s*$") {
           Write-Output "::error::app-update.yml does not name $env:WIN_PUBLISHER as the publisher, so updates would not be checked."
           exit 1
         }

@@ -26,12 +26,13 @@ extraResources:
     to: payload
 
 # Unsigned except a release's apps: desktop.yml signs Windows through Artifact Signing,
-# and signs and notarizes macOS by overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
-# bundle ad hoc: with `identity: null` only Electron's own binary keeps a signature, the
-# bundle fails `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather
-# than unverified. The hardened runtime is for notarization, and under an ad-hoc
-# signature its library validation refuses Electron's frameworks. No zip: the zip is
-# only the updater's format, and an unsigned Mac cannot update in place.
+# and signs and notarizes macOS by overriding `identity` and `hardenedRuntime`. Otherwise
+# on macOS `-` signs the whole bundle ad hoc: with `identity: null` only Electron's own
+# binary keeps a signature, the bundle fails `codesign --verify`, and Gatekeeper calls a
+# downloaded copy damaged rather than unverified. The hardened runtime is for
+# notarization, and under an ad-hoc signature its library validation refuses Electron's
+# frameworks. No zip: the zip is only the updater's format, and an unsigned Mac cannot
+# update in place.
 mac:
   target:
     - target: dmg

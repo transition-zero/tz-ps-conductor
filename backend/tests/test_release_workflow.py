@@ -797,26 +797,43 @@ def test_a_signed_windows_build_checks_the_publisher_of_the_app_and_the_installe
 _PWSH = shutil.which("pwsh")
 _FAKE_AUTHENTICODE = (
     "function Get-AuthenticodeSignature($FilePath) {"
-    ' $signer = [pscustomobject]@{ Subject = "CN=$env:FAKE_SIGNER" };'
-    " $signer | Add-Member ScriptMethod GetNameInfo { param($kind, $issuer) $env:FAKE_SIGNER };"
-    " [pscustomobject]@{ Status = $env:FAKE_STATUS; SignerCertificate = $signer } }"
+    ' $signer = [pscustomobject]@{ Subject = "CN=$env:FAKE_SIGNER, O=Fake" };'
+    ' $status = if ((Split-Path -Leaf $FilePath) -ceq $env:FAKE_UNSIGNED) { "NotSigned" }'
+    ' else { "Valid" };'
+    " [pscustomobject]@{ Status = $status; SignerCertificate = $signer } }"
 )
+_APP = "Conductor.exe"
+_INSTALLER = "Conductor Setup 1.0.0.exe"
+_PUBLISHED = "publisherName:\n  - TransitionZero\n"
 
 
+@_POSIX_ONLY
 @pytest.mark.skipif(_PWSH is None, reason="the check is a PowerShell script")
 @pytest.mark.parametrize(
-    ("status", "signer", "installer", "update_config", "passes"),
+    ("unsigned", "signer", "installer", "update_config", "passes"),
     [
-        ("Valid", "TransitionZero", True, "publisherName:\n  - TransitionZero\n", True),
-        ("NotSigned", "TransitionZero", True, "publisherName:\n  - TransitionZero\n", False),
-        ("Valid", "TransitionZeroLtd", True, "publisherName:\n  - TransitionZero\n", False),
-        ("Valid", "TransitionZero", False, "publisherName:\n  - TransitionZero\n", False),
-        ("Valid", "TransitionZero", True, "owner: transition-zero\n", False),
+        ("", "TransitionZero", True, _PUBLISHED, True),
+        (_APP, "TransitionZero", True, _PUBLISHED, False),
+        (_INSTALLER, "TransitionZero", True, _PUBLISHED, False),
+        ("", "TransitionZeroLtd", True, _PUBLISHED, False),
+        ("", "transitionzero", True, _PUBLISHED, False),
+        ("", "TransitionZero", False, _PUBLISHED, False),
+        ("", "TransitionZero", True, "owner: transition-zero\n", False),
+        ("", "TransitionZero", True, "PublisherName:\n  - TransitionZero\n", False),
     ],
-    ids=["signed", "unsigned", "another-publisher", "no-installer", "no-publisher-name"],
+    ids=[
+        "signed",
+        "app-unsigned",
+        "installer-unsigned",
+        "another-publisher",
+        "publisher-in-another-case",
+        "no-installer",
+        "no-publisher-name",
+        "publisher-key-in-another-case",
+    ],
 )
 def test_the_windows_signature_check_fails_unless_the_publisher_signed_everything(
-    tmp_path: Path, status: str, signer: str, installer: bool, update_config: str, passes: bool
+    tmp_path: Path, unsigned: str, signer: str, installer: bool, update_config: str, passes: bool
 ) -> None:
     # Arrange
     check = _step_named(
@@ -836,14 +853,14 @@ def test_the_windows_signature_check_fails_unless_the_publisher_signed_everythin
         "  fi\n"
         '  args+=("$arg"); previous=$arg\n'
         "done\n"
-        f'exec {_PWSH} "${{args[@]}}"\n'
+        f'exec "{_PWSH}" "${{args[@]}}"\n'
     )
     fake_pwsh.chmod(0o755)
     unpacked = tmp_path / "release" / "win-unpacked"
     (unpacked / "resources").mkdir(parents=True)
-    (unpacked / "Conductor.exe").write_bytes(b"MZ")
+    (unpacked / _APP).write_bytes(b"MZ")
     if installer:
-        (tmp_path / "release" / "Conductor Setup 1.0.0.exe").write_bytes(b"MZ")
+        (tmp_path / "release" / _INSTALLER).write_bytes(b"MZ")
     (unpacked / "resources" / "app-update.yml").write_text(update_config)
 
     # Act
@@ -855,7 +872,7 @@ def test_the_windows_signature_check_fails_unless_the_publisher_signed_everythin
             "HOME": str(tmp_path),
             "WIN_PUBLISHER": check["env"]["WIN_PUBLISHER"],
             "FAKE_AUTHENTICODE": _FAKE_AUTHENTICODE,
-            "FAKE_STATUS": status,
+            "FAKE_UNSIGNED": unsigned,
             "FAKE_SIGNER": signer,
         },
     )
