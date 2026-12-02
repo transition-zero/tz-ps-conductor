@@ -288,6 +288,7 @@ test("an output's panel offers no Remove and takes no drop", async () => {
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
+		columns: { generators: [...FIELDS.map((each) => each.name), "p"] },
 	});
 	server.use(
 		getGetNetworkOutputSeriesMockHandler(

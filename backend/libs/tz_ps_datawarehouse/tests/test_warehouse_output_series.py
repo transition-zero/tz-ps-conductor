@@ -319,6 +319,20 @@ class TestTheInputReadOfASolvedVersion:
         # Assert
         assert _read_series(target) == _spell(_build_inputs(length))
 
+    def test_a_name_holding_the_nul_character_keeps_no_series(self, solved: _Solved) -> None:
+        """No stored name holds the NUL character, and PostgreSQL refuses it as a bound
+        value, so such a read keeps no series rather than failing."""
+        # Arrange
+        target = _build_target()
+
+        # Act
+        solved.networks.write_input_series(
+            KEY, target, selection=SeriesSelection(component_names=frozenset({"gas\x00"}))
+        )
+
+        # Assert
+        assert _read_series(target) == {}
+
     def test_its_index_lists_no_output_series(self, solved: _Solved, length: int) -> None:
         # Act
         index = solved.networks.get_series_index(KEY)

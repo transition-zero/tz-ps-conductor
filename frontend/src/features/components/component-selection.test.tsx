@@ -692,7 +692,9 @@ describe("the menu's Delete", () => {
 		const menu = await rightClick("Z2 wind", "p_nom");
 
 		// Assert
-		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(
+			menu.getByRole("menuitem", { name: /^Copy(?! with)/ }),
+		).toBeVisible();
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 	});
 
@@ -707,7 +709,9 @@ describe("the menu's Delete", () => {
 		const menu = await rightClick("Z2 wind", "p_nom");
 
 		// Assert
-		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(
+			menu.getByRole("menuitem", { name: /^Copy(?! with)/ }),
+		).toBeVisible();
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 	});
 
@@ -752,7 +756,9 @@ describe("the menu's Delete", () => {
 		const menu = await rightClick("Z2 wind", "p_nom");
 
 		// Assert
-		expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+		expect(
+			menu.getByRole("menuitem", { name: /^Copy(?! with)/ }),
+		).toBeVisible();
 		expect(menu.queryByRole("menuitem", { name: /^Delete/ })).toBeNull();
 	});
 
@@ -812,7 +818,9 @@ describe("the menu's Delete", () => {
 			const menu = await rightClick("W1", "p_nom");
 
 			// Assert
-			expect(menu.getByRole("menuitem", { name: /^Copy/ })).toBeVisible();
+			expect(
+				menu.getByRole("menuitem", { name: /^Copy(?! with)/ }),
+			).toBeVisible();
 			expect(
 				menu.getByRole("menuitem", { name: "Set selected cells…" }),
 			).toBeVisible();

@@ -144,7 +144,7 @@ def check_runtime_skew(artefact: str, runtime: str) -> int:
 
 
 def fetch_text(url: str) -> str:
-    request = urllib.request.Request(url, headers={"User-Agent": "tz-ps-composer-registry"})
+    request = urllib.request.Request(url, headers={"User-Agent": "tz-ps-conductor-registry"})
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             body: bytes = response.read()
