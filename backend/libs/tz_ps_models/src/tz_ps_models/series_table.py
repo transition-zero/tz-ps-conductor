@@ -47,11 +47,28 @@ class HeldSeries(NamedTuple):
 
 @dataclass(frozen=True)
 class SeriesIndex:
-    """The input series, or the output series, one version holds, read from its document
-    alone."""
+    """The input series, or the output series, one version holds, and that version's
+    record. Each length is the series' own, whatever window a read kept."""
 
     record: NetworkRecord
     series: tuple[HeldSeries, ...]
+
+
+class TimestepWindow(NamedTuple):
+    """The timestep indexes a read keeps, half-open: ``stop`` is exclusive, and None
+    reaches the end of the axis. A caller resolves the pair, so ``start`` is not negative
+    and ``stop`` is not below it."""
+
+    start: int = 0
+    stop: int | None = None
+
+    @property
+    def is_whole_axis(self) -> bool:
+        return self.start == 0 and self.stop is None
+
+
+WHOLE_AXIS = TimestepWindow()
+"""The window that keeps every timestep, the default of every read."""
 
 
 class SeriesAggregate(StrEnum):
@@ -73,15 +90,24 @@ class SeriesAggregates:
 
 @dataclass(frozen=True)
 class SeriesSelection:
-    """Which series a read keeps. An empty set keeps every value of that column, and the
-    three sets AND together. A component type matches whatever its case and its surrounding
-    whitespace."""
+    """Which series a read keeps, and which of their timesteps. An empty set keeps every
+    value of that column, and the three sets AND together. A component type matches whatever
+    its case and its surrounding whitespace."""
 
     component_types: frozenset[str] = frozenset()
     attributes: frozenset[str] = frozenset()
     component_names: frozenset[str] = frozenset()
     includes_results: bool = False
     """Whether a read keeps the series a solve wrote as well as the inputs."""
+
+    start: int = 0
+    stop: int | None = None
+    """The timestep indexes a read keeps, as ``TimestepWindow`` holds them. The default
+    pair keeps every timestep."""
+
+    @property
+    def window(self) -> TimestepWindow:
+        return TimestepWindow(self.start, self.stop)
 
     def is_selected(self, identity: SeriesIdentity) -> bool:
         return (

@@ -325,6 +325,14 @@ Feature: Reading, replacing and deleting one series
     Then the API answers 200
     And the item holds [20.0] over ["t1"]
 
+  Scenario: A window past the last timestep answers the series with no value
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the series item "loads/p_set/demand" is put as [30.0, 20.0]
+    And the series item "loads/p_set/demand" is read with "offset=5"
+    Then the API answers 200
+    And the item holds [] over []
+
   Scenario: The index and an item are both reachable beside each other
     Given a running API against an empty warehouse
     And project "acme" holds network "baseline" over 2 timesteps

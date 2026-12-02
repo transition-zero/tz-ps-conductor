@@ -9,9 +9,11 @@ from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import (
+    WHOLE_AXIS,
     HeldSeries,
     SeriesIdentity,
     SeriesSelection,
+    TimestepWindow,
     build_results_only_document,
     document_without_results,
     list_input_parameters,
@@ -27,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _build_previous_version_rows_query,
     _create_wanted_sources_table,
     build_version_to_write,
+    build_window_clause,
     is_a_series,
     open_series_connection,
     read_series_length,
@@ -41,11 +44,16 @@ def write_selected_series(
     selected: dict[str, Any],
     stored: StoredSeries,
     limits: DuckdbLimits,
-) -> None:
-    """``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
+    window: TimestepWindow = WHOLE_AXIS,
+) -> tuple[HeldSeries, ...]:
+    """Copy the series ``selected`` keeps into ``target``, and answer each of them with its
+    own length.
+
+    ``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
     for the stored network document, and ``stored`` the parquet that same version owns,
     holding at least the partitions ``selected`` names. A series held inline passes through
-    Python, as a handover's does.
+    Python, as a handover's does. ``window`` keeps the rows of those timestep indexes
+    alone, so a series the window empties is answered with no row in ``target``.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.
@@ -54,13 +62,13 @@ def write_selected_series(
     try:
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
-            query = f"SELECT * FROM {SERIES_VIEW}"
+            query = f"SELECT * FROM {SERIES_VIEW}" + build_window_clause(window, "timestep_index")
             files = _list_the_files_holding(stored, kept)
             if files:
                 copy = SeriesToCopy(stored, list(kept))
                 _create_wanted_sources_table(connection, copy, _WANTED_FROM_THE_PREVIOUS_VERSION)
                 query += " UNION ALL BY NAME " + _build_previous_version_rows_query(
-                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION, files=files
+                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION, files=files, window=window
                 )
             connection.execute(
                 f"COPY ({query}) TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
@@ -68,6 +76,12 @@ def write_selected_series(
     except Exception:
         target.discard()
         raise
+    return tuple(_list_held_series(selected.get("parameters") or []))
+
+
+def build_window(selection: SeriesSelection | None) -> TimestepWindow:
+    """No selection keeps the whole axis, as a selection of no window does."""
+    return WHOLE_AXIS if selection is None else selection.window
 
 
 def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:

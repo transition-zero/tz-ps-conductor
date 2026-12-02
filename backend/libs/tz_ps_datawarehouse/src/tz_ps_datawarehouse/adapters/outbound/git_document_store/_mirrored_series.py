@@ -49,6 +49,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
+from tz_ps_models import WHOLE_AXIS, HeldSeries, TimestepWindow
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -142,23 +143,25 @@ def write_mirrored_series(
     target: StoredObject,
     select: Callable[[dict[str, Any]], dict[str, Any]],
     limits: DuckdbLimits,
-) -> bool:
-    """Whether ``target`` holds the mirror's rows. ``select`` keeps the wanted series of
-    the mirror's own document. The target is discarded where the mirror could not answer,
-    so the caller writes it again from the commit."""
+    window: TimestepWindow = WHOLE_AXIS,
+) -> tuple[HeldSeries, ...] | None:
+    """The series ``target`` holds from the mirror, and None where the mirror could not
+    answer. ``select`` keeps the wanted series of the mirror's own document, and ``window``
+    the timesteps. The target is discarded where the mirror could not answer, so the caller
+    writes it again from the commit."""
 
-    def _write(stored: StoredSeries) -> bool:
-        write_selected_series(target, select(mirrored.document), stored, limits)
-        return True
+    def _write(stored: StoredSeries) -> tuple[HeldSeries, ...]:
+        return write_selected_series(target, select(mirrored.document), stored, limits, window)
 
     try:
-        if find_the_mirrors_answer(mirrored, _write) is not None:
-            return True
+        written = find_the_mirrors_answer(mirrored, _write)
     except Exception:
         target.discard()
         raise
+    if written is not None:
+        return written
     target.discard()
-    return False
+    return None
 
 
 def _build_mirrored_series(

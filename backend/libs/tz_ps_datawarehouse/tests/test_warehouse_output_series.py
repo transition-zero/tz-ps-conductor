@@ -256,13 +256,13 @@ class TestTheOutputRead:
                     KEY, target, version_id=solved.solved.version_id
                 )
             return
-        record = solved.networks.write_output_series(
+        index = solved.networks.write_output_series(
             KEY, target, version_id=solved.solved.version_id
         )
 
         # Assert
         assert _read_series(target) == _spell(_build_outputs(length))
-        assert record.version.version_id == solved.solved.version_id
+        assert index.record.version.version_id == solved.solved.version_id
 
     def test_a_version_with_no_results_writes_no_series(self, solved: _Solved, length: int) -> None:
         # Arrange
@@ -270,11 +270,11 @@ class TestTheOutputRead:
         target = _build_target()
 
         # Act
-        record = solved.networks.write_output_series(KEY, target)
+        index = solved.networks.write_output_series(KEY, target)
 
         # Assert
         assert _read_series(target) == {}
-        assert record.version.version_id == edited.version_id
+        assert index.record.version.version_id == edited.version_id
 
     def test_an_absent_version_is_refused(self, solved: _Solved) -> None:
         with pytest.raises(VersionNotFoundError):

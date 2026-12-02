@@ -627,7 +627,7 @@ class TestTheInputSeriesOfAVersion:
         target = StoredObject(InMemoryObjectStore(), ObjectKey("export/series.parquet"))
 
         # Act
-        record = solved.networks.write_input_series(KEY, target)
+        index = solved.networks.write_input_series(KEY, target)
 
         # Assert
         assert _read_rows(target) == [
@@ -636,7 +636,7 @@ class TestTheInputSeriesOfAVersion:
             ("Generator", "gas", "p_min_pu", 0, 0.3),
             ("Generator", "gas", "p_min_pu", 1, 0.4),
         ]
-        assert record.version.version_id == _current(solved)
+        assert index.record.version.version_id == _current(solved)
 
     def test_the_export_keeps_only_the_selected_series(self, solved: Warehouse) -> None:
         # Arrange

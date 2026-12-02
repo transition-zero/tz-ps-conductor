@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import URL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
-from tz_ps_models import SeriesIdentity
+from tz_ps_models import WHOLE_AXIS, SeriesIdentity, TimestepWindow
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
@@ -168,28 +168,45 @@ def write_handover_objects(
 
 
 def copy_series(
-    attachment: PostgresqlAttachment, target: StoredObject, row_ids: Sequence[int]
+    attachment: PostgresqlAttachment,
+    target: StoredObject,
+    row_ids: Sequence[int],
+    window: TimestepWindow = WHOLE_AXIS,
 ) -> None:
-    """The series value rows ``row_ids`` as one parquet object in ``SERIES_COLUMNS``."""
+    """The series value rows ``row_ids`` as one parquet object in ``SERIES_COLUMNS``,
+    holding the timesteps ``window`` names alone."""
     with _open_attached(attachment, target) as connection:
         connection.execute(
-            f"COPY ({_build_series_rows_query(row_ids)}) "
+            f"COPY ({_build_series_rows_query(row_ids, window)}) "
             f"TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
         )
 
 
-def _build_series_rows_query(row_ids: Sequence[int]) -> str:
-    """Each row id is an int, so the list it makes is safe inside the literal."""
+def _build_series_rows_query(row_ids: Sequence[int], window: TimestepWindow) -> str:
+    """The database sends the window's numbers alone, as a slice of the stored array, and
+    the index each number had comes back by adding the window's start to the slice's own.
+    Each row id and each bound is an int, so the text they make is safe inside the literal.
+    """
     held = (
-        'SELECT component_type, component_name, attribute, "values" FROM value '
+        f"SELECT component_type, component_name, attribute, {_build_sliced_values(window)} "
+        "FROM value "
         f"WHERE row_id = ANY('{{{','.join(str(int(row_id)) for row_id in row_ids)}}}'::bigint[])"
     )
     return (
         "SELECT component_type, component_name, attribute, "
-        'CAST(unnest(range(len("values"))) AS INTEGER) AS timestep_index, '
+        f'CAST(unnest(range(len("values"))) + {int(window.start)} AS INTEGER) AS timestep_index, '
         'unnest("values") AS value '
         f"FROM postgres_query({encode_sql_literal(ATTACHED)}, {encode_sql_literal(held)})"
     )
+
+
+def _build_sliced_values(window: TimestepWindow) -> str:
+    """PostgreSQL numbers an array from 1 and takes an inclusive upper bound, so the
+    half-open pair ``(start, stop)`` is the slice ``[start + 1:stop]``."""
+    if window.is_whole_axis:
+        return '"values"'
+    upper = "" if window.stop is None else str(int(window.stop))
+    return f'"values"[{int(window.start) + 1}:{upper}] AS "values"'
 
 
 @contextmanager

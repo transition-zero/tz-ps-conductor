@@ -16,10 +16,12 @@ from urllib.parse import unquote
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     SERIES_COLUMNS,
+    WHOLE_AXIS,
     FloatArray,
     NetworkAwaitingSeries,
     NetworkModel,
     SeriesIdentity,
+    TimestepWindow,
     ValueKind,
     list_component_keys,
 )
@@ -586,13 +588,16 @@ def _build_previous_version_rows_query(
     table: str,
     renumbers: bool = False,
     files: Sequence[Path] | None = None,
+    window: TimestepWindow = WHOLE_AXIS,
 ) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
     directory names, not in the files. The join names each row by the series that takes
     it, which ``_create_wanted_sources_table`` lists. ``renumbers`` joins the table
     ``_create_kept_timesteps_table`` made, which drops every other timestep. ``files``
     names the partition files to read, where the directory holds partitions this query
-    wants none of; without it the query reads every partition the directory holds."""
+    wants none of; without it the query reads every partition the directory holds.
+    ``window`` goes in the same query block as the scan, so DuckDB reads only the row
+    groups it names rather than filtering what it already read."""
     partitions = _encode_partitions_to_read(parquet, files)
     held = (
         "SELECT stored.component_type, wanted.component_name, stored.attribute, "
@@ -601,6 +606,7 @@ def _build_previous_version_rows_query(
         f"JOIN {table} AS wanted ON stored.component_type = wanted.component_type "
         f"AND stored.component_name = wanted.{_SOURCE_NAME} "
         "AND stored.attribute = wanted.attribute"
+        + build_window_clause(window, "stored.timestep_index")
     )
     if not renumbers:
         return held
@@ -609,6 +615,17 @@ def _build_previous_version_rows_query(
         f"FROM ({held}) AS held "
         f"JOIN {_KEPT_TIMESTEPS} AS kept ON held.timestep_index = kept.source_index"
     )
+
+
+def build_window_clause(window: TimestepWindow, column: str) -> str:
+    """The WHERE clause that keeps the rows ``window`` names, and the empty string for the
+    whole axis. Each bound is an int, so it is safe inside the text."""
+    bounds = [f"{column} >= {int(window.start)}"] if window.start else []
+    if window.stop is not None:
+        bounds.append(f"{column} < {int(window.stop)}")
+    if not bounds:
+        return ""
+    return " WHERE " + " AND ".join(bounds)
 
 
 def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | None) -> str:

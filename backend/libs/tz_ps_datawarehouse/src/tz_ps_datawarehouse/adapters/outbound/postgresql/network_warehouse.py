@@ -15,6 +15,7 @@ from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
+    WHOLE_AXIS,
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
@@ -282,12 +283,13 @@ def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[
 
 
 def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return _build_held_series_of(_list_series_rows(parameters, are_outputs=are_outputs))
+
+
+def _build_held_series_of(rows: Sequence[Row[Any]]) -> tuple[HeldSeries, ...]:
+    """A series of no value is left out, because the copy writes no row for it."""
     return tuple(
-        sorted(
-            HeldSeries(_build_series_identity(row), row.length)
-            for row in _list_series_rows(parameters, are_outputs=are_outputs)
-            if row.length
-        )
+        sorted(HeldSeries(_build_series_identity(row), row.length) for row in rows if row.length)
     )
 
 
@@ -565,7 +567,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=False
         )
@@ -577,7 +579,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=True
         )
@@ -590,23 +592,26 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         selection: SeriesSelection | None,
         *,
         are_outputs: bool,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
         selected = [
-            row.row_id
+            row
             for row in held
             if selection is None or selection.is_selected(_build_series_identity(row))
         ]
+        window = WHOLE_AXIS if selection is None else selection.window
         try:
-            await asyncio.to_thread(copy_series, self._attachment, target, selected)
+            await asyncio.to_thread(
+                copy_series, self._attachment, target, [row.row_id for row in selected], window
+            )
             await self._validate_still_held(key, rows.found)
         except Exception:
             target.discard()
             raise
-        return rows.build_record(key)
+        return SeriesIndex(rows.build_record(key), _build_held_series_of(selected))
 
     async def _validate_still_held(self, key: NetworkKey, found: VersionAt) -> None:
         """A copy runs after its read's transaction ends, so a delete in between takes rows

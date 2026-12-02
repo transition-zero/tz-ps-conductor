@@ -229,7 +229,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_input_series(
                 key, target, version_id=version_id, selection=selection
@@ -264,7 +264,7 @@ class SyncNetworkWarehouse:
         *,
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
-    ) -> NetworkRecord:
+    ) -> SeriesIndex:
         return self._loop_thread.run_until_complete(
             self._networks.write_output_series(
                 key, target, version_id=version_id, selection=selection

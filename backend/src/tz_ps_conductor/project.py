@@ -64,6 +64,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TimestepWindow,
     UnresolvedReference,
     ValueQuery,
     VersionId,
@@ -1205,12 +1206,10 @@ class Project:
         UnknownComponentTypeError for a url token the framework does not declare.
         """
         key = NetworkKey(project=self.name, name=name)
-        framework_name = self._warehouse.networks.get_record(
-            key, version_id=version_id
-        ).framework_name
+        record = self._warehouse.networks.get_record(key, version_id=version_id)
         return self._read_series_through_staging(
             key,
-            framework_name,
+            record,
             version_id,
             url_tokens=url_tokens,
             attributes=attributes,
@@ -1266,7 +1265,7 @@ class Project:
         self._validate_solved(record)
         return self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=url_tokens,
             attributes=attributes,
@@ -1319,7 +1318,7 @@ class Project:
         self._validate_solved(record)
         read = self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
@@ -1335,7 +1334,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series():
+            if not read.holds_series:
                 self._validate_the_output_item_is_held(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1404,7 +1403,7 @@ class Project:
         for (url_token, attribute), names in names_by_type_and_attribute.items():
             read = self._read_series_through_staging(
                 key,
-                index.record.framework_name,
+                index.record,
                 version_id,
                 url_tokens=(url_token,),
                 attributes=(attribute,),
@@ -1457,7 +1456,7 @@ class Project:
         record = self._warehouse.networks.get_record(key, version_id=version_id)
         read = self._read_series_through_staging(
             key,
-            record.framework_name,
+            record,
             record.version.version_id,
             url_tokens=(item.url_token,),
             attributes=(item.attribute,),
@@ -1472,7 +1471,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series():
+            if not read.holds_series:
                 self._get_item_index(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1482,7 +1481,7 @@ class Project:
     def _read_series_through_staging(
         self,
         key: NetworkKey,
-        framework_name: str,
+        record: NetworkRecord,
         version_id: VersionId | None,
         *,
         url_tokens: Collection[str],
@@ -1493,18 +1492,21 @@ class Project:
         staging_id: str | None,
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
-        staging = self._build_staging(framework_name, staging_id)
+        """The window is resolved against the axis ``record`` holds, because the warehouse
+        narrows the staged copy to it and so must be told it before the write."""
+        window = _build_window(record, offset, limit)
+        staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
         try:
-            selection = build_selection(staging.spellings, url_tokens, attributes, component_names)
-            record = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
+            selection = build_selection(
+                staging.spellings, url_tokens, attributes, component_names, window=window
+            )
+            index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
         except BaseException:
             staging.discard()
             raise
-        stop = None if limit is None else offset + limit
-        start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
-        return NetworkSeriesRead(record, staging, start, max(start, stop))
+        return NetworkSeriesRead(index, staging, window.start, window.stop)
 
     def delete_series_item(
         self,
@@ -2031,6 +2033,14 @@ def _build_narrowed_index(
         index,
         series=tuple(held for held in index.series if selection.is_selected(held.identity)),
     )
+
+
+def _build_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
+    """``offset`` and ``limit`` as a half-open pair of timestep indexes, cut to the axis the
+    version holds exactly as a slice of ``record.timesteps`` would be."""
+    stop = None if limit is None else offset + limit
+    start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
+    return TimestepWindow(start, max(start, stop))
 
 
 def _build_wide_series_csv(
