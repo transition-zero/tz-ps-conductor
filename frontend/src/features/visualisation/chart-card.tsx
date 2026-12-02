@@ -809,6 +809,7 @@ export function ChartCard({
 							period={overTime ? period : undefined}
 							silhouette={overTime ? wholeView?.silhouette : undefined}
 							onWindowChange={overTime ? onWindowChange : undefined}
+							caption={caption || undefined}
 						/>
 					</ChartStoreContext>
 				) : (
@@ -829,9 +830,6 @@ export function ChartCard({
 								</span>
 							</p>
 						)}
-						<p className="truncate" title={caption ?? undefined}>
-							{caption}
-						</p>
 					</div>
 				) : (
 					limits
