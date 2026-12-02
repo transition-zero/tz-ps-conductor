@@ -1828,8 +1828,11 @@ export async function moveProjectDrafts(
 	);
 }
 
-// Deletes the draft of a network the server deleted, or with no `network` the drafts of
-// every network in a deleted project, edits not yet stored included.
+/**
+ * Deletes the draft of a network the server deleted, or with no `network` the drafts of
+ * every network in a deleted project, edits not yet stored included. The tab forgets
+ * them even when the browser refuses the delete.
+ */
 export async function forgetDrafts(
 	project: string,
 	network?: string,
@@ -1848,13 +1851,13 @@ export async function forgetDrafts(
 			() => false,
 		),
 	);
-	if (!deleted || begun !== generation) return;
+	if (begun !== generation) return;
 	for (const key of keys) {
 		settle(key, () => true, "changed");
 		unbased.delete(key);
 		rebase(key, storedOf(undefined));
 		refresh(key);
-		listen().postMessage(key);
+		if (deleted) listen().postMessage(key);
 	}
 }
 

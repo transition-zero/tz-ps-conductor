@@ -13,7 +13,11 @@ import {
 import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
 import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import "@/i18n";
-import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
+import {
+	refuseIndexedDbWrites,
+	storedInIndexedDb,
+	storeInIndexedDb,
+} from "@/test/indexed-db";
 
 const [chart] = DEFAULT_CHARTS;
 if (!chart) throw new Error("no default chart");
@@ -70,4 +74,19 @@ test("a deleted project's drafts and charts go, and a project whose name starts 
 		storedInIndexedDb("conductor", DRAFT_STORE, "gb2/zonal"),
 	).toBeDefined();
 	expect(useChartLists.getState().lists).toEqual({ gb2: { zonal: [chart] } });
+});
+
+test("a deleted network's draft leaves the tab even when the browser refuses the delete", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, "gb/zonal", draft);
+	await loadDraft("gb", "zonal");
+	const allow = refuseIndexedDbWrites();
+
+	// Act
+	await forgetNetworkOnDelete("gb", "zonal");
+	await draftsSettled();
+	allow();
+
+	// Assert
+	expect(readDraftRecord("gb", "zonal")).toBeUndefined();
 });

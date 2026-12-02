@@ -4,13 +4,16 @@ import {
 	forgetProjectChartLists,
 } from "@/features/visualisation/use-chart-lists";
 
-// A network made later under the same name must not find the deleted one's draft or
-// charts in this browser.
+/**
+ * Forgets a deleted network's draft and charts in this browser, so a network made later
+ * under the same name starts clean.
+ */
 export function forgetNetworkOnDelete(project: string, name: string) {
 	forgetChartList(project, name);
 	return forgetDrafts(project, name);
 }
 
+/** Forgets the drafts and charts of every network in a deleted project. */
 export function forgetProjectOnDelete(project: string) {
 	forgetProjectChartLists(project);
 	return forgetDrafts(project);

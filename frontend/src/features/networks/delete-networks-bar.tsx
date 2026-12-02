@@ -14,7 +14,7 @@ import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removeListItems, removePath } from "@/lib/query-client";
 import { Trash2Icon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -51,16 +51,19 @@ export function DeleteNetworksBar({
 	}>({ open: false, networks: [] });
 	if (confirming.open && ticked.length === 0)
 		setConfirming((prev) => ({ ...prev, open: false }));
+	const forget = ({ project, name }: { project: string; name: string }) => {
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		void forgetNetworkOnDelete(project, name);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
+	};
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
-			onSuccess: (_, { project, name }) => {
-				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
-				void forgetNetworkOnDelete(project, name);
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({ project, network: name }),
-				});
-			},
-			onError: (error, { name }) => {
+			onSuccess: (_, deleted) => forget(deleted),
+			onError: (error, deleted) => {
+				if (isApiNotFound(error)) return forget(deleted);
+				const { name } = deleted;
 				const detail = problemOf(error)?.detail;
 				toast.add({
 					title: detail
@@ -93,7 +96,13 @@ export function DeleteNetworksBar({
 			);
 			const settled = await Promise.allSettled(
 				chosen.map(({ project, name }) =>
-					deleteNetwork.mutateAsync({ project, name }),
+					deleteNetwork.mutateAsync({ project, name }).then(
+						() => true,
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							return false;
+						},
+					),
 				),
 			);
 			const gone = chosen.filter((_, i) => settled[i]?.status === "fulfilled");
@@ -124,8 +133,11 @@ export function DeleteNetworksBar({
 				gone.some(sameNetwork(item)),
 			);
 			const deleted = gone.length;
+			const sent = settled.filter(
+				(result) => result.status === "fulfilled" && result.value,
+			).length;
+			if (sent > 0) track("networks_deleted", { count: sent });
 			if (deleted > 0) {
-				track("networks_deleted", { count: deleted });
 				toast.add({
 					title: t`Deleted ${plural(deleted, { one: "# network", other: "# networks" })}`,
 					type: "success",

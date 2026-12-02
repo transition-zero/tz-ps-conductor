@@ -342,8 +342,14 @@ test("a refused delete shows the server's detail and keeps the dialog", async ()
 	);
 });
 
-test("a delete refused because the network is gone reads Home again", async () => {
+test("a delete that finds the network already gone counts as deleted, forgets its draft and sends no networks_deleted", async () => {
 	// Arrange
+	const track = startUserpilot();
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
 	server.use(
 		http.delete("*/projects/gb/networks/base", () => {
 			networks = [];
@@ -365,12 +371,15 @@ test("a delete refused because the network is gone reads Home again", async () =
 	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
 
 	// Assert
-	expect(await dialog.findByRole("alert")).toHaveTextContent(
-		"gb has no network named base.",
-	);
+	expect(await screen.findByText("Deleted base")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByRole("region", { name: "Networks" })).toBeNull(),
 	);
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
+	).toBeUndefined();
+	expect(track).not.toHaveBeenCalled();
 });
 
 test("a delete in flight holds its dialog open and is sent once", async () => {

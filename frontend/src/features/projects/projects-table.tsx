@@ -25,7 +25,7 @@ import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import { removeListItems, removePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Trash2Icon } from "@/ui/icons";
@@ -99,16 +99,16 @@ export function ProjectsTable({
 		projects: Project[];
 		deleted?: boolean;
 	}>({ open: false, projects: [] });
+	const forget = (project: string) => {
+		removePath(queryClient, getGetProjectQueryKey(project)[0]);
+		void forgetProjectOnDelete(project);
+		queryClient.removeQueries({ queryKey: getListRunsQueryKey({ project }) });
+	};
 	const deleteProject = useDeleteProject({
 		mutation: {
-			onSuccess: (_, { project }) => {
-				removePath(queryClient, getGetProjectQueryKey(project)[0]);
-				void forgetProjectOnDelete(project);
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({ project }),
-				});
-			},
+			onSuccess: (_, { project }) => forget(project),
 			onError: (error, { project }) => {
+				if (isApiNotFound(error)) return forget(project);
 				const detail = problemOf(error)?.detail;
 				toast.add({
 					title: detail
@@ -132,13 +132,23 @@ export function ProjectsTable({
 		);
 		const results = await Promise.allSettled(
 			chosen.map((project) =>
-				deleteProject.mutateAsync({
-					project: project.name,
-					params: project.network_count > 0 ? { cascade: true } : undefined,
-				}),
+				deleteProject
+					.mutateAsync({
+						project: project.name,
+						params: project.network_count > 0 ? { cascade: true } : undefined,
+					})
+					.then(
+						() => true,
+						(error: unknown) => {
+							if (!isApiNotFound(error)) throw error;
+							return false;
+						},
+					),
 			),
 		);
-		const count = results.filter((r) => r.status === "fulfilled").length;
+		const count = results.filter(
+			(r) => r.status === "fulfilled" && r.value,
+		).length;
 		if (count > 0) track("projects_deleted", { count });
 		await refresh();
 	};

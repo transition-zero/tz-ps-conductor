@@ -14,7 +14,7 @@ import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import {
 	removeListItems,
 	removePath,
@@ -82,14 +82,7 @@ export function ProjectMenuDialogs() {
 	const { action, project, onDeleted } = useProjectAction();
 	const queryClient = useQueryClient();
 	const renameProject = useRenameProject();
-	const deleteProject = useDeleteProject({
-		mutation: {
-			onSuccess: (_, deleted) =>
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({ project: deleted.project }),
-				}),
-		},
-	});
+	const deleteProject = useDeleteProject();
 	const refresh = useRefreshLists();
 	const path = getListProjectsQueryKey()[0];
 	const close = () => useProjectAction.setState({ action: null });
@@ -118,18 +111,24 @@ export function ProjectMenuDialogs() {
 				project: name,
 				params: count > 0 ? { cascade: true } : undefined,
 			});
+			track("projects_deleted", { count: 1 });
 		} catch (error) {
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
-			);
+			if (!isApiNotFound(error)) {
+				void refresh();
+				return (
+					problemOf(error)?.detail ??
+					t`Could not delete the project. Try again.`
+				);
+			}
 		}
-		track("projects_deleted", { count: 1 });
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project: name }),
+		});
 		void forgetProjectOnDelete(name);
 		void refresh();
 	};

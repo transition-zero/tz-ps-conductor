@@ -64,17 +64,7 @@ export function NetworkMenu({
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
 	const queryClient = useQueryClient();
-	const deleteNetwork = useDeleteNetwork({
-		mutation: {
-			onSuccess: (_, deleted) =>
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({
-						project: deleted.project,
-						network: deleted.name,
-					}),
-				}),
-		},
-	});
+	const deleteNetwork = useDeleteNetwork();
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
@@ -98,24 +88,25 @@ export function NetworkMenu({
 		void refresh();
 	};
 
-	const forget = () => {
-		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
-		void forgetNetworkOnDelete(project, name);
-	};
-
 	const remove = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
+			track("networks_deleted", { count: 1 });
 		} catch (error) {
-			if (isApiNotFound(error)) forget();
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
-			);
+			if (!isApiNotFound(error)) {
+				void refresh();
+				return (
+					problemOf(error)?.detail ??
+					t`Could not delete the network. Try again.`
+				);
+			}
 		}
-		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
-		forget();
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
+		void forgetNetworkOnDelete(project, name);
 		void refresh();
 	};
 
