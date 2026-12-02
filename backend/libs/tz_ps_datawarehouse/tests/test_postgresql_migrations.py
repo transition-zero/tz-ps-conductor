@@ -42,6 +42,7 @@ WORKFLOW_RUN_STORE_TABLES = {
     "workflow_run_saves",
 }
 WORKFLOW_TABLES = {"workflow", "workflow_version"}
+DASHBOARD_TABLES = {"network_dashboards"}
 ALEMBIC_VERSION = "alembic_version"
 EVERY_TABLE = (
     SPINE_TABLES
@@ -53,6 +54,7 @@ EVERY_TABLE = (
     | EXPORT_STORE_TABLES
     | WORKFLOW_RUN_STORE_TABLES
     | WORKFLOW_TABLES
+    | DASHBOARD_TABLES
     | {ALEMBIC_VERSION}
 )
 _BLOCKED_SECONDS = 0.5

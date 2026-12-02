@@ -79,6 +79,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.dashboard_warehouse import (
+    PostgresqlDashboardWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
@@ -496,6 +499,7 @@ class _Warehouses(NamedTuple):
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    dashboards: DashboardWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -541,9 +545,6 @@ class _Warehouses(NamedTuple):
     update_index: Callable[[], None] = lambda: None
     """Brings git's index file in step with a ref moved outside the warehouse, which its
     project counts read as they stand."""
-
-    dashboards: DashboardWarehouse | None = None
-    """None for a backend that keeps no dashboards yet, which skips every test of them."""
 
 
 def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
@@ -642,7 +643,15 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        dashboards=_build_postgresql_dashboards(request),
     )
+
+
+def _build_postgresql_dashboards(request: pytest.FixtureRequest) -> DashboardWarehouse:
+    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
+    engine = build_engine(request.getfixturevalue("postgresql_url"), PostgresqlLimits())
+    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
+    return SyncDashboardWarehouse(PostgresqlDashboardWarehouse(engine), loop_thread)
 
 
 def _open_postgresql_projects(
@@ -662,7 +671,6 @@ def _through_the_async_form(
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
         workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
-        assert built.dashboards is not None
         dashboards = SyncDashboardWarehouse(
             ThreadedDashboardWarehouse(built.dashboards), loop_thread
         )
@@ -730,8 +738,6 @@ def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
 @pytest.fixture()
 def dashboards(_both_warehouses: _Warehouses) -> DashboardWarehouse:
     """The dashboard warehouse matching `networks` and `projects`."""
-    if _both_warehouses.dashboards is None:
-        pytest.skip("this backend keeps no dashboards yet")
     return _both_warehouses.dashboards
 
 

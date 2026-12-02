@@ -43,6 +43,9 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
+from tz_ps_datawarehouse.adapters.outbound.postgresql.dashboard_warehouse import (
+    PostgresqlDashboardWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
@@ -659,6 +662,7 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
+    (PostgresqlDashboardWarehouse, AsyncDashboardWarehouse),
     (PostgresqlRunStore, AsyncDurableRunStore),
     (SyncImportStore, ImportStore),
     (ThreadedImportStore, AsyncImportStore),
