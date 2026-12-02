@@ -7,8 +7,8 @@ name: Desktop
 # A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
 # admits only workflows running from main; a PR from this repository or an unsigned call
 # builds it on GitHub's macOS runner instead, and a fork PR gets none. Only sign-mac
-# names the release environment, which holds the signing secrets. Path-filtered, so
-# this job must not be marked required.
+# and sign-windows name the release environment, which holds the signing secrets.
+# Path-filtered, so this job must not be marked required.
 on:
   push:
     branches: [main]
@@ -37,7 +37,7 @@ on:
         type: boolean
         default: true
       sign:
-        description: Sign and notarize the macOS app on the self-hosted Mac, in the release environment, which admits only main
+        description: Sign the Windows app with Artifact Signing, and sign and notarize the macOS app on the self-hosted Mac, in the release environment, which admits only main
         type: boolean
         default: false
     secrets:
@@ -64,6 +64,15 @@ on:
         required: false
       APPLE_TEAM_ID:
         description: The Apple developer team of the CSC_LINK certificate
+        required: false
+      AZURE_TENANT_ID:
+        description: The Entra tenant of the app registration that signs a release's Windows app
+        required: false
+      AZURE_CLIENT_ID:
+        description: The client id of that app registration, a Certificate Profile Signer on the Artifact Signing profile
+        required: false
+      AZURE_CLIENT_SECRET:
+        description: A client secret of that app registration
         required: false
 
 permissions:
@@ -118,15 +127,15 @@ jobs:
     strategy:
       fail-fast: false
       # A push builds every OS on the self-hosted Mac, a same-repository pull_request or
-      # an unsigned call on GitHub's macos-15, and a signing call leaves the Mac to
-      # sign-mac. The Mac's runner group admits only workflows running from main, which
-      # an unsigned dry run need not be. The per-OS values are in `env`, not a matrix
-      # `include`: an include naming an OS the list leaves out adds that OS back as a job
-      # of its own.
+      # an unsigned call on GitHub's macos-15, and a signing call leaves Windows to
+      # sign-windows and the Mac to sign-mac. The Mac's runner group admits only
+      # workflows running from main, which an unsigned dry run need not be. The per-OS
+      # values are in `env`, not a matrix `include`: an include naming an OS the list
+      # leaves out adds that OS back as a job of its own.
       # 22.04 rather than latest, for the oldest glibc an AppImage built here needs;
       # the dmg is arm64 only, hence the self-hosted runner's ARM64 label; macos-15 is ARM64 too.
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request' && inputs.macos && !inputs.sign) && '["windows-latest", "ubuntu-22.04", "macos-15"]' || '["windows-latest", "ubuntu-22.04"]') }}
+        os: ${{ fromJSON(github.event_name == 'push' && '["windows-latest", "ubuntu-22.04", "macos-self-hosted"]' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository || github.event_name != 'pull_request' && inputs.macos && !inputs.sign) && '["windows-latest", "ubuntu-22.04", "macos-15"]' || github.event_name != 'pull_request' && inputs.sign && '["ubuntu-22.04"]' || '["windows-latest", "ubuntu-22.04"]') }}
     env:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
@@ -248,8 +257,71 @@ jobs:
             desktop/test-results/
           retention-days: 14
 
-  # The signing secrets are the release environment's, which admits only main, so this
-  # job alone names it and the matrix above never signs.
+  # The signing secrets are the release environment's, which admits only main, so only
+  # the signing jobs name it and the matrix above never signs.
+  sign-windows:
+    if: inputs.sign
+    runs-on: windows-latest
+    environment: release
+    timeout-minutes: 90
+    env:
+      APP: release/win-unpacked/Conductor.exe
+      APP_VERSION: ${{ inputs.version }}
+      WHEEL_VERSION: ${{ inputs.wheel_version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build, test, package and sign the app
+        uses: ./.github/actions/desktop-build
+        with:
+          sign: true
+          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
+          user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
+          azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
+          azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure_client_secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+
+      # The image installs the service disabled. The password is the image's throwaway.
+      - name: Start PostgreSQL with an empty database
+        run: |
+          pwsh -Command '$ErrorActionPreference = "Stop"; $s = Get-Service -Name postgresql*; Set-Service -InputObject $s -StartupType Manual; Start-Service -InputObject $s'
+          for _ in {1..30}; do "$PGBIN/pg_isready" -h localhost -q && break; sleep 2; done
+          "$PGBIN/pg_isready" -h localhost
+          PGUSER=postgres PGPASSWORD=root "$PGBIN/createdb" -h localhost conductor
+          {
+            echo "DESKTOP_POSTGRESQL_URL=postgresql+asyncpg://postgres@localhost:5432/conductor"
+            echo "PGPASSWORD=root"
+          } >> "$GITHUB_ENV"
+
+      - name: Smoke-test the signed app
+        env:
+          DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
+        run: pnpm exec playwright test --project app
+
+      - name: Upload the installer, its blockmap and the update metadata
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-app-Windows
+          path: |
+            desktop/release/*.exe
+            desktop/release/*.exe.blockmap
+            desktop/release/latest*.yml
+            desktop/release/nightly*.yml
+            desktop/release/rc*.yml
+            desktop/release/beta*.yml
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload the report
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-playwright-Windows
+          path: |
+            desktop/playwright-report/
+            desktop/test-results/
+          retention-days: 14
+
   sign-mac:
     needs: mac-runner
     if: inputs.sign && inputs.macos
