@@ -312,6 +312,11 @@ class _Save:
     path below the series directory. A series save carries every file that holds no
     changed series; every other save carries none and writes the lot."""
 
+    parent_files: frozenset[str] = frozenset()
+    """Every file below the parent commit's series directory. The mirror carries files by
+    name, so it must first prove it holds this exact set: a record the JSON adapter split
+    its own way can name a file that holds another group's rows."""
+
     series_to_write: frozenset[SeriesIdentity] | None = None
     """Of the series this version keeps from its parent, the ones it writes again. None
     writes every one of them. With ``carried_files`` these two cover the version: a file
@@ -779,7 +784,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         project, name = _build_segments(key)
         mtime_ns = (
             self._mirror.save_network_over_carried_partitions(
-                key, committed.document, committed.partitions, save.carried_files
+                key,
+                committed.document,
+                committed.partitions,
+                save.carried_files,
+                save.parent_files,
             )
             if self._holds_the_parent_of(key, save)
             else None
@@ -1167,7 +1176,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 document,
                 guard.expected,
                 Path(scratch),
-                files=plan.list_files_to_extract(set(reader.lengths) | change.removed_series),
+                files=plan.build_files_to_extract(set(reader.lengths) | change.removed_series),
             )
             comparison = read_series_comparison(
                 document, reader, carried, change.removed_series, write_request.series_sources
@@ -1195,9 +1204,10 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
                 carried_files=plan.build_carried_files(comparison.changed),
+                parent_files=frozenset(plan.blobs_by_file),
                 series_to_write=None
-                if plan.carries_nothing
-                else plan.list_series_to_write(plan.groups, comparison.changed),
+                if plan.has_no_carried_file
+                else plan.build_series_to_write(plan.groups, comparison.changed),
             )
             written = self._write_version(key, save)
         _log_the_person_write(key, written)
@@ -1410,24 +1420,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         between files without changing the series itself, so the files that hold no
         changed series would still hold the wrong rows.
         """
-        plan = build_carry_plan(
+        blobs_by_file = {
+            path[len(_git.SERIES_DIRECTORY) + 1 :]: blob_sha
+            for path, blob_sha in _git.list_blobs_under(
+                self._root, parent_sha, _git.SERIES_DIRECTORY
+            )
+        }
+        if write_request.components is not None:
+            return SeriesCarryPlan({}, {}, blobs_by_file)
+        return build_carry_plan(
             self._read_document_at_commit(name_segment, parent_sha),
             document,
-            {
-                path[len(_git.SERIES_DIRECTORY) + 1 :]: blob_sha
-                for path, blob_sha in _git.list_blobs_under(
-                    self._root, parent_sha, _git.SERIES_DIRECTORY
-                )
-            },
+            blobs_by_file,
             reader.lengths,
             write_request.removed_series,
             self._max_inline_length
             if self._max_inline_length is not None
             else DEFAULT_MAX_INLINE_SERIES_LENGTH,
         )
-        if write_request.components is None:
-            return plan
-        return SeriesCarryPlan({}, {}, plan.blobs_by_file)
 
     def _log_the_write(self, write_request: _WriteRequest, written: _Written) -> None:
         key, authored_by = write_request.key, write_request.authored_by

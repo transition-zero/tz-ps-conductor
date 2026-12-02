@@ -28,7 +28,8 @@ carries every other file by its blob sha.
 
 ## Which group a series goes in
 
-A series goes in the group `md5(component_name) % group_count` of its partition. A
+A series goes in a group of its partition. The group is the first eight bytes of the
+md5 digest of the component name, read as a big-endian integer, modulo `group_count`. A
 component keeps its group when another component is added or renamed, which is why the
 owner chose a hash over a name order (decision 2 of the issue).
 

@@ -271,6 +271,40 @@ class TestAPartitionSplitIntoFiles:
 
 
 @pytest.mark.usefixtures("one_file_for_each_generator")
+class TestASaveThatRemovesASeriesFromASplitPartition:
+    """A removal changes the partition's series count, so the save writes every file of it
+    again. A carried file would hold the rows of the split the parent had."""
+
+    @staticmethod
+    def _remove_one_generator(networks: GitJsonNetworkWarehouse) -> VersionId:
+        removed = SeriesIdentity("Generator", "Generator-0", "p_max_pu")
+        change = SeriesChange(_build_change({}).series_to_write, frozenset({removed}))
+        return networks.write_series(KEY, change, "remove one series").version.version_id
+
+    def test_no_file_of_the_partition_keeps_its_blob(self, tmp_path: Path, networks: Any) -> None:
+        before = _list_blobs(tmp_path, networks.get_version(KEY).version.version_id)
+
+        after = _list_blobs(tmp_path, self._remove_one_generator(networks))
+
+        generators = [path for path in before if "component_type=Generator" in path]
+        assert generators
+        assert not [path for path in generators if after.get(path) == before[path]]
+
+    def test_every_series_the_partition_keeps_still_reads_back(self, networks: Any) -> None:
+        kept = {
+            SeriesIdentity("Generator", f"Generator-{number}", "p_max_pu"): _read_values(
+                networks, SeriesIdentity("Generator", f"Generator-{number}", "p_max_pu")
+            )
+            for number in range(1, GENERATOR_COUNT)
+        }
+
+        self._remove_one_generator(networks)
+
+        for identity, numbers in kept.items():
+            assert _read_values(networks, identity) == pytest.approx(numbers)
+
+
+@pytest.mark.usefixtures("one_file_for_each_generator")
 class TestTheMirrorAfterACarryingSave:
     def test_it_holds_every_file_the_commit_names(self, tmp_path: Path, networks: Any) -> None:
         _, _, version = _change_one_generator(networks)
@@ -311,7 +345,7 @@ class TestASaveThatAlsoChangesComponents:
             components_change=_add_a_generator(),
         )
 
-        assert [plan.carries_nothing for plan in plans] == [True]
+        assert [plan.has_no_carried_file for plan in plans] == [True]
 
     def test_every_series_still_reads_back(self, networks: Any) -> None:
         identity = SeriesIdentity("Generator", "Generator-0", "p_max_pu")

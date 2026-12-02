@@ -12,6 +12,7 @@ from tz_ps_models import SeriesIdentity
 GAS = SeriesIdentity("Generator", "gas", "p_max_pu")
 WIND = SeriesIdentity("Generator", "wind", "p_max_pu")
 LOAD = SeriesIdentity("Load", "town", "p_set")
+SOLAR = SeriesIdentity("Generator", "solar", "p_max_pu")
 
 _LENGTH = 600
 """Longer than the inline limit the plans below are given, so each series is in parquet."""
@@ -67,10 +68,10 @@ class TestAPartitionTheChangeLeavesAlone:
         assert _file(LOAD) in plan.build_carried_files({GAS})
 
     def test_its_file_is_not_read(self, plan: Any) -> None:
-        assert _file(LOAD) not in plan.list_files_to_extract({GAS})
+        assert _file(LOAD) not in plan.build_files_to_extract({GAS})
 
     def test_its_series_are_not_written_again(self, plan: Any) -> None:
-        assert LOAD not in plan.list_series_to_write({GAS, WIND, LOAD}, {GAS})
+        assert LOAD not in plan.build_series_to_write({GAS, WIND, LOAD}, {GAS})
 
     def test_the_partition_holding_the_change_is_written_again(self, plan: Any) -> None:
         assert _file(GAS) not in plan.build_carried_files({GAS})
@@ -97,13 +98,13 @@ class TestAPartitionSplitIntoFiles:
     def test_the_series_sharing_a_file_with_the_change_are_written_again(self, plan: Any) -> None:
         """A rewritten file must hold every series of its group, not only the changed
         one."""
-        written = plan.list_series_to_write({GAS, WIND}, {GAS})
+        written = plan.build_series_to_write({GAS, WIND}, {GAS})
 
         assert GAS in written
         assert (WIND in written) == (plan.groups[WIND] == plan.groups[GAS])
 
     def test_only_the_file_holding_the_named_series_is_read(self, plan: Any) -> None:
-        assert plan.list_files_to_extract({GAS}) == frozenset({_file(GAS, plan.groups[GAS])})
+        assert plan.build_files_to_extract({GAS}) == frozenset({_file(GAS, plan.groups[GAS])})
 
 
 class TestAPartitionThisLayoutDidNotWrite:
@@ -122,9 +123,78 @@ class TestAPartitionThisLayoutDidNotWrite:
         assert plan.build_carried_files({GAS}) == {}
 
     def test_every_file_of_it_is_read(self, plan: Any) -> None:
-        assert "component_type=Load/attribute=p_set/data_0.parquet" in plan.list_files_to_extract(
+        assert "component_type=Load/attribute=p_set/data_0.parquet" in plan.build_files_to_extract(
             {GAS}
         )
+
+
+class TestAChangeToTheSeriesSetOfASplitPartition:
+    """A split partition's group count comes from its series count and its value count, so
+    a series added, removed, shortened or made inline moves every series of the partition
+    to another file. The save carries no file of it.
+
+    Each test here puts two series of one partition in two files. Without the rule, the
+    file that holds no changed series is carried, and the version then names numbers that
+    the new split does not hold.
+    """
+
+    @pytest.fixture(autouse=True)
+    def _split_every_partition(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "tz_ps_datawarehouse.adapters.outbound._series_files.TARGET_FILE_BYTES", 1
+        )
+
+    @pytest.fixture()
+    def parent_files(self) -> dict[str, str]:
+        return _blobs(_file(GAS, 0), _file(GAS, 1))
+
+    def test_the_two_series_are_in_two_files(self, parent_files: dict[str, str]) -> None:
+        plan = _build_plan(_document(GAS, WIND), _document(GAS, WIND), parent_files)
+
+        assert plan.groups[GAS] != plan.groups[WIND]
+        assert len(plan.build_carried_files({GAS})) == 1
+
+    def test_a_series_added_to_it_carries_nothing(self, parent_files: dict[str, str]) -> None:
+        plan = _build_plan(
+            _document(GAS, WIND),
+            _document(GAS, WIND),
+            parent_files,
+            named={GAS: _LENGTH, SOLAR: _LENGTH},
+        )
+
+        assert plan.build_carried_files({GAS}) == {}
+
+    def test_a_series_removed_from_it_carries_nothing(self, parent_files: dict[str, str]) -> None:
+        plan = _build_plan(
+            _document(GAS, WIND),
+            _document(GAS, WIND),
+            parent_files,
+            named={GAS: _LENGTH},
+            removed=frozenset({WIND}),
+        )
+
+        assert plan.build_carried_files({GAS}) == {}
+
+    def test_a_series_that_becomes_inline_carries_nothing(
+        self, parent_files: dict[str, str]
+    ) -> None:
+        plan = _build_plan(
+            _document(GAS, WIND), _document(GAS, WIND), parent_files, named={WIND: 8}
+        )
+
+        assert plan.build_carried_files({WIND}) == {}
+
+    def test_a_series_that_changes_length_carries_nothing(
+        self, parent_files: dict[str, str]
+    ) -> None:
+        plan = _build_plan(
+            _document(GAS, WIND),
+            _document(GAS, WIND),
+            parent_files,
+            named={WIND: _LENGTH + 1},
+        )
+
+        assert plan.build_carried_files({WIND}) == {}
 
 
 class TestAChangeThatMovesASeriesBetweenFiles:
@@ -175,4 +245,4 @@ class TestAPlanThatCarriesNothing:
     def test_a_version_with_no_parent_files_carries_nothing(self) -> None:
         plan = _build_plan(_document(), _document(), {})
 
-        assert plan.carries_nothing
+        assert plan.has_no_carried_file

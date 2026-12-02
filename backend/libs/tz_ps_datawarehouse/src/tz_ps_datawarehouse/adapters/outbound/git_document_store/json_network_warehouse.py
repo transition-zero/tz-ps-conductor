@@ -28,6 +28,7 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -278,6 +279,8 @@ def _write_carried_files(held: StoredSeries, destination: Path, carried: Collect
         target.parent.mkdir(parents=True, exist_ok=True)
         try:
             link(held.build_path(name), target)
+        except FileExistsError:
+            raise
         except OSError:
             copyfile(held.build_path(name), target)
 
@@ -457,16 +460,19 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         payload: dict[str, Any],
         partitions: StoredSeries,
         carried: Collection[str],
+        parent_files: AbstractSet[str],
     ) -> bool:
         """``document`` over ``partitions``, with ``carried`` taken from the files the
         record already holds. ``partitions`` holds every file the document names but
         those, so the two together are the whole version.
 
-        Answers False, having written nothing, when the record does not hold every
-        carried file: the caller then publishes the whole version instead.
+        Answers False, having written nothing, when the record does not hold exactly the
+        files of ``parent_files``: the caller then publishes the whole version instead. A
+        name alone does not prove the rows, because a record this adapter wrote splits a
+        partition its own way, so a same-named file can hold another group's rows.
         """
         held = self._build_stored_series(payload, path)
-        if any(not held.build_path(name).is_file() for name in carried):
+        if {held.build_relative_name(file) for file in held.list_files()} != parent_files:
             return False
         created_at = StoredNetwork.parse_created_at(payload, path)
         fresh = build_fresh_series_name()

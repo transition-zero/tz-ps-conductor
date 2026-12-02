@@ -1046,10 +1046,9 @@ def extract_series(
 def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
     """Every named entry of the commit, written to its destination by one git process.
 
-    One ``cat-file -p`` for each entry costs about 14 ms to start (#2625), which a
-    partition split into files would pay once for each of them. ``--batch`` answers
-    ``<sha> <type> <size>`` and then the bytes, which go straight to the file, so no
-    blob is ever held in this process.
+    One process for every entry, not one for them all: starting git costs about 14 ms
+    (#2625), and a split partition would pay that once for each of its files. The bytes
+    go straight from the pipe to the file, so no blob is held in this process.
     """
     if not destinations:
         return
@@ -1058,7 +1057,7 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     names = list(destinations)
     listing = "".join(f"{commit_sha}:{name}\n" for name in names)
     command = _build_git_command(["cat-file", "--batch"])
-    logger.debug("running git cat-file --batch for %d entrie(s) (cwd=%s)", len(names), root)
+    logger.debug("running git cat-file --batch for %d entries (cwd=%s)", len(names), root)
     with subprocess.Popen(
         command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
     ) as process:
@@ -1070,6 +1069,11 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
         try:
             for name in names:
                 _read_batch_blob(process.stdout, name, destinations[name])
+        except BaseException:
+            # The writer blocks on a stdin git has stopped reading, because nothing
+            # drains stdout any more. Killing git closes both pipes and frees it.
+            process.kill()
+            raise
         finally:
             writer.join()
         stderr = process.stderr.read() if process.stderr is not None else b""
@@ -1109,7 +1113,11 @@ def _read_batch_blob(stdout: IO[bytes], name: str, destination: Path) -> None:
                 )
             sink.write(block)
             remaining -= len(block)
-    stdout.read(1)
+    if stdout.read(1) != b"\n":
+        raise_logged(
+            logger,
+            GitCommandError(["cat-file", "--batch"], 1, f"{name} did not end with a newline"),
+        )
 
 
 def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:

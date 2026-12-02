@@ -8,6 +8,7 @@ import logging
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -490,7 +491,14 @@ class TestExtractingManyBlobsAtOnce:
 
         assert (scratch / "big.bin").read_bytes() == contents["big.bin"]
 
-    def test_nothing_to_extract_starts_no_process(self, repo: Path) -> None:
+    def test_nothing_to_extract_starts_no_process(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("extract_blobs started a process for no entry")
+
+        monkeypatch.setattr(subprocess, "Popen", _refuse)
+
         _git.extract_blobs(repo, "0" * 40, {})
 
     def test_an_entry_the_commit_does_not_hold_is_reported(
@@ -500,3 +508,29 @@ class TestExtractingManyBlobsAtOnce:
 
         with pytest.raises(GitCommandError):
             _git.extract_blobs(repo, commit_sha, {"ghost.bin": tmp_path / "ghost.bin"})
+
+    def test_a_missing_entry_among_many_is_reported_rather_than_blocking(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """The request is larger than the pipe buffer, so git stops reading it while this
+        process reads the answers. A failed read must kill git, or the writer thread waits
+        for ever on a pipe that nothing drains."""
+        blob_sha = _git.write_object(repo, b"x" * 100)
+        entries = {f"part-{number}.bin": blob_sha for number in range(6_000)}
+        commit_sha = _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
+        destinations = {"ghost.bin": tmp_path / "ghost.bin"}
+        destinations.update({name: tmp_path / name for name in entries})
+        raised: list[BaseException] = []
+
+        def _extract() -> None:
+            try:
+                _git.extract_blobs(repo, commit_sha, destinations)
+            except BaseException as error:  # noqa: BLE001
+                raised.append(error)
+
+        worker = Thread(target=_extract, daemon=True)
+        worker.start()
+        worker.join(60)
+
+        assert not worker.is_alive(), "extract_blobs did not return"
+        assert isinstance(raised[0], GitCommandError)

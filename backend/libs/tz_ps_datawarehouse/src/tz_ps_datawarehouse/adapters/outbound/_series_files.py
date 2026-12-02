@@ -34,7 +34,6 @@ _FILE_NAME = re.compile(r"group_(\d+)_(\d+)\.parquet")
 
 
 def calculate_group_count(series_count: int, value_count: int) -> int:
-    """How many files a partition of this size is written as."""
     if series_count <= 1:
         return 1
     wanted = ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES)
@@ -88,12 +87,12 @@ def build_group_plan(
 
 
 def build_document_group_plan(document: Mapping[str, Any]) -> dict[SeriesIdentity, int]:
-    """The group each parquet series of a stored document goes in."""
     return build_group_plan(read_parquet_series_lengths(document))
 
 
 def read_parquet_series_lengths(document: Mapping[str, Any]) -> dict[SeriesIdentity, int]:
-    """Each series this document sent to parquet, and the number of values it holds."""
+    """Only the series the document sent to parquet; an inline one holds its values in the
+    document and lies in no file."""
     lengths: dict[SeriesIdentity, int] = {}
     for parameter in document.get("parameters") or []:
         if parameter.get("form") != "parquet":
