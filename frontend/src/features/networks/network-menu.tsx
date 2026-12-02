@@ -9,6 +9,7 @@ import {
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -83,12 +84,16 @@ export function NetworkMenu({
 		void refresh();
 	};
 
+	const forget = () => {
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		void forgetNetworkOnDelete(project, name);
+	};
+
 	const remove = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
 		} catch (error) {
-			if (isApiNotFound(error))
-				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+			if (isApiNotFound(error)) forget();
 			void refresh();
 			return (
 				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
@@ -96,7 +101,7 @@ export function NetworkMenu({
 		}
 		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
-		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		forget();
 		void refresh();
 	};
 

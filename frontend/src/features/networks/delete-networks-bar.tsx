@@ -9,6 +9,7 @@ import {
 import { type RefObject, useState } from "react";
 import type { DataGridHandle } from "@/components/data-grid";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { DeleteNetworksDialog } from "@/features/networks/delete-networks-dialog";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -51,8 +52,10 @@ export function DeleteNetworksBar({
 		setConfirming((prev) => ({ ...prev, open: false }));
 	const deleteNetwork = useDeleteNetwork({
 		mutation: {
-			onSuccess: (_, { project, name }) =>
-				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]),
+			onSuccess: (_, { project, name }) => {
+				removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+				void forgetNetworkOnDelete(project, name);
+			},
 			onError: (error, { name }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({

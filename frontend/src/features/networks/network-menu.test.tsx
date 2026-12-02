@@ -20,6 +20,7 @@ import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
@@ -267,8 +268,14 @@ test("deleting a network asks once, removes its row and says so", async () => {
 	expect(screen.getByText("Deleted base")).toBeVisible();
 });
 
-test("deleting a network forgets its cached reads, so a new one of that name starts clean", async () => {
+test("deleting a network forgets its cached reads, draft and charts, so a new one of that name starts clean", async () => {
 	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), {
+		baseVersion: "v1",
+		entries: [],
+		series: {},
+	});
+	useChartLists.setState({ lists: { gb: { base: [] } } });
 	server.use(
 		getDeleteNetworkMockHandler(() => {
 			networks = [];
@@ -301,6 +308,11 @@ test("deleting a network forgets its cached reads, so a new one of that name sta
 				String(key).startsWith("/projects/gb/networks/base"),
 		}),
 	).toEqual([]);
+	await draftsSettled();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base")),
+	).toBeUndefined();
+	expect(useChartLists.getState().lists).toEqual({ gb: {} });
 });
 
 test("a refused delete shows the server's detail and keeps the dialog", async () => {

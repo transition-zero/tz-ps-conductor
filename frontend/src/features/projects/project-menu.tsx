@@ -8,6 +8,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -121,6 +122,7 @@ export function ProjectMenuDialogs() {
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
+		void forgetProjectOnDelete(name);
 		void refresh();
 	};
 

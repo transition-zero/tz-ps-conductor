@@ -250,3 +250,20 @@ export function moveProjectChartLists(from: string, to: string) {
 		return networks ? { ...rest, [to]: networks } : rest;
 	});
 }
+
+export function forgetChartList(project: string, name: string) {
+	save((lists) => {
+		const networks = own(lists, project);
+		if (!networks || !own(networks, name)) return lists;
+		const { [name]: _, ...rest } = networks;
+		return { ...lists, [project]: rest };
+	});
+}
+
+export function forgetProjectChartLists(project: string) {
+	save((lists) => {
+		if (!own(lists, project)) return lists;
+		const { [project]: _, ...rest } = lists;
+		return rest;
+	});
+}

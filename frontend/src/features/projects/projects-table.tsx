@@ -19,6 +19,7 @@ import {
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { SelectionBar, SelectionBarAction } from "@/components/selection-bar";
+import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog";
 import { ProjectMenu } from "@/features/projects/project-menu";
@@ -99,8 +100,10 @@ export function ProjectsTable({
 	}>({ open: false, projects: [] });
 	const deleteProject = useDeleteProject({
 		mutation: {
-			onSuccess: (_, { project }) =>
-				removePath(queryClient, getGetProjectQueryKey(project)[0]),
+			onSuccess: (_, { project }) => {
+				removePath(queryClient, getGetProjectQueryKey(project)[0]);
+				void forgetProjectOnDelete(project);
+			},
 			onError: (error, { project }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({
