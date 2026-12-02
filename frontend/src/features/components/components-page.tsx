@@ -774,7 +774,7 @@ export function ComponentsPageCard({
 		[...columns].some((name) => isResultColumn(description.data, name));
 	const inIdentity = (name: string) =>
 		description.data !== undefined &&
-		isIdentity(description.data, identity, name);
+		isIdentity(description.data, identity, listedNames, name);
 	const holdsListedInput = (columns: ReadonlySet<string>) =>
 		[...columns].some((name) => listedNames.has(name) && !inIdentity(name));
 	const knownStatistics = {

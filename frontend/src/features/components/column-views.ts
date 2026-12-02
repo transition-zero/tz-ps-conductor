@@ -142,19 +142,22 @@ export function matchingViews<View extends string>(
 }
 
 /**
- * Whether `name` is among `identity`, or a member of the port family of one: a member no
- * row holds now is not listed, so the grid's identity columns lack it.
+ * Whether `name` is among `identity`, or, where the grid does not list it, a member of
+ * the port family of one: a member no row holds now is not listed, so the grid's identity
+ * columns lack it. A listed member is judged as the grid judges it.
  */
 export const isIdentity = (
 	description: ComponentTypeDescription,
 	identity: ReadonlySet<string>,
+	listed: ReadonlySet<string>,
 	name: string,
 ) =>
 	identity.has(name) ||
-	description.port_families.some(
-		(family) =>
-			identity.has(family.base) && new RegExp(family.pattern).test(name),
-	);
+	(!listed.has(name) &&
+		description.port_families.some(
+			(family) =>
+				identity.has(family.base) && new RegExp(family.pattern).test(name),
+		));
 
 export interface KnownStatistics {
 	// The measure columns the type is offered, once the framework's measures are read.

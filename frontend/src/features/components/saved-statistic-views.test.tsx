@@ -323,6 +323,8 @@ test("Save leaves out a chosen custom statistic the network, once read, does not
 	await open();
 	await userEvent.click(screen.getByRole("button", { name: /^View/ }));
 	const menu = within(await screen.findByRole("menu"));
+	// The statistics read is in once Statistics can be picked.
+	await menu.findByRole("menuitemcheckbox", { name: /^Statistics, / });
 	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save view" }),
@@ -541,4 +543,65 @@ test("a saved Link view of statistics whose port no row holds now is gated as St
 	const item = menu.getByRole("menuitemcheckbox", { name: /^Ports/ });
 	expect(item).toHaveAttribute("aria-disabled", "true");
 	expect(item).toHaveAccessibleDescription("Loading…");
+});
+
+test("before a solve, a saved Link view of an output and a port a row holds can be picked, as the grid shows both", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+				field("p0", { group: "operation", pairedInput: null }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{
+					component_type: "Link",
+					name: "L1",
+					bus0: "Z1",
+					bus1: "Z2",
+					bus2: "Z3",
+				} as ComponentBody,
+			],
+		},
+		outputs: { links: { status: "not_run", values: {}, series: {} } },
+	});
+	localStorage.setItem(
+		STORE,
+		JSON.stringify({
+			state: {
+				views: {
+					"pypsa:links": [
+						{ name: "Ports", columns: ["bus0", "bus1", "bus2", "p0"] },
+					],
+				},
+			},
+			version: 1,
+		}),
+	);
+	await useSavedViews.persist.rehydrate();
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Ports, / }),
+	).not.toHaveAttribute("aria-disabled", "true");
 });

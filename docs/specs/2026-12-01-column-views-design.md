@@ -96,9 +96,9 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   "Delete view" are submenus of the saved views. Ties go to the first in menu order, so a
   saved view with Essential's columns is checked beside Essential and the trigger reads
   Essential.
-- **Store.** One localStorage key, `conductor:column-views`, shaped
-  `{"<framework>:<type>": [{name, columns}]}`, through zustand `persist` with
-  `version: 1` (`use-saved-views.ts`). An entry of another shape, a blank name, or a name
+- **Store.** One localStorage key, `conductor:column-views`, through zustand `persist`
+  (`use-saved-views.ts`), which wraps the views in its envelope:
+  `{"state": {"views": {"<framework>:<type>": [{"name": …, "columns": […]}]}}, "version": 1}`. An entry of another shape, a blank name, or a name
   used before it in any case is left out on read, and is gone from storage once the next
   write in that `<framework>:<type>` scope stores what was read. Views a newer version of the app stored
   are read as none and never written over: a save warns that it was not saved. Storage

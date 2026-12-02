@@ -199,3 +199,47 @@ test("a change to session storage under the same key changes nothing here", () =
 	// Assert
 	expect(result.current).toEqual([{ name: "Refused", columns: ["bus"] }]);
 });
+
+test("a refused save is the one write it tries", () => {
+	// Arrange
+	otherTab({ "pypsa:generators": [{ name: "Kept", columns: ["bus"] }] });
+	const refusing = refuse();
+
+	// Act
+	saveView("pypsa", "generators", "Refused", ["carrier"]);
+
+	// Assert
+	expect(refusing.mock.calls.filter(([key]) => key === STORE)).toHaveLength(1);
+});
+
+test("a storage event while the browser blocks storage changes nothing here", () => {
+	// Arrange
+	const refusing = refuse();
+	saveView("pypsa", "generators", "Refused", ["bus"]);
+	refusing.mockRestore();
+	const { result } = renderHook(() => useTypeViews("pypsa", "generators"));
+	const event = new StorageEvent("storage", {
+		storageArea: sessionStorage,
+		key: STORE,
+		newValue: null,
+	});
+	vi.spyOn(window, "localStorage", "get").mockImplementation(() => {
+		throw new DOMException("Blocked", "SecurityError");
+	});
+	const errors: unknown[] = [];
+	const onError = (error: ErrorEvent) => {
+		errors.push(error.error);
+		error.preventDefault();
+	};
+	window.addEventListener("error", onError);
+
+	// Act
+	act(() => {
+		window.dispatchEvent(event);
+	});
+
+	// Assert
+	window.removeEventListener("error", onError);
+	expect(errors).toEqual([]);
+	expect(result.current).toEqual([{ name: "Refused", columns: ["bus"] }]);
+});
