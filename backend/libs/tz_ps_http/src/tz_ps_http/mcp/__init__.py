@@ -13,7 +13,7 @@ from tz_ps_http.mcp.config import (
 )
 from tz_ps_http.mcp.listener import (
     build_mcp_settings,
-    mcp_own_address,
+    find_mcp_own_address,
     start_mcp_listener,
     stop_mcp_listener,
 )
@@ -36,7 +36,7 @@ __all__ = [
     "is_mcp_on_its_own_port",
     "is_mcp_served",
     "log_unserved_mcp",
-    "mcp_own_address",
+    "find_mcp_own_address",
     "start_mcp_listener",
     "stop_mcp_listener",
     "validate_import_folder",

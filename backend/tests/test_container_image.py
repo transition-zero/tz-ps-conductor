@@ -307,6 +307,10 @@ def _run_entrypoint(
         fake = bin_dir / program
         fake.write_text(_FAKE_SCRIPT, encoding="utf-8")
         fake.chmod(0o755)
+    # The PATH below may hold no python3 where uv installs the only Python.
+    python3 = bin_dir / "python3"
+    python3.write_text(f'#!/bin/sh\nexec "{sys.executable}" "$@"\n', encoding="utf-8")
+    python3.chmod(0o755)
     calls = tmp_path / "calls"
     config_out = tmp_path / "config-out"
     environment = {

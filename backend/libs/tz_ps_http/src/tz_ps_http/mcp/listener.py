@@ -67,7 +67,7 @@ def build_standalone_mcp_app(settings: McpSettings) -> Starlette:
     return Starlette(routes=mcp.routes, lifespan=run_lifespan)
 
 
-def mcp_own_address() -> tuple[str, int] | None:
+def find_mcp_own_address() -> tuple[str, int] | None:
     return (MCP_OWN_HOST, MCP_OWN_PORT) if is_mcp_on_its_own_port() else None
 
 
@@ -86,7 +86,7 @@ def build_mcp_listener(host: str, port: int) -> uvicorn.Server:
 async def start_mcp_listener(host: str, port: int) -> McpListener:
     server = build_mcp_listener(host, port)
     address = f"{host}:{port}"
-    task = asyncio.create_task(server.serve())
+    task = asyncio.create_task(_run_listener(server, address))
     try:
         for _ in range(_LISTENER_START_POLLS):
             if server.started:
@@ -96,7 +96,7 @@ async def start_mcp_listener(host: str, port: int) -> McpListener:
             await asyncio.sleep(_LISTENER_START_PAUSE_SECONDS)
         server.should_exit = True
         await task
-    except Exception:
+    except BaseException:
         await _stop_task(server, task)
         raise
     raise RuntimeError(f"MCP did not listen on {address}")
@@ -106,11 +106,17 @@ async def stop_mcp_listener(listener: McpListener) -> None:
     await _stop_task(listener.server, listener.task)
 
 
-def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> None:
+async def _run_listener(server: uvicorn.Server, address: str) -> None:
+    """uvicorn exits on a port it cannot bind, and a task re-raises ``SystemExit`` out of
+    the event loop, past the API's start-up error reporting."""
     try:
-        task.result()
+        await server.serve()
     except SystemExit as exc:
         raise RuntimeError(f"MCP could not listen on {address}") from exc
+
+
+def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> None:
+    task.result()
     raise RuntimeError(f"MCP stopped before it listened on {address}")
 
 

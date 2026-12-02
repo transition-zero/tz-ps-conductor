@@ -1,8 +1,9 @@
 # Connect an AI client to Conductor
 
 Conductor can serve [MCP](https://modelcontextprotocol.io) to an AI client on the same
-computer. The client then lists, builds, imports and changes your projects and networks,
-and every change it makes is a version in the network's history, as an edit in the app is.
+computer. The client then lists, builds, imports and changes your projects and networks.
+When Conductor keeps version history, every change it makes is a version in the network's
+history, as an edit in the app is.
 
 MCP is off until you turn it on. It has no sign-in, so it must answer only on this
 computer. A request from a web page on another origin is refused.
@@ -109,7 +110,7 @@ The image runs the server inside a container, which is a machine of its own.
   no sign-in:
 
   ```bash
-  docker run --rm -p 8080:8080 -p 127.0.0.1:8081:8081 \
+  docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 \
     -v "$HOME/conductor-docker:/data" tz-ps-conductor
   ```
 

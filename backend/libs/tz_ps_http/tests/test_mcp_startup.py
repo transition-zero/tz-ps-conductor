@@ -128,6 +128,29 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     assert on_its_own_port.headers["content-type"].startswith("text/event-stream")
 
 
+def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps({"storage": {"root_path": str(tmp_path / "root")}, "mcp": {"enabled": True}}),
+    )
+    clear_dependencies()
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        taken.listen()
+        port = taken.getsockname()[1]
+        app = build_app(mcp_own_address=("127.0.0.1", port))
+
+        # Act
+        with pytest.raises(RuntimeError) as raised, TestClient(app):
+            pass
+
+    # Assert
+    assert f"MCP could not listen on 127.0.0.1:{port}" in str(raised.value)
+
+
 def _free_port() -> int:
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))

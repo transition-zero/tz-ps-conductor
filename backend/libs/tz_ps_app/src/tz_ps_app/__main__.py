@@ -18,7 +18,7 @@ import uvicorn
 from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
-from tz_ps_http.mcp import MCP_OWN_PORT, is_mcp_on_its_own_port, is_mcp_served, mcp_own_address
+from tz_ps_http.mcp import MCP_OWN_PORT, find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -168,7 +168,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         app = build_app(
             allowed_origins=http_server.allowed_origins,
             serves_mcp=serves_mcp,
-            mcp_own_address=mcp_own_address(),
+            mcp_own_address=find_mcp_own_address(),
         )
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
