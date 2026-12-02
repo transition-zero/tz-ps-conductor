@@ -3,14 +3,13 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from pathlib import Path
 from typing import Any
 
 import pytest
 import yaml
+from tz_ps_testing.paths import REPOSITORY
 
-_REPO = Path(__file__).parents[2]
-_SCRIPT = _REPO / "backend" / "ci_scripts" / "ci_areas.py"
+_SCRIPT = REPOSITORY / "backend" / "ci_scripts" / "ci_areas.py"
 _NONE = {
     "common": False,
     "postgresql": False,
@@ -107,7 +106,7 @@ def test_a_labelled_run_runs_only_what_the_label_adds(
 
 
 def _jobs(workflow: str) -> dict[str, Any]:
-    text = (_REPO / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
+    text = (REPOSITORY / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
     jobs: dict[str, Any] = yaml.safe_load(text)["jobs"]
     return jobs
 

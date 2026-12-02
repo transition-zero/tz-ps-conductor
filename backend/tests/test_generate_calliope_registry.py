@@ -12,6 +12,7 @@ from pathlib import Path
 from types import ModuleType
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _SCRIPT = Path(__file__).parents[1] / "ci_scripts" / "generate_calliope_registry.py"
 
@@ -265,7 +266,7 @@ def test_the_committed_artefact_agrees_with_both_pins() -> None:
 def test_the_drift_job_carries_no_condition() -> None:
     import yaml
 
-    workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend-drift.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
 
     job = jobs.get("calliope-registry-drift")

@@ -44,7 +44,7 @@ concurrency:
   group: >-
     backend-${{ github.event_name == 'pull_request'
     && format('pr-{0}-{1}', github.event.pull_request.number,
-    github.event.action == 'labeled' && github.event.label.name || 'run')
+    github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'run')
     || github.ref }}
   cancel-in-progress: true
 
@@ -100,7 +100,8 @@ jobs:
       grammar_drift: ${{ steps.choose.outputs.grammar_drift }}
     steps:
       # A PR checks out the merge commit, whose first parent is the base, so the two
-      # commits are enough to diff the PR's changes.
+      # commits are enough to diff the PR's changes. `--no-renames` lists a moved file's
+      # old path too, so a file moved out of an area still runs that area's jobs.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
@@ -116,7 +117,7 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [[ $EVENT == pull_request ]]; then
-            git diff --name-only HEAD^1 HEAD
+            git diff --no-renames --name-only HEAD^1 HEAD
           fi | python3 backend/ci_scripts/ci_areas.py \
             --event "$EVENT" --action "$ACTION" --label "$LABEL" --labels "$LABELS" \
             | tee -a "$GITHUB_OUTPUT"

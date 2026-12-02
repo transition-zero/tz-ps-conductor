@@ -21,6 +21,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 REGISTRY = (
     Path(__file__).resolve().parents[1]
@@ -283,7 +284,7 @@ class TestTheDriftCheck:
     def test_the_drift_check_runs_in_ci(self) -> None:
         import yaml
 
-        workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend-drift.yml"
+        workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
         jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
 
         job = jobs.get("pypsa-registry-drift")
