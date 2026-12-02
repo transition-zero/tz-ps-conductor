@@ -298,6 +298,7 @@ test("an output's series is read from the results, takes no edit and says why", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -332,6 +333,7 @@ test("a statistic is shown short, with float noise as 0, and in full on hover", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -363,6 +365,7 @@ test("a statistic's hover shows every digit, even when the tile shows them all",
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -941,6 +944,7 @@ test("an output whose run cannot be read still shows its values", async () => {
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -1445,13 +1449,14 @@ test("after a save that changes nothing, a series it cleared from the draft clos
 	);
 }, 15_000);
 
-test("Close leaves focus where it is when the output's column is hidden with the results", async () => {
+test("Close leaves focus where it is when the output's column is hidden", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -1460,11 +1465,21 @@ test("Close leaves focus where it is when the output's column is hidden with the
 	await open();
 	await user.click(chip("Z2 wind", "p"));
 	await within(await panel()).findByRole("grid");
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	const toggleP = async () => {
+		await user.click(screen.getByRole("button", { name: "Columns" }));
+		await user.click(
+			within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+				"checkbox",
+				{ name: "Show P" },
+			),
+		);
+		await user.keyboard("{Escape}");
+	};
+	await toggleP();
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Close" }));
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	await toggleP();
 	await screen.findByTestId(gridTestId.cell("Z2 wind", "p"));
 
 	// Assert
@@ -2274,6 +2289,7 @@ test("an output's panel closes when the draft edits its row, as its chip goes", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,

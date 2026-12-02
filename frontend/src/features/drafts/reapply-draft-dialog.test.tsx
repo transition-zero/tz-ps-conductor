@@ -3184,6 +3184,9 @@ test("an Apply that read the new version without its results leaves the grid's r
 				series: {},
 			},
 		},
+		columns: {
+			generators: [...FIELDS.map((each) => each.name), "p_nom_opt"],
+		},
 	});
 	let reads = 0;
 	server.use(

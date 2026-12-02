@@ -28,6 +28,7 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@/ui/resizable";
+import { useToastContainer } from "@/ui/toast";
 
 export function MapPane({
 	project,
@@ -56,6 +57,7 @@ export function MapPane({
 	const height = useMapLayout((state) => state.height);
 	const mapPanel = useRef<PanelImperativeHandle | null>(null);
 	const tablePanel = useRef<PanelImperativeHandle | null>(null);
+	useToastContainer(full ? section : undefined);
 	return (
 		<section
 			ref={section}

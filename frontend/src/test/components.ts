@@ -142,6 +142,7 @@ export function arrange({
 	constraints = [],
 	versionConstraints = constraints,
 	timesteps = [],
+	columns = {},
 }: {
 	framework?: string;
 	types?: ComponentTypeSummary[];
@@ -174,7 +175,15 @@ export function arrange({
 	constraints?: Constraint[];
 	versionConstraints?: Constraint[];
 	timesteps?: string[];
+	// By url token: a column choice stored as a person's, as outputs show only by one.
+	columns?: Record<string, string[]>;
 } = {}) {
+	for (const [token, names] of Object.entries(columns)) {
+		localStorage.setItem(
+			`conductor.columns.${framework}/${token}`,
+			JSON.stringify(names),
+		);
+	}
 	const network = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -290,6 +299,8 @@ export function arrange({
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
+	// What a read with no `version` answers.
+	return network;
 }
 
 export function field(

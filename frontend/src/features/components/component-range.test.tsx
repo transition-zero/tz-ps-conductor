@@ -2893,7 +2893,7 @@ test("a menu Paste whose read ends after a column was shown between its columns 
 	expect(await stored()).toBeUndefined();
 });
 
-test("a menu Paste whose read ends after Results was turned off still writes", async () => {
+test("a menu Paste whose read ends after an output column is hidden still writes", async () => {
 	// Arrange
 	withOutputTicks();
 	const user = userEvent.setup();
@@ -2901,7 +2901,14 @@ test("a menu Paste whose read ends after Results was turned off still writes", a
 	const resolve = heldRead();
 	const menu = await rightClick("Z1 gas", "p_nom");
 	await user.click(menu.getByRole("menuitem", { name: /^Paste/ }));
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	await user.click(screen.getByRole("button", { name: "Columns" }));
+	await user.click(
+		within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+			"checkbox",
+			{ name: "Show Committed" },
+		),
+	);
+	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
 			screen.queryByTestId(gridTestId.cell("Z1 gas", "committed")),
@@ -3048,25 +3055,26 @@ test("the menu shows Space beside Untick when every true/false cell is ticked", 
 	);
 });
 
+const OUTPUT_TICKS = [
+	...FIELDS,
+	field("p_nom_extendable", {
+		group: "capacity",
+		value_type: "bool",
+		default: false,
+		rank: 4,
+	}),
+	field("committed", {
+		group: "capacity",
+		value_type: "bool",
+		rank: 5,
+		pairedInput: "p_nom_extendable",
+	}),
+];
+
 function withOutputTicks() {
 	arrange({
-		fields: {
-			generators: [
-				...FIELDS,
-				field("p_nom_extendable", {
-					group: "capacity",
-					value_type: "bool",
-					default: false,
-					rank: 4,
-				}),
-				field("committed", {
-					group: "capacity",
-					value_type: "bool",
-					rank: 5,
-					pairedInput: "p_nom_extendable",
-				}),
-			],
-		},
+		fields: { generators: OUTPUT_TICKS },
+		columns: { generators: OUTPUT_TICKS.map((each) => each.name) },
 		rows: {
 			generators: [Z1_GAS, { ...Z2_WIND, p_nom_extendable: true }, Z3_SOLAR],
 		},
@@ -3255,6 +3263,7 @@ test.each([
 			fields: { generators: WITH_RESULTS },
 			rows: { generators: GENERATORS },
 			outputs: { generators: SOLVED },
+			columns: { generators: WITH_RESULTS.map((each) => each.name) },
 		});
 		const user = userEvent.setup();
 		await open();
@@ -3670,6 +3679,7 @@ test("a Results cell's warning names the row below that the cell is in", async (
 		fields: { generators: WITH_RESULTS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: WITH_RESULTS.map((each) => each.name) },
 	});
 	const user = userEvent.setup();
 	await open();
