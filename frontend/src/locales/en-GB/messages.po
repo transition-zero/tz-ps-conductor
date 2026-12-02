@@ -3073,6 +3073,7 @@ msgstr "Component type"
 
 #: src/features/components/type-list.tsx
 #: src/features/map/map-table.tsx
+#: src/features/palette/command-palette.tsx
 msgid "Component types"
 msgstr "Component types"
 
@@ -3082,6 +3083,7 @@ msgid "components"
 msgstr "components"
 
 #: src/features/networks/network-facts.tsx
+#: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
 #: src/features/shell/network-tabs.tsx
 msgid "Components"

@@ -1,4 +1,5 @@
 import { onlineManager } from "@tanstack/react-query";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model";
 import { getListNetworksQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -26,6 +27,8 @@ import {
 	test,
 	vi,
 } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { arrange, NETWORK } from "@/test/components";
 import {
 	act,
 	fireEvent,
@@ -2274,4 +2277,115 @@ test("inside gb, its networks failing to load says so at once even where the app
 			group("In gb").getByText("Couldn't load this project's networks."),
 		).toBeVisible(),
 	);
+});
+
+function arrangeComponents() {
+	const rows: Record<string, string[]> = {
+		buses: ["NI North", "NI South", "Scotland"],
+		generators: ["NI gas", "Wales wind"],
+	};
+	arrange({
+		rows: Object.fromEntries(
+			Object.entries(rows).map(([type, names]) => [
+				type,
+				names.map((name) => ({ component_type: type, name })),
+			]),
+		),
+	});
+	const asked: string[] = [];
+	server.use(
+		getListComponentsMockHandler(({ params, request }) => {
+			const search = new URL(request.url).searchParams;
+			const prefix = search.get("name_prefix");
+			if (prefix !== null) asked.push(`${String(params.type)}:${prefix}`);
+			const items = (rows[String(params.type)] ?? [])
+				.filter((name) =>
+					name.toLowerCase().startsWith((prefix ?? "").toLowerCase()),
+				)
+				.map((name) => ({ component_type: String(params.type), name }));
+			return {
+				version_id: "v7",
+				items,
+				total: items.length,
+				limit: null,
+				offset: 0,
+			};
+		}),
+	);
+	return asked;
+}
+
+test("in a network, a type's name then a prefix finds that type's components alone", async () => {
+	// Arrange
+	const asked = arrangeComponents();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses", "NI SouthBuses"]),
+	);
+	expect(new Set(asked)).toEqual(new Set(["buses:NI"]));
+});
+
+test("in a network, a prefix alone searches every type it holds, and a type's name offers its table", async () => {
+	// Arrange
+	arrangeComponents();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI NorthBuses", "NI SouthBuses", "NI gasGenerators"]),
+	);
+
+	// Act
+	await userEvent.clear(dialog.getByRole("combobox"));
+	await userEvent.type(dialog.getByRole("combobox"), "gen");
+
+	// Assert
+	const types = within(
+		await dialog.findByRole("group", { name: "Component types" }),
+	);
+	expect(types.getByRole("option").textContent).toBe("Generators20");
+});
+
+test("picking a component opens its type's table with its name cell focused", async () => {
+	// Arrange
+	arrangeComponents();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+
+	// Act
+	await userEvent.click(await found.findByRole("option", { name: /NI South/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`),
+	);
+	const cell = await screen.findByTestId(gridTestId.cell("NI South", "name"));
+	await waitFor(() => expect(cell).toHaveFocus());
 });

@@ -5,7 +5,9 @@ import {
 	useQuery,
 } from "@tanstack/react-query";
 import { useNavigate, useParams } from "@tanstack/react-router";
+import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
+	ComponentTypeSummary,
 	Network,
 	NetworkSummary,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -16,6 +18,7 @@ import {
 	getListNetworksQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryOptions } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type ReactNode,
 	type RefObject,
@@ -23,17 +26,25 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { useSaveVersion } from "@/features/drafts/use-save-version";
 import { recentProjectsQueryOptions } from "@/features/home/recent-projects";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { LastSolveDot } from "@/features/networks/last-solve-dot";
 import { useLastSolveWords } from "@/features/networks/use-last-solve-words";
 import { useNewNetwork } from "@/features/networks/use-new-network";
-import { filterByName, lastUpdatedFirst } from "@/features/networks/utils";
+import {
+	filterByName,
+	lastUpdatedFirst,
+	networkOverviewQueryOptions,
+	typeLabel,
+} from "@/features/networks/utils";
 import {
 	forgetNetworks,
 	readRecentNetworks,
 	same,
 } from "@/features/palette/recent-networks";
 import { useSpinDelay } from "@/features/palette/use-spin-delay";
+import { namesType, scopeSearch } from "@/features/palette/utils";
 import { useNewProject } from "@/features/projects/use-new-project";
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -144,9 +155,10 @@ function CommandPaletteBody({
 }: {
 	onPick: (opensDialog: boolean) => void;
 }) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
-	const { project } = useParams({ strict: false });
+	const { project, name: networkName } = useParams({ strict: false });
+	const inNetwork = project !== undefined && networkName !== undefined;
 	const [query, setQuery] = useState("");
 	const needle = query.trim();
 	const typing = needle !== "";
@@ -244,6 +256,46 @@ function CommandPaletteBody({
 		),
 	);
 
+	const network = useQuery({
+		...networkOverviewQueryOptions(project ?? "", networkName ?? ""),
+		enabled: inNetwork,
+		retry: false,
+	});
+	const declared = useQuery({
+		...getListFrameworkComponentTypesQueryOptions(
+			network.data?.framework ?? "",
+		),
+		enabled: network.data !== undefined,
+		retry: false,
+	});
+	const held =
+		network.data && declared.data
+			? declared.data.items
+					.filter(
+						({ url_token }) =>
+							network.data.component_counts?.[url_token] !== undefined,
+					)
+					.sort(
+						(a, b) =>
+							a.display.section.rank - b.display.section.rank ||
+							a.display.rank - b.display.rank,
+					)
+			: undefined;
+	const scope = scopeSearch(searched, held ?? []);
+	// shortcut: one prefix read per held type, as the API has no search across types;
+	// add a server-side search once a network holds enough types for this to be slow.
+	const components = useQueries({
+		queries: (inNetwork && searched !== "" ? scope.types : []).map((type) => ({
+			...getListComponentsQueryOptions(
+				project ?? "",
+				networkName ?? "",
+				type.url_token,
+				{ name_prefix: scope.prefix, limit: LIMIT },
+			),
+			retry: false,
+		})),
+	});
+
 	const networkItem = (network: Network | NetworkSummary): Row => ({
 		value: JSON.stringify(["network", network.project, network.name]),
 		content: <NetworkRow network={network} />,
@@ -263,6 +315,53 @@ function CommandPaletteBody({
 		),
 		run: () =>
 			navigate({ to: "/projects/$project", params: { project: name } }),
+	});
+	const typeItem = (type: ComponentTypeSummary): Row => ({
+		value: JSON.stringify(["type", type.url_token]),
+		content: (
+			<>
+				<ComponentGlyph glyph={type.display.glyph} />
+				<span className="min-w-0 truncate">{typeLabel(type.url_token)}</span>
+				<span className="text-sm text-muted-foreground tabular-nums">
+					{i18n.number(network.data?.component_counts?.[type.url_token] ?? 0)}
+				</span>
+			</>
+		),
+		run: () =>
+			navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params: {
+					project: project ?? "",
+					name: networkName ?? "",
+					type: type.url_token,
+				},
+			}),
+	});
+	const componentItem = (type: ComponentTypeSummary, component: string) => ({
+		value: JSON.stringify(["component", type.url_token, component]),
+		content: (
+			<>
+				<ComponentGlyph glyph={type.display.glyph} />
+				<span className="min-w-0 truncate">{component}</span>
+				<span className="min-w-0 truncate text-sm text-muted-foreground">
+					{typeLabel(type.url_token)}
+				</span>
+			</>
+		),
+		run: () => {
+			const params = {
+				project: project ?? "",
+				name: networkName ?? "",
+				type: type.url_token,
+			};
+			useSaveVersion
+				.getState()
+				.goTo({ ...params, key: component, field: "name" });
+			navigate({
+				to: "/projects/$project/networks/$name/components/$type",
+				params,
+			});
+		},
 	});
 	const searchFailed = t`Search failed. Keep typing to retry.`;
 	const served = <T,>(result: UseQueryResult<T>, rows: (data: T) => Row[]) => {
@@ -330,8 +429,46 @@ function CommandPaletteBody({
 			: all.sort(lastUpdatedFirst).slice(0, LIMIT).map(networkItem);
 	};
 
+	const componentGroups = (): Group[] => {
+		if (network.isError || declared.isError) return [];
+		const found = components.every(
+			(result) => result.data !== undefined || result.isError,
+		)
+			? components.flatMap((result, at) => {
+					const type = scope.types[at];
+					return type === undefined
+						? []
+						: (result.data?.items ?? []).map(({ name }) =>
+								componentItem(type, name),
+							);
+				})
+			: undefined;
+		const pending =
+			held === undefined ||
+			!settled ||
+			components.some((result) => result.isFetching);
+		return [
+			{
+				heading: t`Component types`,
+				placeholders: 2,
+				rows: held?.filter((type) => namesType(type, needle)).map(typeItem),
+			},
+			{
+				heading: t`Components`,
+				placeholders: 4,
+				withProject: true,
+				rows: pending && !found?.length ? undefined : found?.slice(0, LIMIT),
+				failed:
+					!found?.length && components.some((result) => result.isError)
+						? searchFailed
+						: undefined,
+			},
+		];
+	};
+
 	const groups: Group[] = [];
 	if (typing) {
+		if (inNetwork) groups.push(...componentGroups());
 		if (project === undefined)
 			groups.push({
 				heading: t`Networks`,
@@ -442,7 +579,11 @@ function CommandPaletteBody({
 	];
 
 	const spinning = useSpinDelay(
-		typing && (local.isFetching || networks.isFetching || projects.isFetching),
+		typing &&
+			(local.isFetching ||
+				networks.isFetching ||
+				projects.isFetching ||
+				components.some((result) => result.isFetching)),
 	);
 
 	// cmdk selects its first item on every search and mount, even under a group still
