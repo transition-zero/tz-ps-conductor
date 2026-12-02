@@ -26,7 +26,7 @@ from tz_ps_conductor.dependencies import build_logging_config
 
 SeriesByToken = dict[str, dict[str, dict[str, list[Any]]]]
 
-_READ_COMPONENTS: tuple[dict[str, Any], ...] = (
+READ_COMPONENTS: tuple[dict[str, Any], ...] = (
     {"component_type": "Bus", "name": "zone_1"},
     {"component_type": "Generator", "name": "gas", "bus": "zone_1", "p_nom": 100.0},
     {"component_type": "Generator", "name": "wind", "bus": "zone_1", "p_nom": 50.0},
@@ -88,7 +88,7 @@ def _(
     series_read_context.timesteps = [f"t{index}" for index in range(count)]
     create_project(client, project)
     create_network(client, project, "baseline", timesteps=series_read_context.timesteps)
-    add_components(client, _READ_COMPONENTS, project, "baseline")
+    add_components(client, READ_COMPONENTS, project, "baseline")
 
 
 @when("every series of the read network is written")
@@ -213,18 +213,19 @@ def _(
 
 
 def _assert_names_version(context: LifecycleContext, version_id: str) -> None:
+    """The ETag digests more than the version, so the body is where the version is read."""
     assert context.response is not None
     assert _body(context)["version_id"] == version_id, _body(context)
-    assert context.response.headers["ETag"] == f'"{version_id}"'
+    assert context.response.headers["ETag"] != f'"{version_id}"'
 
 
-@then("the read names the network's current version, in its body and its ETag")
+@then("the read names the network's current version in its body, not in its ETag")
 def _(lifecycle_context: LifecycleContext) -> None:
     current = get(_client(lifecycle_context), network_url("acme", "baseline")).json()
     _assert_names_version(lifecycle_context, current["version_id"])
 
 
-@then("the read names the remembered version, in its body and its ETag")
+@then("the read names the remembered version in its body, not in its ETag")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.version_id, "no version was remembered"
     _assert_names_version(lifecycle_context, lifecycle_context.version_id)

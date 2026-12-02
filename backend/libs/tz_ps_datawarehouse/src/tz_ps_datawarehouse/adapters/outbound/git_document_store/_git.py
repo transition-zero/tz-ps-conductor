@@ -36,7 +36,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple, NoReturn
+from typing import IO, Any, NamedTuple, NoReturn
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -1018,11 +1018,12 @@ def extract_series(
     superset is safe and a subset is not.
     """
     dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
+    entries = []
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
-        if wanted is not None and parse_partition_pair(relative) not in wanted:
-            continue
-        extract_blob(root, commit_sha, path, dataset.build_path(relative))
+        if wanted is None or parse_partition_pair(relative) in wanted:
+            entries.append((path, dataset.build_path(relative)))
+    _extract_blobs(root, commit_sha, entries)
     return dataset
 
 
@@ -1315,10 +1316,67 @@ def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> St
     )
 
 
-def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
-    write_git_output(
-        ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
-    )
+_BATCH = ["cat-file", "--batch"]
+
+_BLOB_CHUNK_BYTES = 1024 * 1024
+"""What one read off git's pipe takes, so no partition is held whole in this process."""
+
+
+def _extract_blobs(root: Path, commit_sha: str, entries: Sequence[tuple[str, Path]]) -> None:
+    """Each named entry of the commit written to its own path, through one
+    ``cat-file --batch`` process rather than one process for each entry.
+
+    Each name is written and its blob read back before the next is written, so neither
+    git's input pipe nor its output pipe can fill while this process waits on the other.
+    """
+    if not entries:
+        return
+    with subprocess.Popen(
+        _build_git_command(_BATCH),
+        cwd=root,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as process:
+        assert process.stdin is not None and process.stdout is not None
+        logger.debug(
+            "extracting %d blob(s) of %s through one git %s",
+            len(entries),
+            commit_sha,
+            " ".join(_BATCH),
+        )
+        for entry_name, destination in entries:
+            process.stdin.write(f"{commit_sha}:{entry_name}\n".encode())
+            process.stdin.flush()
+            _write_one_blob(process.stdout, destination, entry_name)
+        process.stdin.close()
+        stderr = process.stderr.read() if process.stderr is not None else b""
+    _raise_when_git_failed(_BATCH, process.returncode, stderr)
+
+
+def _write_one_blob(stream: IO[bytes], destination: Path, entry_name: str) -> None:
+    """One blob of a ``cat-file --batch`` stream: a header line of the object, its type and
+    its size, then that many bytes and a newline."""
+    header = stream.readline().split()
+    if len(header) != 3:
+        raise_logged(
+            logger,
+            GitCommandError(
+                _BATCH, 0, f"{entry_name}: {b' '.join(header).decode() or 'no header'}"
+            ),
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    remaining = int(header[2])
+    with destination.open("wb") as sink:
+        while remaining:
+            chunk = stream.read(min(remaining, _BLOB_CHUNK_BYTES))
+            if not chunk:
+                raise_logged(
+                    logger, GitCommandError(_BATCH, 0, f"{entry_name}: the blob stopped short")
+                )
+            sink.write(chunk)
+            remaining -= len(chunk)
+    stream.read(1)
 
 
 UNBORN = "0" * 40

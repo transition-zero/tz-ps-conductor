@@ -742,8 +742,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _publish_onto_held_partitions(self, key: NetworkKey, save: _Save, commit_sha: str) -> None:
         """Call under ``self._mirror.hold(key)``. The mirror keeps its own partitions only
-        while it holds the parent: one a failed publish left behind holds other numbers,
-        so it takes the whole commit instead."""
+        while it holds the parent: one a failed publish left behind holds other numbers, and
+        one written under another inline limit holds inline what this document sends to
+        parquet, so either way it takes the whole commit instead."""
         project, name = _build_segments(key)
         ref = _git.build_network_mirror_ref(project, name)
         published = _git.find_mirror_publish(self._root, ref)
@@ -759,6 +760,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         mtime_ns = self._mirror.save_network_onto_held_partitions(
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
+        if mtime_ns is None:
+            self._publish_version(key, project, name, commit_sha)
+            return
         _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
 
     def _read_refs_of(

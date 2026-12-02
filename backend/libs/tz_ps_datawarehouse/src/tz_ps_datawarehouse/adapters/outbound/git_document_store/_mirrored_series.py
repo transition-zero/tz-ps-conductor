@@ -182,21 +182,34 @@ def _build_mirrored_series(
     return MirroredSeries(document, stored, root, project_segment, name_segment, published)
 
 
-def _holds_every_partition_of(
-    stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
-) -> bool:
-    """Whether the mirror holds a file for each partition its own document sends to
-    parquet, and wrote each file before the record that names it.
+def holds_every_partition_named(stored: StoredSeries, document: dict[str, Any]) -> bool:
+    """Whether ``stored`` holds a file for each partition ``document`` sends to parquet.
 
     A pair says it for every series in it: each series of a version is as long as that
     version's timesteps, and the inline limit reads that one length, so one partition's
     series are all inline or all in parquet."""
+    return _list_partitions_named(document) <= _list_partitions_held(stored, stored.list_files())
+
+
+def _holds_every_partition_of(
+    stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
+) -> bool:
+    """``holds_every_partition_named``, and each file written before the record that names
+    it."""
     files = stored.list_files()
-    held = {parse_partition_pair(stored.build_relative_name(file)) for file in files}
-    named = {
+    return _list_partitions_named(document) <= _list_partitions_held(
+        stored, files
+    ) and _is_written_before_the_record(files, published)
+
+
+def _list_partitions_named(document: dict[str, Any]) -> set[tuple[str, str]]:
+    return {
         (identity.component_type, identity.attribute) for identity in list_parquet_series(document)
     }
-    return named <= held and _is_written_before_the_record(files, published)
+
+
+def _list_partitions_held(stored: StoredSeries, files: Sequence[Path]) -> set[tuple[str, str]]:
+    return {parse_partition_pair(stored.build_relative_name(file)) for file in files}
 
 
 def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublish) -> bool:

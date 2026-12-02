@@ -86,6 +86,7 @@ from tests.steps.series_csv import *  # noqa: F401, F403
 from tests.steps.series_index import *  # noqa: F401, F403
 from tests.steps.series_items import *  # noqa: F401, F403
 from tests.steps.series_patch import *  # noqa: F401, F403
+from tests.steps.series_read_revalidation import *  # noqa: F401, F403
 from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403

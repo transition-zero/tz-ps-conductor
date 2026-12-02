@@ -217,14 +217,14 @@ def _flatten(series: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-@then("every page answers 200 and names the network's current version, in its body and its ETag")
+@then("every page answers 200 and names the network's current version in its body")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     current = _current_version(lifecycle_context)
     assert output_series_context.pages, "no page was read"
     for page in output_series_context.pages:
         assert page.status_code == 200, page.text
         assert page.json()["version_id"] == current
-        assert page.headers["ETag"] == f'"{current}"'
+        assert page.headers["ETag"] != f'"{current}"'
 
 
 @then("the pages joined hold exactly the series the results hold")
@@ -281,13 +281,20 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response.headers["ETag"] == f'"{lifecycle_context.version_id}"'
 
 
+_CACHEABLE_FOR_GOOD = "private, max-age=31536000, immutable"
+
+
 @then("the response is cacheable for good")
 def _(lifecycle_context: LifecycleContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"
-    assert (
-        lifecycle_context.response.headers["Cache-Control"]
-        == "private, max-age=31536000, immutable"
-    )
+    assert lifecycle_context.response.headers["Cache-Control"] == _CACHEABLE_FOR_GOOD
+
+
+@then("the response is not cacheable for good")
+def _(lifecycle_context: LifecycleContext) -> None:
+    """A refusal carries no cache policy at all, which is not cacheable for good either."""
+    assert lifecycle_context.response is not None, "no request has been sent"
+    assert lifecycle_context.response.headers.get("Cache-Control") != _CACHEABLE_FOR_GOOD
 
 
 @then("the earlier output read was cacheable for good only if its version id was not given again")
@@ -295,14 +302,8 @@ def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesCo
     earlier = output_series_context.earlier
     assert earlier is not None, "no earlier read was kept"
     if _current_version(lifecycle_context) != lifecycle_context.version_id:
-        assert earlier.headers.get("Cache-Control") == "private, max-age=31536000, immutable"
+        assert earlier.headers.get("Cache-Control") == _CACHEABLE_FOR_GOOD
         return
-    assert "Cache-Control" not in earlier.headers
+    assert earlier.headers.get("Cache-Control") == "no-cache"
     assert lifecycle_context.response is not None, "no request has been sent"
     assert lifecycle_context.response.status_code == 200, lifecycle_context.response.text
-
-
-@then("the response sets no cache policy")
-def _(lifecycle_context: LifecycleContext) -> None:
-    assert lifecycle_context.response is not None, "no request has been sent"
-    assert "Cache-Control" not in lifecycle_context.response.headers

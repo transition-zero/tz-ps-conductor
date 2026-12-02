@@ -1377,46 +1377,34 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self,
-        name: str,
-        *,
-        version_id: VersionId,
-        url_tokens: Collection[str] = (),
-        component_names: Collection[str] = (),
+        self, name: str, index: SeriesIndex
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
-        component name, with any that is not a finite number left out. It reads no
-        longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
-        it as they narrow ``get_output_series_index``, which it raises what it raises."""
-        index = self.get_output_series_index(
-            name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
-        )
+        component name, with any that is not a finite number left out.
+
+        ``index`` is the version's output series index, as ``get_output_series_index``
+        answers it, narrowed however the caller narrowed it: the series it lists that hold
+        one value are the series this reads. One staging write covers every attribute, and
+        its window keeps the first timestep alone, so this reads one number for each series
+        the write touches and loads no network.
+        """
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
-        names_by_type_and_attribute: dict[tuple[str, str], list[str]] = {}
-        for held in index.series:
-            declared = spellings.find_declared_type(held.identity.component_type)
-            if held.length == 1 and declared is not None:
-                key = (declared.url_token, held.identity.attribute)
-                names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
-        key = NetworkKey(project=self.name, name=name)
-        found: dict[str, dict[str, dict[str, float]]] = {}
-        for (url_token, attribute), names in names_by_type_and_attribute.items():
-            read = self._read_series_through_staging(
-                key,
-                index.record,
-                version_id,
-                url_tokens=(url_token,),
-                attributes=(attribute,),
-                component_names=names,
-                offset=0,
-                limit=None,
-                staging_id=None,
-                are_outputs=True,
-            )
-            for token, by_attribute in read.read_finite_single_values().items():
-                for held_attribute, by_component in by_attribute.items():
-                    found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
-        return found
+        wanted = _list_single_value_series(index, spellings)
+        if not wanted:
+            return {}
+        read = self._read_series_through_staging(
+            NetworkKey(project=self.name, name=name),
+            index.record,
+            index.record.version.version_id,
+            url_tokens=sorted({token for token, _, _ in wanted}),
+            attributes=sorted({attribute for _, attribute, _ in wanted}),
+            component_names=sorted({component for _, _, component in wanted}),
+            offset=0,
+            limit=1,
+            staging_id=None,
+            are_outputs=True,
+        )
+        return _build_wanted_single_values(read.read_finite_single_values(), wanted)
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status
@@ -2031,6 +2019,43 @@ def _build_narrowed_index(
         index,
         series=tuple(held for held in index.series if selection.is_selected(held.identity)),
     )
+
+
+_SeriesKey = tuple[str, str, str]
+"""The url token, the attribute and the component name of one series."""
+
+
+def _list_single_value_series(
+    index: SeriesIndex, spellings: ComponentTypeSpellings
+) -> set[_SeriesKey]:
+    """Each series of ``index`` that holds one value. A series whose component type the
+    framework no longer declares has no url token to be keyed by, so it is left out, as a
+    series read leaves it out."""
+    return {
+        (declared.url_token, held.identity.attribute, held.identity.component_name)
+        for held in index.series
+        if held.length == 1
+        and (declared := spellings.find_declared_type(held.identity.component_type)) is not None
+    }
+
+
+def _build_wanted_single_values(
+    answered: dict[str, dict[str, dict[str, float]]], wanted: set[_SeriesKey]
+) -> dict[str, dict[str, dict[str, float]]]:
+    """One staging write names every url token, attribute and component name at once, so
+    the window's first value of a longer series reaches ``answered`` too; ``wanted`` is the
+    set of series the index named as holding one value."""
+    kept: dict[str, dict[str, dict[str, float]]] = {}
+    for token, by_attribute in answered.items():
+        for attribute, by_component in by_attribute.items():
+            found = {
+                component: value
+                for component, value in by_component.items()
+                if (token, attribute, component) in wanted
+            }
+            if found:
+                kept.setdefault(token, {})[attribute] = found
+    return kept
 
 
 def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
