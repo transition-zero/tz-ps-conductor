@@ -472,6 +472,7 @@ def _(lifecycle_context: LifecycleContext) -> None:
     lifecycle_context.project_updated_at = body["updated_at"]
 
 
+@given("the clock passes a whole second")
 @when("the clock passes a whole second")
 def _() -> None:
     time.sleep(1.0 - time.time() % 1.0 + 0.01)

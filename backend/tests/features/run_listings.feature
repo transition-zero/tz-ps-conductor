@@ -35,7 +35,7 @@ Feature: Listing runs, by network and a page at a time
   Scenario: A network created under a deleted network's name lists none of its runs
     Given a run of "acme"/"baseline" is submitted as "deleted network's"
     And network "baseline" of project "acme" is deleted
-    And the clock has passed into a later second
+    And the clock passes a whole second
     And network "baseline" of project "acme" holds the dispatch components
     And a run of "acme"/"baseline" is submitted as "new network's"
     When the runs are listed with "project=acme&network=baseline"
@@ -46,7 +46,7 @@ Feature: Listing runs, by network and a page at a time
   Scenario: A network created under a deleted network's name lists no run until it has one
     Given a run of "acme"/"baseline" is submitted as "deleted network's"
     And network "baseline" of project "acme" is deleted
-    And the clock has passed into a later second
+    And the clock passes a whole second
     And network "baseline" of project "acme" holds the dispatch components
     When the runs are listed with "project=acme&network=baseline&limit=1"
     Then the API answers 200

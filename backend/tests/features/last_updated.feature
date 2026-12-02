@@ -216,3 +216,19 @@ Feature: Listing networks and projects by when they were last updated
       | backend     |
       | versioned   |
       | unversioned |
+
+  Scenario Outline: A network renamed into the name of a deleted one has no unfinished run of the deleted one's on a <backend> warehouse
+    Given a running API whose runs wait in the queue against an empty <backend> warehouse
+    And project "acme" holds network "baseline" with the dispatch components
+    And project "acme" holds network "expansion"
+    When a run is submitted for "acme"/"baseline"
+    And network "baseline" of "acme" is deleted
+    And network "expansion" of project "acme" is renamed to "baseline"
+    And every network is listed
+    Then the API answers 200
+    And listed network "acme"/"baseline" has no unfinished run
+
+    Examples:
+      | backend     |
+      | versioned   |
+      | unversioned |

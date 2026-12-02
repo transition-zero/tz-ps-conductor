@@ -193,9 +193,9 @@ class Runner:
     ) -> list[RunView]:
         """A filter naming a project, and a network beside it, also keeps the runs
         submitted under each earlier name a rename moved to it, and leaves out each run
-        submitted before that network was created or renamed into its name, which belongs
-        to a deleted network that had the name. ``created_at`` bounds it only as finely as
-        the warehouse keeps it: git keeps whole seconds."""
+        submitted before that network was created, or under its name before a rename moved
+        it there, which belongs to a deleted network that had the name. ``created_at``
+        bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
@@ -234,8 +234,9 @@ class Runner:
         self, networks: Iterable[NetworkSummary]
     ) -> dict[NetworkKey, JobStatus]:
         """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
-        answers for it, has not ended. A run submitted before the network was created
-        belongs to a deleted network that had its name, so it is left out."""
+        answers for it, has not ended. A run submitted before the network was created, or
+        under its name before a rename moved it there, belongs to a deleted network that had
+        the name, so it is left out."""
         unfinished = self.runs.list(RunFilter(is_in_flight=True))
         if not unfinished:
             return {}
@@ -254,8 +255,8 @@ class Runner:
         statuses: dict[NetworkKey, JobStatus] = {}
         for key in found & created_at.keys():
             spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
-            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
-            if latest.run.created_at < created_at[key]:
+            latest = next(iter(self.runs.list(RunFilter(spans=tuple(spans)), limit=1)), None)
+            if latest is None or latest.run.created_at < created_at[key]:
                 continue
             if not latest.latest_attempt.status.is_terminal:
                 statuses[key] = latest.latest_attempt.status

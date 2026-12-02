@@ -3,7 +3,6 @@ ids a scenario names in ``run_listings_context``."""
 
 from __future__ import annotations
 
-import time
 from dataclasses import dataclass, field
 
 import pytest
@@ -20,7 +19,6 @@ from tests.steps.api_client import (
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-from tests.support.waits import wait_until
 
 
 @dataclass
@@ -48,13 +46,8 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     assert response.status_code == 204, response.text
 
 
-@given("the clock has passed into a later second")
-def _() -> None:
-    started = int(time.time())
-    wait_until(lambda: int(time.time()) > started, "a later second")
-
-
 @given(parsers.parse('network "{network}" of project "{project}" is renamed to "{new}"'))
+@when(parsers.parse('network "{network}" of project "{project}" is renamed to "{new}"'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str, new: str) -> None:
     response = patch(_client(lifecycle_context), network_url(project, network), {"name": new})
     assert response.status_code == 200, response.text

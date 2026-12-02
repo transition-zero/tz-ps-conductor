@@ -518,9 +518,9 @@ export const useCreateRun = <TError = ErrorType<Error>,
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -575,9 +575,9 @@ export type ListRunsQueryError = ErrorType<Error>
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -598,9 +598,9 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -621,9 +621,9 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -638,9 +638,9 @@ export function useListRuns<TData = Awaited<ReturnType<typeof listRuns>>, TError
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -690,9 +690,9 @@ export type ListRunsSuspenseQueryError = ErrorType<Error>
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -707,9 +707,9 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -724,9 +724,9 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
@@ -741,9 +741,9 @@ export function useListRunsSuspense<TData = Awaited<ReturnType<typeof listRuns>>
  * the new name and no longer under the old. A run keeps the names it was submitted
  * under in its own body, and a run whose network has since been deleted stays in
  * the unfiltered listing. `network` leaves out each run submitted before the
- * network it names was created or renamed into that name, and `project` each run
- * submitted before a rename moved the project into its name: such a run belongs to
- * one deleted before. A git warehouse dates a network's creation to the whole
+ * network it names was created, or under that name before a rename moved the
+ * network there, and `project` each run submitted under its name before a rename
+ * moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
  * second, so there a run submitted earlier in that second is still listed.
  * @summary List the runs this deployment is tracking.
  */
