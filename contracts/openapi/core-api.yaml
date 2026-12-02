@@ -63,6 +63,7 @@ servers:
 tags:
   - name: projects
   - name: networks
+  - name: dashboards
   - name: components
   - name: registry
   - name: runs
@@ -77,6 +78,11 @@ components:
     ETag:
       description: >-
         The network's `version_id` as a strong entity-tag, which an `If-Match` on a
+        later write repeats.
+      schema: {type: string}
+    DashboardETag:
+      description: >-
+        The dashboard's `revision` as a strong entity-tag, which an `If-Match` on a
         later write repeats.
       schema: {type: string}
 
@@ -131,6 +137,25 @@ components:
         412 `precondition-failed` otherwise. Leave it out to write whatever the
         current version is. A weak tag, a list of tags, `*` and a tag starting with
         `@` are refused with 422.
+    DashboardId:
+      name: dashboard
+      in: path
+      required: true
+      schema: {type: string, minLength: 1}
+      description: >-
+        The dashboard's `id`, as the server set it. `default` names the dashboard a
+        network starts with.
+    DashboardIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The dashboard's `revision` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `revision` report it. Given, the write lands
+        only while the dashboard is still at that revision, and answers 412
+        `precondition-failed` otherwise. Leave it out to write over whatever is
+        held. A weak tag, a list of tags and `*` are refused with 422.
     SeriesWriteTitle:
       name: title
       in: query
@@ -1505,6 +1530,591 @@ components:
           default: 5
           description: How many components, and how many timesteps, to show.
         draft: {$ref: '#/components/schemas/ComponentDraft'}
+
+    DashboardPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/Dashboard'}
+          description: The network's dashboards in tab order, each whole. Never empty.
+
+    Dashboard:
+      type: object
+      required: [id, name, is_default, revision, cards]
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Set by the server and never by the client. `default` for the dashboard a
+            network starts with.
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: Unique among the network's dashboards, ignoring case.
+        is_default:
+          type: boolean
+          description: >-
+            Whether the cards are the framework's default, unedited. False from the
+            first write that changes the cards, and true again once the default is
+            restored.
+        revision:
+          type: string
+          minLength: 1
+          description: >-
+            Opaque. Moves whenever the dashboard's name, cards or `is_default` do, and
+            not when the dashboards are reordered. The `ETag` of the dashboard is this
+            value in double quotes, which an `If-Match` on a later write repeats.
+        cards:
+          type: array
+          items: {$ref: '#/components/schemas/Card'}
+          maxItems: 40
+          description: The dashboard's cards, in the order they flow into its twelve columns.
+
+    DashboardWrite:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a client writes of a dashboard. A card is checked for its shape alone: a
+        formula that does not parse, a run fact no run lists and a component type the
+        network lacks are all saved as sent.
+      required: [name, cards]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 60
+          description: >-
+            1 to 60 characters once the white space at its ends is trimmed. Unique
+            among the network's dashboards, ignoring case.
+        cards:
+          type: array
+          items: {$ref: '#/components/schemas/Card'}
+          maxItems: 40
+          description: >-
+            At most 40 cards, in the order they flow, no two with one `id`.
+
+    DashboardOrder:
+      type: object
+      additionalProperties: false
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items: {type: string, minLength: 1}
+          description: The `id` of every dashboard of the network, each once, in the new order.
+
+    Card:
+      description: >-
+        One card of a dashboard. `kind` tells the four kinds apart.
+      oneOf:
+        - $ref: '#/components/schemas/ChartCard'
+        - $ref: '#/components/schemas/TableCard'
+        - $ref: '#/components/schemas/MetricCard'
+        - $ref: '#/components/schemas/TextCard'
+      discriminator:
+        propertyName: kind
+        mapping:
+          chart: '#/components/schemas/ChartCard'
+          table: '#/components/schemas/TableCard'
+          metric: '#/components/schemas/MetricCard'
+          text: '#/components/schemas/TextCard'
+
+    CardContent:
+      description: >-
+        A card without an `id`, as a card preset holds one. `kind` tells the four kinds apart.
+      oneOf:
+        - $ref: '#/components/schemas/ChartCardContent'
+        - $ref: '#/components/schemas/TableCardContent'
+        - $ref: '#/components/schemas/MetricCardContent'
+        - $ref: '#/components/schemas/TextCardContent'
+      discriminator:
+        propertyName: kind
+        mapping:
+          chart: '#/components/schemas/ChartCardContent'
+          table: '#/components/schemas/TableCardContent'
+          metric: '#/components/schemas/MetricCardContent'
+          text: '#/components/schemas/TextCardContent'
+
+    ChartCard:
+      type: object
+      additionalProperties: false
+      description: >-
+        A chart of one formula, grouped as its keys say.
+      required: [id, kind, cols, rows, preset, result, component_type, value, x, colour, facet, aggregate, resolution, type, x_limit, filter]
+      properties:
+        kind: {type: string, const: chart}
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Set by the client, and unique among the dashboard's cards.
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        preset:
+          type: [string, 'null']
+          description: >-
+            The `id` of the card preset the chart was made from, or null for one made
+            from nothing.
+        result:
+          type: boolean
+          description: Whether the chart reads a result, so it has nothing to show before a solve.
+        component_type:
+          type: string
+          description: The component type the chart's value is picked from.
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/Formula'
+            - type: 'null'
+          description: The formula charted. Null until one is picked.
+        x:
+          type: string
+          description: >-
+            The key along the chart's first axis, a key of `values:query`'s
+            `group_by`: `time`, `component`, `component_type` or an attribute such as
+            `carrier`. Empty groups nothing.
+        colour:
+          type: [string, 'null']
+          description: The key each series is drawn for, as `x` is spelt, or null for one series.
+        facet:
+          type: [string, 'null']
+          description: The key each panel is drawn for, as `x` is spelt, or null for one panel.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+          description: How the components of one group combine, as `values:query` takes it.
+        resolution:
+          type: string
+          enum: [as-modelled, daily, weekly, monthly]
+          description: The length of each bucket of a chart over time.
+        type:
+          type: string
+          enum: [column, stacked-column, bar, line, area, stacked-area, stacked-line, pie]
+          description: The kind of chart.
+        x_limit:
+          type: string
+          enum: [largest, all]
+          description: >-
+            Whether a chart not over time shows only its largest groups along `x`, or
+            every one.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          description: The card's own filter, as `values:query` takes it, or null for none.
+
+    ChartCardContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        A chart of one formula, grouped as its keys say. As `ChartCard`, without an `id`.
+      required: [kind, cols, rows, preset, result, component_type, value, x, colour, facet, aggregate, resolution, type, x_limit, filter]
+      properties:
+        kind: {type: string, const: chart}
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        preset:
+          type: [string, 'null']
+          description: >-
+            The `id` of the card preset the chart was made from, or null for one made
+            from nothing.
+        result:
+          type: boolean
+          description: Whether the chart reads a result, so it has nothing to show before a solve.
+        component_type:
+          type: string
+          description: The component type the chart's value is picked from.
+        value:
+          oneOf:
+            - $ref: '#/components/schemas/Formula'
+            - type: 'null'
+          description: The formula charted. Null until one is picked.
+        x:
+          type: string
+          description: >-
+            The key along the chart's first axis, a key of `values:query`'s
+            `group_by`: `time`, `component`, `component_type` or an attribute such as
+            `carrier`. Empty groups nothing.
+        colour:
+          type: [string, 'null']
+          description: The key each series is drawn for, as `x` is spelt, or null for one series.
+        facet:
+          type: [string, 'null']
+          description: The key each panel is drawn for, as `x` is spelt, or null for one panel.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min]
+          description: How the components of one group combine, as `values:query` takes it.
+        resolution:
+          type: string
+          enum: [as-modelled, daily, weekly, monthly]
+          description: The length of each bucket of a chart over time.
+        type:
+          type: string
+          enum: [column, stacked-column, bar, line, area, stacked-area, stacked-line, pie]
+          description: The kind of chart.
+        x_limit:
+          type: string
+          enum: [largest, all]
+          description: >-
+            Whether a chart not over time shows only its largest groups along `x`, or
+            every one.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          description: The card's own filter, as `values:query` takes it, or null for none.
+
+    TableCard:
+      type: object
+      additionalProperties: false
+      description: >-
+        A table of up to six formulas side by side over one grouping.
+      required: [id, kind, cols, rows, component_type, group_by, columns, sort, total, filter]
+      properties:
+        kind: {type: string, const: table}
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Set by the client, and unique among the dashboard's cards.
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        component_type:
+          type: string
+          description: The component type the table's columns are picked from.
+        group_by:
+          type: string
+          description: >-
+            The key each row is drawn for, a key of `values:query`'s `group_by` other
+            than `time`.
+        columns:
+          type: array
+          items: {$ref: '#/components/schemas/Formula'}
+          minItems: 1
+          maxItems: 6
+          description: The formula of each column, in order, read in one `values:query`.
+        sort:
+          oneOf:
+            - $ref: '#/components/schemas/TableSort'
+            - type: 'null'
+          description: The column the rows are ordered by, or null for the order they are answered in.
+        total:
+          type: boolean
+          description: Whether the table ends with a row of totals.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          description: The card's own filter, as `values:query` takes it, or null for none.
+
+    TableCardContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
+      required: [kind, cols, rows, component_type, group_by, columns, sort, total, filter]
+      properties:
+        kind: {type: string, const: table}
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        component_type:
+          type: string
+          description: The component type the table's columns are picked from.
+        group_by:
+          type: string
+          description: >-
+            The key each row is drawn for, a key of `values:query`'s `group_by` other
+            than `time`.
+        columns:
+          type: array
+          items: {$ref: '#/components/schemas/Formula'}
+          minItems: 1
+          maxItems: 6
+          description: The formula of each column, in order, read in one `values:query`.
+        sort:
+          oneOf:
+            - $ref: '#/components/schemas/TableSort'
+            - type: 'null'
+          description: The column the rows are ordered by, or null for the order they are answered in.
+        total:
+          type: boolean
+          description: Whether the table ends with a row of totals.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          description: The card's own filter, as `values:query` takes it, or null for none.
+
+    MetricCard:
+      type: object
+      additionalProperties: false
+      description: >-
+        One number, read from a run fact or from a formula.
+      required: [id, kind, cols, rows, label, source, trend]
+      properties:
+        kind: {type: string, const: metric}
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Set by the client, and unique among the dashboard's cards.
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        label:
+          type: string
+          description: The words shown with the number.
+        source:
+          oneOf:
+            - $ref: '#/components/schemas/RunFactSource'
+            - $ref: '#/components/schemas/FormulaSource'
+          discriminator:
+            propertyName: kind
+            mapping:
+              run_fact: '#/components/schemas/RunFactSource'
+              formula: '#/components/schemas/FormulaSource'
+          description: Where the number is read from. `kind` tells the two apart.
+        trend:
+          type: boolean
+          description: Whether the number is shown with its course over time.
+
+    MetricCardContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        One number, read from a run fact or from a formula. As `MetricCard`, without an `id`.
+      required: [kind, cols, rows, label, source, trend]
+      properties:
+        kind: {type: string, const: metric}
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        label:
+          type: string
+          description: The words shown with the number.
+        source:
+          oneOf:
+            - $ref: '#/components/schemas/RunFactSource'
+            - $ref: '#/components/schemas/FormulaSource'
+          discriminator:
+            propertyName: kind
+            mapping:
+              run_fact: '#/components/schemas/RunFactSource'
+              formula: '#/components/schemas/FormulaSource'
+          description: Where the number is read from. `kind` tells the two apart.
+        trend:
+          type: boolean
+          description: Whether the number is shown with its course over time.
+
+    TextCard:
+      type: object
+      additionalProperties: false
+      description: >-
+        A heading and a short note.
+      required: [id, kind, cols, rows, heading, note]
+      properties:
+        kind: {type: string, const: text}
+        id:
+          type: string
+          minLength: 1
+          description: >-
+            Set by the client, and unique among the dashboard's cards.
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        heading:
+          type: string
+          maxLength: 80
+          description: A heading of at most 80 characters. May be empty.
+        note:
+          type: string
+          maxLength: 280
+          description: A plain note of at most 280 characters. May be empty.
+
+    TextCardContent:
+      type: object
+      additionalProperties: false
+      description: >-
+        A heading and a short note. As `TextCard`, without an `id`.
+      required: [kind, cols, rows, heading, note]
+      properties:
+        kind: {type: string, const: text}
+        cols:
+          type: integer
+          enum: [3, 4, 6, 8, 9, 12]
+          description: >-
+            The card's width in twelfths of the dashboard's: a quarter, a third, a
+            half, two thirds, three quarters or the whole.
+        rows:
+          type: integer
+          minimum: 1
+          maximum: 24
+          description: The card's height in rows of the dashboard's grid.
+        heading:
+          type: string
+          maxLength: 80
+          description: A heading of at most 80 characters. May be empty.
+        note:
+          type: string
+          maxLength: 280
+          description: A plain note of at most 280 characters. May be empty.
+
+    Formula:
+      type: object
+      additionalProperties: false
+      required: [id, name, expression, unit]
+      properties:
+        id:
+          type: string
+          description: >-
+            Which entry of a value list the formula is, so two entries can share an
+            expression. Opaque to the server.
+        name:
+          type: string
+          description: The words the formula is shown under.
+        expression:
+          type: string
+          description: >-
+            A formula in the expression language, such as `Generator.p_nom` or
+            `supply(Generator)`. Saved as sent, whether or not it parses.
+        unit:
+          type: [string, 'null']
+          description: A free-text unit shown with the values, or null to show the one the server works out.
+
+    TableSort:
+      type: object
+      additionalProperties: false
+      required: [column, descending]
+      properties:
+        column:
+          type: integer
+          minimum: 0
+          description: The index of the column in the table's `columns`.
+        descending:
+          type: boolean
+          description: Whether the largest value comes first.
+
+    RunFactSource:
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      properties:
+        kind: {type: string, const: run_fact}
+        name:
+          type: string
+          minLength: 1
+          description: >-
+            The `name` of a fact a run lists under `facts`, such as `objective`. Saved
+            as sent, whether or not a run lists it.
+
+    FormulaSource:
+      type: object
+      additionalProperties: false
+      required: [kind, component_type, value, aggregate, filter]
+      properties:
+        kind: {type: string, const: formula}
+        component_type:
+          type: [string, 'null']
+          description: The component type the formula was picked from, or null for one that names none.
+        value:
+          $ref: '#/components/schemas/Formula'
+          description: The formula, read through `values:query` with no `group_by`.
+        aggregate:
+          type: string
+          enum: [sum, mean, max, min, count]
+          description: How the formula's components combine, as `values:query` takes it.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          description: The card's own filter, as `values:query` takes it, or null for none.
+
+    CardPresetPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/CardPreset'}
+          description: In the order the framework declares them. Empty for a framework that offers none.
+
+    CardPreset:
+      type: object
+      required: [id, title, card]
+      properties:
+        id:
+          type: string
+          description: A fixed slug, such as `dispatch`. Unique among the framework's presets.
+        title:
+          type: string
+          description: English text a client may show, such as `Dispatch over time by carrier`.
+        card:
+          $ref: '#/components/schemas/CardContent'
+          description: The card the preset makes, to which a client adds an `id`.
 
     ValueQuery:
       type: object
@@ -6251,6 +6861,329 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /projects/{project}/networks/{name}/dashboards:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    get:
+      tags: [dashboards]
+      operationId: list_network_dashboards
+      summary: List a network's dashboards.
+      description: |
+        The network's dashboards in tab order, each whole. A dashboard belongs to the
+        network and to none of its versions.
+
+        A network that has saved none answers one dashboard, named `Overview`, with
+        the id `default`, `is_default: true` and its framework's default cards. It is
+        built on each read, so it follows a later change to that default, and the
+        read writes nothing. The network's first write of any kind stores it as an
+        ordinary dashboard that keeps the id `default`, with the write applied.
+      responses:
+        '200':
+          description: The network's dashboards.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DashboardPage'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    post:
+      tags: [dashboards]
+      operationId: create_network_dashboard
+      summary: Add a dashboard to a network.
+      description: |
+        Adds a dashboard after the network's last, under an id the server gives it.
+        Saves no version of the network and leaves its results alone.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DashboardWrite'}
+      responses:
+        '201':
+          description: The dashboard as saved.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the new dashboard.
+            ETag: {$ref: '#/components/headers/DashboardETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dashboard'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another dashboard of the network holds the name, ignoring case
+            (`/problems/dashboard-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The network already holds 12 dashboards (`/problems/too-many-dashboards`),
+            or the body is not valid (`/problems/validation-failed`): a name that is
+            blank or longer than 60 characters, a 41st card, two cards with one `id`,
+            or a card its kind's schema refuses.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/dashboards:reorder:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+    post:
+      tags: [dashboards]
+      operationId: reorder_network_dashboards
+      summary: Put a network's dashboards in another order.
+      description: |
+        Puts the network's dashboards in the order of `ids`. No dashboard's
+        `revision` moves, so an `If-Match` a client holds for one stays valid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DashboardOrder'}
+      responses:
+        '200':
+          description: The network's dashboards in the new order.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/DashboardPage'}
+        '404':
+          description: >-
+            Project or network not found (`project-not-found`, `network-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            `ids` does not name every dashboard of the network once, or the body is not
+            valid (`/problems/validation-failed`, located at `body.ids`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/dashboards/{dashboard}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/DashboardId'
+    get:
+      tags: [dashboards]
+      operationId: get_network_dashboard
+      summary: Get one dashboard of a network.
+      responses:
+        '200':
+          description: The dashboard.
+          headers:
+            ETag: {$ref: '#/components/headers/DashboardETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dashboard'}
+        '404':
+          description: >-
+            Project, network or dashboard not found (`project-not-found`,
+            `network-not-found`, `dashboard-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    put:
+      tags: [dashboards]
+      operationId: write_network_dashboard
+      summary: Replace a dashboard's name and cards.
+      description: |
+        Saves the name and the cards sent in place of the dashboard's own. Saves no
+        version of the network and leaves its results alone.
+
+        The dashboard's `is_default` turns false on the first write that changes its
+        cards, and stays false until its default is restored.
+      parameters:
+        - $ref: '#/components/parameters/DashboardIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/DashboardWrite'}
+      responses:
+        '200':
+          description: The dashboard as saved.
+          headers:
+            ETag: {$ref: '#/components/headers/DashboardETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dashboard'}
+        '404':
+          description: >-
+            Project, network or dashboard not found (`project-not-found`,
+            `network-not-found`, `dashboard-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            Another dashboard of the network holds the name, ignoring case
+            (`/problems/dashboard-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The dashboard is no longer at the revision the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The body is not valid (`/problems/validation-failed`): a name that is blank
+            or longer than 60 characters, a 41st card, two cards with one `id`, a card
+            its kind's schema refuses, or an `If-Match` that is not one strong
+            entity-tag.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+    delete:
+      tags: [dashboards]
+      operationId: delete_network_dashboard
+      summary: Delete a dashboard.
+      parameters:
+        - $ref: '#/components/parameters/DashboardIfMatch'
+      responses:
+        '204':
+          description: The dashboard is deleted.
+        '404':
+          description: >-
+            Project, network or dashboard not found (`project-not-found`,
+            `network-not-found`, `dashboard-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The dashboard is no longer at the revision the `If-Match` names
+            (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The dashboard is the network's only one (`/problems/last-dashboard`), or
+            the `If-Match` is not one strong entity-tag
+            (`/problems/validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/networks/{name}/dashboards/{dashboard}:restore-default:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/NetworkName'
+      - $ref: '#/components/parameters/DashboardId'
+    post:
+      tags: [dashboards]
+      operationId: restore_default_network_dashboard
+      summary: Put the framework's default cards back on a dashboard.
+      description: |
+        Replaces the dashboard's cards with those of its framework's current default
+        and sets `is_default` to true. The dashboard keeps its name and its place.
+      responses:
+        '200':
+          description: The dashboard with the framework's current default cards.
+          headers:
+            ETag: {$ref: '#/components/headers/DashboardETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Dashboard'}
+        '404':
+          description: >-
+            Project, network or dashboard not found (`project-not-found`,
+            `network-not-found`, `dashboard-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '500':
+          description: The stored dashboards cannot be read (`stored-network-unreadable`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '503':
+          description: The server cannot reach or write to its storage.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/values:query:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -8592,6 +9525,46 @@ paths:
             This deployment has installed no framework of that name
             (`framework-not-found`), or the framework defines no component type
             at that token (`component-type-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/card-presets:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: list_framework_card_presets
+      summary: List the ready-made cards a framework offers.
+      description: |
+        The cards a dashboard of one of the framework's networks may add ready-made,
+        in the order the framework declares them. The framework's default dashboard
+        is defined beside them.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: Every card preset the framework offers.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: The framework's `revision`, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CardPresetPage'}
+        '304':
+          description: The listing named by If-None-Match is still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: >-
+            This deployment has installed no framework of that name
+            (`framework-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

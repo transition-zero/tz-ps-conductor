@@ -19,6 +19,7 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
+    DashboardChangedError,
     ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -100,13 +101,18 @@ from tz_ps_conductor import (
     write_demo_project_at_first_start,
 )
 from tz_ps_conductor.errors import (
+    DashboardAlreadyExistsError,
+    DashboardNotFoundError,
+    DashboardOrderMismatchError,
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
+    LastDashboardError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    TooManyDashboardsError,
 )
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
@@ -376,6 +382,10 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
+def _build_refused_dashboard_order(exc: Exception) -> dict[str, Any]:
+    return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -523,6 +533,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Validation failed",
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
+    ),
+    DashboardNotFoundError: Problem(404, "dashboard-not-found", "Dashboard not found"),
+    DashboardAlreadyExistsError: Problem(409, "dashboard-exists", "Dashboard already exists"),
+    DashboardChangedError: Problem(
+        412, "precondition-failed", "Dashboard changed since the revision the If-Match names"
+    ),
+    TooManyDashboardsError: Problem(422, "too-many-dashboards", "Too many dashboards"),
+    LastDashboardError: Problem(422, "last-dashboard", "Dashboard is the network's only one"),
+    DashboardOrderMismatchError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_dashboard_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

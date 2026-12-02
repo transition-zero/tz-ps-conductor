@@ -59,6 +59,8 @@ from tz_ps_models import (
     CopiedFrom,
     CurveSupport,
     CustomConstraint,
+    Dashboard,
+    DashboardContent,
     DerivedValue,
     Dimension,
     FailureReason,
@@ -399,6 +401,7 @@ FrameworkSegment = Annotated[str, Path(min_length=1)]
 ComponentTypeSegment = Annotated[str, Path(alias="type", min_length=1)]
 ComponentNameSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
 SeriesAttributeSegment = Annotated[str, Path(min_length=1), AfterValidator(validate_storable_text)]
+DashboardSegment = Annotated[str, Path(min_length=1)]
 RunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
@@ -1232,6 +1235,166 @@ def copy_network(
     record = projects.get(destination).get_network_record(body.name)
     _set_etag(response, record.version.version_id)
     return _build_network_resource(record)
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/dashboards",
+    operation_id="list_network_dashboards",
+    response_model=schemas.DashboardPage,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "The network's dashboards in tab order, each whole. A network that has saved none "
+        "answers one, built from its framework's default cards, under the id `default`. "
+        "Writes nothing."
+    ),
+)
+def list_network_dashboards(
+    project: ProjectSegment, name: NetworkNameSegment, projects: ProjectsDep
+) -> schemas.DashboardPage:
+    return schemas.DashboardPage(items=[*projects.get(project).get_dashboards(name).list()])
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/dashboards",
+    operation_id="create_network_dashboard",
+    status_code=status.HTTP_201_CREATED,
+    response_model=Dashboard,
+    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "Add a dashboard after the network's last, under an id the server gives it. Saves "
+        "no version of the network."
+    ),
+)
+def create_network_dashboard(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: DashboardContent,
+    response: Response,
+    projects: ProjectsDep,
+) -> Dashboard:
+    created = projects.get(project).get_dashboards(name).add(body)
+    response.headers["Location"] = _build_path(
+        "projects", serialize_project_name(project), "networks", name, "dashboards", created.id
+    )
+    _set_etag(response, created.revision)
+    return created
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/dashboards:reorder",
+    operation_id="reorder_network_dashboards",
+    response_model=schemas.DashboardPage,
+    responses=schemas.build_problem_responses(404, 422, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "Put the network's dashboards in the order of `ids`, which names each of them "
+        "once. No dashboard's revision moves."
+    ),
+)
+def reorder_network_dashboards(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    body: schemas.DashboardOrder,
+    projects: ProjectsDep,
+) -> schemas.DashboardPage:
+    reordered = projects.get(project).get_dashboards(name).update_order(body.ids)
+    return schemas.DashboardPage(items=[*reordered])
+
+
+@router.get(
+    "/projects/{project}/networks/{name}/dashboards/{dashboard}",
+    operation_id="get_network_dashboard",
+    response_model=Dashboard,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["dashboards"],
+    description="One dashboard of the network. Its `ETag` is its `revision`.",
+)
+def get_network_dashboard(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    dashboard: DashboardSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> Dashboard:
+    found = projects.get(project).get_dashboards(name).get(dashboard)
+    _set_etag(response, found.revision)
+    return found
+
+
+@router.put(
+    "/projects/{project}/networks/{name}/dashboards/{dashboard}",
+    operation_id="write_network_dashboard",
+    response_model=Dashboard,
+    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "Replace the dashboard's name and cards, saving no version of the network. A card "
+        "is checked for its shape alone. With `If-Match`, refused unless the dashboard is "
+        "at that revision; without it, saved over whatever is held."
+    ),
+)
+def write_network_dashboard(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    dashboard: DashboardSegment,
+    body: DashboardContent,
+    response: Response,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> Dashboard:
+    saved = (
+        projects.get(project)
+        .get_dashboards(name)
+        .update(dashboard, body, expected_revision=if_match)
+    )
+    _set_etag(response, saved.revision)
+    return saved
+
+
+@router.delete(
+    "/projects/{project}/networks/{name}/dashboards/{dashboard}",
+    operation_id="delete_network_dashboard",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=schemas.build_problem_responses(404, 412, 422, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "Delete the dashboard. Refused for the network's only one, and, with `If-Match`, "
+        "unless the dashboard is at that revision."
+    ),
+)
+def delete_network_dashboard(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    dashboard: DashboardSegment,
+    projects: ProjectsDep,
+    if_match: IfMatch = None,
+) -> None:
+    projects.get(project).get_dashboards(name).delete(dashboard, expected_revision=if_match)
+
+
+@router.post(
+    "/projects/{project}/networks/{name}/dashboards/{dashboard}:restore-default",
+    operation_id="restore_default_network_dashboard",
+    response_model=Dashboard,
+    responses=schemas.build_problem_responses(404, 500, 503),
+    tags=["dashboards"],
+    description=(
+        "Put the cards of the framework's current default on the dashboard, keeping its "
+        "name, and mark it the default again."
+    ),
+)
+def restore_default_network_dashboard(
+    project: ProjectSegment,
+    name: NetworkNameSegment,
+    dashboard: DashboardSegment,
+    response: Response,
+    projects: ProjectsDep,
+) -> Dashboard:
+    restored = projects.get(project).get_dashboards(name).restore_default(dashboard)
+    _set_etag(response, restored.revision)
+    return restored
 
 
 JSON_MEDIA_TYPE = "application/json"
@@ -3623,6 +3786,25 @@ def list_framework_standard_types(
             for standard_type in found.list_standard_types(declared.name)
         ]
     )
+    return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
+
+
+@router.get(
+    "/frameworks/{framework}/card-presets",
+    operation_id="list_framework_card_presets",
+    response_model=schemas.CardPresetPage,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The ready-made cards the framework offers a dashboard of its networks, in the "
+        "order it declares them. Each is a card without an id."
+    ),
+)
+def list_framework_card_presets(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.CardPresetPage | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.CardPresetPage(items=[*found.card_presets])
     return _respond_unless_unchanged(body, _build_etag(found.revision), if_none_match, response)
 
 

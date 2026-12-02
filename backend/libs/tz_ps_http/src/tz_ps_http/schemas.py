@@ -23,6 +23,8 @@ from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
     Aggregate,
+    CardPreset,
+    Dashboard,
     Dimension,
     ExportFailureReason,
     ExportStatus,
@@ -849,6 +851,20 @@ class FrameworkMeasures(BaseModel):
 
 class FrameworkPage(BaseModel):
     items: list[Framework]
+
+
+class CardPresetPage(BaseModel):
+    items: list[CardPreset]
+
+
+class DashboardPage(BaseModel):
+    items: list[Dashboard]
+
+
+class DashboardOrder(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ids: list[Annotated[str, Field(min_length=1)]]
 
 
 class Capability(BaseModel):

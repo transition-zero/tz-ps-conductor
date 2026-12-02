@@ -282,3 +282,30 @@ class InvalidFormulaError(ConductorError):
     def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
         super().__init__(problems[0].message)
         self.problems = problems
+
+
+class DashboardNotFoundError(ConductorError):
+    def __init__(self, dashboard_id: str) -> None:
+        super().__init__(f"the network has no dashboard {dashboard_id!r}")
+
+
+class DashboardAlreadyExistsError(ConductorError):
+    def __init__(self, name: str) -> None:
+        super().__init__(f"the network already has a dashboard named {name!r}")
+
+
+class TooManyDashboardsError(ConductorError):
+    def __init__(self, maximum: int) -> None:
+        super().__init__(f"a network holds at most {maximum} dashboards")
+
+
+class LastDashboardError(ConductorError):
+    def __init__(self, dashboard_id: str) -> None:
+        super().__init__(
+            f"the dashboard {dashboard_id!r} is the network's only one, and a network keeps one"
+        )
+
+
+class DashboardOrderMismatchError(ConductorError):
+    def __init__(self, held: int) -> None:
+        super().__init__(f"the order must name each of the network's {held} dashboard(s) once")

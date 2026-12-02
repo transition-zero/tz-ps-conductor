@@ -98,6 +98,7 @@ from tz_ps_conductor.component_edits import (
     run_component_edits,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.dashboards import NetworkDashboards, copy_dashboards
 from tz_ps_conductor.dependencies import (
     build_network_exports,
     get_evaluation_lock,
@@ -280,6 +281,13 @@ class Project:
         return self._warehouse.networks.get_record(
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
+
+    def get_dashboards(self, name: str) -> NetworkDashboards:
+        """The dashboards of one of this project's networks, which belong to the network
+        and to none of its versions: a write to them saves no version and changes no
+        result. Raises NetworkNotFoundError."""
+        record = self.get_network_record(name)
+        return NetworkDashboards(self._warehouse.dashboards, record.key, record.framework_name)
 
     def has_network(self, name: str) -> bool:
         return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
@@ -806,7 +814,8 @@ class Project:
     ) -> VersionInfo:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
-        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. Raises
+        ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. The copy
+        takes the dashboards the source has saved, whichever version is copied. Raises
         ProjectNotFoundError for ``to_project`` other than the empty name, which is
         created, and NetworkAlreadyExistsError for ``to_name`` there."""
         stored = self._warehouse.networks.get_version(
@@ -818,7 +827,7 @@ class Project:
         if network_description is not None:
             copy.description = network_description
         copy.project_name = to_project
-        return run_in_project(
+        info = run_in_project(
             self._projects,
             to_project,
             lambda _: self._warehouse.networks.add(
@@ -830,6 +839,10 @@ class Project:
                 ),
             ),
         )
+        copy_dashboards(
+            self._warehouse.dashboards, NetworkKey(project=self.name, name=name), copy.network_key
+        )
+        return info
 
     def _build_network(self, stored: NetworkVersion) -> Network:
         network = Network.parse_model(stored.network)
