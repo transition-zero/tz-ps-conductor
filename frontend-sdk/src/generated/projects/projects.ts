@@ -625,11 +625,12 @@ export const useUpdateProject = <TError = ErrorType<Error>,
  * still holds networks; delete each first with
  * `DELETE /projects/{project}/networks/{name}` (`delete_network`).
  *
- * With `cascade=true`, deletes every network of the project and then the
- * project. Runs that solved those networks keep their records, and their
- * results answer 409 `results-expired`. A file-backed warehouse deletes the
- * networks one at a time, so a cascade that fails part way can leave some of
- * them deleted; sending it again finishes the job.
+ * With `cascade=true`, deletes every network and every stored workflow of the
+ * project and then the project. The code objects of the workflows stay, because a run
+ * of a stored version names the same object. Runs that solved those networks keep
+ * their records, and their results answer 409 `results-expired`. A file-backed
+ * warehouse deletes the records one at a time, so a cascade that fails part way can
+ * leave some of them deleted; sending it again finishes the job.
  * @summary Delete a project.
  */
 export const deleteProject = async (project: string,
@@ -687,11 +688,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * still holds networks; delete each first with
  * `DELETE /projects/{project}/networks/{name}` (`delete_network`).
  *
- * With `cascade=true`, deletes every network of the project and then the
- * project. Runs that solved those networks keep their records, and their
- * results answer 409 `results-expired`. A file-backed warehouse deletes the
- * networks one at a time, so a cascade that fails part way can leave some of
- * them deleted; sending it again finishes the job.
+ * With `cascade=true`, deletes every network and every stored workflow of the
+ * project and then the project. The code objects of the workflows stay, because a run
+ * of a stored version names the same object. Runs that solved those networks keep
+ * their records, and their results answer 409 `results-expired`. A file-backed
+ * warehouse deletes the records one at a time, so a cascade that fails part way can
+ * leave some of them deleted; sending it again finishes the job.
  * @summary Delete a project.
  */
 export const useDeleteProject = <TError = ErrorType<Error>,

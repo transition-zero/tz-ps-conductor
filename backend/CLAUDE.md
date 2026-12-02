@@ -362,6 +362,13 @@ section keeps only what none of them states.
   at once swap their warnings and can leave every later warning silenced. Never read the
   version back after the write either: a failed read answers an error for a version that
   was written.
+- **A stored workflow's write routes are the one exception to that read-back rule,** and
+  they take it because the body holds the module's text and its JSON form, which no write
+  result carries: `restore_version` answers the version facts alone, and a form that does
+  not read back is an answer (`unreadable_reason`), not a failure. The cost is real: a
+  project rename takes no `If-Match` and moves the project's workflows, so one that
+  commits between the write and the read answers 404 for a version that was written. A new
+  route does not join this exception without the same reason and the same cost.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** A component read takes `ComponentPageLimit` instead
   (`list_components`, `get_component_columns`). `RunLogLimit` is not `PageLimit`: its

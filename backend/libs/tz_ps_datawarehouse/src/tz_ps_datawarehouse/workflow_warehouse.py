@@ -52,15 +52,36 @@ class WorkflowWarehouse(Protocol):
         """
         ...
 
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+    def save(
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
+    ) -> WorkflowRecord:
         """Append a version on top of the current one, answering the record at it.
 
         ``expected_version_id`` must be the current version. There is no form of this
         call without it: #817 says one person edits a workflow at a time, so a save that
         names no version could lose another person's edit in silence.
 
+        ``moved_from`` is the name the workflow is stored under, where this save also moves
+        it to ``workflow.key.name``. The move and the version are one write: an implementer
+        must make both happen or neither, so a refused save leaves the workflow under
+        ``moved_from`` at the version the caller read. A move and then a separate save
+        cannot keep that: another writer between the two makes the save answer
+        WorkflowChangedError with the move already done. ``moved_from`` of None, or of
+        ``workflow.key.name``, is a save in place.
+
+        A save that moves carries the whole version history, as ``rename`` does, and the new
+        version sits on top of it. The code of the versions the move took still holds the
+        old name; ``workflow.code`` holds the new one.
+
         Raises WorkflowNotFoundError if absent, and WorkflowChangedError when the current
-        version is not ``expected_version_id``. A refused save writes nothing.
+        version is not ``expected_version_id``. A save that moves raises
+        WorkflowAlreadyExistsError when the project holds ``workflow.key.name``, before it
+        checks the version, as ``rename`` orders the same two. A refused save writes
+        nothing.
         """
         ...
 
@@ -161,7 +182,11 @@ class AsyncWorkflowWarehouse(Protocol):
     ) -> WorkflowRecord: ...
 
     async def save(
-        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
     ) -> WorkflowRecord: ...
 
     async def get(
