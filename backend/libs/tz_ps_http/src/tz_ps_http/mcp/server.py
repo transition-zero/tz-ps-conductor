@@ -24,9 +24,7 @@ from tz_ps_models import (
     NetworkNoSeries,
     NetworkRecord,
     ProjectRecord,
-    SeriesIdentity,
     SeriesSelection,
-    SeriesSummary,
     TypeVisibility,
     VersionId,
 )
@@ -83,7 +81,8 @@ MAX_IMPORT_WAIT_SECONDS = 50.0
 MAX_COMPONENT_PAGE = 200
 """As the HTTP component listing caps a page."""
 MAX_SERIES_SUMMARY_PAGE = 500
-"""Under the 60 seconds after which the MCP clients tested so far give up on a call."""
+"""Bounds the size of one answer; the time a call takes grows with every series selected,
+whatever the page."""
 _IMPORT_POLL_SECONDS = 0.5
 _FILE_CHUNK_BYTES = 1 << 20
 _FOLLOW_UP = (
@@ -318,11 +317,12 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
     ) -> SeriesSummaryPage:
         """Summarise a network's input series without their values: each series' length,
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
-        total of the rest.
+        total of the rest. A series' ``total`` is the plain sum of its finite values: it
+        ignores the snapshot weightings, so for a power series it is not the energy.
 
         ``types``, ``attributes`` and ``components`` each keep only the series naming one
-        of theirs. The series come sorted by type, attribute and component; ``total``
-        counts them all, so call again with a larger ``offset`` to page.
+        of theirs. The series come sorted by type, attribute and component; the page's
+        ``total`` counts them all, so call again with a larger ``offset`` to page.
         """
         held = as_expected_version(version_id)
         with raise_refusals_as_tool_errors():
@@ -337,17 +337,27 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 attributes=attributes or (),
                 component_names=components or (),
             )
-            summaries = sorted(
-                _build_summarised_series(spellings, identity, summary)
-                for identity, summary in read.read_summaries().items()
-            )
+            page = read.read_summary_page(limit, offset)
         return {
             "project": owner.name,
             "name": network,
             "version_id": str(record.version.version_id),
-            "total": len(summaries),
+            "total": page.total,
             "offset": offset,
-            "series": [entry[3] for entry in summaries[offset : offset + limit]],
+            "series": [
+                {
+                    "type": summarised.url_token,
+                    "attribute": summarised.attribute,
+                    "component": summarised.component_name,
+                    "length": summarised.summary.length,
+                    "non_finite_count": summarised.summary.non_finite_count,
+                    "minimum": summarised.summary.minimum,
+                    "maximum": summarised.summary.maximum,
+                    "mean": summarised.summary.mean,
+                    "total": summarised.summary.total,
+                }
+                for summarised in page.series
+            ],
         }
 
     @server.tool(annotations=CREATES)
@@ -740,29 +750,6 @@ def _build_listed_network(record: NetworkRecord) -> ListedNetwork:
 
 def _is_match(name: str, text: str | None) -> bool:
     return text is None or text.casefold() in name.casefold()
-
-
-def _build_summarised_series(
-    spellings: ComponentTypeSpellings, identity: SeriesIdentity, summary: SeriesSummary
-) -> tuple[str, str, str, SummarisedSeries]:
-    """Led by its sort key, since a dict does not order."""
-    token = spellings.get_declared_type(identity.component_type).url_token
-    return (
-        token,
-        identity.attribute,
-        identity.component_name,
-        {
-            "type": token,
-            "attribute": identity.attribute,
-            "component": identity.component_name,
-            "length": summary.length,
-            "non_finite_count": summary.non_finite_count,
-            "minimum": summary.minimum,
-            "maximum": summary.maximum,
-            "mean": summary.mean,
-            "total": summary.total,
-        },
-    )
 
 
 def _list_component_bodies(page: NetworkNoSeries, component_type: str) -> list[dict[str, Any]]:
