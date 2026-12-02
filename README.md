@@ -1,6 +1,6 @@
 ## Conductor
 
-[![Backend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend.yml?query=branch%3Amain)
+[![Backend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml?query=branch%3Amain)
 [![Frontend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml?query=branch%3Amain)
 [![Lint](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml?query=branch%3Amain)
 

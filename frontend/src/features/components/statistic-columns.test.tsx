@@ -309,22 +309,21 @@ test("Columns lists the framework's measures under Statistics and the network's 
 	);
 });
 
-test("statistic columns show only with Results on", async () => {
+test("a version no solve wrote shows no statistic column, and Columns offers none", async () => {
 	// Arrange
-	localStorage.setItem(
-		COLUMNS_KEY,
-		JSON.stringify(["bus", "p_nom", "p_nom_opt", "measure:curtailment"]),
-	);
-	await open();
-	await waitFor(() => expect(leafColumns()).toContain("measure:curtailment"));
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+	});
+	choose(["measure:curtailment"]);
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await open();
 
 	// Assert
-	await waitFor(() =>
-		expect(leafColumns()).not.toContain("measure:curtailment"),
-	);
+	expect(leafColumns()).not.toContain("measure:curtailment");
 	const columns = await openColumns();
 	expect(columns.queryByRole("group", { name: "Statistics" })).toBeNull();
 	expect(columns.queryByRole("group", { name: "Your measures" })).toBeNull();
@@ -403,7 +402,7 @@ test("an earlier version shows its own version's measures", async () => {
 	);
 });
 
-test("a Store shows its energy capacity by default, and has no power capacity to offer", async () => {
+test("on a Store, Statistics shows its energy capacity, and Columns offers no power capacity", async () => {
 	// Arrange
 	arrange({
 		fields: { stores: [field("e_nom", { group: "capacity", rank: 1 })] },
@@ -415,12 +414,23 @@ test("a Store shows its energy capacity by default, and has no power capacity to
 		resultsRunId: "run-1",
 	});
 
-	// Act
 	await open(`${NETWORK}/components/stores`);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
+			name: /^Statistics/,
+		}),
+	);
 
 	// Assert
 	await waitFor(() =>
-		expect(leafColumns()).toContain("measure:optimal_energy_capacity"),
+		expect(leafColumns()).toEqual([
+			"name",
+			"measure:capacity_factor",
+			"measure:optimal_energy_capacity",
+		]),
 	);
 	const columns = await openColumns();
 	expect(
@@ -695,6 +705,8 @@ test("a generator named __proto__ shows its outputs", async () => {
 		measures: MEASURES,
 		resultsRunId: "run-1",
 	});
+
+	choose([]);
 
 	// Act
 	await open();
@@ -1928,7 +1940,7 @@ test("a provisional custom read that failed is read again once the backfill ends
 	expect(screen.getByRole("button", { name: "Export" })).toBeEnabled();
 });
 
-test("a failed read of the framework's measures is told only once the statistics are in view", async () => {
+test("a failed read of the framework's measures is not told on a version no solve wrote", async () => {
 	// Arrange
 	arrange({
 		fields: { generators: FIELDS },
@@ -1940,17 +1952,13 @@ test("a failed read of the framework's measures is told only once the statistics
 			throw problem(500, "/problems/internal", "The measures can't be listed.");
 		}),
 	);
-	await open();
-	await settle();
-	expect(screen.queryByText("The measures can't be listed.")).toBeNull();
 
 	// Act
-	await userEvent.click(screen.getByRole("switch", { name: "Results" }));
+	await open();
 
 	// Assert
-	expect(
-		await screen.findByText("The measures can't be listed."),
-	).toBeVisible();
+	await settle();
+	expect(screen.queryByText("The measures can't be listed.")).toBeNull();
 });
 
 test("a column choice naming a custom statistic holds Export until the rows' version is read, and lets it go once that version has none", async () => {

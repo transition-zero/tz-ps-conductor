@@ -1,5 +1,11 @@
 import type { ParserRuleContext, Token } from "antlr4ng";
-import { findArityMessage, isInGroup, resolveAlias } from "./functions";
+import {
+	findArityMessage,
+	isInGroup,
+	OBJECTIVE,
+	resolveAlias,
+	signatureOf,
+} from "./functions";
 import {
 	type ArgumentsContext,
 	type ComparisonContext,
@@ -47,6 +53,9 @@ export type FindAttribute = (
 
 export interface MeasureFacts {
 	overTime: boolean;
+	/** A built-in's formula is not served, so whether its value over time counts the
+	 * hours of each timestep is left to the server. */
+	isBuiltIn?: boolean;
 	/** The types the measure has rows of; undefined for every type. */
 	componentTypes?: string[];
 }
@@ -56,8 +65,10 @@ export type FindMeasure = (name: string) => MeasureFacts | undefined;
 
 interface Rules {
 	find: FindAttribute;
-	/** Set for a derived value, which reads results and measures; unset for a constraint. */
-	findMeasure?: FindMeasure;
+	findMeasure: FindMeasure;
+	/** The framework's name as the server writes it in a refusal. */
+	framework: string;
+	derived: boolean;
 }
 
 /** Code points, as the API counts them; `end` is just past the text. */
@@ -111,9 +122,15 @@ interface Checked {
 	variable: string | undefined;
 	isCondition?: boolean;
 	// How many times a value over time counts the hours of each timestep: 1 for an
-	// energy, 0 for a power; undefined where it has no time dimension.
+	// energy, 0 for a power; undefined where it has no time dimension, and UNKNOWN_HOURS
+	// where only the server can tell.
 	hours?: number;
 }
+
+const UNKNOWN_HOURS = Number.NaN;
+
+const isKnown = (hours: number | undefined): hours is number =>
+	hours !== undefined && !Number.isNaN(hours);
 
 const WEIGHTED = new Set(["sum", "mean", "count"]);
 
@@ -149,6 +166,8 @@ const SCALAR: Checked = {
 export function checkConstraint(
 	text: string,
 	find: FindAttribute,
+	findMeasure: FindMeasure,
+	framework: string,
 ): { shape: Shape } | { refusal: SyntaxRefusal } {
 	const syntax = syntaxRefusal(text);
 	if (syntax !== undefined) {
@@ -156,7 +175,7 @@ export function checkConstraint(
 	}
 	const tree = new ExpressionParser(tokenStream(text)).constraint();
 	const [left, right] = tree.expression();
-	const rules = { find };
+	const rules = { find, findMeasure, framework, derived: false };
 	return settle(
 		() =>
 			combine(
@@ -168,13 +187,14 @@ export function checkConstraint(
 
 /**
  * A syntax refusal, the first check refusal, or the shape of a derived value. It leaves
- * to the server what only the server knows: a measure's availability on the framework,
- * and that the two sides of a comparison share a component.
+ * to the server what only the server knows: that the two sides of a comparison share a
+ * component.
  */
 export function checkDerived(
 	text: string,
 	find: FindAttribute,
 	findMeasure: FindMeasure,
+	framework: string,
 ): { shape: Shape } | { refusal: SyntaxRefusal } {
 	const syntax = syntaxRefusal(text, "derived");
 	if (syntax !== undefined) {
@@ -183,12 +203,13 @@ export function checkDerived(
 	const tree = new ExpressionParser(tokenStream(text)).expression();
 	return settle(() => {
 		const node = buildExpression(tree);
-		const checked = checkValue(node, { find, findMeasure });
-		if (
-			checked.hours !== undefined &&
-			checked.hours !== 0 &&
-			checked.hours !== 1
-		) {
+		const checked = checkValue(node, {
+			find,
+			findMeasure,
+			framework,
+			derived: true,
+		});
+		if (isKnown(checked.hours) && checked.hours !== 0 && checked.hours !== 1) {
 			throw refuse("hours_result", { position: startOf(node), end: node.end });
 		}
 		return checked.shape;
@@ -237,7 +258,7 @@ function check(node: Node, rules: Rules): Checked {
 		case "operation": {
 			const left = checkValue(node.left, rules);
 			const right = checkValue(node.right, rules);
-			if (rules.findMeasure === undefined) {
+			if (!rules.derived) {
 				if (node.operator.name === "*" && left.variable && right.variable) {
 					throw refuse("product", node.operator);
 				}
@@ -275,8 +296,8 @@ function refuseOtherHours(
 	where: Span,
 ): void {
 	if (
-		left.hours !== undefined &&
-		right.hours !== undefined &&
+		isKnown(left.hours) &&
+		isKnown(right.hours) &&
 		left.hours !== right.hours
 	) {
 		throw refuse(key, where);
@@ -287,7 +308,7 @@ function checkCondition(
 	node: Extract<Node, { kind: "comparison" | "logical" | "not" }>,
 	rules: Rules,
 ): Checked {
-	if (rules.findMeasure === undefined) {
+	if (!rules.derived) {
 		throw refuse("condition_in_constraint", {
 			position: startOf(node),
 			end: node.end,
@@ -337,9 +358,10 @@ function checkCall(
 	rules: Rules,
 ): Checked {
 	const { fn, over } = node;
-	const derived = rules.findMeasure !== undefined;
-	const isResult = isInGroup("results", fn);
-	if (isResult && !derived) {
+	const { derived } = rules;
+	const measure =
+		signatureOf(fn) === undefined ? rules.findMeasure(fn) : undefined;
+	if (!derived && (measure !== undefined || fn === OBJECTIVE)) {
 		throw refuse("measure", node, { function: fn });
 	}
 	if (isInGroup("run_level", fn)) {
@@ -349,14 +371,17 @@ function checkCall(
 		refuseArity(node, fn);
 		return SCALAR;
 	}
-	if (isResult) {
-		return checkMeasure(node, rules.findMeasure as FindMeasure);
+	if (measure !== undefined) {
+		return checkMeasure(node, measure);
 	}
 	if (fn === "where") {
 		return checkWhere(node, rules);
 	}
 	if (!isInGroup("collapsing", fn) && !isInGroup("inputs_only", fn)) {
-		throw refuse("unknown_function", node, { function: fn });
+		throw refuse("unknown_function", node, {
+			function: fn,
+			framework: rules.framework,
+		});
 	}
 	refuseArity(node, fn);
 	const [first] = node.args;
@@ -392,6 +417,7 @@ function checkCall(
 	if (
 		collapsesTime &&
 		WEIGHTED.has(fn) &&
+		!Number.isNaN(argument.hours) &&
 		argument.hours !== 0 &&
 		argument.hours !== 1
 	) {
@@ -415,7 +441,7 @@ function checkWhere(
 	node: Extract<Node, { kind: "call" }>,
 	rules: Rules,
 ): Checked {
-	if (rules.findMeasure === undefined) {
+	if (!rules.derived) {
 		throw refuse("condition_in_constraint", node);
 	}
 	if (node.over !== undefined) {
@@ -441,13 +467,9 @@ function checkWhere(
 
 function checkMeasure(
 	node: Extract<Node, { kind: "call" }>,
-	findMeasure: FindMeasure,
+	measure: MeasureFacts,
 ): Checked {
 	const { fn } = node;
-	const measure = findMeasure(fn);
-	if (measure === undefined) {
-		throw refuse("not_yet", node, { function: fn });
-	}
 	if (node.over !== undefined) {
 		throw refuse("over_function", node.over, { function: fn });
 	}
@@ -455,7 +477,8 @@ function checkMeasure(
 		throw refuse("arguments", node, { function: fn });
 	}
 	const [selection] = node.args;
-	const hours = measure.overTime ? 1 : undefined;
+	const energy = measure.isBuiltIn ? UNKNOWN_HOURS : 1;
+	const hours = measure.overTime ? energy : undefined;
 	if (selection === undefined) {
 		return {
 			shape: { components: true, time: measure.overTime },
@@ -495,7 +518,7 @@ function refuseArity(node: Extract<Node, { kind: "call" }>, fn: string): void {
 
 function checkQuantity(
 	node: Extract<Node, { kind: "quantity" }>,
-	{ find, findMeasure }: Rules,
+	{ find, derived }: Rules,
 ): Checked {
 	for (const filter of node.filters) {
 		if (filter.step !== undefined) {
@@ -515,7 +538,7 @@ function checkQuantity(
 			: stepTarget(find, node.type, node.step.name, node.step);
 	const attribute = node.attribute.name;
 	const found = facts(find, owner, attribute, node.attribute);
-	if (found.kind === "result" && findMeasure === undefined) {
+	if (found.kind === "result" && !derived) {
 		throw resultRefusal(find, owner, attribute, node.attribute);
 	}
 	return {
@@ -594,7 +617,7 @@ function refuse(
 	values: Record<string, string> = {},
 ): CheckRefusal {
 	const message = Object.entries(values).reduce(
-		(text, [name, value]) => text.replaceAll(`{${name}}`, value),
+		(text, [name, value]) => text.replaceAll(`{${name}}`, () => value),
 		messages.checks[key],
 	);
 	return new CheckRefusal({ message, position, end });

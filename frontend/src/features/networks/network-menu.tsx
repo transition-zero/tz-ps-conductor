@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
+	getGetNetworkQueryKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -9,6 +10,7 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -16,7 +18,8 @@ import { ExportMenuItems } from "@/features/networks/export-menu-items";
 import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
+import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -61,17 +64,7 @@ export function NetworkMenu({
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
 	const queryClient = useQueryClient();
-	const deleteNetwork = useDeleteNetwork({
-		mutation: {
-			onSuccess: (_, deleted) =>
-				queryClient.removeQueries({
-					queryKey: getListRunsQueryKey({
-						project: deleted.project,
-						network: deleted.name,
-					}),
-				}),
-		},
-	});
+	const deleteNetwork = useDeleteNetwork();
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
@@ -98,14 +91,22 @@ export function NetworkMenu({
 	const remove = async () => {
 		try {
 			await deleteNetwork.mutateAsync({ project, name });
+			track("networks_deleted", { count: 1 });
 		} catch (error) {
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not delete the network. Try again.`
-			);
+			if (!isApiNotFound(error)) {
+				void refresh();
+				return (
+					problemOf(error)?.detail ??
+					t`Could not delete the network. Try again.`
+				);
+			}
 		}
-		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
+		void forgetNetworkOnDelete(project, name);
 		void refresh();
 	};
 

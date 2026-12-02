@@ -47,7 +47,7 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
+from tz_ps_expressions import list_built_ins, list_run_level_built_ins
 from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
@@ -75,6 +75,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LocatedMessage,
+    Measure,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -241,6 +242,7 @@ from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
+    validate_declared_measures,
 )
 from tz_ps_http.multipart import (
     FORM_MEDIA_TYPE,
@@ -3746,25 +3748,23 @@ def get_framework_measures(
 ) -> schemas.FrameworkMeasures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkMeasures(
-        measures=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_measures(found.name)
-        ],
-        built_ins=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_built_ins(found.name)
-        ],
+        measures=[_build_measure_description(held) for held in found.measures],
+        built_ins=[_build_measure_description(held) for held in _list_built_ins(found)],
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
+def _list_built_ins(framework: Framework) -> list[Measure]:
+    return [*list_built_ins(framework), *list_run_level_built_ins(framework.money_unit)]
+
+
+def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
         arguments=list(measure.arguments),
         description=measure.description,
-        unit=measure.get_unit(framework),
+        unit=measure.unit,
         dimensions=[Dimension(held) for held in measure.dimensions],
         component_types=(
             None if measure.component_types is None else sorted(measure.component_types)
@@ -4476,24 +4476,52 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
-    measures, _ = _read_run_measures(run_id, body, runner)
-    return measures
+    authored = _read_authored_network(run_id, runner)
+    validate_declared_measures(body.measures, [authored.framework])
+    return _read_run_measures(run_id, body, runner, authored)
+
+
+class _AuthoredNetwork(NamedTuple):
+    key: NetworkKey
+    version: VersionId
+    framework_name: str
+    """As the network spells it."""
+    framework: Framework
+
+
+def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
+    key, version = runner.get_authored_version(run_id)
+    try:
+        name = runner.networks.get_record(key, version_id=version).framework_name
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner
-) -> tuple[schemas.RunMeasures, str]:
-    """The run's measures, and the name of the framework its network is on."""
-    key, version = runner.get_authored_version(run_id)
+    run_id: str, body: schemas.MeasureQuery, runner: Runner, authored: _AuthoredNetwork
+) -> schemas.RunMeasures:
+    """Each measure ``body`` names that the run's framework declares, or each it declares
+    where the body names none."""
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks,
+            authored.key,
+            authored.version,
+            runner.solvers,
+            framework=authored.framework_name,
+        )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    measures = build_run_measures(
-        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+    return build_run_measures(
+        run_id,
+        body,
+        table,
+        authored.framework,
+        status.computing,
+        build_unavailable_measures(status.failed),
     )
-    return measures, table.framework_name
 
 
 @router.get(
@@ -4579,8 +4607,10 @@ def _calculate_run_derived_values(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
         "network's current derived values as `GET /runs/{id}/derived-values` does, then "
         "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap, and a value per timestep is answered only when every run is on the same time "
-        "axis; across different axes a derived value over time is not compared."
+        "gap. A measure takes the dimensions of the first run that provides it, and its "
+        "value per timestep is answered only when every run is on the same time axis and "
+        "every run that provides it gives it the same dimensions; across different axes a "
+        "derived value over time is not compared."
     ),
 )
 def compare_runs(
@@ -4591,15 +4621,16 @@ def compare_runs(
 ) -> schemas.RunComparison:
     # An unknown run answers 404 before a server that keeps no measures answers 501.
     views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
+    authored = {run_id: _read_authored_network(run_id, runner) for run_id in body.runs}
+    validate_declared_measures(body.measures, [held.framework for held in authored.values()])
     readings = []
     for run_id in body.runs:
-        measures, framework = _read_run_measures(run_id, body, runner)
         view = views[run_id]
         readings.append(
             RunReading(
                 run=_build_run_resource(view.run, view.latest_attempt),
-                framework=framework,
-                measures=measures,
+                framework=authored[run_id].framework_name,
+                measures=_read_run_measures(run_id, body, runner, authored[run_id]),
                 derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
             )
         )

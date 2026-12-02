@@ -12,7 +12,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	checkNetworkConstraints,
-	getCheckNetworkConstraintsMutationKey,
+	getGetNetworkQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useMemo } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
@@ -23,7 +23,7 @@ import { problemOf } from "@/lib/errors";
 
 const CHECK_DELAY_MS = 400;
 
-function constraintCheckQueryOptions(
+export function constraintCheckQueryOptions(
 	network: Pick<Network, "project" | "name" | "version_id">,
 	constraints: readonly Constraint[],
 	draft: ComponentDraft | undefined,
@@ -31,9 +31,7 @@ function constraintCheckQueryOptions(
 	const { project, name, version_id } = network;
 	return queryOptions({
 		queryKey: [
-			...getCheckNetworkConstraintsMutationKey(),
-			project,
-			name,
+			`${getGetNetworkQueryKey(project, name)[0]}/constraints:check`,
 			version_id,
 			constraints,
 			draft ?? null,
