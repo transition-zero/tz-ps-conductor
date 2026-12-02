@@ -1202,6 +1202,8 @@ async function moveTo(
 	queryClient: QueryClient,
 	version: string,
 	timesteps: string[],
+	// Whether the panel has already read the new version's series.
+	cached = true,
 ) {
 	arrange({
 		fields: { generators: FIELDS },
@@ -1234,18 +1236,19 @@ async function moveTo(
 			}),
 		),
 	);
-	queryClient.setQueryData(
-		seriesQueryOptions({
-			project: "gb",
-			network: "zonal",
-			type: "generators",
-			attribute: "p_max_pu",
-			component: "Z2 wind",
-			version,
-			steps: timesteps.length,
-		}).queryKey,
-		{ version_id: version, timesteps, values: timesteps.map(() => 0.5) },
-	);
+	if (cached)
+		queryClient.setQueryData(
+			seriesQueryOptions({
+				project: "gb",
+				network: "zonal",
+				type: "generators",
+				attribute: "p_max_pu",
+				component: "Z2 wind",
+				version,
+				steps: timesteps.length,
+			}).queryKey,
+			{ version_id: version, timesteps, values: timesteps.map(() => 0.5) },
+		);
 	await act(() => queryClient.invalidateQueries());
 }
 
@@ -1309,4 +1312,17 @@ test("the same version read again keeps the file", async () => {
 	expect(dialog.getByText("wind.csv")).toBeVisible();
 	expect(dialog.queryByText(MOVED)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Load into draft" })).toBeEnabled();
+});
+
+test("a move to a version the panel has not read yet closes the dialog, so the file is not loaded", async () => {
+	// Arrange
+	const { queryClient } = await fitted();
+
+	// Act
+	await moveTo(queryClient, "v8", HOURLY, false);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
 });

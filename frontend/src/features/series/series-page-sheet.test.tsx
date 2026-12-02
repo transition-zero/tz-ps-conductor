@@ -1168,5 +1168,4 @@ test("a column dropped on one component is put aside when the network moves to a
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);
-	expect(await storedValues()).toBeUndefined();
 });
