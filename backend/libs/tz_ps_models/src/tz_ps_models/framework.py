@@ -237,6 +237,18 @@ class Framework(Protocol):
         self.get_component_type(component_type)
         return ()
 
+    @property
+    def has_whole_network_rules(self) -> bool:
+        """Whether this framework's own rules read components beyond the ones a caller
+        writes, which a caller holding part of a network cannot answer.
+
+        True for a framework that overrides ``list_network_problems``, because those rules
+        read whatever components they like: a Calliope network's links and maths read the
+        whole model. The base answers no problem, so it needs nothing beyond what it is
+        given.
+        """
+        return type(self).list_network_problems is not Framework.list_network_problems
+
     def list_network_problems(self, model: NetworkModel) -> list[Inconsistency]:
         """Every problem of the network as a whole, each located at a component attribute;
         a problem of a component as a whole is located at its ``name``.

@@ -495,6 +495,20 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 
 
 @pytest.mark.parametrize(
+    ("built_in", "unit"),
+    [("curtailment", "MWh"), ("capacity_factor", "p.u."), ("market_value", "currency/MWh")],
+)
+def test_a_built_in_answers_its_unit(
+    client: TestClient, solved: str, built_in: str, unit: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": f"{built_in}(Generator)", "group_by": ["component"]})
+
+    # Assert
+    assert answer["unit"] == unit
+
+
+@pytest.mark.parametrize(
     ("body", "entered"),
     [
         pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),
@@ -916,7 +930,7 @@ def test_the_grid_is_released_before_the_evaluation_lock(
 
 
 @pytest.fixture
-def filterable(client: TestClient) -> TestClient:
+def filtered_network(client: TestClient) -> TestClient:
     """Five generators on two buses, g5 with no carrier; only wind is a Carrier."""
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=_SNAPSHOTS))
@@ -1036,11 +1050,11 @@ def _filter(
     ],
 )
 def test_a_filter_keeps_only_the_components_its_conditions_match(
-    filterable: TestClient, value_filter: dict[str, Any], kept: list[str]
+    filtered_network: TestClient, value_filter: dict[str, Any], kept: list[str]
 ) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {"expression": "Generator.p_nom", "group_by": ["component"], "filter": value_filter},
     )
 
@@ -1049,7 +1063,7 @@ def test_a_filter_keeps_only_the_components_its_conditions_match(
 
 
 def test_a_filtered_formula_answers_what_the_same_selection_answers(
-    filterable: TestClient,
+    filtered_network: TestClient,
 ) -> None:
     # Arrange
     body = {"group_by": ["bus"], "aggregate": "max"}
@@ -1057,10 +1071,10 @@ def test_a_filtered_formula_answers_what_the_same_selection_answers(
 
     # Act
     filtered = _answer(
-        filterable, {"expression": "Generator.p_nom", "filter": value_filter, **body}
+        filtered_network, {"expression": "Generator.p_nom", "filter": value_filter, **body}
     )
     selected = _answer(
-        filterable, {"expression": 'Generator[carrier in ("wind", "solar")].p_nom', **body}
+        filtered_network, {"expression": 'Generator[carrier in ("wind", "solar")].p_nom', **body}
     )
 
     # Assert
@@ -1144,13 +1158,13 @@ def test_a_filter_brings_a_formula_under_the_cell_limit(
     ],
 )
 def test_a_count_answers_how_many_components_fall_in_each_group(
-    filterable: TestClient,
+    filtered_network: TestClient,
     body: dict[str, Any],
     keys: list[dict[str, Any]],
     series: list[tuple[list[int], list[float]]],
 ) -> None:
     # Act
-    answer = _answer(filterable, {"aggregate": "count", **body})
+    answer = _answer(filtered_network, {"aggregate": "count", **body})
 
     # Assert
     assert answer["keys"] == keys
@@ -1163,10 +1177,10 @@ def test_a_count_answers_how_many_components_fall_in_each_group(
     assert answer["component_types"] == ["Generator"]
 
 
-def test_a_count_of_a_filter_that_keeps_nothing_answers_zero(filterable: TestClient) -> None:
+def test_a_count_of_a_filter_that_keeps_nothing_answers_zero(filtered_network: TestClient) -> None:
     # Act
     answer = _answer(
-        filterable, {"aggregate": "count", "filter": _filter(("carrier", "in", ["coal"]))}
+        filtered_network, {"aggregate": "count", "filter": _filter(("carrier", "in", ["coal"]))}
     )
 
     # Assert
@@ -1174,22 +1188,24 @@ def test_a_count_of_a_filter_that_keeps_nothing_answers_zero(filterable: TestCli
     assert answer["component_types"] == []
 
 
-def test_a_count_of_a_filter_echoes_no_expression(filterable: TestClient) -> None:
+def test_a_count_of_a_filter_echoes_no_expression(filtered_network: TestClient) -> None:
     # Act
-    answer = _answer(filterable, {"aggregate": "count", "filter": _filter()})
+    answer = _answer(filtered_network, {"aggregate": "count", "filter": _filter()})
 
     # Assert
     assert answer["expression"] == ""
 
 
-def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(filterable: TestClient) -> None:
+def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(
+    filtered_network: TestClient,
+) -> None:
     # Arrange
     lock = _CountedLock()
-    filterable.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+    filtered_network.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
 
     # Act
     response = _query(
-        filterable,
+        filtered_network,
         {"aggregate": "count", "group_by": ["carrier"], "filter": _filter(("p_nom", ">", ["1"]))},
     )
 
@@ -1289,10 +1305,10 @@ def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(filterable: Tes
     ],
 )
 def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
-    filterable: TestClient, body: dict[str, Any], location: str
+    filtered_network: TestClient, body: dict[str, Any], location: str
 ) -> None:
     # Act
-    response = _query(filterable, {"expression": "Generator.p_nom", **body})
+    response = _query(filtered_network, {"expression": "Generator.p_nom", **body})
 
     # Assert
     problem = _assert_problem(response, 422, "validation-failed")
@@ -1371,10 +1387,10 @@ def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
     ],
 )
 def test_a_count_the_query_cannot_answer_answers_validation_failed(
-    filterable: TestClient, body: dict[str, Any], location: str
+    filtered_network: TestClient, body: dict[str, Any], location: str
 ) -> None:
     # Act
-    response = _query(filterable, body)
+    response = _query(filtered_network, body)
 
     # Assert
     problem = _assert_problem(response, 422, "validation-failed")
@@ -1389,11 +1405,11 @@ def test_a_count_the_query_cannot_answer_answers_validation_failed(
     ],
 )
 def test_a_filter_leaves_a_reference_to_one_named_component_a_single_value(
-    filterable: TestClient, carriers: list[str], values: dict[str, float]
+    filtered_network: TestClient, carriers: list[str], values: dict[str, float]
 ) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {
             "expression": 'Generator["g1"].p_nom + Generator.p_nom',
             "group_by": ["component"],
@@ -1425,14 +1441,15 @@ def test_a_filter_leaves_a_reference_to_one_named_component_a_single_value(
     ],
 )
 def test_a_count_groups_by_a_key_one_step_through_a_reference(
-    filterable: TestClient,
+    filtered_network: TestClient,
     value_filter: dict[str, Any],
     keys: list[dict[str, Any]],
     series: list[tuple[list[int], list[float]]],
 ) -> None:
     # Act
     answer = _answer(
-        filterable, {"aggregate": "count", "group_by": ["bus.location"], "filter": value_filter}
+        filtered_network,
+        {"aggregate": "count", "group_by": ["bus.location"], "filter": value_filter},
     )
 
     # Assert
@@ -1441,11 +1458,11 @@ def test_a_count_groups_by_a_key_one_step_through_a_reference(
 
 
 def test_a_formula_the_language_refuses_is_answered_before_its_filter(
-    filterable: TestClient,
+    filtered_network: TestClient,
 ) -> None:
     # Act
     response = _query(
-        filterable,
+        filtered_network,
         {"expression": "Generator.p_nom +", "filter": _filter(("colour", "in", ["red"]))},
     )
 
@@ -1453,10 +1470,10 @@ def test_a_formula_the_language_refuses_is_answered_before_its_filter(
     _assert_problem(response, 422, "invalid-derived-values")
 
 
-def test_a_filter_and_a_selection_of_the_formula_both_apply(filterable: TestClient) -> None:
+def test_a_filter_and_a_selection_of_the_formula_both_apply(filtered_network: TestClient) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {
             "expression": 'Generator[carrier in ("wind", "solar")].p_nom',
             "group_by": ["component"],
@@ -1480,11 +1497,11 @@ def test_a_filter_and_a_selection_of_the_formula_both_apply(filterable: TestClie
     ],
 )
 def test_a_filtered_formula_that_keeps_nothing_answers_no_rows(
-    filterable: TestClient, expression: str, carriers: list[str]
+    filtered_network: TestClient, expression: str, carriers: list[str]
 ) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {
             "expression": expression,
             "group_by": ["carrier"],
@@ -1498,11 +1515,11 @@ def test_a_filtered_formula_that_keeps_nothing_answers_no_rows(
 
 
 def test_a_count_of_a_filtered_formula_that_keeps_nothing_answers_zero(
-    filterable: TestClient,
+    filtered_network: TestClient,
 ) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {
             "aggregate": "count",
             "expression": "Generator.p_nom + Generator.p_nom",
@@ -1515,7 +1532,7 @@ def test_a_count_of_a_filtered_formula_that_keeps_nothing_answers_zero(
 
 
 def test_an_operator_a_number_key_cannot_take_is_refused_at_the_operator(
-    filterable: TestClient,
+    filtered_network: TestClient,
 ) -> None:
     # Arrange
     query = ValueQuery(
@@ -1534,11 +1551,11 @@ def test_an_operator_a_number_key_cannot_take_is_refused_at_the_operator(
 
 
 def test_a_count_of_a_formula_counts_only_the_components_that_hold_a_value(
-    filterable: TestClient,
+    filtered_network: TestClient,
 ) -> None:
     # Act
     answer = _answer(
-        filterable,
+        filtered_network,
         {"aggregate": "count", "expression": "where(Generator.p_nom > 15, Generator.p_nom)"},
     )
 
@@ -1571,3 +1588,53 @@ def test_a_number_held_as_a_constant_is_compared_as_its_value(client: TestClient
 
     # Assert
     assert answer["keys"][0]["values"] == ["constant"]
+
+
+def test_a_number_s_text_default_reads_as_no_value_in_a_formula(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network, {"expression": "Generator.p_nom_max", "group_by": ["component"]}
+    )
+
+    # Assert
+    assert _series(answer) == [([], [None] * 5)]
+
+
+def test_a_count_of_a_formula_that_reads_results_names_their_run(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"aggregate": "count", "expression": "supply(Generator)"})
+
+    # Assert
+    assert answer["results_run_id"] == solved
+
+
+def test_a_key_is_not_checked_against_a_reference_to_one_named_component(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": 'Generator.p_nom * Bus["b1"].v_nom',
+            "group_by": ["p_nom_extendable"],
+            "filter": _filter(("carrier", "in", ["coal"])),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+
+
+def test_a_plain_measure_grouped_through_a_reference_reads_the_target_s_values(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply(Generator)", "group_by": ["bus.carrier"]})
+
+    # Assert
+    (key,) = answer["keys"]
+    assert key["values"] == ["AC"]

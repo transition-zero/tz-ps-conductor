@@ -156,7 +156,10 @@ class NetworkLookup:
         declared = _find_type(component_type)
         if declared is not None:
             attribute = build_filter_attributes(declared).get(attribute, attribute)
-        return self._read_comparable(component, attribute)
+        held = component.find_value(attribute)
+        if isinstance(held, float):
+            return held
+        return self.read(component, attribute)
 
     def _list_components(self, component_type: str) -> dict[str, ComponentModel]:
         if self._network is None:

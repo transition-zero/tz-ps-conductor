@@ -19,7 +19,7 @@ import {
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test } from "vitest";
-import { handles, setDate, stubPlotRect } from "@/components/chart/testing";
+import { handles, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { gridTestId, watchScroll } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { seriesQueryOptions } from "@/features/series/series-read";
@@ -450,8 +450,7 @@ test("the time window sets the grid's rows to the window", async () => {
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 
 	// Assert
 	await waitFor(() =>
@@ -1100,8 +1099,7 @@ test("over a year, moving the strip sets the grid's rows and the readout highlig
 	stubPlotRect(600, 280);
 	await open(`${PAGE}?attribute=p_max_pu&name=G02`);
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2019-01-20T23:00");
-	setDate("From", "2019-01-14T00:00");
+	setWindow("2019-01-14T00:00", "2019-01-20T23:00");
 	await user.keyboard("{Escape}");
 
 	// Act
@@ -2030,8 +2028,7 @@ test("the time window holds as Next page steps to the next components", async ()
 	stubPlotRect(600, 280);
 	await open(`${PAGE}?attribute=p_max_pu`);
 	await user.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("To", "2019-01-08T23:00");
-	setDate("From", "2019-01-08T00:00");
+	setWindow("2019-01-08T00:00", "2019-01-08T23:00");
 	await user.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(cell("24", "timestep")).toHaveTextContent("2019-01-08 00:00"),

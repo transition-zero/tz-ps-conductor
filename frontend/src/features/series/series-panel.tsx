@@ -43,7 +43,11 @@ import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { track } from "@/features/product-tips/track";
 import { shortId } from "@/features/runs/utils";
-import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
+import {
+	cellRefusal,
+	cellText,
+	reverts as revertsStep,
+} from "@/features/series/cell-edits";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -777,7 +781,23 @@ export function SeriesPanelValues({
 	const [setting, setSetting] = useState<{
 		ids: string[];
 		fill: (ids: readonly string[], text: string) => void;
+		// The attribute it opened on, as the steps it writes are.
+		attribute: string;
 	}>();
+	const setCells = useMemo(
+		() =>
+			setting === undefined
+				? undefined
+				: {
+						cells: setting.ids.length,
+						column: {
+							kind: "number" as const,
+							label: setting.attribute,
+							check: cellRefusal,
+						},
+					},
+		[setting],
+	);
 	const editable = writes !== undefined;
 	// Each write compares with the rows of the version and axis it is bound to, which an
 	// editor or a dialog keeps from its opening.
@@ -891,7 +911,11 @@ export function SeriesPanelValues({
 				disabled: steps === 0,
 				onSelect: () =>
 					range &&
-					setSetting({ ids: editing.steps(range), fill: editing.fill }),
+					setSetting({
+						ids: editing.steps(range),
+						fill: editing.fill,
+						attribute: field.name,
+					}),
 			};
 			return [
 				[
@@ -988,7 +1012,7 @@ export function SeriesPanelValues({
 			</SeriesValueEditingContext>
 			{editing && (
 				<SetCellsDialog
-					cells={setting?.ids.length}
+					target={setCells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting !== undefined) setting.fill(setting.ids, text);

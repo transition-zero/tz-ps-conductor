@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -48,6 +49,36 @@ class SeriesNotFoundError(ConductorError): ...
 class SeriesValuesNotReadError(ConductorError):
     """Raised when a network read without its series' values is asked for one, or for a save
     that would need one."""
+
+
+class ComponentsNotReadError(ConductorError):
+    """Raised for a save that would need a component the network did not read: it holds part
+    of the network, so it cannot say what a removal would leave naming nothing."""
+
+
+class ComponentEditRefusedError(ConductorError):
+    """Raised for a batch of component edits that was refused, carrying what refused it.
+
+    ``edit_index`` names the edit that was refused, for a refusal that belongs to one.
+    ``written_by`` names the edit that wrote each component, for a refusal that belongs to
+    the network as a whole, so a caller can report each problem against the edit that
+    caused it. A caller reads ``cause`` for the refusal itself, and reports it as it would
+    report that error from any other call.
+    """
+
+    def __init__(
+        self,
+        cause: Exception,
+        *,
+        edit_index: int | None = None,
+        written_by: Mapping[tuple[str, str], int] | None = None,
+        read_version_id: str | None = None,
+    ) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.edit_index = edit_index
+        self.written_by: Mapping[tuple[str, str], int] = {} if written_by is None else written_by
+        self.read_version_id = read_version_id
 
 
 _SERIES_NAMED_IN_A_MESSAGE = 5

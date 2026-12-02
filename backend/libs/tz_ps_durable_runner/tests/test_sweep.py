@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import threading
 import time
@@ -156,15 +157,62 @@ def imports(tmp_path: Path) -> ImportStore:
     return build_import_store(StorageConfig(root_path=str(tmp_path)))
 
 
+def _wait_for_the_workflows_to_end() -> None:
+    deadline = time.monotonic() + _TIMEOUT_SECONDS
+    unfinished = [WorkflowStatusString.PENDING.value, WorkflowStatusString.ENQUEUED.value]
+    while DBOS.list_workflows(status=unfinished, load_input=False, load_output=False):
+        if time.monotonic() > deadline:
+            raise AssertionError(f"a workflow was still running after {_TIMEOUT_SECONDS}s")
+        time.sleep(0.02)
+
+
+# A workflow left running when the runtime stops keeps retrying its outcome step, and the
+# next test's runtime then answers it: that test records an import it never submitted.
+@contextlib.contextmanager
+def _running_imports(runtime: DurableRuntime, steps: ImportSteps) -> Iterator[ImportSteps]:
+    start_durable_runtime(replace(runtime, imports=steps))
+    try:
+        yield steps
+    finally:
+        steps.release.set()
+        try:
+            _wait_for_the_workflows_to_end()
+        finally:
+            stop_durable_runtime()
+
+
 @pytest.fixture
 def import_steps(
     imports: ImportStore, runtime_for: Callable[..., DurableRuntime], recording_work: Any
 ) -> Iterator[ImportSteps]:
-    steps = ImportSteps(imports)
-    start_durable_runtime(replace(runtime_for(recording_work()), imports=steps))
-    yield steps
-    steps.release.set()
-    stop_durable_runtime()
+    with _running_imports(runtime_for(recording_work()), ImportSteps(imports)) as steps:
+        yield steps
+
+
+class _SlowSaveSteps(ImportSteps):
+    """Still saving for half a second after the release, so a teardown that does not wait
+    stops the runtime before the outcome step runs."""
+
+    def save_read_network(self, import_id: str) -> ImportOutcome:
+        outcome = super().save_read_network(import_id)
+        time.sleep(0.5)
+        return outcome
+
+
+def test_no_import_workflow_outlives_the_runtime_its_test_started(
+    imports: ImportStore, runtime_for: Callable[..., DurableRuntime], recording_work: Any
+) -> None:
+    # Arrange
+    import_id = _submit_import(imports)
+    steps = _SlowSaveSteps(imports)
+
+    # Act
+    with _running_imports(runtime_for(recording_work()), steps):
+        DbosImportExecutor(imports).submit_import(import_id)
+        assert steps.started.wait(timeout=_TIMEOUT_SECONDS)
+
+    # Assert
+    assert imports.get(import_id).outcome is not None
 
 
 def _submit_import(store: ImportStore) -> str:
