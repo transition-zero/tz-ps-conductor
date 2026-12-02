@@ -283,9 +283,17 @@ class BothPaths:
 
     source: ConformanceSource
     connection: duckdb.DuckDBPyConnection
+    is_filtered: bool = False
+    """Whether a query filter narrowed the formula, which lets its two sides line up on no
+    component at all, as ``read_grouped_values`` allows."""
 
     def calculate_engine(self, text: str) -> tuple[float | None, bool]:
-        cells = calculate_derived_value(parse_derived_value(text), self.source, FRAMEWORK)
+        cells = calculate_derived_value(
+            parse_derived_value(text),
+            self.source,
+            FRAMEWORK,
+            allows_empty_alignment=self.is_filtered,
+        )
         is_held = bool(cells.is_held[0, 0])
         return (float(cells.values[0, 0]) if is_held else None), is_held
 
@@ -346,6 +354,13 @@ def _validate_same_answer(
     source: ConformanceSource, connection: duckdb.DuckDBPyConnection
 ) -> Callable[[str], None]:
     return BothPaths(source, connection).validate_same_answer
+
+
+@pytest.fixture(name="validate_same_answer_under_a_filter")
+def _validate_same_answer_under_a_filter(
+    source: ConformanceSource, connection: duckdb.DuckDBPyConnection
+) -> Callable[[str], None]:
+    return BothPaths(source, connection, is_filtered=True).validate_same_answer
 
 
 @pytest.fixture(name="calculate_engine")

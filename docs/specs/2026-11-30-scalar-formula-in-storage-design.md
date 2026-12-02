@@ -108,6 +108,26 @@ holds two answers already: `read_series_arrays` and `_series_aggregates` refuse 
 misindexed or a short series, and the value query's own reader checks no index. Checking
 stored data further belongs to those readers, and is its own ticket.
 
+### 8. What bounds the memory of several compiled reads at once (new; a review round raised it)
+
+**Open: the owner's call.** The compiled read takes no evaluation lock, so several scalar
+tiles on one page read at once, and the peak above and the spill above each multiply by the
+count of requests. The table in this part measures one read at a time, so the numbers here
+do not meet issue #2800's acceptance word for word, which asks that the peak stay within
+the DuckDB cap. What this part shows instead is that the peak is a small multiple of the
+cap and nearly flat in the network, where the engine's grows with the network to 3.8 GiB.
+
+Two ways to close the gap:
+
+- **Bound the compiled reads.** A semaphore built at the composition root beside the
+  evaluation lock, sized from the DuckDB cap and the process budget, and held across the
+  compiled read. About 40 lines over four files, plus a config key for the budget. It costs
+  the page its concurrency, which is what the compiled path was built to give.
+- **Amend the acceptance on #2800** to the claim this part makes, and leave the count of
+  reads at once to operator sizing, as **What an operator must size for** below states.
+
+Nothing is built for either until the owner chooses.
+
 ## How it works
 
 ### The three parts

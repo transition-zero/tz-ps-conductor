@@ -136,6 +136,23 @@ def test_the_statement_answers_what_the_engine_answers(
     validate_same_answer(text)
 
 
+FILTERED_FORMULAS = [
+    "sum(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)",
+    "sum(Generator[carrier = 'nuclear'].p / Generator.efficiency)",
+    "mean(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)",
+]
+"""A query filter can leave one side of a division matching no component. The two sides
+then line up on nothing, so neither path reads the zero that g2 holds in marginal_cost and
+g1 holds in efficiency, and the formula answers without refusing."""
+
+
+@pytest.mark.parametrize("text", FILTERED_FORMULAS)
+def test_a_division_over_no_shared_component_refuses_on_neither_path(
+    text: str, validate_same_answer_under_a_filter: Callable[[str], None]
+) -> None:
+    validate_same_answer_under_a_filter(text)
+
+
 WEIGHTED_BY_NAME = [
     "mean(where(revenue(Generator) > 1, Generator.p))",
     "mean(where(Generator.p > 1, revenue(Generator)))",

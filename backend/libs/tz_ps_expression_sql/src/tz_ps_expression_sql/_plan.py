@@ -179,7 +179,7 @@ class _InForce:
     conditions: tuple[str, ...]
 
 
-class _Refused(Exception):
+class _RefusedError(Exception):
     def __init__(self, part: UnsupportedPart) -> None:
         super().__init__(part.reason)
         self.part = part
@@ -199,7 +199,7 @@ def build_aggregate_plan(
     assert isinstance(expression, Call)
     try:
         return _build_plan(expression, facts)
-    except _Refused as refused:
+    except _RefusedError as refused:
         return refused.part
 
 
@@ -207,7 +207,7 @@ def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
     walk = _Walk(facts, *_build_alignment(root, facts))
     built = walk.build(root.arguments[0])
     if root.function == "sum" and built.hours not in _SUM_HOURS:
-        raise _Refused(
+        raise _RefusedError(
             UnsupportedPart(
                 f"a sum of a value counting its hours {built.hours} times is neither a "
                 "power nor an energy",
@@ -238,7 +238,7 @@ def _build_alignment(root: Call, facts: AggregateFacts) -> tuple[str, list[str]]
     components both its sides hold."""
     references = list(iterate_references(root))
     if not references:
-        raise _Refused(
+        raise _RefusedError(
             UnsupportedPart(
                 "a formula that reads no component answers without reading storage",
                 root.position,
@@ -247,7 +247,7 @@ def _build_alignment(root: Call, facts: AggregateFacts) -> tuple[str, list[str]]
         )
     types = {reference.component_type for reference in references}
     if len(types) > 1:
-        raise _Refused(
+        raise _RefusedError(
             UnsupportedPart(
                 f"a formula over the component types {', '.join(sorted(types))}, which one "
                 "aggregate does not do yet",
@@ -334,8 +334,10 @@ class _Walk:
         )
 
     def _build_covered_components(self, aliases: frozenset[str]) -> tuple[str, ...]:
+        """A leaf matching no component keeps its empty list here, so the division covers
+        nothing and its check reads nothing, as the engine's alignment leaves it."""
         leaves: list[StoredLeaf | GivenLeaf] = [*self.stored, *self.given]
-        matched = [leaf.components for leaf in leaves if leaf.alias in aliases and leaf.components]
+        matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
         if not matched:
             return tuple(self.components)
         return tuple(_build_shared(matched))
@@ -419,7 +421,7 @@ class _Walk:
             alias = self._add_given(owner, attribute, targets, names)
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
         if node.step is not None:
-            raise _Refused(
+            raise _RefusedError(
                 UnsupportedPart(
                     "a step through a reference to a value that varies over time, which "
                     "one aggregate does not do yet",
@@ -483,7 +485,7 @@ class _Walk:
 
     def _encode_number(self, node: Number, value: float) -> str:
         if not math.isfinite(value):
-            raise _Refused(
+            raise _RefusedError(
                 UnsupportedPart(
                     "a formula holding a number that is not finite", node.position, node.end
                 )

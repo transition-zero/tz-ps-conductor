@@ -12,16 +12,16 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401  # registers the framework whose value lookup this reads
-from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    Measure,
     RunValueGroup,
     RunValuesQuery,
     RunValueTable,
 )
 
-from tz_ps_conductor.derived_value_results import build_version_values
+from tz_ps_conductor.derived_value_results import VersionValues, build_version_values
 
 FRAMEWORK = "pypsa"
 
@@ -61,12 +61,17 @@ def _read_run_values(query: RunValuesQuery) -> RunValueTable:
     )
 
 
+def _get_supply(values: VersionValues) -> Measure:
+    """The framework declares the measures, so the version's own framework names it."""
+    measure = values.framework.find_measure("supply")
+    assert measure is not None
+    return measure
+
+
 def _read_measure_cells() -> Any:
     values = build_version_values(_build_document(), lambda _: {}, _read_run_values)
     assert values is not None
-    measure = find_measure("supply")
-    assert measure is not None
-    return values.read_measure(measure, None)
+    return values.read_measure(_get_supply(values), None)
 
 
 def test_a_measure_holds_no_cell_where_the_run_wrote_no_number() -> None:
@@ -87,9 +92,7 @@ def test_the_grouped_keys_name_the_component(monkeypatch: pytest.MonkeyPatch) ->
 
     values = build_version_values(_build_document(), lambda _: {}, record)
     assert values is not None
-    measure = find_measure("supply")
-    assert measure is not None
 
-    values.read_measure(measure, None)
+    values.read_measure(_get_supply(values), None)
 
     assert sent[0].group_by == (COMPONENT_TYPE_KEY, COMPONENT_KEY)

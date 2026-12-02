@@ -271,3 +271,72 @@ def test_a_series_of_a_component_the_formula_leaves_out_is_not_checked(tmp_path:
 
     assert is_held
     assert value == pytest.approx(3.0)
+
+
+_THREE_TIMESTEPS = 3
+
+
+class _ThreeTimestepFacts(_Facts):
+    """A horizon long enough to hold a gap between two rows that both sit inside it."""
+
+    @property
+    def timestep_count(self) -> int:
+        return _THREE_TIMESTEPS
+
+    def build_snapshot_weighting(self, name: str | None) -> npt.NDArray[np.float64]:
+        return np.ones(_THREE_TIMESTEPS)
+
+
+def _read_over_three_timesteps(
+    text: str, root: Path, rows: Sequence[_Row]
+) -> tuple[float | None, bool]:
+    _write_series(root, rows)
+    limits = DuckdbLimits(256 * 1024 * 1024, root / "tmp")
+    plan = build_aggregate_plan(parse_derived_value(text), _ThreeTimestepFacts())
+    assert not isinstance(plan, UnsupportedPart), plan.reason
+    document = {
+        "parameters": [
+            {
+                "component_type": "Generator",
+                "component_name": name,
+                "attribute": "p_max_pu",
+                "form": "parquet",
+                "length": _THREE_TIMESTEPS,
+            }
+            for name in GENERATORS
+        ]
+    }
+    answer = read_expression_aggregate(
+        plan, document, StoredSeries(root / "series", limits), None, limits
+    )
+    return answer.value, answer.is_held
+
+
+def test_a_series_missing_its_first_timestep_reads_that_timestep_as_a_gap(
+    tmp_path: Path,
+) -> None:
+    """g0 holds index 1 alone. The engine's read of a value query puts that row at index 1
+    and leaves index 0 a gap, so this read answers the same number rather than refusing."""
+    value, is_held = _read(
+        "sum(Generator.p_max_pu)",
+        tmp_path,
+        _build_rows(g0=[(1, 2.0)], g1=[(0, 3.0), (1, 4.0)]),
+    )
+
+    assert is_held
+    assert value == pytest.approx(9.0)
+
+
+def test_a_series_skipping_an_interior_timestep_reads_that_timestep_as_a_gap(
+    tmp_path: Path,
+) -> None:
+    """g0 holds index 0 and 2 of a horizon of three, so index 1 is a gap inside the
+    horizon. The engine's read answers the rows it holds, so this read does too."""
+    value, is_held = _read_over_three_timesteps(
+        "sum(Generator.p_max_pu)",
+        tmp_path,
+        _build_rows(g0=[(0, 1.0), (2, 2.0)], g1=[(0, 3.0), (1, 4.0), (2, 5.0)]),
+    )
+
+    assert is_held
+    assert value == pytest.approx(15.0)

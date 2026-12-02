@@ -33,11 +33,13 @@ from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
     build_aggregate_answer,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
+    MisindexedSeries,
+    MisindexedSeriesError,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
-    _build_lengths_or_raise,
     _open_connection,
-    _parse_series_length,
     build_parameter_identity,
     is_a_series,
     is_held_apart,
@@ -277,15 +279,37 @@ def _validate_series_shape(connection: duckdb.DuckDBPyConnection, plan: Aggregat
     counted = _build_counted_timesteps(plan, inside)
     found = connection.execute(
         f"SELECT held.{_COMPONENT_TYPE}, held.component_name, held.{_ATTRIBUTE}, "
-        f"count(*) FILTER (WHERE {inside}), {counted}, "
-        f"min(held.{_TIMESTEP}) FILTER (WHERE {inside}), "
-        f"max(held.{_TIMESTEP}) FILTER (WHERE {inside}) "
+        f"count(*) FILTER (WHERE {inside}), {counted} "
         f"FROM {SERIES_TABLE} AS held JOIN {_SERIES_KEYS} AS keys "
         f"ON lower(held.{_COMPONENT_TYPE}) = keys.{_COMPONENT_TYPE} "
         f"AND held.{_ATTRIBUTE} = keys.{_ATTRIBUTE} "
         "AND held.component_name = keys.component_name GROUP BY ALL"
     ).fetchall()
-    _build_lengths_or_raise([_parse_series_length(row) for row in found if row[3]])
+    _validate_no_repeated_timestep(found)
+
+
+def _validate_no_repeated_timestep(found: Sequence[Sequence[Any]]) -> None:
+    """Raises MisindexedSeriesError naming every series that holds one in-horizon timestep
+    more than once, not only the first.
+
+    Fewer rows than the horizon is not counted here, whichever index is missing. The
+    reader this read answers like puts each row at the index it names and leaves the rest a
+    gap, so a series missing its first index, or one inside it, answers rather than
+    refusing. Only a repeated index gives the two readers different numbers.
+    """
+    repeated = [
+        MisindexedSeries(
+            SeriesIdentity(str(component_type), str(component_name), str(attribute)),
+            f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
+            f"row(s) over {distinct} distinct timestep index(es) inside the horizon; "
+            "one aggregate adds two rows of one timestep where a read of the values keeps "
+            "one of them",
+        )
+        for component_type, component_name, attribute, rows, distinct in found
+        if rows and int(distinct) < int(rows)
+    ]
+    if repeated:
+        raise MisindexedSeriesError(sorted(repeated, key=lambda series: series.identity))
 
 
 def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregatePlan) -> None:
