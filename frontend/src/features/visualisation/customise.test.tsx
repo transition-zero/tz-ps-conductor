@@ -186,7 +186,7 @@ function answer(body: ValueQuery): GroupedValues {
 	return {
 		version_id: "v7",
 		results_run_id: current.results_run_id ?? null,
-		expression: body.expression,
+		expression: body.expression ?? "",
 		unit: null,
 		varies_over_time: overTime,
 		component_types: ["Generator"],
@@ -1531,7 +1531,7 @@ test("the groupings follow the types the answer names", async () => {
 	};
 	respond = (body) => ({
 		...answer(body),
-		component_types: body.expression.startsWith("Line.")
+		component_types: (body.expression ?? "").startsWith("Line.")
 			? ["Line"]
 			: ["Generator"],
 	});
@@ -2228,7 +2228,7 @@ test("a formula applied over another type heads its card with that type", async 
 	// Arrange
 	respond = (body) => ({
 		...answer(body),
-		component_types: body.expression.startsWith("Line")
+		component_types: (body.expression ?? "").startsWith("Line")
 			? ["Line"]
 			: ["Generator"],
 	});

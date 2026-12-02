@@ -127,6 +127,7 @@ function field(name: string) {
 	return {
 		...(template as NonNullable<typeof template>),
 		name,
+		display_name: name,
 		value_type:
 			name === "carrier" || name === "bus"
 				? ("string" as const)
@@ -204,7 +205,7 @@ function answer(body: ValueQuery): GroupedValues {
 	return {
 		version_id: current.version_id ?? "v7",
 		results_run_id: current.results_run_id ?? null,
-		expression: body.expression,
+		expression: body.expression ?? "",
 		unit: "MW",
 		varies_over_time: overTime,
 		component_types: ["Generator"],
@@ -1616,6 +1617,49 @@ test("at most two chart requests run at once, in list order", async () => {
 	await waitFor(() => expect(bodies).toHaveLength(5));
 });
 
+test("a card sends the filter its applied rows describe, for its type, and says it in its title and caption", async () => {
+	// Arrange
+	carriers = [
+		{ component_type: "Carrier", name: "onwind", nice_name: "Onshore wind" },
+	];
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(DEFAULT_CHARTS.find(
+							({ id }) => id === "installed-capacity",
+						) as ChartSettings),
+						filter: {
+							match: "all",
+							conditions: [
+								{ id: "a", key: "carrier", operator: "in", values: ["onwind"] },
+								{ id: "b", key: "bus", operator: "in", values: [] },
+							],
+						},
+					},
+				],
+			},
+		},
+	});
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const title = "Installed capacity by carrier for onshore wind";
+	const filtered = await card(title);
+	await within(filtered).findByRole("img", { name: title });
+	expect(
+		await within(filtered).findByText("Filtered to 1 carrier"),
+	).toBeVisible();
+	expect(sent("Generator.p_nom")[0]?.body.filter).toEqual({
+		component_type: "Generator",
+		match: "all",
+		conditions: [{ key: "carrier", operator: "in", values: ["onwind"] }],
+	});
+});
+
 test("the earlier-version route asks for that version", async () => {
 	// Act
 	await renderWithRouter({
@@ -1650,6 +1694,7 @@ const PER_BUS: ChartSettings = {
 	type: "column",
 	width: "full",
 	xLimit: "largest",
+	filter: { match: "all", conditions: [] },
 };
 
 function withPerBus() {
@@ -2468,6 +2513,30 @@ test("Reset to preset is in the menu of a changed default only, and a duplicate 
 	expect(titles()[0]).toBe("Installed capacity by carrier");
 });
 
+test("Reset to preset is in the menu of a default whose only change is a filter, and clears it", async () => {
+	// Arrange
+	updateChart(
+		{ project: "gb", name: "zonal", framework: "pypsa" },
+		"installed-capacity",
+		{
+			filter: {
+				match: "all",
+				conditions: [
+					{ id: "a", key: "carrier", operator: "in", values: ["x"] },
+				],
+			},
+		},
+	);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await choose("Installed capacity by carrier for x", "Reset to preset");
+
+	// Assert
+	expect(titles()[0]).toBe("Installed capacity by carrier");
+});
+
 test("Duplicate, Move up, Move down and Half width change the list, and the change survives a reload", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2962,6 +3031,61 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 	const axis = chart.querySelector('[data-slot="chart-pinned-axis"]');
 	expect(axis).toHaveClass("sticky");
 	expect(axis).toHaveTextContent("0");
+});
+
+test("a filtered title the header cuts off shows its every clause on hover", async () => {
+	// Arrange
+	clipEvery(HTMLSpanElement);
+	const words =
+		"Installed capacity by carrier for coal, gas and oil, excluding x and y";
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(DEFAULT_CHARTS.find(
+							({ id }) => id === "installed-capacity",
+						) as ChartSettings),
+						filter: {
+							match: "all",
+							conditions: [
+								{
+									id: "a",
+									key: "carrier",
+									operator: "in",
+									values: ["coal", "gas", "oil"],
+								},
+								{
+									id: "b",
+									key: "bus",
+									operator: "not in",
+									values: ["x", "y"],
+								},
+							],
+						},
+					},
+				],
+			},
+		},
+	});
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const heading = await screen.findByRole("heading", { name: words });
+	const title = heading.firstElementChild as HTMLElement;
+
+	// Act
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (target === title) callback([], {} as ResizeObserver);
+	});
+	await user.hover(title);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent(words),
+	);
 });
 
 test("a card title the header cuts off shows in full on hover, and takes the keyboard's focus", async () => {

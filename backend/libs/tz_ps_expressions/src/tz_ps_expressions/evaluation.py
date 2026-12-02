@@ -124,12 +124,20 @@ class ValueSource(ExpressionLookup, Protocol):
         ...
 
 
-def calculate_derived_value(expression: Expression, source: ValueSource, framework: str) -> Cells:
+def calculate_derived_value(
+    expression: Expression,
+    source: ValueSource,
+    framework: str,
+    *,
+    allows_empty_alignment: bool = False,
+) -> Cells:
     """Raises ``ConstraintCheckError`` where ``build_derived_shape`` refuses the expression
     on ``source``, so the cells always take the shape the check gives, and
     ``DivisionByZeroError`` where a held cell is divided by zero, unless it is in a cell
     that ``where`` leaves out."""
-    build_derived_shape(expression, source, framework)
+    build_derived_shape(
+        expression, source, framework, allows_empty_alignment=allows_empty_alignment
+    )
     return _Calculation(source).build(expression)
 
 

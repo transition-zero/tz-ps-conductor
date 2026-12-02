@@ -53,6 +53,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TypeColumns,
     VersionId,
     VersionInfo,
     build_column_document,
@@ -63,6 +64,7 @@ from tz_ps_models.references import (
     build_component_reference_rules,
     normalise_type_name,
 )
+from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -265,23 +267,42 @@ class _VersionRows(NamedTuple):
             key, self.found.row, self.components, self.scalar_groups, self.parameters
         )
 
+    def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+class _SeriesRows(NamedTuple):
+    """The value rows of one version that a selection's own series can be among: none of
+    its components, no scalar, and no series number."""
+
+    found: VersionAt
+    parameters: list[Row[Any]]
+    record: Row[Any]
+
+    def build_record(self, key: NetworkKey) -> NetworkRecord:
+        return build_network_record(key, self.record)
+
     def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
-        """``is_output`` was fixed when each row was written, from the framework registered
-        then."""
-        return [
-            row
-            for row in self.parameters
-            if row.value_kind == SERIES and row.is_output is are_outputs
-        ]
+        return _list_series_rows(self.parameters, are_outputs=are_outputs)
 
     def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
-        return tuple(
-            sorted(
-                HeldSeries(_build_series_identity(row), row.length)
-                for row in self.list_series(are_outputs=are_outputs)
-                if row.length
-            )
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[Row[Any]]:
+    """``is_output`` was fixed when each row was written, from the framework registered
+    then."""
+    return [row for row in parameters if row.value_kind == SERIES and row.is_output is are_outputs]
+
+
+def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return tuple(
+        sorted(
+            HeldSeries(_build_series_identity(row), row.length)
+            for row in _list_series_rows(parameters, are_outputs=are_outputs)
+            if row.length
         )
+    )
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -570,7 +591,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         becomes a Python object. This warehouse keeps no measure, so a plan that names one
         is refused rather than answered as a formula holding no cell, after the read that
         says whether the network and the version are there at all."""
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         if any(leaf.is_measure for leaf in plan.stored):
             raise_logged(logger, RunValuesNotKeptError(key))
         wanted = build_series_components(plan)
@@ -607,7 +628,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         are_outputs: bool,
     ) -> NetworkRecord:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -649,7 +670,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=False)
         if selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -684,14 +705,27 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=False))
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=True))
+
+    async def _read_series_rows(
+        self, key: NetworkKey, version_id: VersionId | None, selection: SeriesSelection | None
+    ) -> _SeriesRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            narrowed = _build_value_selection(selection, build_network_record(key, record))
+            parameters = await connection.execute(
+                build_parameter_values_query(found.lineage, narrowed)
+            )
+            return _SeriesRows(found, list(parameters), record)
 
     async def _read_version_without_series(
         self, key: NetworkKey, version_id: VersionId | None
@@ -1090,6 +1124,77 @@ def _build_record_identity(key: NetworkKey, found: VersionAt) -> str:
 
 def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
+
+
+_UNCOUNTED_COMPONENT_TYPE = ""
+"""``build_component_count_query`` counts no component of the empty type, so a record's
+counts name every stored type but that one."""
+
+
+def _build_value_selection(
+    selection: SeriesSelection | None, record: NetworkRecord
+) -> ValueSelection:
+    """The value rows a ``SeriesSelection``'s own series can be among, as the rows to read.
+    It narrows to no fewer rows than the selection keeps, and the caller's own
+    ``is_selected`` still decides what the read answers.
+    """
+    if selection is None or _holds_text_no_stored_row_holds(selection):
+        return ValueSelection()
+    stored = _list_selected_types(selection, record)
+    return ValueSelection(
+        frozenset(stored) if selection.component_types else None,
+        _list_selected_components(selection, stored) if selection.component_names else None,
+        _build_selected_columns(selection, stored) if selection.attributes else None,
+    )
+
+
+def _holds_text_no_stored_row_holds(selection: SeriesSelection) -> bool:
+    """Whether a name or an attribute holds text no stored row can hold, which PostgreSQL
+    refuses as a bound value. Such a read asks for every row instead, and the caller's own
+    filter leaves out the series that text names."""
+    return not all(
+        _is_storable_text(text) for text in (*selection.component_names, *selection.attributes)
+    )
+
+
+def _is_storable_text(text: str) -> bool:
+    if NUL_CHARACTER in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:
+    counted = [
+        component_type
+        for component_type in record.component_counts
+        if selection.is_type_selected(component_type)
+    ]
+    if not selection.is_type_selected(_UNCOUNTED_COMPONENT_TYPE):
+        return counted
+    return [*counted, _UNCOUNTED_COMPONENT_TYPE]
+
+
+def _list_selected_components(
+    selection: SeriesSelection, stored_types: list[str]
+) -> list[ComponentKey]:
+    return [
+        ComponentKey(component_name, component_type)
+        for component_type in stored_types
+        for component_name in selection.component_names
+    ]
+
+
+def _build_selected_columns(
+    selection: SeriesSelection, stored_types: list[str]
+) -> dict[str, TypeColumns]:
+    return {
+        component_type: TypeColumns(component_type, selection.attributes)
+        for component_type in stored_types
+    }
 
 
 async def _read_values(

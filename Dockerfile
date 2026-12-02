@@ -17,7 +17,7 @@ COPY frontend frontend
 RUN make -C frontend install
 RUN make bundle
 
-FROM ghcr.io/astral-sh/uv:0.13.10-python3.13-trixie-slim@sha256:00e2b362982a5ce19eb3a51453ed76af92ccaaedccc0236fae83b27d994ae0f3 AS wheel
+FROM ghcr.io/astral-sh/uv:0.13.12-python3.13-trixie-slim@sha256:71415039adbf7e27f8a6afcbe1905f20d564858e3e24eadaf83e2f9873e5f884 AS wheel
 RUN apt-get update \
     && apt-get install -y --no-install-recommends make \
     && rm -rf /var/lib/apt/lists/*
@@ -35,7 +35,7 @@ RUN make -C backend release-manifest-check
 ARG VERSION=0.0.0+local
 RUN make -C backend release VERSION="$VERSION"
 
-FROM python:3.13-slim-trixie@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+FROM python:3.13-slim-trixie@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 # The warehouse's database, and the only one the image installs: git (the default) or
 # postgresql. A postgresql image runs only with a config that names its
 # storage.warehouse_settings.url.

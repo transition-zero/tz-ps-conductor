@@ -79,8 +79,9 @@ storage rules other packages can break.
   record for a creation date and a directory name.
 - **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
-  documented where it runs: `_json_mirror.py`, `_git.MirrorPublish`,
-  `_git._migrate_network_file` and `GitJsonNetworkWarehouse._reconcile_a_missing_mirror`.
+  documented where it runs: `_json_mirror.py`, `_mirrored_series.py`,
+  `_git.MirrorPublish`, `_git._migrate_network_file` and
+  `GitJsonNetworkWarehouse._reconcile_a_missing_mirror`.
 
 ## The PostgreSQL warehouse
 

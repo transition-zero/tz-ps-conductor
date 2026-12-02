@@ -98,6 +98,8 @@ from tz_ps_models.framework import Framework, get_series_fields, is_writable_out
 from tz_ps_models.grouped_values import (
     TIME_KEY,
     Aggregate,
+    FilterCondition,
+    FilterMatch,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -105,6 +107,7 @@ from tz_ps_models.grouped_values import (
     OverTime,
     ReducedTime,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
 )
 from tz_ps_models.job import (
@@ -486,6 +489,8 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "FilterCondition",
+    "FilterMatch",
     "GroupedSeries",
     "GroupedValues",
     "GroupKey",
@@ -493,6 +498,7 @@ __all__ = [
     "OverTime",
     "ReducedTime",
     "TimeWindow",
+    "ValueFilter",
     "ValueQuery",
     "RunValueTable",
     "COMPONENT_KEY",
