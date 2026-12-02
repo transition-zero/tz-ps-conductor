@@ -323,7 +323,8 @@ with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry
 and a `gcloud auth application-default login`.
 `TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
 the value internally. Without it, the serve stops before it syncs or installs anything. The
-URL must name the username, because uv asks the keyring only for a URL that does:
+URL must include the username part, `oauth2accesstoken@`, because uv asks the keyring only
+for a URL that names a username:
 
 ```bash
 make serve TZ_HIGHSPY=1 \

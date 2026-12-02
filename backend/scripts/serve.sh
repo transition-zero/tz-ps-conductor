@@ -10,8 +10,8 @@ fi
 
 # Before the sync, which removes an installed tz-highspy.
 if [[ "${TZ_HIGHSPY:-}" == "1" && -z "${TZ_HIGHSPY_INDEX:-}" ]]; then
-  echo "TZ_HIGHSPY=1 needs TZ_HIGHSPY_INDEX, the URL of the package index that holds" >&2
-  echo "tz-highspy: https://oauth2accesstoken@<host>/<path>/simple/" >&2
+  echo "TZ_HIGHSPY=1 needs TZ_HIGHSPY_INDEX, the URL of the package index that holds tz-highspy." >&2
+  echo "The URL has this shape: https://oauth2accesstoken@<host>/<path>/simple/" >&2
   exit 64
 fi
 

@@ -183,13 +183,14 @@ def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> Non
     assert run.returncode == 0
     assert run.calls[0].startswith("sync ")
     install = run.calls[1]
+    tokens = install.split()
     assert install.startswith("pip install ")
-    assert "--no-deps" in install.split()
+    assert "--no-deps" in tokens
     assert f"--python {_venv(tmp_path)}" in install
-    assert f"--default-index {_FAKE_INDEX}" in install
-    assert "tz-highspy" in install.split()
-    assert "tz-highspy-extras" in install.split()
-    assert not any("==" in part for part in install.split())
+    assert tokens[tokens.index("--default-index") + 1] == _FAKE_INDEX
+    assert "tz-highspy" in tokens
+    assert "tz-highspy-extras" in tokens
+    assert not any("==" in part for part in tokens)
     assert run.calls[-1] == "run --no-sync tz-ps-http"
 
 
