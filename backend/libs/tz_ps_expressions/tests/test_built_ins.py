@@ -78,12 +78,11 @@ def test_each_built_in_a_framework_has_passes_the_check_with_and_without_a_selec
     ]
 
     # Act
-    refused = []
-    for call in calls:
-        try:
-            build_derived_shape(parse_derived_value(call), lookup, framework)
-        except ConstraintCheckError as raised:
-            refused.append((call, raised.message))
+    refused = [
+        (call, problem.message)
+        for call in calls
+        for problem in list_derived_form_problems(parse_derived_value(call), lookup, framework)
+    ]
 
     # Assert
     assert calls
@@ -168,3 +167,36 @@ def test_an_error_in_the_selection_of_a_built_in_is_reported_once(text: str) -> 
 
     # Assert
     assert len(problems) == 1
+
+
+class _ColouredFramework(PyPSAFramework):
+    """PyPSA with a built-in whose formula filters on a key no generator holds."""
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        return (
+            BuiltIn(
+                name="coloured",
+                description="The power of each component of one colour.",
+                unit="MW",
+                formula='{components}[colour="x"].p',
+                component_types=frozenset({"Generator"}),
+            ),
+        )
+
+
+def test_a_built_in_whose_formula_fails_its_own_references_is_refused_and_not_served() -> None:
+    # Arrange
+    framework = _ColouredFramework()
+    lookup = framework.find_value_lookup(None)
+    assert lookup is not None
+
+    # Act
+    problems = list_derived_form_problems(parse_derived_value("coloured()"), lookup, framework)
+    served = [built_in.name for built_in in list_built_ins(framework)]
+
+    # Assert
+    assert [problem.message for problem in problems] == [
+        "`coloured` can't be used in a derived value yet."
+    ]
+    assert "coloured" not in served
