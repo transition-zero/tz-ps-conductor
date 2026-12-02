@@ -227,7 +227,7 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 - `frontend/src/features/components`: a pure `viewColumns(view, …)` over the type
   description, rows, series index, outputs and statistics; a View picker; wiring into
   `useColumnChoice` and the Columns popover; the saved-views store.
-- `frontend/e2e/components-grid.spec.ts`: a journey through the views.
+- `frontend/e2e/column-views.spec.ts`: a journey through the views.
 - `docs/specs/2026-12-01-column-views-design.md`: the design.
 
 ## Test plan
@@ -244,4 +244,4 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 | Calliope Essential is non-trivial | backend test on the Calliope description |
 | A labelled member of a ranked family shows in Essential; a port past the first does not | vitest on the Components page with a Calliope Tech and a PyPSA Link |
 | A saved view survives a reload and is scoped to framework and type | vitest on the store; Playwright reload |
-| A person picks each view on a real network | Playwright journey in `components-grid.spec.ts` |
+| A person picks each view on a real network | Playwright journey in `column-views.spec.ts` |
