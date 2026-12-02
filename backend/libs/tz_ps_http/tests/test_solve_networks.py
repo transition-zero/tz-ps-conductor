@@ -4,6 +4,7 @@ import json
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 import anyio
@@ -12,7 +13,14 @@ import tz_ps_pypsa
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import run_tools, tool_support
-from tz_ps_models import LogSource, NetworkStatus, RunLogLine
+from tz_ps_models import (
+    JobAttempt,
+    JobStatus,
+    LogSource,
+    NetworkStatus,
+    RunLog,
+    RunLogLine,
+)
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tz_ps_conductor import Network, Project
@@ -417,3 +425,75 @@ def test_a_detail_longer_than_its_cap_says_how_much_it_leaves_out() -> None:
     assert cut.startswith("x" * run_tools.MAX_DETAIL_CHARACTERS + "…")
     assert "7 more characters" in cut
     assert run_tools._build_shortened_detail("short") == "short"
+
+
+def _read_page_of(lines: list[RunLogLine], *, after: int | None) -> Any:
+    """What ``_read_log_page`` answers for a run that has ended and holds ``lines``."""
+    runner = SimpleNamespace(
+        get_latest_job=lambda run_id: SimpleNamespace(status=JobStatus.SUCCEEDED),
+        runs=SimpleNamespace(
+            read_log=lambda run_id, **_: RunLog(attempt=JobAttempt("job-1", 1), lines=lines)
+        ),
+    )
+    return run_tools._read_log_page(
+        runner,  # type: ignore[arg-type]
+        "run-1",
+        len(lines),
+        after,
+        None,
+        run_tools.MAX_LOG_BYTES,
+    )
+
+
+def _logged_size(line: RunLogLine) -> int:
+    return len(
+        json.dumps(
+            {
+                "seq": line.seq,
+                "at": line.at.isoformat(),
+                "source": line.source.value,
+                "text": line.text,
+            }
+        )
+    )
+
+
+def test_a_log_page_of_many_short_lines_fits_its_cap_with_its_own_fields_counted() -> None:
+    # Arrange
+    text = "x" * (run_tools.MAX_LOG_BYTES // 200 - _logged_size(_log_line(200, "")))
+    lines = [_log_line(seq, text) for seq in range(1, 201)]
+
+    # Act
+    page = _read_page_of(lines, after=0)
+
+    # Assert
+    assert sum(_logged_size(line) for line in lines) <= run_tools.MAX_LOG_BYTES
+    assert len(json.dumps(page)) <= run_tools.MAX_LOG_BYTES
+    assert 0 < len(page["lines"]) < 200
+    assert page["is_cut_to_fit"] is True
+    assert page["is_complete"] is False
+    assert page["next_after"] == page["lines"][-1]["seq"] == len(page["lines"])
+
+
+def test_a_run_and_its_log_page_together_fit_the_byte_cap(
+    call_tool: CallTool,
+    three_node: str,
+    solve: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    arguments = {"run_id": run_id, "log_after": 0, "log_limit": 200}
+    alone = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
+    whole = _content(call_tool("get_run", arguments))
+    cap = (len(json.dumps(alone)) + len(json.dumps(whole))) // 2
+    monkeypatch.setattr(run_tools, "MAX_RESPONSE_BYTES", cap)
+
+    # Act
+    capped = _content(call_tool("get_run", arguments))
+
+    # Assert
+    assert len(json.dumps(capped)) <= cap
+    assert 0 < len(capped["log"]["lines"]) < len(whole["log"]["lines"])
+    assert capped["log"]["is_cut_to_fit"] is True
+    assert capped["log"]["next_after"] == capped["log"]["lines"][-1]["seq"]

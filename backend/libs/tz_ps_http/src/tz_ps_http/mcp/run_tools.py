@@ -48,7 +48,6 @@ MAX_LOG_BYTES = 32 * 1024
 MAX_RUN_PAGE = 100
 MAX_DETAIL_CHARACTERS = 4_000
 """How much of a failure's or a warning's detail a run answers; the log holds the rest."""
-_LOG_PAGE_OVERHEAD_BYTES = 300
 _Tool = TypeVar("_Tool", bound=Callable[..., Any])
 _CANCELS = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
@@ -193,7 +192,8 @@ def add_run_tools(server: MCPServer) -> None:
 
         def read_followed_run() -> FollowedRun:
             followed = _build_followed_run(runner, run_id, None, view)
-            room = MAX_RESPONSE_BYTES - len(json.dumps(followed)) - _LOG_PAGE_OVERHEAD_BYTES
+            # The page takes the place of the null the run was measured with.
+            room = MAX_RESPONSE_BYTES - len(json.dumps(followed)) + len("null")
             followed["log"] = _read_log_page(
                 runner, run_id, log_limit, log_after, log_attempt, min(MAX_LOG_BYTES, room)
             )
@@ -332,20 +332,29 @@ def _read_log_page(
         if attempt is None
         else JobAttempt(attempt["job_id"], attempt["attempt"], attempt.get("restart", 0)),
     )
-    lines, is_cut = _list_lines_within_cap(log.lines, max_bytes, keeps_the_last=after is None)
-    return {
-        "lines": lines,
-        "next_after": lines[-1]["seq"] if lines else after,
-        "attempt": None
-        if log.attempt is None
-        else {
-            "job_id": log.attempt.job_id,
-            "attempt": log.attempt.attempt,
-            "restart": log.attempt.restart,
-        },
-        "is_complete": has_ended and (after is None or (len(log.lines) < limit and not is_cut)),
-        "is_cut_to_fit": is_cut,
-    }
+    keeps_the_last = after is None
+    lines, is_cut = _list_lines_within_cap(log.lines, max_bytes, keeps_the_last=keeps_the_last)
+    while True:
+        page: RunLogPage = {
+            "lines": lines,
+            "next_after": lines[-1]["seq"] if lines else after,
+            "attempt": None
+            if log.attempt is None
+            else {
+                "job_id": log.attempt.job_id,
+                "attempt": log.attempt.attempt,
+                "restart": log.attempt.restart,
+            },
+            "is_complete": has_ended
+            and (keeps_the_last or (len(log.lines) < limit and not is_cut)),
+            "is_cut_to_fit": is_cut,
+        }
+        # The lines were counted one by one, and the page adds its own fields and a
+        # separator for each line.
+        if not lines or len(json.dumps(page)) <= max_bytes:
+            return page
+        lines = lines[1:] if keeps_the_last else lines[:-1]
+        is_cut = True
 
 
 def _list_lines_within_cap(
