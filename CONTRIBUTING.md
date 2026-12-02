@@ -276,8 +276,8 @@ convention, because the rule you are about to break is probably written in one o
 The maintainers' `tz-skills` plugin holds `/tz-skills:stack`, which moves a stack's rungs,
 and `/tz-skills:epic`, which runs the epic process. It lives in a private repository, so
 the shared `.claude/settings.json` does not load it: Claude Code would show an error to
-everyone who cannot see that repository. A maintainer enables it once. Merge these two
-blocks into `~/.claude/settings.json`, or into `.claude/settings.local.json` in your
+everyone who cannot see that repository. A maintainer enables it once. Merge these two keys
+into `~/.claude/settings.json`, or into `.claude/settings.local.json` in your
 checkout, and keep anything already there:
 
 ```json
