@@ -177,10 +177,18 @@ function FailedRowReason({ entry }: { entry: TrayEntry }) {
 	const words = useImportFailureWords();
 	const { data: imported } = useQuery(
 		getGetImportQueryOptions(entry.id, {
-			query: { retry: false, staleTime: Number.POSITIVE_INFINITY },
+			query: {
+				retry: false,
+				// Another tab can end an import this tab last read as running, so only a
+				// finished record stays fresh.
+				staleTime: (query) => {
+					const held = query.state.data;
+					return held && isFinished(held.status) ? Number.POSITIVE_INFINITY : 0;
+				},
+			},
 		}),
 	);
-	if (imported)
+	if (imported && isFinished(imported.status))
 		return (
 			<ImportFailureNotice imported={imported} className="text-destructive" />
 		);

@@ -1,5 +1,6 @@
 import { File as NodeFile } from "node:buffer";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getGetImportQueryKey } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import {
 	getCancelImportMockHandler,
 	getGetImportMockHandler,
@@ -103,7 +104,7 @@ afterEach(() => {
 
 async function showTray(...imports: NetworkImport[]) {
 	for (const imported of imports) useImportTray.getState().track(imported);
-	await renderWithRouter({ initialLocation: "/" });
+	return await renderWithRouter({ initialLocation: "/" });
 }
 
 const trayPoll = () => act(() => vi.advanceTimersByTimeAsync(5_000));
@@ -242,6 +243,30 @@ test("a failed row keeps the import's warnings in a part that starts closed", as
 
 	// Assert
 	expect(warning()).toBeVisible();
+});
+
+test("a failed row another tab ended reads the import again, not the record this tab last held", async () => {
+	// Arrange
+	const running = anImport();
+	const { queryClient } = await showTray(running);
+	queryClient.setQueryData(getGetImportQueryKey(running.id), running);
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS],
+		warnings: [SKIPPED_ROW],
+	});
+	act(() => useImportTray.getState().update(current));
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(await tray.findByRole("button", { name: "1 warning" })).toBeVisible();
+	expect(tray.queryByText("The import failed.")).toBeNull();
 });
 
 test("a failed row the server cannot answer for falls back to the stored problem", async () => {
