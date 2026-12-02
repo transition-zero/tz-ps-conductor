@@ -31,6 +31,10 @@ _INNER_REDUCTIONS = REDUCTIONS | frozenset({"count"})
 
 _WHERE = "where"
 
+_RUN_LEVEL = frozenset({"objective", "total_timestep_weight"})
+"""A function that answers one number of the whole version, which a plan reads before the
+statement runs."""
+
 _WHERE_ARGUMENTS = 2
 
 _MEAN = "mean"
@@ -86,6 +90,22 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
     ):
         return _find_unsupported_condition(held, framework)
     return _find_unsupported_operand(held, framework)
+
+
+def find_unsupported_value_part(
+    expression: Expression, framework: Framework
+) -> UnsupportedPart | None:
+    """The first part of ``expression`` that one aggregate cannot answer as a value for
+    each component and each timestep, or None where it answers the whole of it.
+
+    This is the shape a query reduces itself, by grouping the components and reducing over
+    time. ``find_unsupported_part`` answers the other shape, where the formula states its
+    own reduction. A condition stands as a value here, counting 1 where it holds and 0
+    where it does not, as the engine counts one.
+    """
+    if isinstance(expression, Comparison | LogicalOperation | LogicalNot):
+        return _find_unsupported_condition(expression, framework)
+    return _find_unsupported_operand(expression, framework)
 
 
 def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
@@ -172,6 +192,8 @@ def _find_unsupported_selection(node: Call) -> UnsupportedPart | None:
 
 
 def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart | None:
+    if node.function in _RUN_LEVEL:
+        return None
     if is_measure(framework, node.function):
         return _find_unsupported_selection(node)
     if node.function == _WHERE:

@@ -7,7 +7,13 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from tz_ps_expression_sql._plan import AggregatePlan, DivisorCheck, GivenLeaf, StoredLeaf
+from tz_ps_expression_sql._plan import (
+    AggregateGrouping,
+    AggregatePlan,
+    DivisorCheck,
+    GivenLeaf,
+    StoredLeaf,
+)
 
 SERIES_TABLE = "expression_series"
 """One row per value of a series the version holds: ``component_type``,
@@ -60,12 +66,25 @@ ANSWER_COLUMN = "answer"
 
 HELD_COLUMN = "is_held"
 
+GROUP_COLUMN = "group_index"
+
+TIMESTEP_COLUMN = _TIMESTEP
+
+_GROUP = "group_index"
+
 
 @dataclass(frozen=True)
 class AggregateStatement:
-    """``sql`` answers one row. ``answer`` holds the number, ``is_held`` whether the
-    formula held any cell at all, and one column per divisor says whether any cell it
-    aggregated divided by zero."""
+    """``sql`` answers ``group_index``, ``timestep_index``, ``answer`` and ``is_held``,
+    then one column per divisor saying whether any cell that division aggregated divided
+    by zero.
+
+    A plan that states its own reduction answers exactly one row, whose ``group_index``
+    and ``timestep_index`` are null. A grouped plan answers one row for each group that
+    holds a cell, and for each timestep where the formula varies over time; ``is_held`` is
+    null on the one row such a plan answers when it holds no cell at all, which is what
+    tells that apart from a group whose answer is null.
+    """
 
     sql: str
     parameters: tuple[object, ...]
@@ -75,7 +94,7 @@ class AggregateStatement:
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
     parts = [
-        _build_components(_COMPONENTS, plan.components, parameters),
+        _build_components(_COMPONENTS, plan.components, parameters, plan.grouping),
         *(_build_given(leaf, parameters) for leaf in plan.given),
         *(_build_stored(leaf, parameters) for leaf in plan.stored),
         _build_weights(plan, parameters),
@@ -107,9 +126,23 @@ def _build_empty_select(names: Sequence[str]) -> str:
     return f"SELECT {', '.join(columns)} WHERE false"
 
 
-def _build_components(alias: str, components: Sequence[str], parameters: list[object]) -> str:
+def _build_components(
+    alias: str,
+    components: Sequence[str],
+    parameters: list[object],
+    grouping: AggregateGrouping | None = None,
+) -> str:
+    """The components the answer covers, with the group each one belongs to where the
+    caller reduces the formula itself. There is one row per component, not one per cell,
+    so the whole column is small."""
     parameters.append(list(components))
-    return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
+    if grouping is None:
+        return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
+    parameters.append(list(grouping.codes))
+    return (
+        f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
+        f"unnest(?::INTEGER[]) AS {_GROUP})"
+    )
 
 
 def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
@@ -156,6 +189,10 @@ def _build_cells(plan: AggregatePlan) -> str:
     """One row per held cell. Every join is an inner join, so a cell survives only where
     every value it reads is held, which is how the engine marks a gap."""
     columns = [f"({plan.sql}) AS {_VALUE}", f"{_WEIGHT if plan.has_time else '1.0'} AS {_WEIGHT}"]
+    if plan.grouping is not None:
+        columns.insert(0, _GROUP)
+        if plan.has_time:
+            columns.insert(1, _TIMESTEP)
     sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time)
     return (
         f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(plan.conditions)})"
@@ -270,18 +307,65 @@ def _build_leaf_columns(leaf: StoredLeaf | GivenLeaf) -> str:
 
 
 def _build_answer(plan: AggregatePlan) -> str:
-    """Each division reads its own cells, so each one aggregates separately. Every part is
-    an aggregate with no grouping, so each answers one row and the whole answers one."""
-    parts = [
-        f"(SELECT {_build_reduction(plan)} AS {ANSWER_COLUMN}, "
-        f"{_build_held(plan)} AS {HELD_COLUMN} FROM {_CELLS}) AS reduced"
+    """Each division reads its own cells, so each one aggregates separately, and its flag
+    leads the statement: a grouped plan can answer no row at all while a division of it
+    still divided by zero, so the flags must not hang off a row the answer may not hold."""
+    columns = [
+        f"answered.{GROUP_COLUMN}",
+        f"answered.{_TIMESTEP}",
+        f"answered.{ANSWER_COLUMN}",
+        f"answered.{HELD_COLUMN}",
+        *(f"flags.{divisor.alias}" for divisor in plan.divisors),
     ]
-    parts.extend(
-        f"CROSS JOIN (SELECT coalesce(bool_or({_VALUE} = 0), false) AS {divisor.alias} "
-        f"FROM {divisor.alias}_cells) AS {divisor.alias}_found"
+    return (
+        f"SELECT {', '.join(columns)} FROM {_build_flags(plan)} AS flags "
+        f"LEFT JOIN ({_build_answered(plan)}) AS answered ON true"
+    )
+
+
+def _build_flags(plan: AggregatePlan) -> str:
+    if not plan.divisors:
+        return "(SELECT 1 AS present)"
+    found = ", ".join(
+        f"(SELECT coalesce(bool_or({_VALUE} = 0), false) FROM {divisor.alias}_cells) "
+        f"AS {divisor.alias}"
         for divisor in plan.divisors
     )
-    return f"SELECT * FROM {' '.join(parts)}"
+    return f"(SELECT {found})"
+
+
+def _build_answered(plan: AggregatePlan) -> str:
+    if plan.grouping is None:
+        return (
+            f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+            f"{_build_reduction(plan)} AS {ANSWER_COLUMN}, {_build_held(plan)} AS {HELD_COLUMN} "
+            f"FROM {_CELLS}"
+        )
+    step = _TIMESTEP if plan.has_time else f"NULL::INTEGER AS {_TIMESTEP}"
+    grouped = _GROUP if not plan.has_time else f"{_GROUP}, {_TIMESTEP}"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
+        f"{_build_combined(plan.grouping.aggregate)} AS {ANSWER_COLUMN}, "
+        f"true AS {HELD_COLUMN} FROM {_CELLS} GROUP BY {grouped}"
+    )
+
+
+def _build_combined(aggregate: str) -> str:
+    """What the caller's own aggregate makes of the components of one group, at one
+    timestep. Only held cells reach here, so a count of the rows is the count the engine
+    divides a mean by, and nothing scales by the weighting: the caller reduces over time
+    itself."""
+    match aggregate:
+        case "sum":
+            return f"sum({_VALUE})"
+        case "mean":
+            return f"sum({_VALUE}) / count(*)"
+        case "min":
+            # numpy answers a NaN wherever it reads one; DuckDB orders a NaN above every
+            # number, so its own min skips it and its max already answers it.
+            return f"CASE WHEN bool_or(isnan({_VALUE})) THEN 'nan'::DOUBLE ELSE min({_VALUE}) END"
+        case _:
+            return f"{aggregate}({_VALUE})"
 
 
 def _build_reduction(plan: AggregatePlan) -> str:

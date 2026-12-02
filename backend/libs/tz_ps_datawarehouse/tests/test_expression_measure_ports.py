@@ -193,7 +193,8 @@ def _read_file(text: str, root: Path, run_values: Path) -> tuple[float | None, b
     answer = read_expression_aggregate(
         _build_plan(text), {}, StoredSeries(root / "series", limits), run_values, limits
     )
-    return answer.value, answer.is_held
+    (cell,) = answer.cells
+    return cell.value, cell.is_held
 
 
 def _write_rows(path: Path, rows: list[_Row]) -> Path:
@@ -223,7 +224,8 @@ def _read(text: str, root: Path, *, ports: int) -> tuple[float | None, bool]:
         _write_run_values(root, ports=ports),
         limits,
     )
-    return answer.value, answer.is_held
+    (cell,) = answer.cells
+    return cell.value, cell.is_held
 
 
 def test_a_component_holding_two_port_rows_reads_their_sum(tmp_path: Path) -> None:
@@ -265,8 +267,9 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
         limits,
     )
 
-    assert answer.is_held
-    assert answer.value == pytest.approx(9.0)
+    (cell,) = answer.cells
+    assert cell.is_held
+    assert cell.value == pytest.approx(9.0)
 
 
 def test_a_formula_naming_one_measure_twice_reads_each_row_once(tmp_path: Path) -> None:

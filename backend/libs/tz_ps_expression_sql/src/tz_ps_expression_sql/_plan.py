@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Protocol
 
 from tz_ps_expressions import (
@@ -33,7 +33,12 @@ from tz_ps_expressions import (
 from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
 
-from tz_ps_expression_sql._subset import UnsupportedPart, find_unsupported_part
+from tz_ps_expression_sql._subset import (
+    REDUCTIONS,
+    UnsupportedPart,
+    find_unsupported_part,
+    find_unsupported_value_part,
+)
 
 _ENERGY_HOURS = 1
 
@@ -44,6 +49,15 @@ _SUM_HOURS = (None, _POWER_HOURS, _ENERGY_HOURS)
 _ABSOLUTE = "abs"
 
 _WHERE = "where"
+
+_OBJECTIVE = "objective"
+
+_TOTAL_TIMESTEP_WEIGHT = "total_timestep_weight"
+
+_NEVER = "false"
+"""The condition of a formula that reads a number the version does not hold. Every cell of
+such a formula is a gap, so the statement reads no row at all: a sum then answers 0 and
+holds it, and every other reduction holds nothing, as the engine answers them."""
 
 _COMPARATORS = {
     Comparator.EQUAL: "=",
@@ -131,9 +145,28 @@ class DivisorCheck:
 
 
 @dataclass(frozen=True)
+class AggregateGrouping:
+    """How a plan with no reduction of its own answers: one number for each group, and for
+    each timestep where the formula varies over time.
+
+    ``codes`` names one group for each component of the plan, in the plan's own order, so
+    the caller decides what a group is and the statement only adds the components of one
+    group together. ``count`` bounds the rows the statement answers, with the horizon: the
+    caller works it out before the read, so nothing here grows with the network.
+    """
+
+    aggregate: str
+    """``sum``, ``mean``, ``max`` or ``min``, over the components of one group alone."""
+    codes: tuple[int, ...]
+    count: int
+
+
+@dataclass(frozen=True)
 class AggregatePlan:
-    reduction: str
-    """``sum``, ``mean``, ``max`` or ``min``, over components and timesteps together."""
+    reduction: str | None
+    """``sum``, ``mean``, ``max`` or ``min``, over components and timesteps together; None
+    where the formula states none and the caller reduces it, through ``grouping``."""
+    grouping: AggregateGrouping | None
     components: tuple[str, ...]
     """What every reference of the formula matches, which is the axis the engine's
     alignment leaves after it has lined every operand up."""
@@ -148,6 +181,7 @@ class AggregatePlan:
     divisors: tuple[DivisorCheck, ...]
     weighting: tuple[float, ...]
     """What a reduction over time counts, one number per timestep."""
+    weighting_name: str | None
     hours: int | None
     """How many times each value counts the hours its timestep stands for: 0 a power, 1 an
     energy, None no time dimension. A sum scales a power by ``weighting`` and leaves an
@@ -156,6 +190,16 @@ class AggregatePlan:
     @property
     def has_time(self) -> bool:
         return any(leaf.is_over_time for leaf in self.stored)
+
+
+def build_grouped_plan(
+    plan: AggregatePlan, aggregate: str, codes: Sequence[int], count: int
+) -> AggregatePlan:
+    """``plan`` answering one number for each group ``codes`` names, instead of one number
+    for the whole formula. ``codes`` holds one group for each component of ``plan``."""
+    assert plan.reduction is None, "a formula that states its own reduction answers one number"
+    assert len(codes) == len(plan.components), "one group for each component"
+    return replace(plan, grouping=AggregateGrouping(aggregate, tuple(codes), count))
 
 
 @dataclass(frozen=True)
@@ -190,23 +234,35 @@ def build_aggregate_plan(
 ) -> AggregatePlan | UnsupportedPart:
     """``expression`` as one plan, or the first part of it that no plan can answer.
 
+    A formula that states its own reduction answers one number. One that does not answers
+    a value for each component and timestep, which the caller reduces by attaching a
+    grouping with ``build_grouped_plan``.
+
     The caller has already parsed and checked the formula, so a plan assumes the shapes
     the check allows and refuses only what it cannot run in storage.
     """
-    refusal = find_unsupported_part(expression, facts.framework)
+    reduced = isinstance(expression, Call) and expression.function in REDUCTIONS
+    refusal = (
+        find_unsupported_part(expression, facts.framework)
+        if reduced
+        else find_unsupported_value_part(expression, facts.framework)
+    )
     if refusal is not None:
         return refusal
-    assert isinstance(expression, Call)
     try:
-        return _build_plan(expression, facts)
+        if isinstance(expression, Call) and reduced:
+            return _build_plan(expression.function, expression.arguments[0], expression, facts)
+        return _build_plan(None, expression, expression, facts)
     except _RefusedError as refused:
         return refused.part
 
 
-def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
+def _build_plan(
+    reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
+) -> AggregatePlan:
     walk = _Walk(facts, *_build_alignment(root, facts))
-    built = walk.build(root.arguments[0])
-    if root.function == "sum" and built.hours not in _SUM_HOURS:
+    built = walk.build(value)
+    if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
             UnsupportedPart(
                 f"a sum of a value counting its hours {built.hours} times is neither a "
@@ -216,11 +272,12 @@ def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
             )
         )
     return AggregatePlan(
-        reduction=root.function,
+        reduction=reduction,
+        grouping=None,
         components=tuple(walk.components),
         component_type=walk.component_type,
         timestep_count=facts.timestep_count,
-        sql=_build_counted(root.arguments[0], built.sql),
+        sql=_build_counted(value, built.sql),
         conditions=tuple(walk.conditions),
         stored=tuple(walk.stored),
         given=tuple(walk.given),
@@ -228,14 +285,21 @@ def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
         weighting=tuple(
             float(number) for number in facts.build_snapshot_weighting(built.weighting)
         ),
+        weighting_name=built.weighting,
         hours=built.hours,
     )
 
 
-def _build_alignment(root: Call, facts: AggregateFacts) -> tuple[str, list[str]]:
-    """The one component type every reference names, and the components all of them match,
-    which is the axis the engine's alignment leaves: it keeps each operation to the
-    components both its sides hold."""
+def _build_alignment(root: Expression, facts: AggregateFacts) -> tuple[str, list[str]]:
+    """The component type the answer's rows carry, and the components every reference
+    matches, which is the axis the engine's alignment leaves: it keeps each operation to
+    the components both its sides hold.
+
+    A formula may read two component types. The engine pairs their rows by name alone, as
+    long as no single operand holds rows of several types, which nothing in this subset
+    does; and it names each row for the first reference written, whatever type the other
+    reads. Both are what this answers.
+    """
     references = list(iterate_references(root))
     if not references:
         raise _RefusedError(
@@ -245,18 +309,8 @@ def _build_alignment(root: Call, facts: AggregateFacts) -> tuple[str, list[str]]
                 root.end,
             )
         )
-    types = {reference.component_type for reference in references}
-    if len(types) > 1:
-        raise _RefusedError(
-            UnsupportedPart(
-                f"a formula over the component types {', '.join(sorted(types))}, which one "
-                "aggregate does not do yet",
-                root.position,
-                root.end,
-            )
-        )
     matched = [facts.list_matches(reference) for reference in references]
-    return types.pop(), _build_shared(matched)
+    return references[0].component_type, _build_shared(matched)
 
 
 def _build_shared(matched: Sequence[Sequence[str]]) -> list[str]:
@@ -279,7 +333,7 @@ class _Walk:
     def build(self, node: Expression) -> _Built:
         match node:
             case Number(value=value):
-                return _Built(self._encode_number(node, value), None, None, has_time=False)
+                return _Built(self._encode_finite(value, node), None, None, has_time=False)
             case Negation(operand=operand):
                 built = self.build(operand)
                 return _build_with_sql(built, f"-({built.sql})")
@@ -363,12 +417,32 @@ class _Walk:
         )
 
     def _build_call(self, node: Call) -> _Built:
+        if node.function == _OBJECTIVE:
+            return self._build_given_number(self.facts.objective, node)
+        if node.function == _TOTAL_TIMESTEP_WEIGHT:
+            return self._build_given_number(self._calculate_total_timestep_weight(), node)
         if node.function == _ABSOLUTE:
             built = self.build(node.arguments[0])
             return _build_with_sql(built, f"abs({built.sql})")
         if node.function == _WHERE:
             return self._build_where(node)
         return self._build_measure(node)
+
+    def _calculate_total_timestep_weight(self) -> float:
+        name = self.facts.energy_weighting_name
+        return float(self.facts.build_snapshot_weighting(name).sum())
+
+    def _build_given_number(self, value: float | None, node: Call) -> _Built:
+        """One number of the whole version, read before the statement runs. A version that
+        holds none makes every cell of the formula a gap, which the never-held condition
+        says; the number still stands in the SQL, because a division by it is refused over
+        the cells it is taken in, and that condition leaves every one of them out."""
+        if value is None:
+            self.conditions.append(_NEVER)
+            return _Built(
+                "(CAST('0.0' AS DOUBLE))", None, None, has_time=False, conditions=(_NEVER,)
+            )
+        return _Built(self._encode_finite(value, node), None, None, has_time=False)
 
     def _build_where(self, node: Call) -> _Built:
         condition = self.build(node.arguments[0])
@@ -399,7 +473,7 @@ class _Walk:
         alias = self._add_stored(
             StoredLeaf(
                 self._build_stored_alias(),
-                self.component_type,
+                selection.component_type,
                 measure.name,
                 tuple(self.facts.list_matches(selection)),
                 is_measure=True,
@@ -483,7 +557,7 @@ class _Walk:
     def _read_energy_weighting(self) -> str | None:
         return self.facts.energy_weighting_name
 
-    def _encode_number(self, node: Number, value: float) -> str:
+    def _encode_finite(self, value: float, node: Expression) -> str:
         if not math.isfinite(value):
             raise _RefusedError(
                 UnsupportedPart(

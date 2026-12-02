@@ -382,8 +382,12 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {"group_by": ["carrier"]}
 
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
     # Act
     measure = _query(client, {"expression": "supply(Generator)", **body})
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     engine = _query(client, {"expression": "supply(Generator) * 1", **body})
 
     # Assert
@@ -395,17 +399,154 @@ def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A formula that states its own reduction answers however many values it reads, and
-    the same formula without one still meets the limit."""
+    the same formula under a sign split, which keeps the engine, still meets the limit."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
     # Act
     compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
-    engine = _query(inputs, {"expression": _AVAILABLE})
+    engine = _query(inputs, {"expression": _AVAILABLE, "split_by_sign": True})
 
     # Assert
     assert compiled.status_code == 200, compiled.text
     _assert_problem(engine, 422, "query-too-large")
+
+
+GROUPED_BODIES = [
+    pytest.param({}, id="no-keys-a-power-averaged-over-time"),
+    pytest.param({"over_time": "sum"}, id="no-keys-summed-over-time"),
+    pytest.param({"group_by": ["time"]}, id="by-time"),
+    pytest.param({"group_by": ["carrier"], "over_time": "sum"}, id="by-carrier"),
+    pytest.param({"group_by": ["component"], "over_time": "sum"}, id="by-component"),
+    pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
+    pytest.param({"group_by": ["bus", "carrier"], "over_time": "sum"}, id="two-keys"),
+    pytest.param({"group_by": ["carrier"], "aggregate": "max"}, id="by-carrier-max"),
+    pytest.param({"group_by": ["carrier"], "aggregate": "min"}, id="by-carrier-min"),
+    pytest.param({"group_by": ["carrier"], "aggregate": "mean"}, id="by-carrier-mean"),
+    pytest.param(
+        {"group_by": ["carrier"], "over_time": "sum", "limits": {"carrier": {"count": 1}}},
+        id="a-limit-without-other",
+    ),
+    pytest.param(
+        {
+            "group_by": ["carrier"],
+            "over_time": "sum",
+            "limits": {"carrier": {"count": 1, "other": True}},
+        },
+        id="a-limit-with-other",
+    ),
+    pytest.param({"group_by": ["time"], "time": {"offset": 1, "limit": 2}}, id="a-window"),
+    pytest.param(
+        {"group_by": ["time"], "time": {"bucket_starts": [0, 2]}, "over_time": "sum"},
+        id="buckets",
+    ),
+    pytest.param(
+        {
+            "filter": {
+                "component_type": "Generator",
+                "match": "all",
+                "conditions": [{"key": "carrier", "operator": "in", "values": ["wind"]}],
+            }
+        },
+        id="a-filter",
+    ),
+    pytest.param({"group_by": ["carrier"], "aggregate": "count"}, id="a-count"),
+    pytest.param({"group_by": ["carrier"], "split_by_sign": True}, id="a-sign-split"),
+]
+"""Every shape of grouped request, each answered both ways. The last three keep the engine:
+storage counts no components, and it adds a group's components together before it could
+split them by sign."""
+
+
+@pytest.mark.parametrize("body", GROUPED_BODIES)
+def test_a_grouped_formula_answers_what_the_engine_answers(
+    inputs: TestClient, body: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One formula with no reduction of its own, grouped both ways: storage adds each
+    group's components together, then the engine does, and the two answer the same
+    numbers and the same keys."""
+    # Arrange
+    request = {"expression": _AVAILABLE, **body}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _answer(inputs, request)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _answer(inputs, request)
+
+    # Assert
+    assert compiled["keys"] == engine["keys"]
+    assert compiled["time"] == engine["time"]
+    assert compiled["component_types"] == engine["component_types"]
+    assert compiled["varies_over_time"] == engine["varies_over_time"]
+    assert [groups for groups, _ in _series(compiled)] == [groups for groups, _ in _series(engine)]
+    for (_, found), (_, expected) in zip(_series(compiled), _series(engine), strict=True):
+        assert found == pytest.approx(expected)
+
+
+def test_a_grouped_formula_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A chart of one figure per carrier reads however many values it needs, where the
+    same request under a sign split, which keeps the engine, still meets the cell limit.
+
+    The three carriers answer 238, 40 and 35, largest first: the two wind generators
+    together put out 130 and 108 over the weighted hours, solar 40 and gas 35.
+    """
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": _AVAILABLE, "group_by": ["carrier"], "over_time": "sum"}
+
+    # Act
+    compiled = _query(inputs, body)
+    engine = _query(inputs, {**body, "split_by_sign": True})
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert _series(compiled.json()) == [([], [238.0, 40.0, 35.0])]
+    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_grouped_formula_reads_no_series_into_memory(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage answers each group where the values sit, so nothing reads a series into the
+    process that serves the request."""
+
+    # Arrange
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read into memory")
+
+    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+
+    # Act
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
+
+    # Assert
+    assert response.status_code == 200, response.text
+
+
+def test_an_answer_of_more_groups_than_the_limit_keeps_the_engine(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage holds one row for each number the answer carries, so a request whose groups
+    and snapshots are more than one query may answer keeps the engine, which can still
+    narrow it with a limit after it has built the grid."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 4)
+    body = {
+        "expression": _AVAILABLE,
+        "group_by": ["time", "carrier"],
+        "limits": {"carrier": {"count": 1}},
+    }
+
+    # Act
+    response = _answer(inputs, body)
+
+    # Assert
+    assert _series(response) == [([0], [10.0, 16.0, 32.0, 50.0])]
 
 
 def test_a_scalar_formula_answers_what_the_engine_answers(
@@ -557,6 +698,8 @@ def test_a_scalar_formula_reads_no_series_into_memory(
 def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A sign split keeps the engine, because storage adds a group's components together
+    before it could split them, so the cell limit still guards this request."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
 
@@ -566,7 +709,7 @@ def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     monkeypatch.setattr(Project, "_read_result_series", read_nothing)
 
     # Act
-    response = _query(inputs, {"expression": _AVAILABLE})
+    response = _query(inputs, {"expression": _AVAILABLE, "split_by_sign": True})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
@@ -1436,10 +1579,12 @@ def test_a_filter_brings_a_formula_under_the_cell_limit(
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
     value_filter = _filter(("carrier", "in", ["wind"]))
+    # A sign split keeps the engine, so the cell limit decides this request.
+    split = {"expression": _AVAILABLE, "split_by_sign": True}
 
     # Act
-    unfiltered = _query(inputs, {"expression": _AVAILABLE})
-    filtered = _query(inputs, {"expression": _AVAILABLE, "filter": value_filter})
+    unfiltered = _query(inputs, split)
+    filtered = _query(inputs, {**split, "filter": value_filter})
 
     # Assert
     _assert_problem(unfiltered, 422, "query-too-large")

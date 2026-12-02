@@ -168,7 +168,8 @@ def _read_with_document(
     answer = read_expression_aggregate(
         _build_plan(text), document, StoredSeries(root / "series", limits), None, limits
     )
-    return answer.value, answer.is_held
+    (cell,) = answer.cells
+    return cell.value, cell.is_held
 
 
 def _build_rows(**held: Sequence[tuple[int | None, float]]) -> list[_Row]:
@@ -309,7 +310,8 @@ def _read_over_three_timesteps(
     answer = read_expression_aggregate(
         plan, document, StoredSeries(root / "series", limits), None, limits
     )
-    return answer.value, answer.is_held
+    (cell,) = answer.cells
+    return cell.value, cell.is_held
 
 
 def test_a_series_missing_its_first_timestep_reads_that_timestep_as_a_gap(

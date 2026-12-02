@@ -82,6 +82,12 @@ FORMULAS = [
     "mean(where(Generator.efficiency > 0, revenue(Generator)))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
+    "sum(Generator.p / objective())",
+    "mean(supply(Generator) / objective())",
+    "sum(Generator.p * total_timestep_weight())",
+    "mean(Generator.p / total_timestep_weight())",
+    "sum(where(objective() > 100, Generator.p))",
+    "max(Generator.p_nom * total_timestep_weight())",
 ]
 """The last one is the run summary's CO₂ figure, which is why this epic exists.
 
@@ -134,6 +140,47 @@ def test_the_statement_answers_what_the_engine_answers(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
+
+
+TWO_TYPE_FORMULAS = [
+    "sum(Generator.p + Link.p)",
+    "sum(Generator.p * Link.p)",
+    "mean(Link.p - Generator.p)",
+    "max(Generator.p_nom + Link.p_nom)",
+    "min(Link.p / Generator.p_nom)",
+    "sum(where(Link.p > 2, Generator.p))",
+    "sum(where(Generator.p > 2, Link.p))",
+    "sum(supply(Generator) * Link.p)",
+]
+"""A formula over two component types. The engine pairs a generator with a link of one
+name and reads every other row of both as no cell, so only the one shared name answers,
+and each row is named for the first reference written."""
+
+
+@pytest.mark.parametrize("text", TWO_TYPE_FORMULAS)
+def test_a_formula_over_two_component_types_pairs_its_rows_by_name(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+RUN_LEVEL_FORMULAS = [
+    "sum(Generator.p / objective())",
+    "mean(Generator.p * objective())",
+    "max(Generator.p + objective())",
+    "sum(where(objective() > 100, Generator.p))",
+    "sum(Generator.p / (objective() - objective()))",
+]
+"""A version that holds no objective answers each of these with no cell held, so a sum
+answers 0 and every other reduction answers nothing. The last one divides by a number the
+version does not hold, which neither path refuses, because no cell is taken."""
+
+
+@pytest.mark.parametrize("text", RUN_LEVEL_FORMULAS)
+def test_a_version_with_no_objective_holds_no_cell(
+    text: str, validate_same_answer_without_an_objective: Callable[[str], None]
+) -> None:
+    validate_same_answer_without_an_objective(text)
 
 
 FILTERED_FORMULAS = [

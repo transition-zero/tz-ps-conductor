@@ -32,6 +32,8 @@ COMPILED = [
     "mean(where(opex(Generator) > 0, Generator.p) * 2)",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
+    "sum(Generator.p / objective())",
+    "sum(Generator.p / total_timestep_weight())",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
 ]
@@ -59,8 +61,6 @@ REFUSED = [
         "a mean of opex, which charges a start-up once",
     ),
     ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
-    ("sum(Generator.p / objective())", "objective is not compiled yet"),
-    ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),
     ("sum(Generator['g0'].p)", "a reference naming one component"),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
