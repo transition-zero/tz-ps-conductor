@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
 from tz_ps_models.constraints import ConstraintVocabulary
+from tz_ps_models.dashboard import RUN_FACT_CARDS, Card, CardPreset
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -223,6 +224,8 @@ class Framework(Protocol):
             "measures": [measure.serialize() for measure in self.measures],
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
+            "card_presets": [preset.model_dump(mode="json") for preset in self.card_presets],
+            "default_cards": [card.model_dump(mode="json") for card in self.default_cards],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -312,6 +315,17 @@ class Framework(Protocol):
     def money_unit(self) -> str | None:
         """The unit of ``objective()``, or None for a framework whose solves report none."""
         return None
+
+    @property
+    def card_presets(self) -> tuple[CardPreset, ...]:
+        """The ready-made cards a dashboard of this framework's networks may add."""
+        return ()
+
+    @property
+    def default_cards(self) -> tuple[Card, ...]:
+        """The cards of the dashboard a network of this framework starts with, and goes
+        back to when its default is restored."""
+        return RUN_FACT_CARDS
 
     def find_measure(self, name: str) -> Measure | None:
         return next((measure for measure in self.measures if measure.name == name), None)

@@ -4,6 +4,8 @@ from typing import Any
 
 from tz_ps_models import (
     BuiltIn,
+    Card,
+    CardPreset,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
@@ -21,6 +23,7 @@ from tz_ps_pypsa._constants import (
     FRAMEWORK_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
+from tz_ps_pypsa.cards import CARD_PRESETS, DEFAULT_CARDS
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
@@ -53,6 +56,14 @@ class PyPSAFramework(Framework):
     @property
     def methods(self) -> tuple[RunMethod, ...]:
         return PYPSA_METHODS
+
+    @property
+    def card_presets(self) -> tuple[CardPreset, ...]:
+        return CARD_PRESETS
+
+    @property
+    def default_cards(self) -> tuple[Card, ...]:
+        return DEFAULT_CARDS
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:
