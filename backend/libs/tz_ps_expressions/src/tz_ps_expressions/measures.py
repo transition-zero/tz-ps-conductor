@@ -45,6 +45,11 @@ class Measure:
     component_types: frozenset[str] | None = None
     """The types a measure has rows of, such as a price only buses have; None for every
     type. A client lists the measure only on the types named."""
+    grids_read: int | None = None
+    """How many grids of one value per component and timestep working it out reads, where
+    that is not one grid of the measure itself."""
+    grids_read_in_mean: int | None = None
+    """As ``grids_read``, inside a mean over time, where that reads more."""
 
     def get_unit(self, framework: str) -> str:
         return self.framework_units.get(framework.strip().lower(), self.unit)
@@ -124,6 +129,22 @@ MEASURES = (
         True,
         frozenset({PYPSA, CALLIOPE}),
         framework_units={CALLIOPE: COST},
+        # A mean of opex also reads each start-up and shut-down, and its cost.
+        grids_read_in_mean=5,
+    ),
+    Measure(
+        "start_up_opex",
+        "The start-up cost each component paid in each timestep, which opex includes.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+    ),
+    Measure(
+        "shut_down_opex",
+        "The shut-down cost each component paid in each timestep, which opex includes.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
     ),
     Measure(
         "revenue",
@@ -132,6 +153,15 @@ MEASURES = (
         True,
         frozenset({PYPSA}),
         is_priced=True,
+    ),
+    Measure(
+        "congestion_rent",
+        "What each line earned from the price difference between its buses, in each timestep.",
+        CURRENCY,
+        True,
+        frozenset({PYPSA}),
+        is_priced=True,
+        component_types=frozenset({"Line"}),
     ),
     Measure(
         "load_weighted_price",
@@ -167,6 +197,7 @@ BUILT_INS = (
         False,
         frozenset({PYPSA, CALLIOPE}),
         framework_units={CALLIOPE: UNITLESS},
+        grids_read=1,
     ),
     Measure(
         "curtailment",
@@ -174,6 +205,7 @@ BUILT_INS = (
         MEGAWATT_HOUR,
         True,
         frozenset({PYPSA}),
+        grids_read=2,
     ),
     Measure(
         "market_value",
@@ -182,6 +214,7 @@ BUILT_INS = (
         False,
         frozenset({PYPSA}),
         is_priced=True,
+        grids_read=2,
     ),
 )
 """``capacity_factor``: supply over the horizon over optimal capacity times the total

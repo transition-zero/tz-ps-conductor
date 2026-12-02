@@ -22,7 +22,7 @@ from tz_ps_solver_calliope import CalliopeSolver
 from tz_ps_solver_support import open_connection
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 pytestmark = pytest.mark.skipif(
     importlib.util.find_spec("calliope") is None, reason="calliope runtime required"
@@ -245,21 +245,6 @@ def test_a_quantity_that_matches_nothing_counts_as_zero(build_solve_request: Any
     assert _flow_cap(written, "ccgt") == pytest.approx(50.0, abs=1e-6)
 
 
-def test_a_constraint_with_no_variable_fails_the_run_as_invalid_naming_it(
-    build_solve_request: Any,
-) -> None:
-    # Arrange
-    model = _build_network(("nothing", 'sum(TechNode[techs="ghost"].flow_cap) <= 5'))
-
-    # Act
-    with pytest.raises(SolveError) as raised:
-        _solve(model, build_solve_request)
-
-    # Assert
-    assert raised.value.reason is FailureReason.INVALID
-    assert "`nothing`" in str(raised.value)
-
-
 def test_a_milp_reports_binding_and_no_dual(build_solve_request: Any) -> None:
     # Arrange
     model = _build_network(("ccgt_cap", 'sum(TechNode[techs="ccgt"].flow_cap) <= 50'), milp=True)
@@ -450,21 +435,6 @@ def test_a_collapse_over_sides_holding_different_cells_adds_only_the_shared_cell
     assert _flow_cap(written, "ccgt") == pytest.approx(60.0, abs=1e-6)
 
 
-def test_a_sum_of_total_timestep_weight_alone_fails_the_run_as_invalid(
-    build_solve_request: Any,
-) -> None:
-    # Arrange
-    model = _build_network(("weight_only", "sum(total_timestep_weight()) <= 1"))
-
-    # Act
-    with pytest.raises(SolveError) as raised:
-        _solve(model, build_solve_request)
-
-    # Assert
-    assert raised.value.reason is FailureReason.INVALID
-    assert "`weight_only`" in str(raised.value)
-
-
 def _build_heat_and_power_network(*constraints: tuple[str, str]) -> NetworkModel:
     """A CHP turns gas into electricity and heat; a grid and a boiler back each up at a
     higher cost. Each demand is 25 in every timestep."""
@@ -564,3 +534,26 @@ def test_a_sum_over_components_adds_the_carriers_of_each_timestep(
     heat = _energy_of(written, "chp@town", "heat")
     totals = [first + second for first, second in zip(electricity, heat, strict=True)]
     assert totals == pytest.approx([30.0] * 4, abs=1e-6)
+
+
+def test_a_refused_constraint_fails_the_solve_with_the_first_refusal_in_words(
+    build_solve_request: Any,
+) -> None:
+    """The compiler is the writer's too, so this names the solve's own words: a solve
+    carries none of an export's, and reports one failure."""
+    # Arrange
+    network = _build_network(
+        ("ghost", 'sum(TechNode[techs="ghost"].flow_cap) <= 5'),
+        ("over zero", "sum(TechNode.flow_cap) / 0 <= 5"),
+    )
+
+    # Act
+    with pytest.raises(SolveError) as refused:
+        _solve(network, build_solve_request)
+
+    # Assert
+    assert refused.value.reason is FailureReason.INVALID
+    assert refused.value.detail == (
+        "Custom constraint `ghost` holds no decision variable: every quantity in it "
+        "matches nothing, so it cannot constrain the solve."
+    )

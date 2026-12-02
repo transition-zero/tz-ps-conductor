@@ -4,7 +4,7 @@ import json
 from typing import Any
 
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import (
     ComponentModel,
@@ -79,10 +79,37 @@ def _(
     url_token: str,
     field: str,
 ) -> None:
+    _install_series_stub(monkeypatch, framework, component_type, url_token, field, ValueType.FLOAT)
+
+
+@given(
+    parsers.parse(
+        'a stub framework "{framework}" declaring a "{component_type}" at "{url_token}" '
+        'with a text or series field "{field}"'
+    )
+)
+def _(
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    field: str,
+) -> None:
+    _install_series_stub(monkeypatch, framework, component_type, url_token, field, ValueType.STRING)
+
+
+def _install_series_stub(
+    monkeypatch: pytest.MonkeyPatch,
+    framework: str,
+    component_type: str,
+    url_token: str,
+    field: str,
+    value_type: ValueType,
+) -> None:
     capable = ParameterType(
         name=field,
         framework_name=framework,
-        value_type=ValueType.FLOAT,
+        value_type=value_type,
         series_support=SeriesSupport.OPTIONAL,
         display_name=field,
         is_output_field=False,

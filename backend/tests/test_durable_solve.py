@@ -32,19 +32,20 @@ from tz_ps_runner import Runner
 
 from tests.support.solved_values import values_of
 from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     ENV_VAR,
     build_runner,
     clear_dependencies,
+    get_evaluation_lock,
     get_runner,
     get_series_staging_space,
     get_warehouse,
     stop_runner,
 )
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
-_LOG = "composer.log"
+_LOG = "conductor.log"
 _LOG_LINE = re.compile(r"\S+ \S+ (?P<level>[A-Z]+) (?P<name>\S+)(?: \[(?P<context>[^\]]*)\])? ")
 
 
@@ -100,7 +101,7 @@ def stored_dispatch(dispatch_model: NetworkModel) -> NetworkRef:
     """A run reads a stored version and writes another, so the results of a solve are
     only readable when the network it solved is in the warehouse."""
     warehouse = get_warehouse()
-    projects = Project.build_factory(warehouse, get_series_staging_space())
+    projects = Project.build_factory(warehouse, get_series_staging_space(), get_evaluation_lock())
     projects.create("acme")
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
@@ -151,7 +152,9 @@ def test_the_run_record_outlives_the_runner(
 @pytest.fixture
 def stored_time_resolved(dispatch_model: NetworkModel) -> NetworkRef:
     warehouse = get_warehouse()
-    Project.build_factory(warehouse, get_series_staging_space()).create("acme")
+    Project.build_factory(warehouse, get_series_staging_space(), get_evaluation_lock()).create(
+        "acme"
+    )
     filed = dispatch_model.model_copy(deep=True)
     filed.project_name = "acme"
     filed.timesteps = ("2024-01-01", "2024-01-02", "2024-01-03")

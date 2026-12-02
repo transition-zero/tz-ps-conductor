@@ -1,34 +1,44 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { ShellError } from "#/features/shell/shell-error";
-import { ShellNotFound } from "#/features/shell/shell-not-found";
-import { ShellPending } from "#/features/shell/shell-pending";
+import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	loadVersionPage,
-	readVersionPageSearch,
-	redirectTypeQuery,
-	VersionPage,
-	type VersionPageSearch,
-} from "#/features/versions/version-page";
+	getGetNetworkQueryOptions,
+	getGetNetworkVersionQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { isApiNotFound } from "@/lib/errors";
 
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version",
 )({
-	validateSearch: (search): VersionPageSearch => readVersionPageSearch(search),
-	beforeLoad: ({ params, search }) => redirectTypeQuery(params, search),
-	loader: ({ context, params }) =>
-		loadVersionPage(
-			context.queryClient,
-			params.project,
-			params.name,
-			params.version,
-		),
-	component: VersionRoute,
-	pendingComponent: ShellPending,
-	errorComponent: ShellError,
-	notFoundComponent: ShellNotFound,
-});
+	beforeLoad: async ({ context, params, location }) => {
+		const { project, name, version } = params;
+		let network: Network;
+		try {
+			[network] = await Promise.all([
+				// A fresh network: a landed run moves the current version, and a cached one
+				// would redirect away from the version asked for.
+				context.queryClient.query({
+					...getGetNetworkQueryOptions(project, name),
+					staleTime: 0,
+				}),
+				context.queryClient.query({
+					...getGetNetworkVersionQueryOptions(project, name, version),
+					staleTime: "static",
+				}),
+			]);
+		} catch (error) {
+			if (isApiNotFound(error)) throw notFound();
 
-function VersionRoute() {
-	const { project, name, version } = Route.useParams();
-	return <VersionPage project={project} name={name} versionId={version} />;
-}
+			throw error;
+		}
+
+		if (network.version_id === version) {
+			const segments = location.pathname.split("/");
+			// Drops `versions/$version` from /projects/$project/networks/$name/versions/$version/…
+			segments.splice(5, 2);
+			throw redirect({
+				href: `${segments.join("/")}${location.searchStr}${location.hash && `#${location.hash}`}`,
+				replace: true,
+			});
+		}
+	},
+});

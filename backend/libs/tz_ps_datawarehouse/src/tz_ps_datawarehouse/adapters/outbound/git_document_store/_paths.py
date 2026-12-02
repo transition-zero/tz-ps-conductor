@@ -78,6 +78,11 @@ SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
 WORKFLOW_FILE = "workflow.json"
+WORKFLOW_CODE_FILE = "workflow.py"
+"""The current version's module, beside the document, so a person reading the directory
+finds the workflow's code as Python and ``git log -p`` shows a line diff of it."""
+
+WORKFLOW_CODE_DIRECTORY = "code"
 
 PROJECT_ALIASES_FILE = "_aliases.json"
 RENAMES_DIRECTORY = "_renames"
@@ -143,14 +148,35 @@ def build_workflow_record_path(root: Path, project: str, name: str) -> Path:
     return build_workflow_directory(root, project, name) / WORKFLOW_FILE
 
 
+def build_workflow_code_path(root: Path, project: str, name: str) -> Path:
+    """The current version's module. See ``WORKFLOW_CODE_FILE``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_FILE
+
+
+def build_workflow_code_directory(root: Path, project: str, name: str) -> Path:
+    """Where each version's module sits. See ``build_workflow_version_code_path``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY
+
+
+def build_workflow_version_code_path(root: Path, project: str, name: str, code_hash: str) -> Path:
+    """One version's module, named by the hash of its own text, so two versions holding
+    equal text name one file and a restore writes none."""
+    return build_workflow_code_directory(root, project, name) / f"{code_hash}.py"
+
+
+def build_workflow_code_entry_name(code_hash: str) -> str:
+    """The same version module's name inside a git tree, which takes a path holding a
+    slash."""
+    return f"{WORKFLOW_CODE_DIRECTORY}/{code_hash}.py"
+
+
 def list_workflow_record_paths(root: Path, project: str | None = None) -> list[Path]:
     """Every stored workflow's record.
 
     The unfiltered form globs the project directories rather than reading the project
-    records: a project with no ``project.json`` of its own, as the reserved unassigned
-    project has none until something writes it, still holds its workflows here. The
-    caller orders the records it parses by their own key, because these paths carry the
-    encoded, lower-cased segments.
+    records: a project whose own ``project.json`` is absent still holds its workflows
+    here. The caller orders the records it parses by their own key, because these paths
+    carry the encoded, lower-cased segments.
     """
     if project is not None:
         directories = [build_project_directory(root, project)]
@@ -161,6 +187,14 @@ def list_workflow_record_paths(root: Path, project: str | None = None) -> list[P
         for directory in directories
         for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
     ]
+
+
+def parse_workflow_segments(record: Path) -> tuple[str, str]:
+    """The project segment and the name segment out of a stored workflow's record path,
+    in the encoded form a git ref carries, so a caller with the path alone needs no
+    document."""
+    directory = record.parent
+    return directory.parent.parent.name, directory.name
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:
@@ -470,13 +504,24 @@ def write_atomically(path: Path, text: str) -> None:
     """
     with _hold_both_locks(path):
         logger.debug("acquired write lock for %s", path)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        temporary_path = path.with_name(path.name + ".tmp")
-        # newline="\n" or Windows would store CRLF, making the same warehouse
-        # byte-different across platforms.
-        temporary_path.write_text(text, encoding="utf-8", newline="\n")
-        _replace_with_retries(temporary_path, path)
-        logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
+        write_atomically_under_a_held_lock(path, text)
+
+
+def write_atomically_under_a_held_lock(path: Path, text: str) -> None:
+    """``write_atomically`` with no lock of its own, for a file whose writer already holds
+    the lock of the record that names it.
+
+    It takes none, so it leaves no lock file beside a file a person reads and caches no
+    lock for a name that is written once. A caller that holds no record lock calls
+    ``write_atomically`` instead.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary_path = path.with_name(path.name + ".tmp")
+    # newline="\n" or Windows would store CRLF, making the same warehouse
+    # byte-different across platforms.
+    temporary_path.write_text(text, encoding="utf-8", newline="\n")
+    _replace_with_retries(temporary_path, path)
+    logger.debug("wrote %s (%d bytes)", path, len(text.encode("utf-8")))
 
 
 def _replace_with_retries(temporary_path: Path, path: Path) -> None:

@@ -25,7 +25,11 @@ from tz_ps_datawarehouse import (
     build_warehouse,
     build_workflow_run_store,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _project_gate
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_project_record_path,
+    encode_project_segment,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
@@ -38,8 +42,11 @@ from tz_ps_models import (
     ProjectModel,
     StoredVersionInput,
     VersionId,
+    WorkflowKey,
     WorkflowRunRequest,
+    WorkflowSave,
 )
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 
 def _storage(root: Path, kind: WarehouseKind) -> StorageConfig:
@@ -52,11 +59,20 @@ def _postgresql_storage(url: str) -> StorageConfig:
     )
 
 
+def _build_warehouse_from_storage(storage: StorageConfig) -> object:
+    """Named, not a lambda, so the parametrised id says which factory ran."""
+    return build_warehouse(build_warehouse_dependencies(storage))
+
+
+def _build_async_warehouse_from_storage(storage: StorageConfig) -> object:
+    return build_async_warehouse(build_warehouse_dependencies(storage))
+
+
 @pytest.mark.parametrize(
     "build",
     [
-        build_warehouse,
-        build_async_warehouse,
+        _build_warehouse_from_storage,
+        _build_async_warehouse_from_storage,
         build_run_store,
         build_async_run_store,
         build_import_store,
@@ -71,13 +87,13 @@ def test_a_postgresql_store_without_its_driver_names_the_extra_to_install(
     storage = _postgresql_storage("postgresql+asyncpg://composer@localhost/composer")
 
     # Act / Assert
-    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-composer\[postgresql\]"):
+    with pytest.raises(PostgresqlDriverNotInstalledError, match=r"tz-ps-conductor\[postgresql\]"):
         build(storage)
 
 
 def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: str) -> None:
     # Arrange
-    first = build_warehouse(_postgresql_storage(postgresql_url))
+    first = build_warehouse(build_warehouse_dependencies(_postgresql_storage(postgresql_url)))
     first.projects.create(ProjectModel(name="acme"))
     first.networks.add(
         NetworkModel(project_name="acme", name="baseline", framework_name="acme-fw"), "v1"
@@ -85,7 +101,7 @@ def test_the_postgresql_kind_builds_a_warehouse_on_its_database(postgresql_url: 
     first.stop()
 
     # Act
-    second = build_warehouse(_postgresql_storage(postgresql_url))
+    second = build_warehouse(build_warehouse_dependencies(_postgresql_storage(postgresql_url)))
 
     # Assert
     try:
@@ -105,6 +121,15 @@ async def _count_other_connections(url: str) -> int:
         await engine.dispose()
 
 
+async def _count_once_closed(url: str) -> int:
+    # A server ends a backend a moment after its client closes the socket.
+    loop = asyncio.get_running_loop()
+    deadline = loop.time() + 5.0
+    while (count := await _count_other_connections(url)) and loop.time() < deadline:
+        await asyncio.sleep(0.05)
+    return count
+
+
 _OTHER_CONNECTIONS = (
     "SELECT count(*) FROM pg_stat_activity "
     "WHERE datname = current_database() AND pid <> pg_backend_pid()"
@@ -113,7 +138,7 @@ _OTHER_CONNECTIONS = (
 
 def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: str) -> None:
     # Arrange
-    warehouse = build_warehouse(_postgresql_storage(postgresql_url))
+    warehouse = build_warehouse(build_warehouse_dependencies(_postgresql_storage(postgresql_url)))
     warehouse.projects.create(ProjectModel(name="acme"))
     held = asyncio.run(_count_other_connections(postgresql_url))
 
@@ -122,12 +147,14 @@ def test_stopping_a_postgresql_warehouse_closes_its_connections(postgresql_url: 
 
     # Assert
     assert held > 0
-    assert asyncio.run(_count_other_connections(postgresql_url)) == 0
+    assert asyncio.run(_count_once_closed(postgresql_url)) == 0
 
 
 def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_url: str) -> None:
     # Arrange
-    warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+    warehouse = build_async_warehouse(
+        build_warehouse_dependencies(_postgresql_storage(postgresql_url))
+    )
 
     async def create_then_count() -> int:
         await warehouse.projects.create(ProjectModel(name="acme"))
@@ -135,7 +162,7 @@ def test_stopping_the_async_postgresql_form_closes_its_connections(postgresql_ur
 
     async def stop_then_count() -> int:
         await warehouse.stop()
-        return await _count_other_connections(postgresql_url)
+        return await _count_once_closed(postgresql_url)
 
     # Act
     counts = asyncio.run(_run_in_turn(create_then_count, stop_then_count))
@@ -152,7 +179,9 @@ async def _run_in_turn(*steps: Callable[[], Awaitable[int]]) -> list[int]:
 def test_the_async_postgresql_form_builds_on_a_running_loop(postgresql_url: str) -> None:
     # Arrange
     async def build_then_create() -> bool:
-        warehouse = build_async_warehouse(_postgresql_storage(postgresql_url))
+        warehouse = build_async_warehouse(
+            build_warehouse_dependencies(_postgresql_storage(postgresql_url))
+        )
         try:
             await warehouse.projects.create(ProjectModel(name="acme"))
             return await warehouse.projects.exists("acme")
@@ -164,6 +193,60 @@ def test_the_async_postgresql_form_builds_on_a_running_loop(postgresql_url: str)
 
     # Assert
     assert is_created
+
+
+def test_the_async_postgresql_form_removes_an_empty_unassigned_project(
+    postgresql_url: str,
+) -> None:
+    # Arrange
+    first = build_warehouse(build_warehouse_dependencies(_postgresql_storage(postgresql_url)))
+    first.projects.create(ProjectModel(name=""))
+    first.stop()
+
+    async def build_then_ask() -> bool:
+        warehouse = build_async_warehouse(
+            build_warehouse_dependencies(_postgresql_storage(postgresql_url))
+        )
+        try:
+            return await warehouse.projects.exists("")
+        finally:
+            await warehouse.stop()
+
+    # Act
+    exists = asyncio.run(build_then_ask())
+
+    # Assert
+    assert not exists
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
+def test_opening_writes_the_record_of_an_unassigned_project_whose_networks_have_none(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    # Arrange
+    storage = _storage(tmp_path, kind)
+    first = build_warehouse(build_warehouse_dependencies(storage))
+    first.projects.create(ProjectModel(name=""))
+    first.networks.add(
+        NetworkModel(project_name="", name="baseline", framework_name="pypsa"), "create network"
+    )
+    _remove_the_unassigned_project_record(storage.resolved_root_path, kind)
+
+    # Act
+    reopened = build_warehouse(build_warehouse_dependencies(storage))
+
+    # Assert
+    assert [record.key for record in reopened.projects.list_network_records("")] == [
+        NetworkKey(project="", name="baseline")
+    ]
+
+
+def _remove_the_unassigned_project_record(root: Path, kind: WarehouseKind) -> None:
+    """The layout an API-only writer left before the empty name needed a record."""
+    build_project_record_path(root, "").unlink()
+    if kind is WarehouseKind.GIT:
+        ref = _project_gate.build_project_current_ref(encode_project_segment(""))
+        _git._run_git(["update-ref", "-d", ref], cwd=root)
 
 
 def test_the_run_store_opens_the_configured_jobs_database(tmp_path: Path) -> None:
@@ -264,7 +347,7 @@ def test_a_git_path_that_names_no_git_is_refused(tmp_path: Path) -> None:
 
     # Act
     with pytest.raises(GitNotInstalledError) as raised:
-        build_warehouse(storage)
+        build_warehouse(build_warehouse_dependencies(storage))
 
     # Assert
     assert str(missing) in str(raised.value)
@@ -298,7 +381,7 @@ def test_the_git_warehouse_runs_the_configured_git(tmp_path: Path) -> None:
     )
 
     # Act
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     warehouse.projects.create(ProjectModel(name="acme"))
 
     # Assert
@@ -319,7 +402,7 @@ def test_a_relative_git_path_runs_whatever_the_repository_directory(
     )
 
     # Act
-    warehouse = build_warehouse(storage)
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
     warehouse.projects.create(ProjectModel(name="acme"))
 
     # Assert
@@ -362,3 +445,26 @@ def test_the_package_root_publishes_no_backend(name: str) -> None:
     # Assert
     assert name not in tz_ps_datawarehouse.__all__
     assert not hasattr(tz_ps_datawarehouse, name)
+
+
+@pytest.mark.parametrize("kind", [WarehouseKind.NON_VERSIONED, WarehouseKind.GIT])
+def test_opening_keeps_an_unassigned_project_that_still_holds_a_workflow(
+    tmp_path: Path, kind: WarehouseKind
+) -> None:
+    """The cleanup deletes the reserved project with no cascade, so the delete refuses one
+    that holds a workflow. That refusal runs as the warehouse is built, so nothing above it
+    can catch it: it would fail construction rather than leave the project standing."""
+    # Arrange
+    storage = _storage(tmp_path, kind)
+    first = build_warehouse(build_warehouse_dependencies(storage))
+    first.projects.create(ProjectModel(name=""))
+    first.workflows.add(
+        WorkflowSave(key=WorkflowKey("", "raise-gas"), code="# plan\n", title="First")
+    )
+
+    # Act
+    reopened = build_warehouse(build_warehouse_dependencies(storage))
+
+    # Assert
+    assert reopened.projects.exists("")
+    assert reopened.workflows.exists(WorkflowKey("", "raise-gas"))

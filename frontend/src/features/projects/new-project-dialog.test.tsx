@@ -1,543 +1,444 @@
+import type { ProjectCreate } from "@tz-ps-conductor/sdk/generated/model/projectCreate";
+import {
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getCreateProjectMockHandler,
+	getGetProjectMockHandler,
+	getGetProjectResponseMock,
 	getListProjectsMockHandler,
-} from "@tz-ps-composer/sdk/generated/projects/projects.msw";
+} from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
-import { describe, expect, test } from "vitest";
-import { project, projectPage } from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
+import { beforeEach, expect, test } from "vitest";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
-} from "#/test/render";
-import { server } from "#/test/server";
-import { startUserpilot } from "#/test/usage-events";
+} from "@/test/render";
+import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
-// The name field opens holding a suggested name; a test types over it.
-async function typeName(dialog: HTMLElement, text: string) {
-	const field = within(dialog).getByLabelText("Name");
-	await userEvent.clear(field);
-	await userEvent.type(field, text);
+const empty = { items: [], total: 0, limit: 0, offset: 0 };
+
+beforeEach(() => {
+	server.use(
+		getListRunsMockHandler(empty),
+		getListProjectsMockHandler(empty),
+		getListAllNetworksMockHandler(empty),
+		getGetProjectMockHandler(({ params }) =>
+			getGetProjectResponseMock({ name: String(params.project) }),
+		),
+		getListNetworksMockHandler(empty),
+	);
+});
+
+async function openDialog({ keepName = false } = {}) {
+	const rendered = await renderWithRouter({ initialLocation: "/" });
+	await userEvent.click(screen.getByRole("button", { name: "New project" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	const name = dialog.getByLabelText("Name");
+	await waitFor(() => expect(name).not.toHaveValue(""));
+	if (!keepName) await userEvent.clear(name);
+	return { ...rendered, dialog };
 }
 
-async function openDialog() {
-	await renderWithRouter({ initialLocation: "/projects" });
-	await userEvent.click(
-		await within(screen.getByRole("banner")).findByRole("button", {
-			name: "New project",
-		}),
-	);
-	return screen.findByRole("dialog", { name: "New project" });
-}
-
-test("a refusal because the name is taken is shown on the name field", async () => {
+test("the name starts as the next free Project number", async () => {
 	// Arrange
-	server.use(
-		http.post("*/projects", () =>
-			problemResponse(
-				409,
-				"project-exists",
-				"A project named Sandbox already exists.",
-			),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Sandbox{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("A project named Sandbox already exists."),
-	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-	expect(within(dialog).getByLabelText("Name")).toHaveAccessibleDescription(
-		"A project named Sandbox already exists.",
-	);
-	expect(within(dialog).queryByText("Optional.")).not.toBeInTheDocument();
-});
-
-test("a refusal is announced as an alert when it appears", async () => {
-	// Arrange
-	server.use(
-		http.post("*/projects", () =>
-			problemResponse(
-				409,
-				"project-exists",
-				"A project named Sandbox already exists.",
-			),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Sandbox{Enter}");
-
-	// Assert
-	expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-		"A project named Sandbox already exists.",
-	);
-});
-
-test("a warning is announced as a status when it appears", async () => {
-	// Arrange
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Iberia 2035 ");
-
-	// Assert
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"The spaces at the start and end will be removed.",
-	);
-	expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
-});
-
-test("a created project is announced, listed and opened", async () => {
-	// Arrange
-	let listed = [project("_unassigned"), project("Sandbox")];
-	server.use(
-		getListProjectsMockHandler(() => projectPage(listed)),
-		getCreateProjectMockHandler(async ({ request }) => {
-			const body = (await request.json()) as {
-				name: string;
-				description: string;
-			};
-			const created = project(body.name, { description: body.description });
-			listed = [...listed, created];
-			return created;
-		}),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Iberia 2035");
-	await userEvent.type(within(dialog).getByLabelText("Description"), "Hourly");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create project" }),
-	);
-
-	// Assert
-	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
-	expect(
-		await screen.findByRole("heading", { name: "Iberia 2035" }),
-	).toBeInTheDocument();
-	expect(
-		within(screen.getByRole("navigation", { name: "Projects" })).getByRole(
-			"link",
-			{ name: "Iberia 2035" },
-		),
-	).toBeInTheDocument();
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
-
-test("the dialog stays open until a create in flight settles", async () => {
-	// Arrange
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
+	const named = (names: string[]) => ({
+		...empty,
+		items: names.map((name) => getGetProjectResponseMock({ name })),
+		total: names.length,
 	});
 	server.use(
-		getCreateProjectMockHandler(async () => {
-			await held;
-			return project("Iberia 2035");
-		}),
-	);
-	const dialog = await openDialog();
-	await typeName(dialog, "Iberia 2035{Enter}");
-	await within(dialog).findByRole("button", { name: "Creating…" });
-
-	// Act
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-
-	// Assert
-	expect(screen.getByRole("dialog", { name: "New project" })).toBe(dialog);
-	expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
-	release();
-	expect(
-		await screen.findByRole("heading", { name: "Iberia 2035" }),
-	).toBeInTheDocument();
-	expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-});
-
-test("after a refusal the dialog closes on Escape", async () => {
-	// Arrange
-	server.use(
-		http.post("*/projects", () =>
-			problemResponse(
-				503,
-				"storage-unavailable",
-				"The warehouse is unreachable.",
-			),
+		getListProjectsMockHandler(
+			named(["Project 2", "project 7", "Project 9a", "Vietnam"]),
 		),
 	);
-	const dialog = await openDialog();
-	await typeName(dialog, "Acme{Enter}");
-	await within(dialog).findByText("The warehouse is unreachable.");
 
 	// Act
-	await userEvent.keyboard("{Escape}");
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 8");
+	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
+});
+
+test("a project called just Project makes the suggestion Project 2", async () => {
+	// Arrange
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog({ keepName: true });
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 2");
+});
+
+test("the suggested name stays put when the project list changes underneath it", async () => {
+	// Arrange
+	const { dialog, queryClient } = await openDialog({ keepName: true });
+	server.use(
+		getListProjectsMockHandler({
+			...empty,
+			items: [getGetProjectResponseMock({ name: "Project 1" })],
+			total: 1,
+		}),
+	);
+
+	// Act
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(dialog.getByLabelText("Name")).toHaveValue("Project 1");
+});
+
+test("a name suggested after a slow read still fills the field once the description is typed in", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	await renderWithRouter({ initialLocation: "/" });
+	server.use(
+		getListProjectsMockHandler(async () => {
+			await answered;
+			return empty;
+		}),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "New project" }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+
+	// Act
+	answer();
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+		expect(dialog.getByLabelText("Name")).toHaveValue("Project 1"),
 	);
+	expect(dialog.getByRole("button", { name: "Create project" })).toBeEnabled();
 });
 
-describe.each([
-	["", "Enter a name"],
-	["a\tb", "A name cannot contain control characters"],
-	["_unassigned", "This name is reserved"],
-	["north/south", "A name cannot contain /, ? or #"],
-	["   ", "Enter a name"],
-	["..", "A name cannot be . or .."],
-])("the name %j", (name, message) => {
-	test(`is refused before it is sent: ${message}`, async () => {
-		// Arrange
-		let posted = false;
-		server.use(
-			http.post("*/projects", () => {
-				posted = true;
-				return HttpResponse.json(project(name), { status: 201 });
-			}),
-		);
-		const dialog = await openDialog();
-
-		// Act
-		await typeName(dialog, `${name}{Enter}`);
-
-		// Assert
-		expect(await within(dialog).findByText(message)).toBeInTheDocument();
-		expect(posted).toBe(false);
-	});
-});
-
-test("a validation refusal is shown on the field its location names", async () => {
+test("the suggested name counts the projects past the first page of 200", async () => {
 	// Arrange
+	const names = Array.from({ length: 201 }, (_, i) => `Project ${i + 1}`);
 	server.use(
-		http.post("*/projects", () =>
-			problemResponse(422, "validation-failed", "The request is invalid.", {
-				errors: [{ location: "body.name", message: "Name is too long" }],
-			}),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Long{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("Name is too long"),
-	).toBeInTheDocument();
-});
-
-test("a validation refusal with malformed errors shows its detail", async () => {
-	// Arrange
-	server.use(
-		http.post("*/projects", () =>
-			problemResponse(422, "validation-failed", "The request is invalid.", {
-				errors: [null],
-			}),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Long{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("The request is invalid."),
-	).toBeInTheDocument();
-});
-
-test("a refusal no field owns is shown at the top of the form", async () => {
-	// Arrange
-	server.use(
-		http.post("*/projects", () =>
-			problemResponse(
-				503,
-				"storage-unavailable",
-				"The warehouse is unreachable.",
-			),
-		),
-	);
-	const dialog = await openDialog();
-
-	// Act
-	await typeName(dialog, "Acme{Enter}");
-
-	// Assert
-	expect(
-		await within(dialog).findByText("The warehouse is unreachable."),
-	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).not.toHaveAttribute(
-		"aria-invalid",
-		"true",
-	);
-});
-
-test("pressing Enter twice in the name creates the project once", async () => {
-	// Arrange
-	let posts = 0;
-	server.use(
-		getCreateProjectMockHandler(async () => {
-			posts += 1;
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			return project("Acme");
+		getListProjectsMockHandler(({ request }) => {
+			const offset = Number(new URL(request.url).searchParams.get("offset"));
+			const items = names
+				.slice(offset, offset + 200)
+				.map((name) => getGetProjectResponseMock({ name }));
+			return { items, total: names.length, limit: 200, offset };
 		}),
 	);
-	const dialog = await openDialog();
 
 	// Act
-	await typeName(dialog, "Acme{Enter}{Enter}");
+	const { dialog } = await openDialog({ keepName: true });
 
 	// Assert
-	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
-	expect(posts).toBe(1);
+	await waitFor(() =>
+		expect(dialog.getByLabelText("Name")).toHaveValue("Project 202"),
+	);
 });
 
-test("pressing Enter twice in the description creates the project once", async () => {
+test("Cancel discards what was typed, so the dialog opens fresh", async () => {
 	// Arrange
-	let posts = 0;
+	const { dialog } = await openDialog({ keepName: true });
+	await userEvent.type(dialog.getByLabelText("Name"), "x");
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull(),
+	);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New project" }));
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "New project" }),
+	);
+	expect(reopened.getByLabelText("Name")).toHaveValue("Project 1");
+	expect(reopened.getByLabelText("Description")).toHaveValue("");
+});
+
+test("typing a name and pressing Create project creates it, says so and opens it", async () => {
+	// Arrange
+	let sent: ProjectCreate | undefined;
+	let projectReads = 0;
 	server.use(
-		getCreateProjectMockHandler(async () => {
-			posts += 1;
-			await new Promise((resolve) => setTimeout(resolve, 50));
-			return project("Acme");
+		getListProjectsMockHandler(() => {
+			projectReads += 1;
+			return empty;
+		}),
+		getCreateProjectMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetProjectResponseMock({ name: "Vietnam" });
 		}),
 	);
-	const dialog = await openDialog();
-	await typeName(dialog, "Acme");
+	const { dialog, router } = await openDialog();
+	const create = dialog.getByRole("button", { name: "Create project" });
+	expect(create).toBeDisabled();
+	await userEvent.type(dialog.getByLabelText("Name"), " Vietnam ");
+	await userEvent.type(dialog.getByLabelText("Description"), " Coal exit ");
+	const readsBefore = projectReads;
+
+	// Act
+	await userEvent.click(create);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
+	);
+	expect(sent).toEqual({ name: "Vietnam", description: "Coal exit" });
+	expect(await screen.findByText("Vietnam created")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: "New project" })).toBeNull();
+	await act(() => router.history.back());
+	await waitFor(() => expect(projectReads).toBeGreaterThan(readsBefore));
+});
+
+test("Enter in the name field submits", async () => {
+	// Arrange
+	server.use(
+		getCreateProjectMockHandler(getGetProjectResponseMock({ name: "Vietnam" })),
+	);
+	const { dialog, router } = await openDialog();
+
+	// Act
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
+	);
+});
+
+test("Enter in the description submits, and Shift+Enter starts a new line", async () => {
+	// Arrange
+	let sent: ProjectCreate | undefined;
+	server.use(
+		getCreateProjectMockHandler(async ({ request }) => {
+			sent = await request.json();
+			return getGetProjectResponseMock({ name: "Vietnam" });
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
 
 	// Act
 	await userEvent.type(
-		within(dialog).getByLabelText("Description"),
-		"Hourly{Enter}{Enter}",
+		dialog.getByLabelText("Description"),
+		"Coal{Shift>}{Enter}{/Shift}exit{Enter}",
 	);
-
-	// Assert
-	expect(await screen.findByText("Created Acme.")).toBeInTheDocument();
-	expect(posts).toBe(1);
-});
-
-test("the name field suggests the next New project number", async () => {
-	// Arrange
-	server.use(
-		getListProjectsMockHandler(() =>
-			projectPage([
-				project("_unassigned"),
-				project("New project"),
-				project("new project 7"),
-				project("New project 3"),
-				project("New project draft"),
-			]),
-		),
-	);
-
-	// Act
-	const dialog = await openDialog();
-
-	// Assert
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 8");
-});
-
-test("a dialog opened before the listing loads follows it once it arrives", async () => {
-	// Arrange
-	let release = () => {};
-	const held = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	server.use(
-		getListProjectsMockHandler(async () => {
-			await held;
-			return projectPage([project("_unassigned"), project("New project 1")]);
-		}),
-		http.get("*/projects/:project", () =>
-			problemResponse(404, "project-not-found", "No project 'Missing'."),
-		),
-	);
-	await renderWithRouter({ initialLocation: "/projects/Missing" });
-	await userEvent.click(
-		await within(screen.getByRole("main")).findByRole("button", {
-			name: "New project",
-		}),
-	);
-	const dialog = await screen.findByRole("dialog", { name: "New project" });
-
-	// Act
-	release();
 
 	// Assert
 	await waitFor(() =>
-		expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 2"),
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
 	);
-
-	// Act
-	await typeName(dialog, "new project 1");
-	await userEvent.tab();
-
-	// Assert
-	expect(
-		within(dialog).getByText("A project named New project 1 already exists."),
-	).toBeInTheDocument();
+	expect(sent?.description).toBe("Coal\nexit");
 });
 
-test("with no New project yet the suggestion is New project 1", async () => {
+test("Enter in the description sends nothing while the name is blank", async () => {
 	// Arrange
+	let posts = 0;
 	server.use(
-		getListProjectsMockHandler(() =>
-			projectPage([project("_unassigned"), project("Sandbox")]),
-		),
-	);
-
-	// Act
-	const dialog = await openDialog();
-
-	// Assert
-	expect(within(dialog).getByLabelText("Name")).toHaveValue("New project 1");
-});
-
-test("spaces around the name are warned about and trimmed before it is sent", async () => {
-	// Arrange
-	let sent: { name: string } | undefined;
-	server.use(
-		getCreateProjectMockHandler(async ({ request }) => {
-			sent = (await request.json()) as { name: string };
-			return project(sent.name);
+		getCreateProjectMockHandler(() => {
+			posts += 1;
+			return getGetProjectResponseMock({ name: "x" });
 		}),
 	);
-	const dialog = await openDialog();
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "  ");
 
 	// Act
-	await typeName(dialog, " Iberia 2035 ");
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal{Enter}");
 
 	// Assert
-	expect(
-		within(dialog).getByText(
-			"The spaces at the start and end will be removed.",
-		),
-	).toBeInTheDocument();
-	expect(within(dialog).getByLabelText("Name")).not.toBeInvalid();
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create project" }),
-	);
-
-	// Assert
-	expect(await screen.findByText("Created Iberia 2035.")).toBeInTheDocument();
-	expect(sent?.name).toBe("Iberia 2035");
+	await new Promise((resolve) => setTimeout(resolve, 50));
+	expect(posts).toBe(0);
+	expect(dialog.getByLabelText("Description")).toHaveValue("Coal");
 });
 
-test("a field's message shows on hovering its icon or on keyboard focus, not on a click", async () => {
+test("the dialog stays open while the project is being created, and one request is sent", async () => {
 	// Arrange
-	const message = "The spaces at the start and end will be removed.";
-	const tooltip = () =>
-		screen.queryByText(message, { selector: "[data-slot=tooltip-content]" });
-	const dialog = await openDialog();
-	await typeName(dialog, " Iberia 2035 ");
-	const name = within(dialog).getByLabelText("Name");
-	expect(tooltip()).not.toBeInTheDocument();
-
-	// Act
-	await userEvent.tab();
-	await userEvent.tab({ shift: true });
-
-	// Assert
-	expect(name).toHaveFocus();
-	await waitFor(() => expect(tooltip()).toBeInTheDocument());
-
-	// Act
-	await userEvent.tab();
-
-	// Assert
-	await waitFor(() => expect(tooltip()).not.toBeInTheDocument());
-
-	// Act
-	await userEvent.click(name);
-
-	// Assert
-	expect(tooltip()).not.toBeInTheDocument();
-
-	// Act
-	await userEvent.hover(
-		name.parentElement?.querySelector(
-			"[data-slot=tooltip-trigger]",
-		) as HTMLElement,
-	);
-
-	// Assert
-	await waitFor(() => expect(tooltip()).toBeInTheDocument());
-});
-
-test("a name already in use in any case is refused before it is sent", async () => {
-	// Arrange
-	let posted = false;
+	let posts = 0;
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
 	server.use(
-		getListProjectsMockHandler(() =>
-			projectPage([project("_unassigned"), project("Sandbox")]),
-		),
-		http.post("*/projects", () => {
-			posted = true;
-			return HttpResponse.json(project("sandbox"), { status: 201 });
+		getCreateProjectMockHandler(async () => {
+			posts += 1;
+			await answered;
+			return getGetProjectResponseMock({ name: "Vietnam" });
 		}),
 	);
-	const dialog = await openDialog();
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.type(name, "Vietnam{Enter}");
+	await waitFor(() => expect(posts).toBe(1));
 
 	// Act
-	await typeName(dialog, " sandbox{Enter}");
+	await userEvent.type(name, "{Enter}");
+	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(
-		await within(dialog).findByText("A project named Sandbox already exists."),
-	).toBeInTheDocument();
-	expect(posted).toBe(false);
+	expect(screen.getByRole("dialog", { name: "New project" })).toBeVisible();
+	expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
+	answer();
+	await waitFor(() =>
+		expect(router.history.location.pathname).toBe("/projects/Vietnam"),
+	);
+	expect(posts).toBe(1);
 });
 
-test("a created project sends project_created once, with no name", async () => {
+test("a taken name answered after the name changed shows the refusal, not on the new name", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/projects", async () => {
+			await answered;
+			return HttpResponse.json(
+				{ type: "/problems/project-exists", status: 409, detail: "taken" },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+	const { dialog } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.type(name, "Vietnam{Enter}");
+	await userEvent.clear(name);
+	await userEvent.type(name, "Thailand");
+
+	// Act
+	answer();
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent("taken");
+	expect(name).toBeValid();
+	expect(name).toHaveValue("Thailand");
+});
+
+test("a taken name shows its error on the name field and keeps what was typed", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			HttpResponse.json(
+				{ type: "/problems/project-exists", status: 409, detail: "taken" },
+				{
+					status: 409,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	const { dialog, router } = await openDialog();
+	const name = dialog.getByLabelText("Name");
+	await userEvent.type(name, "Vietnam");
+	await userEvent.type(dialog.getByLabelText("Description"), "Coal exit");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"A project of that name already exists.",
+	);
+	expect(name).toBeInvalid();
+	expect(name).toBeRequired();
+	expect(name).toHaveAccessibleDescription(
+		"A project of that name already exists.",
+	);
+	expect(name).toHaveValue("Vietnam");
+	expect(dialog.getByLabelText("Description")).toHaveValue("Coal exit");
+	expect(router.history.location.pathname).toBe("/");
+});
+
+test("another refusal shows the server's detail and keeps the dialog open", async () => {
+	// Arrange
+	server.use(
+		http.post("*/projects", () =>
+			HttpResponse.json(
+				{ type: "/problems/invalid-name", status: 422, detail: "No slashes." },
+				{
+					status: 422,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
+		),
+	);
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "a/b");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent("No slashes.");
+});
+
+test("creating a project sends project_created from the dialog", async () => {
 	// Arrange
 	const track = startUserpilot();
 	server.use(
-		getCreateProjectMockHandler(project("Iberia 2035")),
-		getListProjectsMockHandler(projectPage([project("_unassigned")])),
+		getCreateProjectMockHandler(() =>
+			getGetProjectResponseMock({ name: "Vietnam" }),
+		),
 	);
-	const dialog = await openDialog();
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
 
 	// Act
-	await typeName(dialog, "Iberia 2035");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Create project" }),
-	);
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
 
 	// Assert
-	await screen.findByText("Created Iberia 2035.");
+	await screen.findByText("Vietnam created");
 	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("project_created");
+	expect(track).toHaveBeenCalledWith("project_created", { source: "dialog" });
 });
 
-test("a refused create sends nothing", async () => {
+test("a refused project sends no project_created", async () => {
 	// Arrange
 	const track = startUserpilot();
 	server.use(
 		http.post("*/projects", () =>
-			problemResponse(409, "project-exists", "A project named Sandbox exists."),
+			HttpResponse.json(
+				{ status: 500, detail: "No." },
+				{
+					status: 500,
+					headers: { "content-type": "application/problem+json" },
+				},
+			),
 		),
 	);
-	const dialog = await openDialog();
+	const { dialog } = await openDialog();
+	await userEvent.type(dialog.getByLabelText("Name"), "Vietnam");
 
 	// Act
-	await typeName(dialog, "Sandbox{Enter}");
+	await userEvent.click(dialog.getByRole("button", { name: "Create project" }));
 
 	// Assert
-	await within(dialog).findByText("A project named Sandbox exists.");
+	await dialog.findByRole("alert");
 	expect(track).not.toHaveBeenCalled();
 });

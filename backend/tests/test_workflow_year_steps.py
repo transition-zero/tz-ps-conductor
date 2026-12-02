@@ -16,8 +16,8 @@ from tz_ps_workflow.errors import (
 )
 from tz_ps_workflow.steps import add_built_assets, list_years, slice_year
 
-from tz_ps_composer.errors import DuplicateComponentError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import DuplicateComponentError
+from tz_ps_conductor.network import Network
 
 _HOURS_OF_2027: Final = 8_760
 _HOURS_OF_2028: Final = 8_784

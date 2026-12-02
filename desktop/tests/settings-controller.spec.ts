@@ -47,7 +47,7 @@ test.afterEach(() => {
 });
 
 function configFile() {
-	return path.join(home, "tz-ps-composer", "config.json");
+	return path.join(home, "tz-ps-conductor", "config.json");
 }
 
 function writeConfig(document: unknown) {
@@ -115,11 +115,15 @@ test("shows the document's settings over the defaults, and the machine, from a f
 	// Assert
 	expect(view).toEqual({
 		access: { kind: "file", path: configFile() },
-		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
+		settings: {
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 3,
+			"compute.solve_memory_unlimited": false,
+		},
 		machine: MACHINE,
 		storage: {
-			folder: path.join(home, "tz-ps-composer"),
-			defaultFolder: path.join(home, "tz-ps-composer"),
+			folder: path.join(home, "tz-ps-conductor"),
+			defaultFolder: path.join(home, "tz-ps-conductor"),
 			gitFound: true,
 		},
 		fileManager: "Finder",
@@ -187,11 +191,12 @@ test("gives a hand-set limit as the memory each solve may use", () => {
 	const kept = controller.check({});
 	const shared = controller.check({
 		"compute.solve_memory_limit_bytes": undefined,
+		"compute.solve_memory_unlimited": false,
 	});
 
 	// Assert
 	expect(kept.solveBytes).toBe(6 * GIB);
-	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 3));
+	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
 });
 
 test("gives no memory each solve may use when a solve has no limit", () => {
@@ -236,7 +241,7 @@ test("removes a hand-set limit when told to use a share of memory", async () => 
 	await controller.save({ "compute.solve_memory_limit_bytes": undefined });
 
 	// Assert
-	expect(readConfig()).toEqual({});
+	expect(readConfig()).toEqual({ compute: { solve_memory_unlimited: false } });
 });
 
 test("asks first while solves are queued or running, and restarts only when told to", async () => {
@@ -289,12 +294,12 @@ test("refuses to save over inline settings", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("says the folder is in use when another Composer holds it", async () => {
+test("says the folder is in use when another Conductor holds it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		trial: {
 			outcome: "refused",
-			error: new RootInUseError("Composer is already running on /x"),
+			error: new RootInUseError("Conductor is already running on /x"),
 		},
 	});
 
@@ -305,7 +310,7 @@ test("says the folder is in use when another Composer holds it", async () => {
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"Another Composer is using that folder, so Composer went back to the previous settings.",
+			"Another Conductor is using that folder, so Conductor went back to the previous settings.",
 	});
 	expect(calls.at(-1)).toBe("start");
 });
@@ -345,17 +350,17 @@ test("names the changed settings, in a sentence for how the server stopped, when
 		{
 			outcome: "rolled back",
 			message:
-				"The server refused the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server refused the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 		{
 			outcome: "rolled back",
 			message:
-				"The server stopped as it started with the new Solves at once and Memory for all solves, so Composer went back to the previous settings.",
+				"The server stopped as it started with the new Solves at once and Memory for all solves, so Conductor went back to the previous settings.",
 		},
 	]);
 });
 
-test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP_ROOT fixes", () => {
+test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", () => {
 	// Arrange
 	writeConfig({ storage: { root_path: "~/elsewhere" } });
 	const fixed = path.join(scratch, "fixed");
@@ -368,12 +373,12 @@ test("shows the folder the document names, and the folder TZ_PS_COMPOSER_DESKTOP
 	// Assert
 	expect(named).toEqual({
 		folder: path.join(home, "elsewhere"),
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		gitFound: true,
 	});
 	expect(pinned).toEqual({
 		folder: fixed,
-		defaultFolder: path.join(home, "tz-ps-composer"),
+		defaultFolder: path.join(home, "tz-ps-conductor"),
 		fixedBy: ROOT_VARIABLE,
 		gitFound: true,
 	});
@@ -425,7 +430,7 @@ test("refuses a folder that cannot be written to", async () => {
 	expect(calls).toEqual([]);
 });
 
-test("refuses a change of folder while TZ_PS_COMPOSER_DESKTOP_ROOT sets it", async () => {
+test("refuses a change of folder while TZ_PS_CONDUCTOR_DESKTOP_ROOT sets it", async () => {
 	// Arrange
 	const { controller, calls } = control({
 		env: { [ROOT_VARIABLE]: path.join(scratch, "fixed") },
@@ -474,7 +479,7 @@ test("a folder chosen back to the default removes it from the document", async (
 
 	// Act
 	await controller.save({
-		"storage.root_path": path.join(home, "tz-ps-composer"),
+		"storage.root_path": path.join(home, "tz-ps-conductor"),
 	});
 
 	// Assert
@@ -527,7 +532,7 @@ test("shows a bad hand-set log level, endpoint or retry setting on its control, 
 
 test("log detail writes the file's level beside a hand-set path, and alone when there is none", async () => {
 	// Arrange
-	writeConfig({ logging: { file: { path: "/var/log/composer.log" } } });
+	writeConfig({ logging: { file: { path: "/var/log/conductor.log" } } });
 	const { controller } = control();
 
 	// Act
@@ -539,7 +544,7 @@ test("log detail writes the file's level beside a hand-set path, and alone when 
 
 	// Assert
 	expect(beside).toEqual({
-		logging: { file: { path: "/var/log/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "/var/log/conductor.log", level: "DEBUG" } },
 	});
 	expect(alone).toEqual({ logging: { file: { level: "ERROR" } } });
 });
@@ -603,7 +608,7 @@ test("a second save while waiting replaces the pending document, and one restart
 	expect(started).toEqual([
 		{
 			durable: { worker_concurrency: 3 },
-			compute: { solve_memory_fraction: 0.5 },
+			compute: { solve_memory_fraction: 0.5, solve_memory_unlimited: false },
 		},
 	]);
 });
@@ -690,7 +695,7 @@ test("a pending restart the backend refuses puts back the document from before t
 			{
 				outcome: "rolled back",
 				message:
-					"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+					"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 			},
 		]);
 	expect(readConfig()).toEqual({ other: { kept: true } });
@@ -719,7 +724,7 @@ test("Save and restart while waiting restarts at once, and drops the pending res
 	expect(result).toEqual({
 		outcome: "rolled back",
 		message:
-			"The server refused the new Solves at once and Tries, so Composer went back to the previous settings.",
+			"The server refused the new Solves at once and Tries, so Conductor went back to the previous settings.",
 	});
 	expect(readConfig()).toEqual({ other: { kept: true } });
 	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);

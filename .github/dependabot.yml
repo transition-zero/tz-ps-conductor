@@ -1,4 +1,5 @@
 version: 2
+
 updates:
   # GitHub Actions used across all workflows in .github/workflows.
   - package-ecosystem: "github-actions"
@@ -63,7 +64,6 @@ updates:
     directory: "/frontend"
     schedule:
       interval: "weekly"
-    open-pull-requests-limit: 5
     ignore:
       # Held at the major of the Node floor in package.json's engines, so the
       # types offer no API that the oldest supported runtime lacks.
@@ -76,15 +76,27 @@ updates:
         dependency-type: "production"
         update-types: ["minor", "patch"]
 
-  # The SDK both frontends share: Orval, which generates it, and its tooling.
+  # The SDK the frontend compiles: the parser's runtime (antlr4ng, antlr4-c3), and the
+  # generators, Orval and antlr-ng, with their tooling. A bump of a production
+  # dependency fails lock-check until `make -C frontend-sdk refresh` runs and the app's
+  # lockfile is committed.
   - package-ecosystem: "npm"
     directory: "/frontend-sdk"
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    ignore:
+      # Held at the major of the Node floor in package.json's engines, so the
+      # types offer no API that the oldest supported runtime lacks.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       dev-dependencies:
         dependency-type: "development"
+      # antlr4-c3 pins antlr4ng exactly, so a lone antlr4ng bump installs a second copy.
+      production-minor-patch:
+        dependency-type: "production"
+        update-types: ["minor", "patch"]
 
   # Desktop npm dependencies: build tooling, and electron-updater at run time.
   - package-ecosystem: "npm"

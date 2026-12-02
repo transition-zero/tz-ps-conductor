@@ -4,19 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, insert, select
+from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
     ComponentKey,
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     ComponentSelection,
     CopiedFrom,
     HeldSeries,
@@ -36,11 +39,20 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
     VersionId,
     VersionInfo,
+    build_column_document,
+)
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_component_reference_rules,
+    normalise_type_name,
 )
 from tz_ps_ports import NetworkHandover, StoredObject
 
@@ -53,6 +65,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network_awaiting_series,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql import _references
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
     SeriesBytes,
@@ -98,7 +111,9 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._keyframes import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._labels import PROJECT_NAME
 from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+    AGGREGATE_LABELS,
     COMPONENTS,
+    Lineage,
     ValueSelection,
     VersionAt,
     build_child_lineage,
@@ -106,6 +121,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     build_parameter_values_query,
     build_rows_in_version_query,
     build_scalars_by_component_query,
+    build_series_aggregates_query,
     build_values_in_version_without_series_query,
     find_version,
 )
@@ -173,10 +189,19 @@ from tz_ps_datawarehouse.warehouse import (
     StepSave,
     TimestepsChange,
     VersionContent,
+    as_finite_aggregate,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
 )
+
+_UnresolvedQueryBuilder = Callable[
+    [Lineage, ComponentReferenceRules, ReferenceStrength | None], Select[Any]
+]
+
+_NAMED = _references.build_named_unresolved_query
+_GROWN = _references.build_grown_unresolved_query
+
 
 logger = logging.getLogger(__name__)
 
@@ -398,12 +423,12 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             return SeriesWriteResult(
                 build_version_info(parent.row), False, against.changed, against.unchanged
             )
-        _validate_expected_version(request, network)
+        _validate_expected_version(request.key, request.expected_version_id, network)
         written = await create_version(connection, parent, against.fields, against.change)
         if not await update_current_version(
             connection, network, written, network.current_version_number
         ):
-            _raise_version_conflict(request, network)
+            _raise_version_conflict(request.key, request.expected_version_id, network)
         if self._is_keyframe_due(_Written(written, is_new=True)):
             await write_keyframe(connection, written, build_child_lineage(parent.lineage, written))
         return SeriesWriteResult(
@@ -479,7 +504,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network_for_read(connection, request.key)
             parent = await _get_version_at(connection, request.key, network, parent_version_id)
-        _validate_expected_version(request, network)
+        _validate_expected_version(request.key, request.expected_version_id, network)
         async with self._engine.connect() as connection:
             change, fields = await build_model_change(connection, parent, request, request.content)
         return _PreparedChange(network.network_id, parent.row.version_number, change, fields)
@@ -579,6 +604,46 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         if held is None:
             raise_logged(logger, VersionNotFoundError(key, VersionId(str(number))))
 
+    async def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        rows = await self._read_version_without_series(key, version_id)
+        held = rows.list_series(are_outputs=False)
+        if selection is not None and selection.includes_results:
+            held = [*held, *rows.list_series(are_outputs=True)]
+        selected = [
+            row
+            for row in held
+            if row.length
+            and (selection is None or selection.is_selected(_build_series_identity(row)))
+        ]
+        found = await self._read_aggregates_of(selected, aggregates)
+        await self._validate_still_held(key, rows.found)
+        return SeriesAggregates(rows.build_record(key), found)
+
+    async def _read_aggregates_of(
+        self, selected: Sequence[Row[Any]], aggregates: Sequence[SeriesAggregate]
+    ) -> dict[SeriesIdentity, dict[SeriesAggregate, float | None]]:
+        if not selected or not aggregates:
+            return {}
+        statement = build_series_aggregates_query(
+            [row.row_id for row in selected], list(aggregates)
+        )
+        async with self._engine.connect() as connection:
+            found = (await connection.execute(statement)).all()
+        return {
+            _build_series_identity(row): {
+                aggregate: as_finite_aggregate(row._mapping[AGGREGATE_LABELS[aggregate]])
+                for aggregate in aggregates
+            }
+            for row in found
+        }
+
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
@@ -634,29 +699,49 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             page.total,
         )
 
+    async def _read_columns_without_series(
+        self, key: NetworkKey, version_id: VersionId | None, components: ColumnSelection
+    ) -> _VersionRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            columns = {
+                component_type: selected
+                for component_type in build_network_record(key, record).component_counts
+                if (selected := components.find_type_columns(component_type)) is not None
+            }
+            held = await connection.execute(
+                build_components_of_types_query(found.lineage, columns.keys())
+            )
+            selection = ValueSelection(columns.keys(), None, columns)
+            scalars, parameters = await _read_values(connection, found, selection)
+        return _VersionRows(found, list(held), scalars, parameters, record)
+
     async def get_document(
         self,
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
-        rows = await (
-            self._read_version_without_series(key, version_id)
-            if components is None
-            else self._read_page_without_series(key, version_id, components)
-        )
+        if components is None:
+            rows = await self._read_version_without_series(key, version_id)
+        elif isinstance(components, ColumnSelection):
+            rows = await self._read_columns_without_series(key, version_id, components)
+        else:
+            rows = await self._read_page_without_series(key, version_id, components)
         try:
             document = rows.build_document(key)
         except KeyError as unreadable:
             raise_logged(
                 logger, CorruptRecordError(_build_record_identity(key, rows.found)), unreadable
             )
+        total = rows.component_total
+        if isinstance(components, ColumnSelection):
+            document, total = build_column_document(document, components)
         return NetworkDocument(
-            rows.build_record(key),
-            document,
-            rows.list_held_series(are_outputs=False),
-            rows.component_total,
+            rows.build_record(key), document, rows.list_held_series(are_outputs=False), total
         )
 
     async def get_version(
@@ -703,6 +788,134 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             network = await _lock_network_for_read(connection, key)
             row = await _get_record_row(connection, key, network, version_id)
         return build_network_record(key, row)
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        wanted = {
+            ComponentKey(component_type=normalise_type_name(held.component_type), name=held.name)
+            for held in keys
+        }
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            if not wanted:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            rows = (
+                await connection.execute(
+                    _references.build_held_component_keys_query(found.lineage, sorted(wanted))
+                )
+            ).all()
+        return [ComponentKey(component_type=row.component_type, name=row.name) for row in rows]
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            rules = build_component_reference_rules(found.row.framework_name)
+            if rules.is_empty:
+                return []
+            await connection.execute(text(_references.FORCE_CUSTOM_PLAN))
+            await connection.execute(text(_references.HASH_THE_ANTI_JOIN))
+            held = [
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.named, strength, _NAMED
+                ),
+                *await self._read_unresolved(
+                    connection, found.lineage, rules, rules.grown, strength, _GROWN
+                ),
+                *await self._read_unresolved_with_a_chosen_type(
+                    connection, found.lineage, rules, strength
+                ),
+            ]
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(held),
+            key.name,
+            key.project,
+        )
+        return sorted(held)
+
+    async def _read_unresolved(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        held: Sequence[ComponentReferenceRule],
+        strength: ReferenceStrength | None,
+        build_query: _UnresolvedQueryBuilder,
+    ) -> list[UnresolvedReference]:
+        if not any(rule.target_keys for rule in held):
+            # Every rule of this group takes its target type from another field, and a rule
+            # table of no rows is a `VALUES ()` that PostgreSQL refuses.
+            return []
+        answered = await connection.execute(build_query(lineage, rules, strength))
+        return [
+            UnresolvedReference(
+                held[row.rule_index].referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                held[row.rule_index].target_types,
+                held[row.rule_index].strength,
+            )
+            for row in answered
+        ]
+
+    async def _read_unresolved_with_a_chosen_type(
+        self,
+        connection: AsyncConnection,
+        lineage: Lineage,
+        rules: ComponentReferenceRules,
+        strength: ReferenceStrength | None,
+    ) -> list[UnresolvedReference]:
+        found: list[UnresolvedReference] = []
+        for rule in _references.list_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_chosen_type_unresolved_query(lineage, rule, rules.catalogue)
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        for rule_index, rule in _references.list_grown_rules_with_a_chosen_type(rules):
+            if strength is not None and rule.strength is not strength:
+                continue
+            answered = await connection.execute(
+                _references.build_grown_chosen_type_unresolved_query(
+                    lineage, rules, rule_index, rules.catalogue
+                )
+            )
+            found.extend(self._build_chosen_type_answers(rule, answered))
+        return found
+
+    @staticmethod
+    def _build_chosen_type_answers(
+        rule: ComponentReferenceRule, answered: Iterable[Any]
+    ) -> Iterator[UnresolvedReference]:
+        """The target type comes from the row, because the companion field chose it."""
+        return (
+            UnresolvedReference(
+                rule.referrer_type,
+                row.component_name,
+                row.attribute,
+                row.text_value,
+                (row.chosen_type,),
+                rule.strength,
+            )
+            for row in answered
+        )
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -758,9 +971,17 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             raise_logged(logger, NetworkNotFoundError(key))
         raise_logged(logger, NetworkRenameNotSupportedError(key))
 
-    async def delete(self, key: NetworkKey) -> None:
+    async def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
+            await _validate_current_import(connection, key, expected_import_id, network)
+            _validate_expected_version(key, expected_version_id, network)
             hide = build_hide_statement().where(NETWORK.c.network_id == network.network_id)
             await connection.execute(hide)
         logger.info("deleted network %r (project %r)", key.name, key.project)
@@ -786,14 +1007,19 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return []
 
     async def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        page_query = build_summary_page_query(order, limit=limit, offset=offset)
+        page_query = build_summary_page_query(order, search=search, limit=limit, offset=offset)
         async with self._engine.connect() as connection:
             # The page and the total are two statements, so they agree only in one snapshot.
             await connection.execution_options(isolation_level="REPEATABLE READ")
             rows = (await connection.execute(page_query)).all()
-            total = (await connection.execute(build_summary_total_query())).scalar_one()
+            total = (await connection.execute(build_summary_total_query(search))).scalar_one()
         return NetworkSummaryPage(items=tuple(map(build_network_summary, rows)), total=total)
 
     async def list(self, project: str | ProjectModel | None = None) -> list[NetworkKey]:
@@ -871,22 +1097,47 @@ async def _write_version(
     written = await create_version(connection, parent, fields, change)
     expected = _build_expected_number(request.expected_version_id, network)
     if not await update_current_version(connection, network, written, expected):
-        _raise_version_conflict(request, network)
+        _raise_version_conflict(request.key, request.expected_version_id, network)
     return _Written(written, is_new=True)
 
 
-def _validate_expected_version(request: UpdateRequest, network: HeldNetwork) -> None:
+def _validate_expected_version(
+    key: NetworkKey, expected_version_id: VersionId | None, network: HeldNetwork
+) -> None:
     """A version number is never given twice, so a current version that is not the expected
     one never becomes it."""
-    expected = _build_expected_number(request.expected_version_id, network)
+    expected = _build_expected_number(expected_version_id, network)
     if expected != network.current_version_number:
-        _raise_version_conflict(request, network)
+        _raise_version_conflict(key, expected_version_id, network)
 
 
-def _raise_version_conflict(request: UpdateRequest, network: HeldNetwork) -> NoReturn:
+async def _validate_current_import(
+    connection: AsyncConnection,
+    key: NetworkKey,
+    expected_import_id: str | None,
+    network: HeldNetwork,
+) -> None:
+    if expected_import_id is None:
+        return
+    found = await connection.execute(
+        select(VERSION.c.authoring_import_id).where(
+            VERSION.c.network_id == network.network_id,
+            VERSION.c.version_number == network.current_version_number,
+        )
+    )
+    if found.scalar_one() != expected_import_id:
+        current = VersionId(str(network.current_version_number))
+        raise_logged(
+            logger,
+            VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+        )
+
+
+def _raise_version_conflict(
+    key: NetworkKey, expected_version_id: VersionId | None, network: HeldNetwork
+) -> NoReturn:
     current = VersionId(str(network.current_version_number))
-    expected_id = request.expected_version_id or current
-    raise_logged(logger, VersionConflictError(request.key, expected_id, current))
+    raise_logged(logger, VersionConflictError(key, expected_version_id or current, current))
 
 
 async def _build_person_change(

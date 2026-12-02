@@ -45,6 +45,12 @@ def _stop(process: subprocess.Popen[bytes]) -> int:
         return process.wait()
 
 
+def inherit_environment() -> dict[str, str]:
+    """``PYTEST_ADDOPTS`` is left out: a ``-n`` in it loads xdist into mutmut's forked
+    pytest, which macOS aborts."""
+    return {name: value for name, value in os.environ.items() if name != "PYTEST_ADDOPTS"}
+
+
 def build_environment(
     first_on_path: Sequence[Path], variables: Mapping[str, str] | None = None
 ) -> dict[str, str]:
@@ -53,7 +59,7 @@ def build_environment(
     paths = [str(path) for path in (*first_on_path, KIT_PARENT)] + (
         [inherited] if inherited else []
     )
-    return os.environ | dict(variables or {}) | {"PYTHONPATH": os.pathsep.join(paths)}
+    return inherit_environment() | dict(variables or {}) | {"PYTHONPATH": os.pathsep.join(paths)}
 
 
 @cache

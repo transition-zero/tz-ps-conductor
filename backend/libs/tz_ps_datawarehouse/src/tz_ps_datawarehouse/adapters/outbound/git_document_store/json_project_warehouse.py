@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
 from functools import partial
@@ -14,7 +14,13 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
+from tz_ps_models import (
+    NetworkRecord,
+    ProjectAlias,
+    ProjectModel,
+    ProjectRecord,
+    WorkflowRecord,
+)
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
@@ -23,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename impor
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     list_project_record_paths,
+    list_workflow_record_paths,
     record_lock,
     record_lock_if_present,
     write_atomically,
@@ -37,13 +44,10 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasNetworksError,
     ProjectHasWorkflowsError,
     ProjectNotFoundError,
-    WorkflowNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
-    RESERVED_PROJECT,
     ProjectWarehouse,
     find_renamed_project,
-    validate_not_reserved,
     validate_renameable,
 )
 
@@ -66,9 +70,13 @@ class JsonProjectWarehouse(ProjectWarehouse):
         networks: JsonNetworkWarehouse,
         workflows: JsonWorkflowWarehouse | None = None,
     ) -> None:
-        """``workflows`` defaults to one over the same root. A workflow adapter holds no
-        state of its own — its locks are per record path — so a caller that has one passes
-        it only to save building a second."""
+        """``workflows`` defaults to one over the same root, whose roll-forward of a
+        stopped project rename does nothing and whose project check reads the JSON record.
+
+        That default is wrong for a git root, where a move of a document must move its ref
+        with it, so every shipped composition passes the adapter it built. A test that
+        writes no workflow can take the default.
+        """
         self._root = root
         self._networks = networks
         self._workflows = workflows or _build_workflows(root)
@@ -101,38 +109,62 @@ class JsonProjectWarehouse(ProjectWarehouse):
             if description is None or description == current.project.description:
                 return current
             return self.update(ProjectModel(name=old, description=description))
+        while (
+            stored := self._start_unless_a_rename_is_pending(old, new_name, description)
+        ) is None:
+            self._finish_every_pending_rename(old, new_name)
+        logger.info("renamed project %r to %r", old, new_name)
+        return stored.build_record(self._read_tally(new_name))
+
+    def _start_unless_a_rename_is_pending(
+        self, old: str, new_name: str, description: str | None
+    ) -> StoredProject | None:
+        """None, having written nothing, for a rename naming either project stopped since
+        the caller finished the pending ones.
+
+        Started over such a rename, this one would move its records onto the ones that
+        rename left behind, and the destination's own project record is not yet there to
+        refuse it. Finishing it takes both projects' locks, so the caller does that
+        outside this one, as ``delete`` does.
+        """
         with _json_rename.hold_both_projects(self._root, old, new_name):
+            if self._is_a_rename_pending_naming(old, new_name):
+                return None
             if not self._build_record_path(old).exists():
                 raise_logged(logger, ProjectNotFoundError(old))
             if self._build_record_path(new_name).exists():
                 raise_logged(logger, ProjectAlreadyExistsError(new_name))
-            stored = self._start_rename(old, new_name, description)
-        logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record(self._read_tally(new_name))
+            return self._start_rename(old, new_name, description)
 
     def _start_rename(self, old: str, new_name: str, description: str | None) -> StoredProject:
         """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
         lock, since a read takes its network's lock, so no run reads the old name after it."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
+            held = self._workflows.read_every_record_to_move(old)
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
             _json_rename.write_intent(self._root, intent)
-            return self._move_every_record(intent, paths, payloads)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _finish_rename(self, intent: RenameIntent) -> StoredProject:
         """Call under ``hold_both_projects``."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
-            return self._move_every_record(intent, paths, payloads)
+            held = self._workflows.read_every_record_to_move(intent.old)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _move_every_record(
-        self, intent: RenameIntent, paths: list[Path], payloads: list[dict[str, Any]]
+        self,
+        intent: RenameIntent,
+        paths: list[Path],
+        payloads: list[dict[str, Any]],
+        workflows: Sequence[WorkflowRecord],
     ) -> StoredProject:
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
-        for record in self._workflows.list(intent.old):
+        for record in workflows:
             self._workflows.update_project(record.key, intent.new)
         stored = self._move_project_record(intent)
         _json_rename.add_alias(self._root, intent)
@@ -168,17 +200,34 @@ class JsonProjectWarehouse(ProjectWarehouse):
         return build_project_record_path(self._root, name)
 
     def create(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
         self._finish_every_pending_rename(project.name)
+        while (stored := self._create_unless_a_rename_is_pending(project)) is None:
+            self._finish_every_pending_rename(project.name)
+        logger.info("created project %r", project.name)
+        return stored.build_record(None)
+
+    def _create_unless_a_rename_is_pending(self, project: ProjectModel) -> StoredProject | None:
+        """None, having written nothing, for a rename naming ``project`` stopped since the
+        caller finished the pending ones: its roll-forward would take the new record for
+        its source. Finishing it takes the project's lock, so the caller does that outside
+        this one."""
         path = self._build_record_path(project.name)
         # Held across the check and the write, or two concurrent creates both pass it.
         with record_lock(path):
+            if self._is_a_rename_pending_naming(project.name):
+                return None
             if path.exists():
                 raise_logged(logger, ProjectAlreadyExistsError(project.name))
             now = datetime.now(UTC)
-            stored = self._write_record(project, created_at=now, updated_at=now)
-        logger.info("created project %r", project.name)
-        return stored.build_record(None)
+            return self._write_record(project, created_at=now, updated_at=now)
+
+    def _is_a_rename_pending_naming(self, *names: str) -> bool:
+        # Only an intent the finish can find, or a misfiled one would loop forever.
+        return any(
+            (intent.old in names or intent.new in names)
+            and _json_rename.find_intent(self._root, intent.old) is not None
+            for intent in _json_rename.list_intents(self._root)
+        )
 
     @contextmanager
     def _hold_existing_record(self, name: str) -> Iterator[Path]:
@@ -192,7 +241,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
             yield path
 
     def update(self, project: ProjectModel) -> ProjectRecord:
-        validate_not_reserved(logger, project.name)
         self._finish_every_pending_rename(project.name)
         with self._hold_existing_record(project.name) as path:
             existing = self._read(path)
@@ -205,8 +253,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def _write_record(
         self, project: ProjectModel, *, created_at: datetime, updated_at: datetime
     ) -> StoredProject:
-        """Carries no reserved-project guard: the mirror publishes the reserved project's
-        materialise through here, so a guard belongs on the public methods only."""
         payload = {
             "created_at": created_at.isoformat(),
             "updated_at": updated_at.isoformat(),
@@ -220,27 +266,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
     def get(self, name: str) -> ProjectRecord:
         path = self._build_record_path(name)
         with record_lock_if_present(path) as found:
-            if found:
-                logger.debug("read project %r", name)
-                return self._read(path).build_record(self._read_tally(name))
-            if name != RESERVED_PROJECT:
+            if not found:
                 raise_logged(logger, ProjectNotFoundError(name))
-        return self._create_unassigned_project(path).build_record(self._read_tally(name))
-
-    def _create_unassigned_project(self, path: Path) -> StoredProject:
-        # The reserved "unassigned" project always exists, so a first read writes it
-        # rather than raising. The lookup is repeated under the lock: without it, a
-        # create that landed since the caller's check loses its project to the blank
-        # default written below.
-        with record_lock(path):
-            if path.exists():
-                return self._read(path)
-            now = datetime.now(UTC)
-            stored = self._write_record(
-                ProjectModel(name=RESERVED_PROJECT), created_at=now, updated_at=now
-            )
-        logger.info("materialized the reserved unassigned project")
-        return stored
+            logger.debug("read project %r", name)
+            return self._read(path).build_record(self._read_tally(name))
 
     def _read(self, path: Path) -> StoredProject:
         """Every read of a project file passes through here, so a read takes the lock
@@ -272,7 +301,6 @@ class JsonProjectWarehouse(ProjectWarehouse):
                 raise_logged(logger, CorruptRecordError(path), unreadable)
 
     def delete(self, name: str, *, cascade: bool = False) -> None:
-        validate_not_reserved(logger, name)
         self._finish_every_pending_rename(name)
         while not self._delete_unless_a_rename_is_pending(name, cascade=cascade):
             self._finish_every_pending_rename(name)
@@ -285,34 +313,25 @@ class JsonProjectWarehouse(ProjectWarehouse):
         # The project lock before any network lock, as both adapters' add and rename take
         # them, or they deadlock.
         with self._hold_existing_record(name) as path:
-            # Only an intent the finish can find, or a misfiled one would loop forever.
-            if any(
-                name in (intent.old, intent.new)
-                and _json_rename.find_intent(self._root, intent.old) is not None
-                for intent in _json_rename.list_intents(self._root)
-            ):
+            if self._is_a_rename_pending_naming(name):
                 return False
             remaining = self._networks.list(name)
             if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
-            held = self._workflows.list(name)
+            # By path, not by record: one corrupt document would otherwise make its
+            # project impossible to delete, with or without a cascade.
+            held = list_workflow_record_paths(self._root, name)
             if held and not cascade:
                 raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             for key in remaining:
                 # A network delete takes no project lock, so one can go after the listing.
                 with suppress(NetworkNotFoundError):
                     self._networks.delete(key)
-            for record in held:
-                with suppress(WorkflowNotFoundError):
-                    self._workflows.delete(record.key)
+            self._workflows.delete_every_record_in_a_cascade(name)
             path.unlink()
         return True
 
     def exists(self, name: str) -> bool:
-        if name == RESERVED_PROJECT:
-            # The reserved "unassigned" project always exists by definition,
-            # whether or not it has been materialized on disk yet.
-            return True
         with record_lock_if_present(self._build_record_path(name)) as found:
             logger.debug("exists check for project %r: %s", name, found)
             return found
@@ -321,13 +340,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
         name = get_existing_project_name(self.exists, project, log=logger)
         return self._networks.read_records_in_project(name)
 
-    def _create_the_reserved_project_if_absent(self) -> None:
-        """The reserved project exists by definition but is written on first read, so a
-        listing that skipped this would disagree with ``exists("")`` and ``get("")``."""
-        self.get(RESERVED_PROJECT)
-
     def list(self) -> list[ProjectRecord]:
-        self._create_the_reserved_project_if_absent()
         stored = [self._read(file) for file in list_project_record_paths(self._root)]
         sorted_stored = sorted(stored, key=lambda project: project.project.name)
         tallies = self._networks.read_project_tallies()
@@ -347,4 +360,6 @@ def _build_workflows(root: Path) -> JsonWorkflowWarehouse:
         JsonWorkflowWarehouse as Built,
     )
 
-    return Built(root, partial(has_json_project, root))
+    # The finisher is a no-op: this warehouse is built for a roll-forward, so a write of
+    # its own that finished the renames again would recurse.
+    return Built(root, partial(has_json_project, root), lambda project: None)

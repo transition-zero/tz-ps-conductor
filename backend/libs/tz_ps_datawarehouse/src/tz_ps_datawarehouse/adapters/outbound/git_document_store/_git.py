@@ -31,11 +31,12 @@ import tempfile
 import threading
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, NamedTuple, NoReturn
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -70,6 +71,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_network_segments,
     parse_project_segment,
     record_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    PARSED_DOCUMENT_CACHE_BYTES,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
     AUTHORING_IMPORT_KEY,
@@ -113,7 +117,7 @@ _AUTHORING_STEP_TRAILER = "Authoring-Step"
 _STATUS_TRAILER = "Status"
 
 _COPIED_FROM_PROJECT_TRAILER = "Copied-From-Project"
-"""Empty for the reserved unassigned project. Written with the two below, on a copy's
+"""Empty for the unassigned project. Written with the two below, on a copy's
 first commit alone."""
 
 _COPIED_FROM_NETWORK_TRAILER = "Copied-From-Network"
@@ -488,7 +492,7 @@ def _read_commit_identity(root: Path) -> CommitIdentity:
 
     logger.debug("falling back to bot commit identity")
 
-    _BOT_NAME = "TZ PS Composer"
+    _BOT_NAME = "TZ PS Conductor"
     _BOT_EMAIL = "warehouse@transitionzero.org"
     return CommitIdentity(_BOT_NAME, _BOT_EMAIL)
 
@@ -1135,18 +1139,29 @@ _LARGEST_CACHED_DOCUMENT = 4 * 1024 * 1024
 every smaller one out. At least eight documents of this size fit the budget."""
 
 
-class _DocumentCache:
-    """Least recently read goes first. Shared by request and worker threads."""
+class _ReadCache[Held]:
+    """Least recently read goes first. Shared by request and worker threads.
 
-    def __init__(self, read: Callable[[str, str], bytes], budget: int, largest: int) -> None:
+    ``measure`` gives the bytes an entry counts against the budget, which for a parsed
+    document is the JSON it was parsed from rather than what it costs in memory.
+    """
+
+    def __init__(
+        self,
+        read: Callable[[str, str], Held],
+        budget: int,
+        largest: int,
+        measure: Callable[[Held], int],
+    ) -> None:
         self._read = read
         self._budget = budget
         self._largest = largest
-        self._held: OrderedDict[tuple[str, str], bytes] = OrderedDict()
+        self._measure = measure
+        self._held: OrderedDict[tuple[str, str], Held] = OrderedDict()
         self._held_bytes = 0
         self._lock = threading.Lock()
 
-    def __call__(self, commit_sha: str, entry_name: str) -> bytes:
+    def __call__(self, commit_sha: str, entry_name: str) -> Held:
         key = (commit_sha, entry_name)
         with self._lock:
             if key in self._held:
@@ -1154,19 +1169,27 @@ class _DocumentCache:
                 return self._held[key]
         # Read outside the lock, so one slow git call does not hold up every other read.
         content = self._read(commit_sha, entry_name)
-        if len(content) <= self._largest:
-            self._keep(key, content)
+        if self._measure(content) <= self._largest:
+            self._set_the_read(key, content)
         return content
 
-    def _keep(self, key: tuple[str, str], content: bytes) -> None:
+    def _set_the_read(self, key: tuple[str, str], content: Held) -> None:
         with self._lock:
             if key in self._held:
                 return
             self._held[key] = content
-            self._held_bytes += len(content)
+            self._held_bytes += self._measure(content)
             while self._held_bytes > self._budget:
                 _, evicted = self._held.popitem(last=False)
-                self._held_bytes -= len(evicted)
+                self._held_bytes -= self._measure(evicted)
+
+
+class ParsedDocument(NamedTuple):
+    """A stored document and the JSON it was parsed from, which is what a cache of them
+    counts."""
+
+    document: Mapping[str, Any]
+    source_bytes: int
 
 
 class CachedReads:
@@ -1178,7 +1201,9 @@ class CachedReads:
     read once, so a changed git config reaches a warehouse only when it is built again.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(
+        self, root: Path, parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES
+    ) -> None:
         self.root = root
         # Lambdas rather than `partial`, so each read looks its function up when it runs
         # and a test that patches one reaches a warehouse built before the patch.
@@ -1188,24 +1213,96 @@ class CachedReads:
         self._root_commits = lru_cache(maxsize=_CACHED_COMMITS)(
             lambda commit_sha: _read_root_commit(root, commit_sha)
         )
-        self._blobs_at_path = _DocumentCache(
+        self._blobs_at_path = _ReadCache[bytes](
             lambda commit_sha, entry_name: _read_document_blob(root, commit_sha, entry_name),
             _CACHED_DOCUMENT_BYTES,
             _LARGEST_CACHED_DOCUMENT,
+            len,
+        )
+        self._parsed_documents = _ReadCache[ParsedDocument](
+            lambda commit_sha, entry_name: _parse_document_blob(root, commit_sha, entry_name),
+            parsed_document_bytes,
+            # A document the whole budget cannot hold is parsed on every read.
+            parsed_document_bytes,
+            lambda parsed: parsed.source_bytes,
         )
         self._identity = lru_cache(maxsize=1)(lambda: _read_commit_identity(root))
+        self._roots: OrderedDict[str, str] = OrderedDict()
 
     def read_commit_metadata(self, commit_sha: str) -> CommitMetadata:
         return self._commit_metadata(commit_sha)
 
     def read_root_commit_date(self, commit_sha: str) -> datetime:
-        return self.read_commit_metadata(self._root_commits(commit_sha)).created_at
+        return self.read_commit_metadata(self._find_root_commit(commit_sha)).created_at
+
+    def set_commit_root(self, commit_sha: str, parent_sha: str | None) -> None:
+        """A commit's root is its parent's root, and a commit with no parent is its own
+        root, so a save that records this spares every later read of it a ``rev-list``
+        over the whole history."""
+        root_sha = commit_sha if parent_sha is None else self._find_root_commit(parent_sha)
+        self._roots[commit_sha] = root_sha
+        while len(self._roots) > _CACHED_COMMITS:
+            self._roots.popitem(last=False)
+
+    def _find_root_commit(self, commit_sha: str) -> str:
+        held = self._roots.get(commit_sha)
+        return self._root_commits(commit_sha) if held is None else held
 
     def read_blob_at_path(self, commit_sha: str, entry_name: str) -> bytes:
         return self._blobs_at_path(commit_sha, entry_name)
 
+    def read_document_at_path(self, commit_sha: str, entry_name: str) -> Mapping[str, Any]:
+        """The parsed document a commit holds at that path. A commit names one tree of one
+        content, so nothing invalidates this.
+
+        Every caller shares the answer, so none may change it. Raises
+        ``json.JSONDecodeError`` for content that is not JSON.
+        """
+        return self._parsed_documents(commit_sha, entry_name).document
+
     def read_commit_identity(self) -> CommitIdentity:
         return self._identity()
+
+
+class _SharedMapping(dict[str, Any]):
+    """A dict that refuses the changes a caller makes by hand, so a reader cannot change
+    what the next reader of the same commit gets.
+
+    A ``dict`` subclass rather than a ``MappingProxyType``, because a write serialises parts
+    of a document it read and ``json.dumps`` takes a dict alone. A copy of one is a plain
+    dict, which a write that cuts or rebuilds a document then changes. ``dict.__init__``
+    still reaches the contents, which no caller invokes by hand.
+    """
+
+    __slots__ = ()
+
+    def _validate_no_change(self, *arguments: object, **named: object) -> NoReturn:
+        raise TypeError("a stored document is shared by every reader of its commit")
+
+    __setitem__ = _validate_no_change
+    __delitem__ = _validate_no_change
+    # `dict.__ior__` is its own slot, so the `update` below does not cover `|=`.
+    __ior__ = _validate_no_change
+    setdefault = _validate_no_change
+    update = _validate_no_change
+    pop = _validate_no_change
+    popitem = _validate_no_change
+    clear = _validate_no_change
+
+    def __copy__(self) -> dict[str, Any]:
+        return dict(self)
+
+    def __deepcopy__(self, memo: dict[int, Any]) -> dict[str, Any]:
+        return {name: deepcopy(value, memo) for name, value in self.items()}
+
+
+def _parse_document_blob(root: Path, commit_sha: str, entry_name: str) -> ParsedDocument:
+    content = _read_document_blob(root, commit_sha, entry_name)
+    # Every mapping refuses a change, because readers share this parse: a component body a
+    # caller changed in place would reach every later reader of the same commit. The lists
+    # stay lists, because a tuple would reach a caller where another backend answers a list.
+    parsed: Mapping[str, Any] = json.loads(content, object_hook=_SharedMapping)
+    return ParsedDocument(parsed, len(content))
 
 
 def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> StoredProject:

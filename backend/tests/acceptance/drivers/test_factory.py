@@ -13,7 +13,9 @@ from tests.acceptance.drivers.factory import (
     read_protocol,
 )
 from tests.acceptance.drivers.http.network import HttpNetworkDriver
+from tests.acceptance.drivers.http.project import HttpProjectDriver
 from tests.acceptance.drivers.python_api.network import PythonNetworkDriver
+from tests.acceptance.drivers.python_api.project import PythonProjectDriver
 
 
 def test_no_protocol_named_is_http() -> None:
@@ -48,6 +50,8 @@ def test_the_http_protocol_builds_drivers_on_the_server_it_starts(tmp_path: Path
     assert started == ["http://127.0.0.1:1234/"]
     assert isinstance(drivers.network, HttpNetworkDriver)
     assert drivers.network.base_url == "http://127.0.0.1:1234/"
+    assert isinstance(drivers.project, HttpProjectDriver)
+    assert drivers.project.base_url == "http://127.0.0.1:1234/"
 
 
 def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path) -> None:
@@ -60,6 +64,7 @@ def test_the_python_protocol_builds_drivers_and_starts_no_server(tmp_path: Path)
 
     # Assert
     assert isinstance(drivers.network, PythonNetworkDriver)
+    assert isinstance(drivers.project, PythonProjectDriver)
 
 
 def test_an_unknown_protocol_stops_the_suite_before_any_test_runs() -> None:

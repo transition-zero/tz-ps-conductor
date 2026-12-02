@@ -1,8 +1,16 @@
-# TZ Power System Composer
+# Conductor
 
-Composer keeps power system networks, with every version of each, and solves them with an energy modelling framework. These are the words that the app, the API, the Python library and the code use for its parts.
+Conductor keeps power system networks, with every version of each, and solves them with an energy modelling framework. These are the words that the app, the API, the Python library and the code use for its parts.
+
+Conductor was named Composer until 2026-11-17. The dated specs under `docs/specs/` keep the old name as the record of their time.
 
 ## Language
+
+### People
+
+**Modeller**:
+A person who builds, changes and solves networks in Composer, through the app, the API or the Python library. Every acceptance scenario names the modeller as its actor.
+_Avoid_: User, client, caller
 
 ### Projects and networks
 
@@ -11,7 +19,7 @@ A named group of networks. A project has no versions.
 _Avoid_: Workspace, folder, study
 
 **Unassigned project**:
-The one reserved project that holds each network that nobody put in a project.
+The project that holds each network that nobody put in a project. It exists once a network is written into it, and no other project may take its name.
 _Avoid_: Unfiled, no project, default project
 
 **Network**:
@@ -23,7 +31,7 @@ The energy modelling tool that defines the component types of a network and solv
 _Avoid_: Model, engine, backend
 
 **Solver**:
-The part of Composer that solves a network for one framework.
+The part of Conductor that solves a network for one framework.
 _Avoid_: Engine, optimiser
 
 **Component registry**:
@@ -31,7 +39,7 @@ The list of each component type of a framework, with the attributes, units and d
 _Avoid_: Schema, catalogue
 
 **Framework description**:
-Everything that Composer publishes about one framework: its version, its component registry, its solve options and its standard types.
+Everything that Conductor publishes about one framework: its version, its component registry, its solve options and its standard types.
 _Avoid_: Framework metadata, manifest
 
 **Framework revision**:
@@ -226,7 +234,7 @@ The text that the solver writes during an attempt.
 _Avoid_: Console, output, stdout
 
 **Handover**:
-The copy of a network that passes between Composer and a solver for one attempt, in one direction.
+The copy of a network that passes between Conductor and a solver for one attempt, in one direction.
 _Avoid_: Export, payload, transfer
 
 ### Imports
@@ -248,3 +256,33 @@ _Avoid_: Load error, skipped value
 **Warehouse**:
 The store that holds every project, network and version.
 _Avoid_: Database, repository, data store
+
+### Charts
+
+**Chart**:
+A card that draws values from a network, in one or more panels that share one legend and, over time, one time window.
+_Avoid_: Graph, plot, widget
+
+**Panel**:
+One facet of a chart: the marks and axes for one group of the key the chart is split by. A chart that is not split has one panel.
+_Avoid_: Subplot, small multiple
+
+**Legend entry**:
+One coloured group that a chart draws and its legend names, for example one carrier.
+_Avoid_: Series, trace
+
+**Time window**:
+The range of snapshots that a chart shows. Every panel of a chart shows the same one.
+_Avoid_: Zoom, viewport, range
+
+**Resolution**:
+How a chart groups values inside its time window: as modelled, daily, weekly or monthly.
+_Avoid_: Granularity, frequency, bucket size
+
+**Overview strip**:
+The silhouette of a chart's whole period, drawn under it, with a box and two handles that set the time window.
+_Avoid_: Brush, navigator, minimap
+
+**Formula**:
+What a modeller writes as a chart's value: a name, an expression in the expression language and a unit. A plain reference such as `Generator.p_nom` is a formula too.
+_Avoid_: Metric, query, derived value

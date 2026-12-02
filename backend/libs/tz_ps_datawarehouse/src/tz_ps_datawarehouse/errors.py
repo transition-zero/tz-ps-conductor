@@ -61,14 +61,32 @@ class VersionConflictError(RuntimeError):
     are known - the write is refused by a state precondition, not by a missing key.
     """
 
-    def __init__(self, key: NetworkKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
-            f"to {found!r} while the write was being prepared"
-        )
+    def __init__(
+        self,
+        key: NetworkKey,
+        expected: VersionId,
+        found: VersionId,
+        *,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Given ``expected_import_id``, the guard on the import that wrote the current
+        version failed. Version ids restart on a network added again under its name, so
+        that message quotes no versions."""
+        if expected_import_id is None:
+            message = (
+                f"project {key.project!r}, name {key.name!r} moved from version {expected!r} "
+                f"to {found!r} while the write was being prepared"
+            )
+        else:
+            message = (
+                f"project {key.project!r}, name {key.name!r} was replaced by another import, "
+                f"or written by something other than import {expected_import_id!r}"
+            )
+        super().__init__(message)
         self.key = key
         self.expected = expected
         self.found = found
+        self.expected_import_id = expected_import_id
 
 
 class WorkflowNotFoundError(KeyError):
@@ -93,14 +111,26 @@ class WorkflowChangedError(RuntimeError):
     """
 
     def __init__(self, key: WorkflowKey, expected: VersionId, found: VersionId) -> None:
-        super().__init__(
-            f"the workflow {key.name!r} of the project {key.project!r} changed after you "
-            f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
-            "make the edit again."
-        )
+        super().__init__(_build_workflow_changed_detail(key, expected, found))
         self.key = key
         self.expected = expected
         self.found = found
+
+
+def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
+    """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
+    would tell a person to reload a workflow nobody changed."""
+    if expected == VersionId.LATEST:
+        return (
+            f"a save of the workflow {key.name!r} of the project {key.project!r} must name the "
+            f"version it was read at, and {VersionId.LATEST!r} names none. Read the workflow "
+            "again, and pass the version id it answers."
+        )
+    return (
+        f"the workflow {key.name!r} of the project {key.project!r} changed after you "
+        f"opened version {expected!r}; it is now at version {found!r}. Reload it, and "
+        "make the edit again."
+    )
 
 
 class ProjectNotFoundError(KeyError):
@@ -134,8 +164,7 @@ class ProjectHasNetworksError(RuntimeError):
 
 
 class ProjectHasWorkflowsError(RuntimeError):
-    """Raised by delete() when a project still has workflows. A slug of its own, not
-    ``project-has-networks``: each must say what the client has to remove."""
+    """Raised by delete() when a project still has workflows."""
 
     def __init__(self, name: str, workflow_count: int) -> None:
         super().__init__(
@@ -143,19 +172,6 @@ class ProjectHasWorkflowsError(RuntimeError):
         )
         self.name = name
         self.workflow_count = workflow_count
-
-
-class ReservedProjectError(RuntimeError):
-    """Raised by create(), update() and delete(), and by a workflow run, for the reserved
-    unassigned project.
-
-    Not a KeyError, for the same reason as ProjectHasNetworksError: ``exists("")`` is
-    always True, so the project is present and the operation is refused for what it is.
-    """
-
-    def __init__(self, name: str) -> None:
-        super().__init__(f"project {name!r} is the reserved unassigned project")
-        self.name = name
 
 
 class VersionHasDerivedVersionsError(RuntimeError):
@@ -282,6 +298,12 @@ class ImportNotFoundError(KeyError):
         self.import_id = import_id
 
 
+class ExportNotFoundError(KeyError):
+    def __init__(self, export_id: str) -> None:
+        super().__init__(f"no export with id {export_id!r}")
+        self.export_id = export_id
+
+
 class WorkflowRunNotFoundError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"no workflow run with id {run_id!r}")
@@ -354,7 +376,7 @@ class PostgresqlDriverNotInstalledError(RuntimeError):
     def __init__(self) -> None:
         super().__init__(
             "asyncpg is not installed, and the POSTGRESQL warehouse needs it. Install the "
-            "postgresql extra: tz-ps-composer[postgresql] from a release, DATABASE=postgresql "
+            "postgresql extra: tz-ps-conductor[postgresql] from a release, DATABASE=postgresql "
             "for the image or `make serve`. To use the default instead, set "
             "storage.warehouse_kind to GIT."
         )

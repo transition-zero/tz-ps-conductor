@@ -1,4 +1,4 @@
-"""Tests for tz_ps_composer.logging_config: the pydantic config models and
+"""Tests for tz_ps_conductor.logging_config: the pydantic config models and
 configure_logging()'s handler setup.
 """
 
@@ -16,9 +16,10 @@ from typing import override
 import pypsa
 import pytest
 from pydantic import ValidationError
+from tz_ps_models import NetworkFileWarning
 from tz_ps_ports import LIBRARY_LOGGER_ENTRY_POINT_GROUP, set_log_context
 
-from tz_ps_composer.logging_config import (
+from tz_ps_conductor.logging_config import (
     FileLoggingConfig,
     LoggingConfig,
     clear_logging_handlers,
@@ -216,7 +217,7 @@ def declared_library() -> Generator[str]:
 
 
 def _configure_a_file_at_info(tmp_path: Path) -> Path:
-    log_path = tmp_path / "composer.log"
+    log_path = tmp_path / "conductor.log"
     configure_logging(LoggingConfig(file=FileLoggingConfig(path=str(log_path))))
     return log_path
 
@@ -331,13 +332,33 @@ class TestLogContext:
         line = f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} outside every context"
         assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
 
+    def test_a_file_reader_s_warning_names_the_place_its_message_leaves_out(
+        self, tmp_path: Path
+    ) -> None:
+        # Arrange
+        log_path = _configure_a_file_at_info(tmp_path)
+
+        # Act
+        with set_log_context(job="job-1"):
+            logging.getLogger(_LOGGER_NAME).warning(
+                "The value is not valid",
+                extra=NetworkFileWarning.build_log_extra("Generator", "gas 1", "p_nom"),
+            )
+
+        # Assert
+        line = (
+            f"{_OUR_TIMESTAMP} WARNING {_LOGGER_NAME} \\[job=job-1\\] "
+            "Generator.gas 1.p_nom: The value is not valid"
+        )
+        assert re.fullmatch(line, log_path.read_text(encoding="utf-8").strip())
+
 
 class TestForwardedLogging:
     def test_a_package_logger_keeps_no_handler_and_hands_its_records_on(
         self, tmp_path: Path
     ) -> None:
         # Arrange: handlers from an earlier configure, which a solve process must drop.
-        file = FileLoggingConfig(path=str(tmp_path / "composer.log"), level="DEBUG")
+        file = FileLoggingConfig(path=str(tmp_path / "conductor.log"), level="DEBUG")
         configure_logging(LoggingConfig(file=file))
 
         forwarded: list[logging.LogRecord] = []

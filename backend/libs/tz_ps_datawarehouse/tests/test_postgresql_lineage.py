@@ -36,6 +36,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 FRAMEWORK = "lineage_fw"
 KEY = NetworkKey(project="acme", name="baseline")
@@ -116,9 +117,11 @@ def _open_warehouse(
     url: str, keyframe_interval: int, record_run: Callable[[str], None]
 ) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=url, keyframe_interval=keyframe_interval),
+            )
         )
     )
     try:
@@ -733,3 +736,50 @@ class TestDeleteVersion:
         assert written == lost.version_number + 1
         with pytest.raises(VersionNotFoundError):
             warehouse.networks.get_record(KEY, version_id=lost.version_id)
+
+
+class TestAPortFamilyPatternInPostgresql:
+    """``TypeColumns.is_attribute_selected`` matches a declared pattern with ``re.match``,
+    which anchors at the start, and PostgreSQL's ``~`` matches a substring, so the
+    converted pattern must carry both anchors itself."""
+
+    @pytest.mark.parametrize(
+        ("pattern", "attribute", "matches"),
+        [
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus2", True),
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus1", False),
+            (r"^bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "backup_bus2", False),
+            # A declared pattern needs no leading caret, because re.match anchors it.
+            (r"bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus2", True),
+            (r"bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "backup_bus2", False),
+            (r"bus(?:[2-9]|[1-9]\d+)(?![\s\S])", "bus2_spare", False),
+            (r"^flow_cap\[[^\[\]]+\](?![\s\S])", "flow_cap[electricity]", True),
+            (r"^flow_cap\[[^\[\]]+\](?![\s\S])", "net_flow_cap[electricity]", False),
+        ],
+    )
+    def test_it_matches_the_names_the_python_selection_keeps(
+        self,
+        postgresql_url: str,
+        read_postgresql: Reader,
+        pattern: str,
+        attribute: str,
+        matches: bool,
+    ) -> None:
+        # Arrange
+        from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
+            _build_postgresql_pattern,
+        )
+        from tz_ps_models import TypeColumns
+
+        selection = TypeColumns("Link", frozenset(), frozenset({pattern}))
+
+        # Act
+        found = read_postgresql(
+            postgresql_url,
+            "SELECT :attribute ~ :pattern",
+            {"attribute": attribute, "pattern": _build_postgresql_pattern(pattern)},
+        )
+
+        # Assert
+        assert selection.is_attribute_selected(attribute) is matches
+        assert found[0][0] is matches

@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.errors import (
     CurrentVersionCannotBeDeletedError,
     DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     LastVersionError,
@@ -28,7 +29,6 @@ from tz_ps_datawarehouse.errors import (
     ProjectHasWorkflowsError,
     ProjectNotFoundError,
     RefusedSeries,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -47,10 +47,13 @@ from tz_ps_datawarehouse.errors import (
     WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
+from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
 from tz_ps_datawarehouse.factories import (
+    build_async_export_store,
     build_async_import_store,
     build_async_run_store,
     build_async_warehouse,
+    build_export_store,
     build_heartbeat_store,
     build_import_store,
     build_log_location,
@@ -96,9 +99,12 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     Warehouse,
 )
+from tz_ps_datawarehouse.warehouse_dependencies import WarehouseDependencies
 from tz_ps_datawarehouse.warehouse_settings import WarehouseSettings
 from tz_ps_datawarehouse.workflow_run_store import (
     AsyncWorkflowRunStore,
+    SavedProjectSpan,
+    SavedStepOutputFilter,
     WorkflowRunFilter,
     WorkflowRunStore,
 )
@@ -120,9 +126,11 @@ __all__ = [
     "DuckdbLimits",
     "PostgresqlLimits",
     "LogCap",
+    "WarehouseDependencies",
     # contracts
     "AsyncDurableRunStore",
     "AsyncExecutorHeartbeatStore",
+    "AsyncExportStore",
     "AsyncImportStore",
     "AsyncNetworkWarehouse",
     "AsyncProjectWarehouse",
@@ -130,6 +138,7 @@ __all__ = [
     "AsyncWarehouse",
     "AsyncWorkflowRunStore",
     "DurableRunStore",
+    "ExportStore",
     "ImportStore",
     "ExecutorHeartbeatStore",
     "NetworkWarehouse",
@@ -152,6 +161,8 @@ __all__ = [
     "Persistence",
     "StepSave",
     "Warehouse",
+    "SavedProjectSpan",
+    "SavedStepOutputFilter",
     "WorkflowRunFilter",
     "WorkflowRunStore",
     # errors
@@ -159,6 +170,7 @@ __all__ = [
     "CurrentVersionCannotBeDeletedError",
     "EmptyIdempotencyKeyError",
     "IdempotencyConflictError",
+    "ExportNotFoundError",
     "ImportNotFoundError",
     "LastVersionError",
     "NetworkAlreadyExistsError",
@@ -177,7 +189,6 @@ __all__ = [
     "ProjectNotFoundError",
     "DuplicateWarehouseKindError",
     "UnknownWarehouseKindError",
-    "ReservedProjectError",
     "UnknownResultError",
     "RunNotFoundError",
     "VersionNotFoundError",
@@ -192,9 +203,11 @@ __all__ = [
     "WorkflowRunInProgressError",
     "WorkflowRunNotFoundError",
     # factories
+    "build_async_export_store",
     "build_async_import_store",
     "build_async_run_store",
     "build_async_warehouse",
+    "build_export_store",
     "build_import_store",
     "build_log_location",
     "build_persistence",

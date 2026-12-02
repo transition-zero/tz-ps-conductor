@@ -10,14 +10,14 @@ import pypsa
 import pytest
 import tz_ps_pypsa
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel, Parameter
+from tz_ps_models import ComponentModel, NetworkFileWarning, Parameter
 from tz_ps_models.errors import ValueShapeError
 from tz_ps_models.parameter import ValueKind
 from tz_ps_models.values import is_curve_value
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.errors import InvalidComponentAttributesError
-from tz_ps_composer.network import Network
+from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor.network import Network
 
 # A curve's x axis is a second registry-declared attribute, not a fixed name, so it is
 # looked up rather than assumed.
@@ -389,7 +389,11 @@ def _(curve_context: CurveContext, name: str, attribute: str) -> None:
 
 @then(parsers.parse('the import reports "{name}" and the rule its curve broke'))
 def _(curve_context: CurveContext, name: str) -> None:
+    # The warning carries the component's name in its own field, never in its words.
+    located = (
+        NetworkFileWarning.find_in_log_record(record) for record in curve_context.log_records
+    )
     assert any(
-        name in record.getMessage() and "increasing" in record.getMessage()
-        for record in curve_context.log_records
+        warning is not None and warning.name == name and "increasing" in warning.message
+        for warning in located
     )

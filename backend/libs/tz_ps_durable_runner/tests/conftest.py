@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
+import tempfile
 import threading
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -28,6 +30,7 @@ from tz_ps_durable_runner import (
 )
 from tz_ps_models import NetworkRef, Outcome, StoredVersionInput, VersionId
 from tz_ps_ports import (
+    ImportSteps,
     MeasuresSteps,
     Published,
     ScheduledJobs,
@@ -39,6 +42,16 @@ from tz_ps_ports import (
 _TIMEOUT_SECONDS = 30.0
 
 RuntimeFactory = Callable[..., DurableRuntime]
+
+
+def pytest_configure(config: pytest.Config) -> None:
+    # SQLAlchemy ends a sqlite url's path at a `?`, so DBOS, which takes a url this suite
+    # builds from a temporary path, would open a different file from a direct sqlite3 call.
+    root = (
+        config.option.basetemp or os.environ.get("PYTEST_DEBUG_TEMPROOT") or tempfile.gettempdir()
+    )
+    if "?" in str(root):
+        raise pytest.UsageError(f"this suite's temporary directory cannot hold a `?`: {root}")
 
 
 class RecordingWork:
@@ -122,8 +135,13 @@ def blocking_work() -> type[BlockingWork]:
 
 
 @pytest.fixture
-def build_workflows_url(tmp_path: Path) -> str:
-    return f"sqlite:///{tmp_path / 'dbos.sqlite'}"
+def workflows_database(tmp_path: Path) -> Path:
+    return tmp_path / "dbos.sqlite"
+
+
+@pytest.fixture
+def build_workflows_url(workflows_database: Path) -> str:
+    return f"sqlite:///{workflows_database}"
 
 
 @pytest.fixture
@@ -140,6 +158,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
         config: DurableConfig | None = None,
         measures: MeasuresSteps | None = None,
         scheduled_jobs: ScheduledJobs | None = None,
+        imports: ImportSteps | None = None,
     ) -> DurableRuntime:
         return DurableRuntime(
             system_database_url=url or build_workflows_url,
@@ -149,6 +168,7 @@ def runtime_for(build_workflows_url: str, jobs_url: str) -> RuntimeFactory:
             workflow_run_store=SqliteWorkflowRunStore(jobs_url),
             measures=measures,
             scheduled_jobs=scheduled_jobs,
+            imports=imports,
         )
 
     return _runtime

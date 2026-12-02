@@ -1,16 +1,29 @@
+import { readFileSync } from "node:fs";
+import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model/extendedFloat";
 import { expect, test } from "vitest";
-import { WIDE_SERIES } from "#/test/series";
+import { parseCsv, readLabels } from "@/lib/csv";
 import {
-	parseCsv,
-	readLabels,
 	readSeriesHeader,
-	readValue,
 	readValueColumn,
 	seriesHeader,
 	writeSeriesCsv,
 	writeWideCsv,
 } from "./csv";
 import { tableHeaders } from "./fit";
+
+interface WideSeriesFixture {
+	unit: string;
+	timesteps: string[];
+	components: string[];
+	series: Record<string, ExtendedFloat[]>;
+	csv: string;
+}
+
+// The backend checks its series CSV against the same file. Vitest runs from
+// frontend/, and Vite serves nothing outside it.
+const WIDE_SERIES: WideSeriesFixture = JSON.parse(
+	readFileSync("../contracts/fixtures/wide-series.json", "utf8"),
+);
 
 function labelsOf(text: string) {
 	const table = parseCsv(text);
@@ -23,186 +36,6 @@ function seriesOf(text: string) {
 		? table
 		: readValueColumn(table.rows, 0, table.delimiter);
 }
-
-test("a one-column file is read a label a row, its timestep header skipped in any case", () => {
-	// Act
-	const read = labelsOf("TimeStep\nwinter peak\nsummer night\n");
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["winter peak", "summer night"],
-		header: "TimeStep",
-	});
-});
-
-test("a first row that is not a date above rows that are is a header", () => {
-	// Act
-	const read = labelsOf("snapshot\n2030-01-01 00:00:00\n2030-01-01 01:00:00");
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["2030-01-01 00:00:00", "2030-01-01 01:00:00"],
-		header: "snapshot",
-	});
-});
-
-test("labels that are not dates are kept from the first row when it is not timestep", () => {
-	// Act
-	const read = labelsOf("winter peak\nsummer night\nspring day");
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["winter peak", "summer night", "spring day"],
-		header: undefined,
-	});
-});
-
-test("a byte order mark, CRLF line ends and spaces around a label are dropped", () => {
-	// Act
-	const read = labelsOf(
-		"﻿timestep\r\n 2030-01-01T00:00 \r\n2030-01-01T01:00\r\n",
-	);
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["2030-01-01T00:00", "2030-01-01T01:00"],
-		header: "timestep",
-	});
-});
-
-test("a quoted label keeps its comma", () => {
-	// Act
-	const read = labelsOf('"week 1, Monday"\n"week 1, Tuesday"');
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["week 1, Monday", "week 1, Tuesday"],
-		header: undefined,
-	});
-});
-
-test("a repeated label is refused, naming both rows", () => {
-	// Act
-	const read = labelsOf(
-		"timestep\n2030-01-01T00:00\n2030-01-01T01:00\n2030-01-01T00:00",
-	);
-
-	// Assert
-	expect(read).toEqual({
-		problem: "Row 4 repeats 2030-01-01T00:00 from row 2.",
-	});
-});
-
-test("an empty label is refused, naming its row", () => {
-	// Act
-	const read = labelsOf("timestep\n2030-01-01T00:00\n\n2030-01-01T02:00\n");
-
-	// Assert
-	expect(read).toEqual({ problem: "Row 3 has no label." });
-});
-
-test("an empty cell after the label, as a spreadsheet can save, is not a second column", () => {
-	// Act
-	const read = labelsOf("timestep,\nwinter peak,\nsummer night,\n");
-
-	// Assert
-	expect(read).toEqual({
-		labels: ["winter peak", "summer night"],
-		header: "timestep",
-	});
-});
-
-test.each([
-	["an empty file", ""],
-	["a header alone", "timestep\n"],
-])("%s is refused", (_, text) => {
-	// Act
-	const read = labelsOf(text);
-
-	// Assert
-	expect(read).toEqual({ problem: "The file holds no labels." });
-});
-
-test("an unterminated quote is refused, naming its row", () => {
-	// Act
-	const read = labelsOf('timestep\n2030-01-01T00:00\n"2030-01-01T01:00\n');
-
-	// Assert
-	expect(read).toEqual({ problem: "Row 3: Quoted field unterminated." });
-});
-
-test.each([
-	["0.5", 0.5],
-	[" -12 ", -12],
-	["+3", 3],
-	["1e3", 1000],
-	[".25", 0.25],
-	["4.", 4],
-	["NaN", "NaN"],
-	["nan", "NaN"],
-	["Infinity", "Infinity"],
-	["inf", "Infinity"],
-	["+INF", "Infinity"],
-	["-Infinity", "-Infinity"],
-	["-inf", "-Infinity"],
-])("the cell %j reads as %j", (cell, value) => {
-	// Act
-	const read = readValue(cell);
-
-	// Assert
-	expect(read).toBe(value);
-});
-
-test.each([
-	["blank", ""],
-	["text", "n/a"],
-	["a decimal comma", "0,5"],
-	["a hex number", "0x10"],
-	["a number past a double's range", "1e400"],
-	["a signed NaN", "-NaN"],
-])("%s is not a value", (_, cell) => {
-	// Act
-	const read = readValue(cell);
-
-	// Assert
-	expect(read).toBeUndefined();
-});
-
-test.each([
-	["0,5", 0.5],
-	["-1,25e2", -125],
-	[",25", 0.25],
-	["0.5", 0.5],
-])(
-	"in a file delimited by semicolons the cell %j reads as %j",
-	(cell, value) => {
-		// Act
-		const read = readValue(cell, ";");
-
-		// Assert
-		expect(read).toBe(value);
-	},
-);
-
-test.each([
-	["a thousands separator with a decimal comma", "1.000,5"],
-	["a space between thousands", "1 000,5"],
-	["two commas", "1,000,000"],
-])("in a file delimited by semicolons %s is not a value", (_, cell) => {
-	// Act
-	const read = readValue(cell, ";");
-
-	// Assert
-	expect(read).toBeUndefined();
-});
-
-test("a decimal comma in a file delimited by commas is not a value", () => {
-	// Act
-	const read = readValue("0,5", ",");
-
-	// Assert
-	expect(read).toBeUndefined();
-});
 
 test("a header's unit in brackets is read apart from its name", () => {
 	// Act
@@ -254,7 +87,7 @@ test("blank and non-numeric cells are refused by row, the first five named and t
 
 	// Assert
 	expect(column).toEqual({
-		problem: "Rows 3, 4, 6, 7 and 8 hold no number, and 2 more.",
+		problem: "Rows 3, 4, 6, 7 and 8, and 2 more, hold no number.",
 	});
 });
 
@@ -288,27 +121,15 @@ test("a decimal comma quoted in a file delimited by commas is refused", () => {
 	expect(column).toEqual({ problem: "Rows 2 and 3 hold no number." });
 });
 
-test("a comma file whose text cells hold semicolons is read as comma-delimited", () => {
-	// Arrange
-	const text =
-		"2030-01-01T00:00,a;b,0.5,1.25\n2030-01-01T01:00,c;d,0.25,2\n2030-01-01T02:00,e;f,0.75,3\n";
-
-	// Act
-	const read = parseCsv(text);
-
-	// Assert
-	expect(read).toMatchObject({ delimiter: "," });
-});
-
 test.each([
 	[
-		"a trailing semicolon",
-		"Jan, week 1;\nFeb, week 2;\n",
+		"a trailing value",
+		"Jan, week 1;5\nFeb, week 2;6\n",
 		["Jan, week 1", "Feb, week 2"],
 	],
 	[
-		"a second column of text",
-		"Jan, week 1;winter\nFeb, week 2;spring\n",
+		"a decimal comma",
+		"Jan, week 1;1,5\nFeb, week 2;2,5\n",
 		["Jan, week 1", "Feb, week 2"],
 	],
 ])(
@@ -372,14 +193,6 @@ test("a labels file written by the template reads back its labels", () => {
 	expect(read).toEqual({ labels: FORMULA_LABELS, header: "timestep" });
 });
 
-test("a leading apostrophe that guards nothing is part of the label", () => {
-	// Act
-	const read = labelsOf("timestep\n'Jan\n'2030");
-
-	// Assert
-	expect(read).toEqual({ labels: ["'Jan", "'2030"], header: "timestep" });
-});
-
 test("labels and values written to a series file read back as they were", () => {
 	// Arrange
 	const values = FORMULA_LABELS.map((_, index) => index - 3);
@@ -424,18 +237,64 @@ test("component names and labels written to a wide file read back as they were",
 });
 
 test("writeWideCsv writes the wide series contract fixture byte for byte, as the server's series CSV must", () => {
-	// Arrange
-	const held = WIDE_SERIES.components.filter(
-		(name) => WIDE_SERIES.series[name] !== undefined,
-	);
-
 	// Act
 	const text = writeWideCsv(
-		held.map((name) => seriesHeader(name, WIDE_SERIES.unit)),
+		WIDE_SERIES.components.map((name) => seriesHeader(name, WIDE_SERIES.unit)),
 		WIDE_SERIES.timesteps,
-		held.map((name) => WIDE_SERIES.series[name]),
+		WIDE_SERIES.components.map((name) => WIDE_SERIES.series[name]),
 	);
 
 	// Assert
 	expect(text).toBe(WIDE_SERIES.csv);
+});
+
+test("in skip mode a header below leading blank cells is still the header", () => {
+	// Arrange
+	const read = parseCsv("\np_set [MW]\n1");
+	if ("problem" in read) throw new Error(read.problem);
+
+	// Act
+	const column = readValueColumn(read.rows, 0, read.delimiter, "skip");
+
+	// Assert
+	expect(column).toEqual({
+		values: [1],
+		rows: [3],
+		header: { text: "p_set [MW]", name: "p_set", unit: "MW" },
+	});
+});
+
+test("names and labels holding another delimiter read back from a wide file as they were", () => {
+	// Arrange
+	const labels = ["winter|A|peak", "summer|B|peak"];
+	const table = parseCsv(writeWideCsv(["wind|east|MW"], labels, [[1, 2]]));
+	if ("problem" in table) throw new Error(table.problem);
+
+	// Act
+	const headers = tableHeaders(table);
+	const read = readLabels(table, 0);
+	const values = readValueColumn(table.rows, 1, table.delimiter);
+
+	// Assert
+	expect(headers?.slice(1)).toEqual(["wind|east|MW"]);
+	expect(read).toMatchObject({ labels });
+	expect(values).toMatchObject({ values: [1, 2] });
+});
+
+test("a header and labels holding a pipe read back from a series file as they were", () => {
+	// Arrange
+	const labels = ["winter|A|peak", "summer|B|peak"];
+	const table = parseCsv(writeSeriesCsv("wind|east|MW", labels, [1, 2]));
+	if ("problem" in table) throw new Error(table.problem);
+
+	// Act
+	const read = readLabels(table, 0);
+	const column = readValueColumn(table.rows, 1, table.delimiter);
+
+	// Assert
+	expect(read).toMatchObject({ labels });
+	expect(column).toMatchObject({
+		values: [1, 2],
+		header: { name: "wind|east|MW", unit: undefined },
+	});
 });

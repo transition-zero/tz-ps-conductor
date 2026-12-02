@@ -18,8 +18,12 @@ import tz_ps_pypsa
 from tz_ps_http.workflow_forms import build_workflow_form
 from tz_ps_testing.workflow_runs import build_raise_gas_workflow
 
-from tests.acceptance.support.server import ComposerServer, start_server
-from tests.support.waits import TIMEOUT_SECONDS, wait_until
+from tests.acceptance.support.server import (
+    ConductorServer,
+    build_server_client,
+    start_server,
+)
+from tests.support.waits import wait_until
 
 pytestmark = pytest.mark.slow
 
@@ -45,8 +49,8 @@ def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str
 
 
 @contextmanager
-def _build_client(server: ComposerServer) -> Iterator[httpx.Client]:
-    with httpx.Client(base_url=f"{server.url}api", timeout=TIMEOUT_SECONDS) as client:
+def _build_client(server: ConductorServer) -> Iterator[httpx.Client]:
+    with build_server_client(f"{server.url}api") as client:
         yield client
 
 

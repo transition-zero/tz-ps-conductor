@@ -29,7 +29,7 @@ from __future__ import annotations
 import json
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from functools import partial
@@ -40,6 +40,8 @@ from typing import Any, NamedTuple, TypeVar
 from pydantic import ValidationError
 from tz_ps_models import (
     AuthoringStep,
+    ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     FloatArray,
@@ -60,22 +62,29 @@ from tz_ps_models import (
     RunValueName,
     RunValuesQuery,
     RunValueTable,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     build_document_with_constraints,
     build_document_with_derived_values,
     document_without_results,
+    list_parameters_without_results,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_models.snapshot_weightings import build_document_with_snapshot_weightings
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound import _document_references
 from tz_ps_datawarehouse.adapters.outbound._components_change import (
     build_document_with_components,
     build_parent_holdings,
+    build_replaced_series,
     holds_changes,
     is_kept_in_place,
     list_renamed_series,
@@ -156,6 +165,12 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     build_selected_outputs,
     list_held_outputs,
     write_selected_series,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    read_selected_aggregates,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
+    PARSED_DOCUMENT_CACHE_BYTES,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
 from tz_ps_datawarehouse.config import STATE_DIRECTORY
@@ -474,10 +489,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         max_inline_length: int | None = None,
         limits: DuckdbLimits | None = None,
         index_path: Path | None = None,
+        parsed_document_bytes: int = PARSED_DOCUMENT_CACHE_BYTES,
     ) -> None:
         _git.validate_git_installed()
         self._root = root
-        self._reads = _git.CachedReads(root)
+        self._reads = _git.CachedReads(root, parsed_document_bytes)
         self._index = CurrentNetworkIndex(
             root, NetworkIndex(index_path or root / STATE_DIRECTORY / INDEX_FILE_NAME), self._reads
         )
@@ -870,6 +886,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             authoring_import_id=save.authoring_import_id,
             authoring_step=save.authoring_step,
         )
+        self._reads.set_commit_root(commit_sha, save.parent_sha)
         return _Committed(commit_sha, document, partitions)
 
     def _write_tree(
@@ -914,9 +931,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             try:
                 return write()
             except _PendingRenameError as pending:
-                self._rename_every_pending_project_and_network(pending.project)
+                self.rename_every_pending_project(pending.project)
 
-    def _rename_every_pending_project_and_network(self, project: str) -> None:
+    def rename_every_pending_project(self, project: str) -> None:
         """Call with no lock held: finishing a rename takes the project locks first."""
         _git_rename.finish_the_pending_renames_naming(
             self._root, ProjectMirror(self._root), project, index=self._index
@@ -1107,7 +1124,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 current=guard,
                 reader=reader.build_narrowed(comparison.changed),
                 carried_from=carried,
-                removed_series=change.removed_series & comparison.changed,
+                removed_series=(change.removed_series & comparison.changed)
+                - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
             )
             written = self._write_version(key, save)
@@ -1226,7 +1244,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if not isinstance(content, ComponentsChange):
             return False
         parent = self._read_document_at_commit(name_segment, parent_sha)
-        return is_kept_in_place(document_without_results(parent), document, content)
+        return is_kept_in_place(list_parameters_without_results(parent), document, content)
 
     def _build_document_for_write(
         self, write_request: _WriteRequest, name_segment: str, parent_sha: str
@@ -1253,6 +1271,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_changed_inputs(parent, read_topology(content.handover))
         if isinstance(content, DerivedValuesChange):
             return build_document_with_derived_values(parent, content.derived_values)
+        # A components change builds from the parent itself, so it answers before `cleared`,
+        # which walks every component of the network.
+        components = write_request.components
+        if components is not None:
+            validate_components_change(write_request.key, components, build_parent_holdings(parent))
+            return build_document_with_components(parent, components)
         # A series change is an edit, so it clears the last solve as every other edit does.
         cleared = document_without_results(parent)
         if isinstance(content, TimestepsChange):
@@ -1261,10 +1285,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             return build_document_with_constraints(cleared, content.constraints)
         if isinstance(content, SnapshotWeightingsChange):
             return build_document_with_snapshot_weightings(cleared, content.snapshot_weightings)
-        components = write_request.components
-        if components is not None:
-            validate_components_change(write_request.key, components, build_parent_holdings(parent))
-            return build_document_with_components(parent, components)
         return cleared
 
     def _build_incoming_series_reader(
@@ -1349,6 +1369,34 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("listed the input series of network %r (project %r)", key.name, key.project)
         return SeriesIndex(read.record, read.series)
 
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        """A commit's partitions are blobs, so the query reads them out of git first, and
+        only those the selection keeps."""
+        _, name = _build_segments(key)
+        commit_sha = self._get_commit_sha(key, version_id)
+        document = self._read_document_at_commit(name, commit_sha)
+        record = self._build_record_at_commit(name, commit_sha, document)
+        selected = build_selected_inputs(document, selection)
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=parse_partition_pairs(selected),
+            )
+            found = read_selected_aggregates(selected, stored, aggregates, self._limits)
+        logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return SeriesAggregates(at_key, found)
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -1393,19 +1441,64 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             write_selected_series(target, selected, stored, self._limits)
         return record if record.key == key else record.model_copy(update={"key": key})
 
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_held_component_keys(document, keys)
+        logger.debug(
+            "read %d of %d named component(s) of network %r (project %r)",
+            len(found),
+            len(keys),
+            key.name,
+            key.project,
+        )
+        return found
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        document = self._read_document_mapping(key, version_id)
+        found = _document_references.list_unresolved_references(document, strength)
+        logger.debug(
+            "read %d unresolved reference(s) of network %r (project %r)",
+            len(found),
+            key.name,
+            key.project,
+        )
+        return found
+
+    def _read_document_mapping(
+        self, key: NetworkKey, version_id: VersionId | None
+    ) -> dict[str, Any]:
+        _, name = _build_segments(key)
+        named = None if version_id is None else _find_named_version(version_id)
+        return self._read_document_at_commit(name, self._get_commit_sha(key, named))
+
     def get_document(
         self,
         key: NetworkKey,
         *,
         version_id: VersionId | None = None,
-        components: ComponentSelection | None = None,
+        components: ComponentSelection | ColumnSelection | None = None,
     ) -> NetworkDocument:
         read = self._read_document(key, version_id, components)
         logger.debug("read the document of network %r (project %r)", key.name, key.project)
         return read
 
     def _read_document(
-        self, key: NetworkKey, version_id: VersionId | None, components: ComponentSelection | None
+        self,
+        key: NetworkKey,
+        version_id: VersionId | None,
+        components: ComponentSelection | ColumnSelection | None,
     ) -> NetworkDocument:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
@@ -1590,17 +1683,24 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             )
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
-        """The commit's stored network document, with no partition extracted."""
-        content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
+        """The commit's stored network document, with no partition extracted.
+
+        A copy of its top level and of each list in it, because the parse is shared: a
+        caller replaces one of a document's keys, and a caller that rewrites its components
+        appends to or sorts the list under that key. Each list holds the mappings the cache
+        holds, and every one of those refuses a change. A list inside one of them, such as
+        an inline series' values, is the cache's own, and copying those would cost a pass
+        over every number a version holds.
+        """
         try:
-            document: dict[str, Any] = json.loads(content)
+            held = self._reads.read_document_at_path(commit_sha, f"{name_segment}.json")
         except json.JSONDecodeError as unreadable:
             raise_logged(
                 logger,
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return document
+        return {name: list(value) if type(value) is list else value for name, value in held.items()}
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
@@ -1793,11 +1893,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 self._root, [version_ref, *self._list_refs_going_with({target_sha}, held)]
             )
 
-    def delete(self, key: NetworkKey) -> None:
-        self._write_after_any_pending_rename(lambda: self._delete_unless_a_rename_is_pending(key))
+    def delete(
+        self,
+        key: NetworkKey,
+        *,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        self._write_after_any_pending_rename(
+            lambda: self._delete_unless_a_rename_is_pending(
+                key, expected_version_id, expected_import_id
+            )
+        )
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
-    def _delete_unless_a_rename_is_pending(self, key: NetworkKey) -> None:
+    def _delete_unless_a_rename_is_pending(
+        self,
+        key: NetworkKey,
+        expected_version_id: VersionId | None,
+        expected_import_id: str | None,
+    ) -> None:
         # Held across the whole of this, the same lock a write holds across its own
         # ref move and mirror publish: without it, a write racing an in-flight
         # delete could move current between this reading which refs to remove and
@@ -1816,8 +1931,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
             current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)
-            if held.find(current_ref) is None:
+            current_sha = held.find(current_ref)
+            if current_sha is None:
                 raise_logged(logger, NetworkNotFoundError(key))
+            self._validate_current_import(key, expected_import_id, current_sha)
+            self._validate_expected_version(key, expected_version_id, VersionId(current_sha))
             version_refs = held.list_under(
                 GitJsonNetworkWarehouse.build_network_versions_prefix(project, name)
             )
@@ -1840,7 +1958,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
     ) -> NetworkRecord:
-        self._rename_every_pending_project_and_network(key.project)
+        self.rename_every_pending_project(key.project)
         if not self.exists(key):
             raise_logged(logger, NetworkNotFoundError(key))
         validate_network_name(new_name)
@@ -1878,6 +1996,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if expected_version_id is not None and expected_version_id != current:
             raise_logged(logger, VersionConflictError(key, expected_version_id, current))
 
+    def _validate_current_import(
+        self, key: NetworkKey, expected_import_id: str | None, current_sha: str
+    ) -> None:
+        if expected_import_id is None:
+            return
+        if self._reads.read_commit_metadata(current_sha).authoring_import_id != expected_import_id:
+            current = VersionId(current_sha)
+            raise_logged(
+                logger,
+                VersionConflictError(key, current, current, expected_import_id=expected_import_id),
+            )
+
     def list_aliases(self) -> list[NetworkAlias]:
         return _git_network_rename.read_aliases(self._root)
 
@@ -1910,9 +2040,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return [(ref.split("/")[-2], sha) for ref, sha in refs if ref.endswith("/current")]
 
     def list_summaries(
-        self, order: NetworkOrder = NetworkOrder.NAME, *, limit: int, offset: int = 0
+        self,
+        order: NetworkOrder = NetworkOrder.NAME,
+        *,
+        search: str = "",
+        limit: int,
+        offset: int = 0,
     ) -> NetworkSummaryPage:
-        return self._index.list_summaries(order, limit=limit, offset=offset)
+        return self._index.list_summaries(order, search=search, limit=limit, offset=offset)
 
     def read_records_in_project(self, project: str) -> list[NetworkRecord]:
         tips = self._read_current_tips(project)

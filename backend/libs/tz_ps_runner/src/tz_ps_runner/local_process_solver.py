@@ -9,15 +9,14 @@ import shutil
 import threading
 import time
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
 
-from tz_ps_models import FailureReason, LogLine, SolveOptions
+from tz_ps_models import FailureReason, LocatedMessage, LogLine, SolveOptions
 from tz_ps_ports import (
     MeasuresRequest,
-    MeasuresRequestRecord,
     MeasuresWriter,
     NetworkHandover,
     SolveCancellation,
@@ -33,11 +32,24 @@ from tz_ps_ports import (
     SolverLog,
     TransientSolveError,
     TransientSolveErrorResponse,
+    UnwritableNetworkError,
     build_log_context,
     set_log_context,
 )
 
 from tz_ps_runner.memory_limit import is_near_the_memory_limit, limit_memory, read_footprint
+from tz_ps_runner.process_work import (
+    ExportFileRecord,
+    PreparedExport,
+    PreparedExportFactory,
+    PreparedMeasures,
+    PreparedMeasuresFactory,
+    PreparedSolve,
+    PreparedSolveFactory,
+    PreparedWork,
+    ProcessRecord,
+    SolveProcessLog,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +64,9 @@ _KILLED_EXIT_CODE = -9
 _WINDOWS_NO_MEMORY_EXIT_CODES = frozenset({0xC00000FD, 0xC0000017, 0xC000012D})
 
 _NO_MEMORY_EXIT_CODES = _WINDOWS_NO_MEMORY_EXIT_CODES | {_KILLED_EXIT_CODE}
+
+# STATUS_ILLEGAL_INSTRUCTION on Windows, and how multiprocessing reports signal 4, SIGILL.
+_ILLEGAL_INSTRUCTION_EXIT_CODES = frozenset({0xC000001D, -4})
 
 # How long a child that has sent its response may take to exit before it is killed.
 _EXIT_GRACE_SECONDS = 5.0
@@ -72,38 +87,6 @@ _REASONS_THE_LIMIT_CAN_CAUSE = frozenset({FailureReason.SOLVER_ERROR, FailureRea
 
 
 @dataclass(frozen=True)
-class PreparedSolve:
-    solver: Solver
-    request: SolveRequest
-
-
-@dataclass(frozen=True)
-class PreparedMeasures:
-    writer: MeasuresWriter
-    request: MeasuresRequest
-
-
-class SolveProcessLog(SolverLog, Protocol):
-    def write_log_record(self, record: logging.LogRecord) -> None:
-        """Hand ``record`` to the process that started this one, which handles it on the
-        logger it names without checking that logger's level, so the level a record is
-        made at here is the only level filter it passes. Raises when the pipe is closed."""
-        ...
-
-
-PreparedSolveFactory = Callable[[SolveRequestRecord, Path, SolveProcessLog], PreparedSolve]
-"""Builds the solver and the request in the solve process, and loads every library the
-solve needs, because a library loaded under the memory limit can fail to reserve its
-memory. The solve process imports it by name, so it must be a module-level function or a
-``functools.partial`` of one. The directory is the solve's own, and is removed when the
-solve ends."""
-
-PreparedMeasuresFactory = Callable[[MeasuresRequestRecord, Path, SolveProcessLog], PreparedMeasures]
-"""``PreparedSolveFactory``'s counterpart for working out the measures of a network solved
-before, under the same rules."""
-
-
-@dataclass(frozen=True)
 class SolveProcessSettings:
     build_prepared_solve: PreparedSolveFactory
 
@@ -118,6 +101,20 @@ class SolveProcessSettings:
 
     build_prepared_measures: PreparedMeasuresFactory | None = None
     """None where no measures are worked out in a process of their own."""
+
+    build_prepared_export: PreparedExportFactory | None = None
+    """None where no export file is written in a process of its own."""
+
+
+class _ProcessRequest(Protocol):
+    @property
+    def solve_id(self) -> str: ...
+
+    @property
+    def log(self) -> SolverLog: ...
+
+    @property
+    def cancellation(self) -> SolveCancellation: ...
 
 
 class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
@@ -151,23 +148,66 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._run_in_a_process(request)
 
     def _run_in_a_process(self, request: SolveRequest | MeasuresRequest) -> None:
+        _ProcessRun(self._settings).run(request, request.build_record(self.framework))
+
+
+class LocalProcessExporter:
+    def __init__(self, settings: SolveProcessSettings) -> None:
+        self._settings = settings
+
+    def write_file(self, record: ExportFileRecord, cancellation: SolveCancellation) -> None:
+        """Raises ``UnwritableNetworkError`` with the problems the format's writer
+        located, ``SolveError`` with the reason the process gave or ``OUT_OF_MEMORY``,
+        and ``SolveCancelledError`` once ``cancellation`` answers True, having killed the
+        process."""
+        _ProcessRun(self._settings).run(
+            _ExportProcessRequest(record, cancellation=cancellation), record
+        )
+
+
+class _DiscardedLog:
+    def write(self, lines: Sequence[LogLine]) -> None:
+        return None
+
+
+class _NeverCancelled:
+    def is_cancelled(self) -> bool:
+        return False
+
+
+@dataclass(frozen=True)
+class _ExportProcessRequest:
+    record: ExportFileRecord
+    log: SolverLog = _DiscardedLog()
+    cancellation: SolveCancellation = _NeverCancelled()
+
+    @property
+    def solve_id(self) -> str:
+        return self.record.solve_id
+
+
+class _ProcessRun:
+    def __init__(self, settings: SolveProcessSettings) -> None:
+        self._settings = settings
+
+    def run(self, request: _ProcessRequest, record: ProcessRecord) -> None:
         directory = self._settings.work_directory / uuid.uuid4().hex
         directory.mkdir(parents=True)
         try:
-            exit_code, response = self._run_process(directory, request)
+            exit_code, response = self._run_process(directory, request, record)
         finally:
             shutil.rmtree(directory, ignore_errors=True)
         _validate_response(response, exit_code, self._settings.memory_limit_bytes)
 
     def _run_process(
-        self, directory: Path, request: SolveRequest | MeasuresRequest
-    ) -> tuple[int | None, SolveResponse | None]:
+        self, directory: Path, request: _ProcessRequest, record: ProcessRecord
+    ) -> tuple[int | None, ProcessResponse | None]:
         receiver, sender = _CONTEXT.Pipe(duplex=False)
         with receiver:
             # Closed once started, so the child's copy is the only sender and the pipe
             # ends when the child does.
             with sender:
-                process = self._start_process(directory, request, sender)
+                process = self._start_process(directory, record, sender)
             try:
                 response = self._read_the_response(receiver, request, process)
             except SolveCancelledError:
@@ -181,10 +221,9 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     def _start_process(
         self,
         directory: Path,
-        request: SolveRequest | MeasuresRequest,
+        record: ProcessRecord,
         sender: multiprocessing.connection.Connection,
     ) -> multiprocessing.process.BaseProcess:
-        record = request.build_record(self.framework)
         process = _CONTEXT.Process(
             target=_serve_one_solve, args=(self._settings, record, directory, sender)
         )
@@ -194,9 +233,9 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     def _read_the_response(
         self,
         receiver: multiprocessing.connection.Connection,
-        request: SolveRequest | MeasuresRequest,
+        request: _ProcessRequest,
         process: multiprocessing.process.BaseProcess,
-    ) -> SolveResponse | None:
+    ) -> ProcessResponse | None:
         """Do not read on to the pipe's end: a thread a library leaves running keeps the child,
         and its end of the pipe, open after it has answered."""
         checks = _CancelChecks(request.cancellation, self._settings.poll_seconds)
@@ -215,7 +254,7 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
             elif isinstance(message, _FootprintCeiling):
                 watch.set_ceiling(message.ceiling_bytes)
             elif message is not None:
-                response: SolveResponse = message
+                response: ProcessResponse = message
                 return response
             if watch.is_over_the_ceiling():
                 return self._stop_over_the_ceiling(process, receiver, request)
@@ -225,13 +264,30 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self,
         process: multiprocessing.process.BaseProcess,
         receiver: multiprocessing.connection.Connection,
-        request: SolveRequest | MeasuresRequest,
-    ) -> SolveErrorResponse:
+        request: _ProcessRequest,
+    ) -> ProcessResponse:
+        """A response the child had already sent wins, as it does in the read above: the
+        kill below is then a race the child won. A child killed before it answered is out
+        of memory."""
         process.kill()
         process.join()
-        _read_the_rest_of_the_log(receiver, request.log)
+        answered = _read_the_rest_of_the_log(receiver, request.log)
+        if answered is not None:
+            return answered
         logger.warning("solve %r ran out of memory", request.solve_id)
         return _build_out_of_memory(self._settings.memory_limit_bytes)
+
+
+@dataclass(frozen=True)
+class UnwritableNetworkResponse:
+    """How a refused write answers the process that asked for it."""
+
+    problems: tuple[LocatedMessage, ...] = ()
+    detail: str = ""
+
+
+ProcessResponse = SolveResponse | UnwritableNetworkResponse
+"""What a child process answers: a solve's own response, or a write's refusal."""
 
 
 @dataclass(frozen=True)
@@ -257,18 +313,22 @@ def _write_to_the_log(message: _LogLines | _LogRecordFields, log: SolverLog) -> 
 
 def _read_the_rest_of_the_log(
     receiver: multiprocessing.connection.Connection, log: SolverLog
-) -> None:
-    """Reads only what the pipe already holds: a descendant the child forked may still hold
-    its end open, so waiting for the pipe's end could wait for that descendant."""
+) -> ProcessResponse | None:
+    """Writes the log the pipe already holds, and answers the response it holds behind it.
+    Reads only what is there: a descendant the child forked may still hold its end open,
+    so waiting for the pipe's end could wait for that descendant."""
+    answered: ProcessResponse | None = None
     while True:
         try:
             if not receiver.poll():
-                return
+                return answered
             message = receiver.recv()
         except (EOFError, OSError):
-            return
+            return answered
         if isinstance(message, _LogLines | _LogRecordFields):
             _write_to_the_log(message, log)
+        elif not isinstance(message, _FootprintCeiling):
+            answered = message
 
 
 @dataclass(frozen=True)
@@ -335,10 +395,12 @@ def _stop(process: multiprocessing.process.BaseProcess) -> None:
 
 
 def _validate_response(
-    response: SolveResponse | None, exit_code: int | None, limit_bytes: int | None
+    response: ProcessResponse | None, exit_code: int | None, limit_bytes: int | None
 ) -> None:
     if isinstance(response, SolvedResponse):
         return
+    if isinstance(response, UnwritableNetworkResponse):
+        raise UnwritableNetworkError(response.problems, response.detail)
     if isinstance(response, SolveErrorResponse):
         raise SolveError(response.reason, response.detail)
     if response is not None:
@@ -355,7 +417,10 @@ def _build_no_response_detail(exit_code: int | None) -> str:
             "the solve process was killed with SIGKILL and sent no response; the operating "
             "system sends SIGKILL when the machine runs out of memory"
         )
-    return f"the solve process exited with code {exit_code} and sent no response"
+    detail = f"the solve process exited with code {exit_code} and sent no response"
+    if exit_code in _ILLEGAL_INSTRUCTION_EXIT_CODES:
+        return f"{detail}: it ran a processor instruction this machine does not support"
+    return detail
 
 
 def discard_left_solve_directories(work_directory: Path) -> None:
@@ -369,7 +434,7 @@ def discard_left_solve_directories(work_directory: Path) -> None:
 
 def _serve_one_solve(
     settings: SolveProcessSettings,
-    request: SolveRequestRecord | MeasuresRequestRecord,
+    request: ProcessRecord,
     directory: Path,
     sender: multiprocessing.connection.Connection,
 ) -> None:
@@ -385,10 +450,10 @@ class _SolveProcessChannel(SolveProcessLog, Protocol):
 
 def _answer_one_solve(
     settings: SolveProcessSettings,
-    request: SolveRequestRecord | MeasuresRequestRecord,
+    request: ProcessRecord,
     directory: Path,
     log: _SolveProcessChannel,
-) -> SolveResponse:
+) -> ProcessResponse:
     """Do not narrow the guard: an escape sends no response, and the starting process
     then reports a fault with no cause."""
     try:
@@ -396,6 +461,8 @@ def _answer_one_solve(
         return _solve_under_the_limit(prepared, settings.memory_limit_bytes, log)
     except TransientSolveError as failure:
         return TransientSolveErrorResponse(detail=failure.detail)
+    except UnwritableNetworkError as failure:
+        return UnwritableNetworkResponse(problems=failure.problems, detail=failure.detail)
     except SolveError as failure:
         return SolveErrorResponse(reason=failure.reason, detail=failure.detail)
     except Exception as failure:
@@ -407,22 +474,35 @@ def _answer_one_solve(
 
 def _build_prepared(
     settings: SolveProcessSettings,
-    request: SolveRequestRecord | MeasuresRequestRecord,
+    request: ProcessRecord,
     directory: Path,
     log: _SolveProcessChannel,
-) -> PreparedSolve | PreparedMeasures:
+) -> PreparedWork:
     if isinstance(request, SolveRequestRecord):
         return settings.build_prepared_solve(request, directory, log)
+    if isinstance(request, ExportFileRecord):
+        return _build_prepared_export(settings, request, directory, log)
     if settings.build_prepared_measures is None:
         raise SolveError(FailureReason.SOLVER_ERROR, "this process works out no measures")
     return settings.build_prepared_measures(request, directory, log)
 
 
+def _build_prepared_export(
+    settings: SolveProcessSettings,
+    request: ExportFileRecord,
+    directory: Path,
+    log: _SolveProcessChannel,
+) -> PreparedExport:
+    if settings.build_prepared_export is None:
+        raise SolveError(FailureReason.SOLVER_ERROR, "this process writes no export files")
+    return settings.build_prepared_export(request, directory, log)
+
+
 def _solve_under_the_limit(
-    prepared: PreparedSolve | PreparedMeasures,
+    prepared: PreparedWork,
     limit_bytes: int | None,
     channel: _SolveProcessChannel,
-) -> SolveResponse:
+) -> ProcessResponse:
     if limit_bytes is not None:
         footprint_ceiling = limit_memory(limit_bytes)
         if footprint_ceiling is not None:
@@ -437,17 +517,20 @@ def _solve_under_the_limit(
     return SolvedResponse()
 
 
-def _run_prepared(prepared: PreparedSolve | PreparedMeasures) -> None:
+def _run_prepared(prepared: PreparedWork) -> None:
     if isinstance(prepared, PreparedSolve):
         prepared.solver.solve(prepared.request)
-    else:
+    elif isinstance(prepared, PreparedMeasures):
         prepared.writer.write_measures(prepared.request)
+    else:
+        prepared.write()
 
 
 def _is_a_failure_to_get_memory(failure: Exception) -> bool:
     if isinstance(failure, MemoryError):
         return True
-    if isinstance(failure, TransientSolveError):
+    # A refused write is a fault of the network, whatever the footprint then was.
+    if isinstance(failure, TransientSolveError | UnwritableNetworkError):
         return False
     if isinstance(failure, SolveError) and failure.reason not in _REASONS_THE_LIMIT_CAN_CAUSE:
         return False
@@ -508,7 +591,7 @@ class _PipeChannel(_SolveProcessChannel):
         self.send(_FootprintCeiling(ceiling_bytes))
 
     def send(
-        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | SolveResponse
+        self, message: _LogLines | _LogRecordFields | _FootprintCeiling | ProcessResponse
     ) -> None:
         with self._lock:
             self._sender.send(message)

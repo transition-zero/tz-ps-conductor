@@ -6,9 +6,9 @@ from tz_ps_datawarehouse import SolveResult
 from tz_ps_models import DerivedValue, NetworkModel, NetworkStatus, RunAttempt
 
 from tests.conftest import StubFramework
-from tz_ps_composer.dependencies import get_warehouse
-from tz_ps_composer.network import Network
-from tz_ps_composer.project import Project
+from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.network import Network
+from tz_ps_conductor.project import Project
 
 _FRAMEWORK = "energy-fw"
 

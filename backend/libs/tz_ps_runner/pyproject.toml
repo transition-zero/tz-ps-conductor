@@ -2,6 +2,7 @@
 name = "tz-ps-runner"
 version = "0.1.0"
 requires-python = ">=3.13,<3.15"
+license = "Apache-2.0"
 dependencies = ["pydantic>=2.12", "tz-ps-models", "tz-ps-ports", "tz-ps-datawarehouse"]
 
 [dependency-groups]

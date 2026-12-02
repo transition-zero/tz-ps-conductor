@@ -11,6 +11,7 @@ from sqlalchemy import Engine, event
 from tz_ps_datawarehouse import StorageConfig, Warehouse, WarehouseKind, build_warehouse
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey(project="acme", name="baseline")
 GENERATOR_COUNT = 20
@@ -25,9 +26,11 @@ def clear_registry(monkeypatch: pytest.MonkeyPatch) -> None:
 @pytest.fixture()
 def warehouse(postgresql_url: str) -> Iterator[Warehouse]:
     built = build_warehouse(
-        StorageConfig(
-            warehouse_kind=WarehouseKind.POSTGRESQL,
-            warehouse_settings=PostgresqlSettings(url=postgresql_url),
+        build_warehouse_dependencies(
+            StorageConfig(
+                warehouse_kind=WarehouseKind.POSTGRESQL,
+                warehouse_settings=PostgresqlSettings(url=postgresql_url),
+            )
         )
     )
     try:
