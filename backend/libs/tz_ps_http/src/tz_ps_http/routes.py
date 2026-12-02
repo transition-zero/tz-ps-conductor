@@ -1093,7 +1093,9 @@ def _build_draft_network(
         "Works `expression` out on the version, combines the components of each group inside "
         "each time step by `aggregate`, then reduces the time steps of each bucket, or of the "
         "whole window, by `over_time`. Answers only the numbers that grouping leaves. A "
-        "formula of inputs alone answers on any version. Writes nothing."
+        "formula of inputs alone answers on any version. With `expressions`, works each "
+        "formula out in turn and answers them as columns over one set of groups. Writes "
+        "nothing."
     ),
 )
 def query_network_values(
@@ -1125,6 +1127,7 @@ def query_network_values(
             _build_filter_conditions(body.filter.conditions),
         ),
         page_conditions=_build_filter_conditions(body.page_conditions),
+        expressions=tuple(body.expressions or ()),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)

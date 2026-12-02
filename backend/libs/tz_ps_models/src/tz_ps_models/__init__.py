@@ -124,6 +124,7 @@ from tz_ps_models.grouped_values import (
     Aggregate,
     FilterCondition,
     FilterMatch,
+    GroupedColumn,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -334,6 +335,7 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "GroupedColumn",
     "RunFact",
     "build_run_facts",
     "MAXIMUM_CARDS",

@@ -34,6 +34,10 @@ MAX_ANSWER_NUMBERS = 200_000
 
 _MAX_KEYS = 3
 
+_MAX_KEYS_OF_SEVERAL = 2
+
+_MAX_EXPRESSIONS = 6
+
 _NO_SUM_OVER_TIME = (
     "a sum over time takes a power or an energy, and this value counts the hours of each "
     "snapshot more than once, or divides by them; reduce it by its mean"
@@ -48,6 +52,8 @@ class Groups(NamedTuple):
 
 def validate_value_query(query: ValueQuery) -> None:
     keys = query.group_by
+    if query.expressions:
+        _validate_several_formulas(query)
     if len(keys) > _MAX_KEYS or len(set(keys)) != len(keys):
         raise InvalidValueQueryError("group_by", f"group by up to {_MAX_KEYS} different keys")
     if TIME_KEY in keys[1:]:
@@ -68,7 +74,7 @@ def validate_value_query(query: ValueQuery) -> None:
     if query.split_by_sign and query.aggregate is not Aggregate.SUM:
         raise InvalidValueQueryError("split_by_sign", "split_by_sign needs aggregate sum")
     if query.aggregate is not Aggregate.COUNT:
-        if not query.expression:
+        if not query.expression and not query.expressions:
             raise InvalidValueQueryError("expression", "only a count of a filter needs no formula")
         return
     if not query.expression and query.filter is None:
@@ -79,6 +85,24 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError("time", "a count reads no time window")
     if query.over_time is not None:
         raise InvalidValueQueryError("over_time", "a count is not reduced over time")
+
+
+def _validate_several_formulas(query: ValueQuery) -> None:
+    if query.expression:
+        raise InvalidValueQueryError("expressions", "send expression or expressions, not both")
+    if not 2 <= len(query.expressions) <= _MAX_EXPRESSIONS:
+        raise InvalidValueQueryError("expressions", f"send two to {_MAX_EXPRESSIONS} formulas")
+    keys = query.group_by
+    if not 1 <= len(keys) <= _MAX_KEYS_OF_SEVERAL or TIME_KEY in keys:
+        raise InvalidValueQueryError(
+            "group_by", f"several formulas are grouped by one or two keys other than {TIME_KEY!r}"
+        )
+    if query.split_by_sign:
+        raise InvalidValueQueryError("split_by_sign", "several formulas take no split_by_sign")
+    if query.limits:
+        raise InvalidValueQueryError("limits", "several formulas take no limits")
+    if query.aggregate is Aggregate.COUNT:
+        raise InvalidValueQueryError("aggregate", "several formulas take no count")
 
 
 def validate_cell_count(count: int) -> None:
@@ -128,6 +152,50 @@ def build_grouped_values(
     )
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
+
+
+def build_shared_groups(
+    answers: Sequence[Groups],
+) -> tuple[tuple[GroupKey, ...], list[tuple[GroupedSeries, ...]]]:
+    """The keys several formulas share, and each formula's series laid out over them.
+
+    ``answers`` are grouped by the same one or two keys, none of them ``TIME_KEY`` and none
+    limited. Each shared key holds every group any answer holds, in the order the answers
+    first hold them. Every answer gets the same series in the same order, one for each
+    group of the second key where there is one, with None where it holds no value. Raises
+    QueryTooLargeError for more than ``MAX_ANSWER_NUMBERS`` numbers over them all."""
+    key_count = len(answers[0].keys)
+    labels = [
+        list(dict.fromkeys(label for held in answers for label in held.keys[position].values))
+        for position in range(key_count)
+    ]
+    rests = [(code,) for code in range(len(labels[1]))] if key_count > 1 else [()]
+    _validate_answer_size(len(answers) * len(rests) * len(labels[0]), None)
+    shared = tuple(
+        GroupKey(answers[0].keys[position].by, tuple(held), len(held), has_other=False)
+        for position, held in enumerate(labels)
+    )
+    return shared, [_build_series_over(labels, rests, answer) for answer in answers]
+
+
+def _build_series_over(
+    labels: Sequence[Sequence[str | None]], rests: Sequence[tuple[int, ...]], answer: Groups
+) -> tuple[GroupedSeries, ...]:
+    """One formula's values by the labels of their groups, read back in the shared order."""
+    values = {
+        (answer.keys[0].values[along], *(answer.keys[1].values[code] for code in series.groups)): (
+            value
+        )
+        for series in answer.series
+        for along, value in enumerate(series.values)
+    }
+    return tuple(
+        GroupedSeries(
+            rest,
+            tuple(values.get((first, *(labels[1][code] for code in rest))) for first in labels[0]),
+        )
+        for rest in rests
+    )
 
 
 def _build_window(

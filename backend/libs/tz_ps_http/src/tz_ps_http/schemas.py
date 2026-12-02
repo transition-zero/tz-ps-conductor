@@ -1505,6 +1505,10 @@ class ValueQuery(BaseModel):
     split_by_sign: bool = False
     filter: ValueFilter | None = None
     page_conditions: list[FilterCondition] = []
+    expressions: (
+        Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=2, max_length=6)]
+        | None
+    ) = None
 
 
 class ReducedTime(BaseModel):
@@ -1535,6 +1539,13 @@ class GroupedSeries(BaseModel):
         return [normalise_extended_float(value) for value in values]
 
 
+class GroupedColumn(BaseModel):
+    expression: str
+    unit: str | None
+    component_types: list[str]
+    series: list[GroupedSeries]
+
+
 class GroupedValues(BaseModel):
     version_id: str
     results_run_id: str | None
@@ -1547,6 +1558,7 @@ class GroupedValues(BaseModel):
     keys: list[GroupKey]
     series: list[GroupedSeries]
     ignored_page_keys: list[str]
+    columns: list[GroupedColumn]
 
 
 class PreviewedComponent(BaseModel):

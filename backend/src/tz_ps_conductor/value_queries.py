@@ -43,6 +43,7 @@ from tz_ps_models import (
     FilterCondition,
     FilterMatch,
     Framework,
+    GroupedColumn,
     GroupedSeries,
     Measure,
     NetworkDocument,
@@ -86,6 +87,7 @@ from tz_ps_conductor.expression_checks import (
 from tz_ps_conductor.grouped_values import (
     Groups,
     build_grouped_values,
+    build_shared_groups,
     validate_cell_count,
     validate_value_query,
 )
@@ -123,6 +125,56 @@ def read_grouped_values(
     evaluation_lock: AbstractContextManager[object],
 ) -> GroupedValues:
     validate_value_query(query)
+    if not query.expressions:
+        return _read_one_formula(stored, values, query, evaluation_lock)
+    answers = [
+        _read_one_of_several(stored, values, query, position, evaluation_lock)
+        for position in range(len(query.expressions))
+    ]
+    keys, laid_out = build_shared_groups(
+        [Groups(answer.time, answer.keys, answer.series) for answer in answers]
+    )
+    return replace(
+        answers[0],
+        results_run_id=next(
+            (answer.results_run_id for answer in answers if answer.results_run_id is not None),
+            None,
+        ),
+        keys=keys,
+        series=laid_out[0],
+        ignored_page_keys=tuple(
+            sorted({key for answer in answers for key in answer.ignored_page_keys})
+        ),
+        columns=tuple(
+            GroupedColumn(answer.expression, answer.unit, answer.component_types, series)
+            for answer, series in zip(answers, laid_out, strict=True)
+        ),
+    )
+
+
+def _read_one_of_several(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    position: int,
+    evaluation_lock: AbstractContextManager[object],
+) -> GroupedValues:
+    """One after another, so the evaluation lock holds one formula's grid at a time."""
+    alone = replace(query, expression=query.expressions[position], expressions=())
+    try:
+        return _read_one_formula(stored, values, alone, evaluation_lock, is_one_of_several=True)
+    except InvalidFormulaError as refusal:
+        raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
+
+
+def _read_one_formula(
+    stored: NetworkDocument,
+    values: VersionValues,
+    query: ValueQuery,
+    evaluation_lock: AbstractContextManager[object],
+    *,
+    is_one_of_several: bool = False,
+) -> GroupedValues:
     record = stored.record
     framework = record.framework_name
     if not query.expression and query.filter is not None:
@@ -134,6 +186,9 @@ def read_grouped_values(
         )
         return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
+    if is_one_of_several and not shape.has_time:
+        # The window is the page's, and a table may hold a column that holds no time.
+        query = replace(query, time=TimeWindow())
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         expression = _build_filtered_expression(expression, query.filter.component_type, kept)

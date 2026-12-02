@@ -66,7 +66,8 @@ class ValueFilter:
 class ValueQuery:
     """``group_by`` holds ``TIME_KEY`` first only. ``limits`` names only keys of ``group_by``
     other than ``TIME_KEY``, and ``split_by_sign`` needs ``Aggregate.SUM``. ``expression``
-    may be empty only for ``Aggregate.COUNT`` of a ``filter``.
+    may be empty only for ``Aggregate.COUNT`` of a ``filter``, and where ``expressions``
+    holds two to six formulas in its place, each answered as one of ``GroupedValues.columns``.
 
     ``page_conditions`` name no component type: each applies to every type the formula
     reads that holds its key, beside ``filter``."""
@@ -80,6 +81,7 @@ class ValueQuery:
     split_by_sign: bool = False
     filter: ValueFilter | None = None
     page_conditions: tuple[FilterCondition, ...] = ()
+    expressions: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,14 @@ class GroupedSeries:
 
 
 @dataclass(frozen=True)
+class GroupedColumn:
+    expression: str
+    unit: str | None
+    component_types: tuple[str, ...]
+    series: tuple[GroupedSeries, ...]
+
+
+@dataclass(frozen=True)
 class GroupedValues:
     version_id: VersionId
     results_run_id: str | None
@@ -120,3 +130,5 @@ class GroupedValues:
     ignored_page_keys: tuple[str, ...] = ()
     """The keys of the query's page conditions left out for at least one type the formula
     reads, sorted."""
+    columns: tuple[GroupedColumn, ...] = ()
+    """One for each of the query's ``expressions``, over ``keys``; empty for one formula."""

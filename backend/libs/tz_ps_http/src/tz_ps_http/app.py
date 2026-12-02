@@ -400,8 +400,10 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
 
 
 def _build_formula_problems(exc: Exception) -> dict[str, Any]:
-    problem = cast(InvalidFormulaError, exc).problems[0]
-    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    refused = cast(InvalidFormulaError, exc)
+    error = _build_constraint_error(refused.problems[0]).model_copy(
+        update={"location": f"body.{refused.field}"}
+    )
     return {"errors": [error.model_dump()]}
 
 

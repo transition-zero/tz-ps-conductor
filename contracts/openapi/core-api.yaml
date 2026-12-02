@@ -2134,7 +2134,21 @@ components:
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
             `supply(Generator)`. Required, but for `aggregate: count` with a
-            `filter`, which then counts the filter's components.
+            `filter`, which then counts the filter's components, and where
+            `expressions` is sent in its place.
+        expressions:
+          type: [array, 'null']
+          items: {type: string, minLength: 1}
+          minItems: 2
+          maxItems: 6
+          default: null
+          description: >-
+            Two to six formulas, in place of `expression`, answered side by side as
+            `columns` over one set of groups. Sending both is refused. `group_by`
+            then holds one or two keys and never `time`, and `split_by_sign`,
+            `limits` and `aggregate: count` are refused. `aggregate`, `over_time`,
+            `filter` and `page_conditions` apply to every formula alike, and `time`
+            to each formula that varies over time.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -2305,6 +2319,7 @@ components:
         - keys
         - series
         - ignored_page_keys
+        - columns
       properties:
         version_id: {type: string, description: The version read.}
         results_run_id:
@@ -2351,6 +2366,41 @@ components:
             component type the formula reads, because that type does not hold the
             key, sorted. Every key, for a formula that reads no components. Empty
             when every condition applied.
+        columns:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedColumn'}
+          description: >-
+            Empty for a query of one `expression`. For `expressions`, one entry for
+            each formula, in the order sent. `keys` is then shared: each key holds
+            every group any of the formulas has, in the order the formulas first
+            hold them, with no limit and no other group. Every column holds the same
+            series in the same order, one for each group of the second key where
+            there is one, so the columns line up value for value, and a group a
+            formula holds no value for is null in its column. `expression`, `unit`,
+            `component_types` and `series` then repeat the first column's, and
+            `varies_over_time` and `time` are the first formula's.
+
+    GroupedColumn:
+      type: object
+      description: What one formula of `expressions` answers, over the answer's shared `keys`.
+      required: [expression, unit, component_types, series]
+      properties:
+        expression: {type: string, description: 'The formula, as sent.'}
+        unit:
+          type: [string, 'null']
+          description: >-
+            The attribute's or the measure's unit when the formula is one plain
+            reference, and null otherwise.
+        component_types:
+          type: array
+          items: {type: string}
+          description: The component types the formula's components are of, sorted.
+        series:
+          type: array
+          items: {$ref: '#/components/schemas/GroupedSeries'}
+          description: >-
+            As the answer's own `series`, laid out over the shared `keys`: null where
+            the formula holds no value for the group.
 
     ReducedTime:
       type: object
@@ -7251,7 +7301,10 @@ paths:
 
         A formula of inputs alone answers on any version. A formula over too many
         components and time steps is refused before anything is read, and so is an
-        answer of more than 200,000 numbers.
+        answer of more than 200,000 numbers, counted over every column.
+
+        With `expressions`, each formula is worked out in turn and answered as one of
+        `columns` over the same groups.
       parameters:
         - name: version
           in: query
@@ -7291,7 +7344,8 @@ paths:
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
             components do not hold, `time` on a value that does not vary over time,
-            or a filter or page condition its key's type refuses,
+            a filter or page condition its key's type refuses, or `expression` and
+            `expressions` together,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:

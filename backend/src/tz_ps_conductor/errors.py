@@ -277,11 +277,13 @@ class InvalidValueQueryError(ConductorError):
 
 
 class InvalidFormulaError(ConductorError):
-    """A formula the expression language refuses, sent as a query's ``expression``."""
+    """A formula the expression language refuses. ``field`` is the body field that sent
+    it."""
 
-    def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
+    def __init__(self, problems: tuple[ConstraintProblem, ...], field: str = "expression") -> None:
         super().__init__(problems[0].message)
         self.problems = problems
+        self.field = field
 
 
 class DashboardNotFoundError(ConductorError):

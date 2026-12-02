@@ -2012,3 +2012,243 @@ def test_a_page_condition_that_leaves_two_sides_nothing_in_common_answers_no_row
     # Assert
     assert answer["series"] == []
     assert answer["component_types"] == []
+
+
+def test_a_query_with_neither_new_field_answers_no_column_and_no_ignored_key(
+    inputs: TestClient,
+) -> None:
+    # Act
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
+
+    # Assert
+    assert (answer["columns"], answer["ignored_page_keys"]) == ([], [])
+
+
+_GAS_CAPACITY = 'Generator[carrier="gas"].p_nom'
+_GAS_COST = 'Generator[carrier="gas"].marginal_cost'
+_EVERY_CAPITAL_COST = "Generator.capital_cost"
+
+
+def test_several_formulas_answer_a_column_each_over_one_set_of_rows(inputs: TestClient) -> None:
+    """Gas is the one carrier the first two formulas hold; the third holds wind and solar
+    too, which are rows with no value in the other two columns."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [_GAS_CAPACITY, _GAS_COST, _EVERY_CAPITAL_COST],
+            "group_by": ["carrier"],
+        },
+    )
+
+    # Assert
+    assert answer["keys"] == [
+        {"by": "carrier", "values": ["gas", "wind", "solar"], "total": 3, "has_other": False}
+    ]
+    assert [(column["expression"], column["series"]) for column in answer["columns"]] == [
+        (_GAS_CAPACITY, [{"groups": [], "values": [10.0, None, None], "negative": None}]),
+        (_GAS_COST, [{"groups": [], "values": [10.0, None, None], "negative": None}]),
+        (_EVERY_CAPITAL_COST, [{"groups": [], "values": [10.0, 50.0, 5.0], "negative": None}]),
+    ]
+
+
+def test_each_column_answers_what_its_formula_answers_alone(inputs: TestClient) -> None:
+    # Arrange
+    formulas = [_EVERY_CAPITAL_COST, "Generator.p_nom", _AVAILABLE]
+    body = {"group_by": ["carrier"], "aggregate": "max", "over_time": "mean"}
+
+    # Act
+    together = _answer(inputs, {"expressions": formulas, **body})
+    alone = [_answer(inputs, {"expression": formula, **body}) for formula in formulas]
+
+    # Assert
+    assert [
+        (column["expression"], column["unit"], column["component_types"])
+        for column in together["columns"]
+    ] == [(held["expression"], held["unit"], held["component_types"]) for held in alone]
+    for column, held in zip(together["columns"], alone, strict=True):
+        by_group = dict(zip(held["keys"][0]["values"], held["series"][0]["values"], strict=True))
+        assert column["series"][0]["values"] == [
+            by_group.get(group) for group in together["keys"][0]["values"]
+        ]
+
+
+def test_the_top_of_the_answer_repeats_the_first_column(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, _GAS_CAPACITY], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    first = answer["columns"][0]
+    assert {name: answer[name] for name in first} == first
+
+
+def test_several_formulas_over_two_keys_line_up_series_for_series(inputs: TestClient) -> None:
+    """One series for each bus, its values along the carriers. Gas sits on b1 alone."""
+    # Act
+    answer = _answer(
+        inputs,
+        {"expressions": [_GAS_CAPACITY, _EVERY_CAPITAL_COST], "group_by": ["carrier", "bus"]},
+    )
+
+    # Assert
+    assert [(key["by"], key["values"]) for key in answer["keys"]] == [
+        ("carrier", ["gas", "wind", "solar"]),
+        ("bus", ["b1", "b2"]),
+    ]
+    assert [_series(column) for column in answer["columns"]] == [
+        [([0], [10.0, None, None]), ([1], [None, None, None])],
+        [([0], [10.0, 20.0, None]), ([1], [None, 30.0, 5.0])],
+    ]
+
+
+def test_a_page_condition_and_a_filter_apply_to_every_formula(inputs: TestClient) -> None:
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": ["Generator.p_nom", _EVERY_CAPITAL_COST],
+            "group_by": ["component"],
+            "filter": _filter(("carrier", "in", ["wind", "solar"])),
+            "page_conditions": _page(("bus", "in", ["b2"]), ("s_nom", ">", ["1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g3", "g4"]
+    assert [sorted(column["series"][0]["values"]) for column in answer["columns"]] == [
+        [5.0, 30.0],
+        [5.0, 30.0],
+    ]
+    assert answer["ignored_page_keys"] == ["s_nom"]
+
+
+def test_a_time_window_reaches_only_the_formulas_that_vary_over_time(inputs: TestClient) -> None:
+    """Wind holds 10 and 16 in the first two snapshots, of 1 and 2 hours: a mean of 14. A
+    capital cost holds no time, so the window leaves it as it is."""
+    # Act
+    answer = _answer(
+        inputs,
+        {
+            "expressions": [_EVERY_CAPITAL_COST, _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": {"offset": 0, "limit": 2},
+        },
+    )
+
+    # Assert
+    rows = answer["keys"][0]["values"]
+    capital_cost, available = (
+        dict(zip(rows, column["series"][0]["values"], strict=True)) for column in answer["columns"]
+    )
+    assert capital_cost == {"wind": 50.0, "gas": 10.0, "solar": 5.0}
+    assert available["wind"] == pytest.approx(14.0)
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param({"expression": _AVAILABLE}, "body.expressions", id="with-an-expression"),
+        pytest.param({"group_by": []}, "body.group_by", id="with-no-key"),
+        pytest.param(
+            {"group_by": ["carrier", "bus", "component"]}, "body.group_by", id="with-three-keys"
+        ),
+        pytest.param(
+            {"expressions": [_AVAILABLE, _AVAILABLE], "group_by": ["time"]},
+            "body.group_by",
+            id="by-time",
+        ),
+        pytest.param({"split_by_sign": True}, "body.split_by_sign", id="split-by-sign"),
+        pytest.param({"limits": {"carrier": {"count": 2}}}, "body.limits", id="with-a-limit"),
+        pytest.param({"aggregate": "count", "filter": _filter()}, "body.aggregate", id="a-count"),
+    ],
+)
+def test_several_formulas_refuse_what_only_one_formula_takes(
+    inputs: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(
+        inputs,
+        {"expressions": [_EVERY_CAPITAL_COST, _GAS_CAPACITY], "group_by": ["carrier"], **body},
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]
+
+
+@pytest.mark.parametrize("count", [0, 1, 7], ids=["none", "one", "seven"])
+def test_fewer_than_two_or_more_than_six_formulas_are_refused(
+    inputs: TestClient, count: int
+) -> None:
+    # Act
+    response = _query(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST] * count, "group_by": ["carrier"]}
+    )
+
+    # Assert
+    _assert_problem(response, 422, "validation-failed")
+
+
+def test_a_formula_the_language_refuses_among_several_is_located_at_its_place(
+    inputs: TestClient,
+) -> None:
+    # Act
+    response = _query(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.nope"], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    assert [error["location"] for error in problem["errors"]] == ["body.expressions.1"]
+
+
+def test_the_answer_size_limit_counts_every_column(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Three carriers: two columns hold 6 numbers and three hold 9."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 8)
+    formulas = [_EVERY_CAPITAL_COST, "Generator.p_nom", "Generator.marginal_cost"]
+
+    # Act
+    two = _query(inputs, {"expressions": formulas[:2], "group_by": ["carrier"]})
+    three = _query(inputs, {"expressions": formulas, "group_by": ["carrier"]})
+
+    # Assert
+    assert two.status_code == 200, two.text
+    _assert_problem(three, 422, "query-too-large")
+
+
+def test_each_of_several_formulas_is_worked_out_under_the_evaluation_lock(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    lock = _CountedLock()
+    inputs.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+
+    # Act
+    response = _query(
+        inputs,
+        {"expressions": [_EVERY_CAPITAL_COST, _AVAILABLE, "Generator.p_nom"], "group_by": ["bus"]},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert lock.entered == 3
+
+
+@pytest.mark.parametrize("count", [1, 7], ids=["one", "seven"])
+def test_a_query_built_in_python_takes_two_to_six_formulas_too(
+    inputs: TestClient, count: int
+) -> None:
+    # Arrange
+    query = ValueQuery(expressions=(_EVERY_CAPITAL_COST,) * count, group_by=("carrier",))
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "expressions"
