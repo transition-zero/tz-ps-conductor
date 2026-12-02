@@ -21,6 +21,9 @@ _SUITES = {
     "e2e": "e2e.yml",
     "desktop": "desktop.yml",
 }
+_RULES = {**_SUITES, "backend": "backend-main.yml"}
+# The workflows the suites call, which run with the suite's token.
+_CALLED = ["backend-tests.yml", "backend-drift.yml"]
 _POSIX_ONLY = pytest.mark.skipif(
     sys.platform == "win32", reason="the gate is a bash script that runs on ubuntu-latest"
 )
@@ -86,6 +89,8 @@ def _selected(*paths: str) -> set[str]:
         (["desktop/src/main.ts"], {"desktop"}),
         ([".github/actions/desktop-build/action.yml"], {"desktop"}),
         ([".github/workflows/backend-tests.yml"], {"backend"}),
+        ([".github/workflows/backend-drift.yml"], {"backend"}),
+        ([".github/workflows/backend-main.yml"], {"backend"}),
         ([".github/workflows/ci.yml"], set(_SUITES)),
         (["backend/ci_scripts/ci_changes.py"], set(_SUITES)),
         ([], set()),
@@ -97,6 +102,7 @@ def test_a_pr_runs_only_the_suites_its_changed_files_need(
     assert _selected(*paths) == suites
 
 
+@pytest.mark.parametrize("files", [_SUITES, _RULES], ids=["called", "rules"])
 @pytest.mark.parametrize("suite", sorted(_SUITES))
 @pytest.mark.parametrize(
     "patterns",
@@ -104,11 +110,11 @@ def test_a_pr_runs_only_the_suites_its_changed_files_need(
     ids=["left-out", "negated"],
 )
 def test_a_change_to_a_suites_workflow_runs_that_suite_whatever_its_paths_say(
-    suite: str, patterns: list[str]
+    files: dict[str, str], suite: str, patterns: list[str]
 ) -> None:
     rules = {name: list(patterns) for name in _SUITES}
 
-    chosen = ci_changes.select([f".github/workflows/{_SUITES[suite]}"], rules)
+    chosen = ci_changes.select([f".github/workflows/{files[suite]}"], rules)
 
     assert {name for name, needed in chosen.items() if needed} == {suite}
 
@@ -117,7 +123,8 @@ def test_each_suite_reads_its_rules_from_its_workflows_push_paths() -> None:
     rules = ci_changes.load_rules(REPOSITORY)
 
     assert set(rules) == set(_SUITES)
-    for suite, workflow in _SUITES.items():
+    assert ci_changes.RULES == _RULES
+    for suite, workflow in _RULES.items():
         assert rules[suite] == _triggers(_load(workflow))["push"]["paths"]
 
 
@@ -177,14 +184,28 @@ def test_ci_runs_on_every_pull_request_and_nothing_else() -> None:
     ]
 
 
-@pytest.mark.parametrize("workflow", sorted(_SUITES.values()))
-def test_a_suite_runs_on_a_pr_only_through_ci(workflow: str) -> None:
-    triggers = _triggers(_load(workflow))
+@pytest.mark.parametrize("suite", sorted(_SUITES))
+def test_a_suite_runs_on_a_pr_only_through_ci(suite: str) -> None:
+    called = _triggers(_load(_SUITES[suite]))
+    rules = _triggers(_load(_RULES[suite]))
 
-    assert "pull_request" not in triggers
-    assert "workflow_call" in triggers
-    assert triggers["push"]["branches"] == ["main"]
-    assert "labeled" not in (_WORKFLOWS / workflow).read_text(encoding="utf-8")
+    assert "pull_request" not in called
+    assert "pull_request" not in rules
+    assert "workflow_call" in called
+    assert rules["push"]["branches"] == ["main"]
+    for workflow in {_SUITES[suite], _RULES[suite]}:
+        assert "labeled" not in (_WORKFLOWS / workflow).read_text(encoding="utf-8")
+
+
+def test_the_backend_runs_on_main_only_through_its_wrapper() -> None:
+    wrapper = _load("backend-main.yml")
+    jobs = wrapper["jobs"]
+
+    assert "push" not in _triggers(_load("backend.yml"))
+    assert jobs["backend"]["uses"] == "./.github/workflows/backend.yml"
+    assert jobs["backend"]["permissions"] == {"contents": "read"}
+    assert {"tracking-issue", "alert"} <= set(jobs)
+    assert "concurrency" not in _load("backend.yml")
 
 
 def test_ci_calls_each_suite_only_when_its_changes_need_it() -> None:
@@ -241,9 +262,18 @@ def test_the_maintainability_report_is_outside_the_gate_and_not_in_any_suite() -
     assert "github.event.pull_request.head.repo.full_name==github.repository" in _compact(
         report["if"]
     )
-    for workflow in _SUITES.values():
-        for job in _load(workflow)["jobs"].values():
-            assert job.get("permissions", {}).get("pull-requests") != "write", workflow
+    assert "github.event.action!='labeled'" in _compact(report["if"])
+
+
+@pytest.mark.parametrize("workflow", sorted({*_SUITES.values(), *_CALLED}))
+def test_no_suite_asks_for_more_than_its_callers_token(workflow: str) -> None:
+    # GitHub refuses the whole call when a called job asks for more than ci.yml grants,
+    # before any job's `if` is read.
+    loaded = _load(workflow)
+
+    assert loaded.get("permissions", {"contents": "read"}) == {"contents": "read"}, workflow
+    for name, job in loaded["jobs"].items():
+        assert job.get("permissions", {"contents": "read"}) == {"contents": "read"}, name
 
 
 def _needs(changes: str, suites: dict[str, tuple[str | None, str]]) -> dict[str, Any]:

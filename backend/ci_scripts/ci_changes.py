@@ -5,8 +5,8 @@
 """Say which test suites a pull request's changed files need, for ci.yml.
 
 Reads NUL-separated paths on stdin and writes ``<suite>=true|false`` for
-``$GITHUB_OUTPUT``. A suite's rules are its workflow's own ``push: paths:``, so a pull
-request and a push to main select it alike.
+``$GITHUB_OUTPUT``. A suite's rules are the ``push: paths:`` of the workflow that runs it
+on a push to main, so a pull request and a push to main select it alike.
 """
 
 from __future__ import annotations
@@ -28,6 +28,10 @@ SUITES = {
     "desktop": "desktop.yml",
 }
 
+# The workflow holding a suite's `push: paths:`. backend.yml's push runs through
+# backend-main.yml, which holds the jobs that need more than a PR's token.
+RULES = {**SUITES, "backend": "backend-main.yml"}
+
 # A change to what chooses the suites could hide a suite it breaks, so it runs them all.
 _EVERY_SUITE = {".github/workflows/ci.yml", "backend/ci_scripts/ci_changes.py"}
 
@@ -38,7 +42,7 @@ _UNSUPPORTED = re.compile(r"[?+\[\]]")
 
 def load_rules(root: Path = _ROOT) -> dict[str, list[str]]:
     rules: dict[str, list[str]] = {}
-    for suite, workflow in SUITES.items():
+    for suite, workflow in RULES.items():
         loaded = yaml.safe_load((root / ".github" / "workflows" / workflow).read_text("utf-8"))
         # PyYAML reads the bare key `on` as the boolean True.
         triggers = loaded["on"] if "on" in loaded else loaded[True]
@@ -70,9 +74,9 @@ def select(paths: list[str], rules: dict[str, list[str]]) -> dict[str, bool]:
     every = any(path in _EVERY_SUITE for path in paths)
     return {
         suite: every
-        # Read from the PR, the rules could leave out or negate their own workflow, and a
+        # Read from the PR, the rules could leave out or negate their own workflows, and a
         # PR that did so would skip the suite it changed.
-        or f".github/workflows/{SUITES[suite]}" in paths
+        or any(f".github/workflows/{files[suite]}" in paths for files in (SUITES, RULES))
         or any(matches(path, patterns) for path in paths)
         for suite, patterns in rules.items()
     }

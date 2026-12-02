@@ -1,6 +1,6 @@
 ## Conductor
 
-[![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
+[![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend-main.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend-main.yml?query=branch%3Amain)
 [![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
 [![Lint](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml?query=branch%3Amain)
 
@@ -443,6 +443,15 @@ Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gat
 nightly release. A PR from this repository labelled `windows` or `macos` also runs the
 backend's tests on Windows or on GitHub's macOS runner, with 3.13 and without Calliope.
 
+A pull request runs the PostgreSQL scenarios only when it changes the warehouse, the
+durable runner, the test fixtures or the lock file. It runs the Calliope tests only when it
+changes a Calliope file, the lock file or `backend/pyproject.toml`. Label the PR
+`postgresql` or `calliope` to run either anyway. The registry, release-manifest and
+grammar drift checks run on a PR only when it changes a file they read, and every night
+before the nightly release. A push to `main` runs everything. When a newer push arrives,
+the older run is cancelled. A failure on `main` opens an issue labelled `main-tests` and
+posts to Slack.
+
 ## Releases
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by
@@ -466,8 +475,9 @@ gh workflow run release.yml --ref main -f bump=minor -f prerelease=rc
 
 **Signing.** Only the `sign-mac` job in `desktop.yml` signs and notarizes the macOS app,
 on the self-hosted Mac. It names the `release` environment, which holds the signing
-secrets and admits only `main`. A dry run, from any branch, builds the macOS app unsigned
-on GitHub's macOS runner.
+secrets and admits only `main`. A dry run from `main` signs and notarizes the
+macOS app but publishes nothing. A dry run from another branch builds it unsigned on
+GitHub's macOS runner.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved

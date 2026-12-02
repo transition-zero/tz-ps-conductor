@@ -102,11 +102,13 @@ jobs:
       TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
 
   # Outside `tests`: a called workflow cannot hold more permissions than its caller, and
-  # a report that fails to post must not block a merge. A fork's token cannot write.
+  # a report that fails to post must not block a merge. A fork's token cannot write. A
+  # label leaves the code as it was, so it does not build the report again.
   maintainability:
     needs: changes
     if: >-
       needs.changes.outputs.backend == 'true'
+      && github.event.action != 'labeled'
       && github.event.pull_request.head.repo.full_name == github.repository
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     runs-on: ubuntu-latest
