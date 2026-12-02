@@ -136,6 +136,11 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_mirror impor
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
+    find_mirrored_series,
+    find_the_mirrors_answer,
+    write_mirrored_series,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_document import (
     build_network_document,
 )
@@ -167,6 +172,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    AggregatesBySeries,
     read_selected_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
@@ -321,6 +327,13 @@ class _Written(NamedTuple):
     info: VersionInfo
     advanced: bool
     """Whether the current ref now points at this version."""
+
+
+class _CommitContent(NamedTuple):
+    record: NetworkRecord
+    document: dict[str, Any] | None
+    """The commit's document, where building the record had to parse it, and None where
+    the per-commit cache answered instead."""
 
 
 @dataclass(frozen=True)
@@ -1378,21 +1391,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates:
         """A commit's partitions are blobs, so the query reads them out of git first, and
-        only those the selection keeps."""
+        only those the selection keeps. The current version's sit in the mirror, where the
+        query reads them as they are."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        document = self._read_document_at_commit(name, commit_sha)
-        record = self._build_record_at_commit(name, commit_sha, document)
-        selected = build_selected_inputs(document, selection)
-        with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
-                self._root,
-                commit_sha,
-                Path(scratch),
-                self._limits,
-                wanted=parse_partition_pairs(selected),
-            )
-            found = read_selected_aggregates(selected, stored, aggregates, self._limits)
+        content = self._read_commit_content(name, commit_sha)
+        select = partial(build_selected_inputs, selection=selection)
+        found = self._read_the_mirrored_aggregates(key, commit_sha, select, aggregates)
+        if found is None:
+            selected = select(self._read_commit_document(content, name, commit_sha))
+            found = self._read_the_committed_aggregates(commit_sha, selected, aggregates)
+        record = content.record
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)
@@ -1427,9 +1436,64 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     ) -> NetworkRecord:
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
-        document = self._read_document_at_commit(name, commit_sha)
-        record = self._build_record_at_commit(name, commit_sha, document)
-        selected = select(document)
+        content = self._read_commit_content(name, commit_sha)
+        if not self._write_the_mirrored_series(key, commit_sha, target, select):
+            selected = select(self._read_commit_document(content, name, commit_sha))
+            self._write_the_committed_series(commit_sha, target, selected)
+        record = content.record
+        return record if record.key == key else record.model_copy(update={"key": key})
+
+    def _read_the_mirrored_aggregates(
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
+        aggregates: Sequence[SeriesAggregate],
+    ) -> AggregatesBySeries | None:
+        """``select`` runs on the mirror's own document, never on the commit's."""
+        project, name = _build_segments(key)
+        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        if mirrored is None:
+            return None
+        selected = select(mirrored.document)
+        return find_the_mirrors_answer(
+            mirrored,
+            lambda stored: read_selected_aggregates(selected, stored, aggregates, self._limits),
+        )
+
+    def _read_the_committed_aggregates(
+        self,
+        commit_sha: str,
+        selected: dict[str, Any],
+        aggregates: Sequence[SeriesAggregate],
+    ) -> AggregatesBySeries:
+        with TemporaryDirectory() as scratch:
+            stored = _git.extract_series(
+                self._root,
+                commit_sha,
+                Path(scratch),
+                self._limits,
+                wanted=parse_partition_pairs(selected),
+            )
+            return read_selected_aggregates(selected, stored, aggregates, self._limits)
+
+    def _write_the_mirrored_series(
+        self,
+        key: NetworkKey,
+        commit_sha: str,
+        target: StoredObject,
+        select: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> bool:
+        """``select`` runs on the mirror's own document, never on the commit's."""
+        project, name = _build_segments(key)
+        mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
+        if mirrored is None:
+            return False
+        return write_mirrored_series(mirrored, target, select, self._limits)
+
+    def _write_the_committed_series(
+        self, commit_sha: str, target: StoredObject, selected: dict[str, Any]
+    ) -> None:
         with TemporaryDirectory() as scratch:
             stored = _git.extract_series(
                 self._root,
@@ -1439,7 +1503,6 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 wanted=parse_partition_pairs(selected),
             )
             write_selected_series(target, selected, stored, self._limits)
-        return record if record.key == key else record.model_copy(update={"key": key})
 
     def list_held_component_keys(
         self,
@@ -1648,6 +1711,25 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
+
+    def _read_commit_content(self, name_segment: str, commit_sha: str) -> _CommitContent:
+        """The commit's record, from the per-commit cache where it holds one. A miss parses
+        the document to build the record, and the caller keeps that document so a read that
+        falls back to the commit parses it once."""
+        held = self._records.find_record(commit_sha, name_segment)
+        if held is not None:
+            return _CommitContent(held, None)
+        document = self._read_document_at_commit(name_segment, commit_sha)
+        return _CommitContent(
+            self._build_record_at_commit(name_segment, commit_sha, document), document
+        )
+
+    def _read_commit_document(
+        self, content: _CommitContent, name_segment: str, commit_sha: str
+    ) -> dict[str, Any]:
+        if content.document is not None:
+            return content.document
+        return self._read_document_at_commit(name_segment, commit_sha)
 
     def _read_record_at_commit(self, name_segment: str, commit_sha: str) -> NetworkRecord:
         record = self._records.find_record(commit_sha, name_segment)

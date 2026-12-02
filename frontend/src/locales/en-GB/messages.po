@@ -593,6 +593,10 @@ msgstr "{attribute} of {subject}"
 msgid "{attribute} of the {step} of {subject}"
 msgstr "{attribute} of the {step} of {subject}"
 
+#: src/features/visualisation/filters.ts
+msgid "{base} where {all}"
+msgstr "{base} where {all}"
+
 #: src/features/series/list.ts
 msgctxt "list separator"
 msgid "{before}, {after}"
@@ -738,6 +742,7 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx
+#: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
 
@@ -1047,6 +1052,14 @@ msgstr "{empty, plural, one {# timestep has an empty value in the file, so it is
 msgid "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 msgstr "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{end} {field}"
+msgstr "{end} {field}"
+
+#: src/features/visualisation/filters.ts
+msgid "{end} {plain}"
+msgstr "{end} {plain}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
 msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -1062,6 +1075,10 @@ msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 #: src/features/shell/activity-tray.tsx
 msgid "{failedCount} failed"
 msgstr "{failedCount} failed"
+
+#: src/features/visualisation/filters.ts
+msgid "{field} {name}"
+msgstr "{field} {name}"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "{field} is read-only"
@@ -1082,6 +1099,14 @@ msgstr "{field}: {before} → {mine} · {on} has {theirs}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{field}: {mine} (kept) · {on} has {theirs}"
 msgstr "{field}: {mine} (kept) · {on} has {theirs}"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "{fieldLabel} values"
+msgstr "{fieldLabel} values"
+
+#: src/features/visualisation/customise.tsx
+msgid "{filters, plural, one {# filter on} other {# filters on}}"
+msgstr "{filters, plural, one {# filter on} other {# filters on}}"
 
 #: src/features/series/import-sheet.ts
 msgid "{first} and {count} more"
@@ -1119,6 +1144,10 @@ msgstr "{gaps, plural, one {# timestep has no row in the file, so it is filled t
 #: src/features/series/fit.ts
 msgid "{gaps, plural, one {# timestep has no row in the source network, so it is filled the same way.} other {# timesteps have no row in the source network, so they are filled the same way.}}"
 msgstr "{gaps, plural, one {# timestep has no row in the source network, so it is filled the same way.} other {# timesteps have no row in the source network, so they are filled the same way.}}"
+
+#: src/features/visualisation/filters.ts
+msgid "{gigawatts} GW"
+msgstr "{gigawatts} GW"
 
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
@@ -1162,6 +1191,10 @@ msgstr "{held} and {next}"
 #: src/features/constraints/custom-constraints.tsx
 msgid "{held} is already in use."
 msgstr "{held} is already in use."
+
+#: src/features/visualisation/filters.ts
+msgid "{held}, or {each}"
+msgstr "{held}, or {each}"
 
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
@@ -1232,17 +1265,65 @@ msgstr "{label} · {words}"
 msgid "{label} ({numbered})"
 msgstr "{label} ({numbered})"
 
+#: src/features/visualisation/filters.ts
+msgid "{label} {compared}"
+msgstr "{label} {compared}"
+
 #: src/features/series/series-page.tsx
 msgid "{label} {first} to {last} of {of}"
 msgstr "{label} {first} to {last} of {of}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} {phrase}"
+msgstr "{label} {phrase}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "{label} attribute"
+msgstr "{label} attribute"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} between {from} and {to}"
+msgstr "{label} between {from} and {to}"
 
 #: src/features/components/components-page.tsx
 msgid "{label} could not be read"
 msgstr "{label} could not be read"
 
+#: src/features/visualisation/filters.ts
+msgid "{label} has a value"
+msgstr "{label} has a value"
+
 #: src/features/expressions/use-local-check.ts
 msgid "{label} has no component type {quoted}."
 msgstr "{label} has no component type {quoted}."
+
+#: src/features/visualisation/filters.ts
+msgid "{label} has no value"
+msgstr "{label} has no value"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is {answer}"
+msgstr "{label} is {answer}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is {compared}"
+msgstr "{label} is {compared}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is {names}"
+msgstr "{label} is {names}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is not {names}"
+msgstr "{label} is not {names}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is not one of {names}"
+msgstr "{label} is not one of {names}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label} is one of {names}"
+msgstr "{label} is one of {names}"
 
 #: src/features/components/utils.ts
 msgid "{label} is required."
@@ -1254,6 +1335,10 @@ msgstr "{label} is required."
 msgid "{label} of {component}"
 msgstr "{label} of {component}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "{label} operator"
+msgstr "{label} operator"
+
 #: src/features/components/components-page.tsx
 msgid "{label}, full view"
 msgstr "{label}, full view"
@@ -1262,6 +1347,10 @@ msgstr "{label}, full view"
 #: src/features/components/use-statistic-values.ts
 msgid "{label}: {0}"
 msgstr "{label}: {0}"
+
+#: src/features/visualisation/filters.ts
+msgid "{label}: {answer}"
+msgstr "{label}: {answer}"
 
 #: src/features/visualisation/run-summary.tsx
 msgid "{label}: {reason}"
@@ -1517,6 +1606,10 @@ msgstr "{network} in {to} already had a draft in this browser, so the draft made
 msgid "{notSent, plural, one {The # below was not sent.} other {The # below were not sent.}}"
 msgstr "{notSent, plural, one {The # below was not sent.} other {The # below were not sent.}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{number} {noun}"
+msgstr "{number} {noun}"
+
 #: src/features/series/fit.ts
 msgid "{offAxis, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"
 msgstr "{offAxis, plural, one {# row is not on the network's timesteps, so it is left out.} other {# rows are not on the network's timesteps, so they are left out.}}"
@@ -1566,6 +1659,7 @@ msgid "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value 
 msgstr "{repeatedCount, plural, =1 {{repeated} appears twice, so the first value is kept.} other {{repeated} appear twice, so the first value is kept.}}"
 
 #: src/features/expressions/use-local-check.ts
+#: src/features/visualisation/filters.ts
 msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
@@ -1575,6 +1669,7 @@ msgid "{rest} and {last}"
 msgstr "{rest} and {last}"
 
 #: src/features/expressions/reading.ts
+#: src/features/visualisation/filters.ts
 msgid "{rest} or {last}"
 msgstr "{rest} or {last}"
 
@@ -1599,7 +1694,16 @@ msgstr "{seconds, plural, one {every # second} other {every # seconds}}"
 msgid "{seconds}s"
 msgstr "{seconds}s"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "{selected} of {total} selected"
+msgstr "{selected} of {total} selected"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "{selected} of {total} selected · counts allow for the other filters"
+msgstr "{selected} of {total} selected · counts allow for the other filters"
+
 #: src/components/selection-bar.tsx
+#: src/features/visualisation/filter-values.tsx
 msgid "{selected} selected"
 msgstr "{selected} selected"
 
@@ -1652,6 +1756,14 @@ msgstr "{skipped, plural, one {# column not imported} other {# columns not impor
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 msgstr "{snapshots, plural, one {# snapshot} other {# snapshots}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{some} and {none}"
+msgstr "{some} and {none}"
+
+#: src/features/visualisation/filters.ts
+msgid "{some} or {none}"
+msgstr "{some} or {none}"
+
 #: src/features/series/fit.ts
 msgid "{source}'s timestep {row} is not a date and time."
 msgstr "{source}'s timestep {row} is not a date and time."
@@ -1702,6 +1814,10 @@ msgstr "{text}, at each timestep"
 msgid "{time} appears twice, so its first value is kept."
 msgstr "{time} appears twice, so its first value is kept."
 
+#: src/features/visualisation/filters.ts
+msgid "{title} {text}"
+msgstr "{title} {text}"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "{title} actions"
 msgstr "{title} actions"
@@ -1717,6 +1833,10 @@ msgstr "{title} is at position {at} of {total}."
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "{title} was put back at position {at} of {total}."
 msgstr "{title} was put back at position {at} of {total}."
+
+#: src/features/visualisation/filters.ts
+msgid "{title}, {text}"
+msgstr "{title}, {text}"
 
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
@@ -1795,6 +1915,10 @@ msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} alrea
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{value} {unit}"
+msgstr "{value} {unit}"
+
 #. placeholder {0}: i18n.number(IMPORT_CAP)
 #. placeholder {1}: i18n.number(IMPORT_CAP)
 #: src/features/series/import-sheet-dialog.tsx
@@ -1848,13 +1972,19 @@ msgid "+ {0} more"
 msgstr "+ {0} more"
 
 #. placeholder {0}: i18n.number(more)
+#. placeholder {0}: i18n.number(values.length - CHIPS)
 #: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/visualisation/filter-values.tsx
 msgid "+{0} more"
 msgstr "+{0} more"
 
 #: src/features/series/series-panel-statistics.tsx
 msgid "±Infinity count"
 msgstr "±Infinity count"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "<0>{keeps}</0> of {of} {typeNoun}"
+msgstr "<0>{keeps}</0> of {of} {typeNoun}"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "⌃Space or ⌥Space lists the names you can use."
@@ -2049,6 +2179,10 @@ msgstr "Add a field"
 msgid "Add a field, e.g. ramp, reactance, MW"
 msgstr "Add a field, e.g. ramp, reactance, MW"
 
+#: src/features/visualisation/chart-card.tsx
+msgid "Add a filter"
+msgstr "Add a filter"
+
 #: src/features/components/add-menu.tsx
 #: src/features/components/add-row.tsx
 msgid "Add a row"
@@ -2082,6 +2216,10 @@ msgstr "Add each as a new {one} under the next free name"
 #: src/features/networks/import-queue.tsx
 msgid "Add files"
 msgstr "Add files"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Add filter"
+msgstr "Add filter"
 
 #: src/features/components/add-menu.tsx
 msgid "Add in a panel…"
@@ -2176,6 +2314,10 @@ msgstr "All {0}"
 msgid "All {total} {noun}, by {by}"
 msgstr "All {total} {noun}, by {by}"
 
+#: src/features/visualisation/filters.ts
+msgid "all but {count}"
+msgstr "all but {count}"
+
 #: src/features/networks/network-facts.tsx
 msgid "All components"
 msgstr "All components"
@@ -2187,6 +2329,10 @@ msgstr "All networks in this project"
 #: src/features/shell/crumbs.tsx
 msgid "All projects"
 msgstr "All projects"
+
+#: src/features/visualisation/filters.ts
+msgid "all with any {one}"
+msgstr "all with any {one}"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "already deleted in {on}"
@@ -2227,6 +2373,10 @@ msgstr "An input."
 msgid "An output is read-only."
 msgstr "An output is read-only."
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "and"
+msgstr "and"
+
 #: src/components/data-grid/locale-text.ts
 msgid "AND"
 msgstr "AND"
@@ -2261,6 +2411,14 @@ msgstr "Any"
 #: src/features/series/copy-series-dialog.tsx
 msgid "Any attribute"
 msgstr "Any attribute"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Any filter can match. Switch to every."
+msgstr "Any filter can match. Switch to every."
+
+#: src/features/visualisation/filters.ts
+msgid "Any of: {list}"
+msgstr "Any of: {list}"
 
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is {first} or {second}."
@@ -2299,6 +2457,11 @@ msgstr "as modelled"
 msgid "As modelled"
 msgstr "As modelled"
 
+#. placeholder {0}: counted(i18n, row)
+#: src/features/visualisation/filters.ts
+msgid "at {0}"
+msgstr "at {0}"
+
 #: src/features/map/map-legend.tsx
 msgid "At each bus"
 msgstr "At each bus"
@@ -2306,6 +2469,10 @@ msgstr "At each bus"
 #: src/features/runs/utils.ts
 msgid "At least {minimum}."
 msgstr "At least {minimum}."
+
+#: src/features/visualisation/filters.ts
+msgid "at least {value}"
+msgstr "at least {value}"
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/timesteps.ts
@@ -2317,6 +2484,10 @@ msgstr "At most {0} steps."
 #: src/features/networks/time-axis/timesteps.ts
 msgid "At most {0} timesteps; the file has {1}."
 msgstr "At most {0} timesteps; the file has {1}."
+
+#: src/features/visualisation/filters.ts
+msgid "at most {value}"
+msgstr "at most {value}"
 
 #: src/features/expressions/expression-reference.tsx
 msgid "At the cursor"
@@ -2431,6 +2602,10 @@ msgstr "Bug report opened on GitHub"
 msgid "Build your first network"
 msgstr "Build your first network"
 
+#: src/features/visualisation/filters.ts
+msgid "bus"
+msgstr "bus"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "bus"
@@ -2446,6 +2621,10 @@ msgstr "Bus"
 #: src/features/map/show-on-map.tsx
 msgid "Bus names"
 msgstr "Bus names"
+
+#: src/features/visualisation/filters.ts
+msgid "buses"
+msgstr "buses"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -2611,6 +2790,18 @@ msgid "Changes to re-apply"
 msgstr "Changes to re-apply"
 
 #: src/features/visualisation/customise.tsx
+msgid "Chart"
+msgstr "Chart"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Chart everything except these"
+msgstr "Chart everything except these"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Chart only these"
+msgstr "Chart only these"
+
+#: src/features/visualisation/customise.tsx
 msgid "Chart type"
 msgstr "Chart type"
 
@@ -2622,11 +2813,20 @@ msgstr "Charts show the saved version, not your unsaved changes."
 msgid "Checks out"
 msgstr "Checks out"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Choose {plural}"
+msgstr "Choose {plural}"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Choose {plural}…"
+msgstr "Choose {plural}…"
+
 #: src/features/series/import-sheet-dialog.tsx
 #: src/features/series/load-series-dialog.tsx
 msgid "Choose a .csv file."
 msgstr "Choose a .csv file."
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 msgid "Choose a {kinds}"
 msgstr "Choose a {kinds}"
@@ -2639,6 +2839,10 @@ msgstr "Choose a CSV file of timestep labels."
 #: src/features/series/load-series-dialog.tsx
 msgid "Choose a file"
 msgstr "Choose a file"
+
+#: src/features/visualisation/customise.tsx
+msgid "Choose a value first."
+msgstr "Choose a value first."
 
 #: src/features/networks/import-network-panel.tsx
 msgid "Choose another file"
@@ -2662,14 +2866,20 @@ msgstr "Choose one"
 
 #: src/components/data-grid/range-menu.tsx
 #: src/features/map/map-filter-chip.tsx
+#: src/features/visualisation/filter-values.tsx
 msgid "Clear"
 msgstr "Clear"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Clear all"
+msgstr "Clear all"
 
 #: src/features/map/map-filter-chip.tsx
 msgid "Clear filter"
 msgstr "Clear filter"
 
 #: src/features/series/series-page-filters.tsx
+#: src/features/visualisation/chart-card.tsx
 msgid "Clear filters"
 msgstr "Clear filters"
 
@@ -3320,6 +3530,14 @@ msgstr "Couldn't rename {from}."
 msgid "Couldn't solve {name}"
 msgstr "Couldn't solve {name}"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Counting…"
+msgstr "Counting…"
+
+#: src/features/visualisation/filters.ts
+msgid "countries"
+msgstr "countries"
+
 #: src/features/networks/blank-network-panel.tsx
 msgid "Create network"
 msgstr "Create network"
@@ -3435,12 +3653,28 @@ msgid "Customise"
 msgstr "Customise"
 
 #: src/features/visualisation/customise.tsx
+msgid "Customise · {on}"
+msgstr "Customise · {on}"
+
+#: src/features/visualisation/customise.tsx
 msgid "Customise · changed from preset"
 msgstr "Customise · changed from preset"
 
 #: src/features/visualisation/customise.tsx
+msgid "Customise · changed from preset · {on}"
+msgstr "Customise · changed from preset · {on}"
+
+#: src/features/visualisation/customise.tsx
+msgid "Customise, {on}"
+msgstr "Customise, {on}"
+
+#: src/features/visualisation/customise.tsx
 msgid "Customise, changed from its preset"
 msgstr "Customise, changed from its preset"
+
+#: src/features/visualisation/customise.tsx
+msgid "Customise, changed from its preset, {on}"
+msgstr "Customise, changed from its preset, {on}"
 
 #: src/features/networks/time-axis/timesteps.ts
 #: src/features/series/fit.ts
@@ -3477,6 +3711,7 @@ msgstr "default"
 msgid "Default"
 msgstr "Default"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
 #: src/features/components/value-editor.tsx
 #: src/features/runs/option-control.tsx
@@ -3670,8 +3905,13 @@ msgid "Does not contain"
 msgstr "Does not contain"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Does not equal"
 msgstr "Does not equal"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Done"
+msgstr "Done"
 
 #: src/features/networks/export-tray-row.tsx
 #: src/features/series/series-page-download.tsx
@@ -3981,6 +4221,14 @@ msgstr "Empty"
 msgid "Empty network"
 msgstr "Empty network"
 
+#: src/features/visualisation/filters.ts
+msgid "empty text"
+msgstr "empty text"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Empty text"
+msgstr "Empty text"
+
 #: src/features/history/compare-table.tsx
 msgid "End"
 msgstr "End"
@@ -4020,6 +4268,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 
 #: src/features/components/utils.ts
 #: src/features/runs/utils.ts
+#: src/features/series/cell-edits.ts
 msgid "Enter a number."
 msgstr "Enter a number."
 
@@ -4077,6 +4326,7 @@ msgid "Enter true or false."
 msgstr "Enter true or false."
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Equals"
 msgstr "Equals"
 
@@ -4112,6 +4362,10 @@ msgstr "every {type}"
 msgid "Every component needs a name, so it can't be hidden"
 msgstr "Every component needs a name, so it can't be hidden"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "Every filter must match. Switch to any."
+msgstr "Every filter must match. Switch to any."
+
 #: src/features/networks/time-axis/timesteps.ts
 msgid "every minute"
 msgstr "every minute"
@@ -4119,6 +4373,15 @@ msgstr "every minute"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Every unit"
 msgstr "Every unit"
+
+#. placeholder {0}: counted(i18n, row)
+#: src/features/visualisation/filters.ts
+msgid "excluding {0}"
+msgstr "excluding {0}"
+
+#: src/features/visualisation/filters.ts
+msgid "excluding {named}"
+msgstr "excluding {named}"
 
 #: src/features/components/import-dialog.tsx
 msgid "Existing"
@@ -4242,6 +4505,10 @@ msgstr "Fill in the required fields to save."
 msgid "Filter {noun}"
 msgstr "Filter {noun}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "Filter {position}"
+msgstr "Filter {position}"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
 msgstr "Filter input"
@@ -4258,6 +4525,10 @@ msgstr "Filter versions"
 msgid "Filter…"
 msgstr "Filter…"
 
+#: src/features/visualisation/filters.ts
+msgid "Filtered to {list}"
+msgstr "Filtered to {list}"
+
 #: src/features/components/utils.ts
 msgid "Filtered view: {count} of {of} {lower}"
 msgstr "Filtered view: {count} of {of} {lower}"
@@ -4265,6 +4536,18 @@ msgstr "Filtered view: {count} of {of} {lower}"
 #: src/components/data-grid/locale-text.ts
 msgid "Filtering operator"
 msgstr "Filtering operator"
+
+#: src/features/visualisation/customise.tsx
+msgid "Filters"
+msgstr "Filters"
+
+#: src/features/visualisation/customise.tsx
+msgid "Filters need a chart of one component type."
+msgstr "Filters need a chart of one component type."
+
+#: src/features/visualisation/customise.tsx
+msgid "Filters need a value that reads every {one}, not one named component."
+msgstr "Filters need a value that reads every {one}, not one named component."
 
 #: src/features/components/reference-editor.tsx
 msgid "Find a name…"
@@ -4311,6 +4594,10 @@ msgstr "Folders can't be imported. Open it and drop the .nc files inside."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
+
+#: src/features/visualisation/filters.ts
+msgid "for {named}"
+msgstr "for {named}"
 
 #: src/features/expressions/expression-editor.tsx
 msgid "For example {shown}."
@@ -4483,10 +4770,12 @@ msgid "Goes into your draft. {attribute} is left unset; Undo brings the series b
 msgstr "Goes into your draft. {attribute} is left unset; Undo brings the series back."
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Greater than"
 msgstr "Greater than"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Greater than or equal to"
 msgstr "Greater than or equal to"
 
@@ -4681,6 +4970,10 @@ msgstr "in {project} · {when}"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "In use"
+msgstr "In use"
+
 #: src/features/runs/use-failure-words.ts
 msgid "infeasible"
 msgstr "infeasible"
@@ -4744,6 +5037,14 @@ msgstr "Invalid network"
 #: src/features/visualisation/constants.ts
 msgid "Investment cost by carrier"
 msgstr "Investment cost by carrier"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "is any of"
+msgstr "is any of"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "is none of"
+msgstr "is none of"
 
 #: src/features/drafts/store.ts
 msgid "It is kept in this tab only and will be lost if the page reloads. Save it soon."
@@ -4925,10 +5226,12 @@ msgid "Less"
 msgstr "Less"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Less than"
 msgstr "Less than"
 
 #: src/components/data-grid/locale-text.ts
+#: src/features/visualisation/chart-filters.tsx
 msgid "Less than or equal to"
 msgstr "Less than or equal to"
 
@@ -5107,6 +5410,7 @@ msgstr "Loading installed capacity"
 msgid "Loading the map"
 msgstr "Loading the map"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/components/reference-editor.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
@@ -5282,6 +5586,10 @@ msgstr "More ways to add {other}"
 msgid "More ways to create a network"
 msgstr "More ways to create a network"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Most {typeNoun} first"
+msgstr "Most {typeNoun} first"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Move down"
 msgstr "Move down"
@@ -5353,8 +5661,8 @@ msgstr "NaN count"
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
-msgid "Narrow the formula with a selection."
-msgstr "Narrow the formula with a selection."
+msgid "Narrow it with a filter."
+msgstr "Narrow it with a filter."
 
 #: src/features/palette/command-palette.tsx
 msgid "Navigate"
@@ -5479,10 +5787,15 @@ msgstr "Next month"
 msgid "Next page"
 msgstr "Next page"
 
+#: src/features/visualisation/filters.ts
+msgid "no"
+msgstr "no"
+
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/global-constraint-figure.tsx
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
+#: src/features/visualisation/chart-filters.tsx
 msgid "No"
 msgstr "No"
 
@@ -5505,6 +5818,18 @@ msgstr "No {noun} match"
 #: src/features/series/series-page.tsx
 msgid "No {noun} match."
 msgstr "No {noun} match."
+
+#: src/features/visualisation/filters.ts
+msgid "no {one}"
+msgstr "no {one}"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "No {typeNoun} match these filters"
+msgstr "No {typeNoun} match these filters"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "No attribute matches."
+msgstr "No attribute matches."
 
 #: src/features/series/series-page.tsx
 msgid "No attribute of these {noun} takes a series."
@@ -5571,7 +5896,9 @@ msgstr "no longer in {on}"
 msgid "No matching rows"
 msgstr "No matching rows"
 
+#: src/components/set-cells-dialog.tsx
 #: src/features/component-panel/panel-control.tsx
+#: src/features/components/range-column.ts
 #: src/features/components/reference-editor.tsx
 msgid "No name matches."
 msgstr "No name matches."
@@ -5686,9 +6013,17 @@ msgstr "No timestep needs filling."
 msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "No value"
+msgstr "No value"
+
 #: src/features/visualisation/customise.tsx
 msgid "No value matches."
 msgstr "No value matches."
+
+#: src/features/visualisation/filter-values.tsx
+msgid "No values on this network."
+msgstr "No values on this network."
 
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
@@ -5749,6 +6084,18 @@ msgstr "Not a snapshot on this axis."
 #: src/features/constraints/not-applied.tsx
 msgid "Not applied"
 msgstr "Not applied"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Not applied until you choose at least one {noun}"
+msgstr "Not applied until you choose at least one {noun}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Not applied until you choose Yes or No"
+msgstr "Not applied until you choose Yes or No"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Not applied until you enter a number"
+msgstr "Not applied until you enter a number"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
@@ -5840,6 +6187,14 @@ msgstr "Now pick the end day."
 msgid "Now reads: {reads}"
 msgstr "Now reads: {reads}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "number"
+msgstr "number"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "number · {unit}"
+msgstr "number · {unit}"
+
 #: src/features/solve/run-outcome.tsx
 #: src/features/visualisation/run-summary.tsx
 msgid "Objective"
@@ -5849,6 +6204,10 @@ msgstr "Objective"
 msgctxt "snapshot weighting"
 msgid "Objective"
 msgstr "Objective"
+
+#: src/features/visualisation/filters.ts
+msgid "of {value}"
+msgstr "of {value}"
 
 #: src/features/runs/solve-form.tsx
 msgid "off"
@@ -6032,6 +6391,10 @@ msgstr "Option name {number}"
 msgid "Option value {number}"
 msgstr "Option value {number}"
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "or"
+msgstr "or"
+
 #: src/components/data-grid/locale-text.ts
 msgid "OR"
 msgstr "OR"
@@ -6046,6 +6409,10 @@ msgstr "Other"
 #: src/features/palette/command-palette.tsx
 msgid "Other projects"
 msgstr "Other projects"
+
+#: src/features/visualisation/filters.ts
+msgid "other than {value}"
+msgstr "other than {value}"
 
 #: src/features/runs/use-failure-words.ts
 msgid "out of memory"
@@ -6075,6 +6442,10 @@ msgstr "Output of run {0}, version {1}"
 #: src/features/series/series-page.tsx
 msgid "Output of run {0}, version {numberText}"
 msgstr "Output of run {0}, version {numberText}"
+
+#: src/features/visualisation/filters.ts
+msgid "over {value}"
+msgstr "over {value}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "over the {limit} limit"
@@ -6350,6 +6721,10 @@ msgstr "Reading the series…"
 msgid "Reading the time axis…"
 msgstr "Reading the time axis…"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Reading the values…"
+msgstr "Reading the values…"
+
 #: src/features/components/use-delete-components.ts
 msgid "Reading what refers to {label}…"
 msgstr "Reading what refers to {label}…"
@@ -6425,6 +6800,10 @@ msgstr "Remove series"
 #: src/features/series/remove-series-dialog.tsx
 msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Remove the {label} filter"
+msgstr "Remove the {label} filter"
 
 #: src/features/component-panel/series-field.tsx
 msgid "Remove the {label} series"
@@ -6832,6 +7211,18 @@ msgstr "Saving will warn"
 msgid "Search"
 msgstr "Search"
 
+#: src/features/visualisation/filter-values.tsx
+msgid "Search {plural}"
+msgstr "Search {plural}"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Search {total} {plural}"
+msgstr "Search {total} {plural}"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Search attributes"
+msgstr "Search attributes"
+
 #: src/features/map/map-legend.tsx
 msgid "Search carriers"
 msgstr "Search carriers"
@@ -6870,6 +7261,14 @@ msgstr "Search values"
 #: src/features/palette/command-palette.tsx
 msgid "Search…"
 msgstr "Search…"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Select all"
+msgstr "Select all"
+
+#: src/features/visualisation/filter-values.tsx
+msgid "Select all {matched}"
+msgstr "Select all {matched}"
 
 #: src/features/map/map-menu.tsx
 msgid "Select bus"
@@ -7076,10 +7475,6 @@ msgstr "Show fewer"
 #: src/features/map/map-menu.tsx
 msgid "Show in table"
 msgstr "Show in table"
-
-#: src/features/visualisation/chart-data.tsx
-msgid "Show more"
-msgstr "Show more"
 
 #: src/features/components/column-chooser.tsx
 msgid "Show Name (required)"
@@ -7694,6 +8089,14 @@ msgstr "The copy keeps the source’s framework and time axis."
 msgid "The copy was not saved to your draft. Try again once the draft is up to date."
 msgstr "The copy was not saved to your draft. Try again once the draft is up to date."
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "The count could not be read."
+msgstr "The count could not be read."
+
+#: src/features/visualisation/filter-values.tsx
+msgid "The counts could not be read."
+msgstr "The counts could not be read."
+
 #: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo brings it back."
 msgstr "The delete goes to your draft. Undo brings it back."
@@ -8096,6 +8499,10 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
 
+#: src/features/visualisation/filter-values.tsx
+msgid "The values could not be read."
+msgstr "The values could not be read."
+
 #: src/features/solve/run-outcome.tsx
 msgid "the version it wrote"
 msgstr "the version it wrote"
@@ -8246,6 +8653,10 @@ msgstr "This solves v{0}, the current version of {name}."
 #: src/features/series/import-sheet-dialog.tsx
 msgid "This would write {0} values, over the limit of {1}. Leave some columns out."
 msgstr "This would write {0} values, over the limit of {1}. Leave some columns out."
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Through its {through}"
+msgstr "Through its {through}"
 
 #: src/features/components/use-range-writes.tsx
 msgid "Tick"
@@ -8506,6 +8917,10 @@ msgstr "Type to search."
 #: src/features/networks/export-menu-items.tsx
 msgid "Unavailable"
 msgstr "Unavailable"
+
+#: src/features/visualisation/filters.ts
+msgid "under {value}"
+msgstr "under {value}"
 
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
@@ -8853,6 +9268,10 @@ msgstr "What would you like to be able to do?"
 msgid "What's working, or what isn't?"
 msgstr "What's working, or what isn't?"
 
+#: src/features/visualisation/filters.ts
+msgid "where {phrases}"
+msgstr "where {phrases}"
+
 #: src/features/runs/solve-form.tsx
 msgid "Whether the solve started could not be confirmed."
 msgstr "Whether the solve started could not be confirmed."
@@ -8860,6 +9279,10 @@ msgstr "Whether the solve started could not be confirmed."
 #: src/components/chart/time-window.tsx
 msgid "Whole period"
 msgstr "Whole period"
+
+#: src/features/visualisation/filters.ts
+msgid "with {compared}"
+msgstr "with {compared}"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "With == the total is held at the constant for {warnedNames}; a cap needs <=."
@@ -8872,6 +9295,14 @@ msgstr "With == the total is held at the constant; a cap needs <=."
 #: src/features/series/series-page-filters.tsx
 msgid "With a series"
 msgstr "With a series"
+
+#: src/features/visualisation/filters.ts
+msgid "with any {one}"
+msgstr "with any {one}"
+
+#: src/features/visualisation/filters.ts
+msgid "with no {one}"
+msgstr "with no {one}"
 
 #: src/features/series/series-page-filters.tsx
 msgid "With or without"
@@ -8946,12 +9377,21 @@ msgstr "Yearly"
 msgid "Years differ"
 msgstr "Years differ"
 
+#: src/features/visualisation/filters.ts
+msgid "yes"
+msgstr "yes"
+
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/constraints/global-constraint-figure.tsx
 #: src/features/constraints/use-global-constraint-results.ts
 #: src/features/series/series-page-filters.tsx
+#: src/features/visualisation/chart-filters.tsx
 msgid "Yes"
 msgstr "Yes"
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "yes / no"
+msgstr "yes / no"
 
 #: src/features/networks/import-network-panel.tsx
 msgid "You can close this. The import carries on and you will be told when it is done."
