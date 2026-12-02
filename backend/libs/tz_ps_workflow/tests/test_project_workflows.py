@@ -282,6 +282,22 @@ def test_a_rename_to_a_name_the_fluent_api_refuses_moves_nothing(
     assert workflows.get_record(_NAME).version.version_id == first.version.version_id
 
 
+def test_a_rename_onto_a_name_the_module_holds_moves_nothing(
+    workflows: ProjectWorkflows,
+) -> None:
+    """A move writes no version, so the refusal would otherwise come from the save that
+    follows it, by which time the workflow has already moved and the editor's copy names a
+    workflow that no longer exists."""
+    first = workflows.add(_build(), title="First")
+
+    with pytest.raises(ReservedNameError):
+        workflows.rename(_NAME, to_name="base", expected_version_id=first.version.version_id)
+
+    assert workflows.get_record(_NAME).version.version_id == first.version.version_id
+    with pytest.raises(WorkflowNotFoundError):
+        workflows.get_record("base")
+
+
 def test_a_save_of_a_renamed_builder_names_a_workflow_that_does_not_exist(
     workflows: ProjectWorkflows,
 ) -> None:
