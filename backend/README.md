@@ -89,9 +89,12 @@ are set. See [The demo project](../README.md#the-demo-project) for what the proj
 
 ### Where a time series is stored
 
-A series longer than `storage.max_inline_series_length` (512 by default) is written as
-parquet beside the network document; anything shorter stays inline, where it still
-diffs. Lower it to send more to parquet:
+Every series is written as parquet beside the network document, so the document holds the
+topology alone: its components, their constants and curves, the time axis and the rest.
+A constant and a curve are not series and stay in the document whatever their length.
+
+`storage.max_inline_series_length` keeps a series of that length or less in the document
+instead, where it still diffs. It is 0 by default, which keeps none:
 
 ```json
 {"storage": {"max_inline_series_length": 64}}
@@ -99,7 +102,7 @@ diffs. Lower it to send more to parquet:
 
 The setting is read when a network is saved, never when one is read, so changing it
 disturbs nothing already stored — each series takes the new form the next time its
-network is written.
+network is written, and a reader takes a series in either form.
 
 ### Choosing a warehouse backend
 
