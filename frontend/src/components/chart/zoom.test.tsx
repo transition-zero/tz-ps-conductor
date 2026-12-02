@@ -261,20 +261,19 @@ test("a drag over buckets stays inside the current window", async () => {
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 6, length: 42 });
 });
 
-test("Reset zoom has a slot beside the strip before it shows", () => {
+test("the strip has nothing beside it, and Reset zoom shows on the caption row", () => {
 	// Arrange
-	renderChart();
-	const slot = document.querySelector('[data-slot="chart-reset-zoom"]');
+	renderChart({ caption: "Sum of p_set" });
+	const row = screen.getByText("Sum of p_set").parentElement as HTMLElement;
 
 	// Act
 	drag(2, 12);
 
 	// Assert
-	expect(slot).not.toBeNull();
-	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBe(slot);
-	expect(
-		within(slot as HTMLElement).getByRole("button", { name: "Reset zoom" }),
-	).toBeTruthy();
+	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBeNull();
+	expect(screen.getByText("Sum of p_set").parentElement).toBe(row);
+	expect(row.className).toContain("h-6");
+	expect(within(row).getByRole("button", { name: "Reset zoom" })).toBeTruthy();
 });
 
 test("an inline onPlot that sets state does not loop", () => {
