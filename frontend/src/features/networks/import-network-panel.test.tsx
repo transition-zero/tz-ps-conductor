@@ -1382,7 +1382,30 @@ test("a failed import's text can be copied, and shows no fold of its own", async
 	expect(await screen.findByText("Copied.")).toBeVisible();
 });
 
-test("a failed import's toast waits to be closed, so its reason stays in reach", async () => {
+test("a failed import's toast names the network, and neither its problems nor its warnings", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	await startImport();
+	await userEvent.click(
+		screen.getByRole("button", { name: "Continue in background" }),
+	);
+
+	// Act
+	current = refusedContent([REFUSED_LINK_BUS], { warnings: [SKIPPED_ROW] });
+	await poll();
+
+	// Assert
+	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
+	expect(
+		screen.queryByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
+	).toBeNull();
+	expect(screen.queryByRole("button", { name: "1 warning" })).toBeNull();
+	expect(
+		await screen.findByRole("button", { name: "Try another file" }),
+	).toBeVisible();
+});
+
+test("a failed import's toast closes on its own, since the tray keeps its reason", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	await startImport();
@@ -1397,74 +1420,9 @@ test("a failed import's toast waits to be closed, so its reason stays in reach",
 	await act(() => vi.advanceTimersByTimeAsync(30_000));
 
 	// Assert
-	expect(screen.getByText("Couldn't import scigrid-de 2")).toBeVisible();
-});
-
-test("a background import that failed keeps its warnings in its toast", async () => {
-	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	await startImport();
-	await userEvent.click(
-		screen.getByRole("button", { name: "Continue in background" }),
+	await waitFor(() =>
+		expect(screen.queryByText("Couldn't import scigrid-de 2")).toBeNull(),
 	);
-
-	// Act
-	current = refusedContent([REFUSED_LINK_BUS], {
-		warnings: [SKIPPED_ROW],
-	});
-	await poll();
-	await screen.findByText("Couldn't import scigrid-de 2");
-	await userEvent.click(
-		await screen.findByRole("button", { name: "1 warning" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByText(`Carrier: ${SKIPPED_ROW.message}`),
-	).toBeVisible();
-});
-
-test("the toast's problem list takes a drag away from the swipe that closes the toast", async () => {
-	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	await startImport();
-	await userEvent.click(
-		screen.getByRole("button", { name: "Continue in background" }),
-	);
-
-	// Act
-	current = refusedContent([REFUSED_LINK_BUS]);
-	await poll();
-	const title = await screen.findByText("Couldn't import scigrid-de 2");
-
-	// Assert
-	// Base UI starts no swipe from a pointer inside an element marked this way
-	// (`ToastRoot.handlePointerDown`). The mark belongs to the list alone: on the root
-	// it would stop every swipe, so the toast could no longer be swiped away at all.
-	const toast = title.closest("[data-slot='toast']");
-	const line = screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`);
-	expect(line.closest("[data-base-ui-swipe-ignore]")).not.toBeNull();
-	expect(toast?.hasAttribute("data-base-ui-swipe-ignore")).toBe(false);
-	expect(title.closest("[data-base-ui-swipe-ignore]")).toBeNull();
-});
-
-test("a background import that failed lists its problems in its toast", async () => {
-	// Arrange
-	vi.useFakeTimers({ shouldAdvanceTime: true });
-	await startImport();
-	await userEvent.click(
-		screen.getByRole("button", { name: "Continue in background" }),
-	);
-
-	// Act
-	current = refusedContent([REFUSED_LINK_BUS]);
-	await poll();
-
-	// Assert
-	expect(await screen.findByText("Couldn't import scigrid-de 2")).toBeVisible();
-	expect(
-		screen.getByText(`Link 'l0' bus0: ${REFUSED_LINK_BUS.message}`),
-	).toBeVisible();
 });
 
 test("Show in the Importing toast opens the tray, and Open there goes to the network and drops the entry", async () => {

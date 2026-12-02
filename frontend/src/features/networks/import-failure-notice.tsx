@@ -4,6 +4,7 @@ import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/network
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
 import { CopyButton } from "@/features/solve/copy-button";
+import { cn } from "@/lib/utils";
 import {
 	Collapsible,
 	CollapsibleContent,
@@ -32,13 +33,20 @@ function ImportFailureNoticeReason({ imported }: { imported: NetworkImport }) {
 
 /**
  * The warnings the import kept sit in a part that starts closed. It carries no
- * `role="alert"`: a toast root has a role of its own, which would announce it twice.
+ * `role="alert"`: the caller that needs one puts it on the element around this, and a
+ * second role would announce it twice.
  */
-export function ImportFailureNotice({ imported }: { imported: NetworkImport }) {
+export function ImportFailureNotice({
+	imported,
+	className,
+}: {
+	imported: NetworkImport;
+	className?: string;
+}) {
 	const { t } = useLingui();
 	const { warnings } = imported;
 	return (
-		<div className="flex min-w-0 flex-col items-start gap-1.5">
+		<div className={cn("flex min-w-0 flex-col items-start gap-1.5", className)}>
 			<ImportFailureNoticeReason imported={imported} />
 			{warnings.length > 0 && (
 				<Collapsible className="flex w-full min-w-0 flex-col gap-1 text-warning">
