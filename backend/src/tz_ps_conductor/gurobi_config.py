@@ -45,14 +45,15 @@ class GurobiConfig(Config):
         return self
 
 
-def configure_gurobi(config: GurobiConfig) -> None:
+def configure_gurobi(config: GurobiConfig) -> Path | None:
     """Must run before ``PyPSASolver`` is created or anything imports ``gurobipy``. The
     licence variable is set even to a missing licence file, so the file Gurobi reads and
     the file the solve options check are the same one. When ``gurobipy`` cannot be found in
     the package folder, the variable is cleared, so neither another ``gurobipy`` on the
-    path nor an inherited licence is offered."""
+    path nor an inherited licence is offered. Returns the licence file published, or
+    ``None`` when none was."""
     if config.package_path is None or config.licence_file is None:
-        return
+        return None
     package = str(config.package_path)
     if importlib.machinery.PathFinder.find_spec("gurobipy", [package]) is None:
         logger.warning(
@@ -60,7 +61,7 @@ def configure_gurobi(config: GurobiConfig) -> None:
             package,
         )
         os.environ.pop(_LICENCE_FILE_VARIABLE, None)
-        return
+        return None
     sys.path[:] = [package, *(entry for entry in sys.path if entry != package)]
     # os.path, not Path: on Python 3.13 Path.is_file raises under a folder it cannot read.
     if not os.path.isfile(config.licence_file):
@@ -80,3 +81,4 @@ def configure_gurobi(config: GurobiConfig) -> None:
                 config.licence_file,
             )
     os.environ[_LICENCE_FILE_VARIABLE] = str(config.licence_file)
+    return config.licence_file

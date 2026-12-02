@@ -26,6 +26,8 @@ import {
 	type InstallProgress,
 	type InstallResult,
 	installGurobi,
+	isGurobiOffered,
+	parseGurobiFolderName,
 	sweepSolversAtStartUp,
 	sweepSolversFolder,
 	type WheelPin,
@@ -533,6 +535,25 @@ test.describe("sweep", () => {
 		expect(entries(solvers)).toEqual([FOLDER]);
 	});
 
+	test("at start-up keeps every Gurobi folder while the gurobi section or its folder is not the shape the backend reads", () => {
+		for (const gurobi of [
+			{ package_path: 5, licence_file: "~/gurobi.lic" },
+			{ package_path: ["~/solvers"], licence_file: "~/gurobi.lic" },
+			{ package_path: { path: "~/solvers" }, licence_file: "~/gurobi.lic" },
+			"~/solvers",
+		]) {
+			// Arrange
+			makeFolders(FOLDER);
+			writeConfig(JSON.stringify({ gurobi }));
+
+			// Act
+			sweepSolversAtStartUp({}, path.dirname(solvers), solvers);
+
+			// Assert
+			expect(entries(solvers), JSON.stringify(gurobi)).toEqual([FOLDER]);
+		}
+	});
+
 	test("at start-up keeps every Gurobi folder while the config folder cannot be reached", () => {
 		test.skip(windows, "folder permissions");
 		test.skip(process.getuid?.() === 0, "root ignores folder permissions");
@@ -665,4 +686,56 @@ test("pins a wheel for each platform the payload packages, and none for Linux ar
 	expect(gurobiFolderName(GUROBI_PINS["darwin-arm64"] as WheelPin)).toBe(
 		FOLDER,
 	);
+	for (const pin of Object.values(GUROBI_PINS)) {
+		expect(parseGurobiFolderName(gurobiFolderName(pin))).toEqual({
+			version: pin.version,
+			pythonTag: pin.pythonTag,
+		});
+	}
+});
+
+test("reads whether the backend offers Gurobi from the PyPSA solver's allowed values", async () => {
+	// Arrange
+	const answers: Record<string, () => [number, unknown]> = {
+		"/with": () => [
+			200,
+			{ items: [{ name: "solver", allowed_values: ["highs", "gurobi"] }] },
+		],
+		"/without": () => [
+			200,
+			{ items: [{ name: "solver", allowed_values: ["highs"] }] },
+		],
+		"/no-pypsa": () => [404, {}],
+		"/failing": () => [500, {}],
+	};
+	const server = createServer((request, response) => {
+		const prefix = Object.keys(answers).find(
+			(key) => request.url === `${key}/api/frameworks/pypsa/solve-options`,
+		);
+		const [status, body] =
+			prefix === undefined
+				? [418, {}]
+				: (answers[prefix] as () => [number, unknown])();
+		response.writeHead(status, { "content-type": "application/json" });
+		response.end(JSON.stringify(body));
+	});
+	await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+	const origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+	// Act
+	let offered: (boolean | undefined)[];
+	try {
+		offered = await Promise.all(
+			Object.keys(answers).map((prefix) =>
+				isGurobiOffered(`${origin}${prefix}`),
+			),
+		);
+	} finally {
+		await new Promise((resolve) => server.close(resolve));
+	}
+	const closed = await isGurobiOffered(origin);
+
+	// Assert
+	expect(offered).toEqual([true, false, false, undefined]);
+	expect(closed).toBeUndefined();
 });

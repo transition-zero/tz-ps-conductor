@@ -113,13 +113,17 @@ reads `GurobiConfig`. When the section is present and `gurobipy` can be found in
 1. moves `package_path` to the front of `sys.path`;
 2. sets `os.environ["GRB_LICENSE_FILE"]` to `licence_file`, whether or not the licence
    file exists, so the file Gurobi reads and the file the menu checks are always the
-   same.
+   same;
+3. returns that licence path, which the composition root hands to `PyPSASolver` as
+   `SolverDependencies.gurobi_licence_file`. The solve process reads the same path from
+   `GurobiConfig`.
 
-When `gurobipy` cannot be found there, it changes no path and clears `GRB_LICENSE_FILE`,
-so neither another `gurobipy` on the path nor an inherited licence is offered.
+When `gurobipy` cannot be found there, it changes no path, clears `GRB_LICENSE_FILE` and
+returns `None`, so neither another `gurobipy` on the path nor an inherited licence is
+offered.
 
-When the section is absent, the backend changes neither, so an operator can still set
-`GRB_LICENSE_FILE` themselves.
+When the section is absent, the backend changes neither and returns `None`, so Gurobi is
+not offered.
 
 This must happen before `PyPSASolver` is created, and before anything imports `linopy`,
 `pypsa` or `gurobipy`. The builder confirms no import in the composition root or config
@@ -129,15 +133,17 @@ loading reaches them first.
 `gurobipy.Env()`, which passes on the wheel's size-limited licence, and its answer is
 fixed for the process, so a licence file added after start-up would never show. Instead
 `PyPSASolver` reads at creation whether `gurobipy` is importable (`find_spec`), and
-`build_solve_options` offers `gurobi` only when it is importable *and*
-`GRB_LICENSE_FILE` names a file that exists now. Every other solver keeps linopy's
-licensed list. With no `GRB_LICENSE_FILE`, Gurobi is not offered. The check is one
-`os.path.isfile` per build, so a licence file that goes or comes shows at the next
+`build_solve_options` offers `gurobi` only when it is importable *and* the
+`gurobi_licence_file` it was given names a file that exists now. The solver never reads the
+environment. Every other solver keeps linopy's licensed list; if linopy's licence check is
+unavailable, they are all offered. With no `gurobi_licence_file`, Gurobi is not offered. The
+check is one `os.path.isfile` per build, so a licence file that goes or comes shows at the next
 build, with no restart. An invalid or expired licence is offered and fails the solve with
 Gurobi's own error.
 
 Update the `SolveOptionsBuilder.build_solve_options` docstring in `tz_ps_ports`: it reads
-the machine once, at creation, except for a check that a file exists.
+the machine once, at creation, may check whether a path it already holds exists, and must
+not probe a solver.
 
 **Preload.** `tz_ps_solver_pypsa.solve`, the solve runtime a solve child imports before
 its memory limit applies, imports `gurobipy` when it is importable, so Gurobi's library
@@ -217,7 +223,11 @@ Gurobi        14.0.0 · /Users/me/gurobi.lic          [Change licence…] [Remov
 - **Change licence…** opens a file dialog and stages a new `licence_file`.
 - **Remove** stages removing the `gurobi` section. After a successful save, the
   folder is deleted. On a rollback, it stays.
-- The row says the licence file is missing when it is. The window checks that itself.
+- The row asks the running server whether it offers Gurobi: `gurobi` is in the solver's
+  allowed values from `GET /api/frameworks/pypsa/solve-options`. When it is not, the row
+  says so, and says the licence file is missing when it is. While the server does not
+  answer, or a saved Gurobi change waits for its restart, the row gives no answer of its
+  own beyond a missing licence file.
 - When the installed folder is not the pinned version (after an app update that changes
   the pin), the row offers **Update Gurobi**, which installs the pinned wheel, stages the
   new `package_path`, and deletes the old folder after the save.

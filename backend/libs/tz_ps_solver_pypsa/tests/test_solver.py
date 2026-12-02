@@ -156,8 +156,12 @@ def test_a_commitment_cost_series_reaches_the_runtime_network(
     assert list(held.index) == ["t0", "t1", "t2"]
 
 
-def _solver() -> PyPSASolver:
-    return PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
+def _solver(gurobi_licence_file: Path | None = None) -> PyPSASolver:
+    return PyPSASolver(
+        SolverDependencies(
+            object_store=InMemoryObjectStore(), gurobi_licence_file=gurobi_licence_file
+        )
+    )
 
 
 def _request_for(model: NetworkModel) -> SolveRequest:
@@ -1374,9 +1378,6 @@ def test_the_run_log_keeps_the_pypsa_warnings_a_ui_user_can_act_on(
     assert log.count(LogSource.PYPSA, component) > 0
 
 
-_GUROBI_LICENCE_VARIABLE = "GRB_LICENSE_FILE"
-
-
 @requires_pypsa
 def test_the_solver_offers_exactly_the_solvers_installed_here_but_gurobi_without_its_licence(
     monkeypatch: pytest.MonkeyPatch,
@@ -1384,7 +1385,6 @@ def test_the_solver_offers_exactly_the_solvers_installed_here_but_gurobi_without
     # Arrange
     import linopy
 
-    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE, raising=False)
     declared = Framework.get(FRAMEWORK_NAME).solve_options
 
     # Act
@@ -1448,10 +1448,9 @@ def _put_gurobipy_on_path(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> No
     monkeypatch.syspath_prepend(str(package.parent))
 
 
-def _write_licence(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def _write_licence(tmp_path: Path) -> Path:
     licence = tmp_path / "gurobi.lic"
     licence.write_text("LICENSEID=1\n", encoding="utf-8")
-    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, str(licence))
     return licence
 
 
@@ -1465,11 +1464,11 @@ def test_gurobi_is_offered_while_importable_and_its_licence_file_exists(
 ) -> None:
     # Arrange
     _put_gurobipy_on_path(monkeypatch, tmp_path)
-    _write_licence(monkeypatch, tmp_path)
+    licence = _write_licence(tmp_path)
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
 
     # Act
-    offered = _list_offered_solvers(_solver())
+    offered = _list_offered_solvers(_solver(licence))
 
     # Assert
     assert offered == ("gurobi", "highs")
@@ -1480,7 +1479,6 @@ def test_gurobi_is_not_offered_on_linopys_word_alone(
 ) -> None:
     # Arrange
     _put_gurobipy_on_path(monkeypatch, tmp_path)
-    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE, raising=False)
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
 
     # Act
@@ -1495,9 +1493,9 @@ def test_the_offer_of_gurobi_follows_its_licence_file_between_two_builds(
 ) -> None:
     # Arrange
     _put_gurobipy_on_path(monkeypatch, tmp_path)
-    licence = _write_licence(monkeypatch, tmp_path)
+    licence = _write_licence(tmp_path)
     _install_solvers(monkeypatch, installed=("highs",), licensed=("highs",))
-    solver = _solver()
+    solver = _solver(licence)
 
     # Act
     licence.unlink()
@@ -1509,16 +1507,31 @@ def test_the_offer_of_gurobi_follows_its_licence_file_between_two_builds(
     assert (without, restored) == (("highs",), ("gurobi", "highs"))
 
 
+def test_the_solver_is_created_and_offers_the_installed_solvers_without_linopys_licence_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    from linopy import solvers
+
+    _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
+    monkeypatch.delattr(solvers, "check_solver_licenses")
+
+    # Act
+    offered = _list_offered_solvers(_solver())
+
+    # Assert
+    assert offered == ("highs",)
+
+
 def test_a_folder_is_not_a_gurobi_licence_file(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
     _put_gurobipy_on_path(monkeypatch, tmp_path)
-    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, str(tmp_path))
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
 
     # Act
-    offered = _list_offered_solvers(_solver())
+    offered = _list_offered_solvers(_solver(tmp_path))
 
     # Assert
     assert offered == ("highs",)
@@ -1534,11 +1547,11 @@ def test_gurobi_is_not_offered_when_gurobipy_cannot_be_imported(
         return None if name == "gurobipy" else find_spec(name, package)
 
     monkeypatch.setattr(importlib.util, "find_spec", find_spec_without_gurobipy)
-    _write_licence(monkeypatch, tmp_path)
+    licence = _write_licence(tmp_path)
     _install_solvers(monkeypatch, installed=("gurobi", "highs"), licensed=("gurobi", "highs"))
 
     # Act
-    offered = _list_offered_solvers(_solver())
+    offered = _list_offered_solvers(_solver(licence))
 
     # Assert
     assert offered == ("highs",)
@@ -1549,7 +1562,6 @@ def test_no_licence_is_probed_when_gurobi_is_the_only_solver_installed(
 ) -> None:
     # Arrange
     probed = _install_solvers(monkeypatch, installed=("gurobi",), licensed=("gurobi",))
-    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE, raising=False)
 
     # Act
     offered = _list_offered_solvers(_solver())
@@ -1571,13 +1583,20 @@ class Env:
 """
 
 _LIST_THE_OFFERED_SOLVERS = """
+import os
+from pathlib import Path
+
 from tz_ps_models import Framework
 from tz_ps_ports import SolverDependencies
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_solver_pypsa.solver import PyPSASolver
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
-solver = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
+solver = PyPSASolver(
+    SolverDependencies(
+        object_store=InMemoryObjectStore(), gurobi_licence_file=Path(os.environ["LICENCE_FILE"])
+    )
+)
 declared = Framework.get(FRAMEWORK_NAME).solve_options
 print(",".join(solver.build_solve_options(declared).get_option("solver").allowed_values))
 """
@@ -1599,7 +1618,7 @@ def test_creating_the_solver_and_listing_its_options_never_touches_gurobipy(
     environment = {
         **os.environ,
         "PYTHONPATH": str(package.parent),
-        _GUROBI_LICENCE_VARIABLE: str(licence),
+        "LICENCE_FILE": str(licence),
     }
 
     # Act

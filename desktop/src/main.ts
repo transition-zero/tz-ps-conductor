@@ -27,6 +27,7 @@ import {
 	findGurobiPin,
 	GUROBI_STAND_IN_VARIABLE,
 	installGurobi,
+	isGurobiOffered,
 	removeGurobiFolder,
 	SOLVERS_FOLDER,
 	sweepSolversAtStartUp,
@@ -275,6 +276,10 @@ function run(): void {
 			backendOrigin === undefined
 				? undefined
 				: await countRunsInProgress(backendOrigin),
+		offersGurobi: async () =>
+			backendOrigin === undefined
+				? undefined
+				: await isGurobiOffered(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
 		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
@@ -793,7 +798,8 @@ function gurobiOptions(
 	installation: { resourcesPath: string; platform: NodeJS.Platform },
 	solversFolder: string,
 ): GurobiOptions {
-	// Never in a release: it skips the hash check. CI runs the tests on a packaged build.
+	// Not in a release, unless CI is set: the stand-in skips the hash check. CI runs the
+	// tests on a packaged build.
 	const standIn =
 		app.isPackaged && !process.env.CI
 			? undefined

@@ -65,10 +65,14 @@ def test_the_section_puts_the_package_first_on_the_import_path_and_names_the_lic
     )
 
     # Act
-    configure_gurobi(config)
+    published = configure_gurobi(config)
 
     # Assert
-    assert (sys.path[0], os.environ[_LICENCE_VARIABLE]) == (str(package), str(licence))
+    assert (sys.path[0], os.environ[_LICENCE_VARIABLE], published) == (
+        str(package),
+        str(licence),
+        licence,
+    )
 
 
 def test_a_missing_package_folder_leaves_gurobi_out_with_a_warning(
@@ -89,9 +93,10 @@ def test_a_missing_package_folder_leaves_gurobi_out_with_a_warning(
 
     # Act
     with caplog.at_level(logging.WARNING, logger="tz_ps_conductor.gurobi_config"):
-        configure_gurobi(config)
+        published = configure_gurobi(config)
 
     # Assert
+    assert published is None
     assert (str(missing) in sys.path, _LICENCE_VARIABLE in os.environ) == (False, False)
     assert [record.levelno for record in caplog.records if str(missing) in record.message] == [
         logging.WARNING
@@ -114,8 +119,11 @@ def test_a_missing_package_folder_leaves_another_gurobipy_and_an_inherited_licen
         tmp_path,
         {"package_path": str(tmp_path / "gurobipy-removed"), "licence_file": str(licence)},
     )
-    configure_gurobi(config)
-    solver = PyPSASolver(SolverDependencies(object_store=InMemoryObjectStore()))
+    solver = PyPSASolver(
+        SolverDependencies(
+            object_store=InMemoryObjectStore(), gurobi_licence_file=configure_gurobi(config)
+        )
+    )
 
     # Act
     offered = solver.build_solve_options(Framework.get(FRAMEWORK_NAME).solve_options)

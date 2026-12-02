@@ -55,6 +55,10 @@ class SolverDependencies:
     """How often a solver that collects its output passes the new lines to
     ``SolveRequest.log``."""
 
+    gurobi_licence_file: Path | None = None
+    """The Gurobi licence file this process published for ``gurobipy``, and ``None`` when
+    it published none, in which case Gurobi is not offered."""
+
 
 class SolverLog(Protocol):
     def write(self, lines: Sequence[LogLine]) -> None:
@@ -276,8 +280,8 @@ class SolveOptionsBuilder(Protocol):
 
     def build_solve_options(self, declared: SolveOptions) -> SolveOptions:
         """``declared`` narrowed to what this machine can honour, such as the solvers
-        licensed there. Called per request, so it must read the machine once, at creation,
-        except for a check that a file exists, such as a licence file."""
+        licensed there. Called per request, so it must read the machine once, at creation. It
+        may check whether a path it already holds exists, and it must not probe a solver."""
         ...
 
 

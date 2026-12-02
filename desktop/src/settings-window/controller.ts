@@ -19,11 +19,12 @@ import {
 	validateSettings,
 	writeConfigDocument,
 } from "../config-document.ts";
-import type {
-	InstallOptions,
-	InstallProgress,
-	InstallResult,
-	WheelPin,
+import {
+	type InstallOptions,
+	type InstallProgress,
+	type InstallResult,
+	parseGurobiFolderName,
+	type WheelPin,
 } from "../gurobi.ts";
 import { ROOT_VARIABLE, readStorageRoot } from "../settings.ts";
 import {
@@ -41,6 +42,7 @@ import {
 } from "../supervisor.ts";
 import type {
 	FileManager,
+	GurobiOffer,
 	GurobiView,
 	Pending,
 	PendingListener,
@@ -51,8 +53,8 @@ import type {
 	StorageView,
 } from "./bridge.ts";
 
-/** The keys the window has a control for. A save is refused on an error in one of
- * these, or in a key it changes; a bad hand edit elsewhere is left to the rollback. */
+/** A save is refused on an error in one of these, or in a key it changes, and in both
+ * Gurobi keys when it changes either; a bad hand edit elsewhere is left to the rollback. */
 const SHOWN_KEYS: readonly OwnedKey[] = [
 	"storage.root_path",
 	"storage.warehouse_kind",
@@ -68,6 +70,9 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"durable.max_attempts",
 	"durable.backoff_seconds",
 	"durable.backoff_rate",
+];
+
+const GUROBI_KEYS: readonly OwnedKey[] = [
 	"gurobi.package_path",
 	"gurobi.licence_file",
 ];
@@ -110,6 +115,9 @@ export interface SettingsControllerOptions {
 	readonly backend: RestartableBackend;
 	/** Runs queued or running; `undefined` while the backend is down. */
 	countRuns(): Promise<number | undefined>;
+	/** Whether the running backend accepts Gurobi as a solver; `undefined` while it is
+	 * down. */
+	offersGurobi(): Promise<boolean | undefined>;
 	/** Whether the backend finds a git with no `storage.warehouse_settings.git_path`. */
 	isGitInstalled(): boolean;
 	readonly gurobi?: GurobiOptions;
@@ -152,7 +160,7 @@ export class SettingsController {
 		this.#options = options;
 	}
 
-	view(): SettingsView {
+	async view(): Promise<SettingsView> {
 		const { env, home, machine, platform } = this.#options;
 		const source = readConfigSource(env, home);
 		const access =
@@ -174,7 +182,7 @@ export class SettingsController {
 				gitFound: this.#options.isGitInstalled(),
 			},
 			fileManager: FILE_MANAGERS[platform] ?? "Files",
-			gurobi: this.#gurobiView(readOwnedSettings(document)),
+			gurobi: await this.#gurobiView(readOwnedSettings(document)),
 			...(this.#pending === undefined ? {} : { pending: this.#pending.shown }),
 		};
 	}
@@ -281,20 +289,17 @@ export class SettingsController {
 	}
 
 	/** Refused unless Gurobi is installed at a version other than the pinned one. */
-	updateGurobi(
+	async updateGurobi(
 		onProgress: (progress: InstallProgress) => void,
 		signal: AbortSignal,
 	): Promise<InstallResult> {
-		const { gurobi } = this.view();
+		const { gurobi } = await this.view();
 		if (
 			gurobi.kind !== "managed" ||
 			gurobi.installedVersion === undefined ||
 			gurobi.installedVersion === gurobi.pinnedVersion
 		) {
-			return Promise.resolve({
-				outcome: "refused",
-				message: "Gurobi is not out of date",
-			});
+			return { outcome: "refused", message: "Gurobi is not out of date" };
 		}
 		return this.installGurobi(onProgress, signal);
 	}
@@ -463,14 +468,13 @@ export class SettingsController {
 			: { ...gurobi, pin: gurobi.pin, python: gurobi.python };
 	}
 
-	#gurobiView(settings: OwnedSettings): GurobiView {
-		const { home } = this.#options;
+	async #gurobiView(settings: OwnedSettings): Promise<GurobiView> {
+		const { home, platform } = this.#options;
 		const installable = this.#installable();
 		const packagePath = settings["gurobi.package_path"];
 		const licence = settings["gurobi.licence_file"];
-		const licenceFound =
-			typeof licence === "string" &&
-			isFile(expandHome(licence, home, this.#options.platform));
+		const applyFirst =
+			this.#pending === undefined ? {} : { applyFirst: true as const };
 		if (packagePath === undefined && licence === undefined) {
 			return installable === undefined
 				? { kind: "unavailable" }
@@ -478,28 +482,48 @@ export class SettingsController {
 						kind: "managed",
 						pinnedVersion: installable.pin.version,
 						installedVersion: undefined,
+						offered: await this.#gurobiOffer(),
 						licenceFound: false,
-						...(this.#pending === undefined
-							? {}
-							: { applyFirst: true as const }),
+						...applyFirst,
 					};
 		}
-		const installed =
-			installable === undefined || typeof packagePath !== "string"
+		const offered = await this.#gurobiOffer();
+		const licenceFound =
+			typeof licence === "string" &&
+			isFile(expandHome(licence, home, platform));
+		const folder =
+			typeof packagePath === "string"
+				? expandHome(packagePath, home, platform)
+				: undefined;
+		const version =
+			installable === undefined || folder === undefined
 				? undefined
-				: installedVersion(
-						installable.solversFolder,
-						expandHome(packagePath, home, this.#options.platform),
-					);
-		return installable === undefined || installed === undefined
-			? { kind: "hand-set", licenceFound }
+				: folderVersion(installable.solversFolder, folder);
+		return installable === undefined ||
+			folder === undefined ||
+			version === undefined
+			? { kind: "hand-set", offered, licenceFound }
 			: {
 					kind: "managed",
 					pinnedVersion: installable.pin.version,
-					installedVersion: installed,
+					installedVersion: isFolder(folder) ? version : undefined,
+					offered,
 					licenceFound,
-					...(this.#pending === undefined ? {} : { applyFirst: true as const }),
+					...applyFirst,
 				};
+	}
+
+	/** A saved Gurobi change that waits for its restart is not yet what the backend
+	 * answers for. */
+	async #gurobiOffer(): Promise<GurobiOffer> {
+		if (this.#pending?.keys.some((key) => GUROBI_KEYS.includes(key))) {
+			return "pending";
+		}
+		let offered: boolean | undefined;
+		try {
+			offered = await this.#options.offersGurobi();
+		} catch {}
+		return offered === undefined ? "unreachable" : offered ? "yes" : "no";
 	}
 
 	/** The installed folder `changes` moves the document away from. A folder set by hand
@@ -520,7 +544,7 @@ export class SettingsController {
 		const folder = path.resolve(
 			expandHome(old, this.#options.home, this.#options.platform),
 		);
-		return installedVersion(gurobi.solversFolder, folder) === undefined
+		return folderVersion(gurobi.solversFolder, folder) === undefined
 			? []
 			: [folder];
 	}
@@ -612,6 +636,11 @@ export class SettingsController {
 			all["storage.warehouse_settings.git_path"] = gitError;
 		}
 		const checked = new Set([...SHOWN_KEYS, ...keysOf(changes)]);
+		if (GUROBI_KEYS.some((key) => checked.has(key))) {
+			for (const key of GUROBI_KEYS) {
+				checked.add(key);
+			}
+		}
 		return Object.fromEntries(
 			Object.entries(all).filter(([key]) => checked.has(key as OwnedKey)),
 		);
@@ -676,16 +705,24 @@ function isFile(file: string): boolean {
 	}
 }
 
+function isFolder(folder: string): boolean {
+	try {
+		return statSync(folder).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
 /** The version in the name of `folder`, when it is a direct child of the solvers folder
- * that an install makes, and otherwise `undefined`. Links are followed, so a path that
- * reaches the folder another way still matches. */
-function installedVersion(
+ * that an install makes, and otherwise `undefined`; whether it exists is not checked.
+ * Links are followed, so a path that reaches the folder another way still matches. */
+function folderVersion(
 	solversFolder: string,
 	folder: string,
 ): string | undefined {
 	const resolved = path.resolve(folder);
 	return canonical(path.dirname(resolved)) === canonical(solversFolder)
-		? /^gurobipy-(.+)-cp\d+$/.exec(path.basename(resolved))?.[1]
+		? parseGurobiFolderName(path.basename(resolved))?.version
 		: undefined;
 }
 

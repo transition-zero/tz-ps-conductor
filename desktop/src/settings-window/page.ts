@@ -80,6 +80,9 @@ let shownEndpoint = "";
  * `undefined` is removed. */
 let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
 let stagedBeforeRemove: typeof stagedGurobi = {};
+/** The document's Gurobi keys before a save wrote the staged ones, so the staged keys
+ * survive the save's rollback. */
+let gurobiBeforeSave: GurobiKeys | undefined;
 let gurobiBusy = false;
 let gurobiProgress: InstallProgress | undefined;
 let checked: SettingsCheck | undefined;
@@ -87,6 +90,17 @@ let checks = 0;
 let saving = false;
 
 type GurobiKey = "gurobi.package_path" | "gurobi.licence_file";
+type GurobiKeys = Pick<OwnedSettings, GurobiKey>;
+const GUROBI_KEYS: readonly GurobiKey[] = [
+	"gurobi.package_path",
+	"gurobi.licence_file",
+];
+const LICENCE_MISSING = "The licence file is missing. Gurobi is not offered.";
+const NOT_OFFERED = "Gurobi is not offered.";
+
+function sameGurobiKeys(one: GurobiKeys, other: GurobiKeys): boolean {
+	return GUROBI_KEYS.every((key) => one[key] === other[key]);
+}
 
 function shownGurobi(key: GurobiKey): string | null | undefined {
 	return Object.hasOwn(stagedGurobi, key)
@@ -391,10 +405,25 @@ function renderGurobi(readOnly: boolean): void {
 					gurobi.applyFirst === true &&
 					(id === "add-gurobi" || id === "update-gurobi")));
 	}
+	const staged = GUROBI_KEYS.some(
+		(key) =>
+			Object.hasOwn(stagedGurobi, key) &&
+			stagedGurobi[key] !== view.settings[key],
+	);
+	const offered = staged ? "pending" : gurobi.offered;
 	const licenceFound =
 		licence !== view.settings["gurobi.licence_file"] || gurobi.licenceFound;
-	element("gurobi-note").hidden =
-		!(installed || gurobi.kind === "hand-set") || licenceFound;
+	const note =
+		!(installed || gurobi.kind === "hand-set") || offered === "yes"
+			? undefined
+			: !licenceFound
+				? LICENCE_MISSING
+				: offered === "no"
+					? NOT_OFFERED
+					: undefined;
+	const noteElement = element("gurobi-note");
+	noteElement.hidden = note === undefined;
+	noteElement.textContent = note ?? "";
 	const errors = checked?.errors ?? {};
 	showMessage(
 		"gurobi-control",
@@ -497,13 +526,20 @@ async function load(): Promise<void> {
 	const { settings, machine } = view;
 	const { storage, fileManager, access } = view;
 	chosenFolder = undefined;
-	if (
-		before === undefined ||
-		before.settings["gurobi.package_path"] !==
-			settings["gurobi.package_path"] ||
-		before.settings["gurobi.licence_file"] !== settings["gurobi.licence_file"]
-	) {
+	if (before === undefined) {
 		stagedGurobi = {};
+	} else if (!sameGurobiKeys(before.settings, settings)) {
+		const rolledBack =
+			gurobiBeforeSave !== undefined &&
+			sameGurobiKeys(settings, gurobiBeforeSave);
+		if (sameGurobiKeys(settings, { ...before.settings, ...stagedGurobi })) {
+			gurobiBeforeSave = before.settings;
+		} else {
+			gurobiBeforeSave = undefined;
+			if (!rolledBack) {
+				stagedGurobi = {};
+			}
+		}
 	}
 	const fixedBy = element("fixed-by");
 	fixedBy.hidden = storage.fixedBy === undefined;

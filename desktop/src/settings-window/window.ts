@@ -52,7 +52,10 @@ export class SettingsWindow {
 			};
 		ipcMain.handle(
 			"settings:view",
-			fromPage(() => ({ ...controller.view(), productTips: productTips.isOn })),
+			fromPage(async () => ({
+				...(await controller.view()),
+				productTips: productTips.isOn,
+			})),
 		);
 		ipcMain.handle(
 			"settings:set-product-tips",
@@ -87,7 +90,7 @@ export class SettingsWindow {
 		ipcMain.handle(
 			"settings:open-file",
 			fromPage(async () => {
-				const { access } = controller.view();
+				const { access } = await controller.view();
 				if (access.kind !== "inline") {
 					await shell.openPath(access.path);
 				}

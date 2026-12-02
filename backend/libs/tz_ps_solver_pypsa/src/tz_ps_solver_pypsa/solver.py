@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import logging
 import os
 import sys
 
@@ -28,8 +29,9 @@ from tz_ps_solver_support import openblas_core
 
 from tz_ps_solver_pypsa._solve_log import discard_left_scratch_files
 
+logger = logging.getLogger(__name__)
+
 _GUROBI = "gurobi"
-_GUROBI_LICENCE_FILE_VARIABLE = "GRB_LICENSE_FILE"
 
 
 def _is_pypsa_importable() -> bool:
@@ -54,8 +56,15 @@ def _read_licensed_solvers() -> tuple[str, ...]:
     if not names:
         # No names probes every installed solver, Gurobi included.
         return ()
-    statuses = solvers.check_solver_licenses(*names)
-    return tuple(name for name in names if statuses[name].ok)
+    try:
+        statuses = solvers.check_solver_licenses(*names)
+        return tuple(name for name in names if statuses[name].ok)
+    except (AttributeError, TypeError, KeyError):
+        logger.warning(
+            "linopy's licence check is unavailable; offering every installed solver but Gurobi",
+            exc_info=True,
+        )
+        return tuple(names)
 
 
 def _read_accepted_highs_algorithms() -> tuple[str, ...]:
@@ -91,6 +100,7 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         # processes share, so nothing is swept there.
         if self._limits is not None:
             discard_left_scratch_files(self._limits.spill_directory)
+        self._gurobi_licence_file = dependencies.gurobi_licence_file
         self._licensed_solvers = _read_licensed_solvers()
         self._is_gurobi_installed = _is_gurobipy_importable()
         self._highs_algorithms = _read_accepted_highs_algorithms()
@@ -110,8 +120,11 @@ class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         return narrowed
 
     def _list_offered_solvers(self) -> tuple[str, ...]:
-        licence = os.environ.get(_GUROBI_LICENCE_FILE_VARIABLE, "")
-        if self._is_gurobi_installed and os.path.isfile(licence):
+        if (
+            self._is_gurobi_installed
+            and self._gurobi_licence_file is not None
+            and os.path.isfile(self._gurobi_licence_file)
+        ):
             return (_GUROBI, *self._licensed_solvers)
         return self._licensed_solvers
 

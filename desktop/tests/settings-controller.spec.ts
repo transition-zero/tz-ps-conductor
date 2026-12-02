@@ -70,6 +70,7 @@ function control({
 	trial = LISTENING,
 	gitInstalled = true,
 	gurobi,
+	offered = () => true,
 	platform = process.platform,
 }: {
 	env?: NodeJS.ProcessEnv;
@@ -81,6 +82,8 @@ function control({
 	trial?: TrialStart;
 	gitInstalled?: boolean;
 	gurobi?: GurobiOptions;
+	/** Undefined while the backend is down. */
+	offered?: () => boolean | undefined;
 	platform?: NodeJS.Platform;
 } = {}) {
 	const calls: string[] = [];
@@ -103,6 +106,7 @@ function control({
 			},
 		},
 		countRuns: async () => (typeof runs === "function" ? await runs() : runs),
+		offersGurobi: async () => offered(),
 		isGitInstalled: () => gitInstalled,
 		...(gurobi === undefined ? {} : { gurobi }),
 		onApplying: () => calls.push("applying"),
@@ -117,13 +121,13 @@ function polls(count: number): Promise<void> {
 	return new Promise((resolve) => setTimeout(resolve, count * POLL_MS));
 }
 
-test("shows the document's settings over the defaults, and the machine, from a file it may write", () => {
+test("shows the document's settings over the defaults, and the machine, from a file it may write", async () => {
 	// Arrange
 	writeConfig({ durable: { worker_concurrency: 3 }, other: { kept: true } });
 	const { controller } = control({ platform: "darwin" });
 
 	// Act
-	const view = controller.view();
+	const view = await controller.view();
 
 	// Assert
 	expect(view).toEqual({
@@ -144,7 +148,7 @@ test("shows the document's settings over the defaults, and the machine, from a f
 	});
 });
 
-test("shows inline settings as read-only", () => {
+test("shows inline settings as read-only", async () => {
 	// Arrange
 	const { controller } = control({
 		env: {
@@ -153,21 +157,21 @@ test("shows inline settings as read-only", () => {
 	});
 
 	// Act
-	const view = controller.view();
+	const view = await controller.view();
 
 	// Assert
 	expect(view.access).toEqual({ kind: "inline" });
 	expect(view.settings["durable.worker_concurrency"]).toBe(3);
 });
 
-test("shows an unreadable file as read-only, with its error and the defaults", () => {
+test("shows an unreadable file as read-only, with its error and the defaults", async () => {
 	// Arrange
 	mkdirSync(path.dirname(configFile()), { recursive: true });
 	writeFileSync(configFile(), "{ not json");
 	const { controller } = control();
 
 	// Act
-	const view = controller.view();
+	const view = await controller.view();
 
 	// Assert
 	expect(view.access).toMatchObject({ kind: "unreadable", path: configFile() });
@@ -374,15 +378,16 @@ test("names the changed settings, in a sentence for how the server stopped, when
 	]);
 });
 
-test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", () => {
+test("shows the folder the document names, and the folder TZ_PS_CONDUCTOR_DESKTOP_ROOT fixes", async () => {
 	// Arrange
 	writeConfig({ storage: { root_path: "~/elsewhere" } });
 	const fixed = path.join(scratch, "fixed");
 
 	// Act
-	const named = control().controller.view().storage;
-	const pinned = control({ env: { [ROOT_VARIABLE]: fixed } }).controller.view()
-		.storage;
+	const named = (await control().controller.view()).storage;
+	const pinned = (
+		await control({ env: { [ROOT_VARIABLE]: fixed } }).controller.view()
+	).storage;
 
 	// Assert
 	expect(named).toEqual({
@@ -582,7 +587,7 @@ test("Apply when they finish writes the file, does not restart, and shows the se
 		durable: { worker_concurrency: 3 },
 	});
 	expect(calls).toEqual([]);
-	expect(controller.view().pending).toEqual(waiting);
+	expect((await controller.view()).pending).toEqual(waiting);
 });
 
 test("restarts the backend once, with the new document, when no solve is queued or running", async () => {
@@ -602,7 +607,7 @@ test("restarts the backend once, with the new document, when no solve is queued 
 	expect(calls).toEqual(["applying", "stop", "start trial"]);
 	expect(started).toEqual([{ durable: { worker_concurrency: 3 } }]);
 	expect(pending.at(-1)).toEqual([undefined, { outcome: "applied" }]);
-	expect(controller.view().pending).toBeUndefined();
+	expect((await controller.view()).pending).toBeUndefined();
 });
 
 test("a second save while waiting replaces the pending document, and one restart follows", async () => {
@@ -655,7 +660,7 @@ test("waits for the backend while it is down, and restarts once it is up with no
 
 	// Assert
 	await expect
-		.poll(() => controller.view().pending)
+		.poll(async () => (await controller.view()).pending)
 		.toEqual({ waitingFor: "backend" });
 	expect(pending.at(-1)).toEqual([{ waitingFor: "backend" }, undefined]);
 	await polls(4);
@@ -677,7 +682,7 @@ test("a quit drops the pending restart", async () => {
 
 	// Assert
 	expect(calls).toEqual([]);
-	expect(controller.view().pending).toBeUndefined();
+	expect((await controller.view()).pending).toBeUndefined();
 	expect(readConfig()).toEqual({ durable: { worker_concurrency: 3 } });
 });
 
@@ -742,7 +747,7 @@ test("Save and restart while waiting restarts at once, and drops the pending res
 	});
 	expect(readConfig()).toEqual({ other: { kept: true } });
 	expect(calls).toEqual(["applying", "stop", "start trial", "start"]);
-	expect(controller.view().pending).toBeUndefined();
+	expect((await controller.view()).pending).toBeUndefined();
 });
 
 test("a pending restart starts on the file as it stands, without writing it again", async () => {
@@ -848,7 +853,7 @@ test("refuses a git program path that is not a program, before saving", async ()
 	expect(calls).toEqual([]);
 });
 
-test("refuses version history turned on with no git, and leaves the backend's own fallback alone", () => {
+test("refuses version history turned on with no git, and leaves the backend's own fallback alone", async () => {
 	// Arrange
 	writeConfig({ storage: { warehouse_kind: "NON_VERSIONED" } });
 	const { controller } = control({ gitInstalled: false });
@@ -865,7 +870,7 @@ test("refuses version history turned on with no git, and leaves the backend's ow
 			"Git is not installed. Install git, or choose the program.",
 	});
 	expect(untouched.errors).toEqual({});
-	expect(fallback.view().storage.gitFound).toBe(false);
+	expect((await fallback.view()).storage.gitFound).toBe(false);
 });
 
 const PIN: WheelPin = {
@@ -918,13 +923,15 @@ function writeGurobiConfig(packagePath: string, licence: string) {
 	});
 }
 
-test("shows Gurobi as unavailable with no pin for the platform, or no payload Python", () => {
+test("shows Gurobi as unavailable with no pin for the platform, or no payload Python", async () => {
 	// Arrange
 	const noPin = control({ gurobi: gurobiSupport({ pin: undefined }) });
 	const noPython = control({ gurobi: gurobiSupport({ python: undefined }) });
 
 	// Act
-	const views = [noPin, noPython].map(({ controller }) => controller.view());
+	const views = await Promise.all(
+		[noPin, noPython].map(({ controller }) => controller.view()),
+	);
 
 	// Assert
 	expect(views.map((view) => view.gurobi)).toEqual([
@@ -933,12 +940,12 @@ test("shows Gurobi as unavailable with no pin for the platform, or no payload Py
 	]);
 });
 
-test("shows Gurobi as not added, with the pinned version, when the document has no section", () => {
+test("shows Gurobi as not added, with the pinned version, when the document has no section", async () => {
 	// Arrange
 	const { controller } = control({ gurobi: gurobiSupport() });
 
 	// Act
-	const { gurobi } = controller.view();
+	const { gurobi } = await controller.view();
 
 	// Assert
 	expect(gurobi).toMatchObject({
@@ -948,20 +955,21 @@ test("shows Gurobi as not added, with the pinned version, when the document has 
 	});
 });
 
-test("shows the installed version, and whether the licence file is there", () => {
+test("shows the installed version, and whether the licence file is there", async () => {
 	// Arrange
 	writeGurobiConfig(gurobiFolder(), licenceFile());
-	const present = control({ gurobi: gurobiSupport() }).controller.view();
+	const present = await control({ gurobi: gurobiSupport() }).controller.view();
 	rmSync(licenceFile());
 
 	// Act
-	const missing = control({ gurobi: gurobiSupport() }).controller.view();
+	const missing = await control({ gurobi: gurobiSupport() }).controller.view();
 
 	// Assert
 	expect(present.gurobi).toEqual({
 		kind: "managed",
 		pinnedVersion: "14.0.0",
 		installedVersion: "14.0.0",
+		offered: "yes",
 		licenceFound: true,
 	});
 	expect(missing.gurobi).toMatchObject({
@@ -970,13 +978,13 @@ test("shows the installed version, and whether the licence file is there", () =>
 	});
 });
 
-test("shows an installed version that is not the pinned one, for the window to offer an update", () => {
+test("shows an installed version that is not the pinned one, for the window to offer an update", async () => {
 	// Arrange
 	writeGurobiConfig(gurobiFolder("gurobipy-13.0.1-cp313"), licenceFile());
 	const { controller } = control({ gurobi: gurobiSupport() });
 
 	// Act
-	const { gurobi } = controller.view();
+	const { gurobi } = await controller.view();
 
 	// Assert
 	expect(gurobi).toMatchObject({
@@ -986,7 +994,7 @@ test("shows an installed version that is not the pinned one, for the window to o
 	});
 });
 
-test("shows a package folder outside the solvers folder as hand-set", () => {
+test("shows a package folder outside the solvers folder as hand-set", async () => {
 	// Arrange
 	writeGurobiConfig(
 		path.join(scratch, "elsewhere", "gurobipy-14.0.0-cp313"),
@@ -995,13 +1003,17 @@ test("shows a package folder outside the solvers folder as hand-set", () => {
 	const { controller } = control({ gurobi: gurobiSupport() });
 
 	// Act
-	const { gurobi } = controller.view();
+	const { gurobi } = await controller.view();
 
 	// Assert
-	expect(gurobi).toEqual({ kind: "hand-set", licenceFound: true });
+	expect(gurobi).toEqual({
+		kind: "hand-set",
+		offered: "yes",
+		licenceFound: true,
+	});
 });
 
-test("recognises a folder in the solvers folder that the document reaches through a link", () => {
+test("recognises a folder in the solvers folder that the document reaches through a link", async () => {
 	// Arrange
 	const folder = gurobiFolder();
 	const link = path.join(scratch, "linked");
@@ -1010,13 +1022,13 @@ test("recognises a folder in the solvers folder that the document reaches throug
 	const { controller } = control({ gurobi: gurobiSupport() });
 
 	// Act
-	const { gurobi } = controller.view();
+	const { gurobi } = await controller.view();
 
 	// Assert
 	expect(gurobi).toMatchObject({ kind: "managed", installedVersion: "14.0.0" });
 });
 
-test("shows the Gurobi the document names as hand-set, with no buttons to offer, when it cannot be installed", () => {
+test("shows the Gurobi the document names as hand-set, with no buttons to offer, when it cannot be installed", async () => {
 	// Arrange
 	writeGurobiConfig(gurobiFolder(), licenceFile());
 	const { controller } = control({
@@ -1024,10 +1036,92 @@ test("shows the Gurobi the document names as hand-set, with no buttons to offer,
 	});
 
 	// Act
-	const { gurobi } = controller.view();
+	const { gurobi } = await controller.view();
 
 	// Assert
-	expect(gurobi).toEqual({ kind: "hand-set", licenceFound: true });
+	expect(gurobi).toEqual({
+		kind: "hand-set",
+		offered: "yes",
+		licenceFound: true,
+	});
+});
+
+test("shows a managed folder that no longer exists as not installed, for the window to offer Add", async () => {
+	// Arrange
+	writeGurobiConfig(
+		path.join(solversFolder(), "gurobipy-14.0.0-cp313"),
+		licenceFile(),
+	);
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const { gurobi } = await controller.view();
+
+	// Assert
+	expect(gurobi).toMatchObject({
+		kind: "managed",
+		installedVersion: undefined,
+	});
+});
+
+test("shows whether the running backend offers Gurobi, and when it does not answer", async () => {
+	// Arrange
+	writeGurobiConfig(gurobiFolder(), licenceFile());
+	const answers = [true, false, undefined].map((answer) =>
+		control({ gurobi: gurobiSupport(), offered: () => answer }),
+	);
+
+	// Act
+	const views = await Promise.all(
+		answers.map(({ controller }) => controller.view()),
+	);
+
+	// Assert
+	expect(views.map((view) => view.gurobi)).toEqual([
+		expect.objectContaining({ offered: "yes" }),
+		expect.objectContaining({ offered: "no" }),
+		expect.objectContaining({ offered: "unreachable" }),
+	]);
+});
+
+test("shows a saved Gurobi change that waits for its restart as pending, not as the backend's answer", async () => {
+	// Arrange
+	const folder = gurobiFolder();
+	const { controller } = control({
+		gurobi: gurobiSupport(),
+		offered: () => false,
+		runs: 1,
+	});
+
+	// Act
+	await controller.saveWhenFinished({
+		"gurobi.package_path": folder,
+		"gurobi.licence_file": licenceFile(),
+	});
+
+	// Assert
+	expect((await controller.view()).gurobi).toMatchObject({
+		installedVersion: "14.0.0",
+		offered: "pending",
+	});
+});
+
+test("checks a hand-set Gurobi folder only in a save that changes a Gurobi key, and still shows it as hand-set", async () => {
+	// Arrange
+	writeGurobiConfig("relative/gurobipy", licenceFile());
+	const { controller } = control({ gurobi: gurobiSupport() });
+
+	// Act
+	const unrelated = await controller.save({ "durable.max_attempts": 5 });
+	const licence = controller.check({ "gurobi.licence_file": licenceFile() });
+
+	// Assert
+	expect(unrelated).toEqual({ outcome: "applied" });
+	expect(readConfig().durable).toEqual({ max_attempts: 5 });
+	expect(licence.errors).toEqual({
+		"gurobi.package_path": "Use an absolute path",
+	});
+	expect((await controller.view()).gurobi).toMatchObject({ kind: "hand-set" });
 });
 
 test("deletes the installed folder once a save that removes Gurobi is applied", async () => {
@@ -1327,7 +1421,7 @@ test("refuses an install while a deferred removal waits for its restart, and ins
 
 	// Act
 	const refused = await controller.installGurobi(() => {}, signal);
-	const view = controller.view().gurobi;
+	const view = (await controller.view()).gurobi;
 	runs = 0;
 	await polls(6);
 	const afterwards = await controller.installGurobi(() => {}, signal);
@@ -1340,7 +1434,7 @@ test("refuses an install while a deferred removal waits for its restart, and ins
 	expect(view).toMatchObject({ kind: "managed", applyFirst: true });
 	expect(installs).toEqual(["install"]);
 	expect(afterwards.outcome).toBe("installed");
-	expect(controller.view().gurobi).not.toHaveProperty("applyFirst");
+	expect((await controller.view()).gurobi).not.toHaveProperty("applyFirst");
 });
 
 test("refuses an install while a save is in progress", async () => {

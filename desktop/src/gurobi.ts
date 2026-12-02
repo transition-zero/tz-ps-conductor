@@ -16,10 +16,10 @@ import { Readable } from "node:stream";
 import type { ReadableStream } from "node:stream/web";
 import { setTimeout as delay } from "node:timers/promises";
 import {
-	type ConfigDocument,
 	expandHome,
 	isMapping,
 	readConfigSource,
+	readOwnedSettings,
 } from "./config-document.ts";
 
 export interface WheelPin {
@@ -46,6 +46,7 @@ const BACKUP = ".backup-";
 // Windows refuses a rename for a moment while an antivirus scans a new library.
 const RENAME_RETRY_MS = [50, 100, 200, 400, 800];
 const TRANSIENT_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+const SOLVE_OPTIONS_TIMEOUT_MS = 5_000;
 
 export const GUROBI_PINS: Readonly<Record<string, WheelPin>> = {
 	"darwin-arm64": {
@@ -105,13 +106,45 @@ export function gurobiFolderName(pin: WheelPin): string {
 	return `${PREFIX}${pin.version}-${pin.pythonTag}`;
 }
 
-function gurobiPackagePath(
-	document: ConfigDocument,
-	home: string,
-): string | undefined {
-	const section = document.gurobi;
-	const named = isMapping(section) ? section.package_path : undefined;
-	return typeof named === "string" ? expandHome(named, home) : undefined;
+export function parseGurobiFolderName(
+	name: string,
+): { readonly version: string; readonly pythonTag: string } | undefined {
+	const match = new RegExp(`^${PREFIX}(.+)-(cp\\d+)$`).exec(name);
+	return match === null
+		? undefined
+		: { version: match[1] as string, pythonTag: match[2] as string };
+}
+
+interface SolveOptionPage {
+	readonly items: readonly {
+		readonly name: string;
+		readonly allowed_values?: readonly string[] | null;
+	}[];
+}
+
+/** Whether the backend at `origin` accepts Gurobi as a PyPSA solve's solver;
+ * `undefined` when it does not answer. */
+export async function isGurobiOffered(
+	origin: string,
+): Promise<boolean | undefined> {
+	let page: SolveOptionPage;
+	try {
+		const response = await fetch(
+			`${origin}/api/frameworks/pypsa/solve-options`,
+			{ signal: AbortSignal.timeout(SOLVE_OPTIONS_TIMEOUT_MS) },
+		);
+		if (response.status === 404) {
+			return false;
+		}
+		if (!response.ok) {
+			return undefined;
+		}
+		page = (await response.json()) as SolveOptionPage;
+	} catch {
+		return undefined;
+	}
+	const solver = page.items?.find((option) => option.name === "solver");
+	return solver?.allowed_values?.includes("gurobi") ?? false;
 }
 
 /** Always downloads: a folder already on disk is replaced, never trusted. One install
@@ -315,8 +348,9 @@ async function renameWithRetry(from: string, to: string): Promise<void> {
 }
 
 /** Sweeps with the folder the config document names. An absent document counts as
- * naming none; one that cannot be read or reached skips the sweep, since it may name the
- * installed folder. */
+ * naming none; one that cannot be read or reached, or a `gurobi` section or folder that
+ * is not the shape the backend reads, skips the sweep, since it may name the installed
+ * folder. */
 export function sweepSolversAtStartUp(
 	env: NodeJS.ProcessEnv,
 	home: string,
@@ -333,7 +367,20 @@ export function sweepSolversAtStartUp(
 		);
 		return;
 	}
-	sweepSolversFolder(solversFolder, gurobiPackagePath(document, home));
+	const named = readOwnedSettings(document)["gurobi.package_path"];
+	if (
+		(document.gurobi !== undefined && !isMapping(document.gurobi)) ||
+		(named !== undefined && typeof named !== "string")
+	) {
+		console.error(
+			"The solvers folder was not swept: the gurobi section cannot be read",
+		);
+		return;
+	}
+	sweepSolversFolder(
+		solversFolder,
+		named === undefined ? undefined : expandHome(named, home),
+	);
 }
 
 function canTellWhetherFileExists(file: string): boolean {

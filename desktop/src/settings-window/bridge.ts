@@ -30,20 +30,30 @@ export type Pending =
 	| { readonly waitingFor: "runs"; readonly count: number }
 	| { readonly waitingFor: "backend" };
 
+/** Whether the running server accepts Gurobi as a solver. `unreachable` while it does
+ * not answer; `pending` while a saved Gurobi change waits for its restart. */
+export type GurobiOffer = "yes" | "no" | "unreachable" | "pending";
+
 /** `licenceFound` is whether the file the document names exists now. */
 export type GurobiView =
 	| { readonly kind: "unavailable" }
-	/** In the solvers folder, which Conductor installs into, or not added yet. */
+	/** In the solvers folder, which Conductor installs into, or not added yet. A folder
+	 * the document names that no longer exists has no `installedVersion`. */
 	| {
 			readonly kind: "managed";
 			readonly pinnedVersion: string;
 			readonly installedVersion: string | undefined;
+			readonly offered: GurobiOffer;
 			readonly licenceFound: boolean;
 			/** A saved change waits for its restart, so nothing may be installed yet. */
 			readonly applyFirst?: true;
 	  }
 	/** Set by hand to a folder Conductor did not install. */
-	| { readonly kind: "hand-set"; readonly licenceFound: boolean };
+	| {
+			readonly kind: "hand-set";
+			readonly offered: GurobiOffer;
+			readonly licenceFound: boolean;
+	  };
 
 export type GurobiInstall =
 	| {
