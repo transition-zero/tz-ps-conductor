@@ -51,6 +51,12 @@ import {
 	PRESET_TITLES,
 	X_LIMIT,
 } from "@/features/visualisation/constants";
+import {
+	type ChartFilter,
+	type FilterWords,
+	filterTitle,
+	valueFilter,
+} from "@/features/visualisation/filters";
 
 export interface Formula {
 	// Which Value list entry it is: two entries can share an expression.
@@ -81,6 +87,7 @@ export interface ChartSettings {
 	type: ChartProps["type"];
 	width: "full" | "half";
 	xLimit: "largest" | "all";
+	filter: ChartFilter;
 }
 
 export function valueQuery(
@@ -93,6 +100,7 @@ export function valueQuery(
 	if (x !== "time" && x !== "" && xLimit !== "all")
 		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
+	const filter = valueFilter(settings);
 	return {
 		expression: value?.expression ?? "",
 		group_by: [x, colour, facet].filter(
@@ -102,6 +110,7 @@ export function valueQuery(
 		...(time && { time }),
 		limits,
 		split_by_sign: STACKED.has(type) && aggregate === "sum",
+		...(filter && { filter }),
 	};
 }
 
@@ -644,22 +653,35 @@ export function isCustomised(settings: ChartSettings): boolean {
 	);
 }
 
-/** Whether Reset to preset changes a default chart: its options, or its long x axis. */
+/**
+ * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * filter rows.
+ */
 export function canReset(settings: ChartSettings): boolean {
 	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) || settings.xLimit !== preset.xLimit)
+		(isCustomised(settings) ||
+			settings.xLimit !== preset.xLimit ||
+			settings.filter.conditions.length > 0)
 	);
 }
 
 /**
  * A card's title: a default chart's own until it is customised, then written from the
- * options.
+ * options; then a clause for each filter row applied.
  *
- * @example titleOf(i18n, dispatchPerBus) // "p over time, coloured by carrier, per bus"
+ * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
  */
-export function titleOf(i18n: I18n, settings: ChartSettings): string {
+export function titleOf(
+	i18n: I18n,
+	settings: ChartSettings,
+	words: FilterWords,
+): string {
+	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
+}
+
+function baseTitle(i18n: I18n, settings: ChartSettings) {
 	const own = settings.preset && PRESET_TITLES.get(settings.preset);
 	if (own && !isCustomised(settings)) return i18n._(own);
 	if (settings.value === null) return i18n._(msg`New chart`);

@@ -56,6 +56,7 @@ import {
 	Customise,
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
+import { filterCaption } from "@/features/visualisation/filters";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
 import {
 	resetChart,
@@ -91,6 +92,7 @@ import {
 } from "@/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
+	FunnelIcon,
 	Maximize2Icon,
 	Minimize2Icon,
 	SlidersHorizontal,
@@ -170,7 +172,11 @@ export function ChartCard({
 	const titleId = useId();
 	const dataId = useId();
 	const [showData, setShowData] = useState(false);
-	const title = titleOf(i18n, settings);
+	const words = useMemo(
+		() => ({ descriptions: catalogue.descriptions, carriers }),
+		[catalogue.descriptions, carriers],
+	);
+	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
@@ -383,6 +389,7 @@ export function ChartCard({
 
 	const caption =
 		settings.value && captionOf(i18n, settings, settings.value, resolution);
+	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
 	let state: ReactNode = null;
 	if (settings.value === null)
@@ -730,6 +737,14 @@ export function ChartCard({
 						{keyLimits.map((line) => (
 							<span key={line}>{line}</span>
 						))}
+						{filtered && (
+							<p className="flex min-w-0 items-center gap-1.5">
+								<FunnelIcon aria-hidden className="size-3.5 shrink-0" />
+								<span className="truncate" title={filtered}>
+									{filtered}
+								</span>
+							</p>
+						)}
 					</div>
 				) : (
 					limits
@@ -818,7 +833,10 @@ function ChartCardFullView({
 		observer.observe(area);
 		return () => observer.disconnect();
 	}, [area]);
-	const title = titleOf(i18n, props.settings);
+	const title = titleOf(i18n, props.settings, {
+		descriptions: props.catalogue.descriptions,
+		carriers: props.carriers,
+	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogTrigger
