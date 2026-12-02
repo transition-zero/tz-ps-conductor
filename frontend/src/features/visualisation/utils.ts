@@ -6,7 +6,6 @@ import {
 	type Shape,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import {
-	isInGroup,
 	listLanguageFunctions,
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
@@ -719,6 +718,11 @@ function fieldIn(
 	);
 }
 
+const OBJECTIVE = "objective";
+
+// shapeOf keeps the shape alone, so a refusal's framework name is never read.
+const UNREAD_FRAMEWORK = "";
+
 /** Whether a formula reads what only a solve writes: an output attribute or a measure. */
 export function readsResults(
 	expression: string,
@@ -728,7 +732,7 @@ export function readsResults(
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
-			return !language.has(resolved) || isInGroup("results", resolved);
+			return !language.has(resolved) || resolved === OBJECTIVE;
 		}) ||
 		namedReferences(expression).some(({ type, step, attribute }) =>
 			(step === undefined
@@ -786,6 +790,7 @@ export function shapeOf(
 				}
 			);
 		},
+		UNREAD_FRAMEWORK,
 	);
 	return "shape" in checked ? checked.shape : undefined;
 }

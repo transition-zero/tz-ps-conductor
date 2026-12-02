@@ -27,8 +27,7 @@ export type FunctionGroup =
 	| "inputs_only"
 	| "elementwise"
 	| "conditional"
-	| "run_level"
-	| "results";
+	| "run_level";
 
 const GROUP_FLAGS = {
 	collapsing: "over",
@@ -60,9 +59,6 @@ export function signatureOf(name: string): FunctionSignature | undefined {
 }
 
 export function isInGroup(group: FunctionGroup, name: string): boolean {
-	if (group === "results") {
-		return table.results.includes(name);
-	}
 	return SIGNATURES[name]?.[GROUP_FLAGS[group]] === true;
 }
 

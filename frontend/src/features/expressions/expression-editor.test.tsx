@@ -15,6 +15,7 @@ import {
 import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkConstraintVocabularyMockHandler,
+	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { HttpResponse } from "msw";
@@ -1408,6 +1409,61 @@ test("an unknown component type is marked from the registry", async () => {
 	// Assert
 	expect(
 		await screen.findByText("PyPSA has no component type `Gen`."),
+	).toBeVisible();
+});
+
+test("a measure of the framework is refused in a constraint before the server answers", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+	server.use(
+		getGetFrameworkMeasuresMockHandler({
+			measures: [
+				{
+					name: "heat_output",
+					arguments: ["components?"],
+					description: "Heat put out.",
+					unit: "MWh",
+					dimensions: ["components", "time"],
+					component_types: null,
+				},
+			],
+			built_ins: [],
+		}),
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is a result, which a constraint can't use.",
+		),
+	).toBeVisible();
+});
+
+test("a call the framework does not declare is named as the server names it", async () => {
+	// Arrange
+	const later = deferred();
+	onTestFinished(later.release);
+	serveCheck(
+		() => [],
+		() => later.held,
+	);
+
+	// Act
+	renderChecked("sum(heat_output(Generator)) <= 1");
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"`heat_output` is not a function or a measure of a PyPSA network.",
+		),
 	).toBeVisible();
 });
 

@@ -884,6 +884,7 @@
     }
   ],
   "checks": {
+    "framework": "PyPSA",
     "attributes": {
       "Generator.p": {
         "kind": "variable",
@@ -1191,7 +1192,7 @@
         "refusal": {
           "position": 0,
           "end": 19,
-          "message": "There is no function `median`."
+          "message": "`median` is not a function or a measure of a PyPSA network."
         }
       },
       {
@@ -1816,7 +1817,7 @@
         "refusal": {
           "position": 0,
           "end": 15,
-          "message": "There is no function `cost`."
+          "message": "`cost` is not a function or a measure of a PyPSA network."
         }
       },
       {

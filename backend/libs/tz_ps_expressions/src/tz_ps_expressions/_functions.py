@@ -68,13 +68,10 @@ def find_function(name: str) -> FunctionSignature | None:
 
 
 def list_functions(group: str) -> frozenset[str]:
-    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional``,
-    ``run_level`` or ``results``, the measures and built-ins a framework provides."""
-    table = _load_table()
-    if group == "results":
-        return frozenset(table["results"])
+    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional`` or
+    ``run_level``."""
     flag = _GROUP_FLAGS[group]
-    return frozenset(name for name, held in table["functions"].items() if held[flag])
+    return frozenset(name for name, held in _load_table()["functions"].items() if held[flag])
 
 
 def list_run_level_built_ins(money_unit: str) -> tuple[Measure, ...]:

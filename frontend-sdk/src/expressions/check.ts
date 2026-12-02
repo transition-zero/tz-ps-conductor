@@ -1,5 +1,10 @@
 import type { ParserRuleContext, Token } from "antlr4ng";
-import { findArityMessage, isInGroup, resolveAlias } from "./functions";
+import {
+	findArityMessage,
+	isInGroup,
+	resolveAlias,
+	signatureOf,
+} from "./functions";
 import {
 	type ArgumentsContext,
 	type ComparisonContext,
@@ -56,9 +61,14 @@ export type FindMeasure = (name: string) => MeasureFacts | undefined;
 
 interface Rules {
 	find: FindAttribute;
-	/** Set for a derived value, which reads results and measures; unset for a constraint. */
-	findMeasure?: FindMeasure;
+	findMeasure: FindMeasure;
+	/** The framework's name as the server writes it in a refusal. */
+	framework: string;
+	/** False for a constraint. */
+	derived: boolean;
 }
+
+const OBJECTIVE = "objective";
 
 /** Code points, as the API counts them; `end` is just past the text. */
 interface Span {
@@ -149,6 +159,8 @@ const SCALAR: Checked = {
 export function checkConstraint(
 	text: string,
 	find: FindAttribute,
+	findMeasure: FindMeasure,
+	framework: string,
 ): { shape: Shape } | { refusal: SyntaxRefusal } {
 	const syntax = syntaxRefusal(text);
 	if (syntax !== undefined) {
@@ -156,7 +168,7 @@ export function checkConstraint(
 	}
 	const tree = new ExpressionParser(tokenStream(text)).constraint();
 	const [left, right] = tree.expression();
-	const rules = { find };
+	const rules = { find, findMeasure, framework, derived: false };
 	return settle(
 		() =>
 			combine(
@@ -168,13 +180,14 @@ export function checkConstraint(
 
 /**
  * A syntax refusal, the first check refusal, or the shape of a derived value. It leaves
- * to the server what only the server knows: a measure's availability on the framework,
- * and that the two sides of a comparison share a component.
+ * to the server what only the server knows: that the two sides of a comparison share a
+ * component.
  */
 export function checkDerived(
 	text: string,
 	find: FindAttribute,
 	findMeasure: FindMeasure,
+	framework: string,
 ): { shape: Shape } | { refusal: SyntaxRefusal } {
 	const syntax = syntaxRefusal(text, "derived");
 	if (syntax !== undefined) {
@@ -183,7 +196,12 @@ export function checkDerived(
 	const tree = new ExpressionParser(tokenStream(text)).expression();
 	return settle(() => {
 		const node = buildExpression(tree);
-		const checked = checkValue(node, { find, findMeasure });
+		const checked = checkValue(node, {
+			find,
+			findMeasure,
+			framework,
+			derived: true,
+		});
 		if (
 			checked.hours !== undefined &&
 			checked.hours !== 0 &&
@@ -237,7 +255,7 @@ function check(node: Node, rules: Rules): Checked {
 		case "operation": {
 			const left = checkValue(node.left, rules);
 			const right = checkValue(node.right, rules);
-			if (rules.findMeasure === undefined) {
+			if (!rules.derived) {
 				if (node.operator.name === "*" && left.variable && right.variable) {
 					throw refuse("product", node.operator);
 				}
@@ -287,7 +305,7 @@ function checkCondition(
 	node: Extract<Node, { kind: "comparison" | "logical" | "not" }>,
 	rules: Rules,
 ): Checked {
-	if (rules.findMeasure === undefined) {
+	if (!rules.derived) {
 		throw refuse("condition_in_constraint", {
 			position: startOf(node),
 			end: node.end,
@@ -337,9 +355,10 @@ function checkCall(
 	rules: Rules,
 ): Checked {
 	const { fn, over } = node;
-	const derived = rules.findMeasure !== undefined;
-	const isResult = isInGroup("results", fn);
-	if (isResult && !derived) {
+	const { derived } = rules;
+	const measure =
+		signatureOf(fn) === undefined ? rules.findMeasure(fn) : undefined;
+	if (!derived && (measure !== undefined || fn === OBJECTIVE)) {
 		throw refuse("measure", node, { function: fn });
 	}
 	if (isInGroup("run_level", fn)) {
@@ -349,14 +368,17 @@ function checkCall(
 		refuseArity(node, fn);
 		return SCALAR;
 	}
-	if (isResult) {
-		return checkMeasure(node, rules.findMeasure as FindMeasure);
+	if (measure !== undefined) {
+		return checkMeasure(node, measure);
 	}
 	if (fn === "where") {
 		return checkWhere(node, rules);
 	}
 	if (!isInGroup("collapsing", fn) && !isInGroup("inputs_only", fn)) {
-		throw refuse("unknown_function", node, { function: fn });
+		throw refuse("unknown_function", node, {
+			function: fn,
+			framework: rules.framework,
+		});
 	}
 	refuseArity(node, fn);
 	const [first] = node.args;
@@ -415,7 +437,7 @@ function checkWhere(
 	node: Extract<Node, { kind: "call" }>,
 	rules: Rules,
 ): Checked {
-	if (rules.findMeasure === undefined) {
+	if (!rules.derived) {
 		throw refuse("condition_in_constraint", node);
 	}
 	if (node.over !== undefined) {
@@ -441,13 +463,9 @@ function checkWhere(
 
 function checkMeasure(
 	node: Extract<Node, { kind: "call" }>,
-	findMeasure: FindMeasure,
+	measure: MeasureFacts,
 ): Checked {
 	const { fn } = node;
-	const measure = findMeasure(fn);
-	if (measure === undefined) {
-		throw refuse("not_yet", node, { function: fn });
-	}
 	if (node.over !== undefined) {
 		throw refuse("over_function", node.over, { function: fn });
 	}
@@ -495,7 +513,7 @@ function refuseArity(node: Extract<Node, { kind: "call" }>, fn: string): void {
 
 function checkQuantity(
 	node: Extract<Node, { kind: "quantity" }>,
-	{ find, findMeasure }: Rules,
+	{ find, derived }: Rules,
 ): Checked {
 	for (const filter of node.filters) {
 		if (filter.step !== undefined) {
@@ -515,7 +533,7 @@ function checkQuantity(
 			: stepTarget(find, node.type, node.step.name, node.step);
 	const attribute = node.attribute.name;
 	const found = facts(find, owner, attribute, node.attribute);
-	if (found.kind === "result" && findMeasure === undefined) {
+	if (found.kind === "result" && !derived) {
 		throw resultRefusal(find, owner, attribute, node.attribute);
 	}
 	return {

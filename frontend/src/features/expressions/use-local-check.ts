@@ -7,6 +7,7 @@ import {
 import {
 	checkConstraint,
 	type FindAttribute,
+	type FindMeasure,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
@@ -14,10 +15,12 @@ import type {
 	ConstraintCheckProblem,
 	ConstraintQuantity,
 	FieldDescription,
+	FrameworkMeasures,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkMeasuresQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
@@ -25,7 +28,10 @@ import { componentTypeQueryOptions } from "@/features/components/utils";
 import { fieldOfFilterKey, wordsOf } from "@/features/expressions/utils";
 
 // The framework's name as the server writes it in a refusal.
-const FRAMEWORKS: Record<string, string> = { pypsa: "PyPSA" };
+const FRAMEWORKS: Record<string, string> = {
+	pypsa: "PyPSA",
+	calliope: "Calliope",
+};
 
 interface Facts {
 	find: FindAttribute;
@@ -59,6 +65,10 @@ export function useLocalCheck({
 		...getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		enabled: !blank,
 	}).data?.quantities;
+	const measures = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(framework),
+		enabled: !blank,
+	}).data;
 	const named = useMemo(() => namedReferences(expression), [expression]);
 	const [asked, setAsked] = useState<readonly string[]>([]);
 	const tokenOf = (type: string) =>
@@ -73,7 +83,7 @@ export function useLocalCheck({
 
 	const checked = useMemo(() => {
 		const none = { problems: [], wanted: new Set<string>() };
-		if (blank || vocabulary === undefined) {
+		if (blank || vocabulary === undefined || measures === undefined) {
 			return none;
 		}
 		const quantities = vocabulary;
@@ -161,7 +171,12 @@ export function useLocalCheck({
 		if (unknown.length > 0) {
 			return { problems: unknown, wanted: facts.wanted };
 		}
-		const result = checkConstraint(expression, facts.find);
+		const result = checkConstraint(
+			expression,
+			facts.find,
+			measureFinder(measures),
+			label ?? framework,
+		);
 		const refusal =
 			"refusal" in result && !facts.isUnsure() ? result.refusal : undefined;
 		return {
@@ -174,6 +189,7 @@ export function useLocalCheck({
 	}, [
 		blank,
 		vocabulary,
+		measures,
 		types,
 		asked,
 		described,
@@ -196,6 +212,23 @@ export function useLocalCheck({
 		setAsked([...asked, ...wanted]);
 	}
 	return checked.problems;
+}
+
+function measureFinder({
+	measures,
+	built_ins,
+}: FrameworkMeasures): FindMeasure {
+	return (name) => {
+		const found = [...measures, ...built_ins].find(
+			(measure) => measure.name === name,
+		);
+		return (
+			found && {
+				overTime: found.dimensions.includes("time"),
+				componentTypes: found.component_types ?? undefined,
+			}
+		);
+	};
 }
 
 function descriptionsOf(
