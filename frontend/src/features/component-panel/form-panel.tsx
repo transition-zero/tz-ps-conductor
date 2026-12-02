@@ -553,7 +553,7 @@ export function FormPanel({
 					held.length === 0
 						? t`The draft changed before this was added, so nothing was added.`
 						: resting
-							? t`The draft rests on an earlier version. Re-apply it before adding.`
+							? t`Your changes are on an earlier version. Move them to the latest version before adding.`
 							: t`The series do not fit the time axis the draft's series rest on, so nothing was added.`,
 				);
 			return;

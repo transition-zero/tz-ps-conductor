@@ -15,6 +15,7 @@ import {
 import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
@@ -158,10 +159,12 @@ export function NetworkMenu() {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
+			void forgetNetworkOnDelete(project, name);
 		} catch (error) {
-			if (isApiNotFound(error))
+			if (isApiNotFound(error)) {
 				toast.add({ title: t`Deleted ${name}`, type: "success" });
-			else
+				void forgetNetworkOnDelete(project, name);
+			} else
 				toast.add({
 					title: t`Could not delete ${name}`,
 					description: problemOf(error)?.detail,

@@ -58,8 +58,8 @@ export function useStaleWords(
 			moved,
 			oneBase: true,
 			behind: plural(count, {
-				one: `Your # change sits on ${was}.`,
-				other: `Your # changes sit on ${was}.`,
+				one: `Your # change is on ${was}.`,
+				other: `Your # changes are on ${was}.`,
 			}),
 			drafted: plural(count, {
 				one: `Your # change was drafted on ${was}.`,
@@ -74,14 +74,14 @@ export function useStaleWords(
 	const withConstraints = record?.constraints !== undefined;
 	const edited = (was: string) =>
 		withComponents && withConstraints
-			? t`Your component and constraint edits sit on ${was}.`
+			? t`Your component and constraint edits are on ${was}.`
 			: withConstraints
-				? t`Your constraint edits sit on ${was}.`
-				: t`Your component edits sit on ${was}.`;
+				? t`Your constraint edits are on ${was}.`
+				: t`Your component edits are on ${was}.`;
 	const seriesWere = named(seriesNumber);
 	const behind = [
 		componentsBehind ? edited(componentsWere) : "",
-		seriesBehind ? t`Your series edits sit on ${seriesWere}.` : "",
+		seriesBehind ? t`Your series edits are on ${seriesWere}.` : "",
 	]
 		.filter((sentence) => sentence !== "")
 		.join(" ");

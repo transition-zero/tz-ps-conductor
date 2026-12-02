@@ -23,13 +23,10 @@ _NONE = {
 def _areas(
     *paths: str,
     event: str = "pull_request",
-    action: str = "synchronize",
-    label: str = "",
     labels: tuple[str, ...] = (),
 ) -> dict[str, bool]:
     completed = subprocess.run(
-        [sys.executable, str(_SCRIPT), "--event", event, "--action", action]
-        + ["--label", label, "--labels", json.dumps(list(labels))],
+        [sys.executable, str(_SCRIPT), "--event", event, "--labels", json.dumps(list(labels))],
         input="\n".join(paths),
         capture_output=True,
         text=True,
@@ -68,6 +65,9 @@ def _areas(
             {"postgresql", "calliope", "pypsa_drift", "calliope_drift"},
         ),
         (["backend/ci_scripts/ci_areas.py"], (), set(_NONE) - {"common"}),
+        ([".github/workflows/ci.yml"], (), set(_NONE) - {"common"}),
+        (["backend/ci_scripts/ci_changes.py"], (), set(_NONE) - {"common"}),
+        ([".github/workflows/backend-main.yml"], (), set(_NONE) - {"common"}),
     ],
 )
 def test_a_pull_request_runs_the_common_jobs_and_the_areas_it_touches(
@@ -82,29 +82,32 @@ def test_a_pull_request_runs_the_common_jobs_and_the_areas_it_touches(
 
 def test_a_push_runs_every_job() -> None:
     # Act
-    areas = _areas(event="push", action="")
+    areas = _areas(event="push")
 
     # Assert
     assert areas == dict.fromkeys(_NONE, True)
 
 
-@pytest.mark.parametrize(
-    ("label", "paths", "needed"),
-    [
-        ("calliope", ["backend/src/tz_ps_conductor/network.py"], {"calliope"}),
-        ("postgresql", ["backend/src/tz_ps_conductor/network.py"], {"postgresql"}),
-        ("calliope", ["backend/libs/tz_ps_calliope/src/x.py"], set()),
-        ("windows", ["backend/libs/tz_ps_calliope/src/x.py"], set()),
-    ],
-)
-def test_a_labelled_run_runs_only_what_the_label_adds(
-    label: str, paths: list[str], needed: set[str]
-) -> None:
+@pytest.mark.parametrize("labels", [("windows",), ("calliope",), ("PR Ready", "postgresql")])
+def test_a_label_never_turns_the_common_jobs_off(labels: tuple[str, ...]) -> None:
+    # A run after a label is added must test as much as the run it cancelled, or a red
+    # `tests` could turn green on the same commit.
     # Act
-    areas = _areas(*paths, action="labeled", label=label, labels=(label,))
+    areas = _areas("backend/src/tz_ps_conductor/network.py", labels=labels)
 
     # Assert
-    assert areas == {**_NONE, **dict.fromkeys(needed, True)}
+    assert areas["common"] is True
+
+
+def test_the_workflow_passes_the_script_only_the_event_and_the_labels() -> None:
+    # Arrange
+    steps = _jobs("backend.yml")["changes"]["steps"]
+    [step] = [step for step in steps if step.get("id") == "choose"]
+
+    # Assert
+    assert '--event "$EVENT" --labels "$LABELS"' in step["run"]
+    assert "--action" not in step["run"]
+    assert "--label " not in step["run"]
 
 
 def _jobs(workflow: str) -> dict[str, Any]:
