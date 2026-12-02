@@ -70,7 +70,20 @@ Feature: Running a network file import
     When "multi-period.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "failed" for network "iberia" of "acme" from file "multi-period.nc"
-    And the import failed as "network-file-unreadable" with no load failure
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's one problem names no place in the file
+    And every problem says "which is several labels rather than one timestep" and then how to write the time axis
+    And project "acme" holds no network "iberia"
+
+  Scenario: A file holding a refused required value fails and lists each refused value
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "numbers-for-buses.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
+    And the import is polled until it ends
+    Then the import reads "failed" for network "iberia" of "acme" from file "numbers-for-buses.nc"
+    And the import failed as "invalid-network-values" with no load failure
+    And the import's problems are located at "Link.l0.bus0, Link.l0.bus1"
+    And every problem says "is not valid, and the component cannot be built without it" and then what to do next
     And project "acme" holds no network "iberia"
 
   Scenario: A row the reader skips is reported as a warning located at its type
@@ -87,7 +100,7 @@ Feature: Running a network file import
     When "whitespace-in-a-name.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "whitespace-in-a-name.nc"
-    And the import's only warning is located at "Generator.g" and names "'g\xa0'"
+    And the import's only warning is located at "Generator.g" and names "whitespace at its start or end"
     And network "iberia" of "acme" holds a "p_max_pu" series for generator "g" alone
 
   Scenario: A component whose name is another's once stripped is left out and reported
@@ -96,7 +109,7 @@ Feature: Running a network file import
     When "names-the-same-once-stripped.nc" is uploaded to project "acme" as network "iberia" in format "pypsa-netcdf"
     And the import is polled until it ends
     Then the import reads "succeeded" for network "iberia" of "acme" from file "names-the-same-once-stripped.nc"
-    And the import's only warning is located at "Generator.g0" and names "'g0\xa0' was not imported"
+    And the import's only warning is located at "Generator.g0" and names "so that row was not imported"
     And generator "g0" of network "iberia" of "acme" holds no "p_max_pu" and p_nom 100
 
   Scenario: An import replayed after its save still reports the file's warnings
@@ -115,6 +128,21 @@ Feature: Running a network file import
     When "example_3.nc" is uploaded to project "acme" as network "iberia" titled "Baseline"
     And the import is polled until it ends
     Then the only version of network "iberia" of "acme" is titled "Baseline"
+
+  Scenario: An import and its first version take the description sent
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" described as "Peak case"
+    And the import is polled until it ends
+    Then network "iberia" of "acme" reads back described as "Peak case"
+    And the only version of network "iberia" of "acme" is described as "Peak case"
+
+  Scenario: A blank description sent leaves the imported network's description as the file's
+    Given a running API against an empty warehouse
+    And project "acme" exists for uploads
+    When "example_3.nc" is uploaded to project "acme" as network "iberia" described as " "
+    And the import is polled until it ends
+    Then network "iberia" of "acme" reads back described as ""
 
   Scenario: A file that is not a network fails the import
     Given a running API against an empty warehouse

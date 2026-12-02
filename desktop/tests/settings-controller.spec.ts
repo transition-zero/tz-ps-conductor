@@ -115,7 +115,11 @@ test("shows the document's settings over the defaults, and the machine, from a f
 	// Assert
 	expect(view).toEqual({
 		access: { kind: "file", path: configFile() },
-		settings: { ...DEFAULT_SETTINGS, "durable.worker_concurrency": 3 },
+		settings: {
+			...DEFAULT_SETTINGS,
+			"durable.worker_concurrency": 3,
+			"compute.solve_memory_unlimited": false,
+		},
 		machine: MACHINE,
 		storage: {
 			folder: path.join(home, "tz-ps-conductor"),
@@ -187,11 +191,12 @@ test("gives a hand-set limit as the memory each solve may use", () => {
 	const kept = controller.check({});
 	const shared = controller.check({
 		"compute.solve_memory_limit_bytes": undefined,
+		"compute.solve_memory_unlimited": false,
 	});
 
 	// Assert
 	expect(kept.solveBytes).toBe(6 * GIB);
-	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 3));
+	expect(shared.solveBytes).toBe(Math.floor((0.8 * 32 * GIB) / 2));
 });
 
 test("gives no memory each solve may use when a solve has no limit", () => {
@@ -236,7 +241,7 @@ test("removes a hand-set limit when told to use a share of memory", async () => 
 	await controller.save({ "compute.solve_memory_limit_bytes": undefined });
 
 	// Assert
-	expect(readConfig()).toEqual({});
+	expect(readConfig()).toEqual({ compute: { solve_memory_unlimited: false } });
 });
 
 test("asks first while solves are queued or running, and restarts only when told to", async () => {
@@ -603,7 +608,7 @@ test("a second save while waiting replaces the pending document, and one restart
 	expect(started).toEqual([
 		{
 			durable: { worker_concurrency: 3 },
-			compute: { solve_memory_fraction: 0.5 },
+			compute: { solve_memory_fraction: 0.5, solve_memory_unlimited: false },
 		},
 	]);
 });

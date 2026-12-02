@@ -52,6 +52,7 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { AuthoringStep } from './authoringStep.ts';
 import type { CopiedFrom } from './copiedFrom.ts';
 import type { NetworkSeriesWriteStatus } from './networkSeriesWriteStatus.ts';
 import type { SeriesRef } from './seriesRef.ts';
@@ -73,6 +74,8 @@ export interface NetworkSeriesWrite {
   restored_from?: string | null;
   status?: NetworkSeriesWriteStatus;
   copied_from?: CopiedFrom | null;
+  /** The workflow run and the step that saved this version, or null. */
+  authoring_step?: AuthoringStep | null;
   /** False when nothing changed, so no version was saved and this is the current version. */
   created: boolean;
   changed: SeriesRef[];

@@ -47,7 +47,7 @@ export default defineConfig({
 			name: "update",
 			testMatch: "update.spec.ts",
 			workers: 1,
-			timeout: 1_800_000,
+			timeout: 900_000,
 		},
 	],
 });

@@ -217,7 +217,7 @@ WORKFLOW_VERSION = Table(
     Column("title", Text, nullable=False),
     Column("description", Text, nullable=False, server_default=""),
     Column("created_at", DateTime(timezone=True), nullable=False),
-    # Names the module in the object store; the warehouse never reads the code itself.
+    # Names the module in the object store.
     Column("code_hash", Text, nullable=False),
     Column("parent_version_id", Text, nullable=True),
     Column("author", Text, nullable=True),
@@ -438,6 +438,7 @@ IMPORTS = Table(
     Column("staged_file", Text, nullable=False),
     Column("title", Text, nullable=True),
     Column("description", Text, nullable=True),
+    Column("network_description", Text, nullable=True),
     Column("status", Text, nullable=False),
     Column("phase", Text, nullable=True),
     Column("created_at", DateTime(timezone=True), nullable=False),
@@ -448,7 +449,8 @@ IMPORTS = Table(
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
     Column("load_failure_reason", Text, nullable=True),
-    # JSON text, as on SQLite, so both read it with one codec.
+    # JSON text, as on SQLite, so both read each with one codec.
+    Column("problems", Text, nullable=True),
     Column("warnings", Text, nullable=True),
     Column("dropped_warnings", Integer, nullable=False, server_default="0"),
     Column("cleaned_up_at", DateTime(timezone=True), nullable=True),
@@ -473,6 +475,8 @@ EXPORTS = Table(
     Column("file_key", Text, nullable=True),
     Column("failure_reason", Text, nullable=True),
     Column("failure_detail", Text, nullable=True),
+    # JSON text, as on SQLite, so both read it with one codec.
+    Column("problems", Text, nullable=True),
 )
 
 WORKFLOW_RUNS = Table(
@@ -495,6 +499,10 @@ WORKFLOW_RUNS = Table(
     Column("workflow_name", Text, nullable=True),
     Column("workflow_version_id", Text, nullable=True),
     Column("idempotency_key", Text, nullable=True),
+    # The least-recently-used cache of step outputs: a read moves the use, and the sweep
+    # marks the deletion with a write guarded on the use it read.
+    Column("outputs_used_at", DateTime(timezone=True), nullable=True),
+    Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
@@ -503,6 +511,27 @@ WORKFLOW_RUNS = Table(
         unique=True,
         postgresql_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
     ),
+)
+
+WORKFLOW_RUN_SAVES = Table(
+    "workflow_run_saves",
+    METADATA,
+    Column("run_id", Text, primary_key=True),
+    Column("step_key", Text, primary_key=True),
+    Column("network_project", Text, primary_key=True),
+    Column("network_name", Text, primary_key=True),
+    Column("version_id", Text, nullable=False),
+    Column("saved_at", DateTime(timezone=True), nullable=False),
+    # The workflow the run ran, kept here so the row outlives the run record.
+    Column("project", Text, nullable=True),
+    Column("workflow_name", Text, nullable=True),
+)
+
+Index(
+    "ix_workflow_run_saves_workflow",
+    WORKFLOW_RUN_SAVES.c.project,
+    WORKFLOW_RUN_SAVES.c.workflow_name,
+    WORKFLOW_RUN_SAVES.c.saved_at,
 )
 
 WORKFLOW_STEPS = Table(

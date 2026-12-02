@@ -325,15 +325,16 @@ Feature: Every API error is an RFC 9457 problem document
     And the refusal locates "body.efficiency2"
 
   # The model's refusals come first, in the order it reports them, then the numbers refused
-  # before it, in the body's order: capital_cost sorts before both and is still last.
+  # before it, in the body's order: capital_cost sorts before both and is still ahead of the
+  # raw Infinity.
   Scenario: A create reports a refused number together with the model's refusals
     Given an API to send failing requests to
     And a stored network holding bus "zone_1"
-    When the generator body {"component_type": "Generator", "name": "gas", "foo": 1, "capital_cost": true} is posted
+    When the generator body {"component_type": "Generator", "name": "gas", "foo": 1, "p_nom_max": Infinity, "capital_cost": true} is posted
     Then the failure is 422
     And the failure type reads "/problems/invalid-component-attributes"
-    And the failure lists "body.bus", "body.foo", "body.capital_cost" in that order
-    And the failure detail reads "invalid attributes for Generator 'gas': bus - Field required, foo - Extra inputs are not permitted, capital_cost - a boolean is not a number"
+    And the failure lists "body.bus", "body.foo", "body.capital_cost", "body.p_nom_max" in that order
+    And the failure detail reads "invalid attributes for Generator 'gas': bus - Field required, foo - Extra inputs are not permitted, capital_cost - a boolean is not a number, p_nom_max - a number is finite; NaN and the infinities are sent as strings"
     And the network still has its earlier number of versions
 
   Scenario: A curve the model refuses for another reason keeps one entry for a boolean in it

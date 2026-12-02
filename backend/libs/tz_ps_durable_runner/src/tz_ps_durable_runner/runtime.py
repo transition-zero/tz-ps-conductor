@@ -59,7 +59,7 @@ from tz_ps_durable_runner.errors import (
 )
 from tz_ps_durable_runner.root_workflows import submit_root_workflow
 from tz_ps_durable_runner.step_recorder import DbosStepRecorder
-from tz_ps_durable_runner.takeover import TakeOver, TakeOverLoop
+from tz_ps_durable_runner.takeover import OutputSweep, TakeOver, TakeOverLoop
 
 logger = logging.getLogger(__name__)
 
@@ -109,7 +109,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 #     answers None for a cancel, where a process on 22 recorded neither.
 # 24: APP_NAME becomes tz-ps-conductor. DBOS keeps a version name for one application, and
 #     a process on 23 registers its queues under tz-ps-composer.
-APPLICATION_VERSION = "24"
+# 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
+# 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
+APPLICATION_VERSION = "26"
 
 _SUFFIX_LENGTH = 8
 
@@ -139,6 +141,8 @@ _RENAMED_TABLES: Final = (
 # DBOS gives its own SQLite connections the same wait, so a rename beside another process's
 # start waits for it rather than failing at pysqlite's default of 5 seconds.
 _SQLITE_BUSY_TIMEOUT_SECONDS = 30.0
+
+_SECONDS_A_DAY = 24 * 60 * 60.0
 
 # The name dbos._logger.init_logger gives the handler.
 _DBOS_CONSOLE_HANDLER_NAME = "__dbos_console_log_handler__"
@@ -260,7 +264,9 @@ def _start_dbos(runtime: DurableRuntime, executor_id: str) -> None:
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         pool.submit(_register_queues, runtime.config, executor_id).result()
         pool.submit(_save_schedules, runtime.scheduled_jobs).result()
-    _take_over_loop = TakeOverLoop(_build_take_over, runtime.config.heartbeat_seconds)
+    _take_over_loop = TakeOverLoop(
+        _build_take_over, runtime.config.heartbeat_seconds, _build_output_sweep(runtime.config)
+    )
     _take_over_loop.start()
 
 
@@ -348,7 +354,14 @@ def _stop_take_over() -> None:
     _take_over_loop = None
 
 
-def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
+def _build_output_sweep(config: DurableConfig) -> OutputSweep:
+    return OutputSweep(
+        interval_seconds=config.output_sweep_seconds,
+        step_output_seconds=config.step_output_days * _SECONDS_A_DAY,
+    )
+
+
+def _build_take_over(stranded_run_ids: set[str], output_sweep: OutputSweep) -> TakeOver:
     runtime = _get_runtime()
     return TakeOver(
         executor_id=DBOS.executor_id,
@@ -359,6 +372,7 @@ def _build_take_over(stranded_run_ids: set[str]) -> TakeOver:
         submit_taken_over_run=submit_taken_over_run,
         holds_run_workflow=holds_run_workflow,
         stranded_run_ids=stranded_run_ids,
+        output_sweep=output_sweep,
     )
 
 

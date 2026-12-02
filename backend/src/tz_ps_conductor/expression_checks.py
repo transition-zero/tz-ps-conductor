@@ -131,13 +131,13 @@ def has_result_reference(expression: tz_ps_expressions.Expression, source: Value
     objective, or an attribute the solve sets. A capacity such as ``Generator.p_nom`` is a
     variable, and after a solve it reads the capacity the solve chose."""
     calls = tz_ps_expressions.iterate_calls(expression)
-    if any(_is_result_function(call.function) for call in calls):
+    if any(is_result_function(call.function) for call in calls):
         return True
     references = tz_ps_expressions.iterate_references(expression)
     return any(_is_result_attribute(reference, source) for reference in references)
 
 
-def _is_result_function(function: str) -> bool:
+def is_result_function(function: str) -> bool:
     if function == _OBJECTIVE:
         return True
     return (
@@ -152,11 +152,11 @@ def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:
     is refused as a name and not reported as needing a solve."""
     if not isinstance(reference, Quantity):
         return False
-    facts = _find_attribute_facts(reference, source)
+    facts = find_attribute_facts(reference, source)
     return facts is not None and facts.kind is not AttributeKind.INPUT
 
 
-def _find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
     if reference.step is None:
         return source.find_attribute(reference.component_type, reference.attribute)
     stepped = source.find_attribute(reference.component_type, reference.step)

@@ -7,10 +7,8 @@ repeat writes equal bytes, so a retry is free and a run of a stored version shar
 save's object.
 
 A write moves the workflow's current version with one UPDATE whose WHERE clause carries
-the guard, as ``tz_ps_datawarehouse/CLAUDE.md`` asks of a SQL adapter, so no lock is
-needed and a save that lost the race changes no row. The version row is inserted after
-that UPDATE and in its transaction: only the writer that moved current can have taken the
-next version number.
+the guard, so no lock is needed and a save that lost the race changes no row. The version
+row is inserted after that UPDATE and in its transaction.
 """
 
 from __future__ import annotations
@@ -123,18 +121,55 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             return WorkflowRecord(key=key, created_at=now, version=version, version_count=1)
 
     async def save(
-        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
     ) -> WorkflowRecord:
         await self._write_code(workflow.code)
+        if moved_from is not None and moved_from != workflow.key.name:
+            return await self._save_under_another_name(
+                workflow, WorkflowKey(workflow.key.project, moved_from), expected_version_id
+            )
         async with self._engine.begin() as connection:
             held = await _read(connection, workflow.key)
-            version = _build_version(
-                workflow,
-                number=held.current_version_number + 1,
-                created_at=datetime.now(UTC),
-                parent_version_id=VersionId(held.current_version_id),
+            return await _append(connection, held, _build_next(held, workflow), expected_version_id)
+
+    async def _save_under_another_name(
+        self, workflow: WorkflowSave, source: WorkflowKey, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        """The move and the new version in one transaction, so neither can happen without
+        the other."""
+        try:
+            return await self._save_under_another_name_in_one_transaction(
+                workflow, source, expected_version_id
             )
-            return await _append(connection, held, version, expected_version_id)
+        except IntegrityError as taken:
+            if not is_violation(taken, UNIQUE_VIOLATION):
+                raise
+            # Two writers onto one free name: each read the name as free before either
+            # committed, so the unique index is what refuses the second.
+            raise_logged(logger, WorkflowAlreadyExistsError(workflow.key), taken)
+
+    async def _save_under_another_name_in_one_transaction(
+        self, workflow: WorkflowSave, source: WorkflowKey, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        async with self._engine.begin() as connection:
+            held = await _read(connection, source)
+            # After the source lookup, so an absent source still reports itself first.
+            validate_storable_text(workflow.key.name)
+            version = _build_next(held, workflow)
+            await _rename_the_row(
+                connection, source, held, workflow.key.name, expected_version_id, saved=version
+            )
+            await _write_version(connection, held.workflow_id, version)
+            return WorkflowRecord(
+                key=workflow.key,
+                created_at=held.created_at,
+                version=version,
+                version_count=version.version_number,
+            )
 
     async def get(
         self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST
@@ -253,7 +288,8 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
     ) -> WorkflowRecord:
         async with self._engine.begin() as connection:
             held = await _read(connection, key)
-            restored = await _read_version(connection, key, held.workflow_id, version_id)
+            wanted = held.current_version_id if version_id == VersionId.LATEST else version_id
+            restored = await _read_version(connection, key, held.workflow_id, VersionId(wanted))
             # The one stored-text check, on the caller's title. It runs after the
             # version lookup so an absent version still reports itself first, and
             # before the current-version guard, as the rename orders the same two.
@@ -262,6 +298,9 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
             if restored.version_id == held.current_version_id:
                 _validate_current(key, held, expected_version_id)
                 return _build_record(key, held, restored)
+            # Through the checked reader, so a restore cannot make current a version whose
+            # module the object store no longer holds.
+            await asyncio.to_thread(self._read_code, restored.code_hash)
             version = WorkflowVersionInfo(
                 version_id=_build_version_id(),
                 version_number=held.current_version_number + 1,
@@ -284,8 +323,8 @@ class PostgresqlWorkflowWarehouse(AsyncWorkflowWarehouse):
         key = build_workflow_code_key(code_hash)
         try:
             stream = self._object_store.open_for_read_seekable(key)
-        except ObjectNotFoundError:
-            raise_logged(logger, CorruptRecordError(key))
+        except ObjectNotFoundError as missing:
+            raise_logged(logger, CorruptRecordError(key), missing)
         with stream:
             content = stream.read()
         # The hash goes first, so bytes that are not UTF-8 read as a changed module.
@@ -339,10 +378,15 @@ async def _rename_the_row(
     held: Row[Any],
     new_name: str,
     expected: VersionId,
+    saved: WorkflowVersionInfo | None = None,
 ) -> None:
     """One guarded UPDATE, so a move that lost its race, or onto a name the project holds,
     changes no row. The source name is in the guard because a rename keeps the version id:
-    without it the guard still matches a row another rename already moved."""
+    without it the guard still matches a row another rename already moved.
+
+    ``saved`` is the version a save that moves the workflow appends, and makes the move and
+    the version one statement, so neither can happen without the other.
+    """
     taken = WORKFLOW.alias("taken")
     moved = await connection.execute(
         update(WORKFLOW)
@@ -354,10 +398,20 @@ async def _rename_the_row(
             .where(taken.c.project_id == held.project_id, taken.c.name == new_name)
             .exists(),
         )
-        .values(name=new_name)
+        .values(_build_moved_values(new_name, saved))
     )
     if moved.rowcount == 0:
         await _validate_the_rename(connection, key, held, new_name, expected)
+
+
+def _build_moved_values(new_name: str, saved: WorkflowVersionInfo | None) -> dict[str, Any]:
+    if saved is None:
+        return {"name": new_name}
+    return {
+        "name": new_name,
+        "current_version_number": saved.version_number,
+        "current_version_id": saved.version_id,
+    }
 
 
 async def _validate_the_rename(
@@ -367,12 +421,23 @@ async def _validate_the_rename(
     new_name: str,
     expected: VersionId,
 ) -> NoReturn:
-    """The UPDATE matched no row, so the project holds ``new_name``, another rename moved
-    the source away, the workflow moved on, or it was deleted meanwhile."""
+    """The UPDATE matched no row, so another rename moved the source away, the project
+    holds ``new_name``, the workflow moved on, or it was deleted meanwhile.
+
+    The absent source is answered first, as the port says. A source name that no longer
+    names this ``workflow_id`` is absent: two renames of one source onto one name leave
+    the loser's own row under ``new_name``, which the taken-name check would report as a
+    name the project holds.
+    """
+    if await _find_workflow_id(connection, held.project_id, key.name) != held.workflow_id:
+        raise_logged(logger, WorkflowNotFoundError(key))
     if await _find_workflow_id(connection, held.project_id, new_name) is not None:
         raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
-    if await _find_workflow_id(connection, held.project_id, key.name) is None:
-        raise_logged(logger, WorkflowNotFoundError(key))
+    if await _read_current_version_id(connection, held.workflow_id) == expected:
+        # The name was taken when the UPDATE ran and is free again, because a delete of it
+        # committed between the two. The version is the one the caller named, so the taken
+        # name is what refused this move.
+        raise_logged(logger, WorkflowAlreadyExistsError(WorkflowKey(key.project, new_name)))
     await _validate_current_version(connection, key, held.workflow_id, expected)
 
 
@@ -390,14 +455,18 @@ async def _validate_current_version(
     connection: AsyncConnection, key: WorkflowKey, workflow_id: int, expected: VersionId
 ) -> NoReturn:
     """The UPDATE matched no row, so the workflow moved on, or it was deleted meanwhile."""
-    found = (
+    found = await _read_current_version_id(connection, workflow_id)
+    if found is None:
+        raise_logged(logger, WorkflowNotFoundError(key))
+    raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
+
+
+async def _read_current_version_id(connection: AsyncConnection, workflow_id: int) -> str | None:
+    return (
         await connection.execute(
             select(WORKFLOW.c.current_version_id).where(WORKFLOW.c.workflow_id == workflow_id)
         )
     ).scalar()
-    if found is None:
-        raise_logged(logger, WorkflowNotFoundError(key))
-    raise_logged(logger, WorkflowChangedError(key, expected, VersionId(found)))
 
 
 async def _write_version(
@@ -520,6 +589,15 @@ def _build_version_info(row: Any) -> WorkflowVersionInfo:
         author=row.author,
         restored_from=None if row.restored_from is None else VersionId(row.restored_from),
         copied_from=copied,
+    )
+
+
+def _build_next(held: Row[Any], workflow: WorkflowSave) -> WorkflowVersionInfo:
+    return _build_version(
+        workflow,
+        number=held.current_version_number + 1,
+        created_at=datetime.now(UTC),
+        parent_version_id=VersionId(held.current_version_id),
     )
 
 

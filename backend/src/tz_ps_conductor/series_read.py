@@ -34,9 +34,11 @@ def build_selection(
     url_tokens: Collection[str],
     attributes: Collection[str],
     component_names: Collection[str],
+    *,
+    includes_results: bool = False,
 ) -> SeriesSelection | None:
     """Raises UnknownComponentTypeError for a url token the framework does not declare."""
-    if not (url_tokens or attributes or component_names):
+    if not (url_tokens or attributes or component_names or includes_results):
         return None
     return SeriesSelection(
         component_types=frozenset(
@@ -44,6 +46,7 @@ def build_selection(
         ),
         attributes=frozenset(attributes),
         component_names=frozenset(component_names),
+        includes_results=includes_results,
     )
 
 

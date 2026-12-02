@@ -1,4 +1,5 @@
-.PHONY: install dev lint test check bundle e2e docker-postgresql docker-postgresql-stop
+.PHONY: install dev lint test check bundle e2e servers-stop docker-postgresql \
+	docker-postgresql-stop
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -8,34 +9,35 @@ install:
 	$(MAKE) -C backend install
 	$(MAKE) -C frontend-sdk install
 	$(MAKE) -C frontend install
-	$(MAKE) -C frontend-next install
 	$(MAKE) -C desktop install
 
-# The dev servers: backend on :8080, frontend on :3000 and frontend-next on :5173.
+# The dev servers: backend on :8080 and frontend on :5173.
 # The backend also serves /api/mcp when the config's mcp.enabled is true.
-# Each frontend proxies the API's paths to the backend, so use :3000 or :5173;
-# :8080 serves no app. `kill 0` takes down the whole process group, so Ctrl-C stops
-# all three.
+# The frontend proxies the API's paths to the backend, so use :5173; :8080 serves no
+# app. `kill 0` takes down the whole process group, so Ctrl-C stops both.
 dev:
 	@trap 'kill 0' INT TERM; \
 	$(MAKE) -C backend serve & \
 	$(MAKE) -C frontend dev & \
-	$(MAKE) -C frontend-next dev & \
 	wait
+
+# Stop the servers of both `dev` and `docker-postgresql`, so either can take ports 8080,
+# 3000 and 5173 again. It leaves a port's holder alone when that process is not one of
+# ours, and says so.
+servers-stop:
+	scripts/servers-stop.sh
 
 # Every pre-commit hook, both sides included.
 lint:
 	$(MAKE) -C backend lint
 	$(MAKE) -C frontend-sdk lint
 	$(MAKE) -C frontend lint
-	$(MAKE) -C frontend-next lint
 	$(MAKE) -C desktop lint
 
 test:
 	$(MAKE) -C backend test
 	$(MAKE) -C frontend-sdk test
 	$(MAKE) -C frontend test
-	$(MAKE) -C frontend-next test
 	$(MAKE) -C desktop test
 
 # Neither of these has a backend counterpart: mypy runs as a pre-commit hook, so
@@ -49,8 +51,6 @@ check: lint test
 	$(MAKE) -C frontend typecheck
 	$(MAKE) -C frontend build
 	$(MAKE) -C frontend mocks-check
-	$(MAKE) -C frontend-next typecheck
-	$(MAKE) -C frontend-next build
 	$(MAKE) -C desktop typecheck
 	$(MAKE) -C desktop build
 
@@ -62,8 +62,8 @@ bundle:
 	mkdir -p $(STATIC_DIR)
 	cp -R frontend/dist/. $(STATIC_DIR)/
 
-# Not part of `check`: it needs a browser and starts a backend per worker.
-e2e: bundle
+# Not part of `check`: it needs a browser, and starts a backend and `vite preview`.
+e2e:
 	$(MAKE) -C frontend e2e
 
 # The PostgreSQL image on :8080, against a PostgreSQL container that keeps its files in

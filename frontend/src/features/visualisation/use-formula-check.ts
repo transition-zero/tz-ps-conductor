@@ -1,0 +1,72 @@
+import { useQuery } from "@tanstack/react-query";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	checkNetworkDerivedValues,
+	getCheckNetworkDerivedValuesUrl,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { useEffect, useState } from "react";
+import type { ExpressionCheck } from "@/features/expressions/expression-editor";
+import { problemOf } from "@/lib/errors";
+
+const CHECK_PAUSE = 350;
+
+/**
+ * The server's check of a chart formula once typing pauses, with `refusal`'s reason, such
+ * as reading results on an unsolved version, as one more error.
+ */
+export function useFormulaCheck(
+	network: Pick<Network, "project" | "name" | "version_id">,
+	expression: string,
+	refusal: (expression: string) => string | undefined,
+): { check: ExpressionCheck; canApply: boolean } {
+	const { project, name, version_id: version = null } = network;
+	const [checking, setChecking] = useState(expression);
+	useEffect(() => {
+		const pause = setTimeout(() => setChecking(expression), CHECK_PAUSE);
+		return () => clearTimeout(pause);
+	}, [expression]);
+	const query = useQuery({
+		queryKey: [
+			getCheckNetworkDerivedValuesUrl(project, name),
+			version,
+			checking,
+		],
+		queryFn: ({ signal }) =>
+			checkNetworkDerivedValues(
+				project,
+				name,
+				// The check needs a name; this one is never shown or saved.
+				{ derived_values: [{ name: "formula", expression: checking }] },
+				{ signal },
+			),
+		enabled: checking.trim() !== "",
+		staleTime: "static",
+	});
+	const current = checking === expression && query.isSuccess;
+	const refused = current ? refusal(expression) : undefined;
+	const problems = current
+		? [
+				...(query.data.derived_values[0]?.problems ?? []),
+				...(refused === undefined
+					? []
+					: [
+							{
+								severity: "error" as const,
+								message: refused,
+								position: null,
+								end: null,
+							},
+						]),
+			]
+		: undefined;
+	const failed = query.isError && checking === expression;
+	return {
+		check: {
+			problems,
+			...(failed && { failure: { detail: problemOf(query.error)?.detail } }),
+		},
+		canApply:
+			problems !== undefined &&
+			!problems.some(({ severity }) => severity === "error"),
+	};
+}
