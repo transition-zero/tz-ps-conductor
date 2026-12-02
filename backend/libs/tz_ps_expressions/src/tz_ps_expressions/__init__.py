@@ -7,6 +7,7 @@ from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
     find_declared,
+    is_measure,
     is_one_name,
     iterate_built_in_expansions,
     list_built_in_expansions,
@@ -55,6 +56,7 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "list_run_level_built_ins",
+    "is_measure",
     "iterate_built_in_expansions",
     "list_built_in_expansions",
     "list_built_ins",

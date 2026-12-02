@@ -7,7 +7,7 @@ answers about one reference at a time, through ``ReferenceRules``.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 
 from tz_ps_models import Framework
@@ -25,11 +25,11 @@ from tz_ps_models.expressions import (
 from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
-    iterate_built_in_expansions,
+    iterate_formula_references,
     validate_derived_measures,
 )
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
-from tz_ps_expressions._tree import Expression, ParsedConstraint, iterate_references
+from tz_ps_expressions._tree import Call, Expression, ParsedConstraint, iterate_references
 from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 
@@ -87,9 +87,10 @@ def list_derived_form_problems(
     """As ``list_form_problems``, by the rules of a derived value: it reads results and the
     measures and built-ins ``framework`` declares."""
     held = list(iterate_references(expression))
+    in_formulas = list(iterate_formula_references(expression, framework))
     errors = [
         *_list_reference_errors(held, lookup),
-        *_list_built_in_reference_errors(expression, lookup, framework),
+        *_list_formula_problems(in_formulas, lookup.list_reference_problems),
     ]
     if errors:
         return errors
@@ -97,7 +98,14 @@ def list_derived_form_problems(
         build_derived_shape(expression, lookup, framework)
     except ConstraintCheckError as refusal:
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
-    return _list_matched_problems(held, lookup)
+    if not lookup.has_network():
+        return []
+    # Only errors: a formula over several types warns of each type the network lacks.
+    matched = _list_formula_problems(in_formulas, lookup.list_matched_reference_problems)
+    return [
+        *_list_matched_problems(held, lookup),
+        *(problem for problem in matched if problem.severity is ProblemSeverity.ERROR),
+    ]
 
 
 def list_quantity_match_counts(
@@ -151,14 +159,15 @@ def _list_reference_errors(
     return [problem for found in references for problem in lookup.list_reference_problems(found)]
 
 
-def _list_built_in_reference_errors(
-    expression: Expression, lookup: ValueLookup, framework: Framework
+def _list_formula_problems(
+    found: Sequence[tuple[Call, Reference]],
+    list_problems: Callable[[Reference], list[ExpressionProblem]],
 ) -> list[ExpressionProblem]:
-    """Each in a built-in's formula, marked on the call written in ``expression``."""
+    """Each marked on the call written in the expression."""
     return [
         replace(problem, position=call.position, end=call.end)
-        for call, expansion in iterate_built_in_expansions(expression, framework)
-        for problem in _list_reference_errors(list(iterate_references(expansion)), lookup)
+        for call, reference in found
+        for problem in list_problems(reference)
     ]
 
 

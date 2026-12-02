@@ -155,8 +155,7 @@ def is_result_function(function: str, framework: Framework) -> bool:
     """A stored measure, or ``objective()``."""
     if function == _OBJECTIVE:
         return True
-    declared = tz_ps_expressions.find_declared(framework, function)
-    return declared is not None and framework.find_measure(function) is declared
+    return tz_ps_expressions.is_measure(framework, function)
 
 
 def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:

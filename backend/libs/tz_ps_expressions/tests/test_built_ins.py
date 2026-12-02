@@ -6,6 +6,7 @@ from tz_ps_expressions import (
     ConstraintCheckError,
     build_derived_shape,
     list_built_ins,
+    list_derived_form_problems,
     parse_derived_value,
 )
 from tz_ps_models import BuiltIn, Framework
@@ -151,3 +152,19 @@ def test_an_energy_built_in_whose_formula_is_not_a_power_is_refused() -> None:
 
     # Assert
     assert raised.value.message == "`doubled_supply` can't be used in a derived value yet."
+
+
+@pytest.mark.parametrize(
+    "text", ['curtailment(Generator[colour="x"])', "capacity_factor(Gnerator)"]
+)
+def test_an_error_in_the_selection_of_a_built_in_is_reported_once(text: str) -> None:
+    # Arrange
+    framework = PyPSAFramework()
+    lookup = framework.find_value_lookup(None)
+    assert lookup is not None
+
+    # Act
+    problems = list_derived_form_problems(parse_derived_value(text), lookup, framework)
+
+    # Assert
+    assert len(problems) == 1

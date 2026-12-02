@@ -12,7 +12,9 @@ import pytest
 from tz_ps_expressions import (
     ConstraintCheckError,
     DivisionByZeroError,
+    build_derived_shape,
     calculate_derived_value,
+    list_built_ins,
     parse_derived_value,
 )
 from tz_ps_models import BuiltIn, Measure
@@ -936,3 +938,38 @@ def test_a_mean_over_time_of_a_built_in_over_two_types_keeps_each_row_s_once_cos
 
     # Assert
     assert rows[0] == [0.9375]
+
+
+def test_a_built_in_whose_formula_does_not_read_its_selection_is_refused_and_not_served() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("optimal_capacity(Generator)")
+
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        _calculate('own(Generator["wind"])', _Source(), framework)
+
+    # Assert
+    assert raised.value.message == "`own` can't be used in a derived value yet."
+    assert "own" not in [held.name for held in list_built_ins(framework)]
+
+
+def test_a_built_in_of_one_named_component_has_no_component_dimension() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework('{components}[carrier="gas"].p_nom_opt')
+
+    # Act
+    found = _calculate('own(Generator["gas"])', _Source(), framework)
+
+    # Assert
+    assert found == (None, [[40.0]])
+
+
+def test_the_check_of_a_built_in_of_one_named_component_has_no_component_dimension() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework('{components}[carrier="gas"].p_nom_opt')
+
+    # Act
+    shape = build_derived_shape(parse_derived_value('own(Generator["gas"])'), _Source(), framework)
+
+    # Assert
+    assert not shape.has_components

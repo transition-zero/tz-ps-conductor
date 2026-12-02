@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
-from tz_ps_models import Framework, Measure
+from tz_ps_models import COMPONENTS_PLACEHOLDER, Framework, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -11,6 +11,7 @@ from tz_ps_models.expressions import (
     Filter,
     FilterOperator,
     Quantity,
+    Reference,
     Selection,
 )
 
@@ -38,6 +39,7 @@ from tz_ps_expressions._tree import (
     ParsedConstraint,
     find_start,
     iterate_calls,
+    iterate_references,
 )
 from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
@@ -358,7 +360,11 @@ def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Che
     """Its formula's shape, with the call's selection in place, where a call with no
     selection keeps the component dimension."""
     not_yet = _build_error("not_yet", node.position, node.end, function=node.function)
-    if formula.name in rules.expanded or formula.component_types == frozenset():
+    if (
+        formula.name in rules.expanded
+        or formula.component_types == frozenset()
+        or COMPONENTS_PLACEHOLDER not in formula.formula
+    ):
         raise not_yet
     selection = _get_selection(node, formula.component_types)
     expanding = replace(rules, expanding=formula, expanded=rules.expanded | {formula.name})
@@ -380,6 +386,8 @@ def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Che
     hours = 1 if formula.is_energy else first.hours
     if selection is None:
         return _Checked(Shape(True, first.shape.has_time), None, None, hours)
+    if not keeps_components:
+        return _Checked(Shape(False, first.shape.has_time), None, None, hours)
     return _Checked(first.shape, None, first.names, hours)
 
 
@@ -391,6 +399,10 @@ def is_declared(framework: Framework, function: str) -> bool:
         framework.find_measure(function) is not None
         or find_formula(framework, function) is not None
     )
+
+
+def is_measure(framework: Framework, function: str) -> bool:
+    return find_function(function) is None and framework.find_measure(function) is not None
 
 
 def find_declared(framework: Framework, function: str) -> Measure | None:
@@ -443,6 +455,36 @@ def _iterate_expansions(
         yield written, expansion
         for inner in iterate_calls(expansion):
             yield from _iterate_expansions(written, inner, framework, seen | {call.function})
+
+
+def iterate_formula_references(
+    expression: Expression, framework: Framework
+) -> Iterator[tuple[Call, Reference]]:
+    """Each reference in the formula of a framework's own built-in ``expression`` calls,
+    and of each such built-in that formula calls in turn, once for each type it is
+    declared for, with the call written in ``expression`` that led to it. The call's
+    selection is a reference of ``expression`` itself, so it is not repeated here."""
+    for call in iterate_calls(expression):
+        yield from _iterate_formula_references(call, call.function, framework, frozenset())
+
+
+def _iterate_formula_references(
+    written: Call, function: str, framework: Framework, seen: frozenset[str]
+) -> Iterator[tuple[Call, Reference]]:
+    formula = find_formula(framework, function)
+    if formula is None or function in seen:
+        return
+    try:
+        expansions = build_expansions(formula, None)
+    except ConstraintSyntaxError:
+        return
+    for expansion in expansions:
+        for reference in iterate_references(expansion):
+            yield written, reference
+        for inner in iterate_calls(expansion):
+            yield from _iterate_formula_references(
+                written, inner.function, framework, seen | {function}
+            )
 
 
 def _build_description(framework: Framework, formula: Formula) -> Measure | None:

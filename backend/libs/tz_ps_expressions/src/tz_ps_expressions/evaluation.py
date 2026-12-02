@@ -393,11 +393,16 @@ class _Calculation:
         return cells
 
     def _build_built_in(self, formula: Formula, selection: Selection | None, call: Call) -> Cells:
+        cells = self._build_built_in_rows(formula, selection, call)
+        if selection is not None and is_one_name(selection.filters):
+            return _build_one_name(cells)
+        return cells
+
+    def _build_built_in_rows(
+        self, formula: Formula, selection: Selection | None, call: Call
+    ) -> Cells:
         if formula.is_generic:
-            cells = self._build_generic(formula.name, selection)
-            if selection is not None and is_one_name(selection.filters):
-                return _build_one_name(cells)
-            return cells
+            return self._build_generic(formula.name, selection)
         with locate_in_call(call):
             parts = [self.build(expansion) for expansion in build_expansions(formula, selection)]
         cells = parts[0] if len(parts) == 1 else _build_stacked(parts)

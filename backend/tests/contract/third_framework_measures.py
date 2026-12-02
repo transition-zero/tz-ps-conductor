@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import replace
 from typing import Any
 
 import pandas as pd
@@ -602,6 +603,25 @@ def test_a_framework_with_no_value_lookup_serves_only_the_built_ins_it_can_descr
     assert _find(served["built_ins"], "sunshine_days")["dimensions"] == ["components"]
     assert "double_availability" not in [held["name"] for held in served["built_ins"]]
     assert problems == ["`double_availability` can't be used in a derived value yet."]
+
+
+def test_a_measure_on_an_unsolved_network_needs_a_solve_when_each_read_builds_it_anew(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        _StandInFramework, "measures", property(lambda _: (replace(_SUNSHINE), _WITHDRAWAL))
+    )
+    network = "stand-in-unsolved"
+    _expect_ok(create_network(client, network=network, framework=_STAND_IN, timesteps=_TIMESTEPS))
+    url = f"{network_url(network=network)}/values:query"
+
+    # Act
+    response = post(client, url, {"expression": "sunshine_hours(Generator)"})
+
+    # Assert
+    assert response.status_code == 409, response.text
+    assert response.json()["type"] == "/problems/network-not-solved"
 
 
 def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name(

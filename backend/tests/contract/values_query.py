@@ -610,6 +610,37 @@ def test_a_built_in_that_reads_only_inputs_answers_on_an_unsolved_network(
     assert _series(response.json()) == _series(inline.json())
 
 
+def test_what_the_network_shows_about_a_built_in_s_formula_is_refused_on_the_call(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.ramp_limit_up")
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.ramp_limit_up"})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    (written,) = _assert_problem(inline, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (written["message"], 4)
+
+
+def test_a_built_in_over_a_type_the_network_holds_none_of_reports_nothing(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": "curtailment()"}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["problems"] == []
+
+
 @pytest.mark.parametrize(
     "formula",
     [

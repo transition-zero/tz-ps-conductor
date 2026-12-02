@@ -73,7 +73,7 @@ Links are pinned to `578e4c8d3`.
 **`tz_ps_expressions`**
 - `measures.py` goes, and `PYPSA` and `CALLIOPE` with it. The conductor's `_INHERITING_FRAMEWORKS` in `value_queries.py` imports `CALLIOPE` from here; it is area 3 of #2630 and needs another home for the name until then.
 - `build_derived_shape`, `validate_derived_measures` and `calculate_derived_value` take the framework's measures and built-ins in place of its name.
-- The two generic built-ins are formulas here. `_build_curtailment`, `_CURTAILED_TYPES`, `"p_max_pu"`, `"p_nom_opt"` and `"p"` go.
+- The two generic built-ins are declared here as formulas, which drive the check, the description and the memory estimate; the core works out their numbers in Python, as decision 3 allows, since in the language a zero divisor is refused and a component with no value counts as zero, where each answers a gap. `_build_curtailment`, `_CURTAILED_TYPES`, `"p_max_pu"`, `"p_nom_opt"` and `"p"` go.
 - The evaluator reads `is_money`.
 
 **`tz_ps_conductor`**
@@ -107,7 +107,7 @@ Links are pinned to `578e4c8d3`.
 | A framework's formula built-in works | The stand-in declares one as a formula; it is checked and calculated. It has `capacity_factor` once it declares `supply` and `optimal_capacity`, and not before |
 | PyPSA's and Calliope's numbers do not change | The existing measure, built-in and `values:query` tests pass with their assertions unchanged, apart from Calliope's `capacity_factor` unit and `curtailment(Load)` |
 | A declared measure has a calculation | One test in each solver package, over its framework's declaration |
-| A declared formula is valid | One test in each framework package: each formula parses and passes the check against that framework's types |
+| A declared formula is valid | One test for each framework in `tz_ps_expressions/tests`, whose `dev` group already holds both frameworks, so no package gains a dependency: each formula parses and passes the check against that framework's types |
 | A failed backfill is retried when the solver's revision or the declarations change, and not otherwise | The backfill's own test, at `list_missing_measures` |
 | The SDK's check agrees with the server's | The shared grammar cases in `contracts/grammar`, run by both |
 | `tz_ps_expressions` names no framework | A test that fails on a framework's name as a string in the package |
