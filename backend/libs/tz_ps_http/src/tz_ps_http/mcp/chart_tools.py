@@ -7,7 +7,8 @@ from dataclasses import asdict
 from typing import Annotated, Any, Literal, TypedDict
 
 from mcp.server import MCPServer
-from mcp.server.apps import Apps
+from mcp.server.apps import Apps, client_supports_apps
+from mcp.server.mcpserver import Context
 from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
@@ -61,6 +62,7 @@ class ChartData(TypedDict):
     values: dict[str, Any]
     timesteps: list[str] | None
     carriers: list[ChartCarrier]
+    client_shows_view: bool
 
 
 def build_chart_apps(view_html: str) -> Apps:
@@ -89,6 +91,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         network: str,
         expression: str,
         chart_type: ChartType,
+        ctx: Context,
         group_by: Annotated[list[str], Field(max_length=3)] = [],  # noqa: B006
         aggregate: Aggregate = Aggregate.SUM,
         over_time: OverTime | None = None,
@@ -116,9 +119,15 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         With ``time`` first, the period is cut into at most ``max_points`` equal buckets,
         each reduced by ``over_time`` (``sum`` or ``mean``). ``version_id`` omitted reads
         the current version; a formula that reads a result needs a solved version, which
-        get_results_summary names. A client that shows no view still receives the numbers:
-        then write them as a table yourself, and say that Conductor's Visualisation tab
-        holds the chart.
+        get_results_summary names.
+
+        One call draws one chart. Make each call on its own, never several in one batch
+        or script, because a client shows the view of one call. ``client_shows_view``
+        true means the user sees the chart: say in a sentence or two what it shows, and
+        do not repeat it as a table, an image or a chart of text characters. False means
+        the client declared no view: write the numbers as a table, and say that
+        Conductor's Visualisation tab holds the chart. Never draw a chart of text
+        characters.
         """
         held = as_expected_version(version_id)
         with raise_refusals_as_tool_errors():
@@ -145,6 +154,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "values": _serialize_grouped_values(grouped),
                 "timesteps": _list_bucket_labels(grouped, record.timesteps),
                 "carriers": _list_carriers(owner, network, record.framework_name, grouped),
+                "client_shows_view": has_view and client_supports_apps(ctx),
             }
             size = calculate_response_bytes(data)
             if size > cap.max_bytes:
