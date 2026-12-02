@@ -351,18 +351,28 @@ def _read_log_page(
         }
         # The lines were counted one by one, and the page adds its own fields and a
         # separator for each line.
-        if not lines or len(json.dumps(page)) <= max_bytes:
+        left_over = len(json.dumps(page)) - max_bytes
+        if not lines or left_over <= 0:
             return page
-        lines = lines[1:] if keeps_the_last else lines[:-1]
         is_cut = True
+        if len(lines) > 1:
+            lines = lines[1:] if keeps_the_last else lines[:-1]
+            continue
+        # The page always keeps one line, with less of its text or none: with no line a
+        # cursor could never read past it.
+        text = lines[0]["text"]
+        if not text:
+            return page
+        shorter = _build_text_within(text, len(json.dumps(text)) - left_over)
+        lines = [{**lines[0], "text": shorter}]
 
 
 def _list_lines_within_cap(
     lines: list[RunLogLine], max_bytes: int, *, keeps_the_last: bool
 ) -> tuple[list[LoggedLine], bool]:
     """The lines whose JSON fits ``max_bytes``, and whether any text was left out. A read
-    from a cursor keeps the first lines, so ``next_after`` skips none, and a line too long
-    on its own keeps its start."""
+    from a cursor keeps the first lines, so ``next_after`` skips none. The first line is
+    always kept, with only the start of its text when it is too long on its own."""
     ordered = list(reversed(lines)) if keeps_the_last else lines
     kept: list[LoggedLine] = []
     is_cut = False
@@ -379,7 +389,7 @@ def _list_lines_within_cap(
             logged["text"] = _build_text_within(line.text, room)
             is_cut = logged["text"] != line.text
         size += len(json.dumps(logged))
-        if size > max_bytes:
+        if size > max_bytes and kept:
             is_cut = True
             break
         kept.append(logged)

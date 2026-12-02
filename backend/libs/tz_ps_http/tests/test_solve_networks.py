@@ -427,7 +427,9 @@ def test_a_detail_longer_than_its_cap_says_how_much_it_leaves_out() -> None:
     assert run_tools._build_shortened_detail("short") == "short"
 
 
-def _read_page_of(lines: list[RunLogLine], *, after: int | None) -> Any:
+def _read_page_of(
+    lines: list[RunLogLine], *, after: int | None, max_bytes: int = run_tools.MAX_LOG_BYTES
+) -> Any:
     """What ``_read_log_page`` answers for a run that has ended and holds ``lines``."""
     runner = SimpleNamespace(
         get_latest_job=lambda run_id: SimpleNamespace(status=JobStatus.SUCCEEDED),
@@ -441,7 +443,7 @@ def _read_page_of(lines: list[RunLogLine], *, after: int | None) -> Any:
         len(lines),
         after,
         None,
-        run_tools.MAX_LOG_BYTES,
+        max_bytes,
     )
 
 
@@ -473,6 +475,32 @@ def test_a_log_page_of_many_short_lines_fits_its_cap_with_its_own_fields_counted
     assert page["is_cut_to_fit"] is True
     assert page["is_complete"] is False
     assert page["next_after"] == page["lines"][-1]["seq"] == len(page["lines"])
+
+
+def test_a_cursor_read_moves_past_a_line_longer_than_the_page() -> None:
+    # Arrange
+    longer_than_the_page = "x" * (run_tools.MAX_LOG_BYTES + 8 * 1024)
+
+    # Act
+    page = _read_page_of([_log_line(1, longer_than_the_page), _log_line(2, "after")], after=0)
+
+    # Assert
+    assert len(json.dumps(page)) <= run_tools.MAX_LOG_BYTES
+    assert [line["seq"] for line in page["lines"]] == [1]
+    assert 0 < len(page["lines"][0]["text"]) < len(longer_than_the_page)
+    assert page["next_after"] == 1
+    assert page["is_cut_to_fit"] is True
+    assert page["is_complete"] is False
+
+
+def test_a_page_with_no_room_for_any_text_still_moves_the_cursor_on() -> None:
+    # Act
+    page = _read_page_of([_log_line(1, "one"), _log_line(2, "two")], after=0, max_bytes=10)
+
+    # Assert
+    assert [(line["seq"], line["text"]) for line in page["lines"]] == [(1, "")]
+    assert page["next_after"] == 1
+    assert page["is_cut_to_fit"] is True
 
 
 def test_a_run_and_its_log_page_together_fit_the_byte_cap(
