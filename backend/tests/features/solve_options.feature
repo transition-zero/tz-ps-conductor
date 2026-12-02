@@ -8,10 +8,11 @@
 Feature: Choosing how a run is solved
 
   Scenario: A framework publishes the options its solve takes
-    Given a running API against an empty warehouse
+    Given no Gurobi licence file is named
+    And a running API against an empty warehouse
     When the solve options of framework "pypsa" are read
     Then the API answers 200
-    And option "solver" is a string defaulting to "highs", offering the solvers licensed here
+    And option "solver" is a string defaulting to "highs", offering the solvers licensed here but gurobi
     And option "algorithm" offers simplex, ipm, ipx, hipo and pdlp, declares no default, and applies only when "solver" is "highs"
     And option "solver_options" accepts only these keys, and applies only when "solver" is "highs"
       | key                          |
@@ -48,6 +49,21 @@ Feature: Choosing how a run is solved
       | transmission_losses        |
       | assign_all_duals           |
       | compute_infeasibilities    |
+
+  Scenario: Gurobi is offered only while its licence file exists, with no restart
+    Given the config names a Gurobi package folder and a licence file that exists
+    And a running API against an empty warehouse
+    When the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
+    When the Gurobi licence file is removed
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" does not offer "gurobi"
+    When the Gurobi licence file is put back
+    And the solve options of framework "pypsa" are read
+    Then the API answers 200
+    And option "solver" offers "gurobi"
 
   Scenario: Each option of a framework carries the label a client shows
     Given a running API against an empty warehouse
