@@ -2938,7 +2938,12 @@ components:
           description: |
             The digest of `expression`, as the stored figure carries it. A version's
             metadata answers each figure it holds under the key `figure:<name>`, as the
-            JSON text of an object holding `value`, `held_cells` and `hash`. Read the
+            JSON text of an object holding `value`, `held_cells`, `hash` and `rows`, and
+            `other_rows` where a row cap dropped any. `rows` is null for a figure with no
+            `group_by`, and otherwise one object of `key` and `value` for each key value
+            the figure holds; `other_rows` holds the `count` the cap dropped and their
+            `value`. A `value` of null is a figure that was not worked out, and a
+            `held_cells` of 0 is a figure the network holds no values for. Read the
             stored figure rather than sending the expression, and treat one whose `hash`
             is not this as absent: it was worked out from a definition this release has
             moved, and a background job fills it again.

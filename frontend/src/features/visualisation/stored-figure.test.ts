@@ -21,6 +21,9 @@ const FIGURE = {
 	component_tokens: ["generators"],
 } as unknown as FigureDescription;
 
+/** A scalar figure carries no rows, so its stored object holds `rows: null`. */
+const SCALAR = { ...FIGURE, group_by: null } as unknown as FigureDescription;
+
 function buildNetwork(held: string | number | boolean): Network {
 	return {
 		metadata: { [`figure:${FIGURE.name}`]: held },
@@ -34,7 +37,7 @@ function store(held: Record<string, unknown>): Network {
 test("a figure under this release's hash reads as the version's own", () => {
 	const found = findStoredFigure(
 		store({ value: 7.5, held_cells: 3, rows: null }),
-		FIGURE,
+		SCALAR,
 	);
 
 	expect(found).toEqual({
@@ -103,13 +106,39 @@ test.each([
 		}),
 	],
 	["a metadata value that is not text", buildNetwork(7.5)],
+	[
+		"a row key this release cannot read",
+		store({
+			value: 1,
+			held_cells: 1,
+			rows: [{ key: { name: "wind" }, value: 6 }],
+		}),
+	],
+	[
+		"a grouped figure that answers a number but carries no rows",
+		store({ value: 1, held_cells: 1, rows: null }),
+	],
 ])("%s reads as absent, never as a figure holding nothing", (_name, held) => {
 	expect(findStoredFigure(held, FIGURE)).toBeNull();
 });
 
+test("a grouped figure the write refused stays readable, and carries no rows", () => {
+	const found = findStoredFigure(
+		store({ value: null, held_cells: 0, rows: null }),
+		FIGURE,
+	);
+
+	expect(found).toEqual({
+		value: null,
+		heldCells: 0,
+		rows: null,
+		otherRows: null,
+	});
+});
+
 test("a figure with no held cell holds no number, and a true zero holds zero", () => {
-	const empty = findStoredFigure(store({ value: 0, held_cells: 0 }), FIGURE);
-	const zero = findStoredFigure(store({ value: 0, held_cells: 4 }), FIGURE);
+	const empty = findStoredFigure(store({ value: 0, held_cells: 0 }), SCALAR);
+	const zero = findStoredFigure(store({ value: 0, held_cells: 4 }), SCALAR);
 
 	expect(empty && readFigureNumber(empty)).toBeNull();
 	expect(zero && readFigureNumber(zero)).toBe(0);

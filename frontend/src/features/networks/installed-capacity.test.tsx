@@ -307,7 +307,7 @@ async function settled() {
 	);
 }
 
-test("capacity sums p_nom by carrier across generators and storage units, with each carrier's nice name, total and share", async () => {
+test("the stored rows of both figures add up by carrier, with each carrier's nice name, total and share", async () => {
 	// Arrange
 	components.generators = [
 		generator("Z1 wind", "wind", 600),
@@ -393,22 +393,76 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 	expect(body.getByText("—")).not.toHaveClass("text-muted-foreground");
 });
 
-test("an omitted p_nom or carrier takes its type's default, and a non-finite p_nom is left out", async () => {
-	// Arrange
-	defaults.generators = { p_nom: 250, carrier: "gas" };
+test("a row with no carrier is drawn apart from one whose carrier is named empty", async () => {
+	// Arrange. Decision 28 of #2801 keeps the two keys apart in storage, so the reader
+	// must not merge them.
 	components.generators = [
-		{ component_type: "Generator", name: "sparse" },
-		generator("unbounded", "wind", "Infinity"),
-		generator("unknown", "wind", "NaN"),
+		generator("named", "", 250),
 		generator("set", "wind", 750),
 	];
+	current = { ...current, component_counts: { generators: 2 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				[`figure:${FIGURE_BY_TYPE.generators}`]: JSON.stringify({
+					value: 1000,
+					held_cells: 2,
+					hash: figureHash(FIGURE_BY_TYPE.generators),
+					rows: [
+						{ key: null, value: 250 },
+						{ key: "wind", value: 750 },
+					],
+				}),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: 0,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: [],
+				}),
+			},
+		})),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
 	expect(await total()).toBe("1 GW");
-	expect(await rows()).toEqual(["wind750 MW75%", "gas250 MW25%"]);
+	expect(await rows()).toEqual(["wind750 MW75%", "—250 MW25%"]);
+});
+
+test("what the row cap dropped joins the total and the more row", async () => {
+	// Arrange
+	components.generators = [generator("a", "wind", 600)];
+	current = { ...current, component_counts: { generators: 1 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				[`figure:${FIGURE_BY_TYPE.generators}`]: JSON.stringify({
+					value: 900,
+					held_cells: 5,
+					hash: figureHash(FIGURE_BY_TYPE.generators),
+					rows: [{ key: "wind", value: 600 }],
+					other_rows: { count: 3, value: 300 },
+				}),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: 0,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: [],
+				}),
+			},
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await total()).toBe("900 MW");
+	expect(await rows()).toEqual(["wind600 MW67%", "3 more300 MW33%"]);
 });
 
 test("each carrier takes its colour from carriers, and one without a colour is drawn in grey", async () => {

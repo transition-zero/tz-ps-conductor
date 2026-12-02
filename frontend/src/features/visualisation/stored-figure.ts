@@ -34,7 +34,7 @@ export function findStoredFigure(
 ): StoredFigure | null {
 	const held = network.metadata?.[`figure:${figure.name}`];
 	if (typeof held !== "string") return null;
-	const parsed = parse(held);
+	const parsed = parse(held, figure);
 	if (parsed === null || parsed.hash !== figure.hash) return null;
 	const { hash: _hash, ...stored } = parsed;
 	return stored;
@@ -61,6 +61,8 @@ function parseRows(held: unknown): FigureRow[] | null | typeof UNREADABLE {
 		if (typeof row !== "object" || row === null) return UNREADABLE;
 		const { key, value } = row as Record<string, unknown>;
 		if (!isNumber(value)) return UNREADABLE;
+		if (key !== null && key !== undefined && typeof key !== "string")
+			return UNREADABLE;
 		rows.push({ key: typeof key === "string" ? key : null, value });
 	}
 	return rows;
@@ -74,7 +76,7 @@ function parseOtherRows(held: unknown): OtherRows | null | typeof UNREADABLE {
 	return { count: count as number, value };
 }
 
-function parse(held: string): Parsed | null {
+function parse(held: string, figure: FigureDescription): Parsed | null {
 	let parsed: unknown;
 	try {
 		parsed = JSON.parse(held);
@@ -97,6 +99,10 @@ function parse(held: string): Parsed | null {
 	// A grouped reader takes a figure with no rows for "the network holds none", so a shape
 	// this release cannot read is absent rather than a figure that answers nothing.
 	if (rows === UNREADABLE || otherRows === UNREADABLE) return null;
+	// A grouped figure that answers a number carries the rows behind it, so one without
+	// them is a shape this release did not write: absent, rather than a figure that
+	// answers no capacity. A refused figure carries no value and no rows.
+	if (figure.group_by !== null && value !== null && rows === null) return null;
 	return {
 		value,
 		heldCells: heldCells as number,

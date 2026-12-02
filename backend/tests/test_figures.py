@@ -11,6 +11,7 @@ import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import (
     MAX_FIGURE_ROWS,
     Figure,
+    FigureRow,
     OtherRows,
     VersionValues,
     build_figure_key,
@@ -354,6 +355,59 @@ def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
     ]
     assert stored.other_rows == OtherRows(dropped, float(sum(range(1, dropped + 1))))
     assert stored.value == float(sum(range(1, carriers + 1)))
+
+
+def test_a_grouped_figure_leaves_out_a_capacity_no_stored_figure_holds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One component of an infinite capacity must not cost the figure every other carrier:
+    the reader this replaces left that component out and drew the rest."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Carrier", "wind")
+    network.add_component("Generator", "wind1", bus="b0", carrier="wind", p_nom=40.0)
+    network.add_component("Generator", "wind2", bus="b0", carrier="wind", p_nom=float("inf"))
+    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+
+    # Act
+    stored = find_stored_figure(
+        build_figure_metadata(
+            network.model.serialize_with_series_lengths(),
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+        )[build_figure_key(BY_CARRIER.name)]
+    )
+
+    # Assert
+    assert stored is not None
+    assert stored.rows is not None
+    assert {row.key: row.value for row in stored.rows} == {"gas": 100.0, "wind": 40.0}
+    assert stored.value == 140.0
+
+
+def test_a_grouped_figure_coalesces_the_components_that_share_a_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One row for each key value, not one for each component."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Generator", "ccgt2", bus="b0", carrier="gas", p_nom=25.0)
+    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+
+    # Act
+    stored = find_stored_figure(
+        build_figure_metadata(
+            network.model.serialize_with_series_lengths(),
+            read_series=None,
+            read_run_values=None,
+            fills_results=False,
+        )[build_figure_key(BY_CARRIER.name)]
+    )
+
+    # Assert
+    assert stored is not None
+    assert stored.rows == (FigureRow("gas", 125.0),)
 
 
 def test_a_grouped_figure_over_nothing_answers_an_empty_sum_not_a_refusal(

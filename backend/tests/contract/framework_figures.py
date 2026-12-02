@@ -15,8 +15,6 @@ _FIGURES_URL = "/api/frameworks/pypsa/figures"
 
 
 def _hash_of(name: str) -> str:
-    """The registry's own digest: the contract says what it is for, and rung 1's tests
-    hold how it is built."""
     figure = find_figure(name)
     assert figure is not None
     return figure.hash_expression()

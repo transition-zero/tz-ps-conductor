@@ -56,13 +56,14 @@ function sumByCarrier(
 	stored: StoredFigure[],
 	carriers: ComponentBody[],
 ): { parts: Part[]; dropped: OtherRows } {
-	const totals = new Map<string, number>();
+	// A null key is the group whose components name no carrier, which decision 28 of #2801
+	// keeps apart from a carrier named "".
+	const totals = new Map<string | null, number>();
 	let dropped: OtherRows = { count: 0, value: 0 };
 	for (const figure of stored) {
 		for (const row of figure.rows ?? []) {
 			if (row.value <= 0) continue;
-			const key = row.key ?? "";
-			totals.set(key, (totals.get(key) ?? 0) + row.value);
+			totals.set(row.key, (totals.get(row.key) ?? 0) + row.value);
 		}
 		if (figure.otherRows)
 			dropped = {
@@ -73,9 +74,9 @@ function sumByCarrier(
 	const byName = new Map(carriers.map((each) => [each.name, each]));
 	const parts = [...totals]
 		.map(([carrier, mw]) => {
-			const known = byName.get(carrier);
+			const known = carrier === null ? undefined : byName.get(carrier);
 			return {
-				key: `carrier:${carrier}`,
+				key: `carrier:${carrier ?? ""}`,
 				label: text(known?.nice_name) ?? (carrier || "—"),
 				colour: colourOf(known?.color),
 				mw,

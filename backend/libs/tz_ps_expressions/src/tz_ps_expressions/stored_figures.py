@@ -7,7 +7,7 @@ import json
 import logging
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 import numpy as np
@@ -82,12 +82,21 @@ def find_stored_figure(text: str) -> StoredFigure | None:
     if value is not None and not isinstance(value, (int, float)):
         return None
     count = held.get("held_cells")
+    if not isinstance(count, int) or isinstance(count, bool):
+        return None
+    rows, other_rows = held.get("rows"), held.get("other_rows")
+    if (rows is not None and _find_rows(rows) is None) or (
+        other_rows is not None and _find_other_rows(other_rows) is None
+    ):
+        # The reader on the other side of the wire reads this as absent, and the filling
+        # job must agree: a figure it reads as present is never worked out again.
+        return None
     return StoredFigure(
         None if value is None else float(value),
-        int(count) if isinstance(count, int) else 0,
+        count,
         str(held["hash"]),
-        _find_rows(held.get("rows")),
-        _find_other_rows(held.get("other_rows")),
+        _find_rows(rows),
+        _find_other_rows(other_rows),
     )
 
 
@@ -387,11 +396,14 @@ def _build_grouped_figure(
     cells = answer.cells
     aggregate = figure.aggregate
     if cells.components is None or figure.group_by is None or aggregate is None:
-        # The registry declares a grouped figure with a key, an aggregate and an
-        # expression that reduces nothing; rung 1's tests hold all three.
+        # A grouped figure declares a key, an aggregate and an expression that reduces
+        # nothing, so one that answers no component is a fault in the registry.
         logger.warning("figure %r is declared grouped but answers no component", figure.name)
         return StoredFigure(None, 0, digest)
     keys = _read_key_values(figure.group_by, cells, source)
+    # A cell no stored figure can hold is left out, as the reader this replaces left out a
+    # non-finite capacity: one such component must not cost the figure every other row.
+    cells = _build_cells_without_non_finite_values(cells)
     held = int(cells.is_held.sum())
     rows = _build_rows_by_group(keys, cells, aggregate)
     if not rows:
@@ -406,6 +418,10 @@ def _build_grouped_figure(
         logger.warning("figure %r answers a value no stored figure holds", figure.name)
         return StoredFigure(None, 0, digest)
     return StoredFigure(total, held, digest, kept, dropped)
+
+
+def _build_cells_without_non_finite_values(cells: Cells) -> Cells:
+    return replace(cells, is_held=cells.is_held & np.isfinite(cells.values))
 
 
 def _calculate_empty_reduction(aggregate: Aggregate) -> float | None:

@@ -848,6 +848,21 @@ states.
   100 MW. `Generator.p_nom` has no lower bound, so the data can hold it. Changing it means
   changing the figure's declared expression to `where(Generator.p_nom > 0, ...)`, which is
   the registry's, not the reader's. Size: one expression and its tests, about 25 lines.
+- **An inactive component no longer counts.** The overview summed the `p_nom` of every
+  generator and storage unit the network listed. The engine's lookup iterates only the
+  active components, so the stored figure leaves an inactive one out: a 100 MW active
+  generator and a 50 MW inactive one on a carrier now read 100 MW where the overview read
+  150 MW. Which is right is the epic's call; the engine's answer is the one every other
+  formula on the page already gives. Size: nothing, if the engine's answer stands.
+- **A `max` or `mean` over no held cell shows the refusal sentence,** because it stores a
+  null value with no held cell, which is the shape a refusal takes. This is the same
+  ambiguity as the open decision above, seen from the reader's side. No figure the
+  repository ships uses one of those aggregates for a grouped read, and
+  `peak_line_loading` reaches it only on a network whose lines all have a zero capacity.
+- **A carrier whose row the cap dropped with a value of zero still counts in "N more",**
+  because the overview drops a non-positive row when it sums but the stored count includes
+  it. Size: the count follows the same rule as the sum, about 10 lines, and it needs the
+  item below settled first.
 - **A carrier the row cap split.** The overview adds two figures, each capped at
   `MAX_FIGURE_ROWS` on its own. Above that many carriers, one carrier can be kept by one
   figure and dropped by the other, so part of its capacity shows under its name and part

@@ -12,7 +12,7 @@ import pytest
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import Figure, build_figure_key
 from tz_ps_expressions import figures as figures_registry
-from tz_ps_models import NetworkKey, Parameter, ValueKind
+from tz_ps_models import Aggregate, NetworkKey, Parameter, ValueKind
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.figures_backfill import FiguresBackfill, list_missing_figure_names
@@ -61,6 +61,17 @@ def declare(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
         monkeypatch.setattr(figures_registry, "FIGURES", tuple(held))
 
     return declare
+
+
+BY_CARRIER = Figure(
+    name="capacity_by_carrier",
+    expression="Generator.p_nom",
+    unit="MW",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=False,
+    group_by="carrier",
+    aggregate=Aggregate.SUM,
+)
 
 
 @pytest.fixture()
@@ -142,6 +153,25 @@ class TestTheFiguresFillingJob:
             "held_cells": 0,
             "hash": SUPPLIED.hash_expression(),
             "rows": None,
+        }
+
+    def test_it_fills_a_grouped_figure_with_its_rows(self, declare: Callable[..., None]) -> None:
+        """The overview tells a user a job is filling its capacity figures, and those are
+        grouped, so the job must fill one. The saved generator names no carrier, so its row
+        takes the null key that decision 28 keeps apart from a carrier named ""."""
+        # Arrange
+        declare(BY_CARRIER)
+
+        # Act
+        written = _build_backfill().write_missing_figures(KEY.project, KEY.name)
+
+        # Assert
+        assert (written.figure_count, written.failure) == (1, None)
+        assert _read_figure("capacity_by_carrier") == {
+            "value": 70.0,
+            "held_cells": 1,
+            "hash": BY_CARRIER.hash_expression(),
+            "rows": [{"key": None, "value": 70.0}],
         }
 
     def test_it_lists_a_network_whose_version_answers_no_figure(
