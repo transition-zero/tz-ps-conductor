@@ -28,7 +28,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _figures
 from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
-from tz_ps_expressions import Figure, FigureAnswer
+from tz_ps_expressions import Figure, FigureAnswer, version_values
 from tz_ps_models import (
     Aggregate,
     ComponentModel,
@@ -366,26 +366,21 @@ class TestTheWriteThatStoresAFigure:
             "rows": None,
         }
 
-    def test_a_component_the_framework_s_model_refuses_stores_no_figure_and_still_saves(
-        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    def test_a_document_the_parse_refuses_stores_no_figure_and_still_saves(
+        self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The warehouse stores a Load with no bus, which the pypsa model refuses, so the
-        parse the figure write runs raises for a document the write accepts. The version
-        is saved with no figure, and the filling job answers it later."""
+        """The warehouse stores a component the framework's own model refuses, such as a
+        Load with no bus, so this parse raises for a document the write accepts. An
+        unguarded refusal would fail the whole version write."""
         # Arrange
-        projects.create(ProjectModel(name="other"))
-        key = NetworkKey(project="other", name="partial")
-        network = NetworkModel(project_name=key.project, name=key.name, framework_name="pypsa")
-        network.set_components([ComponentModel(component_type="Load", name="demand")])
+        monkeypatch.setattr(version_values, "parse_network_without_series", _refuse_to_parse)
 
         # Act
-        info = networks.add(network, "create network")
+        info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
 
         # Assert
         assert info.status is NetworkStatus.NOT_RUN
-        assert [
-            name for name in networks.get_record(key).metadata if name.startswith("figure:")
-        ] == []
+        assert _read_metadata_keys(warehouse) == []
 
     def test_a_run_publish_reads_the_series_and_the_measure_its_handover_carries(
         self,
@@ -505,6 +500,10 @@ class TestTheWriteThatStoresAFigure:
         # Assert
         stored = _read_figures(warehouse)["availability"]
         assert stored["value"] == (2.0 * count if reads_a_series_at_a_write else None)
+
+
+def _refuse_to_parse(document: Any) -> Any:
+    raise ValueError("this document names a component the framework's model refuses")
 
 
 def _answer_infinity(expression: Any, source: Any, framework: str) -> FigureAnswer:
