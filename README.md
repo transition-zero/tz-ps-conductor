@@ -434,6 +434,21 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 - [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
 
+## Licence
+
+Conductor is licensed under Apache-2.0. Some examples and test data are adapted from other
+projects under their own licences:
+
+- the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
+- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
+  Renewables.ninja and Calliope. Two Renewables.ninja series there are for
+  non-commercial use only (CC-BY-NC-4.0).
+
+[`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
+know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
+settled have no entry in `REUSE.toml`; #2832 tracks them. The README in each of those
+folders names the source of each file and what we changed.
+
 ## Continuous integration
 
 A pull request, and a push to `main`, runs the backend's tests on Linux with the oldest
