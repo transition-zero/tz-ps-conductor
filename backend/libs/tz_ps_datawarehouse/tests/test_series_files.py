@@ -10,7 +10,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     build_group_file_name,
     calculate_group,
     calculate_group_count,
-    find_group_of_file,
+    find_group_file,
     is_laid_out_in_groups,
     list_group_files_holding,
 )
@@ -66,43 +66,54 @@ class TestWhichFileASeriesGoesIn:
 
 class TestTheFileName:
     def test_a_name_this_layout_wrote_reads_back_as_its_file(self) -> None:
-        assert find_group_of_file(build_group_file_name(12, 3)) == 12
+        found = find_group_file(build_group_file_name(12, 16, 3))
+
+        assert found is not None
+        assert (found.group, found.count) == (12, 16)
 
     @pytest.mark.parametrize("name", ["data_0.parquet", "part-0.parquet", "group_a_0.parquet"])
     def test_a_name_this_layout_did_not_write_reads_as_no_file(self, name: str) -> None:
-        assert find_group_of_file(name) is None
+        assert find_group_file(name) is None
 
 
 class TestWhetherAPartitionIsSplitIntoFiles:
     def test_the_files_of_a_split_partition_are_recognised(self) -> None:
-        names = [build_group_file_name(group, 0) for group in range(3)]
+        names = [build_group_file_name(group, 3, 0) for group in range(3)]
 
-        assert is_laid_out_in_groups(names, {0, 1, 2})
+        assert is_laid_out_in_groups(names, {0, 1, 2}, 3)
 
     def test_a_file_may_be_written_in_parts(self) -> None:
         names = [
-            build_group_file_name(0, 0),
-            build_group_file_name(0, 1),
-            build_group_file_name(1, 0),
+            build_group_file_name(0, 2, 0),
+            build_group_file_name(0, 2, 1),
+            build_group_file_name(1, 2, 0),
         ]
 
-        assert is_laid_out_in_groups(names, {0, 1})
+        assert is_laid_out_in_groups(names, {0, 1}, 2)
 
     def test_a_group_no_series_falls_in_needs_no_file(self) -> None:
         """A hash leaves a small partition's last group empty, and nothing writes a file
         for it."""
-        assert is_laid_out_in_groups([build_group_file_name(0, 0)], {0})
+        assert is_laid_out_in_groups([build_group_file_name(0, 2, 0)], {0}, 2)
 
     def test_a_partition_stored_before_this_layout_is_not_recognised(self) -> None:
-        assert not is_laid_out_in_groups(["data_0.parquet"], {0})
+        assert not is_laid_out_in_groups(["data_0.parquet"], {0}, 1)
 
     def test_a_partition_missing_a_file_is_not_recognised(self) -> None:
-        assert not is_laid_out_in_groups([build_group_file_name(0, 0)], {0, 1})
+        assert not is_laid_out_in_groups([build_group_file_name(0, 2, 0)], {0, 1}, 2)
 
     def test_a_partition_holding_a_file_no_series_falls_in_is_not_recognised(self) -> None:
-        names = [build_group_file_name(group, 0) for group in range(3)]
+        names = [build_group_file_name(group, 3, 0) for group in range(3)]
 
-        assert not is_laid_out_in_groups(names, {0, 1})
+        assert not is_laid_out_in_groups(names, {0, 1}, 3)
+
+    def test_a_partition_split_under_another_count_is_not_recognised(self) -> None:
+        """Two counts can give the same groups: under a count of 2 two names fall in
+        groups 0 and 1, and under a count of 3 in groups 1 and 0. Carrying one file of the
+        older layout would hold a series twice and another not at all."""
+        names = [build_group_file_name(group, 2, 0) for group in range(2)]
+
+        assert not is_laid_out_in_groups(names, {0, 1}, 3)
 
 
 class TestTheGroupPlanOfADocument:
@@ -114,14 +125,14 @@ class TestTheGroupPlanOfADocument:
             ]
         }
 
-        assert set(build_document_group_plan(document)) == {
+        assert set(build_document_group_plan(document).groups) == {
             SeriesIdentity("Generator", "wind", "p_max_pu")
         }
 
     def test_every_series_of_a_small_partition_goes_in_one_file(self) -> None:
         document = {"parameters": [_parameter(name, 4) for name in ("gas", "wind", "solar")]}
 
-        assert set(build_document_group_plan(document).values()) == {0}
+        assert set(build_document_group_plan(document).groups.values()) == {0}
 
     def test_a_large_partition_spreads_its_series_over_its_files(self) -> None:
         """A hash leaves some files empty at this size, so the test asks only that the
@@ -129,58 +140,42 @@ class TestTheGroupPlanOfADocument:
         length = _VALUES_FOR_ONE_FILE
         document = {"parameters": [_parameter(f"gas-{number}", length) for number in range(8)]}
 
-        groups = set(build_document_group_plan(document).values())
+        groups = set(build_document_group_plan(document).groups.values())
 
         assert len(groups) > 1
         assert max(groups) < 8
 
 
-def _build_split_partition(series_count: int) -> dict[SeriesIdentity, int]:
-    """Each series fills one file, so the partition is split into ``series_count`` groups
-    less the ones the hash leaves empty."""
-    return {
-        SeriesIdentity("Generator", f"g{number}", "p_max_pu"): _VALUES_FOR_ONE_FILE
-        for number in range(series_count)
-    }
-
-
 class TestTheFilesThatHoldASeries:
     def test_a_split_partition_gives_the_files_of_the_wanted_group(self) -> None:
         # Arrange
-        lengths = _build_split_partition(4)
-        wanted = SeriesIdentity("Generator", "g1", "p_max_pu")
         group = calculate_group("g1", 4)
-        names = [build_group_file_name(number, part) for number in range(4) for part in (0, 1)]
+        names = [build_group_file_name(number, 4, part) for number in range(4) for part in (0, 1)]
 
         # Act
-        found = list_group_files_holding(names, lengths, [wanted])
+        found = list_group_files_holding(names, ["g1"])
 
         # Assert
-        assert found == [build_group_file_name(group, 0), build_group_file_name(group, 1)]
+        assert found == [build_group_file_name(group, 4, 0), build_group_file_name(group, 4, 1)]
+
+    def test_the_count_comes_from_the_file_names(self) -> None:
+        names = [build_group_file_name(number, 3, 0) for number in range(3)]
+
+        found = list_group_files_holding(names, ["g1"])
+
+        assert found == [build_group_file_name(calculate_group("g1", 3), 3, 0)]
 
     def test_a_partition_stored_before_this_layout_gives_every_file(self) -> None:
         names = ["data_0.parquet", "data_1.parquet"]
 
-        found = list_group_files_holding(
-            names, _build_split_partition(4), [SeriesIdentity("Generator", "g1", "p_max_pu")]
-        )
+        assert list_group_files_holding(names, ["g1"]) == names
 
-        assert found == names
+    def test_a_partition_mixing_two_layouts_gives_every_file(self) -> None:
+        names = ["data_0.parquet", build_group_file_name(0, 2, 0), build_group_file_name(1, 2, 0)]
 
-    def test_a_file_of_a_group_the_count_does_not_reach_gives_every_file(self) -> None:
-        names = [build_group_file_name(number, 0) for number in range(5)]
+        assert list_group_files_holding(names, ["g1"]) == names
 
-        found = list_group_files_holding(
-            names, _build_split_partition(4), [SeriesIdentity("Generator", "g1", "p_max_pu")]
-        )
+    def test_files_of_two_counts_give_every_file(self) -> None:
+        names = [build_group_file_name(0, 2, 0), build_group_file_name(1, 3, 0)]
 
-        assert found == names
-
-    def test_a_series_the_partition_does_not_hold_gives_every_file(self) -> None:
-        names = [build_group_file_name(number, 0) for number in range(4)]
-
-        found = list_group_files_holding(
-            names, _build_split_partition(4), [SeriesIdentity("Generator", "absent", "p_max_pu")]
-        )
-
-        assert found == names
+        assert list_group_files_holding(names, ["g1"]) == names

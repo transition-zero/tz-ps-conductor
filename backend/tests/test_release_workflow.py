@@ -382,7 +382,7 @@ def test_the_site_is_built_under_the_repository_path_against_the_configured_api(
     job, index = _site_build(_load("deploy-pages.yml")["jobs"])
     build = job["steps"][index]
 
-    assert build["env"]["VITE_BASE_PATH"] == "/tz-ps-composer/"
+    assert build["env"]["VITE_BASE_PATH"] == "/tz-ps-conductor/"
     assert _compact(build["env"]["PAGES_API_BASE_URL"]) == "${{vars.PAGES_API_BASE_URL}}"
     assert 'VITE_API_BASE_URL="$PAGES_API_BASE_URL"' in build["run"]
 
@@ -777,7 +777,7 @@ def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
     assert config["publish"] == {
         "provider": "github",
         "owner": "transition-zero",
-        "repo": "tz-ps-composer",
+        "repo": "tz-ps-conductor",
         "channel": "${channel}",
     }
 
@@ -1032,7 +1032,7 @@ def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
     condition = _compact(jobs[name]["if"])
 
     assert f"contains(github.event.pull_request.labels.*.name,'{label}')" in condition
-    assert f"(github.event.action!='labeled'||github.event.label.name=='{label}')" in condition
+    assert "labeled" not in condition
     assert "github.event.pull_request.head.repo.full_name==github.repository" in condition
     assert "(!github.event.pull_request.draft||github.event.pull_request.base.ref=='main')" in (
         condition

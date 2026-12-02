@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     SERIES_GROUP_COLUMN,
+    GroupPlan,
     build_group_file_name,
     list_group_files_holding,
 )
@@ -386,7 +387,7 @@ class StoredSeries:
         series_values: Mapping[SeriesIdentity, FloatArray],
         copy_from_update: SeriesToCopy[StoredObject] | None = None,
         copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None,
-        group_plan: Mapping[SeriesIdentity, int] | None = None,
+        group_plan: GroupPlan | None = None,
     ) -> None:
         """Replace whatever the location held with ``series_values`` and the two copies.
 
@@ -414,7 +415,7 @@ class StoredSeries:
             rows_to_write = _build_rows_to_write_query(copy_from_update, copy_from_previous_version)
             partition_by = list(_PARTITION_BY)
             if group_plan:
-                _create_group_plan_table(connection, group_plan)
+                _create_group_plan_table(connection, group_plan.groups)
                 rows_to_write = _build_grouped_rows_query(rows_to_write)
                 partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
@@ -425,7 +426,7 @@ class StoredSeries:
                 "OVERWRITE_OR_IGNORE)"
             )
             if group_plan:
-                _rename_the_group_files(self.location)
+                _rename_the_group_files(self.location, group_plan)
 
     def write_copy(self, location: Path) -> StoredSeries:
         """These files, byte for byte, at ``location``, which must not exist. Nothing is
@@ -466,21 +467,17 @@ class StoredSeries:
             if _can_hold_a_wanted_series(self.build_relative_name(file), wanted)
         ]
 
-    def list_files_holding(
-        self, wanted: Collection[SeriesIdentity], parquet_lengths: Mapping[SeriesIdentity, int]
-    ) -> list[Path]:
-        """The files that hold ``wanted``, where ``parquet_lengths`` holds every series the
-        version's whole document sends to parquet, which says the group of each series.
-
-        A partition split into groups gives only the files of the wanted series' groups. A
-        partition whose narrowed files hold a wanted series short of its length gives every
-        file, so a file the plan did not write cannot make a read answer a short series.
-        """
-        files = self.list_partition_files({build_partition_of(identity) for identity in wanted})
+    def list_files_holding(self, lengths: Mapping[SeriesIdentity, int]) -> list[Path]:
+        """The files that hold the series ``lengths`` names, each with the length its
+        document gives. A partition split into groups gives only the files of the wanted
+        series' groups. A partition whose narrowed files hold a wanted series short of its
+        length gives every file, so a file that breaks its name's promise cannot make a
+        read answer a short series."""
+        files = self.list_partition_files({build_partition_of(identity) for identity in lengths})
         partitions = build_partition_files(
-            [self.build_relative_name(file) for file in files], wanted, parquet_lengths
+            [self.build_relative_name(file) for file in files], list(lengths)
         )
-        short = self.list_short_partitions(partitions, wanted, parquet_lengths)
+        short = self.list_short_partitions(partitions, lengths)
         return [
             self.build_path(relative)
             for pair, partition in partitions.items()
@@ -490,14 +487,13 @@ class StoredSeries:
     def list_short_partitions(
         self,
         partitions: Mapping[tuple[str, str], PartitionFiles],
-        wanted: Collection[SeriesIdentity],
         lengths: Mapping[SeriesIdentity, int],
     ) -> list[tuple[str, str]]:
         """Each narrowed partition whose narrowed files, read from this directory, hold a
-        series of ``wanted`` in a row count other than its length. DuckDB reads only the
+        series ``lengths`` names in a row count other than its length. DuckDB reads only the
         name column."""
         narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
-        checked = [identity for identity in wanted if build_partition_of(identity) in narrowed]
+        checked = [identity for identity in lengths if build_partition_of(identity) in narrowed]
         if not checked:
             return []
         files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
@@ -505,7 +501,7 @@ class StoredSeries:
         short = {
             build_partition_of(identity)
             for identity in checked
-            if held.get(identity, 0) != lengths.get(identity)
+            if held.get(identity, 0) != lengths[identity]
         }
         return sorted(short)
 
@@ -538,12 +534,9 @@ class PartitionFiles:
 
 
 def build_partition_files(
-    relatives: Sequence[str],
-    wanted: Collection[SeriesIdentity],
-    parquet_lengths: Mapping[SeriesIdentity, int],
+    relatives: Sequence[str], wanted: Collection[SeriesIdentity]
 ) -> dict[tuple[str, str], PartitionFiles]:
-    """``relatives`` names files below a version's series directory, and
-    ``parquet_lengths`` every series the version's document sends to parquet."""
+    """``relatives`` names files below a version's series directory."""
     by_pair: dict[tuple[str, str], list[str]] = {}
     for relative in relatives:
         by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
@@ -552,8 +545,11 @@ def build_partition_files(
             files,
             list_group_files_holding(
                 files,
-                _build_lengths_in_partition(pair, parquet_lengths),
-                [identity for identity in wanted if build_partition_of(identity) == pair],
+                [
+                    identity.component_name
+                    for identity in wanted
+                    if build_partition_of(identity) == pair
+                ],
             ),
         )
         for pair, files in by_pair.items()
@@ -562,16 +558,6 @@ def build_partition_files(
 
 def build_partition_of(identity: SeriesIdentity) -> tuple[str, str]:
     return identity.component_type, identity.attribute
-
-
-def _build_lengths_in_partition(
-    pair: tuple[str, str], parquet_lengths: Mapping[SeriesIdentity, int]
-) -> dict[SeriesIdentity, int]:
-    return {
-        identity: length
-        for identity, length in parquet_lengths.items()
-        if build_partition_of(identity) == pair
-    }
 
 
 def _read_row_counts_of_wanted_series(
@@ -657,13 +643,14 @@ def _build_grouped_rows_query(rows_to_write: str) -> str:
     )
 
 
-def _rename_the_group_files(location: Path) -> None:
+def _rename_the_group_files(location: Path, group_plan: GroupPlan) -> None:
     """DuckDB writes each group to a hive directory of its own, which no reader expects;
     the files move up beside the partition's other files, named for their group."""
     for folder in sorted(location.glob(f"*/*/{SERIES_GROUP_COLUMN}=*")):
         group = int(folder.name.split("=", 1)[1])
+        count = group_plan.find_count(parse_partition_pair(str(folder.relative_to(location))))
         for part, file in enumerate(sorted(folder.glob("*.parquet"))):
-            file.rename(folder.parent / build_group_file_name(group, part))
+            file.rename(folder.parent / build_group_file_name(group, count, part))
         rmtree(folder)
 
 

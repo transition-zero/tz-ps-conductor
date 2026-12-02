@@ -67,7 +67,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_series_directory,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
-    SelectedDocument,
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import SERIES_KEY
@@ -149,9 +148,7 @@ def write_mirrored_series(
     so the caller writes it again from the commit."""
 
     def _write(stored: StoredSeries) -> bool:
-        write_selected_series(
-            target, SelectedDocument.build(mirrored.document, select), stored, limits
-        )
+        write_selected_series(target, select(mirrored.document), stored, limits)
         return True
 
     try:

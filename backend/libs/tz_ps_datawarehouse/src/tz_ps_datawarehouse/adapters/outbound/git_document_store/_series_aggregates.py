@@ -27,9 +27,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     read_series_length,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
-from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
-    SelectedDocument,
-)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.warehouse import as_finite_aggregate
 
@@ -58,13 +55,13 @@ holding one is its smallest number, and the maximum is the NaN."""
 
 
 def read_selected_aggregates(
-    selected: SelectedDocument,
+    selected: dict[str, Any],
     stored: StoredSeries,
     aggregates: Sequence[SeriesAggregate],
     limits: DuckdbLimits,
 ) -> AggregatesBySeries:
-    """``selected`` holds what ``build_selected_inputs`` answers for the stored document,
-    and ``stored`` is the parquet that same version owns.
+    """``selected`` is what ``build_selected_inputs`` answers for the stored document, and
+    ``stored`` the parquet that same version owns.
 
     A series the document holds inline is aggregated from the numbers already in it, and one
     held apart by DuckDB over the stored parquet, which makes a Python object of neither a
@@ -72,7 +69,7 @@ def read_selected_aggregates(
     """
     if not aggregates:
         return {}
-    found = _read_inline_aggregates(selected.selected, aggregates)
+    found = _read_inline_aggregates(selected, aggregates)
     found.update(_read_parquet_aggregates(selected, stored, aggregates, limits))
     return found
 
@@ -125,18 +122,18 @@ _CALCULATE = {
 
 
 def _read_parquet_aggregates(
-    selected: SelectedDocument,
+    selected: dict[str, Any],
     stored: StoredSeries,
     aggregates: Sequence[SeriesAggregate],
     limits: DuckdbLimits,
 ) -> AggregatesBySeries:
-    lengths = _build_parquet_lengths(selected.selected)
+    lengths = _build_parquet_lengths(selected)
     if not lengths:
         return {}
     # A version whose partitions are gone still holds the series in its document, so the
     # validator sees no row for it and refuses, rather than leaving its aggregate out.
     found: Sequence[Sequence[Any]] = []
-    files = stored.list_files_holding(list(lengths), selected.parquet_lengths)
+    files = stored.list_files_holding(lengths)
     if files:
         with _open_connection(limits) as connection:
             _create_wanted_table(connection, list(lengths), _WANTED)

@@ -1,0 +1,103 @@
+name: Backend on main
+
+# The backend's run for a push to main. It calls backend.yml, as ci.yml does for a PR,
+# and holds the jobs that need more than `contents: read`: a called workflow cannot ask
+# for more than its caller grants, so they cannot live in backend.yml. A failure opens
+# the tracking issue labelled main-tests and posts to Slack.
+#
+# ci_changes.py reads these paths to decide whether a PR needs backend.yml.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - "!backend/**/*.md"
+      - "contracts/**"
+      # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
+      - "docs/examples/**"
+      - "!docs/examples/**/*.md"
+      - ".github/workflows/backend-main.yml"
+      - ".github/workflows/backend.yml"
+      - ".github/workflows/backend-tests.yml"
+      - ".github/workflows/backend-drift.yml"
+
+permissions:
+  contents: read
+
+# A newer push to main cancels the run it supersedes.
+concurrency:
+  group: backend-main-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend.yml
+
+  # A cancelled run was superseded by a newer push, so it leaves the issue as it is.
+  tracking-issue:
+    needs: backend
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Open, update or close the tracking issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          LABEL: main-tests
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          BACKEND: ${{ needs.backend.result }}
+        run: |
+          gh label create "$LABEL" --force --color D93F0B \
+            --description "A failure of the backend CI on main"
+          gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
+          plan="$RUNNER_TEMP/plan"
+          python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
+            --kind main --sha "$GITHUB_SHA" --run-url "$RUN_URL" \
+            --leg "Backend=$BACKEND"
+          number=$(cat "$plan/number" 2>/dev/null || true)
+          case $(cat "$plan/action") in
+            create)
+              gh issue create --title "Backend CI fails on main" --label "$LABEL" --body-file "$plan/body.md"
+              ;;
+            edit)
+              gh issue edit "$number" --body-file "$plan/body.md"
+              gh issue comment "$number" --body-file "$plan/comment.md"
+              ;;
+            close)
+              gh issue comment "$number" --body-file "$plan/comment.md"
+              gh issue close "$number"
+              ;;
+          esac
+
+  alert:
+    needs: [backend, tracking-issue]
+    if: ${{ always() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/ci-alert
+        with:
+          workflow: Backend on main
+          file: backend-main.yml
+          needs: ${{ toJSON(needs) }}
+          label: main-tests
+          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
+          token: ${{ github.token }}

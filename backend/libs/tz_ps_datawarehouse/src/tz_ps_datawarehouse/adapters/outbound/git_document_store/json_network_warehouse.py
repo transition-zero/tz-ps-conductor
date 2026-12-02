@@ -158,7 +158,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
     project_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
-    SelectedDocument,
     build_selected_inputs,
     build_selected_outputs,
     list_held_outputs,
@@ -887,10 +886,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
             found = read_selected_aggregates(
-                SelectedDocument.build(
-                    self._build_document(payload, path),
-                    partial(build_selected_inputs, selection=selection),
-                ),
+                build_selected_inputs(self._build_document(payload, path), selection),
                 self._build_stored_series(payload, path),
                 aggregates,
                 self._limits,
@@ -934,7 +930,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             write_selected_series(
                 target,
-                SelectedDocument.build(self._build_document(payload, path), select),
+                select(self._build_document(payload, path)),
                 self._build_stored_series(payload, path),
                 self._limits,
             )

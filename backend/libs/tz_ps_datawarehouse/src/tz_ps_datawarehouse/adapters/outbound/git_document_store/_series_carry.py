@@ -14,12 +14,18 @@ from tz_ps_models import SeriesIdentity
 from tz_ps_datawarehouse.adapters.outbound._series_codec import parse_partition_pair
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     build_group_plan,
-    find_group_of_file,
+    find_group_file,
+    holds_no_group_file,
     is_laid_out_in_groups,
+    read_inline_series_lengths,
     read_parquet_series_lengths,
 )
 
 _Pair = tuple[str, str]
+
+WHOLE_PARTITION = -1
+"""The carry group of a partition stored before this layout. Its files hold no group, so
+the save carries them together or writes the partition whole, which splits it."""
 
 
 @dataclass(frozen=True)
@@ -34,6 +40,9 @@ class SeriesCarryPlan:
     groups: Mapping[SeriesIdentity, int]
     files_by_group: Mapping[_Pair, Mapping[int, tuple[str, ...]]]
     blobs_by_file: Mapping[str, str]
+    whole_partitions: frozenset[_Pair] = frozenset()
+    """The carryable partitions stored before this layout. Every series of one is in its
+    one carry group, so a change to any of them writes the partition whole."""
     parent_lengths: Mapping[SeriesIdentity, int] = field(default_factory=dict)
     """Each parquet series of the parent commit, by the number of values it holds. The
     mirror must hold the same ones before it carries a file by name: a record written
@@ -54,7 +63,7 @@ class SeriesCarryPlan:
         }
         for identity in named:
             groups = self.files_by_group.get((identity.component_type, identity.attribute))
-            group = self.groups.get(identity)
+            group = self._find_carry_group(identity)
             if groups is not None and group is not None:
                 wanted.update(groups.get(group, ()))
         return frozenset(wanted)
@@ -87,7 +96,7 @@ class SeriesCarryPlan:
         pair = (identity.component_type, identity.attribute)
         if pair not in self.files_by_group:
             return True
-        group = self.groups.get(identity)
+        group = self._find_carry_group(identity)
         return group is None or (pair, group) in rewritten
 
     def _build_rewritten_groups(
@@ -96,9 +105,15 @@ class SeriesCarryPlan:
         rewritten = set()
         for identity in changed:
             pair = (identity.component_type, identity.attribute)
-            if pair in self.files_by_group and identity in self.groups:
-                rewritten.add((pair, self.groups[identity]))
+            group = self._find_carry_group(identity)
+            if pair in self.files_by_group and group is not None:
+                rewritten.add((pair, group))
         return rewritten
+
+    def _find_carry_group(self, identity: SeriesIdentity) -> int | None:
+        if (identity.component_type, identity.attribute) in self.whole_partitions:
+            return WHOLE_PARTITION
+        return self.groups.get(identity)
 
 
 def build_carry_plan(
@@ -125,9 +140,11 @@ def build_carry_plan(
     held = read_parquet_series_lengths(document)
     parent_lengths = read_parquet_series_lengths(parent_document)
     parent_held = _build_lengths_by_partition(parent_lengths)
+    inline_held = _build_lengths_by_partition(read_inline_series_lengths(document))
     files = _build_files_by_partition(parent_blobs)
-    groups = build_group_plan(held)
-    carryable = {}
+    plan = build_group_plan(held)
+    carryable: dict[_Pair, dict[int, tuple[str, ...]]] = {}
+    whole: set[_Pair] = set()
     for pair, kept in _build_lengths_by_partition(held).items():
         if kept != parent_held.get(pair):
             continue
@@ -135,11 +152,21 @@ def build_carry_plan(
             pair, kept, named_lengths, removed_series, max_inline_length
         ):
             continue
-        names = files.get(pair, ())
-        if not is_laid_out_in_groups(names, {groups[identity] for identity in kept}):
+        if _has_a_held_series_moving_into_a_file(inline_held.get(pair, {}), max_inline_length):
             continue
-        carryable[pair] = _build_files_by_group(names)
-    return SeriesCarryPlan(groups, carryable, dict(parent_blobs), parent_lengths)
+        names = files.get(pair, ())
+        if not names:
+            continue
+        if is_laid_out_in_groups(
+            names, {plan.groups[identity] for identity in kept}, plan.find_count(pair)
+        ):
+            carryable[pair] = _build_files_by_group(names)
+        elif holds_no_group_file(names):
+            carryable[pair] = {WHOLE_PARTITION: tuple(sorted(names))}
+            whole.add(pair)
+    return SeriesCarryPlan(
+        plan.groups, carryable, dict(parent_blobs), frozenset(whole), parent_lengths
+    )
 
 
 def _has_a_change_to_the_series_set(
@@ -161,6 +188,15 @@ def _has_a_change_to_the_series_set(
     )
 
 
+def _has_a_held_series_moving_into_a_file(
+    inline: Mapping[SeriesIdentity, int], max_inline_length: int
+) -> bool:
+    """Whether the save moves a series the document holds into a file of this partition.
+    The plan reads the document before the save sorts its series, and a series longer than
+    the limit goes to a file, which the parent's files have no row for."""
+    return any(length > max_inline_length for length in inline.values())
+
+
 def _build_files_by_partition(parent_blobs: Mapping[str, str]) -> dict[_Pair, tuple[str, ...]]:
     found: dict[_Pair, list[str]] = {}
     for file in parent_blobs:
@@ -171,10 +207,10 @@ def _build_files_by_partition(parent_blobs: Mapping[str, str]) -> dict[_Pair, tu
 def _build_files_by_group(names: Collection[str]) -> dict[int, tuple[str, ...]]:
     found: dict[int, list[str]] = {}
     for name in names:
-        group = find_group_of_file(name)
-        if group is None:
+        file = find_group_file(name)
+        if file is None:
             return {}
-        found.setdefault(group, []).append(name)
+        found.setdefault(file.group, []).append(name)
     return {group: tuple(sorted(files)) for group, files in found.items()}
 
 

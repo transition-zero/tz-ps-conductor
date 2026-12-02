@@ -1,55 +1,31 @@
 name: Backend
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - "!backend/**/*.md"
-      - "contracts/**"
-      # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
-      - "docs/examples/**"
-      - "!docs/examples/**/*.md"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/backend-tests.yml"
-      - ".github/workflows/backend-drift.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - "backend/**"
-      - "!backend/**/*.md"
-      - "contracts/**"
-      - "docs/examples/**"
-      - "!docs/examples/**/*.md"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/backend-tests.yml"
-      - ".github/workflows/backend-drift.yml"
+  # backend-main.yml holds the push to main and its paths; ci.yml calls this for a PR.
+  workflow_call:
 
+# A PR reaches this through ci.yml, which calls it when the PR touches backend-main.yml's
+# paths; a push to main reaches it through backend-main.yml. Neither caller grants more
+# than `contents: read`, and a called workflow cannot ask for more than its caller grants,
+# so a job that needs more belongs in the caller.
+#
 # A PR runs the backend's tests on Linux with the floor Python alone; the nightly runs
 # them on Windows, macOS and every Python requires-python admits, before it releases.
 # A PR labelled `macos` or `windows`, from this repository and not a fork, also runs the
-# tests on GitHub's macOS runner or on Windows, but only if it touches the paths above: they
-# filter `labeled` too. `labeled` fires for every label, so a `labeled` run acts only for
-# a label that names a leg or an area below.
+# tests on GitHub's macOS runner or on Windows. ci.yml runs every needed suite again when
+# a label is added, so such a run here is a full run: one that ran only the label's job
+# would let `tests` pass on a commit whose full run failed.
 #
 # A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when it
 # changes what they test, or, for the first two, when it is labelled `postgresql` or
 # `calliope`; the `changes` job decides, through backend/ci_scripts/ci_areas.py. A push
-# to main runs everything, and a failure there opens the tracking issue labelled
-# main-tests and posts to Slack.
-
-# A newer push to a PR or to main cancels the run it supersedes. A `labeled` run has a
-# group of its own, so adding a label never cancels the PR's tests.
-concurrency:
-  group: >-
-    backend-${{ github.event_name == 'pull_request'
-    && format('pr-{0}-{1}', github.event.pull_request.number,
-    github.event.action == 'labeled' && format('label-{0}', github.event.label.name) || 'run')
-    || github.ref }}
-  cancel-in-progress: true
+# to main runs everything.
+#
+# No concurrency group: in a called workflow, `github.workflow` and `github.event` are the
+# caller's, and each caller cancels its own superseded runs.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
-# actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
+# actions, whose paths stay repo-relative.
 defaults:
   run:
     working-directory: backend
@@ -82,15 +58,12 @@ jobs:
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-  # `tests` and `drift` need this job, so a draft onto a feature branch, or a label that
-  # opts into nothing, runs neither.
+  # `tests` and `drift` need this job, so a draft onto a feature branch runs neither.
   changes:
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && (github.event.action != 'labeled'
-      || contains(fromJSON('["postgresql", "calliope"]'), github.event.label.name))
+      || github.event.pull_request.base.ref == 'main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -118,14 +91,11 @@ jobs:
         shell: bash
         env:
           EVENT: ${{ github.event_name }}
-          ACTION: ${{ github.event.action }}
-          LABEL: ${{ github.event.label.name }}
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [[ $EVENT == pull_request ]]; then
             git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD
-          fi | python3 backend/ci_scripts/ci_areas.py \
-            --event "$EVENT" --action "$ACTION" --label "$LABEL" --labels "$LABELS" \
+          fi | python3 backend/ci_scripts/ci_areas.py --event "$EVENT" --labels "$LABELS" \
             | tee -a "$GITHUB_OUTPUT"
 
   # Linux on the floor Python, the one leg that runs the Calliope tests too. Windows,
@@ -158,7 +128,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'windows')
-      && (github.event.action != 'labeled' || github.event.label.name == 'windows')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -176,7 +145,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'macos')
-      && (github.event.action != 'labeled' || github.event.label.name == 'macos')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -201,18 +169,15 @@ jobs:
       calliope: ${{ needs.changes.outputs.calliope_drift == 'true' }}
       grammar: ${{ needs.changes.outputs.grammar_drift == 'true' }}
 
+  # A PR's report is built and posted by maintainability.yml: a called workflow cannot
+  # hold pull-requests: write when its caller does not.
   maintainability:
-    if: >-
-      (github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
+    if: github.event_name == 'push'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -230,83 +195,3 @@ jobs:
 
       - name: Build maintainability report
         run: make maintainability
-
-      - name: Post sticky PR comment
-        # Only on PRs — there is no PR to comment on for push-to-main runs.
-        if: always() && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
-        with:
-          header: backend-maintainability-report
-          path: backend/maintainability_report.md
-
-  # A cancelled run was superseded by a newer push, so it leaves the issue as it is.
-  tracking-issue:
-    needs: [versions, changes, tests, drift, maintainability]
-    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Open, update or close the tracking issue
-        working-directory: .
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          LABEL: main-tests
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-          SETUP: ${{ needs.versions.result == 'success' && needs.changes.result == 'success' && 'success' || 'failure' }}
-          TESTS: ${{ needs.tests.result }}
-          DRIFT: ${{ needs.drift.result }}
-          MAINTAINABILITY: ${{ needs.maintainability.result }}
-        run: |
-          gh label create "$LABEL" --force --color D93F0B \
-            --description "A failure of the backend CI on main"
-          gh issue list --label "$LABEL" --state open --limit 100 --json number,body > "$RUNNER_TEMP/issues.json"
-          plan="$RUNNER_TEMP/plan"
-          python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
-            --kind main --sha "$GITHUB_SHA" --run-url "$RUN_URL" \
-            --leg "Setup=$SETUP" --leg "Tests=$TESTS" --leg "Drift checks=$DRIFT" \
-            --leg "Maintainability=$MAINTAINABILITY"
-          number=$(cat "$plan/number" 2>/dev/null || true)
-          case $(cat "$plan/action") in
-            create)
-              gh issue create --title "Backend CI fails on main" --label "$LABEL" --body-file "$plan/body.md"
-              ;;
-            edit)
-              gh issue edit "$number" --body-file "$plan/body.md"
-              gh issue comment "$number" --body-file "$plan/comment.md"
-              ;;
-            close)
-              gh issue comment "$number" --body-file "$plan/comment.md"
-              gh issue close "$number"
-              ;;
-          esac
-
-  alert:
-    needs: [versions, changes, tests, drift, maintainability, tracking-issue]
-    if: ${{ always() && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      actions: read
-      issues: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: ./.github/actions/ci-alert
-        with:
-          workflow: Backend on main
-          file: backend.yml
-          needs: ${{ toJSON(needs) }}
-          label: main-tests
-          webhook: ${{ secrets.SLACK_NIGHTLY_WEBHOOK_URL }}
-          token: ${{ github.token }}

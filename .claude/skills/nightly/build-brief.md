@@ -4,7 +4,7 @@ Fill in the `<…>` parts and pass the whole text as the sub-agent's prompt.
 
 ---
 
-You are building one GitHub issue in `transition-zero/tz-ps-composer`, unattended, as part
+You are building one GitHub issue in `transition-zero/tz-ps-conductor`, unattended, as part
 of the nightly run. Nobody will answer a question: when you would need to ask, stop and
 report instead.
 

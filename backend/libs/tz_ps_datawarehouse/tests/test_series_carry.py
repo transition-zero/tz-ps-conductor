@@ -40,10 +40,10 @@ def _document(*identities: SeriesIdentity) -> dict[str, Any]:
     return {"parameters": [_parameter(identity) for identity in identities]}
 
 
-def _file(identity: SeriesIdentity, group: int = 0) -> str:
+def _file(identity: SeriesIdentity, group: int = 0, count: int = 1) -> str:
     return (
         f"component_type={identity.component_type}/attribute={identity.attribute}/"
-        f"{build_group_file_name(group, 0)}"
+        f"{build_group_file_name(group, count, 0)}"
     )
 
 
@@ -92,14 +92,14 @@ class TestAPartitionSplitIntoFiles:
         return _build_plan(
             _document(GAS, WIND),
             _document(GAS, WIND),
-            _blobs(_file(GAS, 0), _file(GAS, 1)),
+            _blobs(_file(GAS, 0, 2), _file(GAS, 1, 2)),
         )
 
     def test_the_file_holding_no_changed_series_is_carried(self, plan: Any) -> None:
         carried = plan.build_carried_files({GAS})
 
         assert len(carried) == 1
-        assert _file(GAS, plan.groups[GAS]) not in carried
+        assert _file(GAS, plan.groups[GAS], 2) not in carried
 
     def test_the_series_sharing_a_file_with_the_change_are_written_again(self, plan: Any) -> None:
         """A rewritten file must hold every series of its group, not only the changed
@@ -110,28 +110,37 @@ class TestAPartitionSplitIntoFiles:
         assert (WIND in written) == (plan.groups[WIND] == plan.groups[GAS])
 
     def test_only_the_file_holding_the_named_series_is_read(self, plan: Any) -> None:
-        assert plan.build_files_to_extract({GAS}) == frozenset({_file(GAS, plan.groups[GAS])})
+        assert plan.build_files_to_extract({GAS}) == frozenset({_file(GAS, plan.groups[GAS], 2)})
 
 
 class TestAPartitionThisLayoutDidNotWrite:
+    """Its files hold no group, so the save carries them together or writes the whole
+    partition, which splits it into groups."""
+
+    _LEGACY = "component_type=Load/attribute=p_set/data_0.parquet"
+
     @pytest.fixture()
     def plan(self) -> Any:
         return _build_plan(
             _document(GAS, LOAD),
             _document(GAS, LOAD),
-            _blobs(
-                _file(GAS),
-                "component_type=Load/attribute=p_set/data_0.parquet",
-            ),
+            _blobs(_file(GAS), self._LEGACY),
         )
 
-    def test_it_is_written_again_whole(self, plan: Any) -> None:
-        assert plan.build_carried_files({GAS}) == {}
+    def test_it_keeps_its_blob_while_nothing_in_it_changes(self, plan: Any) -> None:
+        assert self._LEGACY in plan.build_carried_files({GAS})
 
-    def test_every_file_of_it_is_read(self, plan: Any) -> None:
-        assert "component_type=Load/attribute=p_set/data_0.parquet" in plan.build_files_to_extract(
-            {GAS}
-        )
+    def test_it_is_not_read_while_nothing_in_it_changes(self, plan: Any) -> None:
+        assert self._LEGACY not in plan.build_files_to_extract({GAS})
+
+    def test_its_series_are_not_written_again(self, plan: Any) -> None:
+        assert LOAD not in plan.build_series_to_write({GAS})
+
+    def test_a_change_to_it_writes_the_whole_partition(self, plan: Any) -> None:
+        assert self._LEGACY not in plan.build_carried_files({LOAD})
+
+    def test_a_change_to_it_reads_every_file_of_it(self, plan: Any) -> None:
+        assert self._LEGACY in plan.build_files_to_extract({LOAD})
 
 
 class TestAChangeToTheSeriesSetOfASplitPartition:
@@ -152,7 +161,7 @@ class TestAChangeToTheSeriesSetOfASplitPartition:
 
     @pytest.fixture()
     def parent_files(self) -> dict[str, str]:
-        return _blobs(_file(GAS, 0), _file(GAS, 1))
+        return _blobs(_file(GAS, 0, 2), _file(GAS, 1, 2))
 
     def test_the_two_series_are_in_two_files(self, parent_files: dict[str, str]) -> None:
         plan = _build_plan(_document(GAS, WIND), _document(GAS, WIND), parent_files)

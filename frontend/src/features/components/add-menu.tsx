@@ -1,6 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { type Ref, useContext } from "react";
 import { PopupContainer } from "@/components/popup-container";
+import { ADD_OUTLINE } from "@/features/components/constants";
 import type { TypeNoun } from "@/features/components/use-range-writes";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -29,9 +30,6 @@ export interface AddMenuProps {
 	ref?: Ref<HTMLButtonElement>;
 }
 
-const OUTLINE =
-	"border-primary/30 text-primary hover:bg-primary/5 hover:text-primary aria-expanded:bg-primary/5 aria-expanded:text-primary dark:bg-background dark:hover:bg-primary/10";
-
 export function AddMenu({
 	noun,
 	disabled,
@@ -52,7 +50,7 @@ export function AddMenu({
 				disabled={disabled}
 				onClick={onRepeat}
 				title={t`Add ${one}`}
-				className={cn(OUTLINE, "rounded-e-none")}
+				className={cn(ADD_OUTLINE, "rounded-e-none")}
 			>
 				<PlusIcon />
 				<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
@@ -65,7 +63,7 @@ export function AddMenu({
 							variant="outline"
 							size="icon"
 							aria-label={t`More ways to add ${other}`}
-							className={cn(OUTLINE, "-ms-px rounded-s-none")}
+							className={cn(ADD_OUTLINE, "-ms-px rounded-s-none")}
 						/>
 					}
 				>

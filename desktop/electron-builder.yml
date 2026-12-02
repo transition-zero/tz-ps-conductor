@@ -13,7 +13,7 @@ directories:
 publish:
   provider: github
   owner: transition-zero
-  repo: tz-ps-composer
+  repo: tz-ps-conductor
   channel: ${channel}
 
 files:

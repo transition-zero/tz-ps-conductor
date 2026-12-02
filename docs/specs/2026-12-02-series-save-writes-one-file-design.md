@@ -42,32 +42,49 @@ group_count = clamp(ceil(value_count * BYTES_PER_VALUE / TARGET_FILE_BYTES), 1, 
 `BYTES_PER_VALUE` is 8, measured over the partitions this change writes. `TARGET_FILE_BYTES`
 is 32 MB, the middle of the 16 MB to 64 MB the owner asked for.
 
-`group_count` is a function of the partition's series count and its value count, so it does
-not move between two series saves: a series save changes no series' length and adds no
-component.
+`group_count` is a function of the partition's series count and its value count, so it
+stays the same only while the partition holds the same series, each of the same length. A
+save that adds a series, removes one, moves one between the document and parquet, or writes
+a series of another length can move every series of the partition to another file. Such a
+save writes the partition whole.
 
 ## The file name
 
-A group's file is `group_{group}_{part}.parquet`, beside the partition's other files. The
-part number is there because the import writes a partition in parts of one million values.
+A group's file is `group_{group}_of_{count}_{part}.parquet`, beside the partition's other
+files. The part number is there because a write holds one part of `PART_VALUE_COUNT`
+values, which is about 8 MB, so a group of 32 MB is written as about four files. The group,
+not the file, is the 16 MB to 64 MB unit the owner asked for, and the group is what a save
+carries or writes again. A part of 32 MB, one file for each group, costs 21.3 to 22.4 bytes
+of memory for each stored value, over the 20 bytes `test_warehouse_memory` allows, so the
+part stays as it is. The count is there because two counts give the same groups for
+different series: a file written under one count holds other rows than the same group under
+another count, so a save reads the count from the name and carries no file of another
+count.
 
 The name is new. An older file is `data_{part}.parquet`, and a partition holding one is
 read exactly as before, because every reader takes `{partition}/**/*.parquet` and reads
-file by file. A save of such a partition writes the whole partition again, under the new
-names, which is the owner's decision 3: a partition is split at import, and at the first
-series save of a partition that is still unsplit.
+file by file. A save that changes a series of such a partition writes the whole partition
+again, under the new names, which is the owner's decision 3: a partition is split at
+import, and at the first series save of a partition that is still unsplit. A save that
+changes no series of it carries its files as they are.
 
 ## Which files a save carries
 
 A save carries a parent file when all of these hold.
 
 1. The new document and the parent document name the same parquet series in that
-   partition. A partition that gained, lost or renamed a series is written whole.
-2. The parent's files for that partition are named `group_{group}_{part}.parquet`, and
-   their groups are exactly the groups the new document's series fall in. A hash leaves
-   some groups empty, so the rule takes the groups the plan assigns, not `0` to `n-1`. A
-   partition laid out any other way is written whole.
+   partition, each of the same length. A partition that gained, lost or renamed a series,
+   or that holds one of another length, is written whole.
+2. The parent's files for that partition are named
+   `group_{group}_of_{count}_{part}.parquet`, their count is the count the new document
+   asks for, and their groups are exactly the groups the new document's series fall in. A
+   hash leaves some groups empty, so the rule takes the groups the plan assigns, not `0`
+   to `n-1`.
 3. No series of that file is in `comparison.changed`.
+
+A partition the parent stored before this layout is one carry group of its own: its files
+hold no group, so the save carries them all or writes the partition whole, which splits
+it.
 
 Rule 1 is what makes the carry safe. It is stricter than "no series of this partition
 changed": it also rejects a partition whose series moved between the document and parquet,
@@ -77,10 +94,10 @@ and one a components change rewrote.
 
 - `_series_files.py` (new): the group count, the group of a component, the file name, and
   whether a partition's files are laid out in groups.
-- `_series_view.write_partitions`: writes one file for each group, not one for each part
-  of the partition's values.
+- `_series_view.write_partitions`: writes the files of one group, not one file for each
+  part of the whole partition's values.
 - `StoredSeries.write`: takes the group of each series, adds it as a third `PARTITION_BY`
-  column, and renames each `series_group=N/data_K.parquet` to `group_N_K.parquet`. The
+  column, and renames each `series_group=N/data_K.parquet` to `group_N_of_C_K.parquet`. The
   caller narrows `series_values` and the copies to the series the save writes, so only
   those files are written.
 - `_git.extract_series`: takes the file names to extract, and extracts them all with one
@@ -103,16 +120,15 @@ and one a components change rewrote.
 
 ## Which files a read opens
 
-Issue #3001. A read that names its series opens only the files of their groups. The
-read takes the group count from the parquet series its document holds in each wanted
-partition, and hashes only the wanted component names. A partition whose files are not
-all named `group_{group}_{part}.parquet`, or name a group the count does not reach, is
-read whole.
+Issue #3001. A read that names its series opens only the files of their groups. Each
+file's name gives the count its partition was split into, so the read hashes the wanted
+component names under that count and needs nothing more from the document. A partition
+holding a file not named `group_{group}_of_{count}_{part}.parquet`, or files of two
+counts, is read whole.
 
-The hash cannot prove which plan wrote the files, so a read counts the rows of each
-wanted series in the narrowed files before it trusts them. A count other than the length
-the document gives sends that partition's read to every file of the partition. DuckDB
-reads only the name column for that count.
+A read counts the rows of each wanted series in the narrowed files before it trusts them.
+A count other than the length the document gives sends that partition's read to every
+file of the partition. DuckDB reads only the name column for that count.
 
 The git backend narrows by file name before it extracts an older version, and extracts
 the rest of a partition only when that count fails.
@@ -122,3 +138,6 @@ the rest of a partition only when that count fails.
 - The git store still grows by the size of each rewritten file at each save, because a
   partition is stored uncompressed. Part 2 makes that file small.
 - The time to read a series. #2941 covers it.
+- A file is about 8 MB, not the 16 MB to 64 MB of a group, because a part bounds what a
+  write holds in memory. One file for each group needs a write that does not hold the
+  file's values at once.

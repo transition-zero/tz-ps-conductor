@@ -14,12 +14,17 @@ from typing import Any
 import duckdb
 import numpy as np
 import pytest
-from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, SeriesChange
+from tz_ps_datawarehouse import (
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SeriesChange,
+    VersionNotFoundError,
+)
 from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     calculate_group,
     calculate_group_count,
-    find_group_of_file,
+    find_group_file,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
@@ -230,8 +235,6 @@ def test_a_change_to_a_split_network_leaves_every_other_series_alone(
 def test_an_older_version_of_a_split_network_still_reads_its_own_series(
     one_file_for_each_generator: None, warehouse: NetworkWarehouse, keeps_every_version: bool
 ) -> None:
-    if not keeps_every_version:
-        pytest.skip("this backend keeps one version and no history")
     parent = warehouse.get_version(KEY).version.version_id
     before = _read_every_series(warehouse)
 
@@ -241,6 +244,10 @@ def test_an_older_version_of_a_split_network_still_reads_its_own_series(
         "change one series",
     )
 
+    if not keeps_every_version:
+        with pytest.raises(VersionNotFoundError):
+            warehouse.get_version(KEY, version_id=parent)
+        return
     network = warehouse.get_version(KEY, version_id=parent).network
     held = {
         component.name: tuple(component.parameters[0].values.tolist())
@@ -255,6 +262,11 @@ READ_GENERATOR = "Generator-3"
 def _calculate_group_of(component_name: str) -> int:
     count = calculate_group_count(GENERATOR_COUNT, GENERATOR_COUNT * TIMESTEP_COUNT)
     return calculate_group(component_name, count)
+
+
+def _find_group_of(file: str) -> int | None:
+    found = find_group_file(file)
+    return found.group if found is not None else None
 
 
 def _read_one_series(
@@ -290,7 +302,7 @@ def _corrupt_every_file_of_another_group(root: Path, component_name: str) -> Non
     """Keeps each file's mtime, so the git mirror still holds the version it published."""
     group = _calculate_group_of(component_name)
     for file in root.rglob("attribute=p_max_pu/*.parquet"):
-        if ".git" in file.parts or find_group_of_file(file.name) == group:
+        if ".git" in file.parts or _find_group_of(file.name) == group:
             continue
         held = file.stat()
         file.write_bytes(b"not a parquet file")
@@ -367,7 +379,7 @@ def test_a_read_of_an_older_version_extracts_the_files_of_one_group(
 
     assert found == pytest.approx(_build_values(3).tolist())
     assert names
-    assert {find_group_of_file(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
+    assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
 
 
 @pytest.fixture()
@@ -416,11 +428,13 @@ def test_an_older_version_answers_the_whole_series_where_its_group_file_holds_an
     keeps_every_version: bool,
     miscalculate_group: Callable[[], None],
 ) -> None:
-    if not keeps_every_version:
-        pytest.skip("this backend keeps one version and no history")
     parent = _write_a_second_version(warehouse)
     miscalculate_group()
 
+    if not keeps_every_version:
+        with pytest.raises(VersionNotFoundError):
+            _read_one_series(warehouse, READ_GENERATOR, parent)
+        return
     found = _read_one_series(warehouse, READ_GENERATOR, parent)
 
     assert found == pytest.approx(_build_values(3).tolist())

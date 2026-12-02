@@ -40,3 +40,16 @@ class UnknownImportFileTypeError(McpError):
             f"{path.name} is not a {framework} file this server can import; it takes "
             f"{', '.join(extensions) or 'no file type'}"
         )
+
+
+class StaleVersionError(McpError):
+    def __init__(self, network: str, expected: str, current: str) -> None:
+        super().__init__(
+            f"network {network!r} is at version {current}, not {expected}; read what changed "
+            f"with compare_versions, then send expected_version_id {current}"
+        )
+
+
+class UncopiedValueError(McpError):
+    def __init__(self, attribute: str, reason: str) -> None:
+        super().__init__(f"{attribute} cannot be copied, because {reason}")

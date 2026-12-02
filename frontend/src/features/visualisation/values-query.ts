@@ -5,7 +5,7 @@ import type {
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getQueryNetworkValuesUrl,
+	getGetNetworkQueryKey,
 	queryNetworkValues,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { RUNNING_CHARTS } from "@/features/visualisation/constants";
@@ -91,7 +91,8 @@ function queryOptionsOf(
 		// The key pins the version, its run and the body, so an answer never changes.
 		staleTime: "static",
 		queryKey: [
-			getQueryNetworkValuesUrl(project, name),
+			// Under the network's own key, so `removePath` on the network reaches it.
+			`${getGetNetworkQueryKey(project, name)[0]}/values:query`,
 			version ?? null,
 			network.results_run_id ?? null,
 			body,

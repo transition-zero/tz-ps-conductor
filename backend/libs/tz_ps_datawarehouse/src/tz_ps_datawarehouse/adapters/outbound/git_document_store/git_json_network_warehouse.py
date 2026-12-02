@@ -118,6 +118,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -167,7 +168,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._record_cache import RecordCache
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
-    SelectedDocument,
     build_selected_inputs,
     build_selected_outputs,
     list_held_outputs,
@@ -1513,9 +1513,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         select = partial(build_selected_inputs, selection=selection)
         found = self._read_the_mirrored_aggregates(key, commit_sha, select, aggregates)
         if found is None:
-            selected = SelectedDocument.build(
-                self._read_commit_document(content, name, commit_sha), select
-            )
+            selected = select(self._read_commit_document(content, name, commit_sha))
             found = self._read_the_committed_aggregates(commit_sha, selected, aggregates)
         record = content.record
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
@@ -1554,9 +1552,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         commit_sha = self._get_commit_sha(key, version_id)
         content = self._read_commit_content(name, commit_sha)
         if not self._write_the_mirrored_series(key, commit_sha, target, select):
-            selected = SelectedDocument.build(
-                self._read_commit_document(content, name, commit_sha), select
-            )
+            selected = select(self._read_commit_document(content, name, commit_sha))
             self._write_the_committed_series(commit_sha, target, selected)
         record = content.record
         return record if record.key == key else record.model_copy(update={"key": key})
@@ -1573,7 +1569,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
             return None
-        selected = SelectedDocument.build(mirrored.document, select)
+        selected = select(mirrored.document)
         return find_the_mirrors_answer(
             mirrored,
             lambda stored: read_selected_aggregates(selected, stored, aggregates, self._limits),
@@ -1582,7 +1578,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _read_the_committed_aggregates(
         self,
         commit_sha: str,
-        selected: SelectedDocument,
+        selected: dict[str, Any],
         aggregates: Sequence[SeriesAggregate],
     ) -> AggregatesBySeries:
         with TemporaryDirectory() as scratch:
@@ -1604,22 +1600,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return write_mirrored_series(mirrored, target, select, self._limits)
 
     def _write_the_committed_series(
-        self, commit_sha: str, target: StoredObject, selected: SelectedDocument
+        self, commit_sha: str, target: StoredObject, selected: dict[str, Any]
     ) -> None:
         with TemporaryDirectory() as scratch:
             stored = self._extract_the_selected_series(commit_sha, Path(scratch), selected)
             write_selected_series(target, selected, stored, self._limits)
 
     def _extract_the_selected_series(
-        self, commit_sha: str, scratch: Path, selected: SelectedDocument
+        self, commit_sha: str, scratch: Path, selected: dict[str, Any]
     ) -> StoredSeries:
         return _git.extract_series_holding(
-            self._root,
-            commit_sha,
-            scratch,
-            self._limits,
-            selected.list_parquet_series(),
-            selected.parquet_lengths,
+            self._root, commit_sha, scratch, self._limits, read_parquet_series_lengths(selected)
         )
 
     def list_held_component_keys(

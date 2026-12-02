@@ -11,7 +11,7 @@ import numpy as np
 import numpy.typing as npt
 from tz_ps_models import SERIES_COLUMNS, FloatArray, SeriesIdentity
 
-from tz_ps_datawarehouse.adapters.outbound._series_files import build_group_file_name
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupPlan, build_group_file_name
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 
 if TYPE_CHECKING:
@@ -67,7 +67,7 @@ def write_partitions(
     connection: duckdb.DuckDBPyConnection,
     series_values: Mapping[SeriesIdentity, FloatArray],
     location: Path,
-    group_plan: Mapping[SeriesIdentity, int] | None = None,
+    group_plan: GroupPlan | None = None,
 ) -> None:
     """The layout ``PARTITION_BY (component_type, attribute)`` writes, with one file for each
     group of a partition's series: DuckDB's partitioned writer and its scratch pass take two
@@ -80,16 +80,17 @@ def write_partitions(
         series_values
     ).items():
         folder = _build_partition_folder(location, component_type, attribute)
+        count = group_plan.find_count((component_type, attribute)) if group_plan else 1
         for group, grouped in _build_series_by_group(identities, group_plan).items():
-            _write_group(connection, grouped, series_values, folder, group)
+            _write_group(connection, grouped, series_values, folder, group, count)
 
 
 def _build_series_by_group(
-    identities: Sequence[SeriesIdentity], group_plan: Mapping[SeriesIdentity, int] | None
+    identities: Sequence[SeriesIdentity], group_plan: GroupPlan | None
 ) -> dict[int, list[SeriesIdentity]]:
     grouped: dict[int, list[SeriesIdentity]] = {}
     for identity in identities:
-        group = group_plan.get(identity, 0) if group_plan is not None else 0
+        group = group_plan.find_group(identity) or 0 if group_plan is not None else 0
         grouped.setdefault(group, []).append(identity)
     return grouped
 
@@ -119,6 +120,7 @@ def _write_group(
     series_values: Mapping[SeriesIdentity, FloatArray],
     folder: Path,
     group: int,
+    count: int,
 ) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     names = {
@@ -130,7 +132,7 @@ def _write_group(
     connection.register(_NAMES, names)
     parts = _iterate_parts([series_values[identity] for identity in identities])
     for number, part in enumerate(parts):
-        _write_named_part(connection, part, folder / build_group_file_name(group, number))
+        _write_named_part(connection, part, folder / build_group_file_name(group, count, number))
     connection.unregister(_NAMES)
 
 

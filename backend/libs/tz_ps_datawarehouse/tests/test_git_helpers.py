@@ -501,6 +501,16 @@ class TestExtractingManyBlobsAtOnce:
 
         _git.extract_blobs(repo, "0" * 40, {})
 
+    def test_a_failed_read_reports_what_git_wrote(self, tmp_path: Path) -> None:
+        """git fails before it answers, and its own words are the only sign of why."""
+        outside = tmp_path / "no-repository"
+        outside.mkdir()
+
+        with pytest.raises(GitCommandError) as failure:
+            _git.extract_blobs(outside, "0" * 40, {"a.bin": tmp_path / "a.bin"})
+
+        assert "not a git repository" in str(failure.value)
+
     def test_an_entry_the_commit_does_not_hold_is_reported(
         self, repo: Path, tmp_path: Path
     ) -> None:
