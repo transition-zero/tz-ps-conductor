@@ -284,11 +284,14 @@ def _build_comparable_value(value: object) -> object:
 
 
 def _build_retry_identity(held: WorkflowRunRecord) -> tuple[object, ...]:
+    """The stored version is left out, as the pinned version of a ``NetworkRef`` is: a run
+    of a stored workflow takes the version that is current when it starts, so a save between
+    a start and its retry would otherwise refuse the retry for a change the caller did not
+    make."""
     request = held.request
     return (
         request.project,
         request.workflow_name,
-        request.workflow_version_id,
         {name: dict(params) for name, params in request.solve_params.items()},
     )
 
@@ -297,7 +300,6 @@ def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tupl
     return (
         arguments.project,
         graph.name,
-        arguments.workflow_version_id,
         {
             name: dict(params)
             for name, params in build_run_solve_params(arguments.solve_params).items()
