@@ -151,3 +151,44 @@ def test_two_stored_spellings_of_one_type_need_the_window_function(
 
     # Assert
     assert "dense_rank()" in applied
+
+
+def test_a_summary_page_takes_one_spelling_and_leaves_out_an_undeclared_type(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    undeclared = [("Gizmo", "x", "p", 0, 1.0), ("Gizmo", "x", "p", 1, 1.0)]
+    read = _build_read(_OTHER_CASE + _DECLARED + _GENERATOR + undeclared, tmp_path)
+
+    # Act
+    page = read.read_summary_page(limit=1, offset=1)
+
+    # Assert
+    assert page.total == 2
+    [summarised] = page.series
+    assert (summarised.url_token, summarised.component_name) == ("loads", "north")
+    assert summarised.summary.total == 3.0
+
+
+def test_a_summary_answers_none_for_a_mean_and_total_that_overflow(tmp_path: Path) -> None:
+    # Arrange
+    huge = [("Load", "north", "p_set", 0, 1e308), ("Load", "north", "p_set", 1, 1e308)]
+    read = _build_read(huge, tmp_path)
+
+    # Act
+    [summarised] = read.read_summary_page(limit=10, offset=0).series
+
+    # Assert
+    assert summarised.summary.non_finite_count == 0
+    assert (summarised.summary.mean, summarised.summary.total) == (None, None)
+
+
+def test_a_summary_page_past_the_last_series_still_counts_them(tmp_path: Path) -> None:
+    # Arrange
+    read = _build_read(_DECLARED + _GENERATOR, tmp_path)
+
+    # Act
+    page = read.read_summary_page(limit=10, offset=5)
+
+    # Assert
+    assert (page.total, page.series) == (2, ())

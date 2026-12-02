@@ -13,7 +13,7 @@ Feature: The app says when a newer version exists on its channel
     When the version is read once the lookup has finished
     Then the API answers 200
     And the newer release is version "1.2.5" tagged "v1.2.5"
-    And its page is "https://github.com/transition-zero/tz-ps-composer/releases/tag/v1.2.5"
+    And its page is "https://github.com/transition-zero/tz-ps-conductor/releases/tag/v1.2.5"
 
   Scenario: A stable install is never offered a nightly
     Given the tz-ps-conductor distribution is installed at version "1.2.3"

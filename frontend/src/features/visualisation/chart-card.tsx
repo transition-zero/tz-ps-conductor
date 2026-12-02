@@ -419,9 +419,18 @@ export function ChartCard({
 	const reduced = useMemo(
 		() =>
 			expression !== undefined &&
-			shapeOf(expression, catalogue.descriptions, catalogue.measures)
-				?.components === false,
-		[expression, catalogue.descriptions, catalogue.measures],
+			shapeOf(
+				expression,
+				catalogue.descriptions,
+				catalogue.measures,
+				catalogue.builtIns,
+			)?.components === false,
+		[
+			expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		],
 	);
 	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
 	// over no component type. One whose components hold no value is Nothing to chart.

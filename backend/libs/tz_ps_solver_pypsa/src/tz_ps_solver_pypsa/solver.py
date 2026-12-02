@@ -87,6 +87,7 @@ def _read_accepted_highs_algorithms() -> tuple[str, ...]:
 
 class PyPSASolver(Solver, SolveOptionsBuilder, MeasuresWriter):
     framework = FRAMEWORK_NAME
+    measures_revision = "1"
 
     def __init__(self, dependencies: SolverDependencies) -> None:
         if sys.platform == "win32":

@@ -106,7 +106,7 @@ function targetOf(part: Draft, row: DraftRow): EntryKey | { refused: string } {
 	const entry = findEntry(part, key);
 	if (entry?.op === "create")
 		return {
-			refused: t`Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.`,
+			refused: t`Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version.`,
 		};
 	if (entry?.op === "delete") return { refused: t`Deleted` };
 	return key;

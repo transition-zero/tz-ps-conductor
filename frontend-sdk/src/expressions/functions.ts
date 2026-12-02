@@ -14,7 +14,13 @@ export interface FunctionSignature {
 	description: string;
 }
 
-const SIGNATURES: Record<string, FunctionSignature> = table.functions;
+// Maps, not records: a framework may declare a measure named for an inherited property.
+const SIGNATURES = new Map<string, FunctionSignature>(
+	Object.entries(table.functions),
+);
+
+/** The one language function that only a solve gives. */
+export const OBJECTIVE = "objective";
 
 const ARITY_MESSAGES: Record<string, string> = {
 	"0,0": "no_arguments",
@@ -27,8 +33,7 @@ export type FunctionGroup =
 	| "inputs_only"
 	| "elementwise"
 	| "conditional"
-	| "run_level"
-	| "results";
+	| "run_level";
 
 const GROUP_FLAGS = {
 	collapsing: "over",
@@ -39,31 +44,28 @@ const GROUP_FLAGS = {
 } as const;
 
 export function listLanguageFunctions(): string[] {
-	return Object.keys(SIGNATURES);
+	return [...SIGNATURES.keys()];
 }
 
 export function listConstraintFunctions(): string[] {
-	return Object.keys(SIGNATURES).filter(
-		(name) => SIGNATURES[name]?.in_constraint,
-	);
+	return [...SIGNATURES]
+		.filter(([, signature]) => signature.in_constraint)
+		.map(([name]) => name);
 }
 
-const ALIASES: Record<string, string> = table.aliases;
+const ALIASES = new Map<string, string>(Object.entries(table.aliases));
 
 /** An alias is a function's old name, kept so that saved expressions still read. */
 export function resolveAlias(name: string): string {
-	return ALIASES[name] ?? name;
+	return ALIASES.get(name) ?? name;
 }
 
 export function signatureOf(name: string): FunctionSignature | undefined {
-	return SIGNATURES[resolveAlias(name)];
+	return SIGNATURES.get(resolveAlias(name));
 }
 
 export function isInGroup(group: FunctionGroup, name: string): boolean {
-	if (group === "results") {
-		return table.results.includes(name);
-	}
-	return SIGNATURES[name]?.[GROUP_FLAGS[group]] === true;
+	return SIGNATURES.get(name)?.[GROUP_FLAGS[group]] === true;
 }
 
 /** The `checks` message that refuses a call of `name` given `count` arguments, or
@@ -72,7 +74,7 @@ export function findArityMessage(
 	name: string,
 	count: number,
 ): string | undefined {
-	const signature = SIGNATURES[name];
+	const signature = SIGNATURES.get(name);
 	if (signature === undefined) {
 		return undefined;
 	}

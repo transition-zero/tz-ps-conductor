@@ -1,0 +1,147 @@
+name: CI
+
+# Every pull request's tests, ending in `tests`, the one test check the `code owners`
+# ruleset requires on a PR into main. `changes` lists the files the PR changes since its
+# merge base, and backend/ci_scripts/ci_changes.py matches them against the `push: paths:`
+# of the workflow that runs each suite on main (`RULES`). Each needed suite is called;
+# the others skip. A path
+# filter here would leave `tests` unreported on a PR it missed, which could never merge.
+#
+# GitHub counts a skipped required check as passed, so every event that runs this runs
+# every needed suite again, `labeled` included: a run that skipped them would turn a red
+# `tests` green on the same commit. The suites keep their own draft guards.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, labeled]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      backend: ${{ steps.select.outputs.backend }}
+      frontend: ${{ steps.select.outputs.frontend }}
+      frontend_sdk: ${{ steps.select.outputs.frontend_sdk }}
+      e2e: ${{ steps.select.outputs.e2e }}
+      desktop: ${{ steps.select.outputs.desktop }}
+    steps:
+      # The default merge commit, not the head: a branch made before the selector script
+      # existed lacks it. The diff below still takes the head, so it lists only the PR's
+      # own changes.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # --no-renames lists a moved file under both paths, so moving one out of a suite's
+      # folder still runs that suite.
+      - name: Select the suites the changes need
+        id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git diff --no-renames --name-only -z "$(git merge-base "origin/$BASE" "$HEAD_SHA")" "$HEAD_SHA" \
+            | uv run --script backend/ci_scripts/ci_changes.py \
+            | tee -a "$GITHUB_OUTPUT"
+
+  backend:
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend.yml
+
+  frontend:
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend.yml
+
+  frontend-sdk:
+    needs: changes
+    if: needs.changes.outputs.frontend_sdk == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/frontend-sdk.yml
+
+  e2e:
+    needs: changes
+    if: needs.changes.outputs.e2e == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/e2e.yml
+
+  # Empty versions build 0.0.0 and run the update test, as a PR always has. sign: false
+  # keeps the release environment and the self-hosted Mac out of every PR.
+  desktop:
+    needs: changes
+    if: needs.changes.outputs.desktop == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/desktop.yml
+    with:
+      version: ""
+      wheel_version: ""
+      sign: false
+    secrets:
+      TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
+
+  # A draft into a feature branch is the one case where a needed suite may skip: each
+  # suite's draft guard skips its tests there by design, and no ruleset requires `tests`
+  # on such a PR.
+  tests:
+    needs: [changes, backend, frontend, frontend-sdk, e2e, desktop]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Pass only if every suite the changes need passed
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          problems=()
+          changes=$(jq -r '.changes.result' <<<"$NEEDS")
+          if [[ $changes != success ]]; then
+            problems+=("changes is $changes, so no suite can be trusted to have run")
+          fi
+          for job in $(jq -r 'del(.changes) | keys[]' <<<"$NEEDS"); do
+            needed=$(jq -r --arg key "${job//-/_}" '.changes.outputs[$key] // ""' <<<"$NEEDS")
+            result=$(jq -r --arg job "$job" '.[$job].result // ""' <<<"$NEEDS")
+            case $needed in
+              true)
+                if [[ $result == skipped && $DRAFT == true && $BASE != main ]]; then
+                  continue
+                fi
+                [[ $result == success ]] || problems+=("$job was needed and is $result")
+                ;;
+              false)
+                [[ $result == skipped ]] || problems+=("$job was not needed but is $result")
+                ;;
+              *)
+                problems+=("changes gave no answer for $job")
+                ;;
+            esac
+          done
+          if (( ${#problems[@]} > 0 )); then
+            for problem in "${problems[@]}"; do echo "::error::$problem"; done
+            exit 1
+          fi
+          echo "Every suite the changes need passed."

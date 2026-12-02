@@ -48,7 +48,7 @@ export function DraftRow({
 	const on = base === undefined ? undefined : i18n.number(base);
 	const note =
 		rests === "split"
-			? t`Needs Re-apply`
+			? t`Behind latest`
 			: rests === "current" || rests === "unknown"
 				? undefined
 				: on === undefined

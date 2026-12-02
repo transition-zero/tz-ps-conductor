@@ -17,6 +17,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
+	getGetNetworkQueryKey,
 	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
@@ -62,6 +63,7 @@ import {
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { RUN_POLL_MS } from "@/features/runs/constants";
 import { problemOf } from "@/lib/errors";
+import { resetPath } from "@/lib/query-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { DialogFooter, DialogHeader, DialogTitle } from "@/ui/dialog";
@@ -101,6 +103,9 @@ function useImport(id: string) {
 }
 
 function landImported(queryClient: QueryClient, imported: NetworkImport) {
+	// A network deleted under this name, here or elsewhere, may still be cached.
+	const networkPath = getGetNetworkQueryKey(imported.project, imported.name)[0];
+	void resetPath(queryClient, networkPath);
 	void queryClient.invalidateQueries({
 		queryKey: getListAllNetworksQueryKey(),
 	});

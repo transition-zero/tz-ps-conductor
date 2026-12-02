@@ -70,6 +70,12 @@ RUN extra=""; \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
 COPY LICENSE NOTICE /app/
+# Read from the environment just installed, so it lists what this DATABASE variant holds.
+RUN --mount=type=bind,source=backend/ci_scripts,target=/tmp/ci_scripts \
+    --mount=type=bind,from=frontend,source=/src/frontend/dist,target=/tmp/frontend \
+    python -I /tmp/ci_scripts/write_third_party_notices.py \
+        --output /app/THIRD_PARTY_NOTICES.txt \
+        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt
 ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]

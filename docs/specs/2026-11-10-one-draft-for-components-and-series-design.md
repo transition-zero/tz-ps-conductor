@@ -11,13 +11,13 @@ that the spec is, and this body links to it.
 A person edits components and their series in one draft, sees one bar, and saves once. A
 series can be edited on a component that exists only in the draft. A save of components and
 series becomes one version, or, if the owner keeps two writes, a pair that the person sees as
-one save and that recovers when the second write fails. A stale draft is re-applied once, for
+one save and that recovers when the second write fails. A draft behind the latest version is moved once, for
 both parts.
 
 In scope:
 
-- one draft lifecycle: one base version, one stale state, one bar, one Save, one Discard, one
-  Re-apply, one Undo;
+- one draft lifecycle: one base version, one Draft behind state, one bar, one Save, one Discard, one
+  Move changes, one Undo;
 - series edits on components the draft creates, and series edits that follow a rename or a
   delete in the draft;
 - the save: one version, with the backend change that needs (decisions 4 and 5);
@@ -46,11 +46,11 @@ Left out:
   series draft is in IndexedDB, read asynchronously, with no cross-tab notice
   (`frontend/src/features/series/series-draft-store.ts:5-8`, `:61-86`). Each has its own
   `baseVersion` (`draft/draft.ts:34-37`, `series/series-draft.ts:14-17`).
-- **Two bars, two Saves, two stale states.** The components layout shows `DraftBar`
+- **Two bars, two Saves, two Draft behind states.** The components layout shows `DraftBar`
   (`frontend/src/features/components/components-layout.tsx:81-87`), and the type grid shows
   `SeriesDraftBar` under it (`component-type-grid-page.tsx:493-499`); the series page shows its
-  own (`series/attribute-series-page.tsx:853-855`). A stale component draft offers a per-field
-  Re-apply (`draft-bar.tsx:137-143`, `draft/rebase.ts:140-172`); a stale series draft offers
+  own (`series/attribute-series-page.tsx:853-855`). A component draft behind the latest version offers a per-field
+  Move changes (`draft-bar.tsx:137-143`, `draft/rebase.ts:140-172`); a series draft behind the latest version offers
   "Keep my changes", which only moves its base (`series/series-draft-bar.tsx:107-118`).
 - **The one Save is two versions.** `SaveVersionDialog` posts `components:batch`, then
   `saveSeriesDraftAfter` sends `PATCH …/series` with `If-Match` of the new version
@@ -94,11 +94,11 @@ Left out:
   `series/series-sheet.tsx:378-431`, `:446-511`; `series/import-sheet-dialog.tsx:149-195`, up
   to `IMPORT_CAP` of 20 million values, `series/import-sheet.ts:3`). On a created component
   there is nothing yet to write to.
-- **Other edits that write at once make the draft stale.** Constraints
+- **Other edits that write at once put the draft behind the latest version.** Constraints
   (`networks/network-constraints.tsx:58-60`, `networks/edit-constraint-dialog.tsx:114-116`),
   custom statistics (`statistics/custom-statistics.tsx:70-72`) and the time axis
   (`networks/edit-time-axis-dialog.tsx:347`, `:462`) each move the network on, and either bar
-  then reads STALE (`draft-bar.tsx:48-50`, `series-draft-bar.tsx:61-62`). A time-axis edit
+  then reads Draft behind (`draft-bar.tsx:48-50`, `series-draft-bar.tsx:61-62`). A time-axis edit
   renumbers the timesteps (`warehouse.py:136-144`), so a series draft's cell indexes then name
   other timesteps.
 
@@ -114,7 +114,7 @@ Left out:
   lists its controls) takes this epic's draft shape.
 - **Option B: `frontend-next/` only, as part of E3a.** No work in a tree that is going away,
   and the prototype already draws one draft with one badge, Undo, Discard, Save version, Save
-  and solve, and Re-apply (#1571, "Not built here"). But `frontend-next/` has no component
+  and solve, and Move changes (#1571, "Not built here"). But `frontend-next/` has no component
   grid or series editing yet (`frontend-next/src/routes/_shell/projects/$project/networks/$name/components/$type.tsx`
   is a `Placeholder`), so this waits for E3a and the grid epics, and the desktop app keeps two
   drafts until the switch.
@@ -123,7 +123,7 @@ Left out:
   requests, with no draft rework there; the one draft is built once, in E3a.
 
 **Recommendation:** A. The pain is in the shipped app today, and the draft model (store, keys,
-save, re-apply) is the part `frontend-next/` ports rather than redesigns.
+save, move changes) is the part `frontend-next/` ports rather than redesigns.
 
 **Decided:** A, `frontend/`, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
 
@@ -141,7 +141,7 @@ save, re-apply) is the part `frontend-next/` ports rather than redesigns.
   A one-time migration reads both old stores into the record.
 - **Option B: two stores, one lifecycle.** Components stay in localStorage and series in
   IndexedDB, but the series part takes its base from the component draft, and one bar, Save,
-  Discard and Re-apply drive both. Less churn: no read becomes asynchronous. A rename or delete
+  Discard and Move changes drive both. Less churn: no read becomes asynchronous. A rename or delete
   writes both stores, not atomically, so a failed second write leaves series keyed to a name
   the component part no longer holds; the save must then find and flag them. A draft with only
   series edits still needs a base of its own somewhere, so "one base" is a rule kept in code,
@@ -210,8 +210,8 @@ year of 8,760 values, each a random value with six decimals:
   exists: a refused series write keeps the series edits on the new base
   (`series-draft-save.ts:190-200`, `:227-228`), and the one bar then shows only those, with the
   reason. Each save with series still makes two versions, the first of them a network whose new
-  components lack their series, and a 412 on the second write leaves the series edits stale
-  against a version the person just made.
+  components lack their series, and a 412 on the second write leaves the series edits behind
+  the latest version the person just made.
 - **Option C: series first, then components.** Not possible for a created component, which
   `write_series` refuses (`warehouse.py:620-624`).
 
@@ -258,7 +258,7 @@ A (the series check and the carried parquet already live in `write_series` in ea
   component's series edits beside its delete entry, out of the save, so Restore
   (`draft.ts:400-403`) brings them back; reverting a create drops them.
 - **Option B: by the current name, as today.** Every rename moves the keys, for saved and
-  created components alike, and the save sends them as they are. A rename reverted, or re-applied
+  created components alike, and the save sends them as they are. A rename reverted, or moved
   under a new name by a rebase (`rebase.ts:240-266`), moves them again.
 - **Option C: a stable id per created component** (`crypto.randomUUID`). Renames never move
   anything, but the draft shape and the batch's `sources` (`draft.ts:360-380`) change, with a
@@ -296,9 +296,9 @@ a file, without moving large imports into the browser.
 
 **Decided:** C, into the draft on a created component, otherwise at once, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
 
-### 8. How a stale draft is re-applied — **Decided**
+### 8. How a draft behind the latest version is moved — **Decided**
 
-- **Option A: one Re-apply dialog for both parts.** The component rebase stays as it is
+- **Option A: one Move dialog for both parts.** The component rebase stays as it is
   (`draft/rebase.ts:140-267`). A series edit is carried, and flagged when its component is gone
   or renamed at the target, when the target holds a different series for it than the base did
   (a mine-or-theirs choice per series), or when the time axis changed (the edit is then
@@ -308,13 +308,13 @@ a file, without moving large imports into the browser.
   (`series-draft-bar.tsx:107-118`): each edited cell replaces what the target holds, flagged
   only when the component is gone. Cheaper, but a teammate's new profile under an edited cell is
   overwritten unseen, and a renumbered axis shifts every cell.
-- **Option C: a stale draft keeps its components and drops its series,** listing what was
+- **Option C: a draft behind the latest version keeps its components and drops its series,** listing what was
   dropped.
 
 **Recommendation:** A. The axis check alone is needed whichever option is chosen; the per-series
-conflict is what makes Re-apply safe to click.
+conflict is what makes Move changes safe to click.
 
-**Decided:** A, one Re-apply dialog for both parts, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
+**Decided:** A, one Move dialog for both parts, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
 
 ### 9. Undo over one draft — **Decided**
 
@@ -333,11 +333,11 @@ history that sees an edit it did not make clears itself (`undo-history.tsx:21-24
 
 ### 10. Constraints, custom statistics and the time axis (walkthrough finding 17) — **Decided**
 
-- **Option A: out of scope.** They keep writing at once, and the draft goes stale after each.
+- **Option A: out of scope.** They keep writing at once, and the draft falls behind the latest version after each.
 - **Option B: out of the draft, but the draft follows them.** After a write that cannot clash
   with component or series entries (constraints, custom statistics), the draft's base moves
   onto the new version when that version's parent is the base, as a network rename already does
-  (`networks/move-drafts.ts:28-40`). A time-axis edit still makes the draft stale (decision 8).
+  (`networks/move-drafts.ts:28-40`). A time-axis edit still puts the draft behind the latest version (decision 8).
 - **Option C: in the draft and in the one version.** The backend's components save refuses a
   change to constraints or derived values (`network_without_series_values.py:70-87`,
   `:210-222`), a custom statistic is a change that keeps the parent's results while any
@@ -345,7 +345,7 @@ history that sees an edit it did not make clears itself (`undo-history.tsx:21-24
   model (`backend/CLAUDE.md`, "The constraint check reads no series"), so a constraint on a
   created component cannot be checked before the save. A second epic's worth of work.
 
-**Recommendation:** B. It removes the false STALE that finding 17 produces, without mixing
+**Recommendation:** B. It removes the false Draft behind that finding 17 produces, without mixing
 edits the backend keeps apart.
 
 **Decided:** B, out of the draft, and the draft follows their saves, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/1095#issuecomment-6780806951).
@@ -366,7 +366,7 @@ edits the backend keeps apart.
 - `frontend/src/features/components/draft/`: one store (decision 2), the series part and its keys
   (decisions 3, 6), the migration of both old stores, `BroadcastChannel` sync.
 - `frontend/src/features/components/`: one bar, one Save calling the combined write, one Discard,
-  one Undo (decision 9), the Re-apply dialog's series items (decision 8); "Add series" enabled on
+  one Undo (decision 9), the Move dialog's series items (decision 8); "Add series" enabled on
   created rows (`grid/columns.tsx:336-345`).
 - `frontend/src/features/series/`: the series sheet and the series page read and write the one
   draft and list created components; `SeriesDraftBar`, `saveSeriesDraftAfter` and the standalone
@@ -389,9 +389,9 @@ edits the backend keeps apart.
 | "Add series" works on a created row; the series is saved with the component | screen test on the type grid page and the series sheet |
 | A rename in the draft carries the series edit to the new name; a delete hides it and Restore brings it back | screen tests on the type grid page |
 | Load from CSV on a created component goes into the draft; on a saved one it writes at once (with 7C) | screen tests on the series sheet |
-| Re-apply flags a series changed at the target, a component gone, and a changed time axis | screen tests on the Re-apply dialog |
+| Moving flags a series changed at the target, a component gone, and a changed time axis | screen tests on the Move dialog |
 | One Undo steps back through component and series edits (with 9A) | screen test on the type grid page |
-| A constraint save moves a pending draft onto its version, not to STALE (with 10B) | screen test on the network page |
+| A constraint save moves a pending draft onto its version, not to Draft behind (with 10B) | screen test on the network page |
 | A person adds a generator, gives it a profile, renames it, saves once and sees one version with the profile | e2e journey, `frontend/e2e/component-draft.spec.ts`, against the real backend and the git warehouse |
 
 ## Sub-issues
@@ -401,5 +401,5 @@ edits the backend keeps apart.
 3. #1811 One draft store for components and series
 4. #1812 One bar, one Save, one Discard and one Undo
 5. #1813 Series on components the draft creates
-6. #1814 Re-apply a stale draft, series included
+6. #1814 Move a draft behind the latest version, series included
 7. #1815 Keep the draft current across constraint and statistic saves
