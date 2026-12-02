@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Always `text`, for a text card.
+ */
 export type TextCardKind = typeof TextCardKind[keyof typeof TextCardKind];
 
 

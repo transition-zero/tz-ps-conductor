@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Always `table`, for a table card.
+ */
 export type TableCardKind = typeof TableCardKind[keyof typeof TableCardKind];
 
 

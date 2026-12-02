@@ -5,6 +5,7 @@ from tz_ps_models import (
     OBJECTIVE,
     SOLVE_TIME,
     ExtendedFloat,
+    JobStatus,
     RunMeasurements,
     build_run_facts,
 )
@@ -65,10 +66,17 @@ def test_an_objective_no_number_can_hold_is_a_fact_with_no_value(
     objective: ExtendedFloat | None,
 ) -> None:
     # Act
-    facts = build_run_facts(objective, 1.5)
+    facts = build_run_facts(JobStatus.SUCCEEDED, objective, 1.5)
 
     # Assert
     assert [(fact.name, fact.value) for fact in facts] == [
         ("objective", None),
         ("solve_seconds", 1.5),
     ]
+
+
+@pytest.mark.parametrize(
+    "status", [JobStatus.SUBMITTED, JobStatus.RUNNING, JobStatus.FAILED, JobStatus.CANCELLED]
+)
+def test_a_run_whose_attempt_has_not_succeeded_lists_no_fact(status: JobStatus) -> None:
+    assert build_run_facts(status, 1500.0, 1.5) == ()

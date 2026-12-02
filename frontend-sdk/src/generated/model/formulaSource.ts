@@ -57,6 +57,7 @@ import type { FormulaSourceAggregate } from './formulaSourceAggregate.ts';
 import type { ValueFilter } from './valueFilter.ts';
 
 export interface FormulaSource {
+  /** Always `formula`, for a number read from a formula. */
   kind: 'formula';
   /**
      * The component type the formula was picked from, or null for one that names none.

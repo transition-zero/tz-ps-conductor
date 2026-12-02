@@ -67,7 +67,6 @@ class NetworkDashboards:
         return (build_default_dashboard(self._framework_name),) if stored is None else stored
 
     def get(self, dashboard_id: str) -> Dashboard:
-        """Raises DashboardNotFoundError."""
         return _get(self.list(), dashboard_id)
 
     def add(self, content: DashboardContent) -> Dashboard:

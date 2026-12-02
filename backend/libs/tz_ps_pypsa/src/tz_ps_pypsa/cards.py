@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from tz_ps_models import (
-    OBJECTIVE_FACT,
+    OBJECTIVE_CARD,
     Aggregate,
     Card,
     CardPreset,
@@ -15,7 +15,6 @@ from tz_ps_models import (
     MetricCard,
     build_card,
 )
-from tz_ps_models.dashboard import build_run_fact_card
 
 _TIME = "time"
 _CARRIER = "carrier"
@@ -291,7 +290,7 @@ def _build_formula_card(card_id: str, component_type: str, value: Formula) -> Me
 
 
 DEFAULT_CARDS: tuple[Card, ...] = (
-    build_run_fact_card("objective", "Objective", OBJECTIVE_FACT),
+    OBJECTIVE_CARD,
     _build_formula_card(
         "co2",
         "Generator",

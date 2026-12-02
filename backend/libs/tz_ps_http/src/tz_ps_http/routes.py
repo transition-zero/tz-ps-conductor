@@ -334,6 +334,12 @@ def parse_if_match(
     return None if if_match is None else VersionId(if_match[1:-1])
 
 
+def parse_revision_if_match(
+    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
+) -> str | None:
+    return None if if_match is None else if_match[1:-1]
+
+
 def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
     return "" if project == UNASSIGNED_PROJECT_TOKEN else project
 
@@ -382,6 +388,7 @@ LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_eval
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
+RevisionIfMatch = Annotated[str | None, Depends(parse_revision_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
 # A header rather than a field in the request body to follow convention - other REST
@@ -1353,7 +1360,7 @@ def write_network_dashboard(
     body: DashboardContent,
     response: Response,
     projects: ProjectsDep,
-    if_match: IfMatch = None,
+    if_match: RevisionIfMatch = None,
 ) -> Dashboard:
     saved = (
         projects.get(project)
@@ -1380,7 +1387,7 @@ def delete_network_dashboard(
     name: NetworkNameSegment,
     dashboard: DashboardSegment,
     projects: ProjectsDep,
-    if_match: IfMatch = None,
+    if_match: RevisionIfMatch = None,
 ) -> None:
     projects.get(project).get_dashboards(name).delete(dashboard, expected_revision=if_match)
 
@@ -4840,11 +4847,9 @@ _RUN_STATUS_BY_JOB_STATUS = {
 
 
 def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
-    status = _RUN_STATUS_BY_JOB_STATUS[attempt.status]
-    has_succeeded = status is schemas.RunStatus.SUCCEEDED
     return schemas.Run(
         id=run.run_id,
-        status=status,
+        status=_RUN_STATUS_BY_JOB_STATUS[attempt.status],
         error=_build_error_message(attempt),
         failure_reason=_find_failure_reason(attempt),
         network=_build_run_network(run.input),
@@ -4857,7 +4862,7 @@ def _build_run_resource(run: Run, attempt: Job) -> schemas.Run:
         method=run.method,
         solve_params=dict(run.solve_params),
         warnings=list(run.warnings),
-        facts=[*build_run_facts(run.objective, run.solve_seconds)] if has_succeeded else [],
+        facts=[*build_run_facts(attempt.status, run.objective, run.solve_seconds)],
     )
 
 

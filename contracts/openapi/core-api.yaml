@@ -1646,7 +1646,10 @@ components:
         A chart of one formula, grouped as its keys say.
       required: [id, kind, cols, rows, preset, result, component_type, value, x, colour, facet, aggregate, resolution, type, x_limit, filter]
       properties:
-        kind: {type: string, const: chart}
+        kind:
+          type: string
+          const: chart
+          description: Always `chart`, for a chart card.
         id:
           type: string
           minLength: 1
@@ -1722,7 +1725,10 @@ components:
         A chart of one formula, grouped as its keys say. As `ChartCard`, without an `id`.
       required: [kind, cols, rows, preset, result, component_type, value, x, colour, facet, aggregate, resolution, type, x_limit, filter]
       properties:
-        kind: {type: string, const: chart}
+        kind:
+          type: string
+          const: chart
+          description: Always `chart`, for a chart card.
         cols:
           type: integer
           enum: [3, 4, 6, 8, 9, 12]
@@ -1793,7 +1799,10 @@ components:
         A table of up to six formulas side by side over one grouping.
       required: [id, kind, cols, rows, component_type, group_by, columns, sort, total, filter]
       properties:
-        kind: {type: string, const: table}
+        kind:
+          type: string
+          const: table
+          description: Always `table`, for a table card.
         id:
           type: string
           minLength: 1
@@ -1845,7 +1854,10 @@ components:
         A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
       required: [kind, cols, rows, component_type, group_by, columns, sort, total, filter]
       properties:
-        kind: {type: string, const: table}
+        kind:
+          type: string
+          const: table
+          description: Always `table`, for a table card.
         cols:
           type: integer
           enum: [3, 4, 6, 8, 9, 12]
@@ -1892,7 +1904,10 @@ components:
         One number, read from a run fact or from a formula.
       required: [id, kind, cols, rows, label, source, trend]
       properties:
-        kind: {type: string, const: metric}
+        kind:
+          type: string
+          const: metric
+          description: Always `metric`, for a metric card.
         id:
           type: string
           minLength: 1
@@ -1933,7 +1948,10 @@ components:
         One number, read from a run fact or from a formula. As `MetricCard`, without an `id`.
       required: [kind, cols, rows, label, source, trend]
       properties:
-        kind: {type: string, const: metric}
+        kind:
+          type: string
+          const: metric
+          description: Always `metric`, for a metric card.
         cols:
           type: integer
           enum: [3, 4, 6, 8, 9, 12]
@@ -1969,7 +1987,10 @@ components:
         A heading and a short note.
       required: [id, kind, cols, rows, heading, note]
       properties:
-        kind: {type: string, const: text}
+        kind:
+          type: string
+          const: text
+          description: Always `text`, for a text card.
         id:
           type: string
           minLength: 1
@@ -2002,7 +2023,10 @@ components:
         A heading and a short note. As `TextCard`, without an `id`.
       required: [kind, cols, rows, heading, note]
       properties:
-        kind: {type: string, const: text}
+        kind:
+          type: string
+          const: text
+          description: Always `text`, for a text card.
         cols:
           type: integer
           enum: [3, 4, 6, 8, 9, 12]
@@ -2063,7 +2087,10 @@ components:
       additionalProperties: false
       required: [kind, name]
       properties:
-        kind: {type: string, const: run_fact}
+        kind:
+          type: string
+          const: run_fact
+          description: Always `run_fact`, for a number read from a run fact.
         name:
           type: string
           minLength: 1
@@ -2076,7 +2103,10 @@ components:
       additionalProperties: false
       required: [kind, component_type, value, aggregate, filter]
       properties:
-        kind: {type: string, const: formula}
+        kind:
+          type: string
+          const: formula
+          description: Always `formula`, for a number read from a formula.
         component_type:
           type: [string, 'null']
           description: The component type the formula was picked from, or null for one that names none.

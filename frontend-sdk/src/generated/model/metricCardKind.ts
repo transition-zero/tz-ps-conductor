@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Always `metric`, for a metric card.
+ */
 export type MetricCardKind = typeof MetricCardKind[keyof typeof MetricCardKind];
 
 

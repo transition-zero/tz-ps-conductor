@@ -65,6 +65,7 @@ import type { ValueFilter } from './valueFilter.ts';
  * A chart of one formula, grouped as its keys say. As `ChartCard`, without an `id`.
  */
 export interface ChartCardContent {
+  /** Always `chart`, for a chart card. */
   kind: ChartCardContentKind;
   /** The card's width in twelfths of the dashboard's: a quarter, a third, a half, two thirds, three quarters or the whole. */
   cols: ChartCardContentCols;

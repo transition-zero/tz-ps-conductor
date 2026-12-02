@@ -61,6 +61,7 @@ import type { RunFactSource } from './runFactSource.ts';
  * One number, read from a run fact or from a formula. As `MetricCard`, without an `id`.
  */
 export interface MetricCardContent {
+  /** Always `metric`, for a metric card. */
   kind: MetricCardContentKind;
   /** The card's width in twelfths of the dashboard's: a quarter, a third, a half, two thirds, three quarters or the whole. */
   cols: MetricCardContentCols;

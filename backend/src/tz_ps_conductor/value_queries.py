@@ -180,7 +180,9 @@ def _read_one_formula(
     if not query.expression and query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         component_type = query.filter.component_type
-        paged, ignored = _read_paged_names(component_type, query.page_conditions, values, framework)
+        paged, ignored = _read_names_the_page_keeps(
+            component_type, query.page_conditions, values, framework
+        )
         counted = _build_filter_count(
             component_type, kept if paged is None else kept & paged, values, query, record
         )
@@ -405,7 +407,7 @@ def _find_condition_key(
     return found
 
 
-def _read_paged_names(
+def _read_names_the_page_keeps(
     component_type: str,
     conditions: Sequence[FilterCondition],
     values: VersionValues,
@@ -441,11 +443,10 @@ def _build_paged_expression(
     )
     ignored = set() if read else {condition.key for condition in conditions}
     for component_type in read:
-        kept, left_out = _read_paged_names(component_type, conditions, values, framework)
+        kept, left_out = _read_names_the_page_keeps(component_type, conditions, values, framework)
         ignored |= left_out
         if kept is not None:
-            names = Filter(_NAME_KEY, tuple(sorted(kept)), 0, FilterOperator.IN, end=0)
-            expression = _build_with_filter(expression, component_type, names)
+            expression = _build_with_filter(expression, component_type, _build_name_filter(kept))
     return expression, tuple(sorted(ignored))
 
 
@@ -491,8 +492,11 @@ def _build_filtered_expression(
         raise InvalidValueQueryError(
             "filter.component_type", f"the formula reads no {component_type}"
         )
-    kept = Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
-    return _build_with_filter(expression, component_type, kept)
+    return _build_with_filter(expression, component_type, _build_name_filter(names))
+
+
+def _build_name_filter(names: frozenset[str]) -> Filter:
+    return Filter(_NAME_KEY, tuple(sorted(names)), 0, FilterOperator.IN, end=0)
 
 
 def _build_with_filter(node: Expression, component_type: str, kept: Filter) -> Expression:

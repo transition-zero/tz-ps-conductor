@@ -19,12 +19,11 @@ from pydantic import (
     model_validator,
 )
 
-from tz_ps_models.grouped_values import Aggregate, FilterMatch
+from tz_ps_models.grouped_values import MAXIMUM_EXPRESSIONS, Aggregate, FilterMatch
 from tz_ps_models.run_facts import OBJECTIVE_FACT, SOLVE_SECONDS_FACT
 from tz_ps_models.types import StorableText, validate_storable_text
 
 MAXIMUM_CARDS = 40
-MAXIMUM_TABLE_COLUMNS = 6
 
 CardColumns = Literal[3, 4, 6, 8, 9, 12]
 """Twelfths of the grid's width."""
@@ -133,7 +132,7 @@ class TableCardContent(_Placed):
     kind: Literal["table"]
     component_type: StorableText
     group_by: StorableText
-    columns: Annotated[tuple[Formula, ...], Field(min_length=1, max_length=MAXIMUM_TABLE_COLUMNS)]
+    columns: Annotated[tuple[Formula, ...], Field(min_length=1, max_length=MAXIMUM_EXPRESSIONS)]
     sort: TableSort | None
     total: bool
     filter: CardFilter | None
@@ -215,8 +214,10 @@ def build_run_fact_card(card_id: str, label: str, name: str) -> MetricCard:
     )
 
 
+OBJECTIVE_CARD = build_run_fact_card("objective", "Objective", OBJECTIVE_FACT)
+
 RUN_FACT_CARDS: tuple[Card, ...] = (
-    build_run_fact_card("objective", "Objective", OBJECTIVE_FACT),
+    OBJECTIVE_CARD,
     build_run_fact_card("solve-time", "Solve time", SOLVE_SECONDS_FACT),
 )
 

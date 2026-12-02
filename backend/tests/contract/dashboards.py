@@ -755,9 +755,7 @@ def test_the_contract_writes_each_dashboard_schema_as_the_app_holds_it(
     assert set(documented["properties"]) == set(held["properties"])
     assert set(documented["required"]) == set(held["required"])
     undescribed = [
-        name
-        for name, written in documented["properties"].items()
-        if "description" not in written and "const" not in written
+        name for name, written in documented["properties"].items() if "description" not in written
     ]
     assert undescribed == []
     for name, written in documented["properties"].items():

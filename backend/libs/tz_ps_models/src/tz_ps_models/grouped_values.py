@@ -10,6 +10,10 @@ from tz_ps_models.version import VersionId
 TIME_KEY = "time"
 
 
+MAXIMUM_EXPRESSIONS = 6
+"""How many formulas one query answers side by side, and so how many columns a table holds."""
+
+
 class Aggregate(StrEnum):
     SUM = "sum"
     MEAN = "mean"

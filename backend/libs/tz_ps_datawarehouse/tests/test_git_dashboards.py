@@ -3,8 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tz_ps_datawarehouse import CorruptRecordError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    build_dashboards_path,
     build_network_record_path,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
@@ -71,6 +73,30 @@ def test_a_delete_removes_the_dashboards_of_a_network_whose_mirror_record_is_gon
     # Assert
     networks.add(network, "create again")
     assert dashboards.find(_KEY) is None
+
+
+@pytest.mark.parametrize(
+    "stored",
+    ["{", "[]", '{"dashboards": [{"id": "default"}]}'],
+    ids=["cut-short", "a-list", "half"],
+)
+def test_dashboards_that_cannot_be_read_are_a_corrupt_record(tmp_path: Path, stored: str) -> None:
+    # Arrange
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=_KEY.project))
+    networks.add(
+        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
+    )
+    dashboards = JsonDashboardWarehouse(tmp_path, networks.exists)
+    record = build_network_record_path(tmp_path, _KEY.project, _KEY.name)
+    build_dashboards_path(record).write_text(stored, encoding="utf-8")
+
+    # Act / Assert
+    with pytest.raises(CorruptRecordError):
+        dashboards.find(_KEY)
+    with pytest.raises(CorruptRecordError):
+        dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    assert build_dashboards_path(record).read_text(encoding="utf-8") == stored
 
 
 def _count_git_objects(root: Path) -> bytes:

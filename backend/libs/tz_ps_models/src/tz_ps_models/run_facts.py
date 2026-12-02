@@ -10,6 +10,7 @@ import math
 
 from pydantic import BaseModel, ConfigDict
 
+from tz_ps_models.job import JobStatus
 from tz_ps_models.types import ExtendedFloat
 
 OBJECTIVE_FACT = "objective"
@@ -27,9 +28,12 @@ class RunFact(BaseModel):
 
 
 def build_run_facts(
-    objective: ExtendedFloat | None, solve_seconds: float | None
+    status: JobStatus, objective: ExtendedFloat | None, solve_seconds: float | None
 ) -> tuple[RunFact, ...]:
-    """What a run that succeeded lists. A value no number can hold reads as None."""
+    """None until the run's latest attempt has succeeded. A value no number can hold reads
+    as None."""
+    if status is not JobStatus.SUCCEEDED:
+        return ()
     return (
         RunFact(
             name=OBJECTIVE_FACT,

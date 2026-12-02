@@ -22,6 +22,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    MAXIMUM_EXPRESSIONS,
     Aggregate,
     CardPreset,
     Dashboard,
@@ -1506,7 +1507,10 @@ class ValueQuery(BaseModel):
     filter: ValueFilter | None = None
     page_conditions: list[FilterCondition] = []
     expressions: (
-        Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=2, max_length=6)]
+        Annotated[
+            list[Annotated[str, Field(min_length=1)]],
+            Field(min_length=2, max_length=MAXIMUM_EXPRESSIONS),
+        ]
         | None
     ) = None
 

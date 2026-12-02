@@ -62,6 +62,7 @@ import type { ValueFilter } from './valueFilter.ts';
  * A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
  */
 export interface TableCardContent {
+  /** Always `table`, for a table card. */
   kind: TableCardContentKind;
   /** The card's width in twelfths of the dashboard's: a quarter, a third, a half, two thirds, three quarters or the whole. */
   cols: TableCardContentCols;

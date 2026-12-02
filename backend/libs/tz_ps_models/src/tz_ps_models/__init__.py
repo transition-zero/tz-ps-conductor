@@ -33,6 +33,7 @@ from tz_ps_models.constraints import (
 )
 from tz_ps_models.dashboard import (
     MAXIMUM_CARDS,
+    OBJECTIVE_CARD,
     Card,
     CardContent,
     CardFilter,
@@ -120,6 +121,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.grouped_values import (
+    MAXIMUM_EXPRESSIONS,
     TIME_KEY,
     Aggregate,
     FilterCondition,
@@ -335,6 +337,8 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MAXIMUM_EXPRESSIONS",
+    "OBJECTIVE_CARD",
     "GroupedColumn",
     "RunFact",
     "build_run_facts",

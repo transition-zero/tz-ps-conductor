@@ -53,6 +53,9 @@
  * OpenAPI spec version: 0.1.0
  */
 
+/**
+ * Always `chart`, for a chart card.
+ */
 export type ChartCardKind = typeof ChartCardKind[keyof typeof ChartCardKind];
 
 

@@ -54,6 +54,7 @@
  */
 
 export interface RunFactSource {
+  /** Always `run_fact`, for a number read from a run fact. */
   kind: 'run_fact';
   /**
      * The `name` of a fact a run lists under `facts`, such as `objective`. Saved as sent, whether or not a run lists it.

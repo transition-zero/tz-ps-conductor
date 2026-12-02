@@ -59,6 +59,7 @@ import type { TextCardContentKind } from './textCardContentKind.ts';
  * A heading and a short note. As `TextCard`, without an `id`.
  */
 export interface TextCardContent {
+  /** Always `text`, for a text card. */
   kind: TextCardContentKind;
   /** The card's width in twelfths of the dashboard's: a quarter, a third, a half, two thirds, three quarters or the whole. */
   cols: TextCardContentCols;

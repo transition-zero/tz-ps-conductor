@@ -12,6 +12,7 @@ from typing import NamedTuple
 import numpy as np
 import numpy.typing as npt
 from tz_ps_models import (
+    MAXIMUM_EXPRESSIONS,
     TIME_KEY,
     Aggregate,
     GroupedSeries,
@@ -35,8 +36,6 @@ MAX_ANSWER_NUMBERS = 200_000
 _MAX_KEYS = 3
 
 _MAX_KEYS_OF_SEVERAL = 2
-
-_MAX_EXPRESSIONS = 6
 
 _NO_SUM_OVER_TIME = (
     "a sum over time takes a power or an energy, and this value counts the hours of each "
@@ -90,8 +89,10 @@ def validate_value_query(query: ValueQuery) -> None:
 def _validate_several_formulas(query: ValueQuery) -> None:
     if query.expression:
         raise InvalidValueQueryError("expressions", "send expression or expressions, not both")
-    if not 2 <= len(query.expressions) <= _MAX_EXPRESSIONS:
-        raise InvalidValueQueryError("expressions", f"send two to {_MAX_EXPRESSIONS} formulas")
+    if not 2 <= len(query.expressions) <= MAXIMUM_EXPRESSIONS or not all(query.expressions):
+        raise InvalidValueQueryError(
+            "expressions", f"send two to {MAXIMUM_EXPRESSIONS} formulas, none of them empty"
+        )
     keys = query.group_by
     if not 1 <= len(keys) <= _MAX_KEYS_OF_SEVERAL or TIME_KEY in keys:
         raise InvalidValueQueryError(

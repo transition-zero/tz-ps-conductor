@@ -59,6 +59,7 @@ import type { TextCardKind } from './textCardKind.ts';
  * A heading and a short note.
  */
 export interface TextCard {
+  /** Always `text`, for a text card. */
   kind: TextCardKind;
   /**
      * Set by the client, and unique among the dashboard's cards.

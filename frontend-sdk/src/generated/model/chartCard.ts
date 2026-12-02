@@ -65,6 +65,7 @@ import type { ValueFilter } from './valueFilter.ts';
  * A chart of one formula, grouped as its keys say.
  */
 export interface ChartCard {
+  /** Always `chart`, for a chart card. */
   kind: ChartCardKind;
   /**
      * Set by the client, and unique among the dashboard's cards.

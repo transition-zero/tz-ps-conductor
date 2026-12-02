@@ -2252,3 +2252,19 @@ def test_a_query_built_in_python_takes_two_to_six_formulas_too(
 
     # Assert
     assert refused.value.field == "expressions"
+
+
+def test_an_empty_formula_among_several_is_refused(inputs: TestClient) -> None:
+    # Arrange
+    query = ValueQuery(
+        expressions=(_EVERY_CAPITAL_COST, ""),
+        group_by=("carrier",),
+        filter=ValueFilter("Generator"),
+    )
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "expressions"
