@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator, Mapping
 
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
 from tz_ps_expressions import (
     Figure,
     build_document_with_figures,
@@ -15,6 +15,7 @@ from tz_ps_expressions import (
     list_framework_figures,
 )
 from tz_ps_models import NetworkKey, NetworkRecord, NetworkStatus, VersionId
+from tz_ps_models.run_values import RunValueKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import FiguresWritten, set_log_context
 
@@ -22,8 +23,6 @@ from tz_ps_conductor.derived_value_results import read_version_series
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
-
-_PAGE = 200
 
 
 class FiguresBackfill:
@@ -74,6 +73,7 @@ class FiguresBackfill:
                 key, query, version_id=version
             ),
             fills_results=record.version.status is NetworkStatus.SUCCEEDED,
+            computed_measures=self._read_computed_measures(key, version),
         )
         figures = {
             build_figure_key(figure.name): held
@@ -84,6 +84,15 @@ class FiguresBackfill:
         }
         self._networks.write_figures(key, figures, version_id=version)
         return figures
+
+    def _read_computed_measures(self, key: NetworkKey, version: VersionId) -> frozenset[str]:
+        """Each measure the version's run values hold. A figure over a measure outside this
+        set reads nothing, and must store no number for it."""
+        try:
+            held = self._networks.list_run_value_names(key, version_id=version)
+        except RunValuesNotKeptError:
+            return frozenset()
+        return frozenset(name.name for name in held if name.kind is RunValueKind.MEASURE)
 
     def _iterate_networks(self) -> Iterator[NetworkKey]:
         for project in self._list_projects():
@@ -110,11 +119,17 @@ class FiguresBackfill:
 
 def _list_missing_figures(record: NetworkRecord) -> list[Figure]:
     """Each figure the version's framework provides that the version answers with neither
-    a value nor the marker of its own expression."""
+    a value nor the marker of its own expression.
+
+    A result figure of a version with no successful solve is left out: the job stores
+    nothing for one, so listing it would leave the network to be read again on every pass.
+    """
+    fills_results = record.version.status is NetworkStatus.SUCCEEDED
     return [
         figure
         for figure in list_framework_figures(record.framework_name)
         if not figure.is_grouped
+        if fills_results or not figure.is_result_figure
         if _is_missing(record.metadata.get(build_figure_key(figure.name)), figure)
     ]
 
@@ -126,7 +141,7 @@ def _is_missing(held: MetadataValue | None, figure: Figure) -> bool:
     return stored is None or stored.expression_hash != figure.hash_expression()
 
 
-def read_figure_status(record: NetworkRecord) -> list[str]:
+def list_missing_figure_names(record: NetworkRecord) -> list[str]:
     """The name of each figure the version is still to gain, for a reader that shows a
     dash and a reason until the job reaches it."""
     return [figure.name for figure in _list_missing_figures(record)]

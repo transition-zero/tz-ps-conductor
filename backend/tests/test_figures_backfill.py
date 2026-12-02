@@ -15,7 +15,7 @@ from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import NetworkKey, Parameter, ValueKind
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_conductor.figures_backfill import FiguresBackfill, read_figure_status
+from tz_ps_conductor.figures_backfill import FiguresBackfill, list_missing_figure_names
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -33,6 +33,20 @@ REFUSED = Figure(
     name="refused",
     expression="sum(Generator.p_nom / Generator.efficiency)",
     unit="MW",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=False,
+)
+DISPATCHED = Figure(
+    name="dispatched",
+    expression="sum(Generator.p)",
+    unit="MWh",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=True,
+)
+SUPPLIED = Figure(
+    name="supplied",
+    expression="sum(supply(Generator))",
+    unit="MWh",
     frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
@@ -89,6 +103,44 @@ class TestTheFiguresFillingJob:
             "value": 70.0,
             "held_cells": 1,
             "hash": CAPACITY.hash_expression(),
+            "rows": None,
+        }
+
+    def test_a_result_figure_leaves_an_unsolved_version_alone(
+        self, declare: Callable[..., None]
+    ) -> None:
+        """The job stores nothing for a result figure of a version with no solve, so
+        listing it would read every version of the network again on every pass."""
+        # Arrange
+        declare(CAPACITY, DISPATCHED)
+        backfill = _build_backfill()
+
+        # Act
+        written = backfill.write_missing_figures(KEY.project, KEY.name)
+
+        # Assert
+        assert (written.figures, written.failure) == (1, None)
+        assert _read_figure("dispatched") is None
+        assert list_missing_figure_names(get_warehouse().networks.get_record(KEY)) == []
+        assert backfill.list_networks_missing_figures() == []
+
+    def test_a_figure_over_a_measure_the_version_holds_none_of_is_not_a_zero(
+        self, declare: Callable[..., None]
+    ) -> None:
+        """The version holds no run values, so the measure reads nothing. Summing no cells
+        would answer a held zero, and storing it would say the network supplies nothing."""
+        # Arrange
+        declare(SUPPLIED)
+
+        # Act
+        written = _build_backfill().write_missing_figures(KEY.project, KEY.name)
+
+        # Assert
+        assert written.failure is None
+        assert _read_figure("supplied") == {
+            "value": None,
+            "held_cells": 0,
+            "hash": SUPPLIED.hash_expression(),
             "rows": None,
         }
 
@@ -174,7 +226,7 @@ class TestTheFiguresFillingJob:
         declare(CAPACITY)
 
         # Act
-        missing = read_figure_status(get_warehouse().networks.get_record(KEY))
+        missing = list_missing_figure_names(get_warehouse().networks.get_record(KEY))
 
         # Assert
         assert missing == ["capacity"]

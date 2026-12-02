@@ -40,8 +40,6 @@ logger = logging.getLogger(__name__)
 
 _FIGURE_PREFIX = "figure:"
 _METADATA = "metadata"
-_PARAMETERS = "parameters"
-_VALUES = "values"
 _FRAMEWORK_NAME = "framework_name"
 _TIMESTEPS = "timesteps"
 
@@ -54,10 +52,13 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
     which `tests/test_import_isolation.py` holds. An `except` clause reads this only when
-    something raises.
+    something raises. This package declares no driver, so a deployment without one still
+    refuses a figure rather than raising while Python resolves that clause.
     """
-    import duckdb
-
+    try:
+        import duckdb
+    except ModuleNotFoundError:
+        return (ValueError, RuntimeError)
     return (ValueError, RuntimeError, duckdb.Error)
 
 

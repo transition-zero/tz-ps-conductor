@@ -1172,7 +1172,14 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             payload = StoredNetwork.payload_in(path)
             document = self._build_document(payload, path)
             metadata = {**(document.get("metadata") or {}), **figures}
-            updated = {**payload, "network": {**document, "metadata": metadata}}
+            # Written out: a record from before version tokens reads its id off the mtime
+            # this write moves.
+            version = _read_version_id_in(payload, path)
+            updated = {
+                **payload,
+                VERSION_KEY: str(version),
+                "network": {**document, "metadata": metadata},
+            }
             write_atomically(path, json.dumps(updated, indent=2) + "\n")
         logger.info(
             "stored %d figure(s) on network %r (project %r)", len(figures), key.name, key.project

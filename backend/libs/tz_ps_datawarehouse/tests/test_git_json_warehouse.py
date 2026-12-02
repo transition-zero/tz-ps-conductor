@@ -751,6 +751,51 @@ class TestProjectDelete:
         assert mirror.exists("acme")
 
 
+class TestAFiguresRefAndItsVersion:
+    """A figures ref keys itself by the commit, so a delete that leaves one behind leaves a
+    ref naming a version no read can reach."""
+
+    @pytest.fixture()
+    def stored(
+        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
+    ) -> VersionId:
+        project_warehouse.create(_project())
+        warehouse.add(_network(), "v1")
+        version = warehouse.get_record(KEY).version.version_id
+        warehouse.write_figures(KEY, {"figure:capacity": "{}"}, version_id=version)
+        return version
+
+    def _list_figures_refs(self, root: Path) -> list[str]:
+        return [ref for ref, _ in _git.list_refs(root, _git.FIGURES_REFS_PREFIX)]
+
+    def test_deleting_the_network_takes_its_figures_ref(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        warehouse.delete(KEY)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
+
+    def test_deleting_the_project_takes_its_figures_ref(
+        self,
+        tmp_path: Path,
+        project_warehouse: GitJsonProjectWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
+
+
 class TestAProjectDeletedWithItsNetworks:
     @pytest.fixture()
     def held(

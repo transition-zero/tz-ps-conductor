@@ -207,7 +207,6 @@ logger = logging.getLogger(__name__)
 _WriteResult = TypeVar("_WriteResult")
 
 _STATUS = "status"
-_METADATA = "metadata"
 """The stored document's own status field, which every network document holds."""
 
 
@@ -1883,6 +1882,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 key,
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
+                _git.FIGURES_REFS_PREFIX,
             )
             if self._is_a_rename_pending(key, held):
                 raise _PendingRenameError(key.project)
@@ -1948,6 +1948,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 key,
                 GitJsonNetworkWarehouse.build_attempt_refs_prefix(),
                 _git.RUN_VALUES_REFS_PREFIX,
+                _git.FIGURES_REFS_PREFIX,
             )
             # Before any ref is acted on: a rename stopped before its ref transaction still
             # holds them under the old name, and its roll-forward expects every one.

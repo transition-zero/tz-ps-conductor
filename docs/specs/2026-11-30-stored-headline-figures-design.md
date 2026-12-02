@@ -729,6 +729,44 @@ and a preset is a separate feature.
   decision 10 bounds it. Those bounds run nightly rather than on a pull request, and a
   figure over a network of that size may need a limit of its own, below the query's.
 
+## One decision this work needs from the owner
+
+**Decision 27 and the filling job's own section disagree, and the code cannot follow both.**
+
+- The filling job's section says: "A version that holds no figure, **or holds one marked
+  'not worked out'**, needs one." Decision 25 says the same of a write that cannot read a
+  series or a measure: "the filling job answers it in a process of its own."
+- Decision 27 says: "A null value under the current hash therefore says 'tried, and not
+  worked out', and **the job leaves it alone** until the expression moves."
+
+The write of part 2 stores `value: null` under the current hash whenever it cannot read what
+a figure names. The job of part 3 stores the same bytes when it tries and refuses. So the
+two cannot be told apart, and `_is_missing` follows decision 27: the job fills a version
+that holds no entry, or one under another hash, and never a figure a write marked.
+
+What that costs today: on PostgreSQL every figure that reads a series stays a dash for
+ever, because decision 25 has that backend defer all of them. On git and JSON a figure over
+a measure that arrives later, or over a series a save kept in place, does the same.
+
+Three states need telling apart, and the stored object of decision 12 has room for two:
+
+1. **Not tried.** No entry, or an entry under another hash. The job fills it.
+2. **The write could not read it.** The job can, so it should fill it.
+3. **Tried and refused.** Leave it alone until the expression moves.
+
+The options, each a small change:
+
+- **A. The job tries every null under the current hash.** One line in `_is_missing`. State 3
+  then costs a retry on each start-up, which is the cost decision 27 avoided by not writing
+  a failure table. Nothing stores a wrong number either way.
+- **B. Give state 3 a mark of its own** in the stored object, which is a change to decision
+  12's settled shape: about 70 lines, counting both readers and the frontend's parser.
+- **C. Leave it, and drop the claim** that the job answers a write's deferral, from decision
+  25, from the job's section and from the docstrings that repeat it. Part 6's per-component
+  work would then carry the same hole.
+
+I made no change, because the shape is settled and the choice is the owner's.
+
 ## What this leaves to later
 
 - **The per-component figure and the Map's read,** the epic's part 6. Decision 11 of the
@@ -775,6 +813,19 @@ and a preset is a separate feature.
   whether a figure reads a measure, and `_write_document` then copies the same object
   again. An `OSError` from either reaches the caller outside the figure refusal. Size: a
   predicate over the framework's figures, and the copy moved behind it: about 30 lines.
+- **The filling job runs the engine in the API process.** The design says it "works each
+  one out in a solve-sized process", and the measures backfill it copies does exactly that.
+  The job also runs outside the evaluation lock that `get_evaluation_lock` holds for a
+  formula worked out in memory, so a request's formula and the job's can run at once. Size:
+  the step submits a process as `write_missing_measures_durably` does, about 90 lines.
+- **A PostgreSQL figure write names the network by name and version number,** and takes the
+  row lock afterwards, so a delete and a recreate in between could put an old network's
+  figures on the new one. Size: carry the network id from the read into the write, about 20
+  lines.
+- **A git record cache entry built before a figure write can outlive it.** A reader that
+  misses the cache, then pauses while the writer updates the ref and clears the cache, can
+  insert the old record after the clear. Size: key the entry by the figures ref it read,
+  about 25 lines.
 - **A whole model saved with a status the model does not carry keeps the model's own
   figures.** The document a replacement stores is built from the caller's model, metadata
   included, so a solved model saved with a failed status keeps its figures under their own

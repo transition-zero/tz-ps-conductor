@@ -610,6 +610,20 @@ class TestARecordWrittenWithNoVersionToken:
         # Assert
         assert found == VersionId(str(earlier_record.stat().st_mtime_ns))
 
+    def test_a_figure_write_keeps_the_version_id_its_mtime_stood_in_for(
+        self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        """The filling job writes a figure onto a version that already exists, so the
+        version keeps its id. This record's id comes off the mtime that write moves."""
+        # Arrange
+        read = network_warehouse.get_record(KEY).version.version_id
+
+        # Act
+        network_warehouse.write_figures(KEY, {"figure:capacity": "{}"}, version_id=read)
+
+        # Assert
+        assert network_warehouse.get_record(KEY).version.version_id == read
+
     def test_its_next_write_gives_it_a_version_id_its_mtime_does_not_move(
         self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
     ) -> None:

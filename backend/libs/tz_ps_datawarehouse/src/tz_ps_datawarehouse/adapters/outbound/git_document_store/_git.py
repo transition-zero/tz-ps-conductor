@@ -86,12 +86,12 @@ logger = logging.getLogger(__name__)
 REF_ROOT = "refs/tz-ps-warehouse"
 ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
+"""Where a version's run values live once added after its commit, keyed by the commit, so
+the version keeps its id. A ref there wins over the commit's own run values file."""
 FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
 """A version's figures added after its commit (#2801): a blob of the JSON object whose
 keys are metadata keys. A commit is written once, so a figure the write could not work
 out arrives here."""
-"""Where a version's run values live once added after its commit, keyed by the commit, so
-the version keeps its id. A ref there wins over the commit's own run values file."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
