@@ -1079,7 +1079,7 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
-        _correct_the_if_match_parameter(document)
+        _set_the_if_match_parameters(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
@@ -1104,9 +1104,9 @@ client sends, so it goes back to the contract's string here.
 """
 
 
-def _correct_the_if_match_parameter(document: dict[str, Any]) -> None:
-    """The served ``If-Match`` back to the contract: one patterned string, and required on
-    each operation that answers 428 without it."""
+def _set_the_if_match_parameters(document: dict[str, Any]) -> None:
+    """Sets the served ``If-Match`` back to the contract: one patterned string, and required
+    on each operation that answers 428 without it."""
     for operation in _iterate_operations(document):
         for parameter in operation.get("parameters", []):
             if parameter.get("in") != "header" or parameter.get("name", "").lower() != "if-match":
