@@ -1352,10 +1352,6 @@ msgstr "{label}: {0}"
 msgid "{label}: {answer}"
 msgstr "{label}: {answer}"
 
-#: src/features/visualisation/run-summary.tsx
-msgid "{label}: {reason}"
-msgstr "{label}: {reason}"
-
 #: src/features/history/use-section-text.ts
 msgid "{length, plural, one {# value} other {# values}}"
 msgstr "{length, plural, one {# value} other {# values}}"
@@ -2945,10 +2941,6 @@ msgstr "Close the solver logs"
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
-
-#: src/features/visualisation/run-summary.tsx
-msgid "CO₂"
-msgstr "CO₂"
 
 #: src/features/visualisation/customise.tsx
 msgid "Colour by"
@@ -4824,10 +4816,6 @@ msgstr "Hide data"
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
 
-#: src/features/visualisation/run-summary.tsx
-msgid "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
-msgstr "Highest power flow on a line in any snapshot, as a percentage of its optimised capacity."
-
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
 msgstr "HiPO interior point (hipo)"
@@ -6488,10 +6476,6 @@ msgstr "Paste"
 #: src/features/series/series-hover-card.tsx
 msgid "Peak"
 msgstr "Peak"
-
-#: src/features/visualisation/run-summary.tsx
-msgid "Peak line loading"
-msgstr "Peak line loading"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
@@ -8220,10 +8204,6 @@ msgstr "The export ran out of memory."
 msgid "The fields of the components the draft adds could not be read."
 msgstr "The fields of the components the draft adds could not be read."
 
-#: src/features/visualisation/run-summary.tsx
-msgid "The figure could not be read."
-msgstr "The figure could not be read."
-
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/series/import-sheet-dialog.tsx
 #: src/features/series/load-series-dialog.tsx
@@ -8795,14 +8775,6 @@ msgstr "Top {top} of {total} {noun}, by {by}"
 #: src/components/chart/readout.tsx
 msgid "Total"
 msgstr "Total"
-
-#: src/features/visualisation/run-summary.tsx
-msgid "Total CO₂ emissions"
-msgstr "Total CO₂ emissions"
-
-#: src/features/visualisation/run-summary.tsx
-msgid "Total curtailment"
-msgstr "Total curtailment"
 
 #: src/features/visualisation/run-summary.tsx
 msgid "Total system cost"
