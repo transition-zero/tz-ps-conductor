@@ -105,9 +105,9 @@ Links are pinned to `578e4c8d3`.
 | A measure another framework declares is refused | `measures:query` on a stand-in run answers 422 for a PyPSA-only name, and the check refuses it with the reworded unknown-function message |
 | Runs of two frameworks compare | `/runs:compare` with a PyPSA run lists the stand-in's measure as absent from the PyPSA run, and a measure whose dimensions differ with totals only |
 | A framework's formula built-in works | The stand-in declares one as a formula; it is checked and calculated. It has `capacity_factor` once it declares `supply` and `optimal_capacity`, and not before |
-| PyPSA's and Calliope's numbers do not change | The existing measure, built-in and `values:query` tests pass with their assertions unchanged, apart from Calliope's `capacity_factor` unit and `curtailment(Load)` |
+| PyPSA's and Calliope's numbers do not change | The existing measure, built-in and `values:query` tests pass with their assertions unchanged, apart from Calliope's `capacity_factor` unit, `curtailment(Load)`, and `optimal_capacity(Store)`, which a saved chart read as empty and the check now refuses |
 | A declared measure has a calculation | One test in each solver package, over its framework's declaration |
-| A declared formula is valid | One test for each framework in `tz_ps_expressions/tests`, whose `dev` group already holds both frameworks, so no package gains a dependency: each formula parses and passes the check against that framework's types |
+| A declared formula is valid | One test for each framework in `tz_ps_expressions/tests`, whose new `dev` group holds both frameworks, so no package's wheel gains a dependency: each formula parses and passes the check against that framework's types |
 | A failed backfill is retried when the solver's revision or the declarations change, and not otherwise | The backfill's own test, at `list_missing_measures` |
 | The SDK's check agrees with the server's | The shared grammar cases in `contracts/grammar`, run by both |
 | `tz_ps_expressions` names no framework | A test that fails on a framework's name as a string in the package |

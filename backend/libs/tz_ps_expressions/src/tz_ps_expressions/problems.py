@@ -25,7 +25,7 @@ from tz_ps_models.expressions import (
 from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
-    iterate_formula_references,
+    iterate_built_in_expansions,
     list_built_in_refusals,
     validate_derived_measures,
 )
@@ -89,7 +89,6 @@ def list_derived_form_problems(
     """As ``list_form_problems``, by the rules of a derived value: it reads results and the
     measures and built-ins ``framework`` declares."""
     held = list(iterate_references(expression))
-    in_formulas = list(iterate_formula_references(expression, framework))
     errors = [
         *_list_reference_errors(held, lookup),
         *(
@@ -105,7 +104,13 @@ def list_derived_form_problems(
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
     if not lookup.has_network():
         return []
-    # Only errors: a formula over several types warns of each type the network lacks.
+    # Each call's own expansions, so a selection reads only the components it names. Only
+    # errors: a formula over several types warns of each type the network lacks.
+    in_formulas = [
+        (call, reference)
+        for call, expansion in iterate_built_in_expansions(expression, framework)
+        for reference in iterate_references(expansion)
+    ]
     matched = _list_formula_problems(in_formulas, lookup.list_matched_reference_problems)
     return [
         *_list_matched_problems(held, lookup),

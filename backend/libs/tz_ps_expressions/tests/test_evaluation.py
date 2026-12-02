@@ -970,6 +970,14 @@ def test_rows_of_two_types_with_one_name_stay_apart(text: str) -> None:
     assert found == (("gas", "wind", "gas"), [[80.0], [40.0], [10.0]])
 
 
+def test_two_types_written_apart_pair_their_rows_by_name() -> None:
+    # Act
+    found = _calculate("Generator.p_nom_opt - Link.p_nom_opt", _LinkNamedGasSource())
+
+    # Assert
+    assert found == (("gas",), [[35.0]])
+
+
 def test_a_where_takes_a_row_by_its_type_and_name() -> None:
     # Arrange
     framework = _OwnBuiltInFramework("{components}.p_nom_opt", frozenset({"Generator", "Link"}))

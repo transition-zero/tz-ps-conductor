@@ -77,13 +77,14 @@ def list_functions(group: str) -> frozenset[str]:
     return frozenset(name for name, held in _load_table()["functions"].items() if held[flag])
 
 
-def list_run_level_built_ins(money_unit: str) -> tuple[Measure, ...]:
+def list_run_level_built_ins(money_unit: str | None) -> tuple[Measure, ...]:
     """``total_timestep_weight()`` and ``objective()`` described as built-ins, for their
-    units; the check and the calculation read them as the language's functions."""
-    return (
-        _build_run_level("total_timestep_weight", _UNITLESS),
-        _build_run_level(OBJECTIVE, money_unit),
-    )
+    units, ``objective()`` only where there is a money unit; the check and the calculation
+    read them as the language's functions."""
+    total = _build_run_level("total_timestep_weight", _UNITLESS)
+    if money_unit is None:
+        return (total,)
+    return (total, _build_run_level(OBJECTIVE, money_unit))
 
 
 def _build_run_level(name: str, unit: str) -> Measure:

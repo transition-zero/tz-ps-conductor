@@ -118,12 +118,13 @@ Feature: Publishing the measures and built-ins a derived value may call
       | total_timestep_weight           |             | The sum of the snapshot weighting that counts energy: generators for PyPSA, or 1 at each timestep for a framework that names none.                                                    |
       | objective       |             | The objective value of the solve.                                            |
 
-  Scenario: A framework that provides no measures publishes none
+  Scenario: A framework that provides no measures and no money unit publishes only the total timestep weight
     Given a running API against an empty warehouse
     And a stub framework "plain-fw" that takes no constraints is installed
     When the measures of framework "plain-fw" are read
     Then the API answers 200
-    And the framework publishes no measures and no built-ins
+    And the framework publishes no measures
+    And the framework's built-ins are named "total_timestep_weight"
 
   Scenario: The measures are revalidated before reuse, and answer 304 while current
     Given a running API against an empty warehouse

@@ -332,7 +332,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
     measure = _get_measure(node, framework)
     # A generic built-in answers a gap for a type its measures do not cover.
     is_generic = rules.expanding is not None and rules.expanding.is_generic
-    selection = _get_selection(node, None if is_generic else measure.component_types)
+    selection = _find_selection(node, None if is_generic else measure.component_types)
     hours = 1 if measure.is_over_time else None
     if selection is None:
         return _Checked(Shape(True, measure.is_over_time), None, None, hours)
@@ -346,7 +346,7 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
     return _Checked(Shape(has_components, measure.is_over_time), None, names, hours)
 
 
-def _get_selection(node: Call, types: frozenset[str] | None) -> Selection | None:
+def _find_selection(node: Call, types: frozenset[str] | None) -> Selection | None:
     function = node.function
     if node.over is not None and node.over_position is not None:
         raise _build_over_error("over_function", node, function=function)
@@ -378,7 +378,7 @@ def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Che
         or COMPONENTS_PLACEHOLDER not in formula.formula
     ):
         raise not_yet
-    selection = _get_selection(node, formula.component_types)
+    selection = _find_selection(node, formula.component_types)
     expanding = replace(rules, expanding=formula, expanded=rules.expanded | {formula.name})
     try:
         expansions = build_expansions(formula, selection)

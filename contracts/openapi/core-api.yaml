@@ -4607,9 +4607,10 @@ components:
         Runs side by side. Measures match by name and group, and derived values
         by name, ignoring case, from each run's network's current list. A value one run lacks
         is a gap: null in that run's place. A comparison never totals anything
-        itself, and a value per timestep is answered only when every run is on
-        the same time axis. Across different axes a derived value over time is
-        not compared.
+        itself. A measure's value per timestep is answered only when every run
+        is on the same time axis and every run that provides the measure gives
+        it the same dimensions. Across different axes a derived value over time
+        is not compared.
       required: [runs, timesteps, group_by, measures, derived_values]
       properties:
         runs:
@@ -4674,6 +4675,10 @@ components:
           items:
             type: string
             enum: [components, time]
+          description: >-
+            The dimensions of the first run that provides the measure. Where
+            another run's framework gives it other dimensions, each cell holds
+            its total alone.
         absent_from:
           type: array
           items: {type: string}
@@ -4718,7 +4723,8 @@ components:
             - type: 'null'
           description: >-
             Per timestep, when `over_time` was asked, the measure varies over
-            time and the runs share a time axis; otherwise null.
+            time, the runs share a time axis, and every run that provides the
+            measure gives it the same dimensions; otherwise null.
 
     ComparedDerivedValue:
       type: object

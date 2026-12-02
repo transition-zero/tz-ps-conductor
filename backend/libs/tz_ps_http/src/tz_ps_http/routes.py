@@ -3756,9 +3756,7 @@ def get_framework_measures(
 
 
 def _list_built_ins(framework: Framework) -> list[Measure]:
-    money_unit = framework.money_unit
-    run_level = () if money_unit is None else list_run_level_built_ins(money_unit)
-    return [*list_built_ins(framework), *run_level]
+    return [*list_built_ins(framework), *list_run_level_built_ins(framework.money_unit)]
 
 
 def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
@@ -4624,8 +4622,10 @@ def _calculate_run_derived_values(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
         "network's current derived values as `GET /runs/{id}/derived-values` does, then "
         "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap, and a value per timestep is answered only when every run is on the same time "
-        "axis; across different axes a derived value over time is not compared."
+        "gap. A measure takes the dimensions of the first run that provides it, and its "
+        "value per timestep is answered only when every run is on the same time axis and "
+        "every run that provides it gives it the same dimensions; across different axes a "
+        "derived value over time is not compared."
     ),
 )
 def compare_runs(

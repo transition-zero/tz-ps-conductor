@@ -565,9 +565,11 @@ def _build_all_aligned(*operands: Cells) -> list[Cells]:
 def _list_row_keys(
     *named: tuple[tuple[str, ...] | None, tuple[str, ...]],
 ) -> list[list[tuple[str, str]]]:
-    """Each row's type and name, so a generator and a link of one name stay apart; the
-    name alone where any of them has no types."""
-    is_typed = all(types for _, types in named)
+    """Each row's type and name where one of them holds rows of several types, as a
+    built-in over several types does, so a generator and a link of one name stay apart.
+    The name alone otherwise, as the check pairs them, so ``Generator.p_nom_opt -
+    Link.p_nom_opt`` pairs the generator and the link of one name."""
+    is_typed = all(types for _, types in named) and any(len(set(types)) > 1 for _, types in named)
     return [
         list(zip(types if is_typed else ("",) * len(names or ()), names or (), strict=True))
         for names, types in named

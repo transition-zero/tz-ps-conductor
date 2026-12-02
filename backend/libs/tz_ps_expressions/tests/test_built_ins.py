@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_expressions import (
@@ -10,7 +12,9 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import BuiltIn, Framework
+from tz_ps_models.expressions import ExpressionProblem, Quantity, Reference
 from tz_ps_pypsa import PyPSAFramework
+from tz_ps_pypsa.network_lookup import NetworkLookup
 
 
 def _describe(framework: Framework) -> list[tuple[str, str, bool]]:
@@ -200,3 +204,69 @@ def test_a_built_in_whose_formula_fails_its_own_references_is_refused_and_not_se
         "`coloured` can't be used in a derived value yet."
     ]
     assert "coloured" not in served
+
+
+class _SetPowerFramework(PyPSAFramework):
+    """PyPSA with a built-in that reads an input with no default."""
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        return (
+            BuiltIn(
+                name="set_power",
+                description="The power each component is set to.",
+                unit="MW",
+                formula="{components}.p_set",
+                component_types=frozenset({"Generator", "Link"}),
+            ),
+        )
+
+
+class _GasSetLookup(NetworkLookup):
+    """A network of generators gas and coal and link l1, where only gas sets ``p_set``."""
+
+    _HELD: ClassVar[dict[str, tuple[str, ...]]] = {"Generator": ("coal", "gas"), "Link": ("l1",)}
+
+    def __init__(self) -> None:
+        super().__init__(None)
+
+    def has_network(self) -> bool:
+        return True
+
+    def list_matches(self, reference: Reference) -> list[str]:
+        named = {value for found in reference.filters for value in found.values}
+        held = self._HELD.get(reference.component_type, ())
+        return [name for name in held if not named or name in named]
+
+    def list_matched_reference_problems(self, reference: Reference) -> list[ExpressionProblem]:
+        if not isinstance(reference, Quantity) or reference.attribute != "p_set":
+            return []
+        return [
+            ExpressionProblem(f"{reference.component_type} {name} sets no p_set", 0, 1)
+            for name in self.list_matches(reference)
+            if name != "gas"
+        ]
+
+
+@pytest.mark.parametrize("text", ['set_power(Generator["gas"])', 'Generator["gas"].p_set'])
+def test_the_network_check_of_a_built_in_reads_only_what_its_call_selects(text: str) -> None:
+    # Act
+    problems = list_derived_form_problems(
+        parse_derived_value(text), _GasSetLookup(), _SetPowerFramework()
+    )
+
+    # Assert
+    assert problems == []
+
+
+def test_the_network_check_of_a_built_in_with_no_selection_reads_each_declared_type() -> None:
+    # Act
+    problems = list_derived_form_problems(
+        parse_derived_value("set_power()"), _GasSetLookup(), _SetPowerFramework()
+    )
+
+    # Assert
+    assert [problem.message for problem in problems] == [
+        "Generator coal sets no p_set",
+        "Link l1 sets no p_set",
+    ]

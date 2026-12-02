@@ -5,6 +5,7 @@ import type {
 	GroupedSeries,
 	GroupedValues,
 	GroupKey,
+	MeasureDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { expect, test } from "vitest";
@@ -18,9 +19,11 @@ import {
 	chartView,
 	dataTable,
 	isCustomised,
+	readableMeasures,
 	readsResults,
 	shapeOf,
 	titleOf,
+	valueChoices,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
@@ -1348,4 +1351,43 @@ test("the caption says the end of a row leaving out only no value when another r
 
 	// Assert
 	expect(caption).toBe("Filtered to 1 carrier and all with any bus carrier");
+});
+
+const CONSTRUCTOR: MeasureDescription = {
+	name: "constructor",
+	arguments: ["components?"],
+	description: "A measure named like a property every object inherits.",
+	unit: "MWh",
+	dimensions: ["components"],
+	component_types: null,
+};
+
+test("a built-in named like an inherited property is readable and offered", () => {
+	// Arrange
+	const generator: ComponentTypeDescription = {
+		...getGetFrameworkComponentTypeResponseMock(),
+		component_type: "Generator",
+		fields: [],
+	};
+
+	// Act
+	const readable = readableMeasures([], [CONSTRUCTOR]);
+	const groups = valueChoices(
+		i18n,
+		{},
+		"Generator",
+		[generator],
+		readable,
+		new Set(["constructor"]),
+		[],
+		true,
+	);
+
+	// Assert
+	expect(readable).toEqual([CONSTRUCTOR]);
+	expect(
+		groups.flatMap(({ items }) =>
+			items.map(({ formula }) => formula.expression),
+		),
+	).toEqual(["constructor(Generator)"]);
 });
