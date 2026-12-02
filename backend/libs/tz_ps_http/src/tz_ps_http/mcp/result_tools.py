@@ -146,23 +146,29 @@ def add_result_tools(server: MCPServer) -> None:
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             build = _build_group_reader(owner, network, record, name_prefix)
+            measurements = RunMeasurements.build_from_metadata(record.metadata)
+            summary: ResultsSummary = {
+                **source,
+                "objective": measurements.objective,
+                "objective_constant": _as_extended_float(record.metadata.get(OBJECTIVE_CONSTANT)),
+                "objective_detail": None if measurements.objective is not None else _NO_OBJECTIVE,
+                "solve_seconds": measurements.solve_seconds,
+                "timestep_count": len(record.timesteps),
+                "groups": [],
+            }
             if group is None:
                 if offset:
                     raise McpError("offset pages one group; name the group")
-                groups = _list_first_pages(build, _list_group_names(record), limit)
-            else:
-                name = _get_group_name(record, group)
-                groups = [build_page_within_cap(lambda count: build(name, offset, count), limit)]
-        measurements = RunMeasurements.build_from_metadata(record.metadata)
-        return {
-            **source,
-            "objective": measurements.objective,
-            "objective_constant": _as_extended_float(record.metadata.get(OBJECTIVE_CONSTANT)),
-            "objective_detail": None if measurements.objective is not None else _NO_OBJECTIVE,
-            "solve_seconds": measurements.solve_seconds,
-            "timestep_count": len(record.timesteps),
-            "groups": groups,
-        }
+                summary["groups"] = _list_first_pages(
+                    build, _list_group_names(record), limit, len(json.dumps(summary))
+                )
+                return summary
+            name = _get_group_name(record, group)
+
+            def build_page(count: int) -> ResultsSummary:
+                return {**summary, "groups": [build(name, offset, count)]}
+
+            return build_page_within_cap(build_page, limit)
 
     @server.tool(annotations=READ_ONLY)
     def read_output_series(
@@ -290,7 +296,7 @@ def add_result_tools(server: MCPServer) -> None:
             if only_binding and binding is None:
                 binding = read_values(RunValueKind.BINDING, is_over_time=True)
             first = next(iter(tables.values()))
-            kept = _list_kept_timesteps(first, binding if only_binding else None)
+            kept = _list_kept_timesteps(list(tables.values()), binding if only_binding else None)
 
             def build_page(count: int) -> ConstraintCellsPage:
                 window = kept[offset : offset + count]
@@ -411,11 +417,15 @@ def _build_group_reader(
 
 
 def _list_first_pages(
-    build: Callable[[str, int, int], SummaryGroup], names: Sequence[str], limit: int
+    build: Callable[[str, int, int], SummaryGroup],
+    names: Sequence[str],
+    limit: int,
+    reserved_bytes: int,
 ) -> list[SummaryGroup]:
-    """A group whose rows would take the response over its cap answers its total alone."""
+    """A group whose rows would take the response over its cap answers its total alone.
+    ``reserved_bytes`` is what the response holds beside its groups."""
     groups: list[SummaryGroup] = []
-    size = 0
+    size = reserved_bytes
     for name in names:
         group = build(name, 0, limit)
         if size + len(json.dumps(group)) > MAX_RESPONSE_BYTES:
@@ -575,13 +585,15 @@ def _build_row_filters(
     return filters
 
 
-def _list_kept_timesteps(table: RunValueTable, binding: RunValueTable | None) -> list[int]:
-    """Every timestep of a constraint that varies over time, or with ``binding`` only
-    those at which one of its rows binds."""
-    if all(group.values is None for group in table.groups):
+def _list_kept_timesteps(
+    tables: Sequence[RunValueTable], binding: RunValueTable | None
+) -> list[int]:
+    """Every timestep, when a row of any of ``tables`` varies over time, or with
+    ``binding`` only those at which one of its rows binds."""
+    if all(group.values is None for table in tables for group in table.groups):
         return []
     if binding is None:
-        return list(range(len(table.timesteps)))
+        return list(range(len(tables[0].timesteps)))
     return [
         index
         for index in range(len(binding.timesteps))

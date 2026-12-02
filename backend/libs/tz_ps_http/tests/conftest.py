@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
@@ -23,6 +24,9 @@ from tz_ps_testing.solved_handover import write_solved_handover
 from tz_ps_conductor import Network, Project
 from tz_ps_conductor.dependencies import clear_dependencies, get_warehouse
 from tz_ps_conductor.seed import SEED_ENV_VAR
+
+_ENDED = ("succeeded", "failed", "cancelled")
+_HANG_SECONDS = 600
 
 
 @pytest.fixture(autouse=True)
@@ -87,6 +91,24 @@ def call_tool(mcp_settings: McpSettings) -> Callable[..., CallToolResult]:
                 return await client.call_tool(name, arguments or {})
 
         return anyio.run(run)
+
+    return call
+
+
+@pytest.fixture
+def call_until_ended(call_tool: Callable[..., CallToolResult]) -> Callable[..., CallToolResult]:
+    """Calls a tool that waits, again until the work it follows has ended or the call is
+    refused. A slow runner then costs time, not a failure; the deadline only catches a
+    hang."""
+
+    def call(name: str, arguments: dict[str, Any]) -> CallToolResult:
+        deadline = time.monotonic() + _HANG_SECONDS
+        while True:
+            result = call_tool(name, {**arguments, "wait_seconds": 50})
+            content = result.structured_content or {}
+            if result.is_error or content["status"] in _ENDED:
+                return result
+            assert time.monotonic() < deadline, f"{name} did not end in {_HANG_SECONDS} seconds"
 
     return call
 

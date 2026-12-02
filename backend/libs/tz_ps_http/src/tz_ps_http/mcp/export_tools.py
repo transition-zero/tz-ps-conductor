@@ -126,9 +126,16 @@ def _write_export_file(exports: NetworkExports, exported: NetworkExport, folder:
         raise ExportBeingWrittenError(exported.export_id, file) from None
     try:
         with target:
-            _, stream = exports.open_file(exported.export_id)
-            with stream:
-                shutil.copyfileobj(stream, target, _FILE_CHUNK_BYTES)
+            # Another call can write the file between the check above and this lock, and
+            # it then deletes the object this one would copy.
+            is_already_written = file.exists()
+            if not is_already_written:
+                _, stream = exports.open_file(exported.export_id)
+                with stream:
+                    shutil.copyfileobj(stream, target, _FILE_CHUNK_BYTES)
+        if is_already_written:
+            part.unlink(missing_ok=True)
+            return file
         part.replace(file)
     except BaseException:
         part.unlink(missing_ok=True)

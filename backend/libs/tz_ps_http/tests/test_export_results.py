@@ -4,6 +4,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
 from mcp.types import CallToolResult, TextContent
 
 from tz_ps_conductor import Project
@@ -20,25 +21,31 @@ def _content(result: CallToolResult) -> Any:
     return result.structured_content
 
 
-def _export(call_tool: CallTool, version_id: str, network: str = "grid") -> Any:
-    started = _content(
-        call_tool(
-            "export_results", {"project": "aus", "network": network, "version_id": version_id}
+@pytest.fixture
+def export(call_tool: CallTool, call_until_ended: CallTool) -> Callable[..., Any]:
+    def follow(version_id: str, network: str = "grid") -> Any:
+        started = _content(
+            call_tool(
+                "export_results",
+                {"project": "aus", "network": network, "version_id": version_id},
+            )
         )
-    )
-    return _content(
-        call_tool("get_export", {"export_id": started["export_id"], "wait_seconds": 50})
-    )
+        return _content(call_until_ended("get_export", {"export_id": started["export_id"]}))
+
+    return follow
 
 
 def test_an_export_is_written_into_the_export_folder_under_the_server_s_name_for_it(
-    call_tool: CallTool, save_solved_network: Callable[..., str], export_folder: Path
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    export_folder: Path,
+    export: Callable[..., Any],
 ) -> None:
     # Arrange
     solved = save_solved_network()
 
     # Act
-    ended = _export(call_tool, solved)
+    ended = export(solved)
     again = _content(call_tool("get_export", {"export_id": ended["export_id"]}))
 
     # Assert
@@ -52,13 +59,16 @@ def test_an_export_is_written_into_the_export_folder_under_the_server_s_name_for
 
 
 def test_a_network_name_no_file_name_can_hold_is_still_written_inside_the_folder(
-    call_tool: CallTool, save_solved_network: Callable[..., str], export_folder: Path
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    export_folder: Path,
+    export: Callable[..., Any],
 ) -> None:
     # Arrange
     solved = save_solved_network(network="north: 2030")
 
     # Act
-    ended = _export(call_tool, solved, network="north: 2030")
+    ended = export(solved, network="north: 2030")
 
     # Assert
     file = Path(ended["path"])
@@ -85,10 +95,10 @@ def test_a_version_with_no_results_is_not_exported(
 
 
 def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(
-    call_tool: CallTool, save_solved_network: Callable[..., str]
+    call_tool: CallTool, save_solved_network: Callable[..., str], export: Callable[..., Any]
 ) -> None:
     # Arrange
-    ended = _export(call_tool, save_solved_network())
+    ended = export(save_solved_network())
     Path(ended["path"]).unlink()
 
     # Act
@@ -100,7 +110,10 @@ def test_an_export_whose_file_is_gone_is_refused_and_says_to_export_again(
 
 
 def test_a_call_made_while_another_writes_the_file_is_refused_and_writes_nothing(
-    call_tool: CallTool, save_solved_network: Callable[..., str], export_folder: Path
+    call_tool: CallTool,
+    call_until_ended: CallTool,
+    save_solved_network: Callable[..., str],
+    export_folder: Path,
 ) -> None:
     # Arrange
     started = _content(
@@ -113,7 +126,7 @@ def test_a_call_made_while_another_writes_the_file_is_refused_and_writes_nothing
     being_written.write_bytes(b"")
 
     # Act
-    result = call_tool("get_export", {"export_id": started["export_id"], "wait_seconds": 50})
+    result = call_until_ended("get_export", {"export_id": started["export_id"]})
 
     # Assert
     assert result.is_error
@@ -128,3 +141,36 @@ def test_get_export_refuses_an_export_no_store_holds(call_tool: CallTool) -> Non
     # Assert
     assert result.is_error
     assert "no-such-export" in _text(result)
+
+
+def test_a_file_another_call_wrote_meanwhile_is_answered_and_not_copied_again(
+    call_until_ended: CallTool,
+    call_tool: CallTool,
+    save_solved_network: Callable[..., str],
+    export_folder: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    started = _content(
+        call_tool(
+            "export_results",
+            {"project": "aus", "network": "grid", "version_id": save_solved_network()},
+        )
+    )
+    file = export_folder / f"grid-{started['export_id']}.nc"
+    open_file = Path.open
+
+    def write_the_file_as_the_part_file_opens(path: Path, mode: str = "r", **options: Any) -> Any:
+        if mode == "xb":
+            file.write_bytes(b"written by the other call")
+        return open_file(path, mode, **options)
+
+    monkeypatch.setattr(Path, "open", write_the_file_as_the_part_file_opens)
+
+    # Act
+    ended = _content(call_until_ended("get_export", {"export_id": started["export_id"]}))
+
+    # Assert
+    assert ended["path"] == str(file)
+    assert file.read_bytes() == b"written by the other call"
+    assert [held.name for held in export_folder.iterdir()] == [file.name]

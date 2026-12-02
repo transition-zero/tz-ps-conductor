@@ -83,6 +83,11 @@ class ConstraintHasNoCellsError(McpError):
         )
 
 
+class StorageTooSlowError(McpError):
+    def __init__(self, seconds: float) -> None:
+        super().__init__(f"the server's storage did not answer in {seconds:g} seconds; call again")
+
+
 class ExportBeingWrittenError(McpError):
     def __init__(self, export_id: str, file: Path) -> None:
         super().__init__(

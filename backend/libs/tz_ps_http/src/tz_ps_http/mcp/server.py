@@ -70,6 +70,7 @@ from tz_ps_http.mcp.tool_support import (
     REPLACES,
     SavedVersion,
     as_expected_version,
+    build_page_within_cap,
     build_saved_version,
     build_version_note,
     calculate_next_offset,
@@ -297,18 +298,24 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             )
         assert page.component_total is not None  # a selected read always counts its matches
         bodies = _list_component_bodies(page, declared.name)
-        return {
-            "project": owner.name,
-            "name": network,
-            "version_id": str(page.record.version.version_id),
-            "type": declared.url_token,
-            "advanced": declared.display.visibility is TypeVisibility.ON_EXPAND,
-            "listed_under": declared.display.parent,
-            "total": page.component_total,
-            "offset": offset,
-            "next_offset": calculate_next_offset(offset, len(bodies), page.component_total),
-            "components": bodies,
-        }
+        total = page.component_total
+
+        def build_page(count: int) -> ComponentPage:
+            return {
+                "project": owner.name,
+                "name": network,
+                "version_id": str(page.record.version.version_id),
+                "type": declared.url_token,
+                "advanced": declared.display.visibility is TypeVisibility.ON_EXPAND,
+                "listed_under": declared.display.parent,
+                "total": total,
+                "offset": offset,
+                "next_offset": calculate_next_offset(offset, min(count, len(bodies)), total),
+                "components": bodies[:count],
+            }
+
+        with raise_refusals_as_tool_errors():
+            return build_page_within_cap(build_page, len(bodies))
 
     @server.tool(annotations=READ_ONLY)
     def summarise_series(
@@ -346,16 +353,23 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 _build_summarised_series(spellings, identity, summary)
                 for identity, summary in read.read_summaries().items()
             )
-        page = [entry[3] for entry in summaries[offset : offset + limit]]
-        return {
-            "project": owner.name,
-            "name": network,
-            "version_id": str(record.version.version_id),
-            "total": len(summaries),
-            "offset": offset,
-            "next_offset": calculate_next_offset(offset, len(page), len(summaries)),
-            "series": page,
-        }
+        listed = [entry[3] for entry in summaries[offset : offset + limit]]
+
+        def build_page(count: int) -> SeriesSummaryPage:
+            return {
+                "project": owner.name,
+                "name": network,
+                "version_id": str(record.version.version_id),
+                "total": len(summaries),
+                "offset": offset,
+                "next_offset": calculate_next_offset(
+                    offset, min(count, len(listed)), len(summaries)
+                ),
+                "series": listed[:count],
+            }
+
+        with raise_refusals_as_tool_errors():
+            return build_page_within_cap(build_page, len(listed))
 
     @server.tool(annotations=CREATES)
     def create_project(name: str, description: str = "") -> CreatedProject:

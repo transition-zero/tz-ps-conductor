@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import json
+import threading
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 import anyio
 import pytest
 import tz_ps_pypsa
+from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import CallToolResult, TextContent
-from tz_ps_http.mcp import tool_support
-from tz_ps_models import NetworkStatus
+from tz_ps_http.mcp import run_tools, tool_support
+from tz_ps_models import LogSource, NetworkStatus, RunLogLine
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
 from tz_ps_conductor import Network, Project
@@ -40,18 +44,22 @@ def three_node() -> str:
     return str(saved.version_id)
 
 
-def _solve(call_tool: CallTool, version_id: str, **arguments: Any) -> Any:
-    started = _content(
-        call_tool("solve_network", {**_NETWORK, "version_id": version_id, **arguments})
-    )
-    return _content(call_tool("get_run", {"run_id": started["run_id"], "wait_seconds": 50}))
+@pytest.fixture
+def solve(call_tool: CallTool, call_until_ended: CallTool) -> Callable[..., Any]:
+    def follow(version_id: str, **arguments: Any) -> Any:
+        started = _content(
+            call_tool("solve_network", {**_NETWORK, "version_id": version_id, **arguments})
+        )
+        return _content(call_until_ended("get_run", {"run_id": started["run_id"]}))
+
+    return follow
 
 
 def test_a_solve_is_followed_to_its_end_and_names_the_version_it_wrote(
-    call_tool: CallTool, three_node: str
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
 ) -> None:
     # Act
-    ended = _solve(call_tool, three_node)
+    ended = solve(three_node)
 
     # Assert
     assert ended["status"] == "succeeded"
@@ -129,9 +137,11 @@ def test_a_key_used_for_another_request_is_refused(call_tool: CallTool, three_no
     assert "retry-1" in _text(result)
 
 
-def test_list_runs_finds_a_run_by_the_version_it_read(call_tool: CallTool, three_node: str) -> None:
+def test_list_runs_finds_a_run_by_the_version_it_read(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
     # Arrange
-    ended = _solve(call_tool, three_node)
+    ended = solve(three_node)
 
     # Act
     found = _content(call_tool("list_runs", {**_NETWORK, "version_id": three_node}))
@@ -171,13 +181,13 @@ def test_a_method_whose_precondition_the_version_does_not_meet_is_refused(
 
 
 def test_a_method_that_writes_inputs_says_its_version_holds_no_results(
-    call_tool: CallTool, three_node: str
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
 ) -> None:
     # Arrange
-    solved = _solve(call_tool, three_node)["output_version_id"]
+    solved = solve(three_node)["output_version_id"]
 
     # Act
-    fixed = _solve(call_tool, solved, method="fix_optimal_dispatch")
+    fixed = solve(solved, method="fix_optimal_dispatch")
 
     # Assert
     assert fixed["status"] == "succeeded"
@@ -186,7 +196,9 @@ def test_a_method_that_writes_inputs_says_its_version_holds_no_results(
     assert written.version.status is not NetworkStatus.SUCCEEDED
 
 
-def test_a_power_flow_runs_on_the_version_fix_optimal_dispatch_wrote(call_tool: CallTool) -> None:
+def test_a_power_flow_runs_on_the_version_fix_optimal_dispatch_wrote(
+    call_tool: CallTool, solve: Callable[..., Any]
+) -> None:
     # Arrange
     built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     built.timesteps = ["t0", "t1"]
@@ -196,11 +208,11 @@ def test_a_power_flow_runs_on_the_version_fix_optimal_dispatch_wrote(call_tool: 
         "Generator", "gas", bus="north", p_nom_extendable=True, capital_cost=5.0, marginal_cost=60.0
     )
     saved = str(Project.create("aus").save_network(built, title="create network").version_id)
-    solved = _solve(call_tool, saved)["output_version_id"]
-    fixed = _solve(call_tool, solved, method="fix_optimal_dispatch")["output_version_id"]
+    solved = solve(saved)["output_version_id"]
+    fixed = solve(solved, method="fix_optimal_dispatch")["output_version_id"]
 
     # Act
-    flowed = _solve(call_tool, fixed, method="pf")
+    flowed = solve(fixed, method="pf")
     summary = _content(
         call_tool("get_results_summary", {**_NETWORK, "version_id": flowed["output_version_id"]})
     )
@@ -212,9 +224,11 @@ def test_a_power_flow_runs_on_the_version_fix_optimal_dispatch_wrote(call_tool: 
     assert "no objective" in summary["objective_detail"]
 
 
-def test_cancel_run_refuses_a_run_that_succeeded(call_tool: CallTool, three_node: str) -> None:
+def test_cancel_run_refuses_a_run_that_succeeded(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
     # Arrange
-    ended = _solve(call_tool, three_node)
+    ended = solve(three_node)
 
     # Act
     result = call_tool("cancel_run", {"run_id": ended["run_id"]})
@@ -225,10 +239,10 @@ def test_cancel_run_refuses_a_run_that_succeeded(call_tool: CallTool, three_node
 
 
 def test_the_log_reads_on_from_next_after_and_skips_no_line(
-    call_tool: CallTool, three_node: str
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
 ) -> None:
     # Arrange
-    run_id = _solve(call_tool, three_node)["run_id"]
+    run_id = solve(three_node)["run_id"]
     whole = _content(call_tool("get_run", {"run_id": run_id, "log_after": 0, "log_limit": 200}))
 
     # Act
@@ -249,9 +263,11 @@ def test_the_log_reads_on_from_next_after_and_skips_no_line(
     assert second["log"]["is_complete"] is True
 
 
-def test_log_limit_0_reads_no_log(call_tool: CallTool, three_node: str) -> None:
+def test_log_limit_0_reads_no_log(
+    call_tool: CallTool, three_node: str, solve: Callable[..., Any]
+) -> None:
     # Arrange
-    run_id = _solve(call_tool, three_node)["run_id"]
+    run_id = solve(three_node)["run_id"]
 
     # Act
     read = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
@@ -267,3 +283,133 @@ def test_get_run_refuses_a_run_no_store_holds(call_tool: CallTool) -> None:
     # Assert
     assert result.is_error
     assert "no-such-run" in _text(result)
+
+
+class _NoProgress:
+    async def report_progress(self, *_: object) -> None: ...
+
+
+def test_a_first_read_slower_than_the_cap_is_refused_at_the_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(tool_support, "MAX_WAIT_SECONDS", 0.05)
+    released = threading.Event()
+
+    async def wait() -> None:
+        with anyio.fail_after(5):
+            await tool_support.read_until_ended(
+                lambda: released.wait(30),
+                lambda _: True,
+                _NoProgress(),  # type: ignore[arg-type]
+                wait_seconds=0,
+                label="slow storage",
+            )
+
+    # Act
+    try:
+        with pytest.raises(ToolError, match="did not answer in 0.05 seconds"):
+            anyio.run(wait)
+    finally:
+        released.set()
+
+
+def test_a_later_read_still_running_when_the_wait_ends_answers_the_read_before_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(tool_support, "_POLL_SECONDS", 0.01)
+    released = threading.Event()
+    reads = iter(["first"])
+
+    def read() -> str:
+        answered = next(reads, None)
+        if answered is None:
+            released.wait(30)
+            return "late"
+        return answered
+
+    async def wait() -> str:
+        with anyio.fail_after(5):
+            return await tool_support.read_until_ended(
+                read,
+                lambda _: False,
+                _NoProgress(),  # type: ignore[arg-type]
+                wait_seconds=0.3,
+                label="slow storage",
+            )
+
+    # Act
+    try:
+        answered = anyio.run(wait)
+    finally:
+        released.set()
+
+    # Assert
+    assert answered == "first"
+
+
+def test_list_runs_answers_only_the_runs_whose_page_fits_the_byte_cap(
+    call_tool: CallTool, three_node: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    for _ in range(2):
+        _content(call_tool("solve_network", {**_NETWORK, "version_id": three_node}))
+    both = _content(call_tool("list_runs", _NETWORK))
+    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", len(json.dumps(both)) - 1)
+
+    # Act
+    first = _content(call_tool("list_runs", _NETWORK))
+    second = _content(call_tool("list_runs", {**_NETWORK, "offset": first["next_offset"]}))
+
+    # Assert
+    assert len(both["runs"]) == 2
+    assert (len(first["runs"]), first["next_offset"], first["total"]) == (1, 1, 2)
+    assert [run["run_id"] for run in first["runs"] + second["runs"]] == [
+        run["run_id"] for run in both["runs"]
+    ]
+
+
+def _log_line(seq: int, text: str) -> RunLogLine:
+    return RunLogLine(
+        seq=seq, at=datetime(2026, 12, 2, tzinfo=UTC), source=LogSource.SOLVER, text=text
+    )
+
+
+def test_a_log_line_too_long_for_the_page_keeps_its_start_and_is_flagged() -> None:
+    # Arrange
+    quotes = '"' * run_tools.MAX_LOG_BYTES
+
+    # Act
+    lines, is_cut = run_tools._list_lines_within_cap(
+        [_log_line(1, quotes), _log_line(2, "after")],
+        run_tools.MAX_LOG_BYTES,
+        keeps_the_last=False,
+    )
+
+    # Assert
+    assert [line["seq"] for line in lines] == [1]
+    assert is_cut
+    assert 0 < len(lines[0]["text"]) < len(quotes)
+    assert len(json.dumps(lines)) <= run_tools.MAX_LOG_BYTES + 2
+
+
+def test_log_lines_that_fit_come_back_whole_and_unflagged() -> None:
+    # Act
+    lines, is_cut = run_tools._list_lines_within_cap(
+        [_log_line(1, "one"), _log_line(2, "two")], run_tools.MAX_LOG_BYTES, keeps_the_last=True
+    )
+
+    # Assert
+    assert [line["text"] for line in lines] == ["one", "two"]
+    assert not is_cut
+
+
+def test_a_detail_longer_than_its_cap_says_how_much_it_leaves_out() -> None:
+    # Act
+    cut = run_tools._build_shortened_detail("x" * (run_tools.MAX_DETAIL_CHARACTERS + 7))
+
+    # Assert
+    assert cut.startswith("x" * run_tools.MAX_DETAIL_CHARACTERS + "…")
+    assert "7 more characters" in cut
+    assert run_tools._build_shortened_detail("short") == "short"

@@ -43,6 +43,7 @@ from tz_ps_http.mcp.errors import (
     McpError,
     ResponseTooLargeError,
     StaleVersionError,
+    StorageTooSlowError,
     TooManyValuesError,
 )
 
@@ -59,6 +60,8 @@ REMOVES = ToolAnnotations(
 
 MAX_WAIT_SECONDS = 50.0
 """Under the 60 seconds after which the MCP clients tested so far give up on a call."""
+MAX_FOLLOW_UP_SECONDS = 5.0
+"""What a call may still read once its wait is over, inside those 60 seconds."""
 MAX_RESPONSE_BYTES = 60_000
 """Claude Code refuses a tool response of more than 25,000 tokens, and numeric JSON costs
 about 2.5 characters for each token."""
@@ -152,17 +155,30 @@ async def read_until_ended(
 ) -> _Read:
     """What ``read`` answers once ``has_ended`` holds or ``wait_seconds`` (at most
     ``MAX_WAIT_SECONDS``) pass, with progress sent meanwhile. The work it reads carries on
-    whichever comes first."""
+    whichever comes first.
+
+    No read holds the call past its wait: a later read still running when the wait ends
+    is left, and the read before it is the answer. The first read has the whole of
+    ``MAX_WAIT_SECONDS``, since a call that waits for nothing still needs one answer."""
     bound = min(max(wait_seconds, 0.0), MAX_WAIT_SECONDS)
     started = time.monotonic()
+    current = await read_within(MAX_WAIT_SECONDS, read)
     while True:
-        with raise_refusals_as_tool_errors():
-            current = await anyio.to_thread.run_sync(read)
         elapsed = time.monotonic() - started
         if has_ended(current) or elapsed >= bound:
             return current
         await ctx.report_progress(elapsed, bound, label)
-        await anyio.sleep(_POLL_SECONDS)
+        with anyio.move_on_after(bound - elapsed), raise_refusals_as_tool_errors():
+            await anyio.sleep(_POLL_SECONDS)
+            current = await anyio.to_thread.run_sync(read, abandon_on_cancel=True)
+
+
+async def read_within(seconds: float, read: Callable[[], _Read]) -> _Read:
+    """What ``read`` answers from a worker thread. Once ``seconds`` pass the call is
+    refused and the thread is left to finish, since nothing can stop a storage call."""
+    with anyio.move_on_after(seconds), raise_refusals_as_tool_errors():
+        return await anyio.to_thread.run_sync(read, abandon_on_cancel=True)
+    _raise_tool_error(StorageTooSlowError(seconds))
 
 
 def calculate_next_offset(offset: int, held: int, total: int) -> int | None:

@@ -95,7 +95,9 @@ The structured run state decides whether a run succeeded. The log text does not.
 - `log_limit=0` returns no lines, for a status check that repeats.
 - `log_attempt` selects an earlier attempt, as a response named it. Left out, the read takes the attempt that wrote the most recent line.
 
-`log_limit` is at most 200, and one log page holds at most 32 KiB of text.
+`log_limit` is at most 200, and one log page holds at most 32 KiB of JSON.
+A line that is too long for the page keeps its start.
+A run returns at most 4,000 characters of a failure detail or of a warning. The log holds the rest.
 Each line keeps its timestamp, `seq`, source and attempt.
 The page returns `next_after` and the attempt it read.
 `is_complete` says that no later line follows, and `is_cut_to_fit` says that the byte cap left lines out.
@@ -200,6 +202,7 @@ A request over a product cap is refused before the read, and the refusal names t
 For example, 20 components permit 150 timesteps in one call.
 The tool never changes the window that the agent asked for.
 The byte cap then returns fewer complete rows, and `next_offset` moves by the count returned.
+The cap measures the complete response, and it also holds for `list_runs`, `list_components` and `summarise_series`.
 If one row does not fit, the tool refuses and asks for a narrower request.
 The tool never leaves out a component that the agent named, and never rounds a number.
 The tools do not call `Project.get_results`, `Runner.get_result` or `Network.build_frame` and cut the answer afterwards.
@@ -221,6 +224,10 @@ An operation that ended returns at once.
 The wait uses a monotonic deadline and an asynchronous sleep, and each storage call runs in a worker thread.
 Progress shows the time waited. It does not show how much of the solve is done.
 A wait that ends, or a client that disconnects, cancels neither the run nor the export.
+No storage read holds a call past its wait.
+The first read has the 50 seconds, and a refusal follows if storage does not answer.
+A later read that still runs when the wait ends is left, and the read before it is the answer.
+The reads after a wait have 5 seconds.
 
 ### The export
 

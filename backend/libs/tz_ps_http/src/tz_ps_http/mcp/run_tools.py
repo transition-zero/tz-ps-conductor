@@ -1,11 +1,11 @@
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Any, TypedDict, TypeVar, cast
 
-import anyio
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.types import ToolAnnotations
@@ -33,15 +33,22 @@ from tz_ps_conductor import (
 from tz_ps_conductor.dependencies import get_runner
 from tz_ps_http.mcp.tool_support import (
     CREATES,
+    MAX_FOLLOW_UP_SECONDS,
+    MAX_RESPONSE_BYTES,
     READ_ONLY,
+    build_page_within_cap,
     calculate_next_offset,
     raise_refusals_as_tool_errors,
     read_until_ended,
+    read_within,
 )
 
 MAX_LOG_LINES = 200
 MAX_LOG_BYTES = 32 * 1024
 MAX_RUN_PAGE = 100
+MAX_DETAIL_CHARACTERS = 4_000
+"""How much of a failure's or a warning's detail a run answers; the log holds the rest."""
+_LOG_PAGE_OVERHEAD_BYTES = 300
 _Tool = TypeVar("_Tool", bound=Callable[..., Any])
 _CANCELS = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=False
@@ -183,11 +190,16 @@ def add_run_tools(server: MCPServer) -> None:
             wait_seconds,
             "solve running",
         )
-        with raise_refusals_as_tool_errors():
-            log = await anyio.to_thread.run_sync(
-                _read_log_page, runner, run_id, log_limit, log_after, log_attempt
+
+        def read_followed_run() -> FollowedRun:
+            followed = _build_followed_run(runner, run_id, None, view)
+            room = MAX_RESPONSE_BYTES - len(json.dumps(followed)) - _LOG_PAGE_OVERHEAD_BYTES
+            followed["log"] = _read_log_page(
+                runner, run_id, log_limit, log_after, log_attempt, min(MAX_LOG_BYTES, room)
             )
-            return _build_followed_run(runner, run_id, log, view)
+            return followed
+
+        return await read_within(MAX_FOLLOW_UP_SECONDS, read_followed_run)
 
     @server.tool(annotations=READ_ONLY)
     def list_runs(
@@ -214,12 +226,18 @@ def add_run_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             views = runner.list_runs(kept, offset=offset, limit=limit)
             total = runner.read_run_count(kept)
-        return {
-            "total": total,
-            "offset": offset,
-            "next_offset": calculate_next_offset(offset, len(views), total),
-            "runs": [_build_run_state(view) for view in views],
-        }
+
+        def build_page(count: int) -> RunPage:
+            runs = [_build_run_state(view) for view in views[:count]]
+            return {
+                "total": total,
+                "offset": offset,
+                "next_offset": calculate_next_offset(offset, len(runs), total),
+                "runs": runs,
+            }
+
+        with raise_refusals_as_tool_errors():
+            return build_page_within_cap(build_page, len(views))
 
     @server.tool(annotations=_CANCELS)
     def cancel_run(run_id: str) -> FollowedRun:
@@ -256,9 +274,12 @@ def _build_run_state(view: RunView) -> RunState:
         "failure_reason": None if reason is None else reason.value,
         "error": None
         if failure is None
-        else failure.detail or (reason.value if reason is not None else "unknown error"),
+        else _build_shortened_detail(
+            failure.detail or (reason.value if reason is not None else "unknown error")
+        ),
         "warnings": [
-            {"type": warning.type.value, "detail": warning.detail} for warning in run.warnings
+            {"type": warning.type.value, "detail": _build_shortened_detail(warning.detail)}
+            for warning in run.warnings
         ],
         "objective": run.objective,
         "solve_seconds": run.solve_seconds,
@@ -296,6 +317,7 @@ def _read_log_page(
     limit: int,
     after: int | None,
     attempt: RunLogAttempt | None,
+    max_bytes: int,
 ) -> RunLogPage | None:
     if limit == 0:
         return None
@@ -310,19 +332,10 @@ def _read_log_page(
         if attempt is None
         else JobAttempt(attempt["job_id"], attempt["attempt"], attempt.get("restart", 0)),
     )
-    lines = _list_lines_within_cap(log.lines, keeps_the_last=after is None)
-    is_cut = len(lines) < len(log.lines)
+    lines, is_cut = _list_lines_within_cap(log.lines, max_bytes, keeps_the_last=after is None)
     return {
-        "lines": [
-            {
-                "seq": line.seq,
-                "at": line.at.isoformat(),
-                "source": line.source.value,
-                "text": line.text,
-            }
-            for line in lines
-        ],
-        "next_after": lines[-1].seq if lines else after,
+        "lines": lines,
+        "next_after": lines[-1]["seq"] if lines else after,
         "attempt": None
         if log.attempt is None
         else {
@@ -335,17 +348,47 @@ def _read_log_page(
     }
 
 
-def _list_lines_within_cap(lines: list[RunLogLine], *, keeps_the_last: bool) -> list[RunLogLine]:
-    """A read from a cursor keeps the first lines, so ``next_after`` skips none."""
+def _list_lines_within_cap(
+    lines: list[RunLogLine], max_bytes: int, *, keeps_the_last: bool
+) -> tuple[list[LoggedLine], bool]:
+    """The lines whose JSON fits ``max_bytes``, and whether any text was left out. A read
+    from a cursor keeps the first lines, so ``next_after`` skips none, and a line too long
+    on its own keeps its start."""
     ordered = list(reversed(lines)) if keeps_the_last else lines
-    kept: list[RunLogLine] = []
+    kept: list[LoggedLine] = []
+    is_cut = False
     size = 0
     for line in ordered:
-        size += len(line.text.encode())
-        if size > MAX_LOG_BYTES and kept:
+        logged: LoggedLine = {
+            "seq": line.seq,
+            "at": line.at.isoformat(),
+            "source": line.source.value,
+            "text": line.text,
+        }
+        if not kept:
+            room = max_bytes - len(json.dumps({**logged, "text": ""}))
+            logged["text"] = _build_text_within(line.text, room)
+            is_cut = logged["text"] != line.text
+        size += len(json.dumps(logged))
+        if size > max_bytes:
+            is_cut = True
             break
-        kept.append(line)
-    return list(reversed(kept)) if keeps_the_last else kept
+        kept.append(logged)
+    return (list(reversed(kept)) if keeps_the_last else kept), is_cut
+
+
+def _build_text_within(text: str, max_bytes: int) -> str:
+    """The start of ``text`` whose JSON string fits ``max_bytes``."""
+    while text and len(json.dumps(text)) > max_bytes:
+        text = text[: max(0, len(text) * max_bytes // len(json.dumps(text)) - 1)]
+    return text
+
+
+def _build_shortened_detail(detail: str) -> str:
+    if len(detail) <= MAX_DETAIL_CHARACTERS:
+        return detail
+    left_out = len(detail) - MAX_DETAIL_CHARACTERS
+    return f"{detail[:MAX_DETAIL_CHARACTERS]}… ({left_out} more characters; read the log)"
 
 
 def _as_text(version_id: VersionId | None) -> str | None:

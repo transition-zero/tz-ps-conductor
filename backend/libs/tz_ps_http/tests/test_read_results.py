@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import math
 from collections.abc import Callable
 from typing import Any
@@ -9,9 +10,7 @@ import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import result_tools, tool_support
 from tz_ps_http.mcp.errors import ResponseTooLargeError
-from tz_ps_models import (
-    CustomConstraint,
-)
+from tz_ps_models import CustomConstraint, RunValueGroup, RunValueTable
 from tz_ps_runner.fold import build_run_result
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
 
@@ -31,7 +30,7 @@ def _content(result: CallToolResult) -> Any:
 
 
 @pytest.fixture
-def solved(call_tool: CallTool) -> str:
+def solved(call_tool: CallTool, call_until_ended: CallTool) -> str:
     """The version a solve of the three-node network wrote."""
     built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
     built.timesteps = list(THREE_NODE_TIMESTEPS)
@@ -50,7 +49,7 @@ def solved(call_tool: CallTool) -> str:
     started = _content(
         call_tool("solve_network", {**_NETWORK, "version_id": str(saved.version_id)})
     )
-    ended = _content(call_tool("get_run", {"run_id": started["run_id"], "wait_seconds": 50}))
+    ended = _content(call_until_ended("get_run", {"run_id": started["run_id"]}))
     assert ended["status"] == "succeeded", ended
     return str(ended["output_version_id"])
 
@@ -364,3 +363,73 @@ def test_one_row_over_the_byte_cap_is_refused() -> None:
         tool_support.build_page_within_cap(
             lambda count: {"rows": ["x" * (tool_support.MAX_RESPONSE_BYTES + 1)] * count}, 5
         )
+
+
+def test_one_group_s_page_and_the_fields_around_it_fit_the_byte_cap(
+    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "group": "generators", "limit": 4}
+    whole = _content(call_tool("get_results_summary", arguments))
+    cap = len(json.dumps(whole)) - 1
+    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
+
+    # Act
+    capped = _content(call_tool("get_results_summary", arguments))
+
+    # Assert
+    rows = _group(capped, "generators")["rows"]
+    assert 1 <= len(rows) < len(_group(whole, "generators")["rows"])
+    assert len(json.dumps(capped)) <= cap
+    assert _group(capped, "generators")["next_offset"] == len(rows)
+
+
+def test_the_fields_around_the_groups_count_towards_the_byte_cap(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", 1000)
+
+    def build(name: str, offset: int, count: int) -> Any:
+        return {
+            "group": name,
+            "total": 1,
+            "offset": offset,
+            "next_offset": None,
+            "rows": ["x" * 300],
+        }
+
+    # Act
+    with_room = result_tools._list_first_pages(build, ["a", "b"], 20, 0)
+    reserved = result_tools._list_first_pages(build, ["a", "b"], 20, 600)
+
+    # Assert
+    assert [bool(group["rows"]) for group in with_room] == [True, True]
+    assert [bool(group["rows"]) for group in reserved] == [True, False]
+    assert reserved[1]["next_offset"] == 0
+
+
+def _table(*values: tuple[float, ...] | None) -> RunValueTable:
+    return RunValueTable(
+        framework_name="PyPSA",
+        timesteps=("t0", "t1"),
+        groups=tuple(
+            RunValueGroup(name="each_p", group=("Generator", "wind", None), total=1.0, values=held)
+            for held in values
+        ),
+    )
+
+
+def test_the_timesteps_of_a_cell_read_do_not_depend_on_the_order_of_its_fields() -> None:
+    # Arrange
+    over_time, one_number = _table((1.0, 2.0)), _table(None)
+
+    # Act
+    kept = [
+        result_tools._list_kept_timesteps(tables, None)
+        for tables in ([over_time, one_number], [one_number, over_time])
+    ]
+
+    # Assert
+    assert kept == [[0, 1], [0, 1]]
+    assert result_tools._list_kept_timesteps([one_number], None) == []
