@@ -486,6 +486,14 @@ class _ComponentEditRun:
         )
         return updated
 
+    def _is_removed(self, component_type: str, component_name: str) -> bool:
+        """Whether an earlier edit's cascade in the batch took the component out."""
+        return any(
+            gone.name == component_name
+            and gone.component_type.casefold() == component_type.casefold()
+            for gone in self._removed
+        )
+
     def _list_values_set_of(self, component_type: str, component_name: str) -> list[_ValueSet]:
         return [
             named
@@ -494,6 +502,8 @@ class _ComponentEditRun:
         ]
 
     def _delete(self, index: int, edit: ComponentEdit) -> None:
+        if edit.removes_dependents and self._is_removed(edit.component_type, edit.name):
+            return
         held = get_component(self._network, edit.component_type, edit.name)
         if edit.removes_dependents:
             removed = self._network.remove_component_and_dependents(held.component_type, held.name)
@@ -689,7 +699,7 @@ def _list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any])
     ]
 
 
-_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
+_HELD_SERIES_REMEDY = "change or remove it by writing the network's series"
 
 _HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
 
