@@ -3263,13 +3263,11 @@ def _build_page_outputs(
     version_id = page.record.version.version_id
     token = declared.url_token
     held = build_outputs(build_run_result(page.results_model)).get(token, {})
-    single_values = holder.read_single_value_outputs(
-        name, version_id=version_id, url_tokens=(token,), component_names=names
-    ).get(token, {})
-    longer_lengths: dict[str, dict[str, int]] = {}
     index = holder.get_output_series_index(
         name, version_id=version_id, url_tokens=(token,), component_names=names
     )
+    single_values = holder.read_single_value_outputs(name, index).get(token, {})
+    longer_lengths: dict[str, dict[str, int]] = {}
     for series in index.series:
         if series.length > 1:
             identity = series.identity
@@ -3322,9 +3320,8 @@ def get_network_results(
     )
     outputs = build_outputs(result)
     if not series:
-        for token, by_attribute in holder.read_single_value_outputs(
-            name, version_id=info.version_id
-        ).items():
+        index = holder.get_output_series_index(name, version_id=info.version_id)
+        for token, by_attribute in holder.read_single_value_outputs(name, index).items():
             for attribute, by_component in by_attribute.items():
                 outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(

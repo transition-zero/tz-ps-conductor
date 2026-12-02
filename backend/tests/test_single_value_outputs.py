@@ -1,0 +1,126 @@
+"""One staging write answers every output series of one value, whatever their attributes.
+
+A read of one component's outputs once staged a parquet for each component type and
+attribute pair, so a page of components paid a full staging round trip per attribute.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+import tz_ps_pypsa
+from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, SeriesIndex
+
+from tests.support.solved_versions import write_solved_version
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import get_warehouse
+
+_PROJECT = "acme"
+
+_NETWORK = "baseline"
+
+_BUS = "zone_1"
+
+_GENERATORS = ("gen_0", "gen_1")
+
+_TIMESTEPS = ("t0", "t1", "t2")
+
+_SCALARS = ("mu_lower", "mu_upper", "p_nom_opt")
+"""Three output attributes, so one staging write and one for each attribute differ by two."""
+
+_VALUE = 1.5
+
+_KEY = NetworkKey(project=_PROJECT, name=_NETWORK)
+
+
+def _build_network() -> NetworkModel:
+    network = NetworkModel(
+        project_name=_PROJECT,
+        name=_NETWORK,
+        framework_name=tz_ps_pypsa.FRAMEWORK_NAME,
+        timesteps=_TIMESTEPS,
+    )
+    network.add_or_replace(ComponentModel(component_type="Bus", name=_BUS))
+    for name in _GENERATORS:
+        # Splatted: ComponentModel carries its attributes as extras.
+        generator: dict[str, Any] = {"component_type": "Generator", "name": name, "bus": _BUS}
+        network.add_or_replace(ComponentModel(**generator))
+    return network
+
+
+@pytest.fixture
+def solved() -> SeriesIndex:
+    """A version whose generators each hold a long ``p`` and one value of each scalar."""
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    warehouse.networks.add(_build_network(), "create network")
+    write_solved_version(_KEY, _GENERATORS, _TIMESTEPS, _VALUE, scalar_attributes=_SCALARS)
+    return Project.get(_PROJECT).get_output_series_index(_NETWORK)
+
+
+@pytest.fixture
+def staging_writes(monkeypatch: pytest.MonkeyPatch, solved: SeriesIndex) -> list[None]:
+    """One entry for each warehouse read that stages a parquet of output series."""
+    networks = get_warehouse().networks
+    write = networks.write_output_series
+    counted: list[None] = []
+
+    def count(*arguments: Any, **options: Any) -> Any:
+        counted.append(None)
+        return write(*arguments, **options)
+
+    monkeypatch.setattr(networks, "write_output_series", count)
+    return counted
+
+
+def _read(index: SeriesIndex) -> dict[str, dict[str, dict[str, float]]]:
+    return Project.get(_PROJECT).read_single_value_outputs(_NETWORK, index)
+
+
+def test_every_attribute_is_answered_from_one_staging_write(
+    solved: SeriesIndex, staging_writes: list[None]
+) -> None:
+    # Act
+    found = _read(solved)
+
+    # Assert
+    assert found == {
+        "generators": {attribute: dict.fromkeys(_GENERATORS, _VALUE) for attribute in _SCALARS}
+    }
+    assert len(staging_writes) == 1
+
+
+def test_a_longer_series_is_not_answered_as_a_single_value(solved: SeriesIndex) -> None:
+    # Act
+    found = _read(solved)
+
+    # Assert: ``p`` runs the whole axis, so the window's first value of it is no single value.
+    assert "p" not in found["generators"]
+
+
+def test_a_version_with_no_single_value_output_stages_nothing(
+    solved: SeriesIndex, staging_writes: list[None]
+) -> None:
+    # Arrange
+    long_only = SeriesIndex(solved.record, tuple(held for held in solved.series if held.length > 1))
+
+    # Act
+    found = _read(long_only)
+
+    # Assert
+    assert found == {}
+    assert staging_writes == []
+
+
+def test_a_read_narrowed_to_one_component_answers_that_component_alone(
+    solved: SeriesIndex,
+) -> None:
+    # Arrange
+    narrowed = Project.get(_PROJECT).get_output_series_index(_NETWORK, component_names=("gen_0",))
+
+    # Act
+    found = _read(narrowed)
+
+    # Assert
+    assert found == {"generators": {attribute: {"gen_0": _VALUE} for attribute in _SCALARS}}

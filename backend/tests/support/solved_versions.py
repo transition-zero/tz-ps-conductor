@@ -25,10 +25,12 @@ def write_solved_version(
     value: float,
     *,
     attribute: str = "p",
+    scalar_attributes: Sequence[str] = (),
     metadata: dict[str, float] | None = None,
 ) -> VersionInfo:
     """Solves ``key``'s current version: each generator's ``attribute`` holds ``value`` at
-    every timestep."""
+    every timestep, and each of ``scalar_attributes`` holds it at the first timestep alone.
+    """
     import duckdb
 
     networks = get_warehouse().networks
@@ -44,14 +46,23 @@ def write_solved_version(
         connection.executemany(
             "INSERT INTO names VALUES (?)", [(name,) for name in generator_names]
         )
+        connection.execute("CREATE TABLE scalars (attribute VARCHAR)")
+        if scalar_attributes:
+            connection.executemany(
+                "INSERT INTO scalars VALUES (?)", [(name,) for name in scalar_attributes]
+            )
         connection.execute(
             f"""COPY (
                 SELECT 'Generator' AS component_type, names.component_name,
                        ? AS attribute, CAST(steps.range AS INTEGER) AS timestep_index,
                        CAST(? AS DOUBLE) AS value
                 FROM names CROSS JOIN range(?) AS steps
+                UNION ALL
+                SELECT 'Generator', names.component_name, scalars.attribute, 0,
+                       CAST(? AS DOUBLE)
+                FROM names CROSS JOIN scalars
             ) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})""",
-            [attribute, value, len(timesteps)],
+            [attribute, value, len(timesteps), value],
         )
     return networks.update(
         key,
