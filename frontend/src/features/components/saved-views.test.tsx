@@ -659,7 +659,11 @@ test("a view saved in another tab is listed", async () => {
 
 	// Act
 	window.dispatchEvent(
-		new StorageEvent("storage", { storageArea: localStorage, key: STORE }),
+		new StorageEvent("storage", {
+			storageArea: localStorage,
+			key: STORE,
+			newValue: localStorage.getItem(STORE),
+		}),
 	);
 
 	// Assert
