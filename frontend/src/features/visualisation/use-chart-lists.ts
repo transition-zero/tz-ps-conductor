@@ -112,23 +112,35 @@ function write(
 	});
 }
 
+/**
+ * On an `earlier` version the change never writes the filter: it keeps the one saved,
+ * and a card with rows keeps its component type, as those rows cannot change.
+ */
 export function updateChart(
 	owner: Owner,
 	id: string,
 	change: Partial<ChartSettings>,
+	earlier = false,
 ) {
 	write(owner, (charts) =>
 		charts.map((chart) =>
 			chart.id !== id
 				? chart
-				: {
-						...chart,
-						...change,
-						...(change.componentType !== undefined &&
-							change.componentType !== chart.componentType && {
-								filter: NO_FILTER,
-							}),
-					},
+				: earlier
+					? chart.filter.conditions.length > 0 &&
+						change.componentType !== undefined &&
+						change.componentType !== chart.componentType
+						? chart
+						: { ...chart, ...change, filter: chart.filter }
+					: {
+							...chart,
+							...change,
+							...(change.filter === undefined &&
+								change.componentType !== undefined &&
+								change.componentType !== chart.componentType && {
+									filter: NO_FILTER,
+								}),
+						},
 		),
 	);
 }
@@ -203,12 +215,17 @@ export function restoreDefaultCharts(owner: Owner) {
 	]);
 }
 
-/** Puts a default chart's options and long x axis back; its width stays. */
-export function resetChart(owner: Owner, id: string) {
+/**
+ * Puts a default chart's options, long x axis and filter back; its width stays. On an
+ * `earlier` version a card with filter rows stays as it is, as those rows cannot change.
+ */
+export function resetChart(owner: Owner, id: string, earlier = false) {
 	write(owner, (charts) =>
 		charts.map((chart) => {
 			const preset = DEFAULT_CHARTS.find(({ id }) => id === chart.preset);
-			return chart.id === id && preset
+			return chart.id === id &&
+				preset &&
+				!(earlier && chart.filter.conditions.length > 0)
 				? { ...preset, id: chart.id, width: chart.width }
 				: chart;
 		}),

@@ -92,6 +92,7 @@ export interface ChartSettings {
 
 export function valueQuery(
 	settings: ChartSettings,
+	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
 ): ValueQuery {
@@ -100,7 +101,7 @@ export function valueQuery(
 	if (x !== "time" && x !== "" && xLimit !== "all")
 		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
-	const filter = valueFilter(settings);
+	const filter = valueFilter(settings, framework);
 	return {
 		expression: value?.expression ?? "",
 		group_by: [x, colour, facet].filter(
