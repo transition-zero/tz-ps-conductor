@@ -17,6 +17,7 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
+    DashboardWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -55,6 +56,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
     GitJsonWorkflowWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (
+    JsonDashboardWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
@@ -96,6 +100,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
+    SyncDashboardWarehouse,
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
     SyncExportStore,
@@ -106,6 +111,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+    ThreadedDashboardWarehouse,
     ThreadedDurableRunStore,
     ThreadedExportStore,
     ThreadedImportStore,
@@ -536,6 +542,9 @@ class _Warehouses(NamedTuple):
     """Brings git's index file in step with a ref moved outside the warehouse, which its
     project counts read as they stand."""
 
+    dashboards: DashboardWarehouse | None = None
+    """None for a backend that keeps no dashboards yet, which skips every test of them."""
+
 
 def _build_file_storage(root: Path, kind: WarehouseKind) -> StorageConfig:
     return StorageConfig(root_path=str(root), warehouse_kind=kind)
@@ -562,6 +571,7 @@ def _json_warehouses(root: Path) -> _Warehouses:
         ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
+        dashboards=JsonDashboardWarehouse(root, networks.exists),
     )
 
 
@@ -608,6 +618,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
+        dashboards=JsonDashboardWarehouse(root, networks.exists),
     )
 
 
@@ -651,10 +662,15 @@ def _through_the_async_form(
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
         workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
+        assert built.dashboards is not None
+        dashboards = SyncDashboardWarehouse(
+            ThreadedDashboardWarehouse(built.dashboards), loop_thread
+        )
         return built._replace(
             networks=networks,
             projects=projects,
             workflows=workflows,
+            dashboards=dashboards,
             open_projects_again=partial(
                 _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
             ),
@@ -709,6 +725,14 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
     """The workflow warehouse matching `networks` and `projects`."""
     return _both_warehouses.workflows
+
+
+@pytest.fixture()
+def dashboards(_both_warehouses: _Warehouses) -> DashboardWarehouse:
+    """The dashboard warehouse matching `networks` and `projects`."""
+    if _both_warehouses.dashboards is None:
+        pytest.skip("this backend keeps no dashboards yet")
+    return _both_warehouses.dashboards
 
 
 @pytest.fixture()

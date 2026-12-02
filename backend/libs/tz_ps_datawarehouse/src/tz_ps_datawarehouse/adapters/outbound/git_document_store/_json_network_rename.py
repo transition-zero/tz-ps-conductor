@@ -23,6 +23,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_rename_intent_paths,
     record_lock,
     record_lock_if_present,
+    rename_dashboards_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
@@ -153,6 +154,7 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
             build_run_values_path(old_path, run_values),
             build_run_values_path(new_path, run_values),
         )
+    rename_dashboards_if_present(old_path, new_path)
     held = old_path.stat()
     renamed = {**payload, "network": {**payload["network"], "name": intent.new}}
     write_atomically(old_path, json.dumps(renamed, indent=2) + "\n")

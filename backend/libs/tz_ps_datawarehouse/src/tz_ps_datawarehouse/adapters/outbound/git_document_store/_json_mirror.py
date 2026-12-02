@@ -33,6 +33,7 @@ from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
+    discard_dashboards,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
@@ -166,6 +167,9 @@ class NetworkMirror:
         it may never have existed on a root older than this feature."""
         with suppress(NetworkNotFoundError):
             self._warehouse.delete(key)
+        # The dashboards sit beside the mirror record and in no commit, so a record
+        # already absent would leave them for the next network of this name.
+        discard_dashboards(build_network_record_path(self._root, key.project, key.name))
 
 
 class ProjectMirror:

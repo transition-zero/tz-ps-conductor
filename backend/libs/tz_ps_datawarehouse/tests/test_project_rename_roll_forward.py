@@ -12,6 +12,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_renam
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     has_json_project,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (
+    JsonDashboardWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
@@ -32,10 +35,12 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    Dashboard,
     NetworkKey,
     NetworkModel,
     Parameter,
     ProjectModel,
+    TextCard,
     WorkflowKey,
     WorkflowSave,
 )
@@ -151,6 +156,39 @@ def test_an_edit_made_while_a_stopped_project_rename_is_pending_is_kept_by_the_r
     assert found.project_name == NEW.project
     assert _json_rename.list_intents(tmp_path) == []
     assert [alias.new_name for alias in projects.list_aliases()] == [NEW.project]
+
+
+@pytest.mark.parametrize("stop", _STOPS)
+def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_once_it_is_finished(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    stop: Callable[[pytest.MonkeyPatch, Path], None],
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    seed = (
+        Dashboard(
+            id="default",
+            name="Overview",
+            is_default=True,
+            revision="first",
+            cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
+        ),
+    )
+    JsonDashboardWarehouse(tmp_path, networks.exists).save(OLD, lambda held: held, seed=seed)
+    with monkeypatch.context() as patch:
+        stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+
+    # Act
+    projects, networks = _open(tmp_path)
+
+    # Assert
+    dashboards = JsonDashboardWarehouse(tmp_path, networks.exists)
+    assert (dashboards.find(NEW), dashboards.find(OLD)) == (seed, None)
 
 
 def test_an_intent_finished_between_listing_and_reading_is_skipped(

@@ -139,6 +139,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_run_values_path,
     build_series_directory,
+    discard_dashboards,
     discard_run_values_except,
     discard_series_except,
     list_network_record_paths,
@@ -1021,6 +1022,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             path.unlink()
             discard_series_except(path, keep=None)
             discard_run_values_except(path, keep=None)
+            discard_dashboards(path)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import pytest
@@ -20,6 +20,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (
+    JsonDashboardWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
@@ -30,10 +33,12 @@ from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
+    Dashboard,
     NetworkKey,
     NetworkModel,
     Parameter,
     ProjectModel,
+    TextCard,
 )
 
 OLD = NetworkKey(project="acme", name="baseline")
@@ -65,6 +70,21 @@ def _read_values(networks: JsonNetworkWarehouse | GitJsonNetworkWarehouse) -> tu
     return {parameter.attribute: tuple(parameter.values.tolist()) for parameter in held.parameters}[
         "p"
     ]
+
+
+_SEED = (
+    Dashboard(
+        id="default",
+        name="Overview",
+        is_default=True,
+        revision="first",
+        cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="Heading", note=""),),
+    ),
+)
+
+
+def _keep(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+    return held
 
 
 def _stop(*args: object, **kwargs: object) -> None:
@@ -252,8 +272,48 @@ class TestJson:
         # Assert
         assert networks.list("acme") == [OLD, other]
 
+    @pytest.mark.parametrize("stop", _STOPS)
+    def test_the_dashboards_of_a_stopped_rename_answer_under_the_new_name_once_it_is_finished(
+        self,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        stop: Callable[[pytest.MonkeyPatch, Path], None],
+    ) -> None:
+        # Arrange
+        networks = _seed_json(tmp_path)
+        JsonDashboardWarehouse(tmp_path, networks.exists).save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = JsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        dashboards = JsonDashboardWarehouse(tmp_path, reopened.exists)
+        assert (dashboards.find(NEW), dashboards.find(OLD)) == (_SEED, None)
+
 
 class TestGit:
+    def test_the_dashboards_of_a_stopped_rename_answer_under_the_new_name_once_it_is_finished(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        networks = _seed_git(tmp_path)
+        JsonDashboardWarehouse(tmp_path, networks.exists).save(OLD, _keep, seed=_SEED)
+        with monkeypatch.context() as patch:
+            patch.setattr(_git_network_rename, "_build_alias_ref_update", _stop)
+            with pytest.raises(OSError):
+                networks.rename(OLD, NEW.name)
+
+        # Act
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+
+        # Assert
+        dashboards = JsonDashboardWarehouse(tmp_path, reopened.exists)
+        assert (dashboards.find(NEW), dashboards.find(OLD)) == (_SEED, None)
+
     def test_a_rename_stopped_before_its_ref_transaction_is_finished_by_the_next_construction(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:

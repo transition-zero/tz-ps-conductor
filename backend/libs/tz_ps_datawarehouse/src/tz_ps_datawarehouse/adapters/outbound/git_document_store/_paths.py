@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import os
 import sys
 import threading
 import time
@@ -77,6 +78,7 @@ WORKFLOWS_DIRECTORY = "workflows"
 SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
+DASHBOARDS_FILE = "dashboards.json"
 WORKFLOW_FILE = "workflow.json"
 WORKFLOW_CODE_FILE = "workflow.py"
 """The current version's module, beside the document, so a person reading the directory
@@ -138,6 +140,26 @@ def build_network_directory(root: Path, project: str, name: str) -> Path:
 
 def build_network_record_path(root: Path, project: str, name: str) -> Path:
     return build_network_directory(root, project, name) / NETWORK_FILE
+
+
+def build_dashboards_path(record: Path) -> Path:
+    """Where a network's dashboards sit: one file beside its record, which names it no
+    more than it names its lock file, so every move and delete of the record sees to it."""
+    return record.parent / DASHBOARDS_FILE
+
+
+def rename_dashboards_if_present(old_record: Path, new_record: Path) -> None:
+    """Call before the record itself moves, holding its lock. Safe to repeat: a move
+    already made finds no file to move."""
+    held = build_dashboards_path(old_record)
+    if held.is_file():
+        new_record.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(held, build_dashboards_path(new_record))
+
+
+def discard_dashboards(record: Path) -> None:
+    """Call holding the record's lock."""
+    build_dashboards_path(record).unlink(missing_ok=True)
 
 
 def build_workflow_directory(root: Path, project: str, name: str) -> Path:
