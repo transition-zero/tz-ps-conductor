@@ -28,7 +28,7 @@ async function generators(request: APIRequestContext) {
 	await posted(`${base}/components:batch`, {
 		operations: [
 			create("carriers", "gas", { co2_emissions: 0.2 }),
-			create("buses", "north", {}),
+			create("buses", "north", { x: 10, y: 54 }),
 			create("generators", "gas-north", {
 				bus: "north",
 				carrier: "gas",
@@ -334,4 +334,29 @@ test("a saved view keeps a column set through a reload, and can be renamed, dele
 	await expect(
 		gone.getByRole("menuitemcheckbox", { name: /^Gas units/ }),
 	).toBeHidden();
+});
+
+test("a view picked in the Map's table is the view the Components grid names", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { page: network } = await generators(request);
+	await page.goto(`${network}/map`);
+	await page.getByRole("button", { name: "Split" }).click();
+	const table = page.getByRole("region", { name: "Component table" });
+	await table.getByRole("button", { name: /^Generators/ }).click();
+	await expect(
+		grid(page).getByRole("gridcell", { name: "gas-north" }),
+	).toBeVisible();
+
+	// Act
+	await pick(page, /^Modified, /);
+	await expect(trigger(page)).toHaveAccessibleName("View: Modified");
+	const modified = await columns(page);
+	await open(page, network);
+
+	// Assert
+	await expect(trigger(page)).toHaveAccessibleName("View: Modified");
+	await expect.poll(() => columns(page)).toEqual(modified);
 });

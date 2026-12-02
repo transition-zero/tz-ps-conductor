@@ -366,8 +366,11 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	expect(await screen.findByText("kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
-		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),
-	).toContainEqual(["buses", "?version=v2"]);
+		listed.map((url) => [
+			url.pathname.split("/").at(-1),
+			url.searchParams.get("version"),
+		]),
+	).toContainEqual(["buses", "v2"]);
 });
 
 test("a tab in Map view opens Split on that type", async () => {
@@ -617,7 +620,7 @@ test("Map | Split carries across networks and versions", async () => {
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
-	expect(listed.map((url) => url.search)).toContain("?version=v1");
+	expect(listed.map((url) => url.searchParams.get("version"))).toContain("v1");
 });
 
 test("a selection carried between the current map and a version's scrolls the new table to its row", async () => {
@@ -636,7 +639,9 @@ test("a selection carried between the current map and a version's scrolls the ne
 
 	// Assert
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v1"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v1",
+		),
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
@@ -1643,7 +1648,9 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 		}),
 	);
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v3"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
 	);
 	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 	const outgoing = screen.getByRole("region", { name: "Component table" });

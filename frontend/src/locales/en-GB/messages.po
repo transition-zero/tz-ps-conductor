@@ -3329,7 +3329,7 @@ msgstr "Couldn't read the components this type refers to. Close and try again."
 msgid "Couldn't read the file. Choose it again."
 msgstr "Couldn't read the file. Choose it again."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-column-views.ts
 #: src/features/components/use-statistic-fields.ts
 #: src/features/components/use-statistic-values.ts
 msgid "Couldn't read the statistics."
@@ -5155,8 +5155,8 @@ msgid "Loading the map"
 msgstr "Loading the map"
 
 #: src/components/set-cells-dialog.tsx
-#: src/features/components/components-page.tsx
 #: src/features/components/reference-editor.tsx
+#: src/features/components/use-column-views.ts
 #: src/features/palette/command-palette.tsx
 #: src/features/series/series-page.tsx
 msgid "Loading…"
@@ -7350,7 +7350,7 @@ msgstr "Solve options: Defaults"
 msgid "Solve settings"
 msgstr "Solve settings"
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-column-views.ts
 msgid "Solve the network to see results."
 msgstr "Solve the network to see results."
 
@@ -8338,7 +8338,7 @@ msgstr "This server does not import {framework} files."
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
 
-#: src/features/components/components-page.tsx
+#: src/features/components/use-column-views.ts
 msgid "This type no longer has any of its columns."
 msgstr "This type no longer has any of its columns."
 

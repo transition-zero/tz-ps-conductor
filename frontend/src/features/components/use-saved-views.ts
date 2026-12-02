@@ -48,7 +48,13 @@ const storage: PersistStorage<Persisted> = {
 		}
 	},
 	setItem: (_, value) => {
-		if (isNewer(readStored()))
+		let stored: StorageValue<Persisted> | null = null;
+		try {
+			stored = readStored();
+		} catch {
+			// Storage that refuses a read refuses the write below too.
+		}
+		if (isNewer(stored))
 			throw new Error("A newer version of the app stored these views.");
 		localStorage.setItem(NAME, JSON.stringify(value));
 	},

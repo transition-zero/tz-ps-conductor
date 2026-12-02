@@ -4,8 +4,9 @@ The design of epic #2901. Its decisions are recorded on the epic, with their opt
 
 ## Goal and scope
 
-On the Components tab, a person picks a **column view** for the grid of one component type
-instead of ticking columns one by one. The built-in views are:
+On the Components tab, and in the Map's component table, a person picks a **column view**
+for the table of one component type instead of ticking columns one by one. The built-in
+views are:
 
 - **Essential**: the fields most people need for that type.
 - **Unit Commitment**: Essential plus the type's unit-commitment fields.
@@ -69,14 +70,13 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   since; with no choice made, they join the choice once the version's outputs and the
   type's description are both in. The old key is removed only once the new choice is
   stored, so where storage refuses it the old key stays for the choice that is.
-- **A stored choice a table cannot show is set aside.** The Map's component table reads
-  the same stored choice as the Components grid. A choice that names an output or
+- **A stored choice a table cannot show is set aside.** A choice that names an output or
   statistic the table does not list, and holds no listed input outside the identity
   columns, as Results and Statistics store, shows the table its default columns instead,
   and nothing is written from that read. Any other name the table does not list, such as
-  a port no row sets now, leaves the choice shown as stored. The rule applies on the Map
-  table always, and on the Components grid while the version has no succeeded solve
-  (`useColumnChoice`, given the table's listed and identity columns).
+  a port no row sets now, leaves the choice shown as stored. The rule applies on both
+  tables while the version has no succeeded solve (`useColumnChoice`, given the table's
+  listed and identity columns).
   - A view picked then is stored exactly, as decision 8 says, so the outputs do not
     come back on a solved version.
   - A column a person toggles then is stored with those outputs and statistics, so the
@@ -89,6 +89,26 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 - **Default columns** is `defaultColumns`, and after a solve also `defaultOutputs`: the
   ranked outputs, or, where the type ranks none, each output, port-family members among
   them, whose paired input is in the default inputs. It never holds a statistic.
+
+## The Map's component table
+
+- **One choice, one set of views.** The Map's component table reads and writes the same
+  stored choice as the Components grid, and offers the same View picker, saved views
+  included, beside its Columns popover. Both tables work out their columns and views in
+  one hook (`useColumnViews` in `frontend/src/features/components/use-column-views.ts`),
+  so a view picked in one is the view the other names, with the same columns, for the
+  same type and version.
+- **After a solve** it reads its rows with their outputs, as the grid does, and lists the
+  output and statistic columns with their values; Results and Statistics are disabled
+  under the same conditions and with the same reasons as on the grid.
+- **Toolbar.** The picker compacts as it does on the grid's narrow toolbar: below 48rem
+  "View:" is read only by a screen reader, below 24rem the view's name too.
+- **Full view.** The Map's Full view is a modal, so the toasts (a saved view's, a delete's
+  Undo) are drawn inside it, as in the grid's.
+- **Known difference.** The Map table counts a series only as the version saved it; the
+  grid also counts one the draft adds or removes. Where a draft adds or removes a series,
+  Modified and Default columns can differ between the two, and one can read Custom where
+  the other names a view.
 
 ## Saved views
 
@@ -229,7 +249,10 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   member named by a port number does not. This rung's scope was widened for it.
 - `frontend/src/features/components`: a pure `viewColumns(view, …)` over the type
   description, rows, series index, outputs and statistics; a View picker; wiring into
-  `useColumnChoice` and the Columns popover; the saved-views store.
+  `useColumnChoice` and the Columns popover; the saved-views store; `useColumnViews`,
+  the columns, outputs, statistics and views both tables share.
+- `frontend/src/features/map`: the Map table reads its rows with their outputs and shows
+  the View picker; the Map's Full view draws the toasts inside it.
 - `frontend/e2e/column-views.spec.ts`: a journey through the views.
 - `docs/specs/2026-12-01-column-views-design.md`: the design.
 
@@ -248,3 +271,6 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 | A labelled member of a ranked family shows in Essential; a port past the first does not | vitest on the Components page with a Calliope Tech and a PyPSA Link |
 | A saved view survives a reload and is scoped to framework and type | vitest on the store; Playwright reload |
 | A person picks each view on a real network | Playwright journey in `column-views.spec.ts` |
+| Each view picked in the Map table shows the grid's columns for it, and is the grid's view; one picked on the grid is the Map table's | vitest across the Map page and the Components page (`map-table-views.test.tsx`) |
+| Results and Statistics in the Map table are disabled before a solve with the grid's reason; Results shows each row's outputs after one | vitest on the Map page |
+| A view saved in the Map table is picked there and offered on the grid; its toast is drawn inside the Map's Full view | vitest on the Map page |
