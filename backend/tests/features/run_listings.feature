@@ -34,7 +34,7 @@ Feature: Listing runs, by network and a page at a time
 
   Scenario: A network created under a deleted network's name lists none of its runs
     Given a run of "acme"/"baseline" is submitted as "deleted network's"
-    And network "baseline" of project "acme" is deleted
+    And network "baseline" of "acme" is deleted
     And the clock passes a whole second
     And network "baseline" of project "acme" holds the dispatch components
     And a run of "acme"/"baseline" is submitted as "new network's"
@@ -45,7 +45,7 @@ Feature: Listing runs, by network and a page at a time
 
   Scenario: A network created under a deleted network's name lists no run until it has one
     Given a run of "acme"/"baseline" is submitted as "deleted network's"
-    And network "baseline" of project "acme" is deleted
+    And network "baseline" of "acme" is deleted
     And the clock passes a whole second
     And network "baseline" of project "acme" holds the dispatch components
     When the runs are listed with "project=acme&network=baseline&limit=1"
@@ -56,8 +56,8 @@ Feature: Listing runs, by network and a page at a time
   Scenario: A network renamed into a deleted network's name lists only its own runs
     Given a run of "acme"/"other" is submitted as "renamed network's"
     And a run of "acme"/"baseline" is submitted as "deleted network's"
-    And network "baseline" of project "acme" is deleted
-    And network "other" of project "acme" is renamed to "baseline"
+    And network "baseline" of "acme" is deleted
+    And network "other" of "acme" is renamed to "baseline"
     When the runs are listed with "project=acme&network=baseline"
     Then the API answers 200
     And the run listing reads "renamed network's"

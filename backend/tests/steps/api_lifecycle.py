@@ -705,6 +705,7 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = get(_client(lifecycle_context), network_url(project, network))
 
 
+@given(parsers.parse('network "{network}" of "{project}" is deleted'))
 @when(parsers.parse('network "{network}" of "{project}" is deleted'))
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     lifecycle_context.response = delete(_client(lifecycle_context), network_url(project, network))

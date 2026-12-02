@@ -88,6 +88,9 @@ export function NetworkMenu({
 			);
 		}
 		await moveDraftOnRename(project, name, renamed);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project, network: name }),
+		});
 		toast.add({ title: t`Renamed to ${to}`, type: "success" });
 		void refresh();
 	};

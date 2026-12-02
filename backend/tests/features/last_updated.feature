@@ -223,7 +223,7 @@ Feature: Listing networks and projects by when they were last updated
     And project "acme" holds network "expansion"
     When a run is submitted for "acme"/"baseline"
     And network "baseline" of "acme" is deleted
-    And network "expansion" of project "acme" is renamed to "baseline"
+    And network "expansion" of "acme" is renamed to "baseline"
     And every network is listed
     Then the API answers 200
     And listed network "acme"/"baseline" has no unfinished run

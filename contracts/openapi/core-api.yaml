@@ -8889,8 +8889,9 @@ paths:
         the unfiltered listing. `network` leaves out each run submitted before the
         network it names was created, or under that name before a rename moved the
         network there, and `project` each run submitted under its name before a rename
-        moved the project there: such a run belongs to one deleted before. A git warehouse dates a network's creation to the whole
-        second, so there a run submitted earlier in that second is still listed.
+        moved the project there: such a run belongs to the name's previous holder. A git
+        warehouse dates a network's creation to the whole second, so there a run
+        submitted earlier in that second is still listed.
       parameters:
         - name: project
           in: query

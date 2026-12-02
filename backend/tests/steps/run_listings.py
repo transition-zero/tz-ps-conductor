@@ -12,10 +12,8 @@ from tests.steps.api_client import (
     add_dispatch_components,
     create_network,
     create_project,
-    delete,
     get,
     network_url,
-    patch,
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
@@ -38,19 +36,6 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     assert create_network(client, project, network).status_code == 201
     responses = add_dispatch_components(client, project, network)
     assert all(response.status_code == 201 for response in responses), responses
-
-
-@given(parsers.parse('network "{network}" of project "{project}" is deleted'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
-    response = delete(_client(lifecycle_context), network_url(project, network))
-    assert response.status_code == 204, response.text
-
-
-@given(parsers.parse('network "{network}" of project "{project}" is renamed to "{new}"'))
-@when(parsers.parse('network "{network}" of project "{project}" is renamed to "{new}"'))
-def _(lifecycle_context: LifecycleContext, network: str, project: str, new: str) -> None:
-    response = patch(_client(lifecycle_context), network_url(project, network), {"name": new})
-    assert response.status_code == 200, response.text
 
 
 @given(parsers.parse('network "{network}" of the unassigned project holds the dispatch components'))
