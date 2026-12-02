@@ -21,7 +21,7 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import update_check
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
-_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
+_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-conductor/releases/tag"
 _STUB_LOOKUP_SECONDS = 60.0
 
 
@@ -133,7 +133,7 @@ def _(fake_gh: FakeGh, monkeypatch: pytest.MonkeyPatch, tags: str) -> None:
     listing = fake_gh.directory / "releases.json"
     listing.write_text(json.dumps(_releases(tags)), encoding="utf-8")
     fake_gh.install(
-        "expected = 'repos/transition-zero/tz-ps-composer/releases'\n"
+        "expected = 'repos/transition-zero/tz-ps-conductor/releases'\n"
         "if sys.argv[1:2] == ['api'] and sys.argv[2].startswith(expected):\n"
         f"    sys.stdout.write(open({str(listing)!r}).read())\n"
         "else:\n"

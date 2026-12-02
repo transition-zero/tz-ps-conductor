@@ -1,5 +1,6 @@
 appId: org.transitionzero.conductor
 productName: Conductor
+copyright: Copyright 2026 TransitionZero
 artifactName: tz-ps-conductor-${version}-${os}-${arch}.${ext}
 
 directories:
@@ -13,25 +14,30 @@ directories:
 publish:
   provider: github
   owner: transition-zero
-  repo: tz-ps-composer
+  repo: tz-ps-conductor
   channel: ${channel}
 
 files:
   - dist/**
   - package.json
 
-# The standalone Python `make payload` builds, beside the asar rather than in it.
 extraResources:
+  # The standalone Python `make payload` builds, beside the asar rather than in it.
   - from: payload
     to: payload
+  - from: ../LICENSE
+    to: LICENSE
+  - from: ../NOTICE
+    to: NOTICE
 
-# Unsigned except a release's macOS app, which desktop.yml signs and notarizes by
-# overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
-# bundle ad hoc: with `identity: null` only Electron's own binary keeps a signature, the
-# bundle fails `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather
-# than unverified. The hardened runtime is for notarization, and under an ad-hoc
-# signature its library validation refuses Electron's frameworks. No zip: the zip is
-# only the updater's format, and an unsigned Mac cannot update in place.
+# Unsigned except a release's apps: desktop.yml signs Windows through Artifact Signing,
+# and signs and notarizes macOS by overriding `identity` and `hardenedRuntime`. Otherwise
+# on macOS `-` signs the whole bundle ad hoc: with `identity: null` only Electron's own
+# binary keeps a signature, the bundle fails `codesign --verify`, and Gatekeeper calls a
+# downloaded copy damaged rather than unverified. The hardened runtime is for
+# notarization, and under an ad-hoc signature its library validation refuses Electron's
+# frameworks. No zip: the zip is only the updater's format, and an unsigned Mac cannot
+# update in place.
 mac:
   target:
     - target: dmg

@@ -19,11 +19,38 @@ const underPath =
 	({ queryKey: [key] }: { queryKey: readonly unknown[] }) =>
 		typeof key === "string" && (key === path || key.startsWith(`${path}/`));
 
+const invalidatedUnder = new WeakMap<QueryClient, Map<string, number>>();
+
+function recordInvalidatedUnder(queryClient: QueryClient, path: string) {
+	const times = invalidatedUnder.get(queryClient) ?? new Map<string, number>();
+	invalidatedUnder.set(queryClient, times.set(path, Date.now()));
+}
+
+/**
+ * When `invalidatePath` or `invalidateUnder` last ran for `path` on this client, as
+ * `Date.now()`.
+ */
+export function lastInvalidatedUnder(queryClient: QueryClient, path: string) {
+	return invalidatedUnder.get(queryClient)?.get(path);
+}
+
 export function invalidatePath(queryClient: QueryClient, path: string) {
+	recordInvalidatedUnder(queryClient, path);
 	return queryClient.invalidateQueries({ predicate: underPath(path) });
 }
 
+/**
+ * Resets every read under `path`, a mounted one included, so a network made under a
+ * reused name reads nothing of the deleted one's. `removePath` spares a mounted read,
+ * and `invalidatePath` does not refetch a `staleTime: "static"` one.
+ */
+export function resetPath(queryClient: QueryClient, path: string) {
+	recordInvalidatedUnder(queryClient, path);
+	return queryClient.resetQueries({ predicate: underPath(path) });
+}
+
 export function invalidateUnder(queryClient: QueryClient, path: string) {
+	recordInvalidatedUnder(queryClient, path);
 	return queryClient.invalidateQueries({
 		predicate: (query) => query.queryKey[0] !== path && underPath(path)(query),
 	});

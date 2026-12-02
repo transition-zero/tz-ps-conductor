@@ -47,11 +47,10 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import Measure, list_framework_built_ins, list_framework_measures
+from tz_ps_expressions import list_built_ins, list_run_level_built_ins
 from tz_ps_models import (
     RESULTS_RUN_ID,
     AuthoringStep,
-    ComponentModel,
     ComponentSelection,
     ComponentType,
     ConstraintCheck,
@@ -63,6 +62,8 @@ from tz_ps_models import (
     Dimension,
     FailureReason,
     FieldReference,
+    FilterCondition,
+    FilterOperator,
     Framework,
     GroupLimit,
     HeldSeries,
@@ -73,6 +74,7 @@ from tz_ps_models import (
     JobAttempt,
     JobStatus,
     LocatedMessage,
+    Measure,
     NetworkExport,
     NetworkFileWarning,
     NetworkImport,
@@ -106,6 +108,7 @@ from tz_ps_models import (
     UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
+    ValueFilter,
     ValueQuery,
     VersionId,
     VersionInfo,
@@ -213,6 +216,7 @@ from tz_ps_conductor.version_comparison import (
 from tz_ps_http import schemas
 from tz_ps_http.comparisons import RunReading, build_run_comparison
 from tz_ps_http.component_checks import (
+    get_held_component,
     list_numbers_json_cannot_carry,
     validate_component_name,
     validate_no_series,
@@ -239,6 +243,7 @@ from tz_ps_http.measures import (
     build_run_measures,
     build_run_values_query,
     build_unavailable_measures,
+    validate_declared_measures,
 )
 from tz_ps_http.multipart import (
     FORM_MEDIA_TYPE,
@@ -1095,6 +1100,16 @@ def query_network_values(
         ),
         limits={key: GroupLimit(held.count, held.other) for key, held in body.limits.items()},
         split_by_sign=body.split_by_sign,
+        filter=None
+        if body.filter is None
+        else ValueFilter(
+            body.filter.component_type,
+            body.filter.match,
+            tuple(
+                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+                for held in body.filter.conditions
+            ),
+        ),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)
@@ -1234,7 +1249,8 @@ def get_network_series(
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
     """Streamed: DuckDB writes the values as JSON text, so none becomes a Python float."""
-    read = projects.get(project).read_series(
+    holder = projects.get(project)
+    read = holder.read_series(
         name,
         version_id=version,
         url_tokens=component_type or (),
@@ -1244,7 +1260,9 @@ def get_network_series(
         limit=limit,
         staging_id=get_correlation_id(request),
     )
-    return _build_series_json_response(read, read.iterate_json())
+    return _build_series_json_response(
+        read, read.iterate_json(), immutable=_is_cacheable_for_good(holder, version)
+    )
 
 
 _IMMUTABLE = "private, max-age=31536000, immutable"
@@ -1292,14 +1310,17 @@ def get_network_series_index(
     attribute: Annotated[list[str] | None, Query()] = None,
     component: Annotated[list[str] | None, Query()] = None,
 ) -> schemas.NetworkSeriesIndex:
-    index = projects.get(project).get_series_index(
+    holder = projects.get(project)
+    index = holder.get_series_index(
         name,
         version_id=version,
         url_tokens=component_type or (),
         attributes=attribute or (),
         component_names=component or (),
     )
-    return _build_series_index_resource(index, response)
+    return _build_series_index_resource(
+        index, response, immutable=_is_cacheable_for_good(holder, version)
+    )
 
 
 def _build_series_index_resource(
@@ -1502,8 +1523,9 @@ def get_network_series_item(
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> Response:
+    holder = projects.get(project)
     with _name_a_missing_path_type():
-        read = projects.get(project).read_series_item(
+        read = holder.read_series_item(
             name,
             SeriesItem(component_type, attribute, component_name),
             version_id=version,
@@ -1511,7 +1533,9 @@ def get_network_series_item(
             limit=limit,
             staging_id=get_correlation_id(request),
         )
-        return _build_series_json_response(read, read.iterate_item_json())
+        return _build_series_json_response(
+            read, read.iterate_item_json(), immutable=_is_cacheable_for_good(holder, version)
+        )
 
 
 @router.put(
@@ -2216,7 +2240,7 @@ def get_component_referrers(
 ) -> schemas.ComponentReferrers:
     no_series = _get_network_no_series(project, name, projects, version)
     spellings = ComponentTypeSpellings.build_for_framework(no_series.record.framework_name)
-    held = _get_component(
+    held = get_held_component(
         no_series, spellings.get_component_type_by_url_token(component_type), component_name
     )
     referrers = [
@@ -3711,25 +3735,23 @@ def get_framework_measures(
 ) -> schemas.FrameworkMeasures | Response:
     found = _get_installed_framework(framework)
     body = schemas.FrameworkMeasures(
-        measures=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_measures(found.name)
-        ],
-        built_ins=[
-            _build_measure_description(held, found.name)
-            for held in list_framework_built_ins(found.name)
-        ],
+        measures=[_build_measure_description(held) for held in found.measures],
+        built_ins=[_build_measure_description(held) for held in _list_built_ins(found)],
     )
     etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
-def _build_measure_description(measure: Measure, framework: str) -> schemas.MeasureDescription:
+def _list_built_ins(framework: Framework) -> list[Measure]:
+    return [*list_built_ins(framework), *list_run_level_built_ins(framework.money_unit)]
+
+
+def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:
     return schemas.MeasureDescription(
         name=measure.name,
         arguments=list(measure.arguments),
         description=measure.description,
-        unit=measure.get_unit(framework),
+        unit=measure.unit,
         dimensions=[Dimension(held) for held in measure.dimensions],
         component_types=(
             None if measure.component_types is None else sorted(measure.component_types)
@@ -3852,22 +3874,7 @@ def _validate_component_type_matches(declared: ComponentType, discriminator: str
         )
 
 
-_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
-
 _HELD_SERIES_REMEDY_IN_A_FORM = "remove the series in the same request or leave out the value"
-
-
-def _get_component(
-    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
-) -> ComponentModel:
-    """Matched among the type's components rather than by key, so a component stored
-    under another casing of the type is found, as the listing finds it."""
-    for component in network.list_components(declared.name):
-        if component.name == component_name:
-            return component
-    raise ComponentNotFoundError(
-        f"network {network.name!r} holds no {declared.name} {component_name!r}"
-    )
 
 
 def _validate_the_if_match_is_current(read: VersionId, if_match: VersionId | None) -> None:
@@ -4456,24 +4463,52 @@ def get_run_results(run_id: RunIdSegment, runner: RunnerDep) -> schemas.RunResul
 def query_run_measures(
     run_id: RunIdSegment, body: schemas.MeasureQuery, runner: RunnerDep
 ) -> schemas.RunMeasures:
-    measures, _ = _read_run_measures(run_id, body, runner)
-    return measures
+    authored = _read_authored_network(run_id, runner)
+    validate_declared_measures(body.measures, [authored.framework])
+    return _read_run_measures(run_id, body, runner, authored)
+
+
+class _AuthoredNetwork(NamedTuple):
+    key: NetworkKey
+    version: VersionId
+    framework_name: str
+    """As the network spells it."""
+    framework: Framework
+
+
+def _read_authored_network(run_id: str, runner: Runner) -> _AuthoredNetwork:
+    key, version = runner.get_authored_version(run_id)
+    try:
+        name = runner.networks.get_record(key, version_id=version).framework_name
+    except (NetworkNotFoundError, VersionNotFoundError) as gone:
+        raise UnknownResultError(run_id) from gone
+    return _AuthoredNetwork(key, version, name, get_framework_or_fallback(name))
 
 
 def _read_run_measures(
-    run_id: str, body: schemas.MeasureQuery, runner: Runner
-) -> tuple[schemas.RunMeasures, str]:
-    """The run's measures, and the name of the framework its network is on."""
-    key, version = runner.get_authored_version(run_id)
+    run_id: str, body: schemas.MeasureQuery, runner: Runner, authored: _AuthoredNetwork
+) -> schemas.RunMeasures:
+    """Each measure ``body`` names that the run's framework declares, or each it declares
+    where the body names none."""
     try:
-        status = read_measure_status(runner.networks, key, version, runner.solvers)
+        status = read_measure_status(
+            runner.networks,
+            authored.key,
+            authored.version,
+            runner.solvers,
+            framework=authored.framework_name,
+        )
     except (NetworkNotFoundError, VersionNotFoundError) as gone:
         raise UnknownResultError(run_id) from gone
     table = runner.read_run_values(run_id, build_run_values_query(body))
-    measures = build_run_measures(
-        run_id, body, table, status.computing, build_unavailable_measures(status.failed)
+    return build_run_measures(
+        run_id,
+        body,
+        table,
+        authored.framework,
+        status.computing,
+        build_unavailable_measures(status.failed),
     )
-    return measures, table.framework_name
 
 
 @router.get(
@@ -4559,8 +4594,10 @@ def _calculate_run_derived_values(
         "Reads each run's measures as `POST /runs/{id}/measures:query` does and its "
         "network's current derived values as `GET /runs/{id}/derived-values` does, then "
         "lines them up by name, derived values ignoring case. A value one run lacks is a "
-        "gap, and a value per timestep is answered only when every run is on the same time "
-        "axis; across different axes a derived value over time is not compared."
+        "gap. A measure takes the dimensions of the first run that provides it, and its "
+        "value per timestep is answered only when every run is on the same time axis and "
+        "every run that provides it gives it the same dimensions; across different axes a "
+        "derived value over time is not compared."
     ),
 )
 def compare_runs(
@@ -4571,15 +4608,16 @@ def compare_runs(
 ) -> schemas.RunComparison:
     # An unknown run answers 404 before a server that keeps no measures answers 501.
     views = {run_id: runner.get_run_view(run_id) for run_id in body.runs}
+    authored = {run_id: _read_authored_network(run_id, runner) for run_id in body.runs}
+    validate_declared_measures(body.measures, [held.framework for held in authored.values()])
     readings = []
     for run_id in body.runs:
-        measures, framework = _read_run_measures(run_id, body, runner)
         view = views[run_id]
         readings.append(
             RunReading(
                 run=_build_run_resource(view.run, view.latest_attempt),
-                framework=framework,
-                measures=measures,
+                framework=authored[run_id].framework_name,
+                measures=_read_run_measures(run_id, body, runner, authored[run_id]),
                 derived_values=_calculate_run_derived_values(run_id, runner, projects, live_limits),
             )
         )

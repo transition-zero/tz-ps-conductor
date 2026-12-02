@@ -598,7 +598,7 @@ test("5 global constraints show no All link", async () => {
 	).not.toBeInTheDocument();
 });
 
-test("each global row and Open table go to the global constraints table", async () => {
+test("each global row goes to the global constraints table, and Open table to the custom one", async () => {
 	// Arrange
 	globals = [global("CO2 cap")];
 
@@ -609,6 +609,19 @@ test("each global row and Open table go to the global constraints table", async 
 	const row = (await section("Global")).getByRole("link");
 	expect(hrefOf(row)).toBe(`${NETWORK}/components/global_constraints`);
 	const open = (await card()).getByRole("link", { name: "Open table" });
+	expect(hrefOf(open)).toBe(`${NETWORK}/components/custom_constraints`);
+});
+
+test("Open table goes to the global constraints table where the framework takes no custom ones", async () => {
+	// Arrange
+	globals = [global("CO2 cap")];
+	supports = false;
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const open = await (await card()).findByRole("link", { name: "Open table" });
 	expect(hrefOf(open)).toBe(`${NETWORK}/components/global_constraints`);
 });
 
@@ -686,7 +699,7 @@ test("Try again reads the global constraints again", async () => {
 	expect(await (await section("Global")).findByText("CO2 cap")).toBeVisible();
 });
 
-test("a framework that does not declare global constraints is never asked for them, and has no Global section or Open table", async () => {
+test("a framework that does not declare global constraints is never asked for them, has no Global section, and opens the custom table", async () => {
 	// Arrange
 	declared = ["nodes", "techs"];
 	current.framework = "calliope";
@@ -705,9 +718,9 @@ test("a framework that does not declare global constraints is never asked for th
 	);
 	expect(body.queryByRole("list", { name: "Global" })).not.toBeInTheDocument();
 	expect(body.queryByText("No global constraints.")).not.toBeInTheDocument();
-	expect(
-		body.queryByRole("link", { name: "Open table" }),
-	).not.toBeInTheDocument();
+	expect(hrefOf(body.getByRole("link", { name: "Open table" }))).toBe(
+		`${NETWORK}/components/custom_constraints`,
+	);
 	expect(globalReads).toHaveLength(0);
 });
 
@@ -736,7 +749,9 @@ test("an earlier version reads its own global constraints, and its links keep th
 	const all = await body.findByRole("link", { name: "All 6" });
 	const table = `${NETWORK}/versions/v3/components/global_constraints`;
 	expect(hrefOf(all)).toBe(table);
-	expect(hrefOf(body.getByRole("link", { name: "Open table" }))).toBe(table);
+	expect(hrefOf(body.getByRole("link", { name: "Open table" }))).toBe(
+		`${NETWORK}/versions/v3/components/custom_constraints`,
+	);
 	expect(
 		hrefOf((await section("Global")).getAllByRole("link")[0] as HTMLElement),
 	).toBe(table);
@@ -878,6 +893,39 @@ test("a failed refresh over an empty global read shows the error, not No constra
 	expect(await body.findByText("The store is down.")).toBeVisible();
 	expect(body.getByRole("button", { name: "Try again" })).toBeVisible();
 	expect(body.queryByText("No constraints.")).not.toBeInTheDocument();
+});
+
+test("Open table waits for the framework's answer, so it never first leads to the global table", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	globals = [global("CO2 cap")];
+	server.use(
+		getGetFrameworkMockHandler(async ({ params }) => {
+			await held;
+			return {
+				name: String(params.framework),
+				version: null,
+				revision: "r1",
+				component_type_count: 0,
+				supports_constraints: true,
+			};
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	const body = await card();
+	await (await section("Global")).findByRole("link");
+	expect(body.queryByRole("link", { name: "Open table" })).toBeNull();
+
+	// Act
+	release();
+
+	// Assert
+	expect(hrefOf(await body.findByRole("link", { name: "Open table" }))).toBe(
+		`${NETWORK}/components/custom_constraints`,
+	);
 });
 
 test("no Global heading shows while the framework's types load, nor after for a framework without them", async () => {

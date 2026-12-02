@@ -11,9 +11,10 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_models import AttributeFailure
+from tz_ps_models import AttributeFailure, ComponentModel, ComponentType, NetworkNoSeries
 
-from tz_ps_conductor.errors import InvalidComponentAttributesError
+from tz_ps_conductor import Network
+from tz_ps_conductor.errors import ComponentNotFoundError, InvalidComponentAttributesError
 from tz_ps_http.errors import ComponentNameReservedError
 
 _RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
@@ -39,6 +40,19 @@ def validate_no_series(attributes: Mapping[str, Any], described: str) -> None:
             + " hold a series",
             failures,
         )
+
+
+def get_held_component(
+    network: Network | NetworkNoSeries, declared: ComponentType, component_name: str
+) -> ComponentModel:
+    """Matched among the type's components rather than by key, so a component stored
+    under another casing of the type is found, as the listing finds it."""
+    for component in network.list_components(declared.name):
+        if component.name == component_name:
+            return component
+    raise ComponentNotFoundError(
+        f"network {network.name!r} holds no {declared.name} {component_name!r}"
+    )
 
 
 def list_numbers_json_cannot_carry(attributes: Mapping[str, Any]) -> list[AttributeFailure]:

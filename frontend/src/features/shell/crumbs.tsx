@@ -527,7 +527,7 @@ function DraftBlock({
 				</div>
 				{staleLine !== undefined && (
 					<p className="ps-4.5 pe-2 pb-2 text-sm text-muted-foreground">
-						{t`Re-apply them on the newer version, or discard them.`}
+						{t`Move them to the latest version, or discard them.`}
 					</p>
 				)}
 				<div className="flex items-center gap-1 ps-4.5">
@@ -537,8 +537,8 @@ function DraftBlock({
 							className="h-8 w-auto border bg-card px-2.5"
 						>
 							{number === undefined
-								? t`Re-apply on the new version`
-								: t`Re-apply on v${number}`}
+								? t`Move changes to the latest version`
+								: t`Move changes to v${number}`}
 						</DropdownMenuItem>
 					)}
 					<DropdownMenuItem
@@ -586,7 +586,7 @@ export function VersionBadge({
 	);
 	const number = readOnly?.version_number ?? current.data?.version_number;
 	const locked = readOnly !== null && keepsHistory;
-	// A stale draft's chip is drawn without the number, so Re-apply and Discard stay
+	// A stale draft's chip is drawn without the number, so Move changes and Discard stay
 	// within reach while the version cannot be read.
 	if (number === undefined && !stale) return null;
 	const shown = number === undefined ? undefined : i18n.number(number);
@@ -624,8 +624,8 @@ export function VersionBadge({
 			? t`V${shown} · ${title}`
 			: stale
 				? staleOn === undefined
-					? t`Stale`
-					: t`V${staleOn} · Stale`
+					? t`Draft behind`
+					: t`V${staleOn} · Draft behind`
 				: count > 0
 					? t`V${shown} · Draft · ${short}`
 					: t`V${shown}`;
@@ -637,11 +637,7 @@ export function VersionBadge({
 			label={
 				locked
 					? t`${chip}, read-only, open versions`
-					: stale && title === undefined
-						? t`${chip} draft, open versions`
-						: stale
-							? t`${chip}, stale draft, open versions`
-							: t`${chip}, open versions`
+					: t`${chip}, open versions`
 			}
 			title={
 				title ??
