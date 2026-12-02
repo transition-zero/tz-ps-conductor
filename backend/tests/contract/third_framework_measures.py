@@ -319,7 +319,7 @@ def test_a_derived_value_on_a_third_framework_refuses_a_measure_only_pypsa_decla
     problems = _check(client, "revenue(Generator)")
 
     # Assert
-    assert problems == [f"{_STAND_IN} has no prices, so `revenue` isn't available."]
+    assert problems == [f"`revenue` is not a function or a measure of a {_STAND_IN} network."]
 
 
 def test_a_derived_value_on_a_third_framework_calculates_its_own_measure(
@@ -517,7 +517,9 @@ def test_a_third_framework_has_no_capacity_factor_before_it_declares_what_that_r
 
     # Assert
     assert "capacity_factor" not in [held["name"] for held in served["built_ins"]]
-    assert problems == [f"`capacity_factor` isn't available on {_STAND_IN}."]
+    assert problems == [
+        f"`capacity_factor` is not a function or a measure of a {_STAND_IN} network."
+    ]
     (result,) = answer["derived_values"]
     assert result["value"] is None
     assert result["problem"] is not None

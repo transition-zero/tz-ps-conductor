@@ -22,8 +22,6 @@ class Measure:
     is_over_time: bool
     is_money: bool = False
     """Weighted over time as the objective is, rather than as energy."""
-    is_priced: bool = False
-    """Worked out from prices, so a framework that reports none cannot provide it."""
     is_per_component: bool = True
     """False for one number for the whole run."""
     component_types: frozenset[str] | None = None
@@ -53,7 +51,6 @@ class Measure:
             "unit": self.unit,
             "is_over_time": self.is_over_time,
             "is_money": self.is_money,
-            "is_priced": self.is_priced,
             "is_per_component": self.is_per_component,
             "component_types": (
                 None if self.component_types is None else sorted(self.component_types)

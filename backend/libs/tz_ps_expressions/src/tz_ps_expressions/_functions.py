@@ -19,6 +19,9 @@ _GROUP_FLAGS = {
 
 _UNITLESS = "unitless"
 
+OBJECTIVE = "objective"
+"""The one language function that only a solve gives."""
+
 _ARITY_MESSAGES = {(0, 0): "no_arguments", (1, 1): "arguments", (2, 3): "where_arguments"}
 
 
@@ -68,13 +71,10 @@ def find_function(name: str) -> FunctionSignature | None:
 
 
 def list_functions(group: str) -> frozenset[str]:
-    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional``,
-    ``run_level`` or ``results``, the measures and built-ins a framework provides."""
-    table = _load_table()
-    if group == "results":
-        return frozenset(table["results"])
+    """``group`` is ``collapsing``, ``inputs_only``, ``elementwise``, ``conditional`` or
+    ``run_level``."""
     flag = _GROUP_FLAGS[group]
-    return frozenset(name for name, held in table["functions"].items() if held[flag])
+    return frozenset(name for name, held in _load_table()["functions"].items() if held[flag])
 
 
 def list_run_level_built_ins(money_unit: str) -> tuple[Measure, ...]:
@@ -82,7 +82,7 @@ def list_run_level_built_ins(money_unit: str) -> tuple[Measure, ...]:
     units; the check and the calculation read them as the language's functions."""
     return (
         _build_run_level("total_timestep_weight", _UNITLESS),
-        _build_run_level("objective", money_unit),
+        _build_run_level(OBJECTIVE, money_unit),
     )
 
 

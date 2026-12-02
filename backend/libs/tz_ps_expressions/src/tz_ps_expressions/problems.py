@@ -35,7 +35,7 @@ from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 
 def list_constraint_problems(
-    constraints: Sequence[CustomConstraint], lookup: ConstraintLookup
+    constraints: Sequence[CustomConstraint], lookup: ConstraintLookup, framework: Framework
 ) -> list[ConstraintProblem]:
     """Every problem of each constraint, warnings included, raising nothing for a problem."""
     problems: list[ConstraintProblem] = []
@@ -45,7 +45,8 @@ def list_constraint_problems(
         except ConstraintSyntaxError as refusal:
             problems.append(_build_refusal(index, constraint.name, refusal))
             continue
-        problems += _build_named(index, constraint.name, list_form_problems(parsed, lookup))
+        found = list_form_problems(parsed, lookup, framework)
+        problems += _build_named(index, constraint.name, found)
     return problems
 
 
@@ -67,7 +68,7 @@ def list_derived_value_problems(
 
 
 def list_form_problems(
-    parsed: ParsedConstraint, lookup: ConstraintLookup
+    parsed: ParsedConstraint, lookup: ConstraintLookup, framework: Framework
 ) -> list[ExpressionProblem]:
     """Errors in names and filters first; then the first kind or shape refusal; then what
     the network shows about each reference."""
@@ -76,7 +77,7 @@ def list_form_problems(
     if errors:
         return errors
     try:
-        build_constraint_shape(parsed, lookup)
+        build_constraint_shape(parsed, lookup, framework)
     except ConstraintCheckError as refusal:
         return [ExpressionProblem(refusal.message, refusal.position, refusal.end)]
     return _list_matched_problems(held, lookup)
@@ -113,7 +114,7 @@ def list_derived_form_problems(
 
 
 def list_quantity_match_counts(
-    constraints: Sequence[CustomConstraint], lookup: ConstraintLookup
+    constraints: Sequence[CustomConstraint], lookup: ConstraintLookup, framework: Framework
 ) -> list[QuantityMatchCount]:
     """How many components each quantity matches, in the order the quantities are written.
     Nothing for a constraint with an error, since what it names may not resolve."""
@@ -123,7 +124,7 @@ def list_quantity_match_counts(
             parsed = parse_constraint(constraint.expression)
         except ConstraintSyntaxError:
             continue
-        if _holds_an_error(list_form_problems(parsed, lookup)):
+        if _holds_an_error(list_form_problems(parsed, lookup, framework)):
             continue
         counts += _list_counts(index, constraint.name, parsed, lookup)
     return counts

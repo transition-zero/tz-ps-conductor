@@ -6,8 +6,8 @@ import {
 	type Shape,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import {
-	isInGroup,
 	listLanguageFunctions,
+	OBJECTIVE,
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
@@ -719,6 +719,9 @@ function fieldIn(
 	);
 }
 
+// shapeOf keeps the shape alone, so a refusal's framework name is never read.
+const UNREAD_FRAMEWORK = "";
+
 /** Whether a formula reads what only a solve writes: an output attribute or a measure. */
 export function readsResults(
 	expression: string,
@@ -728,7 +731,7 @@ export function readsResults(
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
-			return !language.has(resolved) || isInGroup("results", resolved);
+			return !language.has(resolved) || resolved === OBJECTIVE;
 		}) ||
 		namedReferences(expression).some(({ type, step, attribute }) =>
 			(step === undefined
@@ -763,6 +766,7 @@ export function shapeOf(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): Shape | undefined {
 	const checked = checkDerived(
 		expression,
@@ -783,9 +787,11 @@ export function shapeOf(
 				measure && {
 					overTime: measure.dimensions.includes("time"),
 					componentTypes: measure.component_types ?? undefined,
+					isBuiltIn: builtIns.has(name),
 				}
 			);
 		},
+		UNREAD_FRAMEWORK,
 	);
 	return "shape" in checked ? checked.shape : undefined;
 }
@@ -803,8 +809,9 @@ export function formulaChoice(
 	formula: Formula,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): ValueChoice | undefined {
-	const shape = shapeOf(formula.expression, descriptions, measures);
+	const shape = shapeOf(formula.expression, descriptions, measures, builtIns);
 	return (
 		shape && {
 			label: formula.name,
@@ -827,6 +834,7 @@ export function valueChoices(
 	type: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
 ): ValueGroup[] {
@@ -896,7 +904,7 @@ export function valueChoices(
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
 	const names = measures.map(({ name }) => name);
 	const checked = (label: string, formula: Formula, result: boolean) => {
-		const choice = formulaChoice(formula, descriptions, measures);
+		const choice = formulaChoice(formula, descriptions, measures, builtIns);
 		return choice &&
 			(solved || !result) &&
 			readsKnown(formula.expression, descriptions, names)

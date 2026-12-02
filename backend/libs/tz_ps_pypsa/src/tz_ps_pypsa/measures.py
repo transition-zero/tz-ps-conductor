@@ -104,7 +104,6 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        is_priced=True,
     ),
     Measure(
         name="congestion_rent",
@@ -114,7 +113,6 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        is_priced=True,
         component_types=frozenset({"Line"}),
     ),
     Measure(
@@ -125,7 +123,6 @@ MEASURES = (
         ),
         unit=_CURRENCY_PER_MEGAWATT_HOUR,
         is_over_time=False,
-        is_priced=True,
         component_types=frozenset({"Bus"}),
     ),
 )

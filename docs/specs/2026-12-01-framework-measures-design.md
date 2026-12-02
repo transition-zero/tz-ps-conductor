@@ -111,3 +111,7 @@ Links are pinned to `578e4c8d3`.
 | A failed backfill is retried when the solver's revision or the declarations change, and not otherwise | The backfill's own test, at `list_missing_measures` |
 | The SDK's check agrees with the server's | The shared grammar cases in `contracts/grammar`, run by both |
 | `tz_ps_expressions` names no framework | A test that fails on a framework's name as a string in the package |
+
+## What a part leaves to later parts
+
+- **A built-in a framework declares but cannot describe** (#2888). Python refuses it in a derived value as `not_yet`, and in a constraint as `measure`. The SDK never sees it, because the catalogue leaves it out, so it refuses it as `unknown_function`. Not taken: serving a built-in no derived value can use, which changes the catalogue.

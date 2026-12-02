@@ -82,7 +82,7 @@ def list_constraint_problems(
     lookup = _find_constraint_lookup(model)
     if lookup is None:
         return tz_ps_expressions.list_syntax_problems(constraints)
-    return tz_ps_expressions.list_constraint_problems(constraints, lookup)
+    return tz_ps_expressions.list_constraint_problems(constraints, lookup, model.framework)
 
 
 def list_derived_value_problems(
@@ -202,7 +202,7 @@ def _list_match_counts(
     lookup = None if not constraints else _find_constraint_lookup(model)
     if lookup is None:
         return []
-    return tz_ps_expressions.list_quantity_match_counts(constraints, lookup)
+    return tz_ps_expressions.list_quantity_match_counts(constraints, lookup, model.framework)
 
 
 def _find_constraint_lookup(model: NetworkModel) -> ConstraintLookup | None:

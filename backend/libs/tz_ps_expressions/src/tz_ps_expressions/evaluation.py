@@ -22,6 +22,7 @@ from tz_ps_models.expressions import (
     Weighting,
 )
 
+from tz_ps_expressions import _functions
 from tz_ps_expressions._built_ins import (
     CAPACITY_FACTOR,
     OPTIMAL_CAPACITY,
@@ -244,7 +245,7 @@ class _Calculation:
             case "total_timestep_weight":
                 total = float(self._build_energy_weighting().sum())
                 return _build_scalar(total, is_held=True)
-            case "objective":
+            case _functions.OBJECTIVE:
                 objective = self._source.objective
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
             case "where":

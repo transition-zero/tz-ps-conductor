@@ -4,11 +4,9 @@ import json
 from typing import Any
 
 import pytest
-from tz_ps_calliope import CalliopeFramework
 from tz_ps_expressions import (
     ConstraintCheckError,
     build_derived_shape,
-    list_built_ins,
     parse_derived_value,
 )
 from tz_ps_expressions import _functions as functions
@@ -58,21 +56,12 @@ def test_the_table_names_each_language_function_and_no_other() -> None:
     assert set(table["functions"]) == LANGUAGE_FUNCTIONS
 
 
-def test_the_table_lists_as_results_every_declared_measure_and_built_in_and_objective() -> None:
-    # Arrange
-    frameworks = (PyPSAFramework(), CalliopeFramework())
-    declared = {
-        measure.name
-        for framework in frameworks
-        for measure in (*framework.measures, *list_built_ins(framework))
-    }
-    named = [*declared, "objective"]
-
+def test_the_table_names_no_measure() -> None:
     # Act
-    results = json.loads(TABLE.read_text(encoding="utf-8"))["results"]
+    table = json.loads(TABLE.read_text(encoding="utf-8"))
 
     # Assert
-    assert sorted(results) == sorted(named)
+    assert set(table) == {"functions", "aliases"}
 
 
 @pytest.mark.parametrize("name", sorted(LANGUAGE_FUNCTIONS))
