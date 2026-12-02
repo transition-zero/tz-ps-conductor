@@ -85,7 +85,11 @@ class WorkflowRunStore(Protocol):
         - key seen, same ``request`` — the run the key holds, however it ended, and no second
           run. It is answered before the guard above, so a retry of a stored workflow's start
           is not refused as a second live run.
-        - key seen, different ``request`` — raises IdempotencyConflictError."""
+        - key seen, different ``request`` — raises IdempotencyConflictError.
+
+        The live run can end between a refused write and the read of what refused it,
+        which leaves the workflow free. The run is then written, rather than refused for
+        a run that has ended."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...
