@@ -302,9 +302,9 @@ test("updates N to the next nightly through the public feed, downloading only th
 	record("public", next, downloaded);
 	expect(downloaded).toBeGreaterThan(0);
 	expect(downloaded).toBeLessThan(next.size);
-	expect(github?.requests.some((request) => request.sentAuthorization)).toBe(
-		false,
-	);
+	const requests = github?.requests ?? [];
+	expect(requests.length).toBeGreaterThan(0);
+	expect(requests.every((request) => !request.sentAuthorization)).toBe(true);
 	const relaunched = await launch(updated, {});
 	expect(await relaunched.app.evaluate(({ app }) => app.getVersion())).toBe(
 		next.version,

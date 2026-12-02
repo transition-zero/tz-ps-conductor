@@ -707,7 +707,7 @@ test("never runs gh and sends no Authorization header, through the feed or on ma
 		PATH: process.env.PATH,
 		GH_TOKEN: process.env.GH_TOKEN,
 	};
-	process.env.PATH = `${gh.directory}${path.delimiter}${process.env.PATH}`;
+	process.env.PATH = `${gh.directory}${path.delimiter}${process.env.PATH ?? ""}`;
 	process.env.GH_TOKEN = TOKEN;
 	const updater = realUpdater();
 	const checks = {
