@@ -35,10 +35,9 @@ from tz_ps_http.mcp.errors import NoRoomForLogError
 from tz_ps_http.mcp.tool_support import (
     CREATES,
     MAX_FOLLOW_UP_SECONDS,
-    MAX_RESPONSE_BYTES,
     READ_ONLY,
+    ResponseCap,
     build_result,
-    build_result_within_cap,
     calculate_next_offset,
     calculate_response_bytes,
     raise_refusals_as_tool_errors,
@@ -113,7 +112,7 @@ class RunPage(TypedDict):
     runs: list[RunState]
 
 
-def add_run_tools(server: MCPServer) -> None:
+def add_run_tools(server: MCPServer, cap: ResponseCap) -> None:
     methods = cast(
         "type[StrEnum]",
         StrEnum(
@@ -196,14 +195,14 @@ def add_run_tools(server: MCPServer) -> None:
         def read_followed_run() -> CallToolResult:
             followed = _build_followed_run(runner, run_id, None, view)
             # The page takes the place of the null the run was measured with.
-            room = MAX_RESPONSE_BYTES - calculate_response_bytes(followed) + len("null")
+            room = cap.max_bytes - calculate_response_bytes(followed) + len("null")
             followed["log"] = _read_log_page(
                 runner, run_id, log_limit, log_after, log_attempt, min(MAX_LOG_BYTES, room)
             )
             # A page always keeps one line, so it can be larger than the room it was given.
-            is_over = calculate_response_bytes(followed) > MAX_RESPONSE_BYTES
+            is_over = calculate_response_bytes(followed) > cap.max_bytes
             if followed["log"] is not None and is_over:
-                raise NoRoomForLogError(run_id, MAX_RESPONSE_BYTES)
+                raise NoRoomForLogError(run_id, cap.max_bytes)
             return build_result(followed)
 
         return await read_within(MAX_FOLLOW_UP_SECONDS, read_followed_run)
@@ -246,7 +245,7 @@ def add_run_tools(server: MCPServer) -> None:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_result_within_cap(build_page, len(views))
+            return cap.build_result_within_cap(build_page, len(views))
 
     @server.tool(annotations=_CANCELS)
     def cancel_run(run_id: str) -> FollowedRun:

@@ -380,7 +380,7 @@ def test_a_later_read_still_running_when_the_wait_ends_answers_the_read_before_i
 
 
 def test_list_runs_answers_only_the_runs_whose_page_fits_the_byte_cap(
-    call_tool: CallTool, three_node: str, monkeypatch: pytest.MonkeyPatch
+    call_tool: CallTool, three_node: str
 ) -> None:
     # Arrange
     for _ in range(2):
@@ -392,11 +392,12 @@ def test_list_runs_answers_only_the_runs_whose_page_fits_the_byte_cap(
     cap = (
         tool_support.calculate_response_bytes(one) + tool_support.calculate_response_bytes(both)
     ) // 2
-    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
 
     # Act
-    first = _content(call_tool("list_runs", _NETWORK))
-    second = _content(call_tool("list_runs", {**_NETWORK, "offset": first["next_offset"]}))
+    first = _content(call_tool("list_runs", _NETWORK, max_response_bytes=cap))
+    second = _content(
+        call_tool("list_runs", {**_NETWORK, "offset": first["next_offset"]}, max_response_bytes=cap)
+    )
 
     # Assert
     assert len(both["runs"]) == 2
@@ -562,7 +563,6 @@ def test_a_run_and_its_log_page_together_fit_the_byte_cap(
     call_tool: CallTool,
     three_node: str,
     solve: Callable[..., Any],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     run_id = solve(three_node)["run_id"]
@@ -572,10 +572,9 @@ def test_a_run_and_its_log_page_together_fit_the_byte_cap(
     cap = (
         tool_support.calculate_response_bytes(alone) + tool_support.calculate_response_bytes(whole)
     ) // 2
-    monkeypatch.setattr(run_tools, "MAX_RESPONSE_BYTES", cap)
 
     # Act
-    capped = _content(call_tool("get_run", arguments))
+    capped = _content(call_tool("get_run", arguments, max_response_bytes=cap))
 
     # Assert
     assert tool_support.calculate_response_bytes(capped) <= cap
@@ -588,18 +587,19 @@ def test_get_run_refuses_a_log_page_the_run_s_own_state_leaves_no_room_for(
     call_tool: CallTool,
     three_node: str,
     solve: Callable[..., Any],
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
     run_id = solve(three_node)["run_id"]
     alone = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
-    monkeypatch.setattr(
-        run_tools, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(alone) + 50
-    )
+    cap = tool_support.calculate_response_bytes(alone) + 50
 
     # Act
-    refused = call_tool("get_run", {"run_id": run_id, "log_after": 0, "log_limit": 10})
-    without_its_log = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
+    refused = call_tool(
+        "get_run", {"run_id": run_id, "log_after": 0, "log_limit": 10}, max_response_bytes=cap
+    )
+    without_its_log = _content(
+        call_tool("get_run", {"run_id": run_id, "log_limit": 0}, max_response_bytes=cap)
+    )
 
     # Assert
     assert refused.is_error

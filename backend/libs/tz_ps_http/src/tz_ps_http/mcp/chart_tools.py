@@ -26,8 +26,8 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
-    MAX_RESPONSE_BYTES,
     READ_ONLY,
+    ResponseCap,
     as_expected_version,
     build_result,
     calculate_response_bytes,
@@ -77,7 +77,7 @@ def build_chart_apps(view_html: str) -> Apps:
     return apps
 
 
-def add_chart_tools(server: MCPServer, *, has_view: bool) -> None:
+def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> None:
     """``has_view`` False is a server that holds no view file: the same tool, with no view."""
 
     @server.tool(
@@ -147,9 +147,9 @@ def add_chart_tools(server: MCPServer, *, has_view: bool) -> None:
                 "carriers": _list_carriers(owner, network, record.framework_name, grouped),
             }
             size = calculate_response_bytes(data)
-            if size > MAX_RESPONSE_BYTES:
+            if size > cap.max_bytes:
                 raise McpError(
-                    f"the chart's numbers are {size} bytes, over the {MAX_RESPONSE_BYTES} a "
+                    f"the chart's numbers are {size} bytes, over the {cap.max_bytes} a "
                     "response may hold; send a smaller max_points or fewer group_by keys"
                 )
         return build_result(data)

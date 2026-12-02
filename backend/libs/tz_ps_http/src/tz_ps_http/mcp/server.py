@@ -53,6 +53,7 @@ from tz_ps_http.component_checks import (
     validate_no_series,
 )
 from tz_ps_http.mcp.chart_tools import add_chart_tools, build_chart_apps
+from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
@@ -70,9 +71,9 @@ from tz_ps_http.mcp.tool_support import (
     CREATES,
     READ_ONLY,
     REPLACES,
+    ResponseCap,
     SavedVersion,
     as_expected_version,
-    build_result_within_cap,
     build_saved_version,
     build_version_note,
     calculate_next_offset,
@@ -102,10 +103,11 @@ _ENDED_IMPORTS = frozenset({ImportStatus.SUCCEEDED, ImportStatus.FAILED, ImportS
 @dataclass(frozen=True)
 class McpSettings:
     """``import_folder`` is the one folder a tool reads a file from, and ``export_folder``
-    the one it writes an export to."""
+    the one it writes an export to. ``max_response_bytes`` is ``mcp.max_response_bytes``."""
 
     import_folder: Path
     export_folder: Path
+    max_response_bytes: int = DEFAULT_MAX_RESPONSE_BYTES
     chart_view: str | None = None
     """PROTOTYPE: the HTML of the view show_chart binds, or None for no view."""
 
@@ -225,7 +227,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         instructions=_build_instructions(settings),
         extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
     )
-    add_chart_tools(server, has_view=settings.chart_view is not None)
+    cap = ResponseCap(settings.max_response_bytes)
+    add_chart_tools(server, cap, has_view=settings.chart_view is not None)
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),
@@ -324,7 +327,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_result_within_cap(build_page, len(bodies))
+            return cap.build_result_within_cap(build_page, len(bodies))
 
     @server.tool(annotations=READ_ONLY)
     def summarise_series(
@@ -378,7 +381,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_result_within_cap(build_page, len(listed))
+            return cap.build_result_within_cap(build_page, len(listed))
 
     @server.tool(annotations=CREATES)
     def create_project(name: str, description: str = "") -> CreatedProject:
@@ -628,8 +631,8 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
 
     add_edit_tools(server)
     add_version_tools(server)
-    add_run_tools(server)
-    add_result_tools(server)
+    add_run_tools(server, cap)
+    add_result_tools(server, cap)
     add_export_tools(server, settings.export_folder)
     return server
 

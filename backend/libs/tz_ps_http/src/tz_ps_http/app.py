@@ -972,6 +972,7 @@ def _build_mcp_settings() -> McpSettings:
     return McpSettings(
         import_folder=import_folder,
         export_folder=export_folder,
+        max_response_bytes=config.max_response_bytes,
         chart_view=None if view is None else Path(view).expanduser().read_text(encoding="utf-8"),
     )
 
