@@ -1,13 +1,11 @@
 name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
-# in two parts of six shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
+# in two parts of ten shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
 # PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main, and
 # nightly-release.yml for the nightly, so the two cannot drift apart.
 #
-# Every shard count below holds its Linux job under 10 minutes, measured from the check
-# runs of a pull request. A lower count puts that job back over, because the time a job
-# takes is its 1 minute of setup plus its share of the suite.
+# Each shard count below keeps its Linux job under 10 minutes.
 #
 # The Calliope tests run in a shard of their own, `calliope`, and only on the
 # `calliope_python` leg (owner, 2026-10-26). Every other job installs no Calliope and
@@ -76,7 +74,7 @@ jobs:
         # A runner has two cores, so a suite splits across runners rather than workers.
         # The Mac runs one job at a time, where a split only queues. --shard is defined
         # in conftest.py.
-        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]') }}
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
