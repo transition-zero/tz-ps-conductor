@@ -182,6 +182,9 @@ jobs:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
       macos: ${{ needs.mac.outputs.online == 'true' }}
+      # Follows the ref, not dry_run: a dry run from main signs and notarizes without
+      # publishing, so signing can be tested before a release.
+      sign: ${{ github.ref == 'refs/heads/main' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
