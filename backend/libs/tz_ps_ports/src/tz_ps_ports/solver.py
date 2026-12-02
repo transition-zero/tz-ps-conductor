@@ -294,6 +294,13 @@ so nothing about the machine travels with a solve call.
 class MeasuresWriter(Protocol):
     """A solver that can work out measures of a network it solved before."""
 
+    @property
+    def measures_revision(self) -> str:
+        """Changed whenever how this solver works out a measure changes, so the measures
+        backfill tries again each measure it could not work out under another. Empty only
+        for a solver that cannot work out measures, which the backfill then leaves out."""
+        ...
+
     def write_measures(self, request: MeasuresRequest) -> None:
         """Compute ``request.measures`` off the solved network the handover's topology and
         series hold, with the framework's own calculation, and write them, alone, into the
