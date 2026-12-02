@@ -117,6 +117,8 @@ export interface ChartProps extends PanelProps {
 	 * counts every facet, drawn or not.
 	 */
 	facets?: { panels: readonly ChartFacet[]; total: number };
+	/** A time chart shows it under the overview strip, beside Reset zoom. */
+	caption?: string;
 }
 
 export interface ChartPanelProps extends PanelProps {

@@ -1126,6 +1126,9 @@ test("with localStorage throwing, a network's page and the palette open with no 
 	await waitFor(() => expect(groups()).toContain("Projects"));
 	expect(groups()).not.toContain("Recent");
 	expect(write.mock.calls.filter(([key]) => key === RECENT)).toEqual([]);
+	// Before the stores reset after each test, which writes to storage.
+	read.mockRestore();
+	write.mockRestore();
 });
 
 function remember(...names: string[]) {

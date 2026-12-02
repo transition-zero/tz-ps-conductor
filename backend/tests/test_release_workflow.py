@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
+from tz_ps_testing.paths import REPOSITORY
 
 _WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
 _BUILD_WHEEL = "./.github/workflows/build-wheel.yml"
@@ -98,18 +99,10 @@ def test_a_dry_run_releases_nothing(workflow: str) -> None:
         assert "!inputs.dry_run" in _compact(jobs[name].get("if"))
 
 
-@pytest.mark.parametrize(
-    ("workflow", "guard"),
-    [
-        (
-            "release.yml",
-            "${{!inputs.dry_run&&inputs.prerelease=='none'&&github.ref!='refs/heads/main'}}",
-        ),
-        ("nightly-release.yml", "${{!inputs.dry_run&&github.ref!='refs/heads/main'}}"),
-    ],
-)
-def test_a_real_release_is_refused_off_main(workflow: str, guard: str) -> None:
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_every_publishing_run_pre_releases_included_is_refused_off_main(workflow: str) -> None:
     jobs = _load(workflow)["jobs"]
+    guard = "${{!inputs.dry_run&&github.ref!='refs/heads/main'}}"
     guarded = {
         name
         for name, job in jobs.items()
@@ -389,7 +382,7 @@ def test_the_site_is_built_under_the_repository_path_against_the_configured_api(
     job, index = _site_build(_load("deploy-pages.yml")["jobs"])
     build = job["steps"][index]
 
-    assert build["env"]["VITE_BASE_PATH"] == "/tz-ps-composer/"
+    assert build["env"]["VITE_BASE_PATH"] == "/tz-ps-conductor/"
     assert _compact(build["env"]["PAGES_API_BASE_URL"]) == "${{vars.PAGES_API_BASE_URL}}"
     assert 'VITE_API_BASE_URL="$PAGES_API_BASE_URL"' in build["run"]
 
@@ -530,14 +523,48 @@ def _desktop_caller(jobs: dict[str, Any]) -> str:
     return named[0]
 
 
+_DESKTOP_BUILD = "./.github/actions/desktop-build"
+_SIGNING_SECRETS = [
+    "CSC_LINK",
+    "CSC_KEY_PASSWORD",
+    "APPLE_ID",
+    "APPLE_APP_SPECIFIC_PASSWORD",
+    "APPLE_TEAM_ID",
+]
+
+
 def _package_job() -> dict[str, Any]:
     job: dict[str, Any] = _load("desktop.yml")["jobs"]["package"]
     return job
 
 
-def _desktop_upload() -> dict[str, Any]:
+def _sign_mac_job() -> dict[str, Any]:
+    job: dict[str, Any] = _load("desktop.yml")["jobs"]["sign-mac"]
+    return job
+
+
+def _desktop_build() -> dict[str, Any]:
+    action: dict[str, Any] = yaml.safe_load(
+        (REPOSITORY / _DESKTOP_BUILD / "action.yml").read_text(encoding="utf-8")
+    )
+    return action
+
+
+def _desktop_build_steps() -> dict[str, Any]:
+    runs: dict[str, Any] = _desktop_build()["runs"]
+    return runs
+
+
+def _build_call(job: dict[str, Any]) -> dict[str, Any]:
+    [call] = _steps_using(job, _DESKTOP_BUILD)
+    return call
+
+
+def _desktop_upload(job: dict[str, Any] | None = None) -> dict[str, Any]:
     uploads = [
-        step for step in _steps_using(_package_job(), "actions/upload-artifact") if "if" not in step
+        step
+        for step in _steps_using(job or _package_job(), "actions/upload-artifact")
+        if "if" not in step
     ]
     assert len(uploads) == 1, uploads
     return uploads[0]
@@ -561,64 +588,163 @@ def test_the_desktop_build_can_be_called_with_the_versions_it_stamps() -> None:
         "version": ("string", True),
         "wheel_version": ("string", True),
         "macos": ("boolean", False),
+        "sign": ("boolean", False),
     }
     assert inputs["macos"]["default"] is True
+    assert inputs["sign"]["default"] is False
 
 
-def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names() -> None:
-    job = _package_job()
+@pytest.mark.parametrize("job", ["package", "sign-mac"])
+def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names(job: str) -> None:
+    built = _load("desktop.yml")["jobs"][job]
+    steps = _desktop_build_steps()
 
-    assert _compact(job["env"]["APP_VERSION"]) == "${{inputs.version}}"
-    assert _compact(job["env"]["WHEEL_VERSION"]) == "${{inputs.wheel_version}}"
-    assert '${WHEEL_VERSION:+--version "$WHEEL_VERSION"}' in _run_line(job, "scripts/payload.ts")
+    assert _compact(built["env"]["APP_VERSION"]) == "${{inputs.version}}"
+    assert _compact(built["env"]["WHEEL_VERSION"]) == "${{inputs.wheel_version}}"
+    assert '${WHEEL_VERSION:+--version "$WHEEL_VERSION"}' in _run_line(steps, "scripts/payload.ts")
     assert '${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"}' in _run_line(
-        job, "pnpm package"
+        steps, "pnpm package"
     )
 
 
-def test_only_a_release_gives_the_desktop_app_its_userpilot_token() -> None:
-    job = _package_job()
+def test_every_step_of_the_shared_desktop_build_runs_in_bash_in_its_subproject() -> None:
+    for step in _desktop_build_steps()["steps"]:
+        if "run" in step:
+            assert step["shell"] == "bash", step["name"]
+            assert step["working-directory"] in {"desktop", "frontend"}, step["name"]
+
+
+@pytest.mark.parametrize("job", ["package", "sign-mac"])
+def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> None:
+    built = _load("desktop.yml")["jobs"][job]
+    steps = _desktop_build_steps()
 
     for workflow in ("release.yml", "nightly-release.yml"):
         jobs = _load(workflow)["jobs"]
         secrets = jobs[_desktop_caller(jobs)]["secrets"]
         assert _compact(secrets["USER_PILOT_TOKEN"]) == "${{secrets.USER_PILOT_TOKEN}}"
-    assert "secrets.USER_PILOT_TOKEN" not in _compact(job["env"])
-    assert _compact(_step_named(job, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
+    assert "secrets.USER_PILOT_TOKEN" not in _compact(built["env"])
+    assert _compact(_build_call(built)["with"]["user_pilot_token"]) == (
         "${{inputs.version!=''&&secrets.USER_PILOT_TOKEN||''}}"
     )
+    assert _compact(_step_named(steps, "Build the installer")["env"]["USER_PILOT_TOKEN"]) == (
+        "${{inputs.user_pilot_token}}"
+    )
     assert '${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"}' in (
-        _run_line(job, "pnpm package")
+        _run_line(steps, "pnpm package")
     )
 
 
-def test_every_desktop_build_reads_the_tz_highs_release_with_its_token() -> None:
+@pytest.mark.parametrize("job", ["package", "sign-mac"])
+def test_every_desktop_build_reads_the_tz_highs_release_with_its_token(job: str) -> None:
     # Arrange
     declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
+    built = _load("desktop.yml")["jobs"][job]
 
     # Act
-    payload_env = _step_named(_package_job(), "Build the payload")["env"]
+    payload_env = _step_named(_desktop_build_steps(), "Build the payload")["env"]
 
     # Assert
     assert declared["TZ_HIGHS_TOKEN"]["required"] is False
-    assert _compact(payload_env["GH_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
+    assert _compact(_build_call(built)["with"]["tz_highs_token"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
+    assert _compact(payload_env["GH_TOKEN"]) == "${{inputs.tz_highs_token}}"
     for workflow in ("release.yml", "nightly-release.yml"):
         jobs = _load(workflow)["jobs"]
         secrets = jobs[_desktop_caller(jobs)]["secrets"]
         assert _compact(secrets["TZ_HIGHS_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
 
 
-def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
+def test_the_matrix_leaves_the_mac_to_the_signing_job_when_signing() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
     assert matrix == _compact(
-        "${{ fromJSON((github.event_name == 'push' || inputs.macos)"
+        "${{ fromJSON(github.event_name == 'push'"
         ' && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
-        " || github.event_name == 'pull_request'"
+        " || (github.event_name == 'pull_request'"
         " && github.event.pull_request.head.repo.full_name == github.repository"
+        " || github.event_name != 'pull_request' && inputs.macos && !inputs.sign)"
         ' && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )
+
+
+def test_only_the_signing_job_names_the_release_environment() -> None:
+    jobs = _load("desktop.yml")["jobs"]
+
+    assert {name: job.get("environment") for name, job in jobs.items() if "environment" in job} == {
+        "sign-mac": "release"
+    }
+
+
+def test_the_signing_job_runs_only_when_a_caller_asks_to_sign_the_mac_app() -> None:
+    jobs = _load("desktop.yml")["jobs"]
+    job = jobs["sign-mac"]
+
+    assert _compact(job["if"]) == "inputs.sign&&inputs.macos"
+    assert _compact(jobs["mac-runner"]["if"]) == "inputs.sign&&inputs.macos"
+    assert _needs(job) == ["mac-runner"]
+    assert job["runs-on"] == ["self-hosted", "macOS", "ARM64"]
+    assert job["timeout-minutes"] == 240
+
+
+def test_only_the_signing_job_reads_the_signing_secrets() -> None:
+    jobs = _load("desktop.yml")["jobs"]
+    call = _build_call(jobs["sign-mac"])
+
+    assert call["with"]["sign"] is True
+    for name in _SIGNING_SECRETS:
+        assert _compact(call["with"][name.lower()]) == f"${{{{secrets.{name}}}}}"
+    for other, job in jobs.items():
+        if other != "sign-mac":
+            for name in _SIGNING_SECRETS:
+                assert f"secrets.{name}" not in _compact(job), (other, name)
+    assert _build_call(_package_job())["with"]["sign"] is False
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_each_publishing_workflow_forwards_the_signing_secrets_by_name(workflow: str) -> None:
+    # A called job reads an environment's secret only when the called workflow declares it
+    # and the caller forwards it by name, as a run on #2873 showed; never `inherit`.
+    declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
+    jobs = _load(workflow)["jobs"]
+    secrets = jobs[_desktop_caller(jobs)]["secrets"]
+
+    assert secrets != "inherit"
+    for name in _SIGNING_SECRETS:
+        assert declared[name]["required"] is False
+        assert _compact(secrets[name]) == f"${{{{secrets.{name}}}}}"
+
+
+def test_the_shared_build_hands_the_signing_secrets_only_to_the_installer_build() -> None:
+    steps = _desktop_build_steps()["steps"]
+    install = _step_named(_desktop_build_steps(), "Build the installer")
+
+    for name in _SIGNING_SECRETS:
+        assert _compact(install["env"][name]) == (
+            f"${{{{inputs.sign=='true'&&inputs.{name.lower()}||''}}}}"
+        )
+        assert [step["name"] for step in steps if f"inputs.{name.lower()}" in _compact(step)] == [
+            "Build the installer"
+        ]
+
+
+def test_the_signing_job_checks_gatekeeper_and_always_removes_its_keychain() -> None:
+    steps = _desktop_build_steps()
+    job = _sign_mac_job()
+    gatekeeper = _step_named(steps, "Check Gatekeeper accepts the notarized app")
+    keychain = _step_named(job, "Remove the intermediate keychain")
+
+    assert gatekeeper["if"] == "inputs.sign == 'true'"
+    assert keychain["if"] == "always()"
+    assert job["steps"].index(keychain) > job["steps"].index(_build_call(job))
+
+
+def test_the_signing_job_uploads_the_signed_mac_app_under_the_name_the_release_takes() -> None:
+    upload = _desktop_upload(_sign_mac_job())
+
+    assert upload["with"]["name"] == "desktop-app-macOS"
+    assert upload["with"]["path"].split() == _DESKTOP_FILES
+    assert upload["with"]["if-no-files-found"] == "error"
 
 
 def test_the_desktop_build_keeps_its_installers_blockmaps_and_update_metadata() -> None:
@@ -633,7 +759,8 @@ def test_the_desktop_build_keeps_its_files_only_once_the_app_passed_its_smoke_te
     smoke = _step_index(job, "--project app")
 
     assert job["steps"].index(_desktop_upload()) > smoke
-    assert _index_named(job, _CHANNEL_CHECK) < smoke
+    assert job["steps"].index(_build_call(job)) < smoke
+    assert _step_named(_desktop_build_steps(), _CHANNEL_CHECK)
 
 
 def test_the_macos_app_is_not_opened_on_the_self_hosted_mac() -> None:
@@ -641,6 +768,7 @@ def test_the_macos_app_is_not_opened_on_the_self_hosted_mac() -> None:
     smoke = job["steps"][_step_index(job, "--project app")]
 
     assert smoke["if"] == "runner.os != 'macOS'"
+    assert "--project app" not in _runs(_sign_mac_job())
 
 
 def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
@@ -649,7 +777,7 @@ def test_the_update_metadata_is_named_for_the_channel_in_the_version() -> None:
     assert config["publish"] == {
         "provider": "github",
         "owner": "transition-zero",
-        "repo": "tz-ps-composer",
+        "repo": "tz-ps-conductor",
         "channel": "${channel}",
     }
 
@@ -682,7 +810,7 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
     github_env.touch()
 
     completed = _run_in(
-        _step_named(_package_job(), _CHANNEL_CHECK)["run"],
+        _step_named(_desktop_build_steps(), _CHANNEL_CHECK)["run"],
         tmp_path,
         {"APP_VERSION": version, "GITHUB_ENV": str(github_env)},
     )
@@ -694,9 +822,12 @@ def test_a_desktop_build_without_update_metadata_for_its_channel_fails(
 
 
 def test_only_a_nightly_copies_its_update_metadata_to_the_latest_names() -> None:
-    step = _step_named(_package_job(), "Copy a nightly's update metadata to the latest names")
+    step = _step_named(
+        _desktop_build_steps(), "Copy a nightly's update metadata to the latest names"
+    )
 
-    assert step["if"] == "env.CHANNEL == 'nightly'"
+    assert "if" not in step
+    assert step["run"].split("\n")[0] == "if [[ $CHANNEL == nightly ]]; then"
 
 
 @pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
@@ -771,6 +902,7 @@ def test_a_release_builds_the_desktop_app_on_every_platform() -> None:
     assert {key: _compact(value) for key, value in call["with"].items()} == {
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
+        "sign": "${{github.ref=='refs/heads/main'}}",
     }
 
 
@@ -783,6 +915,7 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
         "macos": "${{needs.mac.outputs.online=='true'}}",
+        "sign": "${{github.ref=='refs/heads/main'}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
     assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"
@@ -827,6 +960,7 @@ def test_no_pull_request_asks_for_the_self_hosted_mac() -> None:
     assert "macos-self-hosted" not in frontend
     assert "macos-self-hosted" not in backend.values()
     assert "macos-self-hosted" not in pull_request_branch
+    assert "inputs.sign" in _compact(_sign_mac_job()["if"])
 
 
 _BACKEND_TESTS = "./.github/workflows/backend-tests.yml"

@@ -163,6 +163,17 @@ class ProjectHasNetworksError(RuntimeError):
         self.network_count = network_count
 
 
+class ProjectHasWorkflowsError(RuntimeError):
+    """Raised by delete() when a project still has workflows."""
+
+    def __init__(self, name: str, workflow_count: int) -> None:
+        super().__init__(
+            f"project {name!r} still has {workflow_count} workflow(s) and cannot be deleted"
+        )
+        self.name = name
+        self.workflow_count = workflow_count
+
+
 class VersionHasDerivedVersionsError(RuntimeError):
     """Raised by delete_version() when other versions branch from this one.
 

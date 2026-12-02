@@ -57,5 +57,9 @@ person on their own machine, or a deployment behind an identity-aware proxy that
 authenticates for it. Reaching another person's data on a server that is open to more than
 one person is not a report. It is the reason that server must not be open.
 
+A server listening on a loopback address refuses a request whose `Host` is not a loopback
+name, and a change sent from another website, so a report of a way past either check is
+in scope.
+
 A wrong optimisation result is a bug, not a vulnerability. Report it as a normal issue, so
 we can fix it in the open.

@@ -6,6 +6,7 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import { track } from "@/features/product-tips/track";
@@ -80,7 +81,14 @@ export function ProjectMenuDialogs() {
 	const { action, project, onDeleted } = useProjectAction();
 	const queryClient = useQueryClient();
 	const renameProject = useRenameProject();
-	const deleteProject = useDeleteProject();
+	const deleteProject = useDeleteProject({
+		mutation: {
+			onSuccess: (_, deleted) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({ project: deleted.project }),
+				}),
+		},
+	});
 	const refresh = useRefreshLists();
 	const path = getListProjectsQueryKey()[0];
 	const close = () => useProjectAction.setState({ action: null });

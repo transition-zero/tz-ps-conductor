@@ -4,6 +4,7 @@ parquet the warehouse staged, so no number becomes a Python float on the way out
 from __future__ import annotations
 
 import json
+import math
 from collections.abc import Collection, Iterator
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -13,6 +14,7 @@ from tz_ps_models import (
     NetworkRecord,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     TimestepWindow,
     VersionId,
 )
@@ -66,6 +68,20 @@ def build_selection(
         start=window.start,
         stop=window.stop,
     )
+
+
+@dataclass(frozen=True)
+class SummarisedSeries:
+    url_token: str
+    attribute: str
+    component_name: str
+    summary: SeriesSummary
+
+
+@dataclass(frozen=True)
+class SeriesSummaryPage:
+    total: int
+    series: tuple[SummarisedSeries, ...]
 
 
 @dataclass(frozen=True)
@@ -154,6 +170,57 @@ class NetworkSeriesRead:
             )
         finally:
             self.discard()
+
+    def read_summary_page(self, limit: int, offset: int) -> SeriesSummaryPage:
+        """Each series' statistics over its whole length, whatever the window, sorted by url
+        token, attribute and component, and cut to the page. A series two stored spellings
+        of its type both hold is summarised once, as ``_build_winner_clause`` picks it, and
+        one of a type the framework does not declare is left out. No value becomes a Python
+        float but the five each series on the page answers."""
+        import duckdb
+
+        try:
+            with duckdb.connect() as connection:
+                _open_staged_series(connection, self)
+                _create_staged_series_table(
+                    connection, _build_staged_rows(self.index, self.staging.spellings)
+                )
+                found = connection.execute(
+                    _build_summary_query() + " LIMIT ? OFFSET ?", [limit, offset]
+                ).fetchall()
+                total = found[0][-1] if found else _read_summary_count(connection)
+        finally:
+            self.discard()
+        return SeriesSummaryPage(
+            total=total,
+            series=tuple(
+                SummarisedSeries(
+                    url_token,
+                    attribute,
+                    component_name,
+                    SeriesSummary(
+                        length,
+                        non_finite_count,
+                        minimum,
+                        maximum,
+                        _as_finite(mean),
+                        _as_finite(total_of_values),
+                    ),
+                )
+                for (
+                    url_token,
+                    attribute,
+                    component_name,
+                    length,
+                    non_finite_count,
+                    minimum,
+                    maximum,
+                    mean,
+                    total_of_values,
+                    _,
+                ) in found
+            ),
+        )
 
     def discard(self) -> None:
         self.staging.discard()
@@ -269,3 +336,38 @@ def _build_series_query() -> str:
     GROUP BY held.url_token, held.attribute, held.component_name
     ORDER BY held.url_token, held.attribute, held.component_name
     """
+
+
+def _build_summary_query() -> str:
+    """One row per staged series that holds a value, over the values the staged parquet
+    holds. A series the parquet holds no row for is left out, so a count is a length."""
+    from tz_ps_duckdb_filesystem import SERIES_URL
+
+    return f"""
+    SELECT held.url_token, held.attribute, held.component_name,
+        count(*),
+        count(*) FILTER (WHERE NOT isfinite(series.value)),
+        min(series.value) FILTER (WHERE isfinite(series.value)),
+        max(series.value) FILTER (WHERE isfinite(series.value)),
+        avg(series.value) FILTER (WHERE isfinite(series.value)),
+        sum(series.value) FILTER (WHERE isfinite(series.value)),
+        count(*) OVER ()
+    FROM {_STAGED_SERIES_TABLE} AS held
+    JOIN read_parquet('{SERIES_URL}') AS series
+        ON series.component_type = held.component_type
+       AND series.component_name = held.component_name
+       AND series.attribute = held.attribute
+    GROUP BY held.url_token, held.attribute, held.component_name
+    ORDER BY held.url_token, held.attribute, held.component_name
+    """
+
+
+def _read_summary_count(connection: DuckDBPyConnection) -> int:
+    """For a page past the last series, which carries no row to read the count from."""
+    counted = connection.execute(f"SELECT count(*) FROM ({_build_summary_query()})").fetchone()
+    return 0 if counted is None else int(counted[0])
+
+
+def _as_finite(statistic: float | None) -> float | None:
+    """A mean or total of finite values can still overflow to an infinity."""
+    return statistic if statistic is not None and math.isfinite(statistic) else None

@@ -1,7 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link, notFound } from "@tanstack/react-router";
-import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type { ComponentBody } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	createContext,
@@ -24,23 +23,21 @@ import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DraftMark } from "@/features/components/draft-mark";
-import {
-	type OutputColumns,
-	useColumnChoice,
-} from "@/features/components/use-column-choice";
+import { useColumnViews } from "@/features/components/use-column-views";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useTypeSeries } from "@/features/components/use-type-series";
 import {
+	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	defaultColumns,
 	gridFields,
-	inDeclaredOrder,
 	referenceFields,
-	type TypeSeries,
 } from "@/features/components/utils";
+import { ViewPicker } from "@/features/components/view-picker";
 import { type DraftRow, overlayRows } from "@/features/drafts/draft";
 import type { DraftRecord } from "@/features/drafts/record";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useStaleDraft } from "@/features/drafts/use-stale-draft";
 import { useInspector } from "@/features/inspector/use-inspector";
 import {
@@ -54,7 +51,12 @@ import { useMapTable } from "@/features/map/use-map-table";
 import { holdsRow } from "@/features/map/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
-import { typeLabel, typeNoun, typeNounOne } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+	typeNoun,
+	typeNounOne,
+} from "@/features/networks/utils";
 import { placeLink } from "@/features/shell/place-link";
 import { isApiNotFound, problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -76,14 +78,6 @@ type MapTableRow = {
 
 const RowActions = createContext<MapTableRow | null>(null);
 
-const NO_SERIES: TypeSeries = {};
-// The table shows inputs only.
-const NO_OUTPUTS: OutputColumns = {
-	names: new Set(),
-	known: false,
-	inView: false,
-	defaultsFor: () => [],
-};
 const NO_ROWS: ComponentBody[] = [];
 
 const ROW_CLASSES = { "group/row": () => true };
@@ -203,20 +197,27 @@ export function MapTable({
 		[at],
 	);
 	const rows = useQuery({
-		...getListComponentsQueryOptions(project, name, type, { version }),
+		...componentRowsQueryOptions(project, name, type, version),
 		enabled: open,
 	});
 	// Read only while the table is open.
-	const { types, description, typeItems, tokens } = useTypeReferences(
-		open ? "pypsa" : "",
-		type,
-	);
+	const { types, description, typeItems, componentType, tokens } =
+		useTypeReferences(open ? "pypsa" : "", type);
 	const live = useDraft(
 		project,
 		name,
 		pinned === undefined && heldDraft === undefined,
 	);
 	const draft = heldDraft ?? live;
+	const liveRecord = useDraftRecord(
+		project,
+		name,
+		pinned === undefined && heldDraft === undefined,
+	);
+	const network = useQuery({
+		...networkOverviewQueryOptions(project, name, pinned),
+		enabled: open,
+	});
 	const seriesIndex = useQuery({
 		...componentSeriesQueryOptions(project, name, rows.data?.version_id ?? ""),
 		enabled: open && rows.data !== undefined,
@@ -226,12 +227,13 @@ export function MapTable({
 	);
 	const inspected = inspecting ? picked : null;
 	const items = rows.data?.items;
-	const held = seriesIndex.data?.series;
-	const series =
-		held !== undefined && Object.hasOwn(held, type)
-			? (held[type] ?? NO_SERIES)
-			: NO_SERIES;
-	const componentType = description.data?.component_type;
+	const { draftSeries, series } = useTypeSeries({
+		type,
+		held: seriesIndex.data?.series,
+		record: heldDraft ?? liveRecord,
+		network: network.data,
+		versionId: rows.data?.version_id,
+	});
 	const references = useMemo(
 		() =>
 			description.data === undefined || typeItems === undefined
@@ -241,10 +243,16 @@ export function MapTable({
 	);
 	const overlaid = useMemo(
 		() =>
-			componentType === undefined
+			description.data === undefined
 				? []
-				: overlayRows(draft, type, componentType, items ?? NO_ROWS, references),
-		[draft, items, type, componentType, references],
+				: overlayRows(
+						draft,
+						type,
+						description.data.component_type,
+						items ?? NO_ROWS,
+						references,
+					),
+		[draft, items, type, description.data, references],
 	);
 	// Each row as saved and as drafted, so a field only the draft sets gets a column.
 	const bodies = useMemo(
@@ -263,40 +271,57 @@ export function MapTable({
 				: gridFields(description.data, bodies, series),
 		[description.data, bodies, series],
 	);
-	const chosen = useMemo(
-		() =>
-			description.data === undefined
-				? []
-				: inDeclaredOrder(description.data, fields),
-		[description.data, fields],
-	);
-	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
-	);
-	const required = useMemo(
-		() =>
-			new Set(
-				fields
-					.filter((each) => each.required === true)
-					.map((each) => each.name),
-			),
-		[fields],
-	);
-	const [visible, choose] = useColumnChoice(
-		"pypsa",
+	// Only the draft's references need the framework's types to show the rows, and an
+	// earlier version shows no draft. A read that failed again after it once answered
+	// keeps what it answered.
+	const drafted = pinned === undefined;
+	const error =
+		(rows.data === undefined && rows.error) ||
+		(description.data === undefined && description.error) ||
+		(drafted && typeItems === undefined && types.error) ||
+		(seriesIndex.data === undefined && seriesIndex.error) ||
+		null;
+	const loading =
+		rows.data === undefined ||
+		description.data === undefined ||
+		(drafted && typeItems === undefined) ||
+		seriesIndex.data === undefined;
+	// The views' identity columns and statistics need the types on every version.
+	const viewsReady = !loading && !error && typeItems !== undefined;
+	const {
+		shownFields,
+		shownSeries,
+		listed: chosen,
+		columnFields,
+		visible,
+		choose,
+		shownOutputs,
+		picker,
+	} = useColumnViews({
+		project,
+		name,
+		version: pinned,
+		framework: "pypsa",
 		type,
-		defaults,
-		required,
-		NO_OUTPUTS,
-	);
+		componentType,
+		description: description.data,
+		typeItems,
+		fields,
+		rows: overlaid,
+		bodies,
+		series,
+		versionId: rows.data?.version_id,
+		outputs: rows.data?.outputs,
+		ready: viewsReady,
+		enabled: open,
+	});
 	const scope = useTypeEditScope({
 		project,
 		name,
 		version: pinned,
 		framework: open ? "pypsa" : "",
 		type,
-		fields,
+		fields: shownFields,
 		rows:
 			rows.data === undefined
 				? undefined
@@ -359,7 +384,9 @@ export function MapTable({
 				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
 	);
+	// A re-read keeps the rows it read; a version gone since is the page's to find.
 	if (
+		rows.data === undefined &&
 		isApiNotFound(rows.error) &&
 		!(
 			pinned === undefined &&
@@ -367,19 +394,6 @@ export function MapTable({
 		)
 	)
 		throw notFound();
-	// Only the draft's references need the framework's types, and an earlier version
-	// shows no draft.
-	const drafted = pinned === undefined;
-	const error =
-		rows.error ??
-		description.error ??
-		(drafted ? types.error : null) ??
-		seriesIndex.error;
-	const loading =
-		rows.data === undefined ||
-		description.data === undefined ||
-		(drafted && typeItems === undefined) ||
-		seriesIndex.data === undefined;
 
 	return (
 		<section
@@ -389,7 +403,7 @@ export function MapTable({
 				open ? "min-h-0 flex-1" : "shrink-0",
 			)}
 		>
-			<div className="flex h-11 shrink-0 items-center gap-1 px-2">
+			<div className="@container/toolbar flex h-11 shrink-0 items-center gap-1 px-2">
 				<ToggleGroup
 					aria-label={t`Component types`}
 					className="scroll-fade-x min-w-0 overflow-x-auto bg-transparent p-0"
@@ -412,7 +426,19 @@ export function MapTable({
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
-				<div className="min-w-2 flex-1" />
+				<div className="min-w-2 flex-1 @max-xl/toolbar:min-w-0" />
+				{open && (
+					<ViewPicker
+						{...picker}
+						disabled={!viewsReady}
+						disabledReason={
+							typeItems === undefined && types.error
+								? t`Couldn't read the component types.`
+								: undefined
+						}
+						crowded
+					/>
+				)}
 				{open && (
 					<ColumnChooser
 						fields={chosen}
@@ -425,7 +451,11 @@ export function MapTable({
 						}
 					/>
 				)}
-				{chip && <div className="flex min-w-24 max-w-64 shrink-4">{chip}</div>}
+				{chip && (
+					<div className="flex min-w-24 max-w-64 shrink-4 @max-xl/toolbar:min-w-9">
+						{chip}
+					</div>
+				)}
 				<div className="flex shrink-0 items-center gap-1">
 					{open ? (
 						<>
@@ -501,10 +531,12 @@ export function MapTable({
 								<ComponentGrid
 									ref={registerGrid}
 									label={typeLabel(type)}
-									fields={fields}
+									fields={columnFields}
 									visible={visible}
 									rows={listed}
-									series={series}
+									series={shownSeries}
+									draftSeries={draftSeries}
+									outputs={shownOutputs}
 									identity={IDENTITY}
 									editing={editing}
 									rowMenuItems={rowMenuItems}

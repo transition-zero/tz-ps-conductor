@@ -29,6 +29,8 @@ class _Inner:
 
 
 class _InnerWritingMeasures(_Inner):
+    measures_revision = "7"
+
     def write_measures(self, request: MeasuresRequest) -> None:
         raise AssertionError("the inner solver must not work out measures in this process")
 
@@ -104,3 +106,17 @@ def test_a_solver_that_cannot_work_out_measures_is_refused_before_any_process_st
         solver.write_measures(_request())
 
     assert not kept.exists()
+
+
+def test_the_measures_revision_is_the_wrapped_solvers(tmp_path: Path) -> None:
+    solver = _solver(tmp_path, None)
+
+    assert solver.measures_revision == "7"
+
+
+def test_a_wrapped_solver_that_cannot_work_out_measures_gives_no_measures_revision(
+    tmp_path: Path,
+) -> None:
+    solver = _solver(tmp_path, None, _Inner())
+
+    assert solver.measures_revision == ""

@@ -114,6 +114,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -256,6 +257,7 @@ from tz_ps_models.series_table import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     SolvedSeriesFile,
     TimestepWindow,
 )
@@ -416,6 +418,9 @@ __all__ = [
     "MethodPrecondition",
     "MethodWrites",
     "RunMethod",
+    "BuiltIn",
+    "COMPONENTS_PLACEHOLDER",
+    "Measure",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -520,6 +525,7 @@ __all__ = [
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",
+    "SeriesSummary",
     "SolvedSeriesFile",
     "TimestepWindow",
     "WHOLE_AXIS",

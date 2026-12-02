@@ -292,6 +292,65 @@ test("a column chart over long names keeps its end labels centred", () => {
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
+test("a stacked column chart over a week of hours keeps its last label inside the plot", () => {
+	// Arrange
+	const snapshots = Array.from({ length: 168 }, (_, index) => ({
+		index,
+		label: `${1 + Math.floor(index / 24)} Jan 2013, ${String(index % 24).padStart(2, "0")}:00`,
+	}));
+	const values = snapshots.map(() => 10);
+
+	// Act
+	const { container } = renderPanel({
+		type: "stacked-column",
+		positions: { kind: "time", snapshots },
+		entries: [{ ...WIND, values, negative: values.map(() => 0) }],
+	});
+
+	// Assert
+	const labels = [...plot(container).querySelectorAll("text")];
+	const first = labels.find((text) => text.textContent === "1 Jan 2013, 00:00");
+	const last = labels.find((text) => text.textContent === "7 Jan 2013, 23:00");
+	expect(first?.getAttribute("text-anchor")).toBe("middle");
+	expect(last?.getAttribute("text-anchor")).toBe("end");
+});
+
+test("a narrow column chart keeps a long last label centred where it fits at 10px", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 290,
+		positions: {
+			kind: "groups",
+			names: ["A", "expandable_generation:wind_offshore:500_16"],
+		},
+	});
+
+	// Assert
+	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+		text.textContent?.startsWith("expand"),
+	);
+	expect(last?.getAttribute("text-anchor")).toBe("middle");
+});
+
+test("a column chart 400px wide measures its last label at 11px, as TanStack draws it", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 400,
+		positions: {
+			kind: "groups",
+			names: ["A", "B", "expandable_generation:wind_offshore:500_16"],
+		},
+	});
+
+	// Assert
+	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+		text.textContent?.startsWith("expand"),
+	);
+	expect(last?.getAttribute("text-anchor")).toBe("end");
+});
+
 test("a line chart over more than 48 points draws no dots", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 49 }, (_, index) => ({
