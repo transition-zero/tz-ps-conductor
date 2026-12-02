@@ -764,19 +764,19 @@ async function patchSeries(
 }
 
 const reapplyButton = (dialog: Locator) =>
-	dialog.getByRole("button", { name: /^Re-apply on v\d+$/ });
+	dialog.getByRole("button", { name: /^Move to v\d+$/ });
 
 async function openReapply(page: Page, components: readonly string[]) {
 	await page
-		.getByRole("region", { name: "Stale draft" })
-		.getByRole("button", { name: /^Re-apply on v\d+…$/ })
+		.getByRole("region", { name: "Draft behind" })
+		.getByRole("button", { name: /^Move changes to v\d+…$/ })
 		.click();
 	const dialog = page.getByRole("dialog", {
-		name: /^Re-apply your changes on v/,
+		name: /^Move your changes to v/,
 	});
 	const choice = (component: string, side: "Keep" | "Drop") =>
 		dialog
-			.getByRole("list", { name: "Series to re-apply" })
+			.getByRole("list", { name: "Series to move" })
 			.getByRole("listitem")
 			.filter({ hasText: component })
 			.getByRole("button", { name: `${side} p_max_pu of ${component}` });
@@ -800,10 +800,10 @@ async function openReapply(page: Page, components: readonly string[]) {
 async function reapply(page: Page, dialog: Locator) {
 	await expect(reapplyButton(dialog)).toBeEnabled();
 	await reapplyButton(dialog).click();
-	await expect(page.getByText(/^Re-applied on v\d+$/)).toBeVisible();
+	await expect(page.getByText(/^Moved to v\d+$/)).toBeVisible();
 }
 
-test("of two series a newer version changed, Re-apply waits for a choice on each, keeps the edit to one over the newer values and drops the other", async ({
+test("of two series a newer version changed, moving the changes waits for a choice on each, keeps the edit to one over the newer values and drops the other", async ({
 	page,
 	request,
 }) => {
@@ -843,7 +843,7 @@ test("of two series a newer version changed, Re-apply waits for a choice on each
 	await expectSaved(request, api, "Z1 gas", NEWER_GAS);
 });
 
-test("of two series a newer version changed, Re-apply drops the edit to one so its newer values stay, and keeps the other with the draft's other change", async ({
+test("of two series a newer version changed, moving the changes drops the edit to one so its newer values stay, and keeps the other with the draft's other change", async ({
 	page,
 	request,
 }) => {

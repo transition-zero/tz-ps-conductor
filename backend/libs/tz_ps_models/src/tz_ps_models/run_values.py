@@ -47,9 +47,8 @@ class MeasureFailure(NamedTuple):
 
     measure: str
     reason: str
-    application_version: str
-    """The version the backfill ran under. Under another one the measure is tried again,
-    so a release that changes how measures are worked out retries it."""
+    retry_key: str
+    """Under another key the measure is tried again."""
 
 
 class RunValueKind(StrEnum):

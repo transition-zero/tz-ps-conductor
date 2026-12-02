@@ -79,6 +79,11 @@ def _(
     assert listed == expected, listed
 
 
+@then("the run listing is empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["items"] == []
+
+
 @then(
     parsers.parse(
         "the run listing reports {total:d} runs in total, at limit {limit:d} and offset {offset:d}"
