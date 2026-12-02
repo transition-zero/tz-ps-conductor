@@ -154,6 +154,9 @@ networks to solve:
   raises the gas; at 110 MW the objective is 74,000 EUR. It is the network of
   `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
+The bus of each network sits on Cruzen Island, off the coast of Marie Byrd Land in
+Antarctica, so the map shows the demo away from any real power system.
+
 A start writes nothing when the root already holds a project, and nothing when the root
 records that the seed ran, so a person who deletes every project keeps an empty app. The
 record is a marker file under the root's `state/` directory.

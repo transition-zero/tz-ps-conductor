@@ -24,6 +24,8 @@ _BASE_LOAD_MW = 60.0
 _PEAK_LOAD_MW = 100.0
 _FIRST_GAS_MW = 30.0
 _GAS_PRICE = 50.0
+_CRUZEN_ISLAND_LONGITUDE = -140.7
+_CRUZEN_ISLAND_LATITUDE = -74.783
 
 
 def build_demo_project() -> DemoProject:
@@ -38,11 +40,11 @@ def build_dispatch_network() -> Network:
     """The demo case that solves at the first try."""
     network = Network(name=DISPATCH_NETWORK, framework=FRAMEWORK_NAME)
     network.timesteps = ("t0", "t1", "t2")
-    network.add_component("Bus", "bus").add_component(
-        "Load", "demand", bus="bus", p_set=95.0
-    ).add_component("Generator", "cheap", bus="bus", p_nom=100.0, marginal_cost=10.0).add_component(
-        "Generator", "backup", bus="bus", p_nom=100.0, marginal_cost=100.0
-    )
+    network.add_component(
+        "Bus", "bus", x=_CRUZEN_ISLAND_LONGITUDE, y=_CRUZEN_ISLAND_LATITUDE
+    ).add_component("Load", "demand", bus="bus", p_set=95.0).add_component(
+        "Generator", "cheap", bus="bus", p_nom=100.0, marginal_cost=10.0
+    ).add_component("Generator", "backup", bus="bus", p_nom=100.0, marginal_cost=100.0)
     cheap = network.find_component("Generator", "cheap")
     assert cheap is not None
     network.set_parameter(cheap, Parameter(attribute="p_max_pu", values=(0.9, 0.5, 0.2)))
@@ -56,7 +58,9 @@ def build_short_of_supply_network() -> Network:
     network = Network(name=SHORT_OF_SUPPLY_NETWORK, framework=FRAMEWORK_NAME)
     network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
     load_mw = [_PEAK_LOAD_MW if hour == _PEAK_HOUR else _BASE_LOAD_MW for hour in range(_HOURS)]
-    network.add_component("Bus", "bus").add_component(
-        "Load", "demand", bus="bus", p_set=load_mw
-    ).add_component("Generator", "gas", bus="bus", p_nom=_FIRST_GAS_MW, marginal_cost=_GAS_PRICE)
+    network.add_component(
+        "Bus", "bus", x=_CRUZEN_ISLAND_LONGITUDE, y=_CRUZEN_ISLAND_LATITUDE
+    ).add_component("Load", "demand", bus="bus", p_set=load_mw).add_component(
+        "Generator", "gas", bus="bus", p_nom=_FIRST_GAS_MW, marginal_cost=_GAS_PRICE
+    )
     return network

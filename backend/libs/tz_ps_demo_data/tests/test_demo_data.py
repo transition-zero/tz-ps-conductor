@@ -9,6 +9,7 @@ from tz_ps_demo_data import (
 )
 from tz_ps_models import OBJECTIVE, FailureReason
 from tz_ps_ports import SolverDependencies
+from tz_ps_pypsa.models import Bus
 from tz_ps_runner import JobStatus, SolverRegistry, SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -22,6 +23,11 @@ _DISPATCH_OBJECTIVE = 14100.0
 _SHORT_OF_SUPPLY_OBJECTIVE = 74000.0
 _FEASIBLE_GAS_MW = 110.0
 _GAS_PRICE = 50.0
+# Marie Byrd Land runs from 158 degrees west to 103 degrees 24 minutes west,
+# south of the 60th parallel.
+_MARIE_BYRD_LAND_WEST = -158.0
+_MARIE_BYRD_LAND_EAST = -103.4
+_MARIE_BYRD_LAND_NORTH = -60.0
 
 
 @pytest.fixture
@@ -42,6 +48,15 @@ def test_the_demo_project_holds_both_networks(demo_project: Project) -> None:
 @pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
 def test_each_demo_network_validates(demo_project: Project, network: str) -> None:
     demo_project.get_network(network).model.validate_values()
+
+
+@pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
+def test_each_demo_bus_sits_in_marie_byrd_land(demo_project: Project, network: str) -> None:
+    bus = demo_project.get_network(network).find_component(Bus, "bus")
+
+    assert bus is not None
+    assert bus.x is not None and _MARIE_BYRD_LAND_WEST < bus.x < _MARIE_BYRD_LAND_EAST
+    assert bus.y is not None and bus.y < _MARIE_BYRD_LAND_NORTH
 
 
 def _solve(network: Network, build_durable_runner: BuildDurableRunner) -> SolveRun:
