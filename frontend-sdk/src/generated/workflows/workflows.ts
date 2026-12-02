@@ -93,7 +93,7 @@ import type { ErrorType } from '../../client.ts';
 type SecondParameter<T extends (...args: never) => unknown> = Parameters<T>[1];
 
 
-const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | undefined>)[]) => {
+const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string | number | boolean | bigint | readonly string[] | undefined>)[]) => {
   const seen = new Set<string>();
   const layers: [string, string | readonly string[]][][] = [];
   for (const source of sources.reverse()) {
@@ -102,10 +102,10 @@ const getHeaders = (...sources: (RequestInit['headers'] | Record<string, string 
       ? source.entries()
       : Symbol.iterator in source
         ? Array.from(source as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string])
-        : Object.entries<string | readonly string[] | undefined>(source);
+        : Object.entries<string | number | boolean | bigint | readonly string[] | undefined>(source);
     const layer: [string, string | readonly string[]][] = [];
     for (const [name, value] of entries) {
-      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, value]);
+      if (value !== undefined && !seen.has(name.toLowerCase())) layer.push([name, typeof value === 'object' ? value : String(value)]);
     }
     for (const [name] of layer) seen.add(name.toLowerCase());
     layers.push(layer);
@@ -462,9 +462,10 @@ export const getSaveWorkflowUrl = (project: string,
  * at a time.
  *
  * A document that names another workflow renames this one. The move takes the whole
- * version history to the new name and writes no version of its own, the new version
- * sits on top of that history, and the old name then answers 404. `If-Match` still
- * names the version the editor read, under the old name.
+ * version history to the new name, the new version sits on top of that history, and
+ * the old name then answers 404. `If-Match` still names the version the editor read,
+ * under the old name. The move and the new version are one write: a refused save
+ * leaves the workflow under its old name at the version you read.
  * @summary Store a new version of a workflow.
  */
 export const saveWorkflow = async (project: string,
@@ -524,9 +525,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * at a time.
  *
  * A document that names another workflow renames this one. The move takes the whole
- * version history to the new name and writes no version of its own, the new version
- * sits on top of that history, and the old name then answers 404. `If-Match` still
- * names the version the editor read, under the old name.
+ * version history to the new name, the new version sits on top of that history, and
+ * the old name then answers 404. `If-Match` still names the version the editor read,
+ * under the old name. The move and the new version are one write: a refused save
+ * leaves the workflow under its old name at the version you read.
  * @summary Store a new version of a workflow.
  */
 export const useSaveWorkflow = <TError = ErrorType<Error>,
@@ -845,6 +847,11 @@ export const useRestoreWorkflowVersion = <TError = ErrorType<Error>,
  * Stores a version of the workflow as the first version of a new one. The copy's
  * code holds its own name, so its hash differs from the source's, and its first
  * version records what it was copied from.
+ *
+ * `If-Match` names the version the editor read, and must be the version the copy
+ * takes. A copy that names no `version_id` takes the current version, so it carries
+ * the header: without it the copy could take a version another person saved after the
+ * editor read the workflow. A copy that names a `version_id` needs no header.
  * @summary Copy a workflow under a new name.
  */
 export const copyWorkflow = async (project: string,
@@ -902,6 +909,11 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Stores a version of the workflow as the first version of a new one. The copy's
  * code holds its own name, so its hash differs from the source's, and its first
  * version records what it was copied from.
+ *
+ * `If-Match` names the version the editor read, and must be the version the copy
+ * takes. A copy that names no `version_id` takes the current version, so it carries
+ * the header: without it the copy could take a version another person saved after the
+ * editor read the workflow. A copy that names a `version_id` needs no header.
  * @summary Copy a workflow under a new name.
  */
 export const useCopyWorkflow = <TError = ErrorType<Error>,

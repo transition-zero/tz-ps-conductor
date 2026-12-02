@@ -189,6 +189,14 @@ def list_workflow_record_paths(root: Path, project: str | None = None) -> list[P
     ]
 
 
+def parse_workflow_segments(record: Path) -> tuple[str, str]:
+    """The project segment and the name segment out of a stored workflow's record path,
+    in the encoded form a git ref carries, so a caller with the path alone needs no
+    document."""
+    directory = record.parent
+    return directory.parent.parent.name, directory.name
+
+
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:
     """A project's directory from a segment already encoded - the form a git ref
     carries, which ``build_project_directory`` would encode a second time."""

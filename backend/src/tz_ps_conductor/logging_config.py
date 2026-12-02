@@ -264,14 +264,17 @@ def configure_forwarded_logging(
 
 
 class _LogContextFilter(logging.Filter):
-    """Puts the ids of ``set_log_context`` on a record as ``context``. A record forwarded
-    from a solve process already holds the context it was made in, and keeps it."""
+    """Puts the ids of ``set_log_context`` on a record as ``context``, and then the place a
+    file reader's warning names, which its message leaves out. A record forwarded from a
+    solve process already holds the context it was made in, and keeps it."""
 
     @override
     def filter(self, record: logging.LogRecord) -> bool:
         if not hasattr(record, "context"):
             ids = " ".join(f"{name}={value}" for name, value in build_log_context().items())
-            record.context = f" [{ids}]" if ids else ""
+            warning = NetworkFileWarning.find_in_log_record(record)
+            place = f" {warning.location}:" if warning is not None else ""
+            record.context = (f" [{ids}]" if ids else "") + place
         return True
 
 

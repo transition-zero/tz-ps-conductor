@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
-from tz_ps_models import ComponentKey, NetworkKey, Referrer, SeriesIdentity
+from tz_ps_models import (
+    ComponentKey,
+    ConstraintProblem,
+    NetworkKey,
+    Referrer,
+    SeriesIdentity,
+)
 
 if TYPE_CHECKING:
     # Imported for the annotation alone, so the type keeps one public path at runtime too.
@@ -42,6 +49,36 @@ class SeriesNotFoundError(ConductorError): ...
 class SeriesValuesNotReadError(ConductorError):
     """Raised when a network read without its series' values is asked for one, or for a save
     that would need one."""
+
+
+class ComponentsNotReadError(ConductorError):
+    """Raised for a save that would need a component the network did not read: it holds part
+    of the network, so it cannot say what a removal would leave naming nothing."""
+
+
+class ComponentEditRefusedError(ConductorError):
+    """Raised for a batch of component edits that was refused, carrying what refused it.
+
+    ``edit_index`` names the edit that was refused, for a refusal that belongs to one.
+    ``written_by`` names the edit that wrote each component, for a refusal that belongs to
+    the network as a whole, so a caller can report each problem against the edit that
+    caused it. A caller reads ``cause`` for the refusal itself, and reports it as it would
+    report that error from any other call.
+    """
+
+    def __init__(
+        self,
+        cause: Exception,
+        *,
+        edit_index: int | None = None,
+        written_by: Mapping[tuple[str, str], int] | None = None,
+        read_version_id: str | None = None,
+    ) -> None:
+        super().__init__(str(cause))
+        self.cause = cause
+        self.edit_index = edit_index
+        self.written_by: Mapping[tuple[str, str], int] = {} if written_by is None else written_by
+        self.read_version_id = read_version_id
 
 
 _SERIES_NAMED_IN_A_MESSAGE = 5
@@ -115,14 +152,6 @@ class NetworkNotSolvedError(ConductorError):
             f"network {name!r} in project {project!r} has no results to report (status {status})"
         )
         super().__init__(f"{self.summary}. {remedy}" if remedy else self.summary)
-
-
-class MapNotSupportedError(ConductorError):
-    def __init__(self, name: str, framework_name: str) -> None:
-        super().__init__(
-            f"network {name!r} is a {framework_name} network, and {framework_name} networks "
-            "have no map"
-        )
 
 
 class NetworkNotSavedError(ConductorError):
@@ -233,3 +262,23 @@ class DerivedValuesNotSupportedError(ConductorError):
 
 
 class RunValuesNotHeldError(ConductorError): ...
+
+
+class QueryTooLargeError(ConductorError): ...
+
+
+class InvalidValueQueryError(ConductorError):
+    """A query the body's schema admits and the network refuses, such as a key its
+    components do not hold. ``field`` is the body field at fault."""
+
+    def __init__(self, field: str, message: str) -> None:
+        super().__init__(message)
+        self.field = field
+
+
+class InvalidFormulaError(ConductorError):
+    """A formula the expression language refuses, sent as a query's ``expression``."""
+
+    def __init__(self, problems: tuple[ConstraintProblem, ...]) -> None:
+        super().__init__(problems[0].message)
+        self.problems = problems

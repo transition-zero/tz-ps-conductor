@@ -16,7 +16,9 @@ from dataclasses import dataclass, field
 from typing import Final, cast
 
 import pytest
+from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import Outcome
+from tz_ps_ports import ObjectStore
 from tz_ps_runner import (
     AttemptCompletion,
     RunFinishedError,
@@ -76,7 +78,16 @@ def _build_run(runner: _StandInRunner) -> SolveRun:
 
 
 def _build_step(is_cancel_requested: bool) -> CurrentStep:
-    return CurrentStep(_RUN, "solve", {}, lambda: is_cancel_requested)
+    """``_solve_unless_cancelled`` reads only the step key and the cancel question, so the
+    two stores are stand-ins that no call reaches."""
+    return CurrentStep(
+        _RUN,
+        "solve",
+        {},
+        cast(ObjectStore, None),
+        cast(WorkflowRunStore, None),
+        lambda: is_cancel_requested,
+    )
 
 
 def _wait(runner: _StandInRunner, *, is_cancel_requested: bool) -> None:

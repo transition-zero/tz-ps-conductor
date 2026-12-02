@@ -36,6 +36,7 @@ from tests.support.waits import wait_until
 from tz_ps_conductor import dependencies, measures_backfill
 from tz_ps_conductor.dependencies import (
     get_config,
+    get_evaluation_lock,
     get_object_store,
     get_runner,
     get_series_staging_space,
@@ -109,7 +110,9 @@ def _read(runner: Runner, run_id: str, name: str) -> RunValueTable:
 
 @pytest.fixture
 def runner() -> Runner:
-    Project.build_factory(get_warehouse(), get_series_staging_space()).create("acme")
+    Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).create("acme")
     return get_runner()
 
 

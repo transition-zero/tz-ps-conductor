@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
+    ComponentKey,
     ComponentSelection,
     CopiedFrom,
     ExportOutcome,
@@ -43,9 +44,13 @@ from tz_ps_models import (
     RunValuesQuery,
     RunValueTable,
     RunView,
+    SavedStepOutput,
+    SeriesAggregate,
+    SeriesAggregates,
     SeriesIndex,
     SeriesSelection,
     StepRecord,
+    UnresolvedReference,
     VersionId,
     VersionInfo,
     WorkflowCopiedFrom,
@@ -57,6 +62,7 @@ from tz_ps_models import (
     WorkflowSave,
     WorkflowVersionInfo,
 )
+from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
@@ -77,7 +83,11 @@ from tz_ps_datawarehouse.warehouse import (
     SeriesWriteResult,
     VersionContent,
 )
-from tz_ps_datawarehouse.workflow_run_store import AsyncWorkflowRunStore, WorkflowRunFilter
+from tz_ps_datawarehouse.workflow_run_store import (
+    AsyncWorkflowRunStore,
+    SavedStepOutputFilter,
+    WorkflowRunFilter,
+)
 from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse
 
 
@@ -233,6 +243,20 @@ class SyncNetworkWarehouse:
             self._networks.get_series_index(key, version_id=version_id)
         )
 
+    def read_series_aggregates(
+        self,
+        key: NetworkKey,
+        aggregates: Sequence[SeriesAggregate],
+        *,
+        version_id: VersionId | None = None,
+        selection: SeriesSelection | None = None,
+    ) -> SeriesAggregates:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_series_aggregates(
+                key, aggregates, version_id=version_id, selection=selection
+            )
+        )
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -282,6 +306,28 @@ class SyncNetworkWarehouse:
     def get_record(self, key: NetworkKey, *, version_id: VersionId | None = None) -> NetworkRecord:
         return self._loop_thread.run_until_complete(
             self._networks.get_record(key, version_id=version_id)
+        )
+
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_unresolved_references(key, version_id=version_id, strength=strength)
+        )
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        return self._loop_thread.run_until_complete(
+            self._networks.list_held_component_keys(key, keys, version_id=version_id)
         )
 
     def list_run_value_names(
@@ -619,6 +665,29 @@ class SyncWorkflowRunStore:
             self._store.record_outcome(run_id, held_by, status, note)
         )
 
+    def record_saved_step_output(self, saved: SavedStepOutput) -> None:
+        self._loop_thread.run_until_complete(self._store.record_saved_step_output(saved))
+
+    def list_saved_step_outputs(
+        self, filter: SavedStepOutputFilter | None = None
+    ) -> list[SavedStepOutput]:
+        return self._loop_thread.run_until_complete(self._store.list_saved_step_outputs(filter))
+
+    def record_outputs_used(self, run_id: str, used_at: datetime) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.record_outputs_used(run_id, used_at)
+        )
+
+    def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
+        return self._loop_thread.run_until_complete(
+            self._store.list_runs_with_unused_outputs(unused_since)
+        )
+
+    def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
+        return self._loop_thread.run_until_complete(
+            self._store.mark_outputs_deleted(run_id, used_at)
+        )
+
     def list(
         self, filter: WorkflowRunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[WorkflowRunRecord]:
@@ -660,9 +729,17 @@ class SyncWorkflowWarehouse:
             self._workflows.add(workflow, copied_from=copied_from)
         )
 
-    def save(self, workflow: WorkflowSave, *, expected_version_id: VersionId) -> WorkflowRecord:
+    def save(
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
+    ) -> WorkflowRecord:
         return self._loop_thread.run_until_complete(
-            self._workflows.save(workflow, expected_version_id=expected_version_id)
+            self._workflows.save(
+                workflow, expected_version_id=expected_version_id, moved_from=moved_from
+            )
         )
 
     def get(self, key: WorkflowKey, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
