@@ -5,7 +5,7 @@ import json
 import math
 import warnings
 from collections import Counter
-from collections.abc import Iterator, Mapping, Sequence, Set
+from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
@@ -59,7 +59,11 @@ from tz_ps_models.errors import (
 from tz_ps_models.float_array import FloatArray, normalise_metadata_value, serialize_json_number
 from tz_ps_models.framework import ComponentModelFramework, Framework, find_declared_kind
 from tz_ps_models.parameter import Parameter, ReferenceStrength, ValueKind
-from tz_ps_models.references import UnresolvedReference, list_unresolved_references
+from tz_ps_models.references import (
+    UnresolvedReference,
+    build_standard_type_names,
+    list_unresolved_references,
+)
 from tz_ps_models.run_result import OBJECTIVE
 from tz_ps_models.series_table import HeldSeries, SeriesIdentity
 from tz_ps_models.snapshot_weightings import (
@@ -713,22 +717,26 @@ class NetworkModel(NamedModel):
 
     # -- parameters ---------------------------------------------------------
 
-    def list_unresolved_references(self) -> list[UnresolvedReference]:
+    def list_unresolved_references(
+        self, components: Collection[ComponentModel] | None = None
+    ) -> list[UnresolvedReference]:
+        """Every reference of ``components``, or of every component this network holds, that
+        names no component this network holds. A scoped call resolves each reference against
+        the whole network, so it answers what a whole-network call answers for those
+        components."""
         if not Framework.is_registered(self.framework_name):
             return []
         framework = self.framework
-        standard_types = {
-            component_type.name: [
-                standard_type.name
-                for standard_type in framework.list_standard_types(component_type.name)
-            ]
-            for component_type in framework.component_types
-        }
         return list_unresolved_references(
-            self._components.values(), framework.component_types, standard_types
+            self._components.values() if components is None else components,
+            framework.component_types,
+            build_standard_type_names(framework),
+            resolved_by=self._components.values(),
         )
 
-    def validate_values(self) -> None:
+    def validate_values(
+        self, unresolved_references: Sequence[UnresolvedReference] | None = None
+    ) -> None:
         """Check every held parameter against what its framework declares, every
         required reference against the components held, and the network against the
         framework's own rules (``Framework.list_network_problems``), and raise one error
@@ -740,19 +748,33 @@ class NetworkModel(NamedModel):
         are each reported alone, because the other checks of that value assume they
         hold.
 
+        Every component this model holds, whatever a caller is about to write: a write to
+        one component is refused while another holds a required reference that names nothing
+        (``component_references.feature``).
+
+        A model that holds every component of its network therefore checks every component.
+        A caller holding part of one passes ``unresolved_references``, read from storage,
+        because a reference of a component this model does not hold cannot be walked here;
+        the parameter checks still read only what this model holds.
+
         Called explicitly, and by save and solve. Not called when a parameter or a
         component is attached: a component does not know the network's timesteps,
         and a network may be built in any order, so a reference need not resolve
         until then.
         """
         problems: list[Inconsistency | UnresolvedReference] = []
-        for key, component in self._components.items():
+        for component in self._components.values():
             for parameter in component.parameters:
-                problems.extend(self._list_parameter_problems(key, component, parameter))
+                problems.extend(
+                    self._list_parameter_problems(component.component_key, component, parameter)
+                )
+        held = (
+            self.list_unresolved_references()
+            if unresolved_references is None
+            else unresolved_references
+        )
         problems.extend(
-            unresolved
-            for unresolved in self.list_unresolved_references()
-            if unresolved.strength is ReferenceStrength.REQUIRED
+            unresolved for unresolved in held if unresolved.strength is ReferenceStrength.REQUIRED
         )
         problems.extend(self._list_framework_problems())
         if problems:
@@ -1274,6 +1296,13 @@ def document_without_results(document: Mapping[str, Any]) -> dict[str, Any]:
     return cleared
 
 
+def list_parameters_without_results(document: Mapping[str, Any]) -> list[Mapping[str, Any]]:
+    """Each parameter of a stored document that is not an output, which is what
+    ``document_without_results`` puts under ``parameters``, for a caller that reads the
+    parameters and none of the components."""
+    return _parameters_without_outputs(_framework_of(document), document)
+
+
 def build_results_only_document(document: Mapping[str, Any]) -> dict[str, Any]:
     """A stored network document whose parameters are only the last solve's outputs.
 
@@ -1371,8 +1400,10 @@ def _raw_components_without_outputs(framework: Framework, raw: Any) -> Any:
     ``ComponentModel`` a caller passed in, which carries no output to strip."""
     if not isinstance(raw, (list, tuple)):
         return raw
+    bodies = [entry for entry in raw if isinstance(entry, Mapping)]
+    outputs = _build_output_attributes_by_type(framework, bodies)
     return [
-        _component_without_outputs(framework, entry) if isinstance(entry, Mapping) else entry
+        _component_without_outputs(entry, outputs) if isinstance(entry, Mapping) else entry
         for entry in raw
     ]
 
@@ -1381,22 +1412,44 @@ def _components_without_outputs(
     framework: Framework | None, components: Any
 ) -> list[Mapping[str, Any]]:
     """A generic component holds an output as a plain key in its own body, which the
-    document's parameters list does not name at all."""
+    document's parameters list does not name at all.
+
+    Each type is asked about an attribute name once, rather than once for each component
+    that holds it.
+    """
     if framework is None:
         return list(components)
-    return [_component_without_outputs(framework, component) for component in components]
+    held = list(components)
+    outputs = _build_output_attributes_by_type(framework, held)
+    return [_component_without_outputs(component, outputs) for component in held]
+
+
+def _build_output_attributes_by_type(
+    framework: Framework, components: Iterable[Mapping[str, Any]]
+) -> dict[str, frozenset[str]]:
+    """Which attribute names are outputs, for each type the components name. A type the
+    framework does not declare answers none, so its components are kept whole."""
+    named: dict[str, set[str]] = {}
+    for component in components:
+        named.setdefault(str(component.get("component_type", "")), set()).update(component)
+    built: dict[str, frozenset[str]] = {}
+    for type_name, attributes in named.items():
+        declared = framework.find_component_type(type_name)
+        built[type_name] = (
+            frozenset()
+            if declared is None
+            else frozenset(
+                attribute for attribute in attributes if declared.is_output_attribute(attribute)
+            )
+        )
+    return built
 
 
 def _component_without_outputs(
-    framework: Framework, component: Mapping[str, Any]
+    component: Mapping[str, Any], outputs_by_type: Mapping[str, frozenset[str]]
 ) -> Mapping[str, Any]:
-    component_type = framework.find_component_type(str(component.get("component_type", "")))
-    if component_type is None:
-        return component
-    outputs = [
-        attribute for attribute in component if component_type.is_output_attribute(attribute)
-    ]
-    if not outputs:
+    outputs = outputs_by_type[str(component.get("component_type", ""))]
+    if not outputs or component.keys().isdisjoint(outputs):
         return component
     return {attribute: value for attribute, value in component.items() if attribute not in outputs}
 

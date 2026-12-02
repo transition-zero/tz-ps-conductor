@@ -10,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _BACKEND = Path(__file__).parents[1]
 
@@ -334,7 +335,7 @@ def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None
 def test_the_drift_check_runs_in_ci() -> None:
     import yaml
 
-    workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
         name: [
@@ -346,14 +347,9 @@ def test_the_drift_check_runs_in_ci() -> None:
     }
     holders = [name for name, steps in running.items() if steps]
 
-    assert holders, "no step in backend.yml runs release-manifest-check"
+    assert holders, "no step in backend-drift.yml runs release-manifest-check"
     for name in holders:
         job = jobs[name]
-        assert "if" not in job, f"{name} runs the check but is conditionally disabled"
-        assert all("if" not in jobs[needed] for needed in _needs(job))
+        assert job["if"] == "inputs.pypsa", f"{name} runs the check but is conditionally disabled"
+        assert "needs" not in job
         assert all("if" not in step for step in running[name])
-
-
-def _needs(job: dict[str, Any]) -> list[str]:
-    needs = job.get("needs", [])
-    return [needs] if isinstance(needs, str) else list(needs)

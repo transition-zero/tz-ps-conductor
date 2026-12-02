@@ -327,7 +327,7 @@ test("Set selected cells writes one value into every selected cell", async () =>
 		name: "Set selected cells",
 	});
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -335,6 +335,41 @@ test("Set selected cells writes one value into every selected cell", async () =>
 	// Assert
 	expect(await storedCells()).toEqual({
 		generators: { p_max_pu: { G2: { "0": "0.7" }, G3: { "0": "0.7" } } },
+	});
+});
+
+test("Set selected cells refuses a cell value that is not a number, and takes NaN", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await select(user, [0, "G2"], [0, "G3"]);
+	const menu = await rangeMenu(user, 0, "G3");
+	await user.click(
+		within(menu).getByRole("menuitem", { name: "Set selected cells…" }),
+	);
+	const dialog = await screen.findByRole("dialog", {
+		name: "Set selected cells",
+	});
+	const box = within(dialog).getByRole("textbox", { name: "p_max_pu" });
+
+	// Act
+	await user.type(box, "abc");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(within(dialog).getByRole("alert")).toHaveTextContent(
+		"Enter a number.",
+	);
+	expect(dialog).toBeVisible();
+
+	// Act
+	await user.clear(box);
+	await user.type(box, "NaN");
+	await user.click(within(dialog).getByRole("button", { name: "Set" }));
+
+	// Assert
+	expect(await storedCells()).toEqual({
+		generators: { p_max_pu: { G2: { "0": "NaN" }, G3: { "0": "NaN" } } },
 	});
 });
 
@@ -559,7 +594,7 @@ test("Clear, Fill down and Set over a range with a static column leave that colu
 	// Assert
 	expect(dialog).toHaveTextContent("the 3 selected cells");
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -866,7 +901,7 @@ test("Set selected cells writes a value the opening showed, once another tab cha
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.4",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -925,7 +960,7 @@ test("Set selected cells opened on a created component writes nothing once anoth
 
 	// Act
 	await user.type(
-		within(dialog).getByRole("textbox", { name: "Value" }),
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
 		"0.7",
 	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
@@ -1074,7 +1109,10 @@ async function setTo(
 	dialog: HTMLElement,
 	text: string,
 ) {
-	await user.type(within(dialog).getByRole("textbox", { name: "Value" }), text);
+	await user.type(
+		within(dialog).getByRole("textbox", { name: "p_max_pu" }),
+		text,
+	);
 	await user.click(within(dialog).getByRole("button", { name: "Set" }));
 }
 

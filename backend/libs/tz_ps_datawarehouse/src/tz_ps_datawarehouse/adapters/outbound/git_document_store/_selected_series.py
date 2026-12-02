@@ -3,7 +3,8 @@ parquet object."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
+from pathlib import Path
 from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
@@ -54,11 +55,12 @@ def write_selected_series(
         with open_series_connection(limits, version_to_write.series_values, target) as connection:
             kept = version_to_write.series_to_copy_from_previous_version
             query = f"SELECT * FROM {SERIES_VIEW}"
-            if kept and stored.list_files():
+            files = _list_the_files_holding(stored, kept)
+            if files:
                 copy = SeriesToCopy(stored, list(kept))
                 _create_wanted_sources_table(connection, copy, _WANTED_FROM_THE_PREVIOUS_VERSION)
                 query += " UNION ALL BY NAME " + _build_previous_version_rows_query(
-                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION
+                    stored, _WANTED_FROM_THE_PREVIOUS_VERSION, files=files
                 )
             connection.execute(
                 f"COPY ({query}) TO {encode_sql_literal(SERIES_URL)} ({PARQUET_COPY_OPTIONS})"
@@ -66,6 +68,16 @@ def write_selected_series(
     except Exception:
         target.discard()
         raise
+
+
+def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:
+    """A read must open no other partition of a directory that holds every partition of a
+    version."""
+    if not kept:
+        return []
+    return stored.list_partition_files(
+        {(identity.component_type, identity.attribute) for identity in kept}
+    )
 
 
 def list_held_inputs(document: dict[str, Any]) -> list[HeldSeries]:
