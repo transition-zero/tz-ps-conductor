@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 from collections.abc import Callable
 from typing import Any
 
@@ -623,7 +622,9 @@ def test_list_components_answers_only_the_components_whose_page_fits_the_byte_ca
     # Arrange
     arguments = {**_NETWORK, "type": "Generator"}
     whole = _content(call_tool("list_components", arguments))
-    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", len(json.dumps(whole)) - 1)
+    monkeypatch.setattr(
+        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
+    )
 
     # Act
     capped = _content(call_tool("list_components", arguments))
@@ -641,7 +642,9 @@ def test_summarise_series_answers_only_the_series_whose_page_fits_the_byte_cap(
     _write_series(call_tool, "Generator", "p_max_pu", "solar", [0.1, 0.5, 0.9])
     _write_series(call_tool, "Load", "p_set", "demand", [1.0, 2.0, 3.0])
     whole = _content(call_tool("summarise_series", _NETWORK))
-    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", len(json.dumps(whole)) - 1)
+    monkeypatch.setattr(
+        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
+    )
 
     # Act
     capped = _content(call_tool("summarise_series", _NETWORK))

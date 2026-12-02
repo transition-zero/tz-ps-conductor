@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
@@ -349,7 +348,7 @@ def test_a_later_read_still_running_when_the_wait_ends_answers_the_read_before_i
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    monkeypatch.setattr(tool_support, "_POLL_SECONDS", 0.01)
+    monkeypatch.setattr(tool_support, "POLL_SECONDS", 0.01)
     released = threading.Event()
     reads = iter(["first"])
 
@@ -390,7 +389,9 @@ def test_list_runs_answers_only_the_runs_whose_page_fits_the_byte_cap(
     one = _content(call_tool("list_runs", {**_NETWORK, "limit": 1}))
     # Halfway between a page of one run and a page of two: the runs are in flight, so a
     # page's size moves by a few bytes from one read to the next.
-    cap = (len(json.dumps(one)) + len(json.dumps(both))) // 2
+    cap = (
+        tool_support.calculate_response_bytes(one) + tool_support.calculate_response_bytes(both)
+    ) // 2
     monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
 
     # Act
@@ -426,7 +427,10 @@ def test_a_log_line_too_long_for_the_page_keeps_its_start_and_is_flagged() -> No
     assert [line["seq"] for line in lines] == [1]
     assert is_cut
     assert 0 < len(lines[0]["text"]) < len(quotes)
-    assert len(json.dumps(lines)) <= run_tools.MAX_LOG_BYTES + 2
+    assert (
+        sum(tool_support.calculate_response_bytes(line) for line in lines)
+        <= run_tools.MAX_LOG_BYTES
+    )
 
 
 def test_log_lines_that_fit_come_back_whole_and_unflagged() -> None:
@@ -501,15 +505,13 @@ def _read_page_of(
 
 
 def _logged_size(line: RunLogLine) -> int:
-    return len(
-        json.dumps(
-            {
-                "seq": line.seq,
-                "at": line.at.isoformat(),
-                "source": line.source.value,
-                "text": line.text,
-            }
-        )
+    return tool_support.calculate_response_bytes(
+        {
+            "seq": line.seq,
+            "at": line.at.isoformat(),
+            "source": line.source.value,
+            "text": line.text,
+        }
     )
 
 
@@ -523,7 +525,7 @@ def test_a_log_page_of_many_short_lines_fits_its_cap_with_its_own_fields_counted
 
     # Assert
     assert sum(_logged_size(line) for line in lines) <= run_tools.MAX_LOG_BYTES
-    assert len(json.dumps(page)) <= run_tools.MAX_LOG_BYTES
+    assert tool_support.calculate_response_bytes(page) <= run_tools.MAX_LOG_BYTES
     assert 0 < len(page["lines"]) < 200
     assert page["is_cut_to_fit"] is True
     assert page["is_complete"] is False
@@ -538,7 +540,7 @@ def test_a_cursor_read_moves_past_a_line_longer_than_the_page() -> None:
     page = _read_page_of([_log_line(1, longer_than_the_page), _log_line(2, "after")], after=0)
 
     # Assert
-    assert len(json.dumps(page)) <= run_tools.MAX_LOG_BYTES
+    assert tool_support.calculate_response_bytes(page) <= run_tools.MAX_LOG_BYTES
     assert [line["seq"] for line in page["lines"]] == [1]
     assert 0 < len(page["lines"][0]["text"]) < len(longer_than_the_page)
     assert page["next_after"] == 1
@@ -567,14 +569,16 @@ def test_a_run_and_its_log_page_together_fit_the_byte_cap(
     arguments = {"run_id": run_id, "log_after": 0, "log_limit": 200}
     alone = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
     whole = _content(call_tool("get_run", arguments))
-    cap = (len(json.dumps(alone)) + len(json.dumps(whole))) // 2
+    cap = (
+        tool_support.calculate_response_bytes(alone) + tool_support.calculate_response_bytes(whole)
+    ) // 2
     monkeypatch.setattr(run_tools, "MAX_RESPONSE_BYTES", cap)
 
     # Act
     capped = _content(call_tool("get_run", arguments))
 
     # Assert
-    assert len(json.dumps(capped)) <= cap
+    assert tool_support.calculate_response_bytes(capped) <= cap
     assert 0 < len(capped["log"]["lines"]) < len(whole["log"]["lines"])
     assert capped["log"]["is_cut_to_fit"] is True
     assert capped["log"]["next_after"] == capped["log"]["lines"][-1]["seq"]
@@ -589,7 +593,9 @@ def test_get_run_refuses_a_log_page_the_run_s_own_state_leaves_no_room_for(
     # Arrange
     run_id = solve(three_node)["run_id"]
     alone = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
-    monkeypatch.setattr(run_tools, "MAX_RESPONSE_BYTES", len(json.dumps(alone)) + 50)
+    monkeypatch.setattr(
+        run_tools, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(alone) + 50
+    )
 
     # Act
     refused = call_tool("get_run", {"run_id": run_id, "log_after": 0, "log_limit": 10})

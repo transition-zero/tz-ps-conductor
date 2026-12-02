@@ -8,7 +8,7 @@ from typing import Annotated, Any, TypedDict, TypeVar, cast
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, ToolAnnotations
 from pydantic import Field
 from tz_ps_datawarehouse import RunFilter
 from tz_ps_models import (
@@ -37,8 +37,10 @@ from tz_ps_http.mcp.tool_support import (
     MAX_FOLLOW_UP_SECONDS,
     MAX_RESPONSE_BYTES,
     READ_ONLY,
-    build_page_within_cap,
+    build_result,
+    build_result_within_cap,
     calculate_next_offset,
+    calculate_response_bytes,
     raise_refusals_as_tool_errors,
     read_until_ended,
     read_within,
@@ -169,7 +171,7 @@ def add_run_tools(server: MCPServer) -> None:
         log_limit: Annotated[int, Field(ge=0, le=MAX_LOG_LINES)] = 10,
         log_after: Annotated[int, Field(ge=0)] | None = None,
         log_attempt: RunLogAttempt | None = None,
-    ) -> FollowedRun:
+    ) -> Annotated[CallToolResult, FollowedRun]:
         """Read a run's state, waiting up to ``wait_seconds`` (at most 50) for it to end.
         Call again with the same id while ``status`` is submitted or running.
 
@@ -191,17 +193,18 @@ def add_run_tools(server: MCPServer) -> None:
             "solve running",
         )
 
-        def read_followed_run() -> FollowedRun:
+        def read_followed_run() -> CallToolResult:
             followed = _build_followed_run(runner, run_id, None, view)
             # The page takes the place of the null the run was measured with.
-            room = MAX_RESPONSE_BYTES - len(json.dumps(followed)) + len("null")
+            room = MAX_RESPONSE_BYTES - calculate_response_bytes(followed) + len("null")
             followed["log"] = _read_log_page(
                 runner, run_id, log_limit, log_after, log_attempt, min(MAX_LOG_BYTES, room)
             )
             # A page always keeps one line, so it can be larger than the room it was given.
-            if followed["log"] is not None and len(json.dumps(followed)) > MAX_RESPONSE_BYTES:
+            is_over = calculate_response_bytes(followed) > MAX_RESPONSE_BYTES
+            if followed["log"] is not None and is_over:
                 raise NoRoomForLogError(run_id, MAX_RESPONSE_BYTES)
-            return followed
+            return build_result(followed)
 
         return await read_within(MAX_FOLLOW_UP_SECONDS, read_followed_run)
 
@@ -213,7 +216,7 @@ def add_run_tools(server: MCPServer) -> None:
         is_in_flight: bool = False,
         limit: Annotated[int, Field(ge=1, le=MAX_RUN_PAGE)] = 20,
         offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> RunPage:
+    ) -> Annotated[CallToolResult, RunPage]:
         """List the runs, newest first, to find one whose id you do not hold.
 
         ``project``, ``network`` and ``version_id`` each keep the runs of that input.
@@ -229,6 +232,8 @@ def add_run_tools(server: MCPServer) -> None:
         runner = get_runner()
         with raise_refusals_as_tool_errors():
             views = runner.list_runs(kept, offset=offset, limit=limit)
+            # A second read: a run submitted between the two moves ``total`` and
+            # ``next_offset`` on from what the page holds.
             total = runner.read_run_count(kept)
 
         def build_page(count: int) -> RunPage:
@@ -241,7 +246,7 @@ def add_run_tools(server: MCPServer) -> None:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_page_within_cap(build_page, len(views))
+            return build_result_within_cap(build_page, len(views))
 
     @server.tool(annotations=_CANCELS)
     def cancel_run(run_id: str) -> FollowedRun:
@@ -334,7 +339,7 @@ def _read_log_page(
         limit=limit,
         attempt=None
         if attempt is None
-        else JobAttempt(attempt["job_id"], attempt["attempt"], attempt.get("restart", 0)),
+        else JobAttempt(attempt["job_id"], attempt["attempt"], attempt["restart"]),
     )
     keeps_the_last = after is None
     lines, is_cut = _list_lines_within_cap(log.lines, max_bytes, keeps_the_last=keeps_the_last)
@@ -355,7 +360,7 @@ def _read_log_page(
         }
         # The lines were counted one by one, and the page adds its own fields and a
         # separator for each line.
-        left_over = len(json.dumps(page)) - max_bytes
+        left_over = calculate_response_bytes(page) - max_bytes
         if not lines or left_over <= 0:
             return page
         is_cut = True
@@ -367,7 +372,7 @@ def _read_log_page(
         text = lines[0]["text"]
         if not text:
             return page
-        shorter = _build_text_within(text, len(json.dumps(text)) - left_over)
+        shorter = _build_text_within(text, _calculate_text_bytes(text) - left_over)
         lines = [{**lines[0], "text": shorter}]
 
 
@@ -389,10 +394,10 @@ def _list_lines_within_cap(
             "text": line.text,
         }
         if not kept:
-            room = max_bytes - len(json.dumps({**logged, "text": ""}))
+            room = max_bytes - calculate_response_bytes({**logged, "text": ""})
             logged["text"] = _build_text_within(line.text, room)
             is_cut = logged["text"] != line.text
-        size += len(json.dumps(logged))
+        size += calculate_response_bytes(logged)
         if size > max_bytes and kept:
             is_cut = True
             break
@@ -402,9 +407,13 @@ def _list_lines_within_cap(
 
 def _build_text_within(text: str, max_bytes: int) -> str:
     """The start of ``text`` whose JSON string fits ``max_bytes``."""
-    while text and len(json.dumps(text)) > max_bytes:
-        text = text[: max(0, len(text) * max_bytes // len(json.dumps(text)) - 1)]
+    while text and _calculate_text_bytes(text) > max_bytes:
+        text = text[: max(0, len(text) * max_bytes // _calculate_text_bytes(text) - 1)]
     return text
+
+
+def _calculate_text_bytes(text: str) -> int:
+    return len(json.dumps(text, ensure_ascii=False).encode())
 
 
 def _build_shortened_detail(detail: str) -> str:

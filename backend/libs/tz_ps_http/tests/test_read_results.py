@@ -146,7 +146,7 @@ def test_a_group_the_response_has_no_room_for_answers_its_total_and_no_rows(
 ) -> None:
     # Arrange
     whole = _content(call_tool("get_results_summary", _NETWORK))
-    cap = len(json.dumps(whole)) - 1
+    cap = tool_support.calculate_response_bytes(whole) - 1
     monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
 
     # Act
@@ -160,7 +160,7 @@ def test_a_group_the_response_has_no_room_for_answers_its_total_and_no_rows(
         group["total"] for group in whole["groups"]
     ]
     assert _group(summary, "custom_constraints")["rows"]
-    assert len(json.dumps(summary)) <= cap
+    assert tool_support.calculate_response_bytes(summary) <= cap
 
 
 def test_an_edit_after_the_solve_leaves_the_summary_on_the_solved_version(
@@ -200,6 +200,39 @@ def test_two_windows_of_an_output_series_hold_each_cell_once(
     assert first["timesteps"] + second["timesteps"] == whole["timesteps"]
     for name in ("vic_gas", "sa_solar"):
         assert first["values"][name] + second["values"][name] == whole["values"][name]
+
+
+def test_the_largest_page_of_an_exact_read_reaches_the_client_within_the_byte_cap(
+    call_tool: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    # Arrange
+    timesteps = tuple(f"2030-01-01T{index:05d}" for index in range(150))
+    names = [f"generator-{index:02d}" for index in range(result_tools.MAX_NAMED_ROWS)]
+    full_precision = [-(1 + index * 1e-9) / 3e8 for index in range(len(timesteps))]
+    solved = save_solved_network(timesteps=timesteps, p={name: full_precision for name in names})
+
+    # Act
+    result = call_tool(
+        "read_output_series",
+        {
+            **_NETWORK,
+            "version_id": solved,
+            "component_type": "Generator",
+            "attribute": "p",
+            "component_names": names,
+            "limit": len(timesteps),
+        },
+    )
+
+    # Assert
+    page = _content(result)
+    [block] = result.content
+    assert isinstance(block, TextContent)
+    assert json.loads(block.text) == page
+    assert len(block.text.encode()) == tool_support.calculate_response_bytes(page)
+    assert len(block.text.encode()) <= tool_support.MAX_RESPONSE_BYTES
+    assert page["next_offset"] == len(page["timesteps"]) < len(timesteps)
+    assert page["values"][names[-1]] == full_precision[: len(page["timesteps"])]
 
 
 def test_a_window_answers_its_own_weights_and_names_the_ones_left_at_the_default(
@@ -355,9 +388,10 @@ def test_a_number_that_is_not_finite_comes_back_as_it_is_stored(
 
 def test_a_page_over_the_byte_cap_comes_back_with_fewer_whole_rows() -> None:
     # Act
-    page = tool_support.build_page_within_cap(lambda count: {"rows": ["x" * 1000] * count}, 100)
+    result = tool_support.build_result_within_cap(lambda count: {"rows": ["x" * 1000] * count}, 100)
 
     # Assert
+    page = _content(result)
     assert 1 <= len(page["rows"]) < 100
     assert len(page["rows"]) * 1000 <= tool_support.MAX_RESPONSE_BYTES
 
@@ -365,7 +399,7 @@ def test_a_page_over_the_byte_cap_comes_back_with_fewer_whole_rows() -> None:
 def test_one_row_over_the_byte_cap_is_refused() -> None:
     # Act
     with pytest.raises(ResponseTooLargeError):
-        tool_support.build_page_within_cap(
+        tool_support.build_result_within_cap(
             lambda count: {"rows": ["x" * (tool_support.MAX_RESPONSE_BYTES + 1)] * count}, 5
         )
 
@@ -376,7 +410,7 @@ def test_one_group_s_page_and_the_fields_around_it_fit_the_byte_cap(
     # Arrange
     arguments = {**_NETWORK, "group": "generators", "limit": 4}
     whole = _content(call_tool("get_results_summary", arguments))
-    cap = len(json.dumps(whole)) - 1
+    cap = tool_support.calculate_response_bytes(whole) - 1
     monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
 
     # Act
@@ -385,8 +419,34 @@ def test_one_group_s_page_and_the_fields_around_it_fit_the_byte_cap(
     # Assert
     rows = _group(capped, "generators")["rows"]
     assert 1 <= len(rows) < len(_group(whole, "generators")["rows"])
-    assert len(json.dumps(capped)) <= cap
+    assert tool_support.calculate_response_bytes(capped) <= cap
     assert _group(capped, "generators")["next_offset"] == len(rows)
+
+
+def test_a_group_s_page_cut_to_the_byte_cap_reads_its_group_once(
+    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "group": "generators", "limit": 4}
+    whole = _content(call_tool("get_results_summary", arguments))
+    monkeypatch.setattr(
+        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
+    )
+    read = result_tools._build_component_group
+    reads: list[int] = []
+
+    def count_the_read(*arguments: Any) -> Any:
+        reads.append(arguments[-1])
+        return read(*arguments)
+
+    monkeypatch.setattr(result_tools, "_build_component_group", count_the_read)
+
+    # Act
+    capped = _content(call_tool("get_results_summary", arguments))
+
+    # Assert
+    assert len(_group(capped, "generators")["rows"]) < 4
+    assert reads == [4]
 
 
 _SUMMARY: Any = {"project": "aus", "name": "grid", "groups": []}
@@ -398,15 +458,17 @@ def _build_group(name: str, offset: int, count: int) -> Any:
 
 def _summarise_first_pages(monkeypatch: pytest.MonkeyPatch, cap: int) -> Any:
     monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
-    return result_tools._build_summary_of_first_pages(_SUMMARY, _build_group, ["a", "b"], 20)
+    return _content(
+        result_tools._build_summary_of_first_pages(_SUMMARY, _build_group, ["a", "b"], 20)
+    )
 
 
 def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_last_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    whole = len(
-        json.dumps({**_SUMMARY, "groups": [_build_group("a", 0, 20), _build_group("b", 0, 20)]})
+    whole = tool_support.calculate_response_bytes(
+        {**_SUMMARY, "groups": [_build_group("a", 0, 20), _build_group("b", 0, 20)]}
     )
 
     # Act
@@ -417,7 +479,7 @@ def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_la
     assert [bool(group["rows"]) for group in at_the_cap["groups"]] == [True, True]
     assert [bool(group["rows"]) for group in one_over["groups"]] == [True, False]
     assert one_over["groups"][1]["next_offset"] == 0
-    assert len(json.dumps(one_over)) <= whole - 1
+    assert tool_support.calculate_response_bytes(one_over) <= whole - 1
 
 
 def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_rows(
@@ -425,7 +487,12 @@ def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_
 ) -> None:
     # Arrange
     rowless = {**_build_group("b", 0, 20), "rows": [], "next_offset": 0}
-    one_short = len(json.dumps({**_SUMMARY, "groups": [_build_group("a", 0, 20), rowless]})) - 1
+    one_short = (
+        tool_support.calculate_response_bytes(
+            {**_SUMMARY, "groups": [_build_group("a", 0, 20), rowless]}
+        )
+        - 1
+    )
 
     # Act
     summary = _summarise_first_pages(monkeypatch, one_short)
@@ -441,7 +508,7 @@ def test_a_summary_too_large_with_no_rows_at_all_is_refused(
 ) -> None:
     # Act
     with pytest.raises(ResponseTooLargeError):
-        _summarise_first_pages(monkeypatch, len(json.dumps(_SUMMARY)))
+        _summarise_first_pages(monkeypatch, tool_support.calculate_response_bytes(_SUMMARY))
 
 
 def _table(*values: tuple[float, ...] | None) -> RunValueTable:

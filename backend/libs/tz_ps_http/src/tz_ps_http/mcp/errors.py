@@ -96,13 +96,6 @@ class StorageTooSlowError(McpError):
         super().__init__(f"the server's storage did not answer in {seconds:g} seconds; call again")
 
 
-class ExportBeingWrittenError(McpError):
-    def __init__(self, export_id: str, file: Path) -> None:
-        super().__init__(
-            f"another call is writing export {export_id!r} to {file}; call get_export again"
-        )
-
-
 class UncopiedValueError(McpError):
     def __init__(self, attribute: str, reason: str) -> None:
         super().__init__(f"{attribute} cannot be copied, because {reason}")

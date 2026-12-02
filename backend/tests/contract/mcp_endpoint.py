@@ -339,10 +339,10 @@ def test_serving_mcp_removes_the_part_file_an_unfinished_export_left(
 ) -> None:
     # Arrange
     root = tmp_path / "root"
-    exports = root / EXPORT_FOLDER_NAME
+    exports = root / EXPORT_FOLDER_NAME / "aus"
     exports.mkdir(parents=True)
-    (exports / "grid-1.nc.part").write_bytes(b"half")
-    (exports / "grid-0.nc").write_bytes(b"whole")
+    (exports / "grid-v1-1.nc.part").write_bytes(b"half")
+    (exports / "grid-v1-0.nc").write_bytes(b"whole")
     monkeypatch.setattr(_APP_MODULE, "build_mcp_app", _stop)
     monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
     clear_dependencies()
@@ -352,7 +352,7 @@ def test_serving_mcp_removes_the_part_file_an_unfinished_export_left(
         build_app(serves_mcp=True)
 
     # Assert
-    assert [held.name for held in exports.iterdir()] == ["grid-0.nc"]
+    assert [held.name for held in exports.iterdir()] == ["grid-v1-0.nc"]
 
 
 def test_a_loopback_request_without_a_port_is_accepted() -> None:

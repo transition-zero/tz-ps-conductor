@@ -12,6 +12,7 @@ from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
 from mcp.server import MCPServer
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
+from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_models import (
     ComponentSelection,
@@ -70,7 +71,7 @@ from tz_ps_http.mcp.tool_support import (
     REPLACES,
     SavedVersion,
     as_expected_version,
-    build_page_within_cap,
+    build_result_within_cap,
     build_saved_version,
     build_version_note,
     calculate_next_offset,
@@ -272,7 +273,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         limit: Annotated[int, Field(ge=1, le=MAX_COMPONENT_PAGE)] = 50,
         offset: Annotated[int, Field(ge=0)] = 0,
         version_id: str | None = None,
-    ) -> ComponentPage:
+    ) -> Annotated[CallToolResult, ComponentPage]:
         """Read one page of a network's components of one ``type``, by name, with the
         static attributes each sets; an attribute left out takes the framework's default.
         ``series_lengths`` names each attribute that holds a series, with its length but
@@ -315,7 +316,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_page_within_cap(build_page, len(bodies))
+            return build_result_within_cap(build_page, len(bodies))
 
     @server.tool(annotations=READ_ONLY)
     def summarise_series(
@@ -327,7 +328,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         limit: Annotated[int, Field(ge=1, le=MAX_SERIES_SUMMARY_PAGE)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
         version_id: str | None = None,
-    ) -> SeriesSummaryPage:
+    ) -> Annotated[CallToolResult, SeriesSummaryPage]:
         """Summarise a network's input series without their values: each series' length,
         how many of its values are NaN or infinite, and the minimum, maximum, mean and
         total of the rest.
@@ -369,7 +370,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
             }
 
         with raise_refusals_as_tool_errors():
-            return build_page_within_cap(build_page, len(listed))
+            return build_result_within_cap(build_page, len(listed))
 
     @server.tool(annotations=CREATES)
     def create_project(name: str, description: str = "") -> CreatedProject:

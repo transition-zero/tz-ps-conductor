@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -126,7 +126,8 @@ def tools(mcp_settings: McpSettings) -> dict[str, Tool]:
 def save_solved_network() -> Callable[..., str]:
     """Saves a network of one wind generator, then a version that holds results no solve
     ran for, and answers that version's id. ``objective`` and ``p_nom_opt`` are what the
-    results hold."""
+    results hold. ``p`` adds a generator for each name, with those values as its output
+    ``p`` over ``timesteps``."""
 
     def save(
         project: str = "aus",
@@ -134,11 +135,15 @@ def save_solved_network() -> Callable[..., str]:
         *,
         objective: float = 10.0,
         p_nom_opt: float = 5.0,
+        timesteps: tuple[str, ...] = ("t0",),
+        p: Mapping[str, Sequence[float]] | None = None,
     ) -> str:
+        p = p or {}
         built = Network(name=network, framework=tz_ps_pypsa.FRAMEWORK_NAME)
-        built.timesteps = ["t0"]
+        built.timesteps = list(timesteps)
         built.add_component("Bus", "north")
-        built.add_component("Generator", "wind", bus="north", p_nom_extendable=True)
+        for name in ("wind", *p):
+            built.add_component("Generator", name, bus="north", p_nom_extendable=True)
         saved = Project.create(project).save_network(built, title="create network")
         handover = NetworkHandover(
             InMemoryObjectStore(),
@@ -147,9 +152,12 @@ def save_solved_network() -> Callable[..., str]:
         )
         write_solved_handover(
             handover,
-            timesteps=("t0",),
+            timesteps=timesteps,
             metadata={OBJECTIVE: objective},
-            series={SeriesIdentity("Generator", "wind", "p_nom_opt"): [p_nom_opt]},
+            series={
+                SeriesIdentity("Generator", "wind", "p_nom_opt"): [p_nom_opt],
+                **{SeriesIdentity("Generator", name, "p"): held for name, held in p.items()},
+            },
         )
         solved = get_warehouse().networks.update(
             NetworkKey(project=project, name=network),

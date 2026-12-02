@@ -188,11 +188,19 @@ Each dual stays at its cell. The tools return no sum of duals as a shadow price.
 
 ### Response limits
 
-Claude Code restricts a tool response to 25,000 tokens by default.
-A response's JSON holds at most 60,000 bytes.
+A response must fit the smallest tool-output limit of the clients that the server supports.
+The smallest limit measured so far is 25,000 tokens, the default of Claude Code.
+A response's text holds at most 60,000 bytes.
 That is 24,000 tokens at 2.5 characters for each token, which is an estimate for numeric JSON.
 An exact read holds at most 3,000 numbers, at 18 characters for each number at full precision.
 Both figures are provisional, and step 9 of the plan measures them.
+
+The cap measures the text that the client receives.
+The SDK sends a response two times: as a text block and as `structuredContent`.
+The SDK's own text block has an indent, which adds about one third to a page of numbers.
+So each capped tool builds its own result, through `tool_support.build_result`.
+Its text block is compact JSON, and its `structuredContent` holds the same data.
+The cap assumes that a client gives the model one of the two forms. Step 9 checks this for each client.
 
 - `read_output_series`: the count of components times `limit` is at most 3,000, and `limit` is at most 500.
 - `read_constraint_cells`: the count of rows times the count of fields times `limit` is at most 3,000.
@@ -216,6 +224,7 @@ A page repeats the selected version, so the next call changes only `offset`.
 This part adds `next_offset` to the two pages of #2812, `ComponentPage` and `SeriesSummaryPage`.
 A log page keeps `next_after`, because its cursor is a `seq` and not an offset.
 `list_runs` reads `RunStore.list` and `read_count`, which take the window in the query.
+These are two reads, so a run that is submitted between them moves `total` and `next_offset` by one.
 
 ### Waits
 
@@ -238,20 +247,28 @@ A Calliope file holds no results, so the tool offers no Calliope format.
 `get_exportable_format` then refuses a network of another framework with `UnknownExportFormatError`.
 
 `get_export` puts the file in `mcp.export_folder`, or in the storage root's `mcp-exports` folder when that is unset.
-The server names the file `<network>-<export_id>.nc`.
-In `<network>`, each character outside letters, digits, `.`, `_` and `-` becomes `_`.
-So no argument holds a path, and a file with that name belongs to that export.
+The server names the file `<project>/<network>-v<version_number>-<export_id>.nc`.
+So each project has one folder, and the files of one network sort by version.
+In `<project>` and `<network>`, each character outside letters, digits, `.`, `_` and `-` becomes `_`.
+Dots at the start and the end are removed, and an empty name becomes `_`.
+So no argument holds a path.
+Two names can become one safe name, so only the export id decides whose file it is.
+A file whose name ends in `-<export_id>.nc` belongs to that export, in any folder.
 
 When the export succeeded, `get_export` does these steps in a worker thread:
 
-1. If the file exists, return its path and size.
-2. Create `<file>.part` exclusively. If it exists, another call copies now, so refuse this call.
-3. Copy the stream of `NetworkExports.open_file` in chunks, then rename `<file>.part` to the file.
-4. Delete the export's object with `NetworkExports.discard_file`, as a download does.
+1. If a file with that ending exists, return its path and size.
+2. Read the version number, and create the project's folder.
+3. Create `<file>.part` exclusively. If it exists, another call copies now, so write nothing.
+4. Copy the stream of `NetworkExports.open_file` in chunks, then rename `<file>.part` to the file.
+5. Delete the export's object with `NetworkExports.discard_file`, as a download does.
 
-The copy has no time bound.
-A client that stops its wait does not stop the copy, and the next `get_export` finds the file.
+The call waits for the file for 5 seconds, plus the part of `wait_seconds` that the export did not use.
+After that it returns the status `writing`, with no path.
+The copy continues in its thread, and the next `get_export` finds the file.
+So no call is longer than 55 seconds, and the agent calls again while the status is `writing`.
 `get_export` returns the path, the size in bytes, and the project, network and version of the export.
+Step 2 reads the network, so an export whose network is gone before the copy is refused.
 
 The export has three limits, and each is accepted:
 
@@ -260,7 +277,7 @@ The export has three limits, and each is accepted:
 - `export_results` takes no key. After a lost response the agent submits again, and the first export's object stays until the next start.
 - No tool cancels an export. An export that the agent leaves runs to its end.
 
-A server that serves MCP creates the default folder at start-up, and removes each `.part` file in the folder.
+A server that serves MCP creates the default folder at start-up, and removes each `.part` file in the folder and its subfolders.
 It never creates a configured folder, as for `mcp.import_folder`.
 Start-up refuses an export folder that is, holds or sits inside the `imports` staging folder or the import folder.
 
@@ -320,7 +337,9 @@ Decided by the owner before that, with no date recorded:
 6. Add the run tools: `solve_network`, `get_run`, `list_runs` and `cancel_run`.
 7. Add the two `Project` reads, then `get_results_summary`.
 8. Add `read_output_series` and `read_constraint_cells`, with the byte cap and `next_offset` in `tool_support.py`.
-9. Count the tokens of one full page of each exact read in Claude Code, then set the two caps.
+9. Count the tokens of one full page of each exact read in each supported client, then set the two caps.
+   Measure the response as the client receives it: the text block and `structuredContent`.
+   Record which of the two forms each client gives the model.
 10. Add `mcp.export_folder`, `export_results` and `get_export`.
 11. Add `next_offset` to the two pages of #2812.
 12. Update the committed MCP design. Replace its statement that no tool reads series values.
@@ -333,16 +352,16 @@ The [test design](2026-12-01-mcp-read-results-test-design.md) holds the fixtures
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
 | A solve is followed to `succeeded` without any call outlasting the client's timeout | Scenario: `solve_network`, then `get_run` with a wait until `succeeded`. Unit: a wait over 50 seconds is cut to 50. |
-| A summary stays within its cap | Unit: a summary of a large network holds at most 60,000 bytes, and each group returns its `total`. |
+| A summary stays within its cap | Unit: a summary of a large network holds at most 60,000 bytes, and each group returns its `total`. Unit: the text block of the largest exact read is compact JSON within the cap. |
 | Output series page | Unit: `read_output_series` over two windows returns each cell once, and `next_offset` is `null` at the end. |
-| An export writes to the allowed folder only | Scenario: `export_results`, then `get_export`. The file is in `mcp.export_folder`, and a network name that holds `:` writes there too. |
+| An export writes to the allowed folder only | Scenario: `export_results`, then `get_export`. The file is in `mcp.export_folder`, and a project or network name that holds `:` writes there too. |
 | A lost response does not solve twice | Unit: `list_runs` finds the run by project, network and version. The same key twice returns one run. |
 | The method chain runs | Unit: optimise, `fix_optimal_dispatch`, then power flow, each on the `output_version_id` before it. |
 | A result is never read from another version | Unit: an edit after a solve gives `latest_successful_results`. A pinned version that is gone is refused. |
 | Numbers stay as stored | Unit: a non-finite output constant and objective come back as their `ExtendedFloat` spelling. |
 | A cell read is exact | Unit: each cell of `read_constraint_cells` equals the cell of `GET …/results`. `only_binding` keeps the right timesteps. |
 | The weights follow the window | Unit: a window of a sliced axis returns that window's weights, and a missing array reads as ones. |
-| An export survives its limits | Unit: `get_export` of an export with no file is refused with `ExportFileGoneError`. A call during a copy is refused and writes nothing. Start-up removes a `.part` file. |
+| An export survives its limits | Unit: `get_export` of an export with no file is refused with `ExportFileGoneError`. A call during a copy returns `writing` and writes nothing. A copy longer than its call continues, and the next call returns the file. Start-up removes a `.part` file. |
 
 Run only the affected tests locally. CI runs the full suite.
 

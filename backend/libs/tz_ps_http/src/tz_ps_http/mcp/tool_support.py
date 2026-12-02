@@ -2,15 +2,15 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
-from typing import NoReturn, TypedDict, TypeVar
+from typing import Any, NoReturn, TypedDict, TypeVar
 
 import anyio
 from fastapi import Request
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
-from mcp.types import ToolAnnotations
+from mcp.types import CallToolResult, TextContent, ToolAnnotations
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
@@ -63,15 +63,15 @@ MAX_WAIT_SECONDS = 50.0
 MAX_FOLLOW_UP_SECONDS = 5.0
 """What a call may still read once its wait is over, inside those 60 seconds."""
 MAX_RESPONSE_BYTES = 60_000
-"""Claude Code refuses a tool response of more than 25,000 tokens, and numeric JSON costs
-about 2.5 characters for each token."""
+"""A response must fit the smallest tool-output limit of the MCP clients tested so far,
+which is 25,000 tokens, Claude Code's default. Numeric JSON costs about 2.5 characters for
+each token."""
 MAX_VALUES = 3_000
 """How many numbers one exact read holds: at full precision a number is about 18
 characters of JSON, so these fill ``MAX_RESPONSE_BYTES``."""
-_POLL_SECONDS = 0.5
+POLL_SECONDS = 0.5
 
 _Read = TypeVar("_Read")
-_Page = TypeVar("_Page")
 
 _REFUSALS = (
     McpError,
@@ -169,7 +169,7 @@ async def read_until_ended(
             return current
         await ctx.report_progress(elapsed, bound, label)
         with anyio.move_on_after(bound - elapsed), raise_refusals_as_tool_errors():
-            await anyio.sleep(_POLL_SECONDS)
+            await anyio.sleep(POLL_SECONDS)
             current = await anyio.to_thread.run_sync(read, abandon_on_cancel=True)
 
 
@@ -186,14 +186,33 @@ def calculate_next_offset(offset: int, held: int, total: int) -> int | None:
     return following if following < total else None
 
 
-def build_page_within_cap(build: Callable[[int], _Page], count: int) -> _Page:
-    """``build`` answers a page of that many rows. The page comes back with fewer rows
-    until its JSON fits ``MAX_RESPONSE_BYTES``."""
+def serialize_response(page: Mapping[str, Any]) -> str:
+    return json.dumps(page, ensure_ascii=False, separators=(",", ":"))
+
+
+def calculate_response_bytes(page: Mapping[str, Any]) -> int:
+    return len(serialize_response(page).encode())
+
+
+def build_result(page: Mapping[str, Any]) -> CallToolResult:
+    """A capped tool answers through this, so the text a client reads is the text its cap
+    measured. Left to the SDK, the text block is indented, which adds about a third."""
+    return CallToolResult(
+        content=[TextContent(type="text", text=serialize_response(page))],
+        structured_content=dict(page),
+    )
+
+
+def build_result_within_cap(
+    build: Callable[[int], Mapping[str, Any]], count: int
+) -> CallToolResult:
+    """``build`` answers a page of that many rows. The page is sent with fewer rows until
+    its text fits ``MAX_RESPONSE_BYTES``."""
     while True:
         page = build(count)
-        size = len(json.dumps(page))
+        size = calculate_response_bytes(page)
         if size <= MAX_RESPONSE_BYTES:
-            return page
+            return build_result(page)
         if count <= 1:
             raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
         count = max(1, min(count - 1, count * MAX_RESPONSE_BYTES // size))

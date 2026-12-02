@@ -5,6 +5,7 @@ from collections.abc import Callable, Mapping, Sequence
 from typing import Annotated, Any, Literal, TypedDict
 
 from mcp.server import MCPServer
+from mcp.types import CallToolResult
 from pydantic import Field
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_models import (
@@ -39,8 +40,10 @@ from tz_ps_http.mcp.errors import (
 from tz_ps_http.mcp.tool_support import (
     MAX_RESPONSE_BYTES,
     READ_ONLY,
-    build_page_within_cap,
+    build_result,
+    build_result_within_cap,
     calculate_next_offset,
+    calculate_response_bytes,
     get_declared_type,
     raise_refusals_as_tool_errors,
     validate_value_count,
@@ -126,7 +129,7 @@ def add_result_tools(server: MCPServer) -> None:
         name_prefix: str = "",
         limit: Annotated[int, Field(ge=1, le=MAX_SUMMARY_PAGE)] = 20,
         offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> ResultsSummary:
+    ) -> Annotated[CallToolResult, ResultsSummary]:
         """Summarise a solve's results: the objective, each constraint, and each
         component's output constants, with no series' values.
 
@@ -163,12 +166,14 @@ def add_result_tools(server: MCPServer) -> None:
                 return _build_summary_of_first_pages(
                     summary, build, _list_group_names(record), limit
                 )
-            name = _get_group_name(record, group)
+            page = build(_get_group_name(record, group), offset, limit)
 
             def build_page(count: int) -> ResultsSummary:
-                return {**summary, "groups": [build(name, offset, count)]}
+                rows = page["rows"][:count]
+                following = calculate_next_offset(offset, len(rows), page["total"])
+                return {**summary, "groups": [{**page, "rows": rows, "next_offset": following}]}
 
-            return build_page_within_cap(build_page, limit)
+            return build_result_within_cap(build_page, limit)
 
     @server.tool(annotations=READ_ONLY)
     def read_output_series(
@@ -180,7 +185,7 @@ def add_result_tools(server: MCPServer) -> None:
         component_names: Annotated[list[str], Field(min_length=1, max_length=MAX_NAMED_ROWS)],
         limit: Annotated[int, Field(ge=1, le=MAX_TIMESTEP_PAGE)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> OutputSeriesPage:
+    ) -> Annotated[CallToolResult, OutputSeriesPage]:
         """Read the values of one output ``attribute`` of up to 20 named components of one
         ``component_type``, over one window of timesteps.
 
@@ -237,7 +242,7 @@ def add_result_tools(server: MCPServer) -> None:
                     ],
                 }
 
-            return build_page_within_cap(build_page, limit)
+            return build_result_within_cap(build_page, limit)
 
     @server.tool(annotations=READ_ONLY)
     def read_constraint_cells(
@@ -251,7 +256,7 @@ def add_result_tools(server: MCPServer) -> None:
         only_binding: bool = False,
         limit: Annotated[int, Field(ge=1, le=MAX_TIMESTEP_PAGE)] = 100,
         offset: Annotated[int, Field(ge=0)] = 0,
-    ) -> ConstraintCellsPage:
+    ) -> Annotated[CallToolResult, ConstraintCellsPage]:
         """Read the cells of one custom constraint that holds a row for each cell: its
         ``value``, ``slack``, ``dual`` or ``binding`` flag, for up to 20 rows, over one
         window of timesteps.
@@ -311,7 +316,7 @@ def add_result_tools(server: MCPServer) -> None:
                     "rows": _list_constraint_rows(tables, window),
                 }
 
-            return build_page_within_cap(build_page, limit)
+            return build_result_within_cap(build_page, limit)
 
 
 def _read_result_source(
@@ -421,7 +426,7 @@ def _build_summary_of_first_pages(
     build: Callable[[str, int, int], SummaryGroup],
     names: Sequence[str],
     limit: int,
-) -> ResultsSummary:
+) -> CallToolResult:
     """``summary`` with the first page of each group. Every group's total has its room
     first, and the rows then go back in, group by group, while the whole response fits
     its cap; a group left without rows answers its total alone."""
@@ -431,13 +436,13 @@ def _build_summary_of_first_pages(
     ]
     for position, page in enumerate(pages):
         with_rows = [*groups[:position], page, *groups[position + 1 :]]
-        if len(json.dumps({**summary, "groups": with_rows})) <= MAX_RESPONSE_BYTES:
+        if calculate_response_bytes({**summary, "groups": with_rows}) <= MAX_RESPONSE_BYTES:
             groups = with_rows
     filled: ResultsSummary = {**summary, "groups": groups}
-    size = len(json.dumps(filled))
+    size = calculate_response_bytes(filled)
     if size > MAX_RESPONSE_BYTES:
         raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
-    return filled
+    return build_result(filled)
 
 
 def _build_component_group(

@@ -378,7 +378,7 @@ def _(mcp_context: McpContext) -> None:
     exported = mcp_context.answer
     assert exported["status"] == "succeeded", exported
     folder = mcp_context.settings.export_folder
-    assert [str(held) for held in folder.iterdir()] == [exported["path"]]
+    assert [str(held) for held in folder.rglob("*") if held.is_file()] == [exported["path"]]
     assert exported["size_bytes"] > 0
 
 

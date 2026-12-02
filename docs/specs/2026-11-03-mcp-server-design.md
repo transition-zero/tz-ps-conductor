@@ -231,10 +231,12 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 - `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
   `get_export` waits for it and writes the file into the export folder (see below).
 
-A response holds at most 60,000 bytes of JSON, and an exact read at most 3,000 numbers,
-so one fits the 25,000 tokens Claude Code takes from a tool. A page that would be larger
-comes back with fewer whole rows, and every page answers `next_offset`, which is null on
-the last one.
+A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
+so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
+25,000 tokens by default). A capped tool sends its text block as compact JSON, not the
+SDK's indented form, so the cap measures the text a client receives. A page that would
+be larger comes back with fewer whole rows, and every page answers `next_offset`, which
+is null on the last one.
 
 ### Where the UI shows a type
 
@@ -272,11 +274,14 @@ storage root's `mcp-exports` folder when that is unset. The server creates the d
 folder at start-up and never a configured one, as for the import folder. It may not be,
 hold or sit inside the `imports` staging folder or the import folder.
 
-The server names the file `<network>-<export id>.nc`, with each character of the
-network's name outside letters, digits, `.`, `_` and `-` written as `_`. So no argument
-of a tool is part of a path, and a file of that name is that export's. `get_export`
-copies to `<file>.part`, opened exclusively, and renames it, so a second call during a
-copy is refused and a file that exists is whole. Start-up removes each `.part` file.
+The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
+each character of the two names outside letters, digits, `.`, `_` and `-` written as
+`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+file is an export's by the export id its name ends in, never by the rest. `get_export`
+copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
+whole. A copy that outlasts its call goes on: that call, and any call during the copy,
+answers the status `writing`, and a later call answers the file. Start-up removes each
+`.part` file.
 
 An export the server has not written out is kept only until the server restarts, as an
 export nobody downloaded is: `get_export` is then refused, and the client exports again.
