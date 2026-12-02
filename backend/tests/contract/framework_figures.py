@@ -88,19 +88,19 @@ def test_the_figures_read_answers_304_for_the_etag_it_served(client: httpx.Clien
 
 
 def test_a_reworded_expression_answers_the_body_again_for_the_etag_it_served(
-    in_process: TestClient, monkeypatch: pytest.MonkeyPatch
+    in_process_client: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A release can reword a figure while the framework's own revision stays as it was, so
     the figures alone move the ETag. Only the expression moves here: every figure, its name
     and its place stay, so an ETag over the names alone fails this."""
     # Arrange
-    served = in_process.get(_FIGURES_URL)
+    served = in_process_client.get(_FIGURES_URL)
     assert served.status_code == httpx.codes.OK, served.text
     reworded: list[Figure] = [replace(FIGURES[0], expression="sum(0)"), *FIGURES[1:]]
     monkeypatch.setattr(routes, "list_framework_figures", lambda framework: reworded)
 
     # Act
-    again = in_process.get(_FIGURES_URL, headers={"If-None-Match": served.headers["ETag"]})
+    again = in_process_client.get(_FIGURES_URL, headers={"If-None-Match": served.headers["ETag"]})
 
     # Assert
     assert again.status_code == httpx.codes.OK, again.text

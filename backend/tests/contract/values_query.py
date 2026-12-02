@@ -912,17 +912,10 @@ def _read_figure(client: TestClient, name: str) -> dict[str, Any]:
     return found
 
 
-def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
-    inputs: TestClient,
-) -> None:
-    """The query the figures read tells a client to send, sent exactly as described.
-    g1 is 10 MW of gas, g2 20 and g3 30 of wind, g4 5 of solar."""
-    # Arrange
-    figure = _read_figure(inputs, "installed_generator_capacity_by_carrier")
-
-    # Act
-    answer = _answer(
-        inputs,
+def _answer_the_declared_query(client: TestClient, name: str) -> dict[str, Any]:
+    figure = _read_figure(client, name)
+    return _answer(
+        client,
         {
             "expression": figure["expression"],
             "group_by": [figure["group_by"]],
@@ -930,9 +923,62 @@ def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
         },
     )
 
+
+def test_a_grouped_figure_s_declared_query_answers_one_row_for_each_key(
+    inputs: TestClient,
+) -> None:
+    """The query the figures read tells a client to send, sent exactly as described.
+    g1 is 10 MW of gas, g2 20 and g3 30 of wind, g4 5 of solar."""
+    # Act
+    answer = _answer_the_declared_query(inputs, "installed_generator_capacity_by_carrier")
+
     # Assert
     assert answer["keys"][0]["values"] == ["wind", "gas", "solar"]
     assert _series(answer) == [([], [50.0, 10.0, 5.0])]
+
+
+def test_the_other_grouped_figure_s_declared_query_answers_its_own_component_type(
+    inputs: TestClient,
+) -> None:
+    """Decision 17 declares one grouped figure for each component type, so each one's
+    declaration must reach the query. s1 is 7 MW of battery, s2 3 and s3 4 of
+    pumped-hydro."""
+    # Arrange
+    for response in add_components(
+        inputs,
+        (
+            {
+                "component_type": "StorageUnit",
+                "name": "s1",
+                "bus": "b1",
+                "carrier": "battery",
+                "p_nom": 7.0,
+            },
+            {
+                "component_type": "StorageUnit",
+                "name": "s2",
+                "bus": "b2",
+                "carrier": "battery",
+                "p_nom": 3.0,
+            },
+            {
+                "component_type": "StorageUnit",
+                "name": "s3",
+                "bus": "b2",
+                "carrier": "pumped-hydro",
+                "p_nom": 4.0,
+            },
+        ),
+    ):
+        _expect_ok(response)
+
+    # Act
+    answer = _answer_the_declared_query(inputs, "installed_storage_capacity_by_carrier")
+
+    # Assert
+    assert answer["component_types"] == ["StorageUnit"]
+    assert answer["keys"][0]["values"] == ["battery", "pumped-hydro"]
+    assert _series(answer) == [([], [10.0, 4.0])]
 
 
 @pytest.mark.parametrize("name", ["curtailment"])

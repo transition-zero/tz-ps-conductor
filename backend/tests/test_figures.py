@@ -6,7 +6,6 @@ import pytest
 # only if another test imported it first.
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import (
-    FIGURES,
     Figure,
     iterate_references,
     list_framework_figures,
@@ -39,7 +38,7 @@ def _build_pypsa_network() -> Network:
     return network
 
 
-@pytest.mark.parametrize("figure", FIGURES, ids=lambda figure: figure.name)
+@pytest.mark.parametrize("figure", list_framework_figures("pypsa"), ids=lambda figure: figure.name)
 def test_every_figure_s_expression_names_only_what_pypsa_declares(figure: Figure) -> None:
     # Arrange
     network = _build_pypsa_network()

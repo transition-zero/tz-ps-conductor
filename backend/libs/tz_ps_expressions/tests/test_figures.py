@@ -91,6 +91,12 @@ def test_a_grouped_figure_names_an_aggregate_and_a_scalar_one_does_not() -> None
     }
 
 
+def test_find_figure_answers_the_figure_its_name_holds() -> None:
+    assert find_figure("curtailment") is next(
+        figure for figure in FIGURES if figure.name == "curtailment"
+    )
+
+
 def test_find_figure_answers_none_for_a_name_no_figure_holds() -> None:
     assert find_figure("objective") is None
 

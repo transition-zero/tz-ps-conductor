@@ -132,8 +132,8 @@ export function RunSummary({
 					)}
 				</RunSummaryFigure>
 				{declared.isPending
-					? // The tiles drew their skeletons at once before the server declared them,
-						// so the names the app holds words for stand in until the read answers.
+					? // The names the app holds words for stand in until the read answers, so the
+						// tiles do not arrive after the card has drawn.
 						[...FIGURE_LABELS].map(([name, words]) => (
 							<RunSummaryFigure key={name} label={i18n._(words)} pending />
 						))

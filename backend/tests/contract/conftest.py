@@ -40,7 +40,7 @@ def client(conductor_server: ConductorServer) -> Iterator[httpx.Client]:
 
 
 @pytest.fixture
-def in_process(
+def in_process_client(
     monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
 ) -> Iterator[TestClient]:
     """The app in this process, for a test that must change a module global the route reads
