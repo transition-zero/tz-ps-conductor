@@ -33,6 +33,7 @@ from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.mcp.errors import (
     ConstraintHasNoCellsError,
     McpError,
+    ResponseTooLargeError,
     TooManyConstraintRowsError,
 )
 from tz_ps_http.mcp.tool_support import (
@@ -159,10 +160,9 @@ def add_result_tools(server: MCPServer) -> None:
             if group is None:
                 if offset:
                     raise McpError("offset pages one group; name the group")
-                summary["groups"] = _list_first_pages(
-                    build, _list_group_names(record), limit, len(json.dumps(summary))
+                return _build_summary_of_first_pages(
+                    summary, build, _list_group_names(record), limit
                 )
-                return summary
             name = _get_group_name(record, group)
 
             def build_page(count: int) -> ResultsSummary:
@@ -416,23 +416,25 @@ def _build_group_reader(
     return build
 
 
-def _list_first_pages(
+def _build_summary_of_first_pages(
+    summary: ResultsSummary,
     build: Callable[[str, int, int], SummaryGroup],
     names: Sequence[str],
     limit: int,
-    reserved_bytes: int,
-) -> list[SummaryGroup]:
-    """A group whose rows would take the response over its cap answers its total alone.
-    ``reserved_bytes`` is what the response holds beside its groups."""
+) -> ResultsSummary:
+    """``summary`` with the first page of each group. The whole response is measured, so
+    a group whose rows would take it over its cap answers its total alone."""
     groups: list[SummaryGroup] = []
-    size = reserved_bytes
     for name in names:
         group = build(name, 0, limit)
-        if size + len(json.dumps(group)) > MAX_RESPONSE_BYTES:
+        if len(json.dumps({**summary, "groups": [*groups, group]})) > MAX_RESPONSE_BYTES:
             group = {**group, "rows": [], "next_offset": 0 if group["total"] else None}
-        size += len(json.dumps(group))
         groups.append(group)
-    return groups
+    filled: ResultsSummary = {**summary, "groups": groups}
+    size = len(json.dumps(filled))
+    if size > MAX_RESPONSE_BYTES:
+        raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
+    return filled
 
 
 def _build_component_group(

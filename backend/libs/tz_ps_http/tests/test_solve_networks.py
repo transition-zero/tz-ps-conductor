@@ -356,7 +356,11 @@ def test_list_runs_answers_only_the_runs_whose_page_fits_the_byte_cap(
     for _ in range(2):
         _content(call_tool("solve_network", {**_NETWORK, "version_id": three_node}))
     both = _content(call_tool("list_runs", _NETWORK))
-    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", len(json.dumps(both)) - 1)
+    one = _content(call_tool("list_runs", {**_NETWORK, "limit": 1}))
+    # Halfway between a page of one run and a page of two: the runs are in flight, so a
+    # page's size moves by a few bytes from one read to the next.
+    cap = (len(json.dumps(one)) + len(json.dumps(both))) // 2
+    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
 
     # Act
     first = _content(call_tool("list_runs", _NETWORK))

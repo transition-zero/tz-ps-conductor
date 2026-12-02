@@ -53,8 +53,8 @@ class StaleVersionError(McpError):
 class ResponseTooLargeError(McpError):
     def __init__(self, size: int, cap: int) -> None:
         super().__init__(
-            f"one row of this answer is {size} bytes, over the {cap} a response may hold; "
-            "name fewer components or fields"
+            f"the smallest answer to this call is {size} bytes, over the {cap} a response may "
+            "hold; name fewer components, fields or groups"
         )
 
 

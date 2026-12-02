@@ -145,17 +145,22 @@ def test_a_group_the_response_has_no_room_for_answers_its_total_and_no_rows(
     call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", 1500)
+    whole = _content(call_tool("get_results_summary", _NETWORK))
+    cap = len(json.dumps(whole)) - 1
+    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
 
     # Act
     summary = _content(call_tool("get_results_summary", _NETWORK))
 
     # Assert
-    generators = _group(summary, "generators")
-    assert generators["rows"] == []
-    assert generators["total"] == 4
-    assert generators["next_offset"] == 0
+    emptied = [group for group in summary["groups"] if group["total"] and not group["rows"]]
+    assert emptied
+    assert all(group["next_offset"] == 0 for group in emptied)
+    assert [group["total"] for group in summary["groups"]] == [
+        group["total"] for group in whole["groups"]
+    ]
     assert _group(summary, "custom_constraints")["rows"]
+    assert len(json.dumps(summary)) <= cap
 
 
 def test_an_edit_after_the_solve_leaves_the_summary_on_the_solved_version(
@@ -384,29 +389,43 @@ def test_one_group_s_page_and_the_fields_around_it_fit_the_byte_cap(
     assert _group(capped, "generators")["next_offset"] == len(rows)
 
 
-def test_the_fields_around_the_groups_count_towards_the_byte_cap(
+_SUMMARY: Any = {"project": "aus", "name": "grid", "groups": []}
+
+
+def _build_group(name: str, offset: int, count: int) -> Any:
+    return {"group": name, "total": 1, "offset": offset, "next_offset": None, "rows": ["x" * 300]}
+
+
+def _summarise_first_pages(monkeypatch: pytest.MonkeyPatch, cap: int) -> Any:
+    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
+    return result_tools._build_summary_of_first_pages(_SUMMARY, _build_group, ["a", "b"], 20)
+
+
+def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_last_group(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
-    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", 1000)
-
-    def build(name: str, offset: int, count: int) -> Any:
-        return {
-            "group": name,
-            "total": 1,
-            "offset": offset,
-            "next_offset": None,
-            "rows": ["x" * 300],
-        }
+    whole = len(
+        json.dumps({**_SUMMARY, "groups": [_build_group("a", 0, 20), _build_group("b", 0, 20)]})
+    )
 
     # Act
-    with_room = result_tools._list_first_pages(build, ["a", "b"], 20, 0)
-    reserved = result_tools._list_first_pages(build, ["a", "b"], 20, 600)
+    at_the_cap = _summarise_first_pages(monkeypatch, whole)
+    one_over = _summarise_first_pages(monkeypatch, whole - 1)
 
     # Assert
-    assert [bool(group["rows"]) for group in with_room] == [True, True]
-    assert [bool(group["rows"]) for group in reserved] == [True, False]
-    assert reserved[1]["next_offset"] == 0
+    assert [bool(group["rows"]) for group in at_the_cap["groups"]] == [True, True]
+    assert [bool(group["rows"]) for group in one_over["groups"]] == [True, False]
+    assert one_over["groups"][1]["next_offset"] == 0
+    assert len(json.dumps(one_over)) <= whole - 1
+
+
+def test_a_summary_too_large_with_no_rows_at_all_is_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Act
+    with pytest.raises(ResponseTooLargeError):
+        _summarise_first_pages(monkeypatch, len(json.dumps(_SUMMARY)))
 
 
 def _table(*values: tuple[float, ...] | None) -> RunValueTable:
