@@ -297,7 +297,8 @@ class MeasuresWriter(Protocol):
     @property
     def measures_revision(self) -> str:
         """Changed whenever how this solver works out a measure changes, so the measures
-        backfill tries again each measure it could not work out under another."""
+        backfill tries again each measure it could not work out under another. Empty only
+        for a solver that cannot work out measures, which the backfill then leaves out."""
         ...
 
     def write_measures(self, request: MeasuresRequest) -> None:

@@ -319,6 +319,21 @@ def test_a_failure_recorded_under_the_application_version_is_retried_once(
     assert backfill.list_runs_missing_measures() == []
 
 
+def test_a_solver_giving_no_measures_revision_leaves_every_run_out(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(LocalProcessSolver, "measures_revision", property(lambda _: ""))
+    key, version = runner.get_authored_version(old_run)
+
+    # Act
+    listed = backfill.list_runs_missing_measures()
+
+    # Assert
+    assert listed == []
+    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
+
+
 def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measures(
     runner: Runner, old_run: str
 ) -> None:

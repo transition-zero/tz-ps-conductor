@@ -48,8 +48,7 @@ class MeasureFailure(NamedTuple):
     measure: str
     reason: str
     retry_key: str
-    """The solver's measures revision and a digest of the measures its framework declared
-    when the backfill ran. Under another key the measure is tried again."""
+    """Under another key the measure is tried again."""
 
 
 class RunValueKind(StrEnum):

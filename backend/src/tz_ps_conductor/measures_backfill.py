@@ -135,7 +135,7 @@ def _find_measures_writer(solvers: SolverRegistry, framework: str) -> MeasuresWr
         solver = solvers.get_solver(framework)
     except UnknownSolverError:
         return None
-    if isinstance(solver, MeasuresWriter) and solver.is_provisioned():
+    if isinstance(solver, MeasuresWriter) and solver.measures_revision and solver.is_provisioned():
         return solver
     return None
 

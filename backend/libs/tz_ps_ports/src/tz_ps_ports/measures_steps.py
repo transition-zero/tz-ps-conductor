@@ -29,7 +29,7 @@ class MeasuresSteps(Protocol):
 
         Report a failure in ``MeasuresWritten.failure`` rather than raising it, so one run
         does not stop the backfill of the next, and record it on the run's version for each
-        measure, so ``list_runs_missing_measures`` leaves the run out until it is retried.
-        A repeat after it succeeded finds nothing missing and writes nothing.
+        measure, so ``list_runs_missing_measures`` leaves the run out until the retry key
+        changes. A repeat after it succeeded finds nothing missing and writes nothing.
         """
         ...

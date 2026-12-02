@@ -112,3 +112,11 @@ def test_the_measures_revision_is_the_wrapped_solvers(tmp_path: Path) -> None:
     solver = _solver(tmp_path, None)
 
     assert solver.measures_revision == "7"
+
+
+def test_a_wrapped_solver_that_cannot_work_out_measures_gives_no_measures_revision(
+    tmp_path: Path,
+) -> None:
+    solver = _solver(tmp_path, None, _Inner())
+
+    assert solver.measures_revision == ""
