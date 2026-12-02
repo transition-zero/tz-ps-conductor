@@ -1040,6 +1040,14 @@ msgstr "{empty, plural, one {# timestep has an empty value in the file, so it is
 msgid "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 msgstr "{empty, plural, one {# timestep has an empty value in the source network, so it is filled the same way.} other {# timesteps have empty values in the source network, so they are filled the same way.}}"
 
+#: src/features/visualisation/filters.ts
+msgid "{end} {field}"
+msgstr "{end} {field}"
+
+#: src/features/visualisation/filters.ts
+msgid "{end} {plain}"
+msgstr "{end} {plain}"
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "{entryName}.{field} names {dangling}, which is not in {on}."
 msgstr "{entryName}.{field} names {dangling}, which is not in {on}."
@@ -1055,6 +1063,10 @@ msgstr "{entryName}.{field} was {theirs} in {on}; yours wins."
 #: src/features/shell/activity-tray.tsx
 msgid "{failedCount} failed"
 msgstr "{failedCount} failed"
+
+#: src/features/visualisation/filters.ts
+msgid "{field} {name}"
+msgstr "{field} {name}"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "{field} is read-only"
@@ -1789,6 +1801,10 @@ msgstr "{text}, at each timestep"
 msgid "{time} appears twice, so its first value is kept."
 msgstr "{time} appears twice, so its first value is kept."
 
+#: src/features/visualisation/filters.ts
+msgid "{title} {text}"
+msgstr "{title} {text}"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "{title} actions"
 msgstr "{title} actions"
@@ -1804,6 +1820,10 @@ msgstr "{title} is at position {at} of {total}."
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "{title} was put back at position {at} of {total}."
 msgstr "{title} was put back at position {at} of {total}."
+
+#: src/features/visualisation/filters.ts
+msgid "{title}, {text}"
+msgstr "{title}, {text}"
 
 #: src/components/chart/chart.tsx
 msgid "{title}: {facetTitle}"
