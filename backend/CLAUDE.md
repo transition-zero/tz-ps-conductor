@@ -106,7 +106,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **A test must be shown to fail for the reason its name gives.** Name the one change to
   production code that should break it, make that change, watch that test fail, then
-  restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
+  restore. `prove-the-test.md` has the loop and the usual ways a
   fixture fails to tell two things apart.
 - **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
   the only one that installs Calliope. `conftest.py` marks a test `calliope` when its

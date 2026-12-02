@@ -281,18 +281,13 @@ Across every subproject:
 
 ### The files an agent reads
 
-Conductor is built with coding agents, and two kinds of file here are written for them
-rather than for you:
+Conductor is built with coding agents, and one kind of file here is written for them
+rather than for you. **A `CLAUDE.md`** holds the rules, traps and constraints of the
+directory it sits in, the ones that no code, test, docstring or config file states. There
+are 14 of them.
 
-- **A `CLAUDE.md`** holds the rules, traps and constraints of the directory it sits in,
-  the ones that no code, test, docstring or config file states. There are 18 of them.
-- **`.claude/skills/`** holds this repository's own procedures, each one a script and its
-  instructions: `pr-steward` takes a reviewed pull request to merge, and `nightly` triages
-  issues. Each has tests, which `make lint` runs. Both are for maintainers only, because
-  they need the organisation's secrets.
-
-Neither is required reading to send a patch. Both are required reading before you change a
-convention, because the rule you are about to break is probably written in one of them.
+They are not required reading to send a patch. They are required reading before you change
+a convention, because the rule you are about to break is probably written in one of them.
 
 ### For maintainers: the private Claude Code plugin
 
