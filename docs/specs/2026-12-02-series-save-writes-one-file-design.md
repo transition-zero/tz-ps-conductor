@@ -93,7 +93,13 @@ and one a components change rewrote.
 - The mirror: `save_network_over_carried_partitions` links the carried files into the fresh
   series directory and copies the written ones, so it copies only what changed. It runs
   only while the mirror holds the parent version, as `save_network_onto_held_partitions`
-  does; otherwise the whole commit is published, as before.
+  does; otherwise the whole commit is published, as before. Two rules keep that safe. The
+  mirror record must hold the parent commit's layout, which is its file names and its
+  parquet series by their lengths; a record that holds a series inline where the commit
+  holds it in parquet has no row for it under the same file name. A publish of a whole
+  version copies the commit's files and never writes the rows again, because a second
+  write splits a group into a different number of files, after which no save could carry
+  any of them.
 
 ## What this leaves out
 

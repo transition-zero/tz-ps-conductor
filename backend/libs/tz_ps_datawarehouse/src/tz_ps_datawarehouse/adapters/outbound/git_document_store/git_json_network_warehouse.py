@@ -794,7 +794,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 save.carried_files,
                 save.parent_layout,
             )
-            if self._holds_the_parent_of(key, save)
+            if save.parent_layout is not None and self._holds_the_parent_of(key, save)
             else None
         )
         if mtime_ns is None:

@@ -5,8 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from tz_ps_datawarehouse.adapters.outbound._series_files import build_group_file_name
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    build_group_file_name,
+    read_parquet_series_lengths,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_carry import build_carry_plan
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    ParentSeriesLayout,
+)
 from tz_ps_models import SeriesIdentity
 
 GAS = SeriesIdentity("Generator", "gas", "p_max_pu")
@@ -246,3 +252,29 @@ class TestAPlanThatCarriesNothing:
         plan = _build_plan(_document(), _document(), {})
 
         assert plan.has_no_carried_file
+
+
+class TestTheLayoutAMirrorRecordMustHold:
+    """A save carries a file into the mirror record by name. The record must hold the
+    parent commit's layout first.
+    """
+
+    _FILES = frozenset({_file(GAS), _file(LOAD)})
+
+    def _build_layout(self) -> ParentSeriesLayout:
+        return ParentSeriesLayout(self._FILES, read_parquet_series_lengths(_document(GAS, LOAD)))
+
+    def test_the_same_files_and_the_same_series_are_held(self) -> None:
+        assert self._build_layout().is_held_by(_document(GAS, LOAD), self._FILES)
+
+    def test_a_record_holding_a_series_inline_is_not(self) -> None:
+        """A record written under another inline limit holds the series in its document,
+        and its file of the same name then has no row for it."""
+        inline = {"parameters": [_parameter(GAS), _parameter(LOAD, form="inline")]}
+
+        assert not self._build_layout().is_held_by(inline, self._FILES)
+
+    def test_a_record_holding_another_file_is_not(self) -> None:
+        assert not self._build_layout().is_held_by(
+            _document(GAS, LOAD), self._FILES | {_file(LOAD, 1)}
+        )

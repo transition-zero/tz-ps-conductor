@@ -1061,30 +1061,28 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     logger.debug("running git cat-file --batch for %d entries (cwd=%s)", len(names), root)
     # A file for stderr, not a pipe: nothing drains it until the last blob is read, and a
     # git that traces would fill a pipe and stop before it answered.
-    with (
-        TemporaryFile() as errors,
-        subprocess.Popen(
+    with TemporaryFile() as errors:
+        with subprocess.Popen(
             command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
-        ) as process,
-    ):
-        assert process.stdin is not None and process.stdout is not None
-        writer = threading.Thread(
-            target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
-        )
-        writer.start()
-        try:
-            for name in names:
-                _read_batch_blob(process.stdout, name, destinations[name])
-        except BaseException:
-            # The writer blocks on a stdin git has stopped reading, because nothing
-            # drains stdout any more. Killing git closes both pipes and frees it.
-            process.kill()
-            raise
-        finally:
-            writer.join()
+        ) as process:
+            assert process.stdin is not None and process.stdout is not None
+            writer = threading.Thread(
+                target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
+            )
+            writer.start()
+            try:
+                for name in names:
+                    _read_batch_blob(process.stdout, name, destinations[name])
+            except BaseException:
+                # The writer blocks on a stdin git has stopped reading, because nothing
+                # drains stdout any more. Killing git closes both pipes and frees it.
+                process.kill()
+                raise
+            finally:
+                writer.join()
+        # Read once the process block has waited: git writes its last word as it stops.
         errors.seek(0)
-        stderr = errors.read()
-    _raise_when_git_failed(["cat-file", "--batch"], process.returncode, stderr)
+        _raise_when_git_failed(["cat-file", "--batch"], process.returncode, errors.read())
 
 
 def _write_batch_request(stdin: IO[bytes], request: bytes) -> None:

@@ -213,9 +213,6 @@ class TestAPartitionHoldingNoChangedSeries:
         identity, values, _ = _change_one_generator(networks)
 
         assert _read_values(networks, identity) == pytest.approx(tuple(values.tolist()))
-        assert _read_values(networks, SeriesIdentity("Load", "Load-0", "p_set")) == pytest.approx(
-            _read_values(networks, SeriesIdentity("Load", "Load-0", "p_set"))
-        )
 
     def test_an_untouched_series_keeps_the_numbers_the_import_wrote(self, networks: Any) -> None:
         untouched = SeriesIdentity("Load", "Load-1", "p_set")

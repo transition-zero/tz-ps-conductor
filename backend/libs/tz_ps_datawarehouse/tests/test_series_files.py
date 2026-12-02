@@ -47,8 +47,9 @@ class TestHowManyFilesAPartitionIsWrittenAs:
 class TestWhichFileASeriesGoesIn:
     def test_a_component_keeps_its_file_whatever_else_the_partition_holds(self) -> None:
         """The whole point of a hash over a name order: adding a component moves no
-        other component's series."""
-        assert calculate_group("Generator-7", 16) == calculate_group("Generator-7", 16)
+        other component's series. The number is written out, so a change to the digest or
+        to the byte order fails here rather than moving every stored series quietly."""
+        assert calculate_group("Generator-7", 16) == 12
 
     def test_the_answer_is_within_the_file_count(self) -> None:
         assert all(0 <= calculate_group(f"gas-{number}", 8) < 8 for number in range(200))
