@@ -383,7 +383,7 @@ def test_a_constraint_read_of_a_version_with_no_results_is_refused(
     call_tool: CallTool, solved: str
 ) -> None:
     # Arrange
-    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][0]["version_id"]
+    unsolved = _content(call_tool("list_versions", _NETWORK))["versions"][-1]["version_id"]
 
     # Act
     result = _read_cells(call_tool, unsolved)

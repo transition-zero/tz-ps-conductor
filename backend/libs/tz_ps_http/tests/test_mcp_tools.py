@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
+import pytest
 import tz_ps_pypsa  # noqa: F401
 from mcp.types import CallToolResult, TextContent, Tool
+from tz_ps_http.mcp import tool_support
 
 from tz_ps_conductor import Network, Project
 
@@ -15,24 +17,27 @@ def _save_network(project: Project, name: str, timesteps: list[str]) -> None:
     project.save_network(network, title="create network")
 
 
-def test_list_networks_answers_every_project_and_its_networks(
+def test_list_networks_answers_the_networks_of_every_project_by_project_then_name(
     call_tool: Callable[..., CallToolResult],
 ) -> None:
     # Arrange
     britain = Project.create("gb", "Great Britain")
-    Project.create("fr")
     _save_network(britain, "zonal", ["2030-01-01 00:00", "2030-01-01 01:00"])
+    _save_network(britain, "nodal", ["t1"])
+    _save_network(Project.create("fr"), "zonal", ["t1"])
+    Project.create("de")
 
     # Act
-    result = call_tool("list_networks")
-    listing = result.structured_content
+    listing = call_tool("list_networks").structured_content
 
     # Assert
-    assert [project["name"] for project in listing["projects"]] == ["fr", "gb"]
-    gb = listing["projects"][1]
-    assert gb["description"] == "Great Britain"
-    [zonal] = gb["networks"]
-    assert zonal["name"] == "zonal"
+    assert [(network["project"], network["name"]) for network in listing["networks"]] == [
+        ("fr", "zonal"),
+        ("gb", "nodal"),
+        ("gb", "zonal"),
+    ]
+    assert (listing["total"], listing["offset"], listing["next_offset"]) == (3, 0, None)
+    zonal = listing["networks"][2]
     assert zonal["framework"] == "pypsa"
     assert zonal["timestep_count"] == 2
     assert zonal["component_counts"] == {"Bus": 1}
@@ -46,15 +51,59 @@ def test_list_networks_keeps_the_names_that_hold_the_text_in_any_case(
     britain = Project.create("gb")
     _save_network(britain, "Zonal-2030", ["t1"])
     _save_network(britain, "nodal", ["t1"])
-    Project.create("fr")
+    _save_network(Project.create("fr"), "zonal", ["t1"])
 
     # Act
-    result = call_tool("list_networks", {"network": "zonal"})
-    listing = result.structured_content
+    listing = call_tool("list_networks", {"project": "GB", "network": "zonal"}).structured_content
 
     # Assert
-    assert [project["name"] for project in listing["projects"]] == ["gb"]
-    assert [network["name"] for network in listing["projects"][0]["networks"]] == ["Zonal-2030"]
+    assert [(network["project"], network["name"]) for network in listing["networks"]] == [
+        ("gb", "Zonal-2030")
+    ]
+    assert listing["total"] == 1
+
+
+_LISTINGS = pytest.mark.parametrize(
+    ("tool", "rows"), [("list_networks", "networks"), ("list_projects", "projects")]
+)
+
+
+def _save_three_projects_of_one_network() -> None:
+    for name in ("de", "fr", "gb"):
+        _save_network(Project.create(name), name, ["t1"])
+
+
+@_LISTINGS
+def test_a_listing_answers_the_page_that_limit_and_offset_name(
+    call_tool: Callable[..., CallToolResult], tool: str, rows: str
+) -> None:
+    # Arrange
+    _save_three_projects_of_one_network()
+
+    # Act
+    page = call_tool(tool, {"limit": 1, "offset": 1}).structured_content
+
+    # Assert
+    assert [row["name"] for row in page[rows]] == ["fr"]
+    assert (page["total"], page["offset"], page["next_offset"]) == (3, 1, 2)
+
+
+@_LISTINGS
+def test_a_listing_answers_only_the_rows_whose_page_fits_the_byte_cap(
+    call_tool: Callable[..., CallToolResult], tool: str, rows: str
+) -> None:
+    # Arrange
+    _save_three_projects_of_one_network()
+    whole = call_tool(tool).structured_content
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    capped = call_tool(tool, max_response_bytes=cap).structured_content
+
+    # Assert
+    assert [row["name"] for row in whole[rows]] == ["de", "fr", "gb"]
+    assert [row["name"] for row in capped[rows]] == ["de", "fr"]
+    assert (capped["next_offset"], capped["total"]) == (2, 3)
 
 
 def test_list_projects_answers_every_project_without_its_networks(
@@ -74,6 +123,7 @@ def test_list_projects_answers_every_project_without_its_networks(
     assert listing["projects"][1]["network_count"] == 1
     assert listing["projects"][0]["network_count"] == 0
     assert "networks" not in listing["projects"][1]
+    assert (listing["total"], listing["offset"], listing["next_offset"]) == (2, 0, None)
 
 
 def test_list_projects_is_read_only_and_publishes_its_output_shape(tools: dict[str, Tool]) -> None:
@@ -120,7 +170,7 @@ def test_list_networks_is_read_only_and_publishes_its_output_shape(tools: dict[s
     assert tool.annotations is not None
     assert tool.annotations.read_only_hint is True
     assert tool.output_schema is not None
-    assert tool.output_schema["properties"]["projects"]["type"] == "array"
+    assert tool.output_schema["properties"]["networks"]["type"] == "array"
 
 
 def test_get_network_reads_the_version_it_is_given(

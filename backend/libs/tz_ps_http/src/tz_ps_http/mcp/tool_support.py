@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import time
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, NoReturn, TypedDict, TypeVar
@@ -68,6 +68,8 @@ _BYTES_FOR_EACH_VALUE = 20
 """At full precision a number is about 18 characters of JSON. Its separator and its share
 of the page's own fields make 20."""
 POLL_SECONDS = 0.5
+MAX_LISTING_PAGE = 200
+"""As the HTTP listings cap a page."""
 
 _Read = TypeVar("_Read")
 
@@ -230,6 +232,24 @@ class ResponseCap:
             if count <= 1:
                 raise ResponseTooLargeError(size, self.max_bytes)
             count = max(1, min(count - 1, count * self.max_bytes // size))
+
+    def build_page_within_cap(
+        self, facts: Mapping[str, Any], key: str, rows: Sequence[Any], offset: int, limit: int
+    ) -> CallToolResult:
+        """One page: at most ``limit`` of ``rows`` from ``offset``, under ``key`` and
+        beside ``facts``. ``total`` counts every row."""
+        listed = rows[offset : offset + limit]
+
+        def build_page(count: int) -> dict[str, Any]:
+            return {
+                **facts,
+                "total": len(rows),
+                "offset": offset,
+                "next_offset": calculate_next_offset(offset, min(count, len(listed)), len(rows)),
+                key: listed[:count],
+            }
+
+        return self.build_result_within_cap(build_page, len(listed))
 
     def validate_value_count(self, rows: int, limit: int) -> None:
         """``rows`` is how many numbers each timestep of the window holds."""
