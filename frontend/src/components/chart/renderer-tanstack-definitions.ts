@@ -44,6 +44,8 @@ export interface PanelInput {
 	cursor: ChartCursorController<number, number>;
 	/** The plot's width in pixels, which a line denser than it is thinned to; 0 before it is measured. */
 	columns: number;
+	/** The whole chart's width in pixels; 0 before it is measured. */
+	width: number;
 }
 
 interface Row {
@@ -293,7 +295,7 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 				// The value axis leaves a band scale's first label room.
 				if (value === 0) return undefined;
 				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
-				const fontSize = input.columns < 360 ? 10 : 11;
+				const fontSize = input.width < 360 ? 10 : 11;
 				const half =
 					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
 				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);

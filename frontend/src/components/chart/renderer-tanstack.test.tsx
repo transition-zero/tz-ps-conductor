@@ -333,6 +333,24 @@ test("a narrow column chart keeps a long last label centred where it fits at 10p
 	expect(last?.getAttribute("text-anchor")).toBe("middle");
 });
 
+test("a column chart 400px wide measures its last label at 11px, as TanStack draws it", () => {
+	// Act
+	const { container } = renderPanel({
+		type: "column",
+		width: 400,
+		positions: {
+			kind: "groups",
+			names: ["A", "B", "expandable_generation:wind_offshore:500_16"],
+		},
+	});
+
+	// Assert
+	const last = [...plot(container).querySelectorAll("text")].find((text) =>
+		text.textContent?.startsWith("expand"),
+	);
+	expect(last?.getAttribute("text-anchor")).toBe("end");
+});
+
 test("a line chart over more than 48 points draws no dots", () => {
 	// Arrange
 	const snapshots = Array.from({ length: 49 }, (_, index) => ({
