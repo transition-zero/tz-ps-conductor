@@ -45,6 +45,7 @@ from tz_ps_workflow._references import Output, Previous
 from tz_ps_workflow._type_code import build_annotation_code
 from tz_ps_workflow._validation import build_loop_types
 from tz_ps_workflow._value_code import build_string_literal, build_value_code
+from tz_ps_workflow.errors import MalformedNameError
 
 _WriteCall = Callable[[StepCall], WrittenCall]
 """Which call form the generated text gives each argument in."""
@@ -75,6 +76,9 @@ def build_module_text_with_calls_as_given(graph: WorkflowGraph, file_name: str) 
 
 
 def _build_text(graph: WorkflowGraph, file_name: str, write_call: _WriteCall) -> str:
+    # The file name goes into the header comment, where a line break would start a line of code.
+    if "\n" in file_name or "\r" in file_name:
+        raise MalformedNameError(f"the file name {file_name!r} holds a line break")
     module = _Module(graph, _list_read_step_ids(graph), build_loop_types(graph), write_call)
     functions = [
         _build_entry_function_lines(module),
