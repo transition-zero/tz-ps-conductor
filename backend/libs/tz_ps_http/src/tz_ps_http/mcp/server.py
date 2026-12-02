@@ -8,7 +8,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Any, NotRequired, TypedDict, TypeVar, cast
+from typing import Annotated, Any, TypedDict, TypeVar, cast
 
 import anyio
 from mcp.server import MCPServer
@@ -37,7 +37,6 @@ from tz_ps_conductor import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
-from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     get_import_executor,
@@ -47,11 +46,6 @@ from tz_ps_conductor.dependencies import (
 )
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
-from tz_ps_http.component_checks import (
-    list_numbers_json_cannot_carry,
-    validate_component_name,
-    validate_no_series,
-)
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
@@ -67,7 +61,7 @@ from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
     REPLACES,
     SavedVersion,
-    as_expected_version,
+    as_version_id,
     build_saved_version,
     build_version_note,
     get_declared_type,
@@ -187,12 +181,6 @@ class CopiedNetwork(NetworkFacts):
     source_version_id: str
 
 
-class ComponentToAdd(TypedDict):
-    type: str
-    name: str
-    attributes: NotRequired[dict[str, Any]]
-
-
 class SeriesToWrite(TypedDict):
     type: str
     attribute: str
@@ -280,7 +268,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         says Conductor's UI shows the type under Advanced fields, beneath the type
         ``listed_under`` names when it is set.
         """
-        held = as_expected_version(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
@@ -324,7 +312,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         of theirs. The series come sorted by type, attribute and component; the page's
         ``total`` counts them all, so call again with a larger ``offset`` to page.
         """
-        held = as_expected_version(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
@@ -432,7 +420,7 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         writes nothing.
         """
         destination = project if to_project is None else to_project
-        held = None if version_id is None else VersionId(version_id)
+        held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             source = owner.get_network_record(name, version_id=held)
@@ -485,54 +473,6 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
                 expected_version_id=before,
             )
         return build_saved_version(owner.name, network, saved.version_id, before)
-
-    @server.tool(annotations=CREATES)
-    def add_components(
-        ctx: Context,
-        project: str,
-        network: str,
-        expected_version_id: str,
-        components: list[ComponentToAdd],
-    ) -> SavedVersion:
-        """Add a batch of components to a network, saved as one version.
-
-        Each component names its ``type`` (``Bus``, ``Generator``, or the plural URL
-        form such as ``generators``), a ``name`` free in that type, and the static
-        ``attributes`` to set. A series goes through write_series once the component
-        exists. A refusal of any component writes none of them. A type the UI keeps
-        under Advanced fields, such as LineType, is one to confirm with the user first
-        when they may have meant a field of a type it lists by default.
-        """
-        with raise_refusals_as_tool_errors():
-            owner = Project.get(project)
-            before = validate_current_version(owner, network, expected_version_id)
-            record = owner.get_network_record(network, version_id=before)
-            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
-            edits = [_build_create(spellings, component) for component in components]
-            saved = owner.update_components_from_edits(
-                network,
-                edits,
-                title=f"add {len(components)} component(s)",
-                description=build_version_note(ctx),
-                expected_version_id=before,
-            )
-        return build_saved_version(owner.name, network, saved.version_id, before)
-
-    def _build_create(
-        spellings: ComponentTypeSpellings, component: ComponentToAdd
-    ) -> ComponentEdit:
-        declared = get_declared_type(spellings, component["type"])
-        name = component["name"]
-        attributes = component.get("attributes", {})
-        validate_component_name(name)
-        validate_no_series(attributes, f"{declared.name} {name!r}")
-        return ComponentEdit(
-            kind=ComponentEditKind.CREATE,
-            component_type=declared.name,
-            name=name,
-            attributes=attributes,
-            refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
-        )
 
     @server.tool(annotations=REPLACES)
     def write_series(

@@ -103,8 +103,8 @@ def validate_current_version(owner: Project, network: str, expected: str) -> Ver
     return current
 
 
-def as_expected_version(expected: str | None) -> VersionId | None:
-    return None if expected is None else VersionId(expected)
+def as_version_id(version_id: str | None) -> VersionId | None:
+    return None if version_id is None else VersionId(version_id)
 
 
 def get_declared_type(spellings: ComponentTypeSpellings, type_name: str) -> ComponentType:

@@ -25,6 +25,12 @@ from tz_ps_http.mcp.tool_support import (
 )
 
 
+class CopiedVersion(TypedDict):
+    project: str
+    network: str
+    version_id: str
+
+
 class ListedVersion(TypedDict):
     version_id: str
     version_number: int
@@ -35,6 +41,7 @@ class ListedVersion(TypedDict):
     parent_version_id: str | None
     restored_from: str | None
     authoring_run_id: str | None
+    copied_from: CopiedVersion | None
 
 
 class VersionList(TypedDict):
@@ -94,7 +101,8 @@ def add_version_tools(server: MCPServer) -> None:
     @server.tool(annotations=READ_ONLY)
     def list_versions(project: str, network: str, solved: bool | None = None) -> VersionList:
         """List a network's versions, oldest first. ``solved`` keeps only the versions a
-        solve wrote, or only those it did not."""
+        solve wrote, or only those it did not. ``copied_from`` names the project, network
+        and version a copied network's first version came from."""
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             history = owner.list_versions(network, solved=solved)
@@ -157,6 +165,13 @@ def _build_listed_version(info: VersionInfo) -> ListedVersion:
         "parent_version_id": _as_text(info.parent_version_id),
         "restored_from": _as_text(info.restored_from),
         "authoring_run_id": info.authoring_run_id,
+        "copied_from": None
+        if info.copied_from is None
+        else {
+            "project": info.copied_from.project,
+            "network": info.copied_from.network,
+            "version_id": str(info.copied_from.version_id),
+        },
     }
 
 

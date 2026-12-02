@@ -188,6 +188,14 @@ def test_copy_network_saves_the_source_as_version_1_of_a_new_network(call_tool: 
     assert {key: copied[key] for key in read} == read
     assert record.version.version_number == 1
     assert len(record.timesteps) == 3
+    [listed] = _content(call_tool("list_versions", {"project": "iberia", "network": "copy"}))[
+        "versions"
+    ]
+    assert listed["copied_from"] == {
+        "project": "iberia",
+        "network": "zonal",
+        "version_id": copied["source_version_id"],
+    }
 
 
 def test_a_netcdf_file_in_the_import_folder_imports_as_version_1(

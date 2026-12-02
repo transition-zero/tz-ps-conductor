@@ -19,6 +19,7 @@ from tz_ps_http.component_checks import (
 )
 from tz_ps_http.mcp.errors import UncopiedValueError
 from tz_ps_http.mcp.tool_support import (
+    CREATES,
     REMOVES,
     REPLACES,
     SavedVersion,
@@ -28,6 +29,12 @@ from tz_ps_http.mcp.tool_support import (
     raise_refusals_as_tool_errors,
     validate_current_version,
 )
+
+
+class ComponentToAdd(TypedDict):
+    type: str
+    name: str
+    attributes: NotRequired[dict[str, Any]]
 
 
 class ComponentToUpdate(TypedDict):
@@ -73,6 +80,38 @@ class SlicedVersion(SavedVersion):
 
 
 def add_edit_tools(server: MCPServer) -> None:
+    @server.tool(annotations=CREATES)
+    def add_components(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        components: list[ComponentToAdd],
+    ) -> SavedVersion:
+        """Add a batch of components to a network, saved as one version.
+
+        Each component names its ``type`` (``Bus``, ``Generator``, or the plural URL
+        form such as ``generators``), a ``name`` free in that type, and the static
+        ``attributes`` to set. A series goes through write_series once the component
+        exists. A refusal of any component writes none of them. A type the UI keeps
+        under Advanced fields, such as LineType, is one to confirm with the user first
+        when they may have meant a field of a type it lists by default.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            record = owner.get_network_record(network, version_id=before)
+            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            edits = [_build_create(spellings, component) for component in components]
+            saved = owner.update_components_from_edits(
+                network,
+                edits,
+                title=f"add {len(components)} component(s)",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        return build_saved_version(owner.name, network, saved.version_id, before)
+
     @server.tool(annotations=REPLACES)
     def update_components(
         ctx: Context,
@@ -275,6 +314,21 @@ def add_edit_tools(server: MCPServer) -> None:
 def _build_spellings(owner: Project, network: str, version_id: VersionId) -> ComponentTypeSpellings:
     record = owner.get_network_record(network, version_id=version_id)
     return ComponentTypeSpellings.build_for_framework(record.framework_name)
+
+
+def _build_create(spellings: ComponentTypeSpellings, component: ComponentToAdd) -> ComponentEdit:
+    declared = get_declared_type(spellings, component["type"])
+    name = component["name"]
+    attributes = component.get("attributes", {})
+    validate_component_name(name)
+    validate_no_series(attributes, f"{declared.name} {name!r}")
+    return ComponentEdit(
+        kind=ComponentEditKind.CREATE,
+        component_type=declared.name,
+        name=name,
+        attributes=attributes,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
+    )
 
 
 def _build_update(spellings: ComponentTypeSpellings, component: ComponentToUpdate) -> ComponentEdit:
