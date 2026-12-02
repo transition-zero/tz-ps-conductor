@@ -271,9 +271,9 @@ class Framework(Protocol):
 
     @property
     def energy_weighting_name(self) -> str | None:
-        """The snapshot weighting that counts energy, which a derived value's
-        ``capacity_factor``, ``curtailment`` and ``total_timestep_weight`` read. It must
-        be one of ``snapshot_weighting_names``, or None to count each snapshot 1."""
+        """The snapshot weighting that counts energy, which ``total_timestep_weight``,
+        ``capacity_factor`` and each ``is_energy`` built-in read. It must be one of
+        ``snapshot_weighting_names``, or None to count each snapshot 1."""
         return None
 
     @property

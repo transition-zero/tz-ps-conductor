@@ -10,6 +10,7 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
+    ConstraintCheckError,
     DivisionByZeroError,
     calculate_derived_value,
     parse_derived_value,
@@ -215,17 +216,25 @@ class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
         return None
 
 
-class _RatioFramework(PyPSAFramework):
-    """PyPSA with a built-in of its own that divides by each generator's dispatch."""
+class _NoLinkSource(_Source):
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return [] if quantity.component_type == "Link" else super().list_matches(quantity)
+
+
+class _OwnBuiltInFramework(PyPSAFramework):
+    """PyPSA with one built-in of its own, declared for generators."""
+
+    def __init__(self, formula: str) -> None:
+        self._formula = formula
 
     @property
     def built_ins(self) -> tuple[BuiltIn, ...]:
         return (
             BuiltIn(
-                name="capacity_per_dispatch",
-                description="Each generator's capacity over its dispatch.",
-                unit="h",
-                formula="{components}.p_nom_opt / {components}.p",
+                name="own",
+                description="A built-in of the test's own.",
+                unit="MW",
+                formula=self._formula,
                 component_types=frozenset({"Generator"}),
             ),
         )
@@ -878,11 +887,40 @@ def test_a_row_holding_no_cell_has_no_total() -> None:
 
 def test_a_division_by_zero_inside_a_built_in_s_formula_is_marked_on_the_call() -> None:
     # Arrange
-    text = "2 * capacity_per_dispatch(Generator)"
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt / {components}.p")
+    text = "2 * own(Generator)"
 
     # Act
     with pytest.raises(DivisionByZeroError) as raised:
-        calculate_derived_value(parse_derived_value(text), _Source(), _RatioFramework())
+        calculate_derived_value(parse_derived_value(text), _Source(), framework)
 
     # Assert
     assert (raised.value.position, raised.value.end) == (4, len(text))
+
+
+def test_curtailment_of_no_selection_skips_a_type_the_network_holds_none_of() -> None:
+    # Act
+    found = _calculate("curtailment()", _NoLinkSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[30.0, 10.0], [10.0, 0.0]])
+
+
+def test_curtailment_of_a_selection_that_matches_nothing_has_no_row() -> None:
+    # Act
+    found = _calculate('curtailment(Generator["coal", "oil"])')
+
+    # Assert
+    assert found == ((), [])
+
+
+def test_a_built_in_s_formula_over_two_sides_that_share_no_component_is_refused() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt - Link.p_nom_opt")
+
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        calculate_derived_value(parse_derived_value("own()"), _Source(), framework)
+
+    # Assert
+    assert raised.value.message.startswith("The two sides share no component.")

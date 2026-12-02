@@ -74,6 +74,8 @@ class _Rules:
     lookup: ExpressionLookup
     derived_on: Framework | None = None
     """The framework a derived value is read on, or None for a constraint."""
+    expanding: Formula | None = None
+    """The built-in whose formula is being checked, where one is."""
 
 
 def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -> Shape:
@@ -141,13 +143,16 @@ def _build_checked_condition(node: Condition, rules: _Rules) -> _Checked:
                 position,
                 node.operator_end,
             )
-            checked = _build_combined(left_checked, right_checked, position, node.operator_end)
+            checked = _build_combined(
+                left_checked, right_checked, position, node.operator_end, rules
+            )
         case LogicalOperation(operator=operator, left=left, right=right, position=position):
             checked = _build_combined(
                 _build_checked_test(left, rules, operator),
                 _build_checked_test(right, rules, operator),
                 position,
                 node.operator_end,
+                rules,
             )
         case LogicalNot(operand=operand):
             checked = _build_checked_test(operand, rules, "not")
@@ -171,7 +176,7 @@ def _build_checked_operation(node: Operation, rules: _Rules) -> _Checked:
             raise _build_error("divisor", node.position, node.operator_end, name=right.variable)
     if node.operator in (Operator.ADD, Operator.SUBTRACT):
         _validate_same_hours(left, right, "energy_and_power", node.position, node.operator_end)
-    combined = _build_combined(left, right, node.position, node.operator_end)
+    combined = _build_combined(left, right, node.position, node.operator_end, rules)
     return replace(combined, hours=calculate_hours(node.operator, left.hours, right.hours))
 
 
@@ -196,12 +201,18 @@ def calculate_hours(operator: Operator, left: int | None, right: int | None) -> 
     return right if left is None else left
 
 
-def _build_combined(left: _Checked, right: _Checked, position: int, end: int) -> _Checked:
-    """``position`` and ``end`` mark what joins the two: an operator, a sense, or a call."""
+def _build_combined(
+    left: _Checked, right: _Checked, position: int, end: int, rules: _Rules | None = None
+) -> _Checked:
+    """``position`` and ``end`` mark what joins the two: an operator, a sense, or a call.
+    Inside a built-in's formula a side with no component is no row rather than a refusal,
+    since the network may hold none of a type the built-in reads."""
     names = left.names if right.names is None else right.names
     if left.names is not None and right.names is not None:
         names = left.names & right.names
-        if not names:
+        is_empty_side = not left.names or not right.names
+        is_expanding = rules is not None and rules.expanding is not None
+        if not names and not (is_expanding and is_empty_side):
             raise _build_error("intersection", position, end)
     shape = Shape(
         left.shape.has_components or right.shape.has_components,
@@ -294,7 +305,7 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
             )
         first = first or checked_value
         hours = calculate_hours(Operator.ADD, hours, checked_value.hours)
-        checked = _build_combined(checked, checked_value, node.position, node.end)
+        checked = _build_combined(checked, checked_value, node.position, node.end, rules)
     return replace(checked, hours=condition_hours if hours is None else hours)
 
 
@@ -302,7 +313,9 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
     """A measure is stored per component, so it takes a selection of components, or none
     for every component that holds it."""
     measure = _get_measure(node, framework)
-    selection = _get_selection(node, measure.component_types)
+    # A generic built-in answers a gap for a type its measures do not cover.
+    is_generic = rules.expanding is not None and rules.expanding.is_generic
+    selection = _get_selection(node, None if is_generic else measure.component_types)
     hours = 1 if measure.is_over_time else None
     if selection is None:
         return _Checked(Shape(True, measure.is_over_time), None, None, hours)
@@ -342,15 +355,19 @@ def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Che
     """Its formula's shape, with the call's selection in place, where a call with no
     selection keeps the component dimension."""
     selection = _get_selection(node, formula.component_types)
+    expanding = replace(rules, expanding=formula)
     with locate_in_call(node):
         checked = [
-            _build_checked_value(expansion, rules)
+            _build_checked_value(expansion, expanding)
             for expansion in build_expansions(formula, selection)
         ]
+    keeps_components = selection is None or not is_one_name(selection.filters)
+    is_lost = keeps_components and not all(held.shape.has_components for held in checked)
     first = checked[0]
-    hours = first.hours
-    if formula.is_energy and first.shape.has_time:
-        hours = (hours or 0) + 1
+    is_power = first.hours == 0
+    if is_lost or (formula.is_energy and not is_power):
+        raise _build_error("not_yet", node.position, node.end, function=node.function)
+    hours = 1 if formula.is_energy else first.hours
     if selection is None:
         return _Checked(Shape(True, first.shape.has_time), None, None, hours)
     return _Checked(first.shape, None, first.names, hours)
@@ -379,8 +396,8 @@ def find_declared(framework: Framework, function: str) -> Measure | None:
 
 
 def list_built_ins(framework: Framework) -> list[Measure]:
-    """Each built-in a derived value on ``framework`` may call, described as a measure."""
-    return [_build_description(framework, formula) for formula in list_formulas(framework)]
+    described = (_build_description(framework, formula) for formula in list_formulas(framework))
+    return [held for held in described if held is not None]
 
 
 def list_built_in_expansions(framework: Framework, call: Call) -> list[Expression]:
@@ -393,11 +410,17 @@ def list_built_in_expansions(framework: Framework, call: Call) -> list[Expressio
     return build_expansions(formula, selection if isinstance(selection, Selection) else None)
 
 
-def _build_description(framework: Framework, formula: Formula) -> Measure:
+def _build_description(framework: Framework, formula: Formula) -> Measure | None:
+    """None for a built-in its formula cannot be checked for on ``framework``, such as one
+    reading an attribute of a framework with no value lookup, which no derived value can
+    then call."""
     lookup = framework.find_value_lookup(None) or _NO_NETWORK
-    checked = _build_checked_built_in(
-        Call(formula.name, (), 0, end=0), _Rules(lookup, framework), formula
-    )
+    try:
+        checked = _build_checked_built_in(
+            Call(formula.name, (), 0, end=0), _Rules(lookup, framework), formula
+        )
+    except ConstraintCheckError:
+        return None
     reads = {
         call.function
         for expansion in build_expansions(formula, None)

@@ -78,7 +78,8 @@ class BuiltIn:
     component_types: frozenset[str]
     """Each must hold every attribute and measure the formula reads."""
     is_energy: bool = False
-    """The formula is a power over time, which the energy weighting turns into an energy."""
+    """The energy weighting turns the formula into an energy, so the formula must be a
+    power over time: one that reads an energy, such as a measure over time, is refused."""
 
     def serialize(self) -> dict[str, object]:
         return {

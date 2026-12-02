@@ -14,9 +14,10 @@ from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expressions import calculate_derived_value
-from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
+from tz_ps_models import BuiltIn, NetworkKey, ObjectKey, RunAttempt
 from tz_ps_models.expressions import Cells
 from tz_ps_ports import NetworkHandover
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
@@ -578,6 +579,28 @@ def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
 
     # Act
     response = _query(client, {"expression": "mean(opex(Generator))"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    operating_cost = BuiltIn(
+        name="operating_cost",
+        description="Each component's opex, under a name of its own.",
+        unit="currency",
+        formula="opex({components})",
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (operating_cost,)))
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+
+    # Act
+    response = _query(client, {"expression": "mean(operating_cost(Generator), over=time)"})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")

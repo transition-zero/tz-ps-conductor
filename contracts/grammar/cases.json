@@ -1474,6 +1474,20 @@
         }
       },
       {
+        "text": "capacity_factor(Store)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "capacity_factor(Bus)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
         "text": "market_value(Generator[\"wind\"])",
         "shape": {
           "components": false,

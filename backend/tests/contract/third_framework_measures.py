@@ -84,6 +84,13 @@ _SUNSHINE_DAYS = BuiltIn(
     formula="sunshine_hours({components}) / 24",
     component_types=frozenset({"Generator"}),
 )
+_DOUBLE_AVAILABILITY = BuiltIn(
+    name="double_availability",
+    description="Twice each generator's availability, which reads an attribute.",
+    unit="p.u.",
+    formula="2 * {components}.p_max_pu",
+    component_types=frozenset({"Generator"}),
+)
 _SUPPLY = Measure(
     name="supply",
     description="The energy each component put into the system in each timestep.",
@@ -513,6 +520,25 @@ def test_a_third_framework_has_no_capacity_factor_before_it_declares_what_that_r
     (result,) = answer["derived_values"]
     assert result["value"] is None
     assert result["problem"] is not None
+
+
+def test_a_framework_with_no_value_lookup_serves_only_the_built_ins_it_can_describe(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(_StandInFramework, "find_value_lookup", lambda self, network: None)
+    monkeypatch.setattr(
+        _StandInFramework, "built_ins", property(lambda _: (_SUNSHINE_DAYS, _DOUBLE_AVAILABILITY))
+    )
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "double_availability(Generator)")
+
+    # Assert
+    assert _find(served["built_ins"], "sunshine_days")["dimensions"] == ["components"]
+    assert "double_availability" not in [held["name"] for held in served["built_ins"]]
+    assert problems == ["`double_availability` can't be used in a derived value yet."]
 
 
 def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name(
