@@ -80,14 +80,16 @@ const PAGE = `${NETWORK}/components/generators/series?attribute=p_max_pu`;
 
 async function open(location = PAGE) {
 	const user = userEvent.setup();
-	const { queryClient } = await renderWithRouter({ initialLocation: location });
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: location,
+	});
 	const grid = await screen.findByRole("grid", { name: "Values" });
 	await waitFor(() =>
 		expect(
 			within(grid).getByTestId(gridTestId.cell("1", "c:G2")),
 		).toHaveTextContent("0.5"),
 	);
-	return { user, grid, queryClient };
+	return { user, grid, queryClient, router };
 }
 
 const csv = (lines: readonly string[], name = "sheet.csv") =>
@@ -1194,4 +1196,88 @@ test("an earlier drop whose read ends after a later drop's does not replace it",
 	// Assert
 	expect(dialog.getByText("g2.csv")).toBeVisible();
 	expect(dialog.queryByText("slow.csv")).toBeNull();
+});
+
+const CLEARED =
+	"The network moved to another version or time axis, so the file was cleared. Choose it again.";
+
+function slowColumn() {
+	const slow = csv(["0.9", "0.9", "0.9"], "slow.csv");
+	let finish: (text: string) => void = () => {};
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				finish = resolve;
+			}),
+	});
+	return { slow, finish: (text: string) => finish(text) };
+}
+
+test("a dropped column is put aside once the network reports another version, though the rows still read the old one", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
+
+	// Act
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ["G1", "G2", "G3"].map(generator) },
+		series: { generators: { p_max_pu: { G2: 3, G3: 3 } } },
+		timesteps: LABELS,
+		currentVersion: "v8",
+	});
+	await act(() => queryClient.invalidateQueries());
+
+	// Assert
+	expect(await screen.findByText(CLEARED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("a column whose read ends after the network moves is put aside, not opened", async () => {
+	// Arrange
+	const { queryClient } = await open(`${PAGE}&component=G2`);
+	const { slow, finish } = slowColumn();
+	dropOnWindow([slow]);
+	const rows = ["G1", "G2", "G3"].map(generator);
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: "v8",
+			items: rows,
+			total: rows.length,
+			limit: null,
+			offset: 0,
+		})),
+	);
+	await act(() => queryClient.invalidateQueries());
+
+	// Act
+	await act(async () => finish("0.9\n0.9\n0.9"));
+
+	// Assert
+	expect(await screen.findByText(CLEARED)).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull();
+});
+
+test("a dropped column is put aside without a word when the page moves to another type", async () => {
+	// Arrange
+	const { router } = await open(`${PAGE}&component=G2`);
+	dropOnWindow([ONE_COLUMN]);
+	await screen.findByRole("dialog", { name: "Load p_max_pu for G2" });
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: `${NETWORK}/components/buses/series`,
+			search: { attribute: "p_max_pu" },
+		} as never),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+	expect(screen.queryByText(CLEARED)).toBeNull();
 });
