@@ -25,8 +25,8 @@ extraResources:
   - from: payload
     to: payload
 
-# Unsigned except a release's macOS app, which desktop.yml signs and notarizes by
-# overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
+# Unsigned except a release's apps: desktop.yml signs Windows through Artifact Signing,
+# and signs and notarizes macOS by overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
 # bundle ad hoc: with `identity: null` only Electron's own binary keeps a signature, the
 # bundle fails `codesign --verify`, and Gatekeeper calls a downloaded copy damaged rather
 # than unverified. The hardened runtime is for notarization, and under an ad-hoc

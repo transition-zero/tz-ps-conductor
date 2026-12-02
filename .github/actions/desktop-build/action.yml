@@ -271,6 +271,9 @@ runs:
       working-directory: desktop
       run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
 
+    # A script piped to `pwsh -Command -` runs line by line, as at a prompt, so a block
+    # with no blank line after it never runs and the step passes. The CN is compared as
+    # electron-updater compares it.
     - name: Check the Windows app and installer are signed by the publisher
       if: inputs.sign == 'true' && runner.os == 'Windows'
       shell: bash
@@ -278,18 +281,29 @@ runs:
       env:
         WIN_PUBLISHER: TransitionZero
       run: |
-        pwsh -NoProfile -NonInteractive -Command - <<'PS'
+        pwsh -NoProfile -NonInteractive -Command '
         $ErrorActionPreference = "Stop"
-        $files = @(Get-Item release/win-unpacked/Conductor.exe) + @(Get-ChildItem release/*.exe)
-        foreach ($file in $files) {
+        $installers = @(Get-ChildItem release/*.exe)
+        if ($installers.Count -eq 0) {
+          Write-Output "::error::electron-builder wrote no installer."
+          exit 1
+        }
+        foreach ($file in @(Get-Item release/win-unpacked/Conductor.exe) + $installers) {
           $signature = Get-AuthenticodeSignature -FilePath $file.FullName
-          if ($signature.Status -ne "Valid" -or $signature.SignerCertificate.Subject -notmatch "CN=$env:WIN_PUBLISHER(,|$)") {
-            Write-Output "::error::$($file.Name) is not validly signed by $env:WIN_PUBLISHER ($($signature.Status), $($signature.SignerCertificate.Subject))."
+          $signer = $signature.SignerCertificate
+          $name = if ($signer) { $signer.GetNameInfo("SimpleName", $false) } else { "" }
+          if ($signature.Status -ne "Valid" -or $name -ne $env:WIN_PUBLISHER) {
+            Write-Output "::error::$($file.Name) is not validly signed by $env:WIN_PUBLISHER ($($signature.Status), $name)."
             exit 1
           }
-          Write-Output "$($file.Name): $($signature.SignerCertificate.Subject)"
+          Write-Output "$($file.Name): $($signer.Subject)"
         }
-        PS
+        $config = Get-Content -Raw release/win-unpacked/resources/app-update.yml
+        if ($config -notmatch "(?m)^publisherName:(\s*\n\s*-)?\s*$([regex]::Escape($env:WIN_PUBLISHER))\s*$") {
+          Write-Output "::error::app-update.yml does not name $env:WIN_PUBLISHER as the publisher, so updates would not be checked."
+          exit 1
+        }
+        '
 
     - name: Check Gatekeeper accepts the notarized app
       if: inputs.sign == 'true' && runner.os == 'macOS'

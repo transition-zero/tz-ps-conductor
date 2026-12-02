@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fnmatch
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -791,6 +792,76 @@ def test_a_signed_windows_build_checks_the_publisher_of_the_app_and_the_installe
     assert check["env"]["WIN_PUBLISHER"] == install["env"]["WIN_PUBLISHER"]
     assert '-c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"' in install["run"]
     assert "-c.forceCodeSigning=true" in install["run"]
+
+
+_PWSH = shutil.which("pwsh")
+_FAKE_AUTHENTICODE = (
+    "function Get-AuthenticodeSignature($FilePath) {"
+    ' $signer = [pscustomobject]@{ Subject = "CN=$env:FAKE_SIGNER" };'
+    " $signer | Add-Member ScriptMethod GetNameInfo { param($kind, $issuer) $env:FAKE_SIGNER };"
+    " [pscustomobject]@{ Status = $env:FAKE_STATUS; SignerCertificate = $signer } }"
+)
+
+
+@pytest.mark.skipif(_PWSH is None, reason="the check is a PowerShell script")
+@pytest.mark.parametrize(
+    ("status", "signer", "installer", "update_config", "passes"),
+    [
+        ("Valid", "TransitionZero", True, "publisherName:\n  - TransitionZero\n", True),
+        ("NotSigned", "TransitionZero", True, "publisherName:\n  - TransitionZero\n", False),
+        ("Valid", "TransitionZeroLtd", True, "publisherName:\n  - TransitionZero\n", False),
+        ("Valid", "TransitionZero", False, "publisherName:\n  - TransitionZero\n", False),
+        ("Valid", "TransitionZero", True, "owner: transition-zero\n", False),
+    ],
+    ids=["signed", "unsigned", "another-publisher", "no-installer", "no-publisher-name"],
+)
+def test_the_windows_signature_check_fails_unless_the_publisher_signed_everything(
+    tmp_path: Path, status: str, signer: str, installer: bool, update_config: str, passes: bool
+) -> None:
+    # Arrange
+    check = _step_named(
+        _desktop_build_steps(), "Check the Windows app and installer are signed by the publisher"
+    )
+    # Get-AuthenticodeSignature exists only on Windows, so a pwsh ahead of the real one on
+    # the PATH defines a fake in front of the script the step passes.
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    fake_pwsh = bin_dir / "pwsh"
+    fake_pwsh.write_text(
+        "#!/usr/bin/env bash\n"
+        "args=()\n"
+        'for arg in "$@"; do\n'
+        "  if [[ $previous == -Command && $arg != - ]]; then\n"
+        '    arg="$FAKE_AUTHENTICODE"$\'\\n\'"$arg"\n'
+        "  fi\n"
+        '  args+=("$arg"); previous=$arg\n'
+        "done\n"
+        f'exec {_PWSH} "${{args[@]}}"\n'
+    )
+    fake_pwsh.chmod(0o755)
+    unpacked = tmp_path / "release" / "win-unpacked"
+    (unpacked / "resources").mkdir(parents=True)
+    (unpacked / "Conductor.exe").write_bytes(b"MZ")
+    if installer:
+        (tmp_path / "release" / "Conductor Setup 1.0.0.exe").write_bytes(b"MZ")
+    (unpacked / "resources" / "app-update.yml").write_text(update_config)
+
+    # Act
+    result = _run_in(
+        check["run"],
+        tmp_path,
+        {
+            "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+            "HOME": str(tmp_path),
+            "WIN_PUBLISHER": check["env"]["WIN_PUBLISHER"],
+            "FAKE_AUTHENTICODE": _FAKE_AUTHENTICODE,
+            "FAKE_STATUS": status,
+            "FAKE_SIGNER": signer,
+        },
+    )
+
+    # Assert
+    assert (result.returncode == 0) is passes, result.stdout + result.stderr
 
 
 def test_the_desktop_build_keeps_its_installers_blockmaps_and_update_metadata() -> None:

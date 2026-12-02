@@ -14,7 +14,7 @@ on:
         options: [none, rc, beta]
         default: none
       dry_run:
-        description: Build and smoke-test only, from any branch, signing the macOS app only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
+        description: Build and smoke-test only, from any branch, signing the Windows and macOS apps only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
         default: false
 
