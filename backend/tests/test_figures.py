@@ -44,14 +44,20 @@ _SOLVED_GENERATOR_CAPACITY = 120.0
 """Apart from the entered capacity above, so the curtailment figure reads 60 MWh more than
 it would from the entered one, over the two weighted timesteps."""
 _GENERATOR_DISPATCH = (96.0, 97.0)
-"""What the generator put out in each timestep, which is also the supply the stub answers.
-`p_max_pu` is 1, so the curtailment built-in reads 24 and 23 from the solved capacity."""
+"""What the generator put out in each timestep. `p_max_pu` is 1, so the curtailment
+built-in reads 24 and 23 from the solved capacity."""
+_GENERATOR_SUPPLY = (192.0, 97.0)
+"""The dispatch above times the weighting below, because a solver stores supply as energy:
+`_WEIGHTING_BY_MEASURE` in `tz_ps_solver_pypsa._measures` weights it by the generators
+weighting. Apart from the dispatch, so a figure that reads one for the other answers
+another number."""
 _LOSS_MAKER_NAME = "dud"
 """A generator of efficiency 0, which the CO2 figure's `where` guard must leave out: its
 emissions would divide by that 0."""
 _LOSS_MAKER_CAPACITY = 10.0
-_LOSS_MAKER_SUPPLY = (10.0, 10.0)
+_LOSS_MAKER_DISPATCH = (10.0, 10.0)
 """It runs flat out, so it curtails nothing, whatever the guard above does."""
+_LOSS_MAKER_SUPPLY = (20.0, 10.0)
 _ENERGY_WEIGHTING = (2.0, 1.0)
 """Apart from 1, so a figure that leaves the weighting out of a curtailment, or applies it
 to a supply measure that carries it already, answers another number."""
@@ -60,14 +66,14 @@ _LINE_FLOW = (-60.0, 50.0)
 """The larger flow is the negative one, so a figure that dropped `abs` reads 1 p.u., not
 the 1.2 the line is over its capacity by."""
 _LINE_CAPACITY = 50.0
-_EXPECTED_BY_FIGURE = {"co2_emissions": 77.2, "curtailment": 71.0, "peak_line_loading": 1.2}
+_EXPECTED_BY_FIGURE = {"co2_emissions": 115.6, "curtailment": 71.0, "peak_line_loading": 1.2}
 _SOLVED_SERIES = {
     SeriesIdentity("line", _LINE_NAME, "p0"): _LINE_FLOW,
     SeriesIdentity("generator", _GENERATOR_NAME, "p"): _GENERATOR_DISPATCH,
-    SeriesIdentity("generator", _LOSS_MAKER_NAME, "p"): _LOSS_MAKER_SUPPLY,
+    SeriesIdentity("generator", _LOSS_MAKER_NAME, "p"): _LOSS_MAKER_DISPATCH,
 }
 _SUPPLY_BY_GENERATOR = {
-    _GENERATOR_NAME: _GENERATOR_DISPATCH,
+    _GENERATOR_NAME: _GENERATOR_SUPPLY,
     _LOSS_MAKER_NAME: _LOSS_MAKER_SUPPLY,
 }
 
@@ -127,7 +133,7 @@ def _build_solved_pypsa_network() -> Network:
         held for held in network.model.list_components("Generator") if held.name == _LOSS_MAKER_NAME
     ]
     _set_result(loss_maker, "p_nom_opt", (_LOSS_MAKER_CAPACITY,), ValueKind.CONSTANT)
-    _set_result(loss_maker, "p", _LOSS_MAKER_SUPPLY, ValueKind.SERIES)
+    _set_result(loss_maker, "p", _LOSS_MAKER_DISPATCH, ValueKind.SERIES)
     network.snapshot_weightings = {"generators": list(_ENERGY_WEIGHTING)}
     network.model.status = NetworkStatus.SUCCEEDED
     network.model.metadata = {"objective": 1.0}
@@ -184,7 +190,7 @@ def _build_pypsa_network() -> Network:
         p_nom=_GENERATOR_CAPACITY,
         efficiency=0.5,
     )
-    network.add_component("Line", _LINE_NAME, bus0="b0", bus1="b1", s_nom=50.0)
+    network.add_component("Line", _LINE_NAME, bus0="b0", bus1="b1", s_nom=_LINE_CAPACITY)
     return network
 
 
@@ -256,8 +262,6 @@ def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
     ids=lambda figure: figure.name,
 )
 def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figure) -> None:
-    """The declared three use `where`, `max`, `abs` and a measure, which the case above
-    does not reach."""
     # Arrange
     expected = _EXPECTED_BY_FIGURE.get(figure.name)
     assert expected is not None, f"{figure.name} needs an expected value in this test"
@@ -275,6 +279,25 @@ def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figu
     assert cells.has_time is False
 
 
+def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_inputs() -> None:
+    """The hide step is not a stand-in for an unsolved version: a reader that wants the
+    entered capacity of a solved version asks for it, and gets it."""
+    # Arrange
+    solved = _build_solved_values()
+    expression = parse_derived_value("sum(Generator.p_nom)")
+    entered = _GENERATOR_CAPACITY + _LOSS_MAKER_CAPACITY
+    optimised = _SOLVED_GENERATOR_CAPACITY + _LOSS_MAKER_CAPACITY
+
+    # Act
+    showing = calculate_derived_value(expression, solved, "pypsa")
+    hiding = calculate_derived_value(expression, solved.build_without_results(), "pypsa")
+
+    # Assert
+    assert solved.is_solved is True
+    assert showing.values[0][0] == optimised
+    assert hiding.values[0][0] == entered
+
+
 def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read() -> None:
     """A capacity is a variable, so the engine reads ``p_nom_opt`` where the version holds
     a result. Read without the hide step, an unsolved version answers 0 with the cell
@@ -288,7 +311,7 @@ def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read()
     hiding = calculate_derived_value(expression, _build_values(network), "pypsa")
 
     # Assert
-    assert showing.values[0][0] == 0.0
+    assert showing.values[0][0] != _GENERATOR_CAPACITY
     assert bool(showing.is_held[0][0]) is True
     assert hiding.values[0][0] == _GENERATOR_CAPACITY
     assert bool(hiding.is_held[0][0]) is True

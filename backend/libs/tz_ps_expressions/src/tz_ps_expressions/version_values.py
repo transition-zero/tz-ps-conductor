@@ -50,7 +50,6 @@ class VersionValues:
         energy_weighting_name: str | None = None,
     ) -> None:
         self.is_solved = is_solved
-        """Whether the version holds a successful solve's results."""
         self._metadata = metadata or {}
         self._lookup = lookup
         self._timestep_count = timestep_count
@@ -73,8 +72,9 @@ class VersionValues:
         return facts
 
     def build_without_results(self) -> VersionValues:
-        """These values with every result hidden. A variable such as a capacity then reads
-        its input, not the solved value a version with no solve does not hold."""
+        """These values with every result attribute hidden from the attribute lookup, so a
+        variable such as a capacity reads its input. The objective and the measures still
+        read their own sources."""
         hidden = copy(self)
         hidden._hides_results = True
         return hidden
