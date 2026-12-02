@@ -29,7 +29,12 @@ _GAS_PRICE = 50.0
 _MARIE_BYRD_LAND_WEST = -158.0
 _MARIE_BYRD_LAND_EAST = -103.4
 _MARIE_BYRD_LAND_NORTH = -60.0
-_DEMO_BUS_COUNT = 2
+_DEMO_BUS_COUNT = 4
+_DEMO_LINE_COUNT = 4
+# A ring gives every bus two lines.
+_LINES_PER_BUS = 2
+# A line that joins a bus to itself has one end, not two.
+_LINE_END_COUNT = 2
 
 
 @pytest.fixture
@@ -67,13 +72,19 @@ def test_every_demo_bus_sits_in_marie_byrd_land(demo_project: Project, network: 
 
 
 @pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
-def test_each_demo_line_joins_the_two_buses(demo_project: Project, network: str) -> None:
+def test_the_demo_lines_join_the_buses_in_a_ring(demo_project: Project, network: str) -> None:
     components = demo_project.get_network(network).model.components
     lines = [component for component in components if isinstance(component, Line)]
     bus_names = {component.name for component in components if isinstance(component, Bus)}
+    ends = [name for line in lines for name in (line.bus0, line.bus1)]
+    pairs = {frozenset((line.bus0, line.bus1)) for line in lines}
 
-    assert len(lines) == 1
-    assert {lines[0].bus0, lines[0].bus1} == bus_names
+    assert len(lines) == _DEMO_LINE_COUNT
+    assert len(pairs) == _DEMO_LINE_COUNT
+    assert all(len(pair) == _LINE_END_COUNT for pair in pairs)
+    assert set(ends) == bus_names
+    for bus_name in bus_names:
+        assert ends.count(bus_name) == _LINES_PER_BUS
 
 
 def _solve(network: Network, build_durable_runner: BuildDurableRunner) -> SolveRun:

@@ -27,14 +27,25 @@ _GAS_PRICE = 50.0
 
 GENERATION_BUS = "north"
 DEMAND_BUS = "south"
-# Two points on Dean Island, off the Marie Byrd Land coast of Antarctica, each at least
+_WEST_BUS = "west"
+_EAST_BUS = "east"
+# Four points on Dean Island, off the Marie Byrd Land coast of Antarctica, each at least
 # 5 km inside the coastline that OpenStreetMap draws, which is the map page's basemap.
-_GENERATION_BUS_LONGITUDE = -127.988
-_GENERATION_BUS_LATITUDE = -74.360
-_DEMAND_BUS_LONGITUDE = -127.422
-_DEMAND_BUS_LATITUDE = -74.575
+_POSITION_BY_BUS = {
+    GENERATION_BUS: (-127.988, -74.360),
+    _WEST_BUS: (-127.823, -74.485),
+    DEMAND_BUS: (-127.481, -74.583),
+    _EAST_BUS: (-127.363, -74.458),
+}
 
-_LINE = "north-south"
+_LINE_ENDS = (
+    (GENERATION_BUS, _WEST_BUS),
+    (_WEST_BUS, DEMAND_BUS),
+    (DEMAND_BUS, _EAST_BUS),
+    (_EAST_BUS, GENERATION_BUS),
+)
+# The ring gives the generators two paths to the load, so no line carries more than half
+# the load and no line binds.
 _LINE_MW = 200.0
 # A linearised solve gives an AC line no flow while its reactance is zero.
 _LINE_REACTANCE = 0.1
@@ -49,16 +60,29 @@ def build_demo_project() -> DemoProject:
 
 
 def _build_island_network(name: str) -> Network:
-    """A bus takes `x` as its longitude, and a line takes `x` as its reactance."""
     network = Network(name=name, framework=FRAMEWORK_NAME)
-    network.add_component(
-        "Bus", GENERATION_BUS, x=_GENERATION_BUS_LONGITUDE, y=_GENERATION_BUS_LATITUDE
-    ).add_component(
-        "Bus", DEMAND_BUS, x=_DEMAND_BUS_LONGITUDE, y=_DEMAND_BUS_LATITUDE
-    ).add_component(
-        "Line", _LINE, bus0=GENERATION_BUS, bus1=DEMAND_BUS, s_nom=_LINE_MW, x=_LINE_REACTANCE
-    )
+    _add_island_buses(network)
+    _add_ring_lines(network)
     return network
+
+
+def _add_island_buses(network: Network) -> None:
+    """A bus takes `x` as its longitude."""
+    for bus, (longitude, latitude) in _POSITION_BY_BUS.items():
+        network.add_component("Bus", bus, x=longitude, y=latitude)
+
+
+def _add_ring_lines(network: Network) -> None:
+    """A line takes `x` as its reactance."""
+    for first_bus, second_bus in _LINE_ENDS:
+        network.add_component(
+            "Line",
+            f"{first_bus}-{second_bus}",
+            bus0=first_bus,
+            bus1=second_bus,
+            s_nom=_LINE_MW,
+            x=_LINE_REACTANCE,
+        )
 
 
 def build_dispatch_network() -> Network:

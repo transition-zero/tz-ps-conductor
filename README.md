@@ -154,11 +154,11 @@ networks to solve:
   gas; at 110 MW the objective is 74,000 EUR. It is the network of
   `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
-Each network has two buses, `north` for the generators and `south` for the load, and one
-line of 200 MW between them. Both buses sit on Dean Island, off the coast of Marie Byrd
-Land in Antarctica, so the map page draws each demo as two points and the line that joins
-them. A bus with no position reads as longitude 0, latitude 0. The map page treats that
-pair as unset and draws no point.
+Each network has four buses in a ring: `north` for the generators, `south` for the load,
+and `west` and `east` between them. Four lines of 200 MW make the ring. The four buses sit
+on Dean Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws each
+demo as four points and the lines that join them. A bus with no position reads as
+longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
 
 A start writes nothing when the root already holds a project, and nothing when the root
 records that the seed ran, so a person who deletes every project keeps an empty app. The
