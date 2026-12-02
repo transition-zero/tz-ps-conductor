@@ -50,6 +50,46 @@ class StaleVersionError(McpError):
         )
 
 
+class ResponseTooLargeError(McpError):
+    def __init__(self, size: int, cap: int) -> None:
+        super().__init__(
+            f"one row of this answer is {size} bytes, over the {cap} a response may hold; "
+            "name fewer components or fields"
+        )
+
+
+class TooManyValuesError(McpError):
+    def __init__(self, rows: int, limit: int, permitted: int) -> None:
+        super().__init__(
+            f"{rows} values at each of {limit} timesteps is more than one response may "
+            f"hold; send limit {permitted} or less, or name fewer components or fields"
+        )
+
+
+class TooManyConstraintRowsError(McpError):
+    def __init__(self, name: str, row_count: int, cap: int) -> None:
+        super().__init__(
+            f"constraint {name!r} holds {row_count} rows, and one read takes at most {cap}; "
+            "name them with component_type and component_names, which "
+            "get_results_summary lists under top_rows"
+        )
+
+
+class ConstraintHasNoCellsError(McpError):
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"constraint {name!r} holds no row for each cell; get_results_summary answers "
+            "its one value, slack and dual"
+        )
+
+
+class ExportBeingWrittenError(McpError):
+    def __init__(self, export_id: str, file: Path) -> None:
+        super().__init__(
+            f"another call is writing export {export_id!r} to {file}; call get_export again"
+        )
+
+
 class UncopiedValueError(McpError):
     def __init__(self, attribute: str, reason: str) -> None:
         super().__init__(f"{attribute} cannot be copied, because {reason}")

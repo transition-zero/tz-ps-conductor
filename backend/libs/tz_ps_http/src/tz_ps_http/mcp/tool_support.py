@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-from collections.abc import Iterator
+import json
+import time
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from typing import NoReturn, TypedDict
+from typing import NoReturn, TypedDict, TypeVar
 
+import anyio
 from fastapi import Request
 from mcp.server.mcpserver import Context
 from mcp.server.mcpserver.exceptions import ToolError
@@ -11,14 +14,20 @@ from mcp.types import ToolAnnotations
 from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
+    EmptyIdempotencyKeyError,
+    ExportNotFoundError,
+    IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
     ProjectAlreadyExistsError,
+    RunNotFoundError,
+    RunValuesNotKeptError,
     SeriesChangeRefusedError,
     VersionConflictError,
 )
 from tz_ps_models import ComponentType, ModelsError, VersionId
 from tz_ps_ports import NetworkLoadError
+from tz_ps_runner import RunFinishedError, RunWritingResultsError
 
 from tz_ps_conductor import (
     ConductorError,
@@ -30,7 +39,12 @@ from tz_ps_conductor import (
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
-from tz_ps_http.mcp.errors import McpError, StaleVersionError
+from tz_ps_http.mcp.errors import (
+    McpError,
+    ResponseTooLargeError,
+    StaleVersionError,
+    TooManyValuesError,
+)
 
 READ_ONLY = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 CREATES = ToolAnnotations(
@@ -42,6 +56,19 @@ REPLACES = ToolAnnotations(
 REMOVES = ToolAnnotations(
     read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False
 )
+
+MAX_WAIT_SECONDS = 50.0
+"""Under the 60 seconds after which the MCP clients tested so far give up on a call."""
+MAX_RESPONSE_BYTES = 60_000
+"""Claude Code refuses a tool response of more than 25,000 tokens, and numeric JSON costs
+about 2.5 characters for each token."""
+MAX_VALUES = 3_000
+"""How many numbers one exact read holds: at full precision a number is about 18
+characters of JSON, so these fill ``MAX_RESPONSE_BYTES``."""
+_POLL_SECONDS = 0.5
+
+_Read = TypeVar("_Read")
+_Page = TypeVar("_Page")
 
 _REFUSALS = (
     McpError,
@@ -60,6 +87,13 @@ _REFUSALS = (
     ComponentsChangeRefusedError,
     FileNotFoundError,
     NetworkLoadError,
+    RunNotFoundError,
+    RunFinishedError,
+    RunWritingResultsError,
+    IdempotencyConflictError,
+    EmptyIdempotencyKeyError,
+    RunValuesNotKeptError,
+    ExportNotFoundError,
 )
 
 
@@ -107,6 +141,52 @@ def get_declared_type(spellings: ComponentTypeSpellings, type_name: str) -> Comp
     if declared is not None:
         return declared
     return spellings.get_component_type_by_url_token(type_name)
+
+
+async def read_until_ended(
+    read: Callable[[], _Read],
+    has_ended: Callable[[_Read], bool],
+    ctx: Context,
+    wait_seconds: float,
+    label: str,
+) -> _Read:
+    """What ``read`` answers once ``has_ended`` holds or ``wait_seconds`` (at most
+    ``MAX_WAIT_SECONDS``) pass, with progress sent meanwhile. The work it reads carries on
+    whichever comes first."""
+    bound = min(max(wait_seconds, 0.0), MAX_WAIT_SECONDS)
+    started = time.monotonic()
+    while True:
+        with raise_refusals_as_tool_errors():
+            current = await anyio.to_thread.run_sync(read)
+        elapsed = time.monotonic() - started
+        if has_ended(current) or elapsed >= bound:
+            return current
+        await ctx.report_progress(elapsed, bound, label)
+        await anyio.sleep(_POLL_SECONDS)
+
+
+def calculate_next_offset(offset: int, held: int, total: int) -> int | None:
+    following = offset + held
+    return following if following < total else None
+
+
+def build_page_within_cap(build: Callable[[int], _Page], count: int) -> _Page:
+    """``build`` answers a page of that many rows. The page comes back with fewer rows
+    until its JSON fits ``MAX_RESPONSE_BYTES``."""
+    while True:
+        page = build(count)
+        size = len(json.dumps(page))
+        if size <= MAX_RESPONSE_BYTES:
+            return page
+        if count <= 1:
+            raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
+        count = max(1, min(count - 1, count * MAX_RESPONSE_BYTES // size))
+
+
+def validate_value_count(rows: int, limit: int) -> None:
+    """``rows`` is how many numbers each timestep of the window holds."""
+    if rows * limit > MAX_VALUES:
+        raise TooManyValuesError(rows, limit, max(1, MAX_VALUES // max(rows, 1)))
 
 
 @contextmanager

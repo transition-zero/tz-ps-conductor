@@ -23,6 +23,7 @@ from tz_ps_conductor.dependencies import discover_frameworks
 
 _NETCDF = BACKEND / "tests" / "fixtures" / "example_3.nc"
 _ENDED_IMPORTS = ("succeeded", "failed", "cancelled")
+_ENDED_RUNS = _ENDED_IMPORTS
 
 
 @dataclass
@@ -32,13 +33,16 @@ class McpContext:
     answer: dict[str, Any] = field(default_factory=dict)
     refusal: str = ""
     read_version_id: str = ""
+    run: dict[str, Any] = field(default_factory=dict)
 
 
 @pytest.fixture
 def mcp_context(tmp_path: Path) -> McpContext:
     folder = tmp_path / "mcp-imports"
     folder.mkdir()
-    return McpContext(McpSettings(import_folder=folder))
+    exports = tmp_path / "mcp-exports"
+    exports.mkdir()
+    return McpContext(McpSettings(import_folder=folder, export_folder=exports))
 
 
 @given(parsers.parse('the MCP storage holds project "{project}" with network "{network}"'))
@@ -268,6 +272,114 @@ def _(mcp_context: McpContext, reason: str) -> None:
 @then(parsers.parse('the MCP storage holds no network "{network}" in project "{project}"'))
 def _(network: str, project: str) -> None:
     assert not Project.get(project).has_network(network)
+
+
+@when(
+    parsers.parse('an MCP client solves network "{network}" of "{project}" and waits for the run')
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    current = _call(mcp_context, "get_network", {"project": project, "network": network})
+    started = _call(
+        mcp_context,
+        "solve_network",
+        {"project": project, "network": network, "version_id": current["version_id"]},
+    )
+
+    def has_ended() -> bool:
+        mcp_context.run = _call(
+            mcp_context, "get_run", {"run_id": started["run_id"], "wait_seconds": 50}
+        )
+        return mcp_context.run["status"] in _ENDED_RUNS
+
+    wait_until(has_ended, "the run to end")
+
+
+@when("an MCP client exports the version the run wrote and waits for the file")
+def _(mcp_context: McpContext) -> None:
+    run = mcp_context.run
+    started = _call(
+        mcp_context,
+        "export_results",
+        {
+            "project": run["project"],
+            "network": run["network"],
+            "version_id": run["output_version_id"],
+        },
+    )
+
+    def has_ended() -> bool:
+        mcp_context.answer = _call(
+            mcp_context, "get_export", {"export_id": started["export_id"], "wait_seconds": 50}
+        )
+        return mcp_context.answer["status"] in _ENDED_IMPORTS
+
+    wait_until(has_ended, "the export to end")
+
+
+@then(
+    parsers.parse(
+        'the MCP run has succeeded and wrote a version of network "{network}" of "{project}" '
+        "that holds results"
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    run = mcp_context.run
+    assert run["status"] == "succeeded", run
+    assert run["writes"] == "results"
+    assert run["output_version_id"] != run["input_version_id"]
+    assert Project.get(project).has_results(network)
+
+
+@then("the MCP summary names the version the run wrote, and holds an objective")
+def _(mcp_context: McpContext) -> None:
+    summary = mcp_context.answer
+    assert summary["version_id"] == mcp_context.run["output_version_id"]
+    assert isinstance(summary["objective"], float)
+    assert {group["group"] for group in summary["groups"]} >= {"custom_constraints", "generators"}
+
+
+@then(
+    parsers.parse(
+        'the MCP output "{attribute}" of generator "{generator}" of network "{network}" of '
+        '"{project}" reads whole in pages of {limit:d} timesteps'
+    )
+)
+def _(
+    mcp_context: McpContext, attribute: str, generator: str, network: str, project: str, limit: int
+) -> None:
+    labels: list[str] = []
+    values: list[float] = []
+    offset: int | None = 0
+    while offset is not None:
+        page = _call(
+            mcp_context,
+            "read_output_series",
+            {
+                "project": project,
+                "network": network,
+                "version_id": mcp_context.run["output_version_id"],
+                "component_type": "Generator",
+                "attribute": attribute,
+                "component_names": [generator],
+                "limit": limit,
+                "offset": offset,
+            },
+        )
+        assert len(page["timesteps"]) <= limit
+        labels += page["timesteps"]
+        values += page["values"][generator]
+        offset = page["next_offset"]
+    assert labels == list(THREE_NODE_TIMESTEPS)
+    assert len(values) == len(THREE_NODE_TIMESTEPS)
+
+
+@then("the MCP export folder holds that file and no other")
+def _(mcp_context: McpContext) -> None:
+    exported = mcp_context.answer
+    assert exported["status"] == "succeeded", exported
+    folder = mcp_context.settings.export_folder
+    assert [str(held) for held in folder.iterdir()] == [exported["path"]]
+    assert exported["size_bytes"] > 0
 
 
 def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:

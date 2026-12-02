@@ -130,12 +130,15 @@ from tz_ps_http.errors import (
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.mcp import (
+    EXPORT_FOLDER_NAME,
     IMPORT_FOLDER_NAME,
     McpConfig,
     McpEncodingMiddleware,
     McpSettings,
     build_mcp_app,
+    discard_unfinished_export_files,
     log_unserved_mcp,
+    validate_export_folder,
     validate_import_folder,
 )
 from tz_ps_http.routes import API_PREFIX, router
@@ -950,13 +953,26 @@ def build_app(
 
 
 def _build_mcp_settings() -> McpSettings:
-    configured = get_config(McpConfig).import_folder
+    config = get_config(McpConfig)
     root = get_config(StorageConfig).resolved_root_path
-    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
-    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
-    if configured is None:
-        folder.mkdir(parents=True, exist_ok=True)
-    return McpSettings(import_folder=folder)
+    staging = root / IMPORT_STAGING_DIRECTORY
+    import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
+    validate_import_folder(import_folder, staging)
+    export_folder = _build_mcp_folder(config.export_folder, root / EXPORT_FOLDER_NAME)
+    validate_export_folder(export_folder, (staging, import_folder))
+    for configured, folder in (
+        (config.import_folder, import_folder),
+        (config.export_folder, export_folder),
+    ):
+        # Only the default: a mistyped path must not become an empty folder that looks right.
+        if configured is None:
+            folder.mkdir(parents=True, exist_ok=True)
+    discard_unfinished_export_files(export_folder)
+    return McpSettings(import_folder=import_folder, export_folder=export_folder)
+
+
+def _build_mcp_folder(configured: str | None, default: Path) -> Path:
+    return default if configured is None else Path(configured).expanduser()
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

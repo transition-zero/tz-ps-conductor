@@ -282,6 +282,7 @@ def test_list_components_pages_the_names_a_prefix_keeps(
 
     # Assert
     assert (first["total"], second["total"]) == (2, 2)
+    assert (first["next_offset"], second["next_offset"]) == (1, None)
     assert [component["name"] for component in first["components"]] == ["solar"]
     assert [component["name"] for component in second["components"]] == ["wind"]
     assert [component["name"] for component in kept["components"]] == ["wind"]
@@ -478,6 +479,7 @@ def test_summarise_series_answers_each_series_statistics_without_its_values(
     assert by_component["demand"]["mean"] == pytest.approx(1.5)
     assert [entry["component"] for entry in generators["series"]] == ["solar"]
     assert (first["total"], len(first["series"])) == (2, 1)
+    assert (first["next_offset"], everything["next_offset"]) == (1, None)
 
 
 def test_summarise_series_on_a_network_with_no_series_answers_none(
