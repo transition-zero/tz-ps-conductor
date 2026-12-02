@@ -45,7 +45,7 @@ function one(body: ValueQuery, value: number): GroupedValues {
 	return {
 		version_id: "v8",
 		results_run_id: "run-1",
-		expression: body.expression,
+		expression: body.expression ?? "",
 		unit: null,
 		varies_over_time: false,
 		component_types: ["Generator"],
@@ -80,7 +80,7 @@ beforeEach(() => {
 		getQueryNetworkValuesMockHandler(async ({ request }) => {
 			const body = (await request.clone().json()) as ValueQuery;
 			bodies.push(body);
-			const figure = figures[body.expression];
+			const figure = figures[body.expression ?? ""];
 			if (figure === "refused")
 				throw HttpResponse.json(
 					{

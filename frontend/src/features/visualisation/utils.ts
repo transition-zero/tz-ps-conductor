@@ -60,6 +60,8 @@ export interface Formula {
 	unit: string | null;
 }
 
+type ChartAggregate = Exclude<ValueQueryAggregate, "count">;
+
 /**
  * `x`, `colour` and `facet` are keys of the route's `group_by`: `time`, `component`,
  * `component_type`, or an attribute such as `carrier`; an `x` of `""` groups nothing.
@@ -74,7 +76,7 @@ export interface ChartSettings {
 	x: string;
 	colour: string | null;
 	facet: string | null;
-	aggregate: ValueQueryAggregate;
+	aggregate: ChartAggregate;
 	resolution: Resolution;
 	type: ChartProps["type"];
 	width: "full" | "half";
@@ -103,7 +105,7 @@ export function valueQuery(
 	};
 }
 
-export const AGGREGATES: Record<ValueQueryAggregate, MessageDescriptor> = {
+export const AGGREGATES: Record<ChartAggregate, MessageDescriptor> = {
 	sum: msg`Sum`,
 	mean: msg`Average`,
 	max: msg`Maximum`,

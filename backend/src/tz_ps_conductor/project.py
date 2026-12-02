@@ -920,7 +920,8 @@ class Project:
         """``query.expression`` worked out on ``version_id``, by default the current version,
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
         answers on any version. A formula of one measure is grouped in storage; any other is
-        counted before it is read and worked out one at a time.
+        counted before it is read and worked out one at a time. A count of a filter reads
+        no formula, only the filter's keys, and takes no evaluation lock.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
