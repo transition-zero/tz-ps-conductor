@@ -61,4 +61,4 @@ def test_the_desktop_app_names_the_copyright_holder_the_notice_names() -> None:
     config = yaml.safe_load(_ELECTRON_BUILDER.read_text(encoding="utf-8"))
 
     # Assert
-    assert config["copyright"] in notice
+    assert config["copyright"] == next(line for line in notice if line.startswith("Copyright "))

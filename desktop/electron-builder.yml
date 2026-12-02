@@ -21,8 +21,8 @@ files:
   - dist/**
   - package.json
 
-# The standalone Python `make payload` builds, beside the asar rather than in it.
 extraResources:
+  # The standalone Python `make payload` builds, beside the asar rather than in it.
   - from: payload
     to: payload
   - from: ../LICENSE
