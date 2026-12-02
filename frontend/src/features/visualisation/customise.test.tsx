@@ -35,7 +35,10 @@ import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
 } from "@/features/drafts/move-on-rename";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import {
+	DEFAULT_CHARTS,
+	FILTER_PAUSE,
+} from "@/features/visualisation/constants";
 import {
 	updateChart,
 	useChartLists,
@@ -59,6 +62,7 @@ const TYPES: Record<string, string> = {
 	lines: "Line",
 	buses: "Bus",
 	stores: "Store",
+	storage_units: "StorageUnit",
 	links: "Link",
 	carriers: "Carrier",
 };
@@ -2893,11 +2897,18 @@ test("the and/or pill switches how every row joins", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 	const drawer = await filtersTab(/^Installed capacity by carrier for solar/);
 
+	const pill = within(drawer).getByRole("button", { name: "and" });
+	expect(pill).toHaveAccessibleDescription(
+		"Every filter must match. Switch to any.",
+	);
+
 	// Act
-	await userEvent.click(within(drawer).getByRole("button", { name: "and" }));
+	await userEvent.click(pill);
 
 	// Assert
-	expect(within(drawer).getByRole("button", { name: "or" })).toBeTruthy();
+	expect(
+		within(drawer).getByRole("button", { name: "or" }),
+	).toHaveAccessibleDescription("Any filter can match. Switch to every.");
 	await waitFor(() => expect(sentFilters().at(-1)?.match).toBe("any"));
 });
 
@@ -3798,29 +3809,172 @@ test("the match line keeps its last count while a change is counted", async () =
 	await renderWithRouter({ initialLocation: PAGE });
 	const drawer = await filtersTab("Installed capacity by carrier for coal");
 	await within(drawer).findByText(matchLine("526 of 3,698 generators"));
-	const { held } = gate();
+	const { held, release } = gate();
 	const chart = respond;
+	let asked = 0;
 	respond = async (body) => {
+		const answer = await chart(body);
 		if (
-			body.aggregate === "count" &&
-			(body.group_by ?? []).length === 0 &&
-			(body.filter?.conditions ?? []).length > 0
+			body.aggregate !== "count" ||
+			(body.group_by ?? []).length > 0 ||
+			(body.filter?.conditions ?? []).length === 0
 		)
-			await held;
-		return chart(body);
+			return answer;
+		asked += 1;
+		await held;
+		return {
+			...answer,
+			series: [{ groups: [], values: [789], negative: null }],
+		};
 	};
 	const dialog = await picker(drawer, "Carrier values");
+	const solar = await within(dialog).findByRole("checkbox", { name: "solar" });
+	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
-	await userEvent.click(
-		await within(dialog).findByRole("checkbox", { name: "solar" }),
-	);
+	fireEvent.click(solar);
+	await act(() => vi.advanceTimersByTime(FILTER_PAUSE));
 	await settle();
 
 	// Assert
+	expect(asked).toBe(1);
 	expect(
 		within(drawer).getByText(matchLine("526 of 3,698 generators")),
 	).toBeTruthy();
+
+	// Act
+	release();
+	await settle();
+	await act(() => vi.advanceTimersByTime(1));
+
+	// Assert
+	expect(
+		within(drawer).getByText(matchLine("789 of 3,698 generators")),
+	).toBeTruthy();
+});
+
+test("the match line says when its count could not be read", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) => {
+		if (body.aggregate === "count" && (body.group_by ?? []).length === 0)
+			throw HttpResponse.json(
+				{ type: "/problems/internal", title: "Failed", status: 500 },
+				{ status: 500 },
+			);
+		return chart(body);
+	};
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+
+	// Assert
+	expect(
+		await within(drawer).findByText("The count could not be read."),
+	).toBeTruthy();
+});
+
+test("two number rows on one attribute are groups named by their position", async () => {
+	// Arrange
+	withFilter([row("p_nom", ["5"], ">"), row("p_nom", ["50"], "<")]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const drawer = await filtersTab(/^Installed capacity by carrier/);
+
+	// Assert
+	const lower = within(drawer).getByRole("group", { name: "Filter 1" });
+	const upper = within(drawer).getByRole("group", { name: "Filter 2" });
+	expect(within(lower).getByRole("textbox", { name: "Capacity" })).toHaveValue(
+		"5",
+	);
+	expect(within(upper).getByRole("textbox", { name: "Capacity" })).toHaveValue(
+		"50",
+	);
+});
+
+test("a row's closed attribute control shows its label and key whole in a tooltip", async () => {
+	// Arrange
+	withFilter([row("carrier", ["coal"])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab("Installed capacity by carrier for coal");
+
+	// Act
+	await userEvent.hover(
+		within(drawer).getByRole("combobox", { name: "Carrier attribute" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Carrier · carrier"),
+	);
+});
+
+test("an empty-text value has a label of its own in the picker and the title", async () => {
+	// Arrange
+	const chart = respond;
+	respond = (body) => {
+		const answer = counted(body);
+		return answer && body.group_by?.[0] === "carrier"
+			? {
+					...answer,
+					keys: [
+						{ by: "carrier", values: ["", null], total: 2, has_other: false },
+					],
+					series: [{ groups: [], values: [4, 2], negative: null }],
+				}
+			: chart(body);
+	};
+	withFilter([row("carrier", [""])]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const drawer = await filtersTab(
+		"Installed capacity by carrier for empty text",
+	);
+
+	// Act
+	const dialog = await picker(drawer, "Carrier values");
+
+	// Assert
+	await within(dialog).findByRole("checkbox", { name: "Empty text" });
+	expect(checkboxes(dialog)).toEqual(["Empty text", "No value"]);
+});
+
+test("the disabled tab's reason names a type of two words as a sentence does", async () => {
+	// Arrange
+	addField("storage_units", field("p_nom", "Capacity", { unit: "MW" }));
+	current = {
+		...current,
+		component_counts: { ...current.component_counts, storage_units: 3 },
+	};
+	withFilter([], "all", {
+		componentType: "StorageUnit",
+		value: {
+			id: 'formula:StorageUnit["s1"].p_nom',
+			name: "one",
+			expression: 'StorageUnit["s1"].p_nom',
+			unit: null,
+		},
+	});
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await card(/^one/)).getAllByRole("button", {
+			name: /^Customise/,
+		})[0] as HTMLElement,
+	);
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+
+	// Assert
+	expect(
+		within(drawer).getByRole("tab", { name: /^Filters/ }),
+	).toHaveAccessibleDescription(
+		"Filters need a value that reads every storage unit, not one named component.",
+	);
 });
 
 test("picking a row's own attribute again keeps its values, and another clears the picker's search", async () => {
@@ -4031,9 +4185,8 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 	await choose(drawer, "Chart type", "Bar");
 
 	// Assert
-	const saved = useChartLists.getState().lists.gb?.zonal?.[0];
-	expect(saved?.type).toBe("bar");
-	expect(saved?.filter.conditions).toEqual([row("carrier", ["solar"])]);
+	await card(/ for solar$/);
+	expect(within(drawer).getByLabelText("Chart type")).toHaveTextContent("Bar");
 });
 
 test("Full view sends the same saved filter as the card in the list", async () => {

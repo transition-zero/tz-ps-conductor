@@ -94,7 +94,7 @@ export function typePlural(
 	const token = types.find(
 		({ component_type }) => component_type === type,
 	)?.url_token;
-	return (token ? typeLabel(token) : type).toLocaleLowerCase();
+	return token ? typeNoun(token) : type.toLocaleLowerCase();
 }
 
 // One of a type, for a count of one; undefined for a type it does not know.
