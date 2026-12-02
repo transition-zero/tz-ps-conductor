@@ -295,6 +295,27 @@ def discard_series_except(record: Path, keep: str | None) -> None:
             rmtree(directory, ignore_errors=True)
 
 
+AGGREGATES_SUFFIX = "-aggregates.parquet"
+
+
+def build_aggregates_path(record: Path, series_name: str) -> Path:
+    """Where a record's stored aggregates sit: one file named after the partitions
+    directory it answers for, so a save that writes a fresh directory writes a fresh file
+    and the two cannot disagree (#2801, decision 32)."""
+    return build_series_directory(record, series_name).with_name(
+        f"{series_name}{AGGREGATES_SUFFIX}"
+    )
+
+
+def discard_aggregates_except(record: Path, keep: str | None) -> None:
+    """Every stored aggregates file beside ``record`` that its document no longer names,
+    as ``discard_series_except`` removes the partitions."""
+    kept = None if keep is None else f"{keep}{AGGREGATES_SUFFIX}"
+    for held in record.parent.glob(f"{SERIES_DIRECTORY}*{AGGREGATES_SUFFIX}"):
+        if held.name != kept:
+            held.unlink(missing_ok=True)
+
+
 RUN_VALUES_PREFIX = "run_values"
 
 _RUN_VALUES_SUFFIX = ".parquet"

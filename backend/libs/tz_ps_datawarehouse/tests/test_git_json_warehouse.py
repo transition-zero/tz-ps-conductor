@@ -751,6 +751,76 @@ class TestProjectDelete:
         assert mirror.exists("acme")
 
 
+class TestAFiguresRefAndItsVersion:
+    """A figures ref keys itself by the commit, so a delete that leaves one behind leaves a
+    ref naming a version no read can reach."""
+
+    @pytest.fixture()
+    def stored(
+        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
+    ) -> VersionId:
+        project_warehouse.create(_project())
+        warehouse.add(_network(), "v1")
+        version = warehouse.get_record(KEY).version.version_id
+        warehouse.write_figures(KEY, {"figure:capacity": "{}"}, version_id=version)
+        return version
+
+    def _list_figures_refs(self, root: Path) -> list[str]:
+        return [ref for ref, _ in _git.list_refs(root, _git.FIGURES_REFS_PREFIX)]
+
+    def test_deleting_the_network_takes_its_figures_ref(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        warehouse.delete(KEY)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
+
+    def test_renaming_the_network_keeps_the_figure_on_its_new_version(
+        self, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        """A rename writes a new commit from the stored document, and a filled figure lives
+        in a ref keyed by the old one."""
+        # Act
+        warehouse.rename(KEY, "renamed")
+
+        # Assert
+        renamed = NetworkKey(project=KEY.project, name="renamed")
+        assert warehouse.get_record(renamed).metadata.get("figure:capacity") == "{}"
+
+    def test_renaming_the_project_keeps_the_figure_on_its_new_version(
+        self,
+        project_warehouse: GitJsonProjectWarehouse,
+        warehouse: GitJsonNetworkWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Act
+        project_warehouse.rename("acme", "renamed")
+
+        # Assert
+        moved = NetworkKey(project="renamed", name=KEY.name)
+        assert warehouse.get_record(moved).metadata.get("figure:capacity") == "{}"
+
+    def test_deleting_the_project_takes_its_figures_ref(
+        self,
+        tmp_path: Path,
+        project_warehouse: GitJsonProjectWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
+
+
 class TestAProjectDeletedWithItsNetworks:
     @pytest.fixture()
     def held(
@@ -1095,11 +1165,20 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         return network
 
     @staticmethod
-    def _stored_tree(root: Path, network: NetworkModel) -> str:
+    def _list_tree_entries(root: Path, network: NetworkModel) -> list[str]:
+        """Each entry of the version's tree as "<sha> <name>", less the stored aggregates.
+
+        That file holds a float DuckDB works out from parallel partial aggregates, and
+        adding floats in another order answers another number in the last bits, so two
+        writes of one network give two blobs for it. Every other entry is byte for byte
+        what the write put there, which is what this suite is about.
+        """
         warehouse = GitJsonNetworkWarehouse(root, max_inline_length=2)
         GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
         written = warehouse.add(network, title="first")
-        return _run_git(root, "rev-parse", f"{written.version_id}^{{tree}}").strip()
+        listed = _run_git(root, "ls-tree", "-r", f"{written.version_id}^{{tree}}").splitlines()
+        entries = [f"{line.split()[2]} {line.split()[3]}" for line in listed if line]
+        return sorted(entry for entry in entries if not entry.endswith(_git.AGGREGATES_FILE))
 
     def test_the_same_network_stores_the_same_tree(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1109,15 +1188,14 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         with monkeypatch.context() as entry_by_entry:
             entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
             entry_by_entry.setattr(_git, "write_objects_from_files", _write_objects_one_by_one)
-            expected = self._stored_tree(tmp_path / "entry-by-entry", network)
+            expected = self._list_tree_entries(tmp_path / "entry-by-entry", network)
 
         # Act
-        batched = self._stored_tree(tmp_path / "batched", network)
+        batched = self._list_tree_entries(tmp_path / "batched", network)
 
         # Assert
         assert batched == expected
-        held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
-        assert len(held.splitlines()) == 1 + 9
+        assert len(batched) == 1 + 9  # the document and the partitions
 
 
 _LONG = 600

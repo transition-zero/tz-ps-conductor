@@ -30,6 +30,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     json_network_warehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    AGGREGATES_SUFFIX,
     build_network_record_path,
     build_project_record_path,
     discard_series_except,
@@ -610,6 +611,20 @@ class TestARecordWrittenWithNoVersionToken:
         # Assert
         assert found == VersionId(str(earlier_record.stat().st_mtime_ns))
 
+    def test_a_figure_write_keeps_the_version_id_its_mtime_stood_in_for(
+        self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
+    ) -> None:
+        """The filling job writes a figure onto a version that already exists, so the
+        version keeps its id. This record's id comes off the mtime that write moves."""
+        # Arrange
+        read = network_warehouse.get_record(KEY).version.version_id
+
+        # Act
+        network_warehouse.write_figures(KEY, {"figure:capacity": "{}"}, version_id=read)
+
+        # Assert
+        assert network_warehouse.get_record(KEY).version.version_id == read
+
     def test_its_next_write_gives_it_a_version_id_its_mtime_does_not_move(
         self, earlier_record: Path, network_warehouse: JsonNetworkWarehouse
     ) -> None:
@@ -1141,6 +1156,26 @@ class TestTheDocumentPublishesThePartitions:
             len(list_series_directories(build_network_record_path(tmp_path, "acme", "baseline")))
             == 1
         )
+
+    def test_a_delete_leaves_no_partition_and_no_stored_aggregate(
+        self,
+        tmp_path: Path,
+        project_warehouse: JsonProjectWarehouse,
+        network_warehouse: JsonNetworkWarehouse,
+    ) -> None:
+        """A delete removes every file the record owned beside its document, so a network
+        created under the same name later reads nothing the deleted one left."""
+        project_warehouse.create(_project())
+        network_warehouse.add(_network_with_a_long_series(), "v1")
+        record = build_network_record_path(tmp_path, "acme", "baseline")
+        # A file this adapter never named, to show the cleanup removes only its own.
+        unrelated = record.parent / f"backup{AGGREGATES_SUFFIX}"
+        unrelated.write_bytes(b"")
+
+        network_warehouse.delete(KEY)
+
+        assert list_series_directories(record) == []
+        assert list(record.parent.glob(f"*{AGGREGATES_SUFFIX}")) == [unrelated]
 
     def test_a_document_that_fails_to_write_leaves_the_previous_numbers(
         self,

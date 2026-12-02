@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from asyncio import to_thread
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
@@ -292,6 +292,11 @@ class ThreadedNetworkWarehouse:
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
     ) -> None:
         await to_thread(self._networks.update_run_values, key, run_values, version_id=version_id)
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        await to_thread(self._networks.write_figures, key, figures, version_id=version_id)
 
     async def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -726,11 +727,16 @@ def _(lifecycle_context: LifecycleContext) -> None:
     assert fetched == run["output_version_id"], (fetched, run)
 
 
-@then(parsers.parse('the network reports status "{status}" and no metadata'))
+@then(parsers.parse('the network reports status "{status}" and no metadata from a solve'))
 def _(lifecycle_context: LifecycleContext, status: str) -> None:
+    """A write stores each figure it works out under a metadata key of its own, whatever
+    the network's status, so only the keys a solve wrote say whether results are held."""
     body = _body(lifecycle_context)
     assert body["status"] == status, body
-    assert body["metadata"] == {}, body
+    from_a_solve = {
+        name: value for name, value in body["metadata"].items() if not is_a_figure_key(name)
+    }
+    assert from_a_solve == {}, body
 
 
 @when(parsers.parse('the versions of network "{network}" of "{project}" are listed'))

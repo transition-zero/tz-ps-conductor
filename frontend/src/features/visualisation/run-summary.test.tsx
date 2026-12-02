@@ -1,60 +1,71 @@
 import type {
-	GroupedValues,
+	FigureDescription,
 	Network,
+	NetworkMetadata,
 	Run,
-	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
-import {
-	getGetNetworkResponseMock,
-	getQueryNetworkValuesMockHandler,
-} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetNetworkResponseMock } from "@tz-ps-conductor/sdk/generated/networks/networks.faker";
+import { getGetFrameworkFiguresMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { RunSummary } from "@/features/visualisation/run-summary";
-import {
-	renderWithQuery,
-	screen,
-	userEvent,
-	waitFor,
-	within,
-} from "@/test/render";
-import { server } from "@/test/server";
+import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
+import { figureHash, server, figures as serverFigures } from "@/test/server";
 
-const CO2 =
-	"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))";
 const CURTAILMENT = "sum(curtailment(Generator))";
-const PEAK = "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))";
 
 let run: Run;
-let figures: Record<string, number | "refused">;
-let bodies: ValueQuery[];
+let asked: string[];
 
-const network: Network = getGetNetworkResponseMock({
-	project: "gb",
-	name: "zonal",
-	framework: "pypsa",
-	version_id: "v8",
-	results_run_id: "run-1",
-	timesteps: Array.from({ length: 24 }, (_, hour) => `2011-01-01T${hour}:00`),
-});
+/** One figure as a version's metadata holds it (#2801, decision 12). */
+function stored(
+	name: string,
+	value: number | null,
+	heldCells = 24,
+	hash = figureHash(name),
+): string {
+	return JSON.stringify({ value, held_cells: heldCells, hash });
+}
 
-function one(body: ValueQuery, value: number): GroupedValues {
+function buildMetadata(): NetworkMetadata {
 	return {
-		version_id: "v8",
-		results_run_id: "run-1",
-		expression: body.expression,
-		unit: null,
-		varies_over_time: false,
-		component_types: ["Generator"],
-		aggregate: "sum",
-		time: null,
-		keys: [],
-		series: [{ groups: [], values: [value], negative: null }],
+		"figure:co2_emissions": stored("co2_emissions", 221_640),
+		"figure:curtailment": stored("curtailment", 1_204),
+		"figure:peak_line_loading": stored("peak_line_loading", 0.981),
 	};
 }
+
+function buildNetwork(metadata: NetworkMetadata = buildMetadata()): Network {
+	return getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v8",
+		results_run_id: "run-1",
+		timesteps: Array.from({ length: 24 }, (_, hour) => `2011-01-01T${hour}:00`),
+		component_counts: { generators: 12, lines: 4, storage_units: 2 },
+		metadata,
+	});
+}
+
+function describeFigure(held: Partial<FigureDescription>): FigureDescription {
+	return {
+		name: "curtailment",
+		expression: CURTAILMENT,
+		unit: "MWh",
+		is_result_figure: true,
+		group_by: null,
+		aggregate: null,
+		hash: figureHash("curtailment"),
+		component_tokens: ["generators"],
+		...held,
+	};
+}
+
+let network: Network;
 
 const NOW = new Date("2026-11-26T12:00:00Z");
 
@@ -73,35 +84,23 @@ beforeEach(() => {
 		solve_seconds: 206,
 		objective: 4_716_000,
 	});
-	figures = { [CO2]: 221_640, [CURTAILMENT]: 1_204, [PEAK]: 0.981 };
-	bodies = [];
+	network = buildNetwork();
+	asked = [];
 	server.use(
-		getGetRunMockHandler(({ params }) => ({ ...run, id: String(params.id) })),
-		getQueryNetworkValuesMockHandler(async ({ request }) => {
-			const body = (await request.clone().json()) as ValueQuery;
-			bodies.push(body);
-			const figure = figures[body.expression];
-			if (figure === "refused")
-				throw HttpResponse.json(
-					{
-						type: "/problems/invalid-derived-values",
-						title: "Refused",
-						status: 422,
-						detail: "This network has no curtailment to read.",
-					},
-					{
-						status: 422,
-						headers: { "content-type": "application/problem+json" },
-					},
-				);
-			return one(body, figure ?? 0);
+		getGetFrameworkFiguresMockHandler(({ params }) => {
+			const framework = String(params.framework);
+			asked.push(framework.toLowerCase());
+			return framework.toLowerCase() === "pypsa"
+				? serverFigures()
+				: { figures: [] };
 		}),
+		getGetRunMockHandler(({ params }) => ({ ...run, id: String(params.id) })),
 	);
 });
 
 const figure = (label: string) => screen.findByRole("figure", { name: label });
 
-test("a version with results shows its run and its four figures", async () => {
+test("a version with results shows its run and the figures it holds", async () => {
 	// Act
 	renderWithQuery(<RunSummary runId="run-1" network={network} />);
 
@@ -121,13 +120,118 @@ test("a version with results shows its run and its four figures", async () => {
 	await waitFor(async () =>
 		expect(await figure("Peak line loading")).toHaveTextContent("98.1 %"),
 	);
-	expect(bodies).toEqual(
-		expect.arrayContaining([
-			{ expression: CO2, group_by: [] },
-			{ expression: CURTAILMENT, group_by: [] },
-			{ expression: PEAK, group_by: [] },
-		]),
+});
+
+test("a figure the version does not hold yet shows a dash and says a job is filling it", async () => {
+	// Arrange
+	const { "figure:curtailment": _dropped, ...held } = buildMetadata();
+	network = buildNetwork(held);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+	const dash = await screen.findByRole("button", {
+		name: "Curtailment: This figure is not worked out yet. A background job is filling it.",
+	});
+
+	// Act
+	await userEvent.hover(dash);
+
+	// Assert
+	expect(dash).toHaveTextContent("—");
+	expect(
+		await screen.findByText(
+			"This figure is not worked out yet. A background job is filling it.",
+		),
+	).toBeInTheDocument();
+	await waitFor(async () =>
+		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
 	);
+});
+
+test("a figure stored under another expression reads as one the version does not hold", async () => {
+	// Arrange. A release that reworded the formula leaves the old number behind.
+	network = buildNetwork({
+		...buildMetadata(),
+		"figure:curtailment": stored("curtailment", 1_204, 24, "another-hash"),
+	});
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: /not worked out yet/,
+		}),
+	).toHaveTextContent("—");
+	expect(await figure("Curtailment")).not.toHaveTextContent("1,204");
+});
+
+test("a figure the write could not work out shows a dash and says so", async () => {
+	// Arrange
+	network = buildNetwork({
+		...buildMetadata(),
+		"figure:curtailment": stored("curtailment", null, 0),
+	});
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Curtailment: This figure could not be worked out for this version.",
+		}),
+	).toHaveTextContent("—");
+});
+
+test("an empty sum shows a dash rather than a zero the network does not hold", async () => {
+	// Arrange. 0 with no held cell is a sum of nothing (decision 7 of #2801).
+	network = buildNetwork({
+		...buildMetadata(),
+		"figure:curtailment": stored("curtailment", 0, 0),
+	});
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Curtailment: The network holds no values for this figure.",
+		}),
+	).toHaveTextContent("—");
+});
+
+test("a true zero shows as zero", async () => {
+	// Arrange
+	network = buildNetwork({
+		...buildMetadata(),
+		"figure:curtailment": stored("curtailment", 0, 24),
+	});
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("0 MWh"),
+	);
+});
+
+test("a figure over components the network holds none of draws no tile", async () => {
+	// Arrange. The shipped PyPSA network models transmission as Links, so it has no Line.
+	network = buildNetwork();
+	network = { ...network, component_counts: { generators: 12 } };
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
+	);
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
 });
 
 test("a run that names no solver shows no solver", async () => {
@@ -140,31 +244,6 @@ test("a run that names no solver shows no solver", async () => {
 	// Assert
 	await screen.findByText("Succeeded");
 	expect(screen.queryByText("highs")).not.toBeInTheDocument();
-});
-
-test("a figure whose formula is refused shows a dash and the reason on hover, and the others still show", async () => {
-	// Arrange
-	figures[CURTAILMENT] = "refused";
-	renderWithQuery(<RunSummary runId="run-1" network={network} />);
-	const curtailment = await figure("Curtailment");
-	const dash = await within(curtailment).findByRole("button", {
-		name: "Curtailment: This network has no curtailment to read.",
-	});
-
-	// Act
-	await userEvent.hover(dash);
-
-	// Assert
-	expect(dash).toHaveTextContent("—");
-	expect(
-		await screen.findByText("This network has no curtailment to read."),
-	).toBeInTheDocument();
-	await waitFor(async () =>
-		expect(await figure("CO₂")).toHaveTextContent("221,640 t"),
-	);
-	await waitFor(async () =>
-		expect(await figure("Peak line loading")).toHaveTextContent("98.1 %"),
-	);
 });
 
 test("the run summary has no accessibility violations", async () => {
@@ -190,6 +269,7 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 	);
 
 	// Assert
+	await waitFor(() => expect(asked).toContain("calliope"));
 	await waitFor(async () =>
 		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
 	);
@@ -198,7 +278,6 @@ test("a network not on PyPSA shows Objective but none of the formula figures", a
 	expect(
 		screen.queryByRole("figure", { name: "Peak line loading" }),
 	).toBeNull();
-	expect(bodies).toEqual([]);
 });
 
 test("Objective shows loading, not a dash, while the run is read", async () => {
@@ -277,7 +356,7 @@ test("an objective at the bottom of the number range shows in powers of ten, not
 	);
 });
 
-test("a run that cannot be read says so, with Try again, and the formula figures still show", async () => {
+test("a run that cannot be read says so, with Try again, and the figures still show", async () => {
 	// Arrange
 	let refuse = true;
 	server.use(
@@ -311,4 +390,164 @@ test("a run that cannot be read says so, with Try again, and the formula figures
 	// Assert
 	expect(await screen.findByText("Succeeded")).toBeInTheDocument();
 	expect(screen.queryByText("The store is down.")).not.toBeInTheDocument();
+});
+
+test("the tiles are the figures the server declares, not a list the app holds", async () => {
+	// Arrange
+	// A name, a unit and a hash the app has never held, so a hardcoded client fails.
+	network = buildNetwork({
+		"figure:curtailment": stored("curtailment", 7.5, 3, "invented-hash"),
+	});
+	server.use(
+		getGetFrameworkFiguresMockHandler({
+			figures: [describeFigure({ unit: "GW", hash: "invented-hash" })],
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("7.5 GW"),
+	);
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
+});
+
+test("a grouped figure and an input figure draw no tile here", async () => {
+	// Arrange
+	// Curtailment must draw, so the absence checks run after the list arrived.
+	server.use(
+		getGetFrameworkFiguresMockHandler({
+			figures: [
+				describeFigure({}),
+				describeFigure({
+					name: "co2_emissions",
+					hash: figureHash("co2_emissions"),
+					is_result_figure: false,
+				}),
+				describeFigure({
+					name: "peak_line_loading",
+					hash: figureHash("peak_line_loading"),
+					group_by: "carrier",
+					aggregate: "sum",
+				}),
+			],
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+	);
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+	expect(
+		screen.queryByRole("figure", { name: "Peak line loading" }),
+	).toBeNull();
+});
+
+test("a figure list that cannot be read says so and offers Try again", async () => {
+	// Arrange
+	let refuse = true;
+	server.use(
+		getGetFrameworkFiguresMockHandler(() => {
+			if (refuse)
+				throw HttpResponse.json(
+					{
+						type: "/problems/internal-error",
+						title: "Unavailable",
+						status: 503,
+						detail: "The figures could not be read.",
+					},
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			return { figures: [describeFigure({})] };
+		}),
+	);
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Act
+	expect(
+		await screen.findByText("The figures could not be read."),
+	).toBeInTheDocument();
+	expect(screen.queryByRole("figure", { name: "Curtailment" })).toBeNull();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Curtailment")).toHaveTextContent("1,204 MWh"),
+	);
+	expect(
+		screen.queryByText("The figures could not be read."),
+	).not.toBeInTheDocument();
+});
+
+test("a framework this deployment has not installed shows no banner and no formula tile", async () => {
+	// Arrange
+	// The server keeps a network readable without its framework, and answers the figures
+	// read a 404 that no retry can clear.
+	server.use(
+		getGetFrameworkFiguresMockHandler(() => {
+			throw HttpResponse.json(
+				{
+					type: "/problems/framework-not-found",
+					title: "Framework not found",
+					status: 404,
+					detail: "This deployment has not installed calliope.",
+				},
+				{
+					status: 404,
+					headers: { "content-type": "application/problem+json" },
+				},
+			);
+		}),
+	);
+
+	// Act
+	renderWithQuery(
+		<RunSummary
+			runId="run-1"
+			network={{ ...network, framework: "calliope" }}
+		/>,
+	);
+
+	// Assert
+	await waitFor(async () =>
+		expect(await figure("Objective")).toHaveTextContent("4.716 × 106"),
+	);
+	expect(
+		screen.queryByRole("button", { name: "Try again" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByText("This deployment has not installed calliope."),
+	).not.toBeInTheDocument();
+	expect(screen.queryByRole("figure", { name: "CO₂" })).toBeNull();
+});
+
+test("the formula tiles are drawn, loading, before the figures read answers", async () => {
+	// Arrange
+	server.use(
+		getGetFrameworkFiguresMockHandler(async () => {
+			await delay("infinite");
+			return serverFigures();
+		}),
+	);
+
+	// Act
+	renderWithQuery(<RunSummary runId="run-1" network={network} />);
+
+	// Assert
+	expect(await figure("CO₂")).toBeInTheDocument();
+	expect(await figure("Curtailment")).toBeInTheDocument();
+	expect(await figure("Peak line loading")).toBeInTheDocument();
 });

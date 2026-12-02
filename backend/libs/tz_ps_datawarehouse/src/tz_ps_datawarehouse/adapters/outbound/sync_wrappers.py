@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime
 
 from tz_ps_models import (
@@ -324,6 +324,13 @@ class SyncNetworkWarehouse:
     ) -> None:
         self._loop_thread.run_until_complete(
             self._networks.update_run_values(key, run_values, version_id=version_id)
+        )
+
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        self._loop_thread.run_until_complete(
+            self._networks.write_figures(key, figures, version_id=version_id)
         )
 
     def record_measure_failures(

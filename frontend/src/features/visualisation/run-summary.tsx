@@ -1,41 +1,34 @@
-import { msg, plural } from "@lingui/core/macro";
+import type { MessageDescriptor } from "@lingui/core";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	FigureDescription,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getGetFrameworkFiguresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/components/elapsed";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { EMISSIONS } from "@/features/visualisation/constants";
-import { answeredNumber } from "@/features/visualisation/utils";
-import { valuesQueryOptions } from "@/features/visualisation/values-query";
-import { problemOf } from "@/lib/errors";
+import { FIGURE_LABELS } from "@/features/visualisation/constants";
+import {
+	findStoredFigure,
+	readFigureNumber,
+} from "@/features/visualisation/stored-figure";
+import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
-const RUN_FIGURES = [
-	{
-		label: msg`CO₂`,
-		expression: `sum(${EMISSIONS})`,
-		unit: "t",
-		scale: 1,
-	},
-	{
-		label: msg`Curtailment`,
-		expression: "sum(curtailment(Generator))",
-		unit: "MWh",
-		scale: 1,
-	},
-	{
-		label: msg`Peak line loading`,
-		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
-		unit: "%",
-		scale: 100,
-	},
-] as const;
+const PER_UNIT = "p.u.";
+
+// A value is never converted on the wire, so a ratio is shown as a percentage here.
+function buildShownUnit(unit: string) {
+	return unit === PER_UNIT ? { unit: "%", scale: 100 } : { unit, scale: 1 };
+}
 
 export function RunSummary({
 	network,
@@ -50,7 +43,22 @@ export function RunSummary({
 	const relative = useRelativeTime();
 	const duration = useDuration();
 	const read = useQuery(getGetRunQueryOptions(runId));
+	const declared = useQuery(
+		getGetFrameworkFiguresQueryOptions(network.framework),
+	);
 	const run = read.data;
+	// A grouped figure belongs to a page that draws its rows, and an input figure to one
+	// that draws a network with no run. A figure over components this network holds none
+	// of has no value whatever the run did, so it draws nothing.
+	const figures = (declared.data?.figures ?? []).flatMap((figure) => {
+		const words = FIGURE_LABELS.get(figure.name);
+		const shown =
+			figure.group_by === null &&
+			figure.is_result_figure &&
+			words !== undefined &&
+			holdsAnyComponent(network, figure);
+		return shown && words ? [{ figure, words }] : [];
+	});
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
@@ -72,6 +80,12 @@ export function RunSummary({
 		<section aria-label={t`Run summary`} className="flex flex-col gap-3">
 			{read.isError && (
 				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
+			)}
+			{declared.isError && !isApiNotFound(declared.error) && (
+				<ReadFailed
+					error={declared.error}
+					onRetry={() => void declared.refetch()}
+				/>
 			)}
 			<div className="flex flex-wrap gap-1.5">
 				{run && (
@@ -123,63 +137,96 @@ export function RunSummary({
 						</>
 					)}
 				</RunSummaryFigure>
-				{(network.framework.toLowerCase() === "pypsa" ? RUN_FIGURES : []).map(
-					(figure) => (
-						<RunSummaryFormula
-							key={figure.expression}
-							network={network}
-							figure={figure}
-						/>
-					),
-				)}
+				{declared.isPending
+					? // The names the app holds words for stand in until the read answers, so the
+						// tiles do not arrive after the card has drawn.
+						[...FIGURE_LABELS].map(([name, words]) => (
+							<RunSummaryFigure key={name} label={i18n._(words)} pending />
+						))
+					: figures.map(({ figure, words }) => (
+							<RunSummaryFormula
+								key={figure.name}
+								network={network}
+								figure={figure}
+								words={words}
+							/>
+						))}
 			</div>
 		</section>
 	);
 }
 
+/**
+ * One stored figure, read from the version the body reports. The write that produced the
+ * data worked it out.
+ */
 function RunSummaryFormula({
 	network,
 	figure,
+	words,
 }: {
 	network: Network;
-	figure: (typeof RUN_FIGURES)[number];
+	figure: FigureDescription;
+	words: MessageDescriptor;
 }) {
 	const { t, i18n } = useLingui();
-	const label = i18n._(figure.label);
-	const answer = useQuery(
-		valuesQueryOptions(network.project, network.name, network, {
-			expression: figure.expression,
-			group_by: [],
-		}),
-	);
-	const value = answeredNumber(answer.data?.series[0]?.values[0] ?? null);
-	const reason =
-		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
-	if (answer.isError)
+	const label = i18n._(words);
+	const { unit, scale } = buildShownUnit(figure.unit);
+	const stored = findStoredFigure(network, figure);
+	if (stored === null)
 		return (
-			<RunSummaryFigure label={label}>
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<button type="button" aria-label={t`${label}: ${reason}`} />
-						}
-					>
-						—
-					</TooltipTrigger>
-					<TooltipContent className="max-w-xs">{reason}</TooltipContent>
-				</Tooltip>
-			</RunSummaryFigure>
+			<RunSummaryFigureWithReason
+				label={label}
+				reason={t`This figure is not worked out yet. A background job is filling it.`}
+			/>
+		);
+	const value = stored.value === null ? null : readFigureNumber(stored);
+	if (value === null)
+		return (
+			<RunSummaryFigureWithReason
+				label={label}
+				reason={
+					stored.value === null
+						? t`This figure could not be worked out for this version.`
+						: t`The network holds no values for this figure.`
+				}
+			/>
 		);
 	return (
-		<RunSummaryFigure
-			label={label}
-			unit={figure.unit}
-			pending={answer.isPending}
-		>
-			{value == null
-				? undefined
-				: i18n.number(value * figure.scale, { maximumFractionDigits: 1 })}
+		<RunSummaryFigure label={label} unit={unit}>
+			{i18n.number(value * scale, { maximumFractionDigits: 1 })}
 		</RunSummaryFigure>
+	);
+}
+
+function RunSummaryFigureWithReason({
+	label,
+	reason,
+}: {
+	label: string;
+	reason: string;
+}) {
+	const { t } = useLingui();
+	return (
+		<RunSummaryFigure label={label}>
+			<Tooltip>
+				<TooltipTrigger
+					render={<button type="button" aria-label={t`${label}: ${reason}`} />}
+				>
+					—
+				</TooltipTrigger>
+				<TooltipContent className="max-w-xs">{reason}</TooltipContent>
+			</Tooltip>
+		</RunSummaryFigure>
+	);
+}
+
+/** False for a network holding none of the component types the figure's formula names. */
+function holdsAnyComponent(network: Network, figure: FigureDescription) {
+	const counts = network.component_counts ?? {};
+	return (
+		figure.component_tokens.length === 0 ||
+		figure.component_tokens.some((token) => (counts[token] ?? 0) > 0)
 	);
 }
 
@@ -192,7 +239,7 @@ function RunSummaryFigure({
 	label: string;
 	unit?: string;
 	pending?: boolean;
-	children: ReactNode;
+	children?: ReactNode;
 }) {
 	const id = useId();
 	return (

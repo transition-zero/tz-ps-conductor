@@ -394,28 +394,25 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:
-        """Every ref the project and its networks hold, and every attempt ref and run values
-        ref naming one of their versions."""
+        """Every ref the project and its networks hold, and every attempt ref, run values
+        ref and figures ref naming one of their versions."""
         segment = encode_project_segment(name)
         attempts_prefix = GitJsonNetworkWarehouse.build_attempt_refs_prefix()
+        beside = (attempts_prefix, _git.RUN_VALUES_REFS_PREFIX, _git.FIGURES_REFS_PREFIX)
         listed = _git.list_refs(
             self._root,
             f"{GitJsonProjectWarehouse.build_projects_ref()}{segment}/",
             f"{GitJsonNetworkWarehouse.build_networks_ref()}{segment}/",
-            attempts_prefix,
-            _git.RUN_VALUES_REFS_PREFIX,
+            *beside,
         )
-        held = [
-            (ref, sha)
-            for ref, sha in listed
-            if not ref.startswith((attempts_prefix, _git.RUN_VALUES_REFS_PREFIX))
-        ]
+        held = [(ref, sha) for ref, sha in listed if not ref.startswith(beside)]
         shas = {sha for _, sha in held}
         added = _git.list_run_values_refs_naming(listed, shas)
+        figures = _git.list_figures_refs_naming(listed, shas)
         return (
             [ref for ref, _ in held]
             + [ref for ref, sha in listed if ref.startswith(attempts_prefix) and sha in shas]
-            + [ref for ref, _ in added]
+            + [ref for ref, _ in [*added, *figures]]
         )
 
     def exists(self, name: str) -> bool:

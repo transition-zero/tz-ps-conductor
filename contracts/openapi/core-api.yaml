@@ -2876,6 +2876,87 @@ components:
             The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
+    FrameworkFigures:
+      type: object
+      required: [figures]
+      properties:
+        figures:
+          type: array
+          items: {$ref: '#/components/schemas/FigureDescription'}
+          description: The figures the framework carries, in the order they are declared.
+
+    FigureDescription:
+      type: object
+      required:
+        [name, expression, unit, is_result_figure, group_by, aggregate, hash,
+         component_tokens]
+      properties:
+        name:
+          type: string
+          description: |
+            Identifies the figure. A client holds its own words for the figure under
+            this name, because this read sends no words.
+        expression:
+          type: string
+          description: |
+            The formula, in the expression language a derived value is written in. It
+            says what the number means.
+
+            Where `group_by` is null, send this expression to `…/values:query` with an
+            empty `group_by` and read the one number it answers. That query can still be
+            refused: a figure is declared for a framework, not for one network, and a
+            network may hold nothing the formula names. A network that models
+            transmission as Links holds no `Line`, so the peak line loading figure
+            answers 422 rather than a number. Where `group_by` names
+            a key, send this expression with that key and this figure's `aggregate`.
+            The formula then reduces nothing itself. A reduction removes the component
+            axis, and the query needs that axis to group the values.
+        unit:
+          type: string
+          description: |
+            The unit the value is in. A value is never converted, so a client scales it
+            for display: a figure in `p.u.` shows as a percentage.
+        is_result_figure:
+          type: boolean
+          description: |
+            Whether the formula reads what only a successful solve gives. A version that
+            holds no results therefore has no value for one of these.
+        group_by:
+          type: [string, 'null']
+          description: |
+            The key the figure's rows are grouped by, or null for a figure that answers
+            one number. `expression` says how to send each form.
+        aggregate:
+          type: [string, 'null']
+          enum: [sum, mean, max, min, null]
+          description: |
+            How the figure reduces each group, to send as the `aggregate` of the query.
+            Null where `group_by` is null, because the formula then reduces its own
+            cells.
+        hash:
+          type: string
+          description: |
+            The digest of `expression`, as the stored figure carries it. A version's
+            metadata answers each figure it holds under the key `figure:<name>`, as the
+            JSON text of an object holding `value`, `held_cells`, `hash` and `rows`, and
+            `other_rows` where a row cap dropped any. `rows` is null for a figure with no
+            `group_by`, and otherwise one object of `key` and `value` for each key value
+            the figure holds; `other_rows` holds the `count` the cap dropped and their
+            `value`. A `value` of null is a figure that was not worked out, whatever
+            `held_cells` says; a `value` with a `held_cells` of 0 is a figure the network
+            holds no values for, which is not a value of 0. Read the
+            stored figure rather than sending the expression, and treat one whose `hash`
+            is not this as absent: it was worked out from a definition this release has
+            moved, and a background job fills it again.
+        component_tokens:
+          type: array
+          items: {type: string}
+          description: |
+            The url token of each component type the formula names, as a network's
+            `component_counts` keys them. A network that holds none of them has no value
+            for this figure, whatever its results, so draw nothing for it rather than
+            reporting that the figure could not be read.
+
     MeasureDescription:
       type: object
       required: [name, arguments, description, unit, dimensions, component_types]
@@ -8655,6 +8736,49 @@ paths:
               schema: {$ref: '#/components/schemas/FrameworkMeasures'}
         '304':
           description: The measures named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /frameworks/{framework}/figures:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_figures
+      summary: Read the headline figures a network of this framework carries.
+      description: |
+        Each figure a network of this framework carries, with the formula that works it
+        out, the unit its value is in, whether a solve's results are needed to work it
+        out, the key it is grouped by, and how it reduces each group. A figure is one
+        named number the app shows as a headline, such as the emissions of a solved
+        network. Empty for a framework that carries none.
+
+        This read answers what each figure is, never a value. To get a value, send the
+        figure's `expression` to `…/values:query`, as `expression` describes.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's figures.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the framework's `revision` and the body, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkFigures'}
+        '304':
+          description: The figures named by If-None-Match are still current.
           headers:
             ETag:
               schema: {type: string}

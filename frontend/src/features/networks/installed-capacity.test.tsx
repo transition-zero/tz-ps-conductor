@@ -17,6 +17,7 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkFiguresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -30,10 +31,10 @@ import {
 	waitFor,
 	within,
 } from "@/test/render";
-import { server } from "@/test/server";
+import { figureHash, server, figures as serverFigures } from "@/test/server";
 
 const NETWORK = "/projects/gb/networks/zonal";
-const READ = ["generators", "storage_units", "carriers"];
+const READ = ["carriers"];
 
 let current: Network;
 let components: Record<string, ComponentBody[]>;
@@ -73,6 +74,47 @@ function generator(
 	p_nom: number | string,
 ): ComponentBody {
 	return { component_type: "Generator", name, carrier, p_nom };
+}
+
+const FIGURE_BY_TYPE = {
+	generators: "installed_generator_capacity_by_carrier",
+	storage_units: "installed_storage_capacity_by_carrier",
+} as const;
+
+/** What the write stored for each grouped capacity figure, from these components. */
+function buildFigures(
+	held: Record<string, ComponentBody[]>,
+): Record<string, string> {
+	const built: Record<string, string> = {};
+	for (const [type, name] of Object.entries(FIGURE_BY_TYPE)) {
+		const rows = sumRows(held[type] ?? [], type);
+		built[`figure:${name}`] = JSON.stringify({
+			value: rows.reduce((total, row) => total + row.value, 0),
+			held_cells: rows.length,
+			hash: figureHash(name),
+			rows,
+		});
+	}
+	return built;
+}
+
+function sumRows(
+	held: ComponentBody[],
+	type: string,
+): { key: string | null; value: number }[] {
+	const totals = new Map<string | null, number>();
+	for (const component of held) {
+		const raw = component.p_nom ?? defaults[type]?.p_nom ?? 0;
+		const mw = typeof raw === "number" ? raw : Number(raw);
+		if (!Number.isFinite(mw)) continue;
+		const carrier =
+			typeof component.carrier === "string"
+				? component.carrier
+				: ((defaults[type]?.carrier as string | undefined) ?? "");
+		const key = carrier === "" ? null : carrier;
+		totals.set(key, (totals.get(key) ?? 0) + mw);
+	}
+	return [...totals].map(([key, value]) => ({ key, value }));
 }
 
 function carrier(
@@ -131,9 +173,22 @@ beforeEach(() => {
 				storage_units: components.storage_units?.length ?? 0,
 				...current.component_counts,
 			};
-			const shown = { ...current, component_counts: counts };
+			// The two grouped figures the write of this version would have stored for
+			// these components (#2801), since the section reads them rather than the
+			// components themselves.
+			const held = ahead !== null && asked === null ? ahead : components;
+			const shown = {
+				...current,
+				component_counts: counts,
+				metadata: { ...current.metadata, ...buildFigures(held) },
+			};
 			return asked === null ? shown : { ...shown, version_id: asked };
 		}),
+		getGetFrameworkFiguresMockHandler(({ params }) =>
+			String(params.framework).toLowerCase() === "pypsa"
+				? serverFigures()
+				: { figures: [] },
+		),
 		getListComponentsMockHandler(async ({ request, params }) => {
 			const type = String(params.type);
 			const url = new URL(request.url);
@@ -243,7 +298,7 @@ async function settled() {
 			reads.filter((url) =>
 				READ.some((type) => url.pathname.endsWith(`/components/${type}`)),
 			),
-		).toHaveLength(3),
+		).toHaveLength(READ.length),
 	);
 	await waitFor(() =>
 		expect(
@@ -252,7 +307,7 @@ async function settled() {
 	);
 }
 
-test("capacity sums p_nom by carrier across generators and storage units, with each carrier's nice name, total and share", async () => {
+test("the stored rows of both figures add up by carrier, with each carrier's nice name, total and share", async () => {
 	// Arrange
 	components.generators = [
 		generator("Z1 wind", "wind", 600),
@@ -285,10 +340,11 @@ test("capacity sums p_nom by carrier across generators and storage units, with e
 	]);
 });
 
-test("more than 200 generators are read in one whole-type request and all summed", async () => {
-	// Arrange
+test("a network of more than 200 generators shows one total, and reads no generator", async () => {
+	// Arrange. The stored figure carries one row for each carrier, however many
+	// components the network holds.
 	components.generators = Array.from({ length: 250 }, (_, index) =>
-		generator(`G${index}`, "solar", 10),
+		generator(`g${index}`, "solar", 10),
 	);
 	components.carriers = [carrier("solar", { nice_name: "Solar" })];
 
@@ -298,11 +354,9 @@ test("more than 200 generators are read in one whole-type request and all summed
 	// Assert
 	expect(await total()).toBe("2.5 GW");
 	expect(await rows()).toEqual(["Solar2.5 GW100%"]);
-	const generatorReads = reads.filter((url) =>
-		url.pathname.endsWith("/components/generators"),
-	);
-	expect(generatorReads).toHaveLength(1);
-	expect(generatorReads[0]?.searchParams.has("limit")).toBe(false);
+	expect(
+		reads.filter((url) => url.pathname.endsWith("/components/generators")),
+	).toEqual([]);
 });
 
 test("a sixth carrier folds into 1 more, holding its capacity and share", async () => {
@@ -339,22 +393,77 @@ test("a sixth carrier folds into 1 more, holding its capacity and share", async 
 	expect(body.getByText("—")).not.toHaveClass("text-muted-foreground");
 });
 
-test("an omitted p_nom or carrier takes its type's default, and a non-finite p_nom is left out", async () => {
-	// Arrange
-	defaults.generators = { p_nom: 250, carrier: "gas" };
+test("a row with no carrier is drawn apart from one whose carrier is named empty", async () => {
+	// Arrange. Decision 28 of #2801 keeps the two keys apart in storage, so the reader
+	// must not merge them.
 	components.generators = [
-		{ component_type: "Generator", name: "sparse" },
-		generator("unbounded", "wind", "Infinity"),
-		generator("unknown", "wind", "NaN"),
+		generator("named", "", 250),
 		generator("set", "wind", 750),
 	];
+	current = { ...current, component_counts: { generators: 2 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				[`figure:${FIGURE_BY_TYPE.generators}`]: JSON.stringify({
+					value: 1000,
+					held_cells: 3,
+					hash: figureHash(FIGURE_BY_TYPE.generators),
+					rows: [
+						{ key: null, value: 250 },
+						{ key: "", value: 150 },
+						{ key: "wind", value: 600 },
+					],
+				}),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: 0,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: [],
+				}),
+			},
+		})),
+	);
 
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
 
 	// Assert
 	expect(await total()).toBe("1 GW");
-	expect(await rows()).toEqual(["wind750 MW75%", "gas250 MW25%"]);
+	expect(await rows()).toEqual(["wind600 MW60%", "—250 MW25%", "—150 MW15%"]);
+});
+
+test("what the row cap dropped joins the total and the more row", async () => {
+	// Arrange
+	components.generators = [generator("a", "wind", 600)];
+	current = { ...current, component_counts: { generators: 1 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				[`figure:${FIGURE_BY_TYPE.generators}`]: JSON.stringify({
+					value: 900,
+					held_cells: 5,
+					hash: figureHash(FIGURE_BY_TYPE.generators),
+					rows: [{ key: "wind", value: 600 }],
+					other_rows: { count: 3, value: 300 },
+				}),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: 0,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: [],
+				}),
+			},
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await total()).toBe("900 MW");
+	expect(await rows()).toEqual(["wind600 MW67%", "3 more300 MW33%"]);
 });
 
 test("each carrier takes its colour from carriers, and one without a colour is drawn in grey", async () => {
@@ -400,7 +509,7 @@ test("while the reads load the card shows its title and a skeleton, and no total
 
 test("one failed read shows its detail and Try again, never a partial total", async () => {
 	// Arrange
-	failing = "storage_units";
+	failing = "carriers";
 	components.generators = [generator("a", "coal", 600)];
 
 	// Act
@@ -430,6 +539,64 @@ test("Try again reads the failed type again and shows the total", async () => {
 
 	// Assert
 	expect(await rows()).toEqual(["coal600 MW100%"]);
+});
+
+test("a version that holds no capacity figure says a job is filling it", async () => {
+	// Arrange. Every version stored before the release holds none (#2801, decision 5).
+	components.generators = [generator("a", "coal", 600)];
+	current = { ...current, component_counts: { generators: 1 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: { objective: 12 },
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await capacity();
+	expect(
+		await body.findByText(
+			"Installed capacity is not worked out yet. A background job is filling it.",
+		),
+	).toBeVisible();
+	expect(
+		body.queryByRole("list", { name: "Installed capacity by carrier" }),
+	).not.toBeInTheDocument();
+});
+
+test("a figure the write could not work out says so, and shows no total", async () => {
+	// Arrange. Decision 30 of #2801: a stored null is a refusal, not a figure still coming.
+	components.generators = [generator("a", "coal", 600)];
+	current = { ...current, component_counts: { generators: 1 } };
+	server.use(
+		getGetNetworkMockHandler(() => ({
+			...current,
+			metadata: {
+				...buildFigures({ generators: components.generators }),
+				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
+					value: null,
+					held_cells: 0,
+					hash: figureHash(FIGURE_BY_TYPE.storage_units),
+					rows: null,
+				}),
+			},
+		})),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	const body = await capacity();
+	expect(
+		await body.findByText(
+			"Installed capacity could not be worked out for this version.",
+		),
+	).toBeVisible();
+	expect(body.queryByText("600 MW")).not.toBeInTheDocument();
 });
 
 test("a network with no capacity has no Installed capacity section", async () => {
@@ -479,7 +646,7 @@ test("Visualisation goes to the network's Visualisation tab", async () => {
 	).toBe(`${NETWORK}/visualisation`);
 });
 
-test("an earlier version reads its own components, and Visualisation keeps the version", async () => {
+test("an earlier version reads its own carriers, and Visualisation keeps the version", async () => {
 	// Arrange
 	components.generators = [generator("a", "coal", 600)];
 
@@ -495,7 +662,7 @@ test("an earlier version reads its own components, and Visualisation keeps the v
 	const own = reads.filter((url) =>
 		READ.some((type) => url.pathname.endsWith(`/components/${type}`)),
 	);
-	expect(own).toHaveLength(3);
+	expect(own).toHaveLength(READ.length);
 	expect(own.every((url) => url.searchParams.get("version") === "v3")).toBe(
 		true,
 	);
@@ -503,12 +670,12 @@ test("an earlier version reads its own components, and Visualisation keeps the v
 
 test("leaving the page cancels a read still in flight", async () => {
 	// Arrange
-	held = "generators";
+	held = "carriers";
 	components.generators = [generator("a", "coal", 600)];
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await waitFor(() =>
 		expect(
-			reads.some((url) => url.pathname.endsWith("/components/generators")),
+			reads.some((url) => url.pathname.endsWith("/components/carriers")),
 		).toBe(true),
 	);
 
@@ -516,7 +683,7 @@ test("leaving the page cancels a read still in flight", async () => {
 	await act(() => router.navigate({ to: "/" }));
 
 	// Assert
-	await waitFor(() => expect(aborted).toEqual(["generators"]));
+	await waitFor(() => expect(aborted).toEqual(["carriers"]));
 });
 
 test("Installed capacity sits below the facts in the side panel", async () => {
@@ -540,12 +707,10 @@ test("Installed capacity sits below the facts in the side panel", async () => {
 	).toBeTruthy();
 });
 
-test("every read takes the shown network's version, so the total comes from one version even when a newer one lands", async () => {
-	// Arrange
+test("the carriers are read at the version the figure came from", async () => {
+	// Arrange. The figure rides on the network body, so the total and the colours beside
+	// it come from one version however many versions land meanwhile.
 	components.generators = [generator("a", "coal", 600)];
-	ahead = {
-		generators: [generator("a", "coal", 600), generator("b", "gas", 5000)],
-	};
 
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -556,7 +721,7 @@ test("every read takes the shown network's version, so the total comes from one 
 	const own = reads.filter((url) =>
 		READ.some((type) => url.pathname.endsWith(`/components/${type}`)),
 	);
-	expect(own).toHaveLength(3);
+	expect(own).toHaveLength(READ.length);
 	expect(own.every((url) => url.searchParams.get("version") === "v7")).toBe(
 		true,
 	);

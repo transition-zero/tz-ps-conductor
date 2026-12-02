@@ -11,6 +11,7 @@ from typing import NamedTuple
 
 import numpy as np
 import numpy.typing as npt
+from tz_ps_expressions import MAX_EXPRESSION_CELLS
 from tz_ps_models import (
     TIME_KEY,
     Aggregate,
@@ -25,10 +26,6 @@ from tz_ps_models import (
 from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
-
-MAX_QUERY_CELLS = 25_000_000
-"""Summed over the references a formula reads, matched components × time steps: one
-full year of hourly values for 2,643 generators passes (decision 3 of #2578)."""
 
 MAX_ANSWER_NUMBERS = 200_000
 
@@ -70,10 +67,10 @@ def validate_value_query(query: ValueQuery) -> None:
 
 
 def validate_cell_count(count: int) -> None:
-    if count > MAX_QUERY_CELLS:
+    if count > MAX_EXPRESSION_CELLS:
         raise QueryTooLargeError(
-            f"the formula reads {count:,} values, more than the {MAX_QUERY_CELLS:,} one query "
-            "may read; narrow it with a selection"
+            f"the formula reads {count:,} values, more than the {MAX_EXPRESSION_CELLS:,} one "
+            "query may read; narrow it with a selection"
         )
 
 
