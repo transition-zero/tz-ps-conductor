@@ -90,28 +90,50 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(STATEMENTS.build_run_insert(created))
+            await self._write_the_run_row(created)
         except IntegrityError as refused:
-            await self._raise_the_refusal(request, run_id, refused)
+            await self._write_the_run_row_once_more(created, request, run_id, refused)
         logger.info("queued workflow run %r", run_id)
         return created
+
+    async def _write_the_run_row(self, created: WorkflowRunRecord) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(STATEMENTS.build_run_insert(created))
+
+    async def _write_the_run_row_once_more(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        cause: IntegrityError,
+    ) -> None:
+        """Keeps the contract that ``SqliteWorkflowRunStore`` documents for its namesake."""
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            await self._write_the_run_row(created)
+        except IntegrityError as refused:
+            await self._raise_the_refusal(request, run_id, refused)
 
     async def _raise_the_refusal(
         self, request: WorkflowRunRequest, run_id: str, cause: IntegrityError
     ) -> NoReturn:
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    async def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
         async with self._engine.connect() as connection:
             found = await connection.execute(STATEMENTS.build_run_query(run_id))
             live = await connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
-            refusal = find_refused_create(
+            return find_refused_create(
                 request,
                 run_id,
                 is_run_id_held=found.one_or_none() is not None,
                 live_run_id=live.scalar_one_or_none(),
             )
-        if refusal is None:
-            raise cause
-        raise_logged(logger, refusal, cause)
 
     async def get(self, run_id: str) -> WorkflowRunRecord:
         async with self._engine.connect() as connection:
