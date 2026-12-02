@@ -98,36 +98,69 @@ class PostgresqlWorkflowRunStore(AsyncWorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            async with self._engine.begin() as connection:
-                await connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+            await self._write_the_run_row(created, idempotency_key)
         except IntegrityError as refused:
-            return await self._get_the_claimed_run(request, run_id, idempotency_key, refused)
+            return await self._get_the_claimed_run(
+                created, request, run_id, idempotency_key, refused
+            )
         logger.info("queued workflow run %r", run_id)
         return created
 
+    async def _write_the_run_row(
+        self, created: WorkflowRunRecord, idempotency_key: str | None
+    ) -> None:
+        async with self._engine.begin() as connection:
+            await connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+
     async def _get_the_claimed_run(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        """Keeps the contract that ``SqliteWorkflowRunStore`` documents for its namesake."""
+        claimed = await self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            await self._write_the_run_row(created, idempotency_key)
+        except IntegrityError as refused:
+            return await self._raise_or_get_the_claimed_run(
+                request, run_id, idempotency_key, refused
+            )
+        logger.info("queued workflow run %r", run_id)
+        return created
+
+    async def _raise_or_get_the_claimed_run(
         self,
         request: WorkflowRunRequest,
         run_id: str,
         idempotency_key: str | None,
         cause: IntegrityError,
     ) -> WorkflowRunRecord:
-        """A claim this call lost answers the run that won it; every other violation raises."""
         claimed = await self._find_claimed(request, idempotency_key)
         if claimed is not None:
             return claimed
+        refusal = await self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    async def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
         async with self._engine.connect() as connection:
             found = await connection.execute(STATEMENTS.build_run_query(run_id))
             live = await connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
-            refusal = find_refused_create(
+            return find_refused_create(
                 request,
                 run_id,
                 is_run_id_held=found.one_or_none() is not None,
                 live_run_id=live.scalar_one_or_none(),
             )
-        if refusal is None:
-            raise cause
-        raise_logged(logger, refusal, cause)
 
     async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
         validate_idempotency_key(idempotency_key)
