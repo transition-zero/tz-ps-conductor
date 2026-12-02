@@ -17,14 +17,17 @@ from typing import Any
 
 import pytest
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     CorruptRecordError,
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectNotFoundError,
+    PutComponent,
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _components_change
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_rename,
     json_network_warehouse,
@@ -54,6 +57,7 @@ from tz_ps_models import (
     ProjectModel,
     RunAttempt,
     VersionId,
+    document_without_results,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -1542,3 +1546,37 @@ class TestAWriteMeetingAPendingRename:
         assert projects.get("apex").project == _project("apex", "2030 pathways")
         assert not projects.exists("zenith")
         assert networks.list() == [NetworkKey(project="apex", name="baseline")]
+
+
+class TestDocumentPasses:
+    def test_a_save_of_some_components_makes_no_more_document_passes_than_it_needs(
+        self,
+        network_warehouse: JsonNetworkWarehouse,
+        project_warehouse: JsonProjectWarehouse,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """One pass over the stored document costs 43 ms at 26,041 components, so a save of
+        a few components takes the pass its answer needs and no other. Raise this bound only
+        beside a measurement."""
+        # Arrange
+        project_warehouse.create(ProjectModel(name=KEY.project))
+        network_warehouse.add(_network(), "v1")
+        change = ComponentsChange(
+            put_components=(PutComponent(ComponentModel(name="north", component_type="Bus")),)
+        )
+        counted: list[int] = []
+
+        def counting(document: Any) -> dict[str, Any]:
+            counted.append(len(document.get("components", ())))
+            return document_without_results(document)
+
+        # Each module imported the function by name, so a patch of one module's own name
+        # leaves the other module's pass uncounted.
+        for module in (json_network_warehouse, _components_change):
+            monkeypatch.setattr(f"{module.__name__}.document_without_results", counting)
+
+        # Act
+        network_warehouse.update(KEY, change, "add one bus")
+
+        # Assert
+        assert len(counted) <= 1, f"a save now walks the whole document {len(counted)} times"

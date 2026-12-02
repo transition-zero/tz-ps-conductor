@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 import numpy as np
 from tz_ps_expressions import VersionValues
 from tz_ps_models import SeriesIdentity
+from tz_ps_models.framework import ComponentModelFramework
 
 
 def test_read_values_finds_a_series_stored_under_another_casing() -> None:
@@ -15,6 +16,7 @@ def test_read_values_finds_a_series_stored_under_another_casing() -> None:
         timestep_count=2,
         read_series=lambda selection: {stored: np.array([3.0, 4.0])},
         read_run_values=MagicMock(),
+        framework=ComponentModelFramework(),
     )
 
     # Act
@@ -32,6 +34,7 @@ def test_a_snapshot_weighting_is_the_version_s_and_1_for_a_name_it_does_not_decl
         timestep_count=2,
         read_series=MagicMock(),
         read_run_values=MagicMock(),
+        framework=ComponentModelFramework(),
         snapshot_weightings={"generators": (3.0, 1.0)},
     )
 

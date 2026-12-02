@@ -13,6 +13,7 @@ from tz_ps_datawarehouse import (
     NetworkWarehouse,
     ProjectWarehouse,
     RunFilter,
+    RunNameSpan,
     RunRequest,
     RunStore,
     UnknownResultError,
@@ -191,7 +192,10 @@ class Runner:
         self, filter: RunFilter | None = None, *, offset: int = 0, limit: int | None = None
     ) -> list[RunView]:
         """A filter naming a project, and a network beside it, also keeps the runs
-        submitted under each earlier name a rename moved to it."""
+        submitted under each earlier name a rename moved to it, and leaves out each run
+        submitted before that network was created, or under its name before a rename moved
+        it there, which belongs to a deleted network that had the name. ``created_at``
+        bounds it only as finely as the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
@@ -206,14 +210,33 @@ class Runner:
             filter.project,
             filter.network,
         )
+        if filter.network is not None:
+            spans = self._build_spans_since_creation(
+                spans, NetworkKey(project=filter.project, name=filter.network)
+            )
         return filter.model_copy(update={"project": None, "network": None, "spans": tuple(spans)})
+
+    def _build_spans_since_creation(
+        self, spans: list[RunNameSpan], key: NetworkKey
+    ) -> list[RunNameSpan]:
+        try:
+            created_at = self.networks.get_record(key).created_at
+        except NetworkNotFoundError:
+            return spans
+        return [
+            span
+            if span.created_from is not None and span.created_from >= created_at
+            else span.model_copy(update={"created_from": created_at})
+            for span in spans
+        ]
 
     def read_unfinished_run_statuses(
         self, networks: Iterable[NetworkSummary]
     ) -> dict[NetworkKey, JobStatus]:
         """Each of ``networks`` whose latest run, the one ``list_runs`` with ``limit=1``
-        answers for it, has not ended. A run submitted before the network was created
-        belongs to a deleted network that had its name, so it is left out."""
+        answers for it, has not ended. A run submitted before the network was created, or
+        under its name before a rename moved it there, belongs to a deleted network that had
+        the name, so it is left out."""
         unfinished = self.runs.list(RunFilter(is_in_flight=True))
         if not unfinished:
             return {}
@@ -232,8 +255,8 @@ class Runner:
         statuses: dict[NetworkKey, JobStatus] = {}
         for key in found & created_at.keys():
             spans = list_name_spans(project_aliases, network_aliases, key.project, key.name)
-            [latest] = self.runs.list(RunFilter(spans=tuple(spans)), limit=1)
-            if latest.run.created_at < created_at[key]:
+            latest = next(iter(self.runs.list(RunFilter(spans=tuple(spans)), limit=1)), None)
+            if latest is None or latest.run.created_at < created_at[key]:
                 continue
             if not latest.latest_attempt.status.is_terminal:
                 statuses[key] = latest.latest_attempt.status

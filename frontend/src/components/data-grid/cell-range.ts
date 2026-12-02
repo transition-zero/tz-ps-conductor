@@ -6,14 +6,14 @@ export interface CellCoord {
 	colId: string;
 }
 
-interface Corner {
+export interface CellId {
 	rowId: string;
 	colId: string;
 }
 
 interface Range {
-	anchor: Corner;
-	focus: Corner;
+	anchor: CellId;
+	focus: CellId;
 	// The rows between the corners when the range was made.
 	rowIds: ReadonlySet<string>;
 }
@@ -72,7 +72,7 @@ export function cellCoordFromEvent(event: Event): CellCoord | undefined {
 export const onCellItself = (target: EventTarget | null) =>
 	target instanceof HTMLElement && target.classList.contains("ag-cell");
 
-const same = (a: Corner | undefined, b: Corner) =>
+const same = (a: CellId | undefined, b: CellId) =>
 	a?.rowId === b.rowId && a.colId === b.colId;
 
 // The corners are held as row ids, not positions, so a row added or removed above the
@@ -82,17 +82,17 @@ const same = (a: Corner | undefined, b: Corner) =>
 export function cellRangeStore(columnIds: () => string[], rows: ShownRows) {
 	let range: Range | undefined;
 
-	function corner(coord: CellCoord): Corner | undefined {
+	function corner(coord: CellCoord): CellId | undefined {
 		const rowId = rows.idAt(coord.rowIndex);
 		return rowId === undefined ? undefined : { rowId, colId: coord.colId };
 	}
 
-	function coord(at: Corner): CellCoord | undefined {
+	function coord(at: CellId): CellCoord | undefined {
 		const rowIndex = rows.indexOf(at.rowId);
 		return rowIndex === undefined ? undefined : { rowIndex, colId: at.colId };
 	}
 
-	function between(a: Corner, b: Corner): Set<string> | undefined {
+	function between(a: CellId, b: CellId): Set<string> | undefined {
 		const from = rows.indexOf(a.rowId);
 		const to = rows.indexOf(b.rowId);
 		if (from === undefined || to === undefined) return undefined;
@@ -192,4 +192,36 @@ export function onMac(): boolean {
 		typeof navigator !== "undefined" &&
 		/Mac|iP(hone|ad)/.test(navigator.platform)
 	);
+}
+
+/**
+ * The cell after `at` in a range of more than one cell, wrapping as a spreadsheet does:
+ * down and up run along a column and on to the next, right and left along a row. Cells
+ * `takes` refuses are passed over; none when no other cell is taken or `at` is outside.
+ */
+export function nextInRange(
+	range: { rowIds: readonly string[]; colIds: readonly string[] },
+	at: CellId,
+	move: "down" | "up" | "right" | "left",
+	takes: (cell: CellId) => boolean = () => true,
+): CellId | undefined {
+	const rows = range.rowIds.length;
+	const cols = range.colIds.length;
+	const row = range.rowIds.indexOf(at.rowId);
+	const col = range.colIds.indexOf(at.colId);
+	const total = rows * cols;
+	if (total < 2 || row < 0 || col < 0) return undefined;
+	const byColumn = move === "down" || move === "up";
+	const forward = move === "down" || move === "right";
+	const from = byColumn ? col * rows + row : row * cols + col;
+	for (let step = 1; step < total; step++) {
+		const index = (from + (forward ? step : total - step)) % total;
+		const rowId =
+			range.rowIds[byColumn ? index % rows : Math.floor(index / cols)];
+		const colId =
+			range.colIds[byColumn ? Math.floor(index / rows) : index % cols];
+		if (rowId === undefined || colId === undefined) return undefined;
+		if (takes({ rowId, colId })) return { rowId, colId };
+	}
+	return undefined;
 }

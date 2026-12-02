@@ -13,7 +13,9 @@ from typing import Any, TypeIs
 
 import numpy as np
 from tz_ps_models import (
+    MAX_FIGURE_ROWS,
     Aggregate,
+    Figure,
     FloatArray,
     RunValuesQuery,
     RunValueTable,
@@ -27,7 +29,7 @@ from tz_ps_expressions._parser import parse_derived_value
 from tz_ps_expressions._tree import Expression
 from tz_ps_expressions.cell_counts import MAX_EXPRESSION_CELLS, calculate_cell_count
 from tz_ps_expressions.evaluation import FigureAnswer, calculate_figure
-from tz_ps_expressions.figures import MAX_FIGURE_ROWS, Figure, list_framework_figures
+from tz_ps_expressions.figures import list_framework_figures
 from tz_ps_expressions.reads import (
     has_a_measure_read,
     has_a_series_read,
@@ -337,10 +339,10 @@ class _FigureSources:
         if not self.has_series and has_a_series_read(expression, source):
             return False
         if not self.has_measures:
-            return not has_a_measure_read(expression)
+            return not has_a_measure_read(expression, source.framework)
         if self.computed_measures is None:
             return True
-        return list_measure_reads(expression) <= self.computed_measures
+        return list_measure_reads(expression, source.framework) <= self.computed_measures
 
 
 def _calculate_figure_entry(
@@ -386,7 +388,7 @@ def _calculate_figure_value(
     framework: str,
     digest: str,
 ) -> StoredFigure:
-    answer = calculate_figure(expression, source, framework)
+    answer = calculate_figure(expression, source, source.framework)
     if figure.is_grouped:
         return _build_grouped_figure(figure, answer, source, digest)
     cells = answer.cells
@@ -503,6 +505,8 @@ def _calculate_reduction(values: FloatArray, aggregate: Aggregate) -> float:
             return float(values.max())
         case Aggregate.MIN:
             return float(values.min())
+        case Aggregate.COUNT:
+            return float(values.size)
 
 
 def _build_capped_rows(

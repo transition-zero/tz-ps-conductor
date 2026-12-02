@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
@@ -67,6 +67,8 @@ from tz_ps_models import (
     validate_project_name,
     validate_storable_text,
 )
+from tz_ps_models.parameter import ReferenceStrength
+from tz_ps_models.references import UnresolvedReference
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
@@ -870,6 +872,51 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]:
+        """Every reference of every component one stored version holds that names no
+        component it holds, sorted. With ``strength``, only the references of that strength.
+
+        An implementer reads which attributes can name a component from the version's own
+        framework name (``build_component_reference_rules``), and must not build a
+        ``NetworkModel``: a backend that stores components as rows answers with one query,
+        and a backend that stores a document reads that document's component bodies.
+
+        The answer is what ``NetworkModel.list_unresolved_references`` answers for the same
+        version, so a caller holding one component can refuse what a caller holding the
+        whole network refuses.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
+    def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]:
+        """Which of ``keys`` one stored version holds, in no order a caller may rely on.
+
+        A caller about to write a component asks this about the components its references
+        name. An implementer must build no ``ComponentModel`` and no document of its own:
+        a backend that stores components as rows answers with one query, and a backend that
+        stores a document reads the names its component bodies carry. A key whose type is
+        spelled in another case than the version stores it still matches, as
+        ``list_components`` matches it.
+
+        Raises NetworkNotFoundError if the network key does not exist, or
+        VersionNotFoundError if ``version_id`` names no version of this network.
+        """
+        ...
+
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> list[RunValueName]:
@@ -1204,6 +1251,22 @@ class AsyncNetworkWarehouse(Protocol):
     async def get_record(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> NetworkRecord: ...
+
+    async def list_unresolved_references(
+        self,
+        key: NetworkKey,
+        *,
+        version_id: VersionId | None = None,
+        strength: ReferenceStrength | None = None,
+    ) -> list[UnresolvedReference]: ...
+
+    async def list_held_component_keys(
+        self,
+        key: NetworkKey,
+        keys: Collection[ComponentKey],
+        *,
+        version_id: VersionId | None = None,
+    ) -> list[ComponentKey]: ...
 
     async def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None

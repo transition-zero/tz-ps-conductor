@@ -36,12 +36,12 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
 import { DeleteDialog } from "@/features/components/delete-dialog";
 import { ExportMenu } from "@/features/components/export-menu";
+import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import {
 	type DroppedFiles,
 	ImportDialog,
 } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
-import { ResultsSwitch } from "@/features/components/results-switch";
 import {
 	TypeCard,
 	TypeCardHeader,
@@ -49,45 +49,29 @@ import {
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
-import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
-import { useResultsShown } from "@/features/components/use-results-shown";
-import { useStatisticFields } from "@/features/components/use-statistic-fields";
-import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useTypeSeries } from "@/features/components/use-type-series";
 import {
 	canStartSeries,
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	defaultColumns,
-	defaultOutputs,
-	defaultStatistics,
 	deletedReferenceIn,
-	draftOnlySeries,
 	exportShown,
 	gridFields,
-	inDeclaredOrder,
-	isStatisticName,
-	outputKeysOf,
-	outputSeriesOf,
-	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
-	statisticKind,
 	stepsOf,
-	type TypeSeries,
 	tableOf,
 	tickId,
-	withOutputs,
-	withoutRemoved,
-	withSeries,
-	withStatistics,
 } from "@/features/components/utils";
+import { ViewPicker } from "@/features/components/view-picker";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
@@ -106,13 +90,7 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import {
-	axisCompatible,
-	axisFingerprint,
-	fallbackOf,
-	seriesAt,
-	seriesPartAt,
-} from "@/features/drafts/series-draft";
+import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
 import {
 	createIdOf,
 	draftKey,
@@ -157,14 +135,12 @@ import {
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { toast } from "@/ui/toast";
+import { toast, useToastContainer } from "@/ui/toast";
 
-const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
-const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -321,6 +297,7 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [full, setFull] = useState(false);
 	const fullView = useRef<HTMLDivElement>(null);
+	useToastContainer(full ? fullView : undefined);
 	useEffect(() => {
 		if (!full) return;
 		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
@@ -456,13 +433,6 @@ export function ComponentsPageCard({
 		() => overlayRows(draft, type, componentType, items, references),
 		[draft, type, componentType, items, references],
 	);
-	const drafted = useMemo(
-		() =>
-			new Set(
-				draftRows.flatMap((row) => (row.status === undefined ? [] : [row.key])),
-			),
-		[draftRows],
-	);
 	const bodies = useMemo(
 		() =>
 			draftRows.flatMap((row) =>
@@ -518,50 +488,13 @@ export function ComponentsPageCard({
 			),
 		);
 	}, [loadedRows, items]);
-	const indexed = current?.held;
-	const savedSeries =
-		indexed !== undefined && Object.hasOwn(indexed, type)
-			? (indexed[type] ?? NO_SERIES)
-			: NO_SERIES;
-	const recordSeries = seriesPart(record);
-	// The network's axis counts a series only where the series part rests on its version.
-	const timesteps =
-		network.data !== undefined &&
-		network.data.version_id === recordSeries?.baseVersion
-			? network.data.timesteps?.length
-			: undefined;
-	const shownAxis = network.data?.timesteps;
-	// A removal is laid over the series only where the series part rests on the shown
-	// version and axis.
-	const removalsApply =
-		networkVersion !== undefined &&
-		(recordSeries?.baseVersion ?? record?.baseVersion ?? networkVersion) ===
-			networkVersion &&
-		(recordSeries?.baseAxis === undefined ||
-			shownAxis === undefined ||
-			axisCompatible(recordSeries.baseAxis, axisFingerprint(shownAxis)));
-	const draftSeries = useMemo(
-		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
-		[savedSeries, recordSeries, type, timesteps],
-	);
-	const series = useMemo(
-		() =>
-			withoutRemoved(
-				withSeries(savedSeries, draftSeries),
-				removalsApply
-					? seriesPartAt(recordSeries, current?.version ?? "", undefined)
-					: undefined,
-				type,
-			),
-		[
-			savedSeries,
-			draftSeries,
-			recordSeries,
-			removalsApply,
-			current?.version,
-			type,
-		],
-	);
+	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
+		type,
+		held: current?.held,
+		record,
+		network: network.data,
+		versionId: current?.version,
+	});
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -570,44 +503,49 @@ export function ComponentsPageCard({
 		[description.data, bodies, series],
 	);
 	const solved = current?.outputs?.status === "succeeded";
-	const outputValues = useMemo(
-		() => outputValuesBeside(current?.outputs, drafted),
-		[current?.outputs, drafted],
-	);
-	const outputSeries = useMemo(
-		() => outputSeriesOf(current?.outputs),
-		[current?.outputs],
-	);
-	const outputKeys = useMemo(
-		() => outputKeysOf(current?.outputs),
-		[current?.outputs],
-	);
-	// The network read at the rows' version, so its run and its custom statistics are
-	// theirs; the last one stays listed while the next version's is read.
-	const atRowsOptions = networkOverviewQueryOptions(
+	const globalResults = useGlobalConstraintResults({
 		project,
 		name,
-		current?.version,
-	);
-	const atRows = useQuery({
-		...atRowsOptions,
-		// Its own cache entry beside the current version, whose save reads it fresh.
-		queryKey:
-			version === undefined
-				? [...atRowsOptions.queryKey, "statistics"]
-				: atRowsOptions.queryKey,
-		enabled: current !== undefined,
+		versionId: current?.version,
+		solved,
+		shown: type === GLOBAL_CONSTRAINTS,
 	});
-	const [listedFrom, setListedFrom] = useState(atRows.data);
-	if (atRows.data !== undefined && atRows.data !== listedFrom)
-		setListedFrom(atRows.data);
-	const statisticSource =
-		atRows.data !== undefined && atRows.data.version_id === current?.version
-			? atRows.data
-			: undefined;
-	const axis = statisticSource?.timesteps ?? undefined;
-	const axisError =
-		statisticSource === undefined && atRows.isError ? atRows.error : undefined;
+	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
+	const {
+		atRows,
+		statisticSource,
+		axis,
+		axisError,
+		outputSeries,
+		shownSeries,
+		shownFields,
+		listed,
+		columnFields,
+		visible,
+		choose,
+		reveal,
+		countShown,
+		shownOutputs,
+		statisticsWait,
+		picker,
+	} = useColumnViews({
+		project,
+		name,
+		version,
+		framework,
+		type,
+		componentType,
+		description: description.data,
+		typeItems,
+		fields,
+		rows: draftRows,
+		bodies,
+		series,
+		versionId: current?.version,
+		outputs: current?.outputs,
+		ready: showsGrid,
+		beside: globals?.beside,
+	});
 	const shownVersion = current?.version;
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
@@ -624,138 +562,12 @@ export function ComponentsPageCard({
 					},
 		[shownVersion, project, name, version, type, axis, axisError],
 	);
-	const [resultsShown, showResults] = useResultsShown(solved);
-	const globalResults = useGlobalConstraintResults({
-		project,
-		name,
-		versionId: current?.version,
-		solved,
-		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
-	});
-	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
-	const {
-		fields: statisticFields,
-		measuresKnown,
-		probe,
-	} = useStatisticFields(
-		framework,
-		componentType,
-		listedFrom?.derived_values,
-		resultsShown,
-	);
-	const withResults = useMemo(
-		() =>
-			description.data === undefined
-				? []
-				: [
-						...withOutputs(description.data, fields, outputKeys),
-						...statisticFields,
-					],
-		[description.data, fields, outputKeys, statisticFields],
-	);
-	const hasOutputs = withResults.length > fields.length;
-	const shownFields = resultsShown ? withResults : fields;
-	const shownSeries = useMemo(
-		() => ({ ...outputSeries, ...series }),
-		[outputSeries, series],
-	);
-	const listed = useMemo(
-		() =>
-			description.data === undefined
-				? []
-				: [
-						...inDeclaredOrder(
-							description.data,
-							shownFields.filter((each) => !isStatisticName(each.name)),
-						),
-						...shownFields.filter((each) => isStatisticName(each.name)),
-					],
-		[description.data, shownFields],
-	);
-	const defaultsFor = useCallback(
-		(inputs: ReadonlySet<string>) =>
-			description.data === undefined
-				? []
-				: [
-						...defaultOutputs(description.data, withResults, inputs),
-						...defaultStatistics(componentType).filter((name) =>
-							statisticFields.some((each) => each.name === name),
-						),
-					],
-		[description.data, withResults, componentType, statisticFields],
-	);
-	const defaults = useMemo(() => {
-		const inputs = defaultColumns(fields, bodies, series);
-		return new Set([...inputs, ...defaultsFor(inputs)]);
-	}, [fields, bodies, series, defaultsFor]);
-	const outputNames = useMemo(
-		() =>
-			new Set(
-				withResults.filter((each) => each.is_output).map((each) => each.name),
-			),
-		[withResults],
-	);
-	const pinned = useMemo(
-		() =>
-			new Set(
-				fields
-					.filter((each) => each.required === true)
-					.map((each) => each.name),
-			),
-		[fields],
-	);
-	const [visible, choose, reveal] = useColumnChoice(
-		framework,
-		type,
-		defaults,
-		pinned,
-		{
-			names: outputNames,
-			known: outputKeys.length > 0,
-			inView: resultsShown,
-			defaultsFor,
-		},
-	);
-	const networkRef = useMemo(() => ({ project, name }), [project, name]);
-	// A chosen statistic counts before it is listed, as only that read lists it.
-	const showsStatistic =
-		solved && resultsShown && [...visible].some(isStatisticName);
-	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
-	// A chosen built-in measure is listed only once the framework's measures are read.
-	const waitingOnMeasures =
-		showsStatistic &&
-		!measuresKnown &&
-		[...visible].some((each) => statisticKind(each) === "measure");
-	const networkFailure = atRows.error;
-	const statistics = useStatisticValues({
-		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
-		solved: solved && statisticSource !== undefined,
-		sourceErrors: [waitingOnNetwork ? networkFailure : null],
-		versionId: current?.version,
-		network: networkRef,
-		componentType,
-		fields: statisticFields,
-		measuresKnown,
-		probe,
-		shown: resultsShown ? visible : NO_COLUMNS,
-	});
-	const statisticsWait =
-		statistics.loading ||
-		globals?.loading === true ||
-		waitingOnMeasures ||
-		(waitingOnNetwork && networkFailure === null);
-	const shownOutputs = useMemo(
-		() => withStatistics(outputValues, drafted, statistics.values),
-		[outputValues, drafted, statistics.values],
-	);
-	// A hidden statistic is never read, so it has no column for an export of all of them.
-	const columnFields = useMemo(
-		() =>
-			shownFields.filter(
-				(each) => !isStatisticName(each.name) || visible.has(each.name),
-			),
-		[shownFields, visible],
-	);
+	// The Global constraints' results sit beside mu, so only an export holding mu waits.
+	const allColumnsWait = statisticsWait || globals?.loading === true;
+	const shownColumnsWait =
+		statisticsWait ||
+		(globals?.loading === true &&
+			Object.keys(globals.beside).some((field) => visible.has(field)));
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
@@ -1364,23 +1176,10 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
-	// The export writes `name` too, which `fields` never holds.
-	const besideCount = (shows: (field: string) => boolean) =>
-		Object.entries(globals?.beside ?? {}).reduce(
-			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
-			0,
-		);
-	const shownColumnCount =
-		1 +
-		shownFields.filter((each) => visible.has(each.name)).length +
-		besideCount(
-			(field) =>
-				visible.has(field) && columnFields.some((each) => each.name === field),
-		);
-	const allColumnCount =
-		1 +
-		columnFields.length +
-		besideCount((field) => columnFields.some((each) => each.name === field));
+	const shownColumnCount = countShown(visible);
+	const allColumnCount = countShown(
+		new Set(columnFields.map((each) => each.name)),
+	);
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
@@ -1404,243 +1203,405 @@ export function ComponentsPageCard({
 				"aria-label": t`${label}, full view`,
 			})}
 			className={cn(
-				"flex min-h-0 flex-1 flex-col gap-3 md:flex-row",
+				"flex min-h-0 flex-1 flex-col",
 				full && ["fixed inset-0 z-50 bg-background p-3", inPlaceDialogClass],
 			)}
 		>
 			<PopupContainer value={full ? fullView : undefined}>
-				<TypeCard
-					aria-labelledby={title}
-					aria-busy={!error && !loaded}
-					className={cn(barUp && "pb-20")}
-				>
-					<TypeCardHeader
-						titleId={title}
-						project={project}
-						name={name}
-						version={version}
-						type={type}
-						declared={typeItems ?? []}
-						counts={shownCounts}
-						quickFilter={quickFilter}
-						onQuickFilterChange={setQuickFilter}
-						filterEnd={
-							only.size > 0 && (
-								<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
-									{t`Only ${onlyCount} ${lower}`}
-									<button
-										type="button"
-										aria-label={t`Show every row`}
-										onClick={() =>
-											void navigate({
-												to: ".",
-												search: ({
-													only: _,
-													...rest
-												}: Record<string, unknown>) => rest,
+				<GridBesidePanel
+					panelKey={panel?.series === undefined ? "component" : "series"}
+					initial={panel?.series === undefined ? 360 : 400}
+					grid={
+						<TypeCard
+							aria-labelledby={title}
+							aria-busy={!error && !loaded}
+							className={cn(barUp && "pb-20")}
+						>
+							<TypeCardHeader
+								titleId={title}
+								project={project}
+								name={name}
+								version={version}
+								type={type}
+								declared={typeItems ?? []}
+								counts={shownCounts}
+								quickFilter={quickFilter}
+								onQuickFilterChange={setQuickFilter}
+								listCovered={full}
+								filterEnd={
+									only.size > 0 && (
+										<span className="flex h-7 shrink-0 items-center gap-1.5 rounded-full bg-accent ps-3 pe-1 text-sm">
+											{t`Only ${onlyCount} ${lower}`}
+											<button
+												type="button"
+												aria-label={t`Show every row`}
+												onClick={() =>
+													void navigate({
+														to: ".",
+														search: ({
+															only: _,
+															...rest
+														}: Record<string, unknown>) => rest,
+													})
+												}
+												className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+											>
+												<XIcon className="size-3" />
+											</button>
+										</span>
+									)
+								}
+							>
+								{behind && !error && (
+									<span className="text-sm text-muted-foreground">
+										{t`Updating…`}
+									</span>
+								)}
+								<ViewPicker {...picker} disabled={!showsGrid} />
+								<ColumnChooser
+									container={full ? fullView : undefined}
+									fields={listed}
+									visible={visible}
+									disabled={!showsGrid}
+									onChange={choose}
+									onResetWidths={() => grid.current?.resetColumnWidths()}
+								/>
+								<TooltipButton
+									variant="ghost"
+									size="icon-sm"
+									label={full ? t`Exit full view (Esc)` : t`Full view`}
+									aria-label={full ? t`Exit full view` : t`Full view`}
+									side="bottom"
+									onClick={() => setFull(!full)}
+								>
+									{full ? <Minimize2Icon /> : <Maximize2Icon />}
+								</TooltipButton>
+								<span
+									aria-hidden
+									className="h-5 w-px bg-border @max-sm/toolbar:hidden"
+								/>
+								<ExportMenu
+									shown={shownRows}
+									total={liveRows}
+									filtered={narrowed}
+									shownColumns={shownColumnCount}
+									allColumns={allColumnCount}
+									disabled={!showsGrid || shownColumnsWait}
+									allColumnsDisabled={allColumnsWait}
+									onExport={exportCsv}
+								/>
+								{version === undefined && (
+									<AddMenu
+										ref={addTrigger}
+										noun={noun}
+										disabled={!showsGrid || editing === undefined}
+										onRepeat={
+											way === "panel"
+												? () => requestPanel({})
+												: () => addRow(true)
+										}
+										onAddRow={() => addRow(true)}
+										onAddInPanel={() => requestPanel({})}
+										onImport={() => {
+											setDropped(undefined);
+											setImporting(true);
+										}}
+									/>
+								)}
+							</TypeCardHeader>
+							{(version === undefined || type === GLOBAL_CONSTRAINTS) &&
+								loaded && (
+									<ResultsBanner
+										project={project}
+										name={name}
+										type={type}
+										current={current?.version}
+										status={current?.outputs?.status}
+									/>
+								)}
+							{solved && globals?.failure !== undefined && (
+								<p
+									role="alert"
+									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
+								>
+									{globals.failure.detail === undefined
+										? t`Results could not be read.`
+										: t`Results could not be read. ${globals.failure.detail}`}
+								</p>
+							)}
+							{error ? (
+								<ReadFailed
+									title={t`${label} could not be read`}
+									error={error}
+									onRetry={retryRead}
+									className="items-center p-10 text-center"
+								/>
+							) : !loaded ? (
+								<TypeCardSkeleton />
+							) : (
+								<ComponentGrid
+									ref={grid}
+									label={label}
+									seriesLink={seriesLink}
+									fields={columnFields}
+									visible={visible}
+									rows={draftRows}
+									series={shownSeries}
+									draftSeries={draftSeries}
+									editing={editing}
+									refusals={refusals}
+									ticked={ticked}
+									onTickedChange={setTicked}
+									shownTicked={shownTicked}
+									onShownTickedChange={setShownTicked}
+									noun={noun}
+									onEditRow={openRow("edit")}
+									onDuplicateRow={openRow("duplicate")}
+									onDeleteRows={deleting.available ? deleting.start : undefined}
+									onRestoreRow={deleting.restore}
+									deletedReference={deletedReferenceOf}
+									onOpenSeries={(row, field) =>
+										requestPanel({ series: { row, field } })
+									}
+									seriesCard={hoverCard}
+									onAddSeries={
+										editing === undefined ||
+										current === undefined ||
+										!axis?.length
+											? undefined
+											: (row, field) =>
+													requestPanel({ series: { row, field }, add: true })
+									}
+									opensSeries={opensSeries}
+									openedSeries={openedSeries}
+									focusCell={focusCell}
+									onFocusCellUsed={onFocusCellUsed}
+									outputs={shownOutputs}
+									{...(globals && {
+										beside: globals.beside,
+										besideFields: globals.besideFields,
+										nameNote: globals.nameNote,
+									})}
+									quickFilter={quickFilter}
+									rowFilter={only.size > 0 ? rowFilter : undefined}
+									onShownChange={onShownChange}
+									noRows={
+										addsRows ? undefined : !summary?.description ? null : (
+											<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
+												{summary.description}
+											</p>
+										)
+									}
+									foot={
+										addsRows ? (
+											<AddRow onAdd={() => addRow(false)} />
+										) : undefined
+									}
+								/>
+							)}
+							{showsGrid && editing !== undefined && (
+								<SelectionBar
+									count={liveTicked.length}
+									onClear={() => {
+										setTicked(NO_TICKS);
+										awaited.current.clear();
+										grid.current?.focus();
+									}}
+								>
+									<SelectionBarAction
+										disabled={onlyTicked === undefined}
+										onClick={() => {
+											if (onlyTicked !== undefined) openRow("edit")(onlyTicked);
+										}}
+									>
+										<PencilIcon />
+										{t`Edit`}
+									</SelectionBarAction>
+									<SelectionBarAction
+										disabled={onlyTicked === undefined}
+										onClick={() => {
+											if (onlyTicked !== undefined)
+												openRow("duplicate")(onlyTicked);
+										}}
+									>
+										<CopyIcon />
+										{t`Duplicate`}
+									</SelectionBarAction>
+									<SelectionBarAction
+										disabled={shownColumnsWait}
+										onClick={exportTicked}
+									>
+										<DownloadIcon />
+										{t`Export selected`}
+									</SelectionBarAction>
+									<SelectionBarAction
+										variant="destructive"
+										disabled={liveTicked.length === 0 || !deleting.available}
+										aria-busy={deleting.reading}
+										onClick={() => deleting.start(liveTicked)}
+									>
+										{deleting.reading ? (
+											<Loader2Icon className="animate-spin" />
+										) : (
+											<Trash2Icon />
+										)}
+										{t`Delete`}
+									</SelectionBarAction>
+								</SelectionBar>
+							)}
+						</TypeCard>
+					}
+					panel={
+						(panel?.series !== undefined &&
+							loaded &&
+							description.data !== undefined &&
+							current !== undefined && (
+								<Card
+									ref={seriesCard}
+									tabIndex={-1}
+									aria-labelledby={panelHeading}
+									onKeyDown={(event) => {
+										if (
+											event.key !== "Escape" ||
+											event.defaultPrevented ||
+											inGridPopup(event.target)
+										)
+											return;
+										event.preventDefault();
+										closeSeries();
+									}}
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
+										barUp && "pb-20",
+									)}
+								>
+									<SeriesPanel
+										key={panel.opened}
+										project={project}
+										network={name}
+										version={current.version}
+										earlier={version !== undefined}
+										description={description.data}
+										field={panel.series.field}
+										row={seriesRow ?? panel.series.row}
+										savedSteps={stepsOf(
+											panel.series.field.is_output ? outputSeries : savedSeries,
+											panel.series.field.name,
+											(seriesRow ?? panel.series.row).key,
+										)}
+										timesteps={
+											statisticSource === undefined
+												? undefined
+												: (statisticSource.timesteps ?? NO_TIMESTEPS)
+										}
+										axisError={
+											statisticSource === undefined && atRows.isError
+												? atRows.error
+												: undefined
+										}
+										onAxisRetry={() => void atRows.refetch()}
+										landing={landing !== undefined}
+										pageError={error ?? undefined}
+										onPageRetry={retryRead}
+										runId={
+											statisticSource !== undefined
+												? statisticSource.results_run_id
+												: atRows.isError
+													? null
+													: undefined
+										}
+										headingId={panelHeading}
+										onClose={closeSeries}
+										onBack={
+											back === undefined
+												? undefined
+												: () =>
+														requestPanel({
+															source: { ...back, row: seriesRow ?? back.row },
+														})
+										}
+									/>
+								</Card>
+							)) ||
+						(panel !== undefined &&
+							panel.series === undefined &&
+							panelScope !== undefined &&
+							loaded && (
+								<Card
+									className={cn(
+										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
+										barUp && "pb-20",
+									)}
+								>
+									<ComponentPanel
+										key={panel.opened}
+										mode={
+											panel.source === undefined
+												? { kind: "add" }
+												: panel.source.mode === "edit"
+													? { kind: "edit", row: panel.source.row }
+													: { kind: "add", source: panel.source.row }
+										}
+										description={description.data}
+										fields={fields}
+										series={series}
+										shownColumns={visible}
+										colours={colours}
+										headingId={panelHeading}
+										editing={panelScope}
+										seriesAxis={axis?.length ? axis : undefined}
+										axisReading={
+											statisticSource === undefined && !atRows.isError
+										}
+										axisError={axisError}
+										onAxisRetry={() => void atRows.refetch()}
+										onOpenSeries={(row, field) =>
+											requestPanel({
+												series: { row, field },
+												back: { mode: "edit", row },
 											})
 										}
-										className="flex size-5 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-foreground/8 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-									>
-										<XIcon className="size-3" />
-									</button>
-								</span>
-							)
-						}
-					>
-						{behind && !error && (
-							<span className="text-sm text-muted-foreground">
-								{t`Updating…`}
-							</span>
-						)}
-						{hasOutputs && (
-							<ResultsSwitch
-								shown={resultsShown}
-								disabled={!loaded}
-								onChange={showResults}
-							/>
-						)}
-						<ColumnChooser
-							container={full ? fullView : undefined}
-							fields={listed}
-							visible={visible}
-							disabled={!showsGrid}
-							onChange={choose}
-							onResetWidths={() => grid.current?.resetColumnWidths()}
-						/>
-						<TooltipButton
-							variant="ghost"
-							size="icon-sm"
-							label={full ? t`Exit full view (Esc)` : t`Full view`}
-							aria-label={full ? t`Exit full view` : t`Full view`}
-							side="bottom"
-							onClick={() => setFull(!full)}
-						>
-							{full ? <Minimize2Icon /> : <Maximize2Icon />}
-						</TooltipButton>
-						<span aria-hidden className="h-5 w-px bg-border" />
-						<ExportMenu
-							shown={shownRows}
-							total={liveRows}
-							filtered={narrowed}
-							shownColumns={shownColumnCount}
-							allColumns={allColumnCount}
-							disabled={!showsGrid || statisticsWait}
-							onExport={exportCsv}
-						/>
-						{version === undefined && (
-							<AddMenu
-								ref={addTrigger}
-								noun={noun}
-								disabled={!showsGrid || editing === undefined}
-								onRepeat={
-									way === "panel" ? () => requestPanel({}) : () => addRow(true)
-								}
-								onAddRow={() => addRow(true)}
-								onAddInPanel={() => requestPanel({})}
-								onImport={() => {
-									setDropped(undefined);
-									setImporting(true);
-								}}
-							/>
-						)}
-					</TypeCardHeader>
-					{(version === undefined || type === GLOBAL_CONSTRAINTS) && loaded && (
-						<ResultsBanner
-							project={project}
-							name={name}
-							type={type}
-							current={current?.version}
-							status={current?.outputs?.status}
-						/>
-					)}
-					{resultsShown && globals?.failure !== undefined && (
-						<p
-							role="alert"
-							className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
-						>
-							{globals.failure.detail === undefined
-								? t`Results could not be read.`
-								: t`Results could not be read. ${globals.failure.detail}`}
-						</p>
-					)}
-					{error ? (
-						<ReadFailed
-							title={t`${label} could not be read`}
-							error={error}
-							onRetry={retryRead}
-							className="items-center p-10 text-center"
-						/>
-					) : !loaded ? (
-						<TypeCardSkeleton />
-					) : (
-						<ComponentGrid
-							ref={grid}
-							label={label}
-							seriesLink={seriesLink}
-							fields={columnFields}
-							visible={visible}
-							rows={draftRows}
-							series={shownSeries}
-							draftSeries={draftSeries}
-							editing={editing}
-							refusals={refusals}
-							ticked={ticked}
-							onTickedChange={setTicked}
-							shownTicked={shownTicked}
-							onShownTickedChange={setShownTicked}
-							noun={noun}
-							onEditRow={openRow("edit")}
-							onDuplicateRow={openRow("duplicate")}
-							onDeleteRows={deleting.available ? deleting.start : undefined}
-							onRestoreRow={deleting.restore}
-							deletedReference={deletedReferenceOf}
-							onOpenSeries={(row, field) =>
-								requestPanel({ series: { row, field } })
-							}
-							seriesCard={hoverCard}
-							onAddSeries={
-								editing === undefined || current === undefined || !axis?.length
-									? undefined
-									: (row, field) =>
-											requestPanel({ series: { row, field }, add: true })
-							}
-							opensSeries={opensSeries}
-							openedSeries={openedSeries}
-							focusCell={focusCell}
-							onFocusCellUsed={onFocusCellUsed}
-							outputs={shownOutputs}
-							{...(globals && {
-								beside: globals.beside,
-								besideFields: globals.besideFields,
-								nameNote: globals.nameNote,
-							})}
-							quickFilter={quickFilter}
-							rowFilter={only.size > 0 ? rowFilter : undefined}
-							onShownChange={onShownChange}
-							noRows={
-								addsRows ? undefined : !summary?.description ? null : (
-									<p className="mx-auto max-w-110 px-6 py-14 text-center text-muted-foreground">
-										{summary.description}
-									</p>
-								)
-							}
-							foot={
-								addsRows ? <AddRow onAdd={() => addRow(false)} /> : undefined
-							}
-						/>
-					)}
-					{showsGrid && editing !== undefined && (
-						<SelectionBar
-							count={liveTicked.length}
-							onClear={() => {
-								setTicked(NO_TICKS);
-								awaited.current.clear();
-								grid.current?.focus();
-							}}
-						>
-							<SelectionBarAction
-								disabled={onlyTicked === undefined}
-								onClick={() => {
-									if (onlyTicked !== undefined) openRow("edit")(onlyTicked);
-								}}
-							>
-								<PencilIcon />
-								{t`Edit`}
-							</SelectionBarAction>
-							<SelectionBarAction
-								disabled={onlyTicked === undefined}
-								onClick={() => {
-									if (onlyTicked !== undefined)
-										openRow("duplicate")(onlyTicked);
-								}}
-							>
-								<CopyIcon />
-								{t`Duplicate`}
-							</SelectionBarAction>
-							<SelectionBarAction
-								disabled={statisticsWait}
-								onClick={exportTicked}
-							>
-								<DownloadIcon />
-								{t`Export selected`}
-							</SelectionBarAction>
-							<SelectionBarAction
-								variant="destructive"
-								disabled={liveTicked.length === 0 || !deleting.available}
-								aria-busy={deleting.reading}
-								onClick={() => deleting.start(liveTicked)}
-							>
-								{deleting.reading ? (
-									<Loader2Icon className="animate-spin" />
-								) : (
-									<Trash2Icon />
-								)}
-								{t`Delete`}
-							</SelectionBarAction>
-						</SelectionBar>
-					)}
-				</TypeCard>
+										writable={editing !== undefined}
+										noun={noun}
+										add={async (bodies, withSeries) => {
+											const landed =
+												panel.source === undefined
+													? useAddWay.getState().begin("panel")
+													: undefined;
+											const outcome = await panelScope.addComponents(
+												bodies,
+												withSeries,
+											);
+											if (outcome === "stored" || outcome === "refused")
+												landed?.();
+											return outcome;
+										}}
+										liveRow={(row) =>
+											overlayRows(
+												readDraft(project, name),
+												type,
+												componentType,
+												items,
+											).find((each) => tickId(each) === tickId(row))
+										}
+										onAdded={(names, mounted) => {
+											if (!mounted) return;
+											setQuickFilter("");
+											// One history step for both, so neither undoes the other.
+											if (askedToAdd) takeOff(["add", "only"]);
+											else unhide();
+											const [first] = names;
+											if (first !== undefined)
+												setAddedFocus({ rowId: first, colId: "name" });
+										}}
+										onUnsavedChange={onPanelUnsaved}
+										onDone={() => showPanel(undefined)}
+										onCancel={() => requestPanel(undefined)}
+									/>
+								</Card>
+							))
+					}
+				/>
 				<DeleteDialog
 					plan={deleting.plan}
 					noun={noun}
@@ -1673,151 +1634,6 @@ export function ComponentsPageCard({
 						noun={noun}
 					/>
 				)}
-				{panel?.series !== undefined &&
-					loaded &&
-					description.data !== undefined &&
-					current !== undefined && (
-						<Card
-							ref={seriesCard}
-							tabIndex={-1}
-							aria-labelledby={panelHeading}
-							onKeyDown={(event) => {
-								if (
-									event.key !== "Escape" ||
-									event.defaultPrevented ||
-									inGridPopup(event.target)
-								)
-									return;
-								event.preventDefault();
-								closeSeries();
-							}}
-							className={cn(
-								"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none md:w-100",
-								barUp && "pb-20",
-							)}
-						>
-							<SeriesPanel
-								key={panel.opened}
-								project={project}
-								network={name}
-								version={current.version}
-								earlier={version !== undefined}
-								description={description.data}
-								field={panel.series.field}
-								row={seriesRow ?? panel.series.row}
-								savedSteps={stepsOf(
-									panel.series.field.is_output ? outputSeries : savedSeries,
-									panel.series.field.name,
-									(seriesRow ?? panel.series.row).key,
-								)}
-								timesteps={
-									statisticSource === undefined
-										? undefined
-										: (statisticSource.timesteps ?? NO_TIMESTEPS)
-								}
-								axisError={
-									statisticSource === undefined && atRows.isError
-										? atRows.error
-										: undefined
-								}
-								onAxisRetry={() => void atRows.refetch()}
-								landing={landing !== undefined}
-								pageError={error ?? undefined}
-								onPageRetry={retryRead}
-								runId={
-									statisticSource !== undefined
-										? statisticSource.results_run_id
-										: atRows.isError
-											? null
-											: undefined
-								}
-								headingId={panelHeading}
-								onClose={closeSeries}
-								onBack={
-									back === undefined
-										? undefined
-										: () =>
-												requestPanel({
-													source: { ...back, row: seriesRow ?? back.row },
-												})
-								}
-							/>
-						</Card>
-					)}
-				{panel !== undefined &&
-					panel.series === undefined &&
-					panelScope !== undefined &&
-					loaded && (
-						<Card
-							className={cn(
-								"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none md:w-90",
-								barUp && "pb-20",
-							)}
-						>
-							<ComponentPanel
-								key={panel.opened}
-								mode={
-									panel.source === undefined
-										? { kind: "add" }
-										: panel.source.mode === "edit"
-											? { kind: "edit", row: panel.source.row }
-											: { kind: "add", source: panel.source.row }
-								}
-								description={description.data}
-								fields={fields}
-								series={series}
-								shownColumns={visible}
-								colours={colours}
-								headingId={panelHeading}
-								editing={panelScope}
-								seriesAxis={axis?.length ? axis : undefined}
-								axisReading={statisticSource === undefined && !atRows.isError}
-								axisError={axisError}
-								onAxisRetry={() => void atRows.refetch()}
-								onOpenSeries={(row, field) =>
-									requestPanel({
-										series: { row, field },
-										back: { mode: "edit", row },
-									})
-								}
-								writable={editing !== undefined}
-								noun={noun}
-								add={async (bodies, withSeries) => {
-									const landed =
-										panel.source === undefined
-											? useAddWay.getState().begin("panel")
-											: undefined;
-									const outcome = await panelScope.addComponents(
-										bodies,
-										withSeries,
-									);
-									if (outcome === "stored" || outcome === "refused") landed?.();
-									return outcome;
-								}}
-								liveRow={(row) =>
-									overlayRows(
-										readDraft(project, name),
-										type,
-										componentType,
-										items,
-									).find((each) => tickId(each) === tickId(row))
-								}
-								onAdded={(names, mounted) => {
-									if (!mounted) return;
-									setQuickFilter("");
-									// One history step for both, so neither undoes the other.
-									if (askedToAdd) takeOff(["add", "only"]);
-									else unhide();
-									const [first] = names;
-									if (first !== undefined)
-										setAddedFocus({ rowId: first, colId: "name" });
-								}}
-								onUnsavedChange={onPanelUnsaved}
-								onDone={() => showPanel(undefined)}
-								onCancel={() => requestPanel(undefined)}
-							/>
-						</Card>
-					)}
 				<DiscardDialog
 					open={asking !== undefined || blocker.status === "blocked"}
 					onKeep={() => {

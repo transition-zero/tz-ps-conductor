@@ -575,7 +575,7 @@ test("a figure the write could not work out says so, and shows no total", async 
 		getGetNetworkMockHandler(() => ({
 			...current,
 			metadata: {
-				...buildFigures({ generators: components.generators }),
+				...buildFigures({ generators: components.generators ?? [] }),
 				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
 					value: null,
 					held_cells: 0,

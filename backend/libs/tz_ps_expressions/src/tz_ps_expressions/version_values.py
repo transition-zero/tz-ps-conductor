@@ -16,7 +16,8 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
-from tz_ps_models.framework import get_framework_or_fallback
+from tz_ps_models.framework import Framework, get_framework_or_fallback
+from tz_ps_models.measures import Measure
 from tz_ps_models.network import parse_network_without_series
 from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
 from tz_ps_models.run_values import (
@@ -26,8 +27,6 @@ from tz_ps_models.run_values import (
     RunValueTable,
 )
 from tz_ps_models.series_table import SeriesIdentity, SeriesSelection
-
-from tz_ps_expressions.measures import Measure
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -44,11 +43,13 @@ class VersionValues:
         read_series: SeriesValuesReader,
         read_run_values: RunValuesReader,
         *,
+        framework: Framework,
         is_solved: bool = True,
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
     ) -> None:
+        self.framework = framework
         self.is_solved = is_solved
         self._metadata = metadata or {}
         self._lookup = lookup
@@ -204,6 +205,7 @@ def build_version_values(
         len(model.timesteps),
         read_series,
         read_run_values,
+        framework=framework,
         is_solved=is_solved,
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),

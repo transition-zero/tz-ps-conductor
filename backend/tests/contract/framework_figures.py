@@ -3,8 +3,10 @@ from dataclasses import replace
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from tz_ps_expressions import FIGURES, Figure, find_figure
 from tz_ps_http import routes
+from tz_ps_models import Figure
+from tz_ps_pypsa import PyPSAFramework
+from tz_ps_pypsa.figures import FIGURES
 
 _EMISSIONS = (
     "sum(where(Generator.efficiency > 0, "
@@ -15,7 +17,7 @@ _FIGURES_URL = "/api/frameworks/pypsa/figures"
 
 
 def _hash_of(name: str) -> str:
-    figure = find_figure(name)
+    figure = PyPSAFramework().find_figure(name)
     assert figure is not None
     return figure.hash_expression()
 

@@ -374,7 +374,8 @@ function memberField(
 		// A port's text names the base's port, as `bus1`'s calls it the first bus.
 		description: isPortNumber(suffix) ? undefined : base.description,
 		required: false,
-		default_rank: null,
+		// A labelled member holds the family's value; a later port is an extra.
+		default_rank: isPortNumber(suffix) ? null : base.default_rank,
 	};
 }
 
@@ -734,6 +735,12 @@ export const seriesLabel = (steps: number) =>
 		? t`Series`
 		: plural(steps, { one: "Series · # step", other: "Series · # steps" });
 
+/** "N steps", or "Series" where the count is not known (`NaN`). */
+export const seriesStepsLabel = (steps: number) =>
+	Number.isNaN(steps)
+		? t`Series`
+		: plural(steps, { one: "# step", other: "# steps" });
+
 // Own properties only, so a component named `constructor` holds no series.
 export function stepsOf(
 	series: TypeSeries,
@@ -881,6 +888,11 @@ export function outputKeysOf(outputs: ComponentOutputs | undefined): string[] {
 	return [...keys];
 }
 
+const outputFamilyOf = (description: ComponentTypeDescription, name: string) =>
+	description.port_families.find(
+		(each) => !each.input && new RegExp(each.pattern).test(name),
+	);
+
 // The input an output sits beside: for a member of an output family, the member of
 // its paired input's family held for the same label when `inputs` has it, else the
 // paired input itself, which `fallback` marks.
@@ -893,9 +905,7 @@ function pairOf(
 	if (paired === null) return null;
 	if (description.fields.some((each) => each.name === output.name))
 		return { input: paired, fallback: false };
-	const family = description.port_families.find(
-		(each) => !each.input && new RegExp(each.pattern).test(output.name),
-	);
+	const family = outputFamilyOf(description, output.name);
 	const pairedFamily = description.port_families.find(
 		(each) => each.input && each.base === paired,
 	);
@@ -1580,6 +1590,15 @@ export function statisticKind(name: string): StatisticKind | undefined {
 export const isStatisticName = (name: string) =>
 	statisticKind(name) !== undefined;
 
+/** Whether `name` is an output of the type, a member of an output family among them, or a statistic. */
+export const isResultColumn = (
+	description: ComponentTypeDescription,
+	name: string,
+) =>
+	isStatisticName(name) ||
+	description.fields.some((each) => each.is_output && each.name === name) ||
+	outputFamilyOf(description, name) !== undefined;
+
 export const measureColumn = (measure: string) => MEASURE + measure;
 
 export const customColumn = (statistic: string) => CUSTOM + statistic;
@@ -1612,16 +1631,6 @@ export function statisticField(
 		paired_input: null,
 	};
 }
-
-const STORAGE_TYPES = ["Store", "StorageUnit"];
-
-export const defaultStatistics = (componentType: string): string[] =>
-	STORAGE_TYPES.includes(componentType)
-		? [
-				measureColumn("optimal_energy_capacity"),
-				measureColumn("installed_energy_capacity"),
-			]
-		: [];
 
 // `base` with each of `statistics` over it. `skip` keeps a component's statistics out,
 // not its values in `base`, which the caller leaves out itself.

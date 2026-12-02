@@ -93,6 +93,8 @@ export interface ChartProps extends PanelProps {
 	/** The overview strip's silhouette: any number of values, stretched over the whole period. */
 	silhouette?: readonly number[];
 	onWindowChange?: (window: ChartWindow | null) => void;
+	/** The window a chart with no `ChartStoreContext` above it opens on; null for the whole period. */
+	initialWindow?: ChartWindow | null;
 	/** A chart of one panel taller than this scrolls inside it. */
 	maxHeight?: number;
 	/** The position under the pointer or chosen by key, as an index into `positions`. */
@@ -115,6 +117,8 @@ export interface ChartProps extends PanelProps {
 	 * counts every facet, drawn or not.
 	 */
 	facets?: { panels: readonly ChartFacet[]; total: number };
+	/** A time chart shows it under the overview strip, beside Reset zoom. */
+	caption?: string;
 }
 
 export interface ChartPanelProps extends PanelProps {

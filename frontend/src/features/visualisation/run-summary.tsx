@@ -1,34 +1,16 @@
-import type { MessageDescriptor } from "@lingui/core";
 import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import type {
-	FigureDescription,
-	Network,
-} from "@tz-ps-conductor/sdk/generated/model";
-import { getGetFrameworkFiguresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
 import { useDuration } from "@/components/elapsed";
+import { FieldHelp } from "@/features/forms/field-help";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { FIGURE_LABELS } from "@/features/visualisation/constants";
-import {
-	findStoredFigure,
-	readFigureNumber,
-} from "@/features/visualisation/stored-figure";
-import { isApiNotFound } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-
-const PER_UNIT = "p.u.";
-
-// A value is never converted on the wire, so a ratio is shown as a percentage here.
-function buildShownUnit(unit: string) {
-	return unit === PER_UNIT ? { unit: "%", scale: 100 } : { unit, scale: 1 };
-}
 
 export function RunSummary({
 	network,
@@ -43,22 +25,7 @@ export function RunSummary({
 	const relative = useRelativeTime();
 	const duration = useDuration();
 	const read = useQuery(getGetRunQueryOptions(runId));
-	const declared = useQuery(
-		getGetFrameworkFiguresQueryOptions(network.framework),
-	);
 	const run = read.data;
-	// A grouped figure belongs to a page that draws its rows, and an input figure to one
-	// that draws a network with no run. A figure over components this network holds none
-	// of has no value whatever the run did, so it draws nothing.
-	const figures = (declared.data?.figures ?? []).flatMap((figure) => {
-		const words = FIGURE_LABELS.get(figure.name);
-		const shown =
-			figure.group_by === null &&
-			figure.is_result_figure &&
-			words !== undefined &&
-			holdsAnyComponent(network, figure);
-		return shown && words ? [{ figure, words }] : [];
-	});
 	const solver = run?.solve_params.solver;
 	const seconds = run?.solve_seconds;
 	const snapshots = network.timesteps?.length ?? 0;
@@ -81,49 +48,47 @@ export function RunSummary({
 			{read.isError && (
 				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
 			)}
-			{declared.isError && !isApiNotFound(declared.error) && (
-				<ReadFailed
-					error={declared.error}
-					onRetry={() => void declared.refetch()}
-				/>
-			)}
-			<div className="flex flex-wrap gap-1.5">
-				{run && (
-					<>
-						<Badge
-							variant={run.status === "succeeded" ? "secondary" : "outline"}
-							className={
-								run.status === "succeeded"
-									? "bg-success/12 text-success"
-									: undefined
-							}
-						>
-							{statuses[run.status]}
-						</Badge>
-						{typeof solver === "string" && (
-							<Badge variant="outline">{solver}</Badge>
-						)}
-						{run.finished_at && (
-							<Badge variant="outline">
-								{t`Solved ${relative(run.finished_at)}`}
+			<div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+				<div className="flex flex-wrap gap-1.5">
+					{run && (
+						<>
+							<Badge
+								variant={run.status === "succeeded" ? "secondary" : "outline"}
+								className={
+									run.status === "succeeded"
+										? "bg-success/12 text-success"
+										: undefined
+								}
+							>
+								{statuses[run.status]}
 							</Badge>
-						)}
-						{seconds != null && (
+							{typeof solver === "string" && (
+								<Badge variant="outline">{solver}</Badge>
+							)}
+							{run.finished_at && (
+								<Badge variant="outline">
+									{t`Solved ${relative(run.finished_at)}`}
+								</Badge>
+							)}
+							{seconds != null && (
+								<Badge variant="outline">
+									{t`Solve time ${duration(seconds)}`}
+								</Badge>
+							)}
 							<Badge variant="outline">
-								{t`Solve time ${duration(seconds)}`}
+								{plural(snapshots, {
+									one: "# snapshot",
+									other: "# snapshots",
+								})}
 							</Badge>
-						)}
-						<Badge variant="outline">
-							{plural(snapshots, {
-								one: "# snapshot",
-								other: "# snapshots",
-							})}
-						</Badge>
-					</>
-				)}
-			</div>
-			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
-				<RunSummaryFigure label={t`Objective`} pending={read.isPending}>
+						</>
+					)}
+				</div>
+				<RunSummaryFigure
+					label={t`Objective`}
+					help={t`Total system cost`}
+					pending={read.isPending}
+				>
 					{typeof objective !== "number" ? undefined : power < 5 &&
 						power >= -2 ? (
 						i18n.number(objective, { maximumFractionDigits: 2 })
@@ -137,129 +102,35 @@ export function RunSummary({
 						</>
 					)}
 				</RunSummaryFigure>
-				{declared.isPending
-					? // The names the app holds words for stand in until the read answers, so the
-						// tiles do not arrive after the card has drawn.
-						[...FIGURE_LABELS].map(([name, words]) => (
-							<RunSummaryFigure key={name} label={i18n._(words)} pending />
-						))
-					: figures.map(({ figure, words }) => (
-							<RunSummaryFormula
-								key={figure.name}
-								network={network}
-								figure={figure}
-								words={words}
-							/>
-						))}
 			</div>
 		</section>
 	);
 }
 
-/**
- * One stored figure, read from the version the body reports. The write that produced the
- * data worked it out.
- */
-function RunSummaryFormula({
-	network,
-	figure,
-	words,
-}: {
-	network: Network;
-	figure: FigureDescription;
-	words: MessageDescriptor;
-}) {
-	const { t, i18n } = useLingui();
-	const label = i18n._(words);
-	const { unit, scale } = buildShownUnit(figure.unit);
-	const stored = findStoredFigure(network, figure);
-	if (stored === null)
-		return (
-			<RunSummaryFigureWithReason
-				label={label}
-				reason={t`This figure is not worked out yet. A background job is filling it.`}
-			/>
-		);
-	const value = stored.value === null ? null : readFigureNumber(stored);
-	if (value === null)
-		return (
-			<RunSummaryFigureWithReason
-				label={label}
-				reason={
-					stored.value === null
-						? t`This figure could not be worked out for this version.`
-						: t`The network holds no values for this figure.`
-				}
-			/>
-		);
-	return (
-		<RunSummaryFigure label={label} unit={unit}>
-			{i18n.number(value * scale, { maximumFractionDigits: 1 })}
-		</RunSummaryFigure>
-	);
-}
-
-function RunSummaryFigureWithReason({
-	label,
-	reason,
-}: {
-	label: string;
-	reason: string;
-}) {
-	const { t } = useLingui();
-	return (
-		<RunSummaryFigure label={label}>
-			<Tooltip>
-				<TooltipTrigger
-					render={<button type="button" aria-label={t`${label}: ${reason}`} />}
-				>
-					—
-				</TooltipTrigger>
-				<TooltipContent className="max-w-xs">{reason}</TooltipContent>
-			</Tooltip>
-		</RunSummaryFigure>
-	);
-}
-
-/** False for a network holding none of the component types the figure's formula names. */
-function holdsAnyComponent(network: Network, figure: FigureDescription) {
-	const counts = network.component_counts ?? {};
-	return (
-		figure.component_tokens.length === 0 ||
-		figure.component_tokens.some((token) => (counts[token] ?? 0) > 0)
-	);
-}
-
 function RunSummaryFigure({
 	label,
-	unit,
+	help,
 	pending = false,
 	children,
 }: {
 	label: string;
-	unit?: string;
+	help?: string;
 	pending?: boolean;
-	children?: ReactNode;
+	children: ReactNode;
 }) {
 	const id = useId();
 	return (
-		<figure aria-labelledby={id} className="flex flex-col gap-1">
-			<figcaption id={id} className="text-muted-foreground text-sm">
-				{label}
+		<figure aria-labelledby={id} className="flex items-baseline gap-2">
+			<figcaption className="flex items-center gap-1 text-muted-foreground text-sm">
+				{/* The figure is named by the label alone, not the ⓘ's "About …". */}
+				<span id={id}>{label}</span>
+				<FieldHelp label={label}>{help}</FieldHelp>
 			</figcaption>
 			{pending ? (
-				<Skeleton className="h-7 w-24 bg-foreground/8" />
+				<Skeleton className="h-6 w-24 bg-foreground/8" />
 			) : (
-				<span className="font-semibold text-2xl tabular-nums">
+				<span className="font-semibold text-xl tabular-nums">
 					{children ?? "—"}
-					{children != null && unit && (
-						<>
-							{" "}
-							<span className="font-normal text-muted-foreground text-xs">
-								{unit}
-							</span>
-						</>
-					)}
 				</span>
 			)}
 		</figure>

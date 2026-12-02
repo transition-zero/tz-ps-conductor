@@ -43,6 +43,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_git_project_record,
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -551,11 +555,14 @@ def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    projects = JsonProjectWarehouse(root, networks)
+    workflows = JsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
+    projects = JsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
         projects,
-        JsonWorkflowWarehouse(root, projects.exists),
+        workflows,
         keeps_every_version=False,
         records_a_rename_version=False,
         open_projects_again=partial(
@@ -595,11 +602,14 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
-    projects = GitJsonProjectWarehouse(root, networks)
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_git_project_record, root), networks.rename_every_pending_project
+    )
+    projects = GitJsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
         projects,
-        GitJsonWorkflowWarehouse(root, projects.exists),
+        workflows,
         keeps_every_version=True,
         records_a_rename_version=True,
         open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),

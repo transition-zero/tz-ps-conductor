@@ -20,7 +20,7 @@ import {
 	HOURS,
 	plot,
 	SLOT,
-	setDate,
+	setWindow,
 	stubPlotRect,
 	WIDTH,
 	WIND,
@@ -240,8 +240,7 @@ test("a window inside one bucket keeps that bucket drawn", async () => {
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
 
 	// Act
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T06:00");
+	setWindow("2011-01-01T06:00", "2011-01-01T11:00");
 
 	// Assert
 	expect(columns()).toBe(1);
@@ -252,8 +251,7 @@ test("a drag over buckets stays inside the current window", async () => {
 	const onWindowChange = vi.fn<(window: ChartWindow | null) => void>();
 	renderChart(bucketProps(onWindowChange));
 	await userEvent.click(screen.getByRole("button", { name: /^Time window/ }));
-	setDate("From", "2011-01-01T06:00");
-	setDate("To", "2011-01-03T11:00");
+	setWindow("2011-01-01T06:00", "2011-01-03T11:00");
 	await userEvent.keyboard("{Escape}");
 
 	// Act
@@ -263,20 +261,33 @@ test("a drag over buckets stays inside the current window", async () => {
 	expect(onWindowChange).toHaveBeenLastCalledWith({ offset: 6, length: 42 });
 });
 
-test("Reset zoom has a slot beside the strip before it shows", () => {
+test("the strip has nothing beside it, and Reset zoom shows on the caption row", () => {
 	// Arrange
-	renderChart();
-	const slot = document.querySelector('[data-slot="chart-reset-zoom"]');
+	renderChart({ caption: "Sum of p_set" });
+	const row = screen.getByText("Sum of p_set").parentElement as HTMLElement;
+	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBeNull();
 
 	// Act
 	drag(2, 12);
 
 	// Assert
-	expect(slot).not.toBeNull();
-	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBe(slot);
-	expect(
-		within(slot as HTMLElement).getByRole("button", { name: "Reset zoom" }),
-	).toBeTruthy();
+	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBeNull();
+	expect(screen.getByText("Sum of p_set").parentElement).toBe(row);
+	expect(row.className).toContain("h-6");
+	expect(within(row).getByRole("button", { name: "Reset zoom" })).toBeTruthy();
+});
+
+test("a time chart without a silhouette keeps its caption row in place when zoomed", () => {
+	// Arrange
+	renderChart({ caption: "Sum of p_set", silhouette: undefined });
+	const row = screen.getByText("Sum of p_set").parentElement as HTMLElement;
+
+	// Act
+	drag(2, 12);
+
+	// Assert
+	expect(screen.getByText("Sum of p_set").parentElement).toBe(row);
+	expect(within(row).getByRole("button", { name: "Reset zoom" })).toBeTruthy();
 });
 
 test("an inline onPlot that sets state does not loop", () => {

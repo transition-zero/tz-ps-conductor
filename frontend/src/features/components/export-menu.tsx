@@ -21,6 +21,8 @@ export interface ExportMenuProps {
 	shownColumns: number;
 	allColumns: number;
 	disabled: boolean;
+	// Waits on reads only the all-columns export writes.
+	allColumnsDisabled: boolean;
 	onExport: (allColumns: boolean) => void;
 }
 
@@ -31,6 +33,7 @@ export function ExportMenu({
 	shownColumns,
 	allColumns,
 	disabled,
+	allColumnsDisabled,
 	onExport,
 }: ExportMenuProps) {
 	const { t, i18n } = useLingui();
@@ -40,10 +43,17 @@ export function ExportMenu({
 		<DropdownMenu>
 			<DropdownMenuTrigger
 				disabled={disabled}
-				render={<Button variant="ghost" size="default" />}
+				render={
+					<Button
+						variant="ghost"
+						size="default"
+						title={t`Export`}
+						className="@max-sm/toolbar:px-1.5"
+					/>
+				}
 			>
 				<Download />
-				{t`Export`}
+				<span className="@max-3xl/toolbar:sr-only">{t`Export`}</span>
 				<ChevronDown className="size-3.5 text-muted-foreground" />
 			</DropdownMenuTrigger>
 			<DropdownMenuContent container={container} align="end" className="w-60">
@@ -62,7 +72,10 @@ export function ExportMenu({
 							{i18n.number(shownColumns)}
 						</DropdownMenuShortcut>
 					</DropdownMenuItem>
-					<DropdownMenuItem disabled={disabled} onClick={() => onExport(true)}>
+					<DropdownMenuItem
+						disabled={disabled || allColumnsDisabled}
+						onClick={() => onExport(true)}
+					>
 						{t`CSV (all columns)`}
 						<DropdownMenuShortcut className="tracking-normal tabular-nums">
 							{i18n.number(allColumns)}

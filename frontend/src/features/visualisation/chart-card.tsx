@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+	keepPreviousData,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import type {
 	GroupedValues,
 	Network,
@@ -16,14 +20,27 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { Chart, type ChartWindow, HEIGHT, timeQuery } from "@/components/chart";
+import {
+	Chart,
+	ChartStoreContext,
+	type ChartWindow,
+	createChartStore,
+	formatWindow,
+	HEIGHT,
+	openingWindow,
+	timeQuery,
+} from "@/components/chart";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
-import { typeLabel } from "@/features/networks/utils";
+import { typeLabel, typePlural } from "@/features/networks/utils";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import {
+	ChartCardExport,
+	ChartCardExportSubmenu,
+} from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
@@ -40,6 +57,12 @@ import {
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
 import {
+	appliedConditions,
+	filterCaption,
+	isFilterable,
+} from "@/features/visualisation/filters";
+import { useChartExport } from "@/features/visualisation/use-chart-export";
+import {
 	resetChart,
 	updateChart,
 } from "@/features/visualisation/use-chart-lists";
@@ -51,8 +74,11 @@ import {
 	type ChartView,
 	captionOf,
 	chartView,
+	dataCsv,
+	dataTable,
 	limitTexts,
 	nameOf,
+	shapeOf,
 	titleOf,
 	typesRead,
 	valueQuery,
@@ -71,8 +97,11 @@ import {
 } from "@/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
+	FunnelIcon,
+	FunnelXIcon,
 	Maximize2Icon,
 	Minimize2Icon,
+	PlusIcon,
 	SlidersHorizontal,
 	Table2Icon,
 } from "@/ui/icons";
@@ -124,8 +153,11 @@ export interface ChartCardProps {
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
-	/** The card's menu, given Reset to preset and the header's actions a narrow card moves into it. */
-	menu?: (onReset: () => void, moved: ReactNode) => ReactNode;
+	/**
+	 * The card's menu, given Reset to preset, undefined where the card cannot be reset,
+	 * and the header's actions a narrow card moves into it.
+	 */
+	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
@@ -150,7 +182,15 @@ export function ChartCard({
 	const titleId = useId();
 	const dataId = useId();
 	const [showData, setShowData] = useState(false);
-	const title = titleOf(i18n, settings);
+	const words = useMemo(
+		() => ({
+			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
+			carriers,
+			framework: network.framework,
+		}),
+		[catalogue.descriptions, catalogue.referenced, carriers, network.framework],
+	);
+	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
@@ -183,17 +223,50 @@ export function ChartCard({
 	const narrow = width < NARROW_CARD * rem && menu !== undefined;
 	const [fullView, setFullView] = useState(false);
 
-	const [asked, setAsked] = useState<ChartWindow | null>(null);
-	const [shown, setShown] = useState<ChartWindow | null>(null);
+	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
+	const [askedZoom, setAsked] = useState<ChartWindow | null>();
+	const [shownZoom, setShown] = useState<ChartWindow | null>();
 	const [resets, setResets] = useState(0);
 	const customiseRef = useRef<HTMLButtonElement>(null);
+	const [filtersAsked, setFiltersAsked] = useState(0);
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	const shape = JSON.stringify(
+		valueQuery(settings, network.framework, undefined, panels),
+	);
+	// The chart whose first week held no values, which opens on the whole period instead.
+	const [emptyWeek, setEmptyWeek] = useState<string>();
+	const firstWeek = useMemo(
+		() =>
+			overTime && settings.resolution === "as-modelled"
+				? openingWindow(period)
+				: null,
+		[overTime, settings.resolution, period],
+	);
+	const opening = emptyWeek === shape ? null : firstWeek;
+	// A change from outside the card asks for a zoom the answer held had covered.
+	const [askedShape, setAskedShape] = useState(shape);
+	if (askedShape !== shape) {
+		setAskedShape(shape);
+		if (askedZoom === undefined && shownZoom !== undefined) setAsked(shownZoom);
+	}
+	const asked = askedZoom === undefined ? opening : askedZoom;
+	const shown = shownZoom === undefined ? opening : shownZoom;
+	// The chart reads its window only when it mounts, so each mount gets a store of its own.
+	const chartKey = `${resets}:${opening?.length}`;
+	const [mounted, setMounted] = useState(() => ({
+		key: chartKey,
+		store: createChartStore(shown),
+	}));
+	let store = mounted.store;
+	if (mounted.key !== chartKey) {
+		store = createChartStore(shown);
+		setMounted({ key: chartKey, store });
+	}
 	const [caps, setCaps] = useState<{
 		shape: string;
 		points: Record<string, number>;
@@ -214,6 +287,7 @@ export function ChartCard({
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
+			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
@@ -234,7 +308,7 @@ export function ChartCard({
 		answeredFor.current = identity;
 		answeredBy.current = asking;
 	}
-	// The whole period, for the overview strip; the same query until a zoom.
+	// The whole period, for the overview strip; the same query while the chart shows it.
 	const wholeRequest = request(null);
 	const whole = useQuery({
 		...valuesQueryOptions(project, name, network, wholeRequest),
@@ -262,18 +336,22 @@ export function ChartCard({
 	}, [committed]);
 	const pause = useRef<ReturnType<typeof setTimeout>>(undefined);
 	useEffect(() => () => clearTimeout(pause.current), []);
-	// A change of options starts the chart over, with no zoom and no hidden entries.
+	// A change of options starts the chart over, on its opening window with no hidden entries.
 	const startOver = () => {
 		clearTimeout(pause.current);
-		setAsked(null);
-		setShown(null);
+		setAsked(undefined);
+		setShown(undefined);
 		setResets((count) => count + 1);
 		onStartOver?.();
 	};
-	const onReset = () => {
-		startOver();
-		resetChart(network, id);
-	};
+	// An earlier version shows the saved rows but never changes them.
+	const onReset =
+		current || settings.filter.conditions.length === 0
+			? () => {
+					startOver();
+					resetChart(network, id, !current);
+				}
+			: undefined;
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);
@@ -292,6 +370,15 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
+	if (
+		askedZoom === undefined &&
+		shownZoom === undefined &&
+		opening !== null &&
+		!query.isPlaceholderData &&
+		view?.empty &&
+		error === null
+	)
+		setEmptyWeek(shape);
 
 	const drawn = view && error === null && !view.empty ? view : undefined;
 	// A zoom that fails or holds nothing keeps the last chart, and with it Reset zoom.
@@ -324,7 +411,35 @@ export function ChartCard({
 
 	const caption =
 		settings.value && captionOf(i18n, settings, settings.value, resolution);
+	const filtered = filterCaption(i18n, settings, words);
 	const problem = problemOf(error);
+	const filterable = isFilterable(settings, network.framework);
+	const typeNoun = typePlural(catalogue.framework, settings.componentType);
+	const expression = settings.value?.expression;
+	const reduced = useMemo(
+		() =>
+			expression !== undefined &&
+			shapeOf(
+				expression,
+				catalogue.descriptions,
+				catalogue.measures,
+				catalogue.builtIns,
+			)?.components === false,
+		[
+			expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		],
+	);
+	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
+	// over no component type. One whose components hold no value is Nothing to chart.
+	// A formula reduced over its components names no type either way, so it never says.
+	const noRows =
+		!reduced &&
+		query.data !== undefined &&
+		!query.isPlaceholderData &&
+		(query.data.series.length === 0 || query.data.component_types.length === 0);
 	let state: ReactNode = null;
 	if (settings.value === null)
 		state = (
@@ -347,7 +462,36 @@ export function ChartCard({
 				{t`This network has no snapshots.`}
 			</ChartCardState>
 		);
-	else if (view?.empty && error === null)
+	else if (
+		noRows &&
+		!chart &&
+		error === null &&
+		appliedConditions(settings, network.framework).length > 0
+	)
+		state = (
+			<ChartCardState
+				title={t`No ${typeNoun} match these filters`}
+				action={
+					current && (
+						<Button
+							variant="ghost"
+							onClick={() => {
+								startOver();
+								updateChart(network, id, {
+									filter: { ...settings.filter, conditions: [] },
+								});
+								// The button goes with its state, so the focus goes to Customise.
+								customiseRef.current?.focus();
+							}}
+						>
+							<FunnelXIcon />
+							{t`Clear filters`}
+						</Button>
+					)
+				}
+			/>
+		);
+	else if (view?.empty && error === null && !query.isPlaceholderData)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
 				{t`No component gives this formula a value.`}
@@ -355,9 +499,23 @@ export function ChartCard({
 		);
 	else if (problem?.type === "/problems/query-too-large")
 		state = (
-			<ChartCardState title={t`Too much data`}>
+			<ChartCardState
+				title={t`Too much data`}
+				action={
+					filterable &&
+					current && (
+						<Button
+							variant="ghost"
+							onClick={() => setFiltersAsked((n) => n + 1)}
+						>
+							<PlusIcon />
+							{t`Add a filter`}
+						</Button>
+					)
+				}
+			>
 				<p>{problem.detail}</p>
-				<p>{t`Narrow the formula with a selection.`}</p>
+				{filterable && current && <p>{t`Narrow it with a filter.`}</p>}
 			</ChartCardState>
 		);
 	else if (problem?.type === "/problems/invalid-derived-values")
@@ -429,16 +587,22 @@ export function ChartCard({
 		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
 	const total = along && i18n.number(along.total);
 	const top = i18n.number(X_LIMIT);
+	const limitLine =
+		limited && along
+			? settings.xLimit === "all"
+				? t`All ${total} ${noun}, by ${by}`
+				: t`Top ${top} of ${total} ${noun}, by ${by}`
+			: undefined;
+	const keyLimits = chart
+		? limitTexts(
+				i18n,
+				chart.keys.filter((key) => !limited || key !== along),
+			)
+		: [];
 	// A failed Show all keeps its way back to the largest groups.
 	const limits = limited && (
 		<div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted-foreground text-xs">
-			{along && (
-				<span>
-					{settings.xLimit === "all"
-						? t`All ${total} ${noun}, by ${by}`
-						: t`Top ${top} of ${total} ${noun}, by ${by}`}
-				</span>
-			)}
+			{limitLine && <span>{limitLine}</span>}
 			{settings.xLimit === "all" || !along ? (
 				<ChartCardLimit onClick={() => setLimit("largest")}>
 					{t`Show the top ${top}`}
@@ -455,6 +619,49 @@ export function ChartCard({
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
 	const dataDisabled = settings.value === null || noSnapshots;
+	const tableRequest = beyond
+		? wholeDrawn
+		: last.current?.chart === identity
+			? last.current.request
+			: asking;
+	const queryClient = useQueryClient();
+	const exporter = useChartExport({
+		network: name,
+		title,
+		subtitle: [
+			[several ? t`Several types` : typeName, caption]
+				.filter(Boolean)
+				.join(" · "),
+			(overTime || answered?.varies_over_time) &&
+				formatWindow(i18n, period, overTime ? shown : null),
+		].filter((line): line is string => typeof line === "string" && line !== ""),
+		notes: [limitLine, ...keyLimits].filter((line) => line !== undefined),
+		csv: async () =>
+			dataCsv(
+				dataTable(
+					i18n,
+					await queryClient.fetchQuery(
+						valuesQueryOptions(project, name, network, {
+							...tableRequest,
+							limits: {},
+						}),
+					),
+					settings,
+					period,
+					carriers,
+					shown,
+				),
+				overTime,
+			),
+		chart: chart && {
+			type: settings.type,
+			title,
+			...chart.props,
+			height,
+			period: overTime ? period : undefined,
+		},
+		store,
+	});
 	return (
 		<section
 			ref={ref}
@@ -508,18 +715,20 @@ export function ChartCard({
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
+						carriers={carriers}
 						network={network}
-						window={shown}
+						window={shownZoom ?? null}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
-							updateChart(network, id, change);
+							updateChart(network, id, change, !current);
 						}}
 						onReset={onReset}
 						readOnly={!current}
 						defaultOpen={defaultOpen}
 						triggerRef={customiseRef}
 						folded={folded}
+						filtersAsked={filtersAsked}
 					/>
 					<Tooltip disabled={!folded}>
 						<TooltipTrigger
@@ -543,6 +752,13 @@ export function ChartCard({
 							{showData ? t`Hide data` : t`Show data`}
 						</TooltipContent>
 					</Tooltip>
+					<ChartCardExport
+						disabled={dataDisabled || exporter.busy}
+						noImage={!chart}
+						onExport={exporter.run}
+						folded={folded}
+						className={menu && MOVED}
+					/>
 					{fullHeight === undefined && (
 						<ChartCardFullView
 							project={project}
@@ -559,9 +775,7 @@ export function ChartCard({
 							// Opened from the menu, the hidden trigger cannot take the focus back.
 							finalFocus={() =>
 								(narrow &&
-									card?.querySelector<HTMLElement>(
-										"[data-slot=dropdown-menu-trigger]",
-									)) ||
+									card?.querySelector<HTMLElement>("[data-chart-menu]")) ||
 								true
 							}
 							type={several ? t`Several types` : typeName}
@@ -577,6 +791,11 @@ export function ChartCard({
 								>
 									{showData ? t`Hide data` : t`Show data`}
 								</DropdownMenuItem>
+								<ChartCardExportSubmenu
+									disabled={dataDisabled || exporter.busy}
+									noImage={!chart}
+									onExport={exporter.run}
+								/>
 								<DropdownMenuItem onClick={() => setFullView(true)}>
 									{t`Full view`}
 								</DropdownMenuItem>
@@ -588,17 +807,20 @@ export function ChartCard({
 			</header>
 			<div className="flex min-w-0 flex-col gap-2 p-4">
 				{chart ? (
-					<Chart
-						key={resets}
-						type={settings.type}
-						title={title}
-						{...chart.props}
-						height={height}
-						maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
-						period={overTime ? period : undefined}
-						silhouette={overTime ? wholeView?.silhouette : undefined}
-						onWindowChange={overTime ? onWindowChange : undefined}
-					/>
+					<ChartStoreContext value={store}>
+						<Chart
+							key={chartKey}
+							type={settings.type}
+							title={title}
+							{...chart.props}
+							height={height}
+							maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
+							period={overTime ? period : undefined}
+							silhouette={overTime ? wholeView?.silhouette : undefined}
+							onWindowChange={overTime ? onWindowChange : undefined}
+							caption={caption || undefined}
+						/>
+					</ChartStoreContext>
 				) : (
 					state
 				)}
@@ -606,15 +828,17 @@ export function ChartCard({
 				{chart ? (
 					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
 						{limits}
-						{limitTexts(
-							i18n,
-							chart.keys.filter((key) => !limited || key !== along),
-						).map((line) => (
+						{keyLimits.map((line) => (
 							<span key={line}>{line}</span>
 						))}
-						<p className="truncate" title={caption ?? undefined}>
-							{caption}
-						</p>
+						{filtered && (
+							<p className="flex min-w-0 items-center gap-1.5">
+								<FunnelIcon aria-hidden className="size-3.5 shrink-0" />
+								<span className="truncate" title={filtered}>
+									{filtered}
+								</span>
+							</p>
+						)}
 					</div>
 				) : (
 					limits
@@ -627,24 +851,19 @@ export function ChartCard({
 								name={name}
 								network={network}
 								current={current}
-								request={
-									beyond
-										? wholeDrawn
-										: last.current?.chart === identity
-											? last.current.request
-											: asking
-								}
+								request={tableRequest}
 								settings={settings}
 								window={shown}
 								period={period}
 								carriers={carriers}
-								labelledBy={titleId}
+								label={title}
 								fullView={fullHeight !== undefined}
 							/>
 						)}
 					</div>
 				)}
 			</div>
+			{exporter.frame}
 		</section>
 	);
 }
@@ -708,7 +927,14 @@ function ChartCardFullView({
 		observer.observe(area);
 		return () => observer.disconnect();
 	}, [area]);
-	const title = titleOf(i18n, props.settings);
+	const title = titleOf(i18n, props.settings, {
+		descriptions: [
+			...props.catalogue.descriptions,
+			...props.catalogue.referenced,
+		],
+		carriers: props.carriers,
+		framework: props.network.framework,
+	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogTrigger

@@ -1509,21 +1509,22 @@ components:
     ValueQuery:
       type: object
       additionalProperties: false
-      required: [expression]
       description: |
         A formula, and how to group it. Components combine first, inside each time
         step; time reduces second. A key in `group_by` is `time`, `component` (the
         component's name), `component_type`, or an attribute every matched
         component type holds as one text or yes/no value, such as `carrier` or
-        `bus`, read as text. A component that holds none groups under its default,
-        or under null where there is none.
+        `bus`, or one step through a reference, such as `bus.country`, read as
+        text. A component that holds none groups under its default, or under null
+        where there is none.
       properties:
         expression:
           type: string
           minLength: 1
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
-            `supply(Generator)`.
+            `supply(Generator)`. Required, but for `aggregate: count` with a
+            `filter`, which then counts the filter's components.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -1534,9 +1535,13 @@ components:
             only on a formula that varies over time. Empty answers one number.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
           default: sum
-          description: How the components of one group combine inside each time step.
+          description: >-
+            How the components of one group combine inside each time step. `count`
+            instead answers one count per group over the whole horizon, with `unit`
+            null: a component of the formula counts once if it holds a value in any
+            time step. It takes no `time` key, window, `over_time` or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}
@@ -1567,6 +1572,64 @@ components:
           description: >-
             With `aggregate: sum`, answer the positive and the negative
             contributions apart, summed inside each time step before time reduces.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          default: null
+          description: >-
+            Keeps only the components of one type its conditions match. Every
+            reference the formula makes to that type reads only those, beside any
+            selection it holds, but for a reference that names one component, such
+            as `Generator["g1"]`, which stays a single value.
+
+    ValueFilter:
+      type: object
+      additionalProperties: false
+      required: [component_type]
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: The type the conditions describe, which the formula must read.
+        match:
+          type: string
+          enum: [all, any]
+          default: all
+          description: >-
+            `all` keeps a component that meets every condition, `any` one that meets
+            at least one.
+        conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: Empty keeps every component of the type.
+
+    FilterCondition:
+      type: object
+      additionalProperties: false
+      required: [key, operator, values]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: >-
+            An input attribute that holds one value, or one step through a
+            reference, such as `bus.country`.
+        operator:
+          type: string
+          enum: [in, not in, '>', '>=', '<', '<=', '=', '!=']
+          description: >-
+            `in` or `not in` for a text or yes/no key; `not in` also keeps a component
+            that holds no value. A comparison for a number key, which keeps only
+            components that hold a value.
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: >-
+            Spelt as a group key's `values` are, so null is the group of components
+            that hold no value: `in` keeps them and `not in` drops them. A comparison
+            holds exactly one number, written as text (`"100"`).
 
     TimeWindow:
       type: object
@@ -1639,7 +1702,7 @@ components:
           description: The component types the formula's components are of, sorted.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
         time:
           oneOf:
             - $ref: '#/components/schemas/ReducedTime'
@@ -4500,8 +4563,8 @@ components:
           items: {type: string}
           default: []
           description: >-
-            The measures to read, each one a framework declares. Empty reads
-            every measure the run's framework provides.
+            The measures to read, each one the run's framework declares. Empty
+            reads every measure the run's framework provides.
         group_by:
           type: array
           items: {type: string}
@@ -4594,8 +4657,9 @@ components:
           items: {type: string}
           default: []
           description: >-
-            The measures to read, each one a framework declares. Empty reads
-            every measure any of the runs' frameworks provides.
+            The measures to read, each one at least one run's framework
+            declares. Empty reads every measure any of the runs' frameworks
+            provides.
         group_by:
           type: array
           items: {type: string}
@@ -4624,9 +4688,10 @@ components:
         Runs side by side. Measures match by name and group, and derived values
         by name, ignoring case, from each run's network's current list. A value one run lacks
         is a gap: null in that run's place. A comparison never totals anything
-        itself, and a value per timestep is answered only when every run is on
-        the same time axis. Across different axes a derived value over time is
-        not compared.
+        itself. A measure's value per timestep is answered only when every run
+        is on the same time axis and every run that provides the measure gives
+        it the same dimensions. Across different axes a derived value over time
+        is not compared.
       required: [runs, timesteps, group_by, measures, derived_values]
       properties:
         runs:
@@ -4691,6 +4756,10 @@ components:
           items:
             type: string
             enum: [components, time]
+          description: >-
+            The dimensions of the first run that provides the measure. Where
+            another run's framework gives it other dimensions, each cell holds
+            its total alone.
         absent_from:
           type: array
           items: {type: string}
@@ -4735,7 +4804,8 @@ components:
             - type: 'null'
           description: >-
             Per timestep, when `over_time` was asked, the measure varies over
-            time and the runs share a time axis; otherwise null.
+            time, the runs share a time axis, and every run that provides the
+            measure gives it the same dimensions; otherwise null.
 
     ComparedDerivedValue:
       type: object
@@ -6317,7 +6387,8 @@ paths:
             The expression language refuses the formula
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
-            components do not hold or `time` on a value that does not vary over time,
+            components do not hold, `time` on a value that does not vary over time,
+            or a filter condition its key's type refuses,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:
@@ -6485,6 +6556,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -6675,6 +6754,14 @@ paths:
           description: The series held, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -6824,6 +6911,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
@@ -8921,8 +9016,13 @@ paths:
         `network` beside it one network's. A run is listed under the names its network
         has now: a project or network renamed since the run was submitted lists it under
         the new name and no longer under the old. A run keeps the names it was submitted
-        under in its own body, and a run whose network has since been deleted is still
-        listed, under the names it last had.
+        under in its own body, and a run whose network has since been deleted stays in
+        the unfiltered listing. `network` leaves out each run submitted before the
+        network it names was created, or under that name before a rename moved the
+        network there, and `project` each run submitted under its name before a rename
+        moved the project there: such a run belongs to the name's previous holder. A git
+        warehouse dates a network's creation to the whole second, so there a run
+        submitted earlier in that second is still listed.
       parameters:
         - name: project
           in: query
@@ -8991,7 +9091,7 @@ paths:
         '422':
           description: >-
             The body is not valid, such as fewer than two runs, a run named
-            twice, or a measure no framework declares.
+            twice, or a measure no compared run's framework declares.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9252,7 +9352,7 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid, such as a measure no framework declares.
+          description: The body is not valid, such as a measure the run's framework does not declare.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from tz_ps_models import Measure
 from tz_ps_models.expressions import Quantity
 
+from tz_ps_expressions._checks import find_declared, list_built_in_expansions
 from tz_ps_expressions._dimensions import COMPONENTS
 from tz_ps_expressions._tree import Expression, iterate_calls, iterate_references
 from tz_ps_expressions.evaluation import ValueSource
-from tz_ps_expressions.measures import Measure, find_built_in, find_measure
 from tz_ps_expressions.reads import is_over_time
 
 MAX_EXPRESSION_CELLS = 25_000_000
@@ -23,9 +24,11 @@ def calculate_cell_count(
     *,
     timestep_count: int,
     component_counts: Mapping[str, int],
+    is_in_mean: bool = False,
 ) -> int:
     """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers."""
+    with no selection counts every component it covers, and a built-in what its formula
+    reads. ``is_in_mean`` counts every call as inside a mean over time."""
     total = 0
     by_selection: dict[int, int] = {}
     in_mean = {
@@ -35,10 +38,26 @@ def calculate_cell_count(
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):
-        measure = find_measure(call.function) or find_built_in(call.function)
+        expansions = list_built_in_expansions(source.framework, call)
+        if expansions:
+            inside = is_in_mean or id(call) in in_mean
+            total += sum(
+                calculate_cell_count(
+                    held,
+                    source,
+                    timestep_count=timestep_count,
+                    component_counts=component_counts,
+                    is_in_mean=inside,
+                )
+                for held in expansions
+            )
+            if call.arguments:
+                by_selection[id(call.arguments[0])] = 0
+            continue
+        measure = find_declared(source.framework, call.function)
         if measure is None or not measure.is_per_component:
             continue
-        grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
+        grids = measure.grids_read_in_mean if is_in_mean or id(call) in in_mean else None
         width = (
             timestep_count * grids
             if grids is not None

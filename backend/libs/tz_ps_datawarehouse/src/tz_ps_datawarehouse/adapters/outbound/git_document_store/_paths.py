@@ -153,12 +153,15 @@ def build_workflow_code_path(root: Path, project: str, name: str) -> Path:
     return build_workflow_directory(root, project, name) / WORKFLOW_CODE_FILE
 
 
+def build_workflow_code_directory(root: Path, project: str, name: str) -> Path:
+    """Where each version's module sits. See ``build_workflow_version_code_path``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY
+
+
 def build_workflow_version_code_path(root: Path, project: str, name: str, code_hash: str) -> Path:
     """One version's module, named by the hash of its own text, so two versions holding
     equal text name one file and a restore writes none."""
-    return (
-        build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY / f"{code_hash}.py"
-    )
+    return build_workflow_code_directory(root, project, name) / f"{code_hash}.py"
 
 
 def build_workflow_code_entry_name(code_hash: str) -> str:
@@ -184,6 +187,14 @@ def list_workflow_record_paths(root: Path, project: str | None = None) -> list[P
         for directory in directories
         for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
     ]
+
+
+def parse_workflow_segments(record: Path) -> tuple[str, str]:
+    """The project segment and the name segment out of a stored workflow's record path,
+    in the encoded form a git ref carries, so a caller with the path alone needs no
+    document."""
+    directory = record.parent
+    return directory.parent.parent.name, directory.name
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:

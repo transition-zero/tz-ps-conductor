@@ -274,6 +274,13 @@ def parse_partition_pair(relative: str) -> tuple[str, str]:
     return held.get("component_type", ""), held.get("attribute", "")
 
 
+def _can_hold_a_wanted_series(relative: str, wanted: AbstractSet[tuple[str, str]]) -> bool:
+    """A file outside the hive layout names no pair, so a read opens it rather than
+    answering that a series it holds is short."""
+    pair = parse_partition_pair(relative)
+    return pair == ("", "") or pair in wanted
+
+
 def parse_partition_pairs(document: dict[str, Any]) -> set[tuple[str, str]]:
     """The ``(component_type, attribute)`` pairs this document still names. A parent's
     output partitions are absent from it once its results are dropped."""
@@ -445,6 +452,15 @@ class StoredSeries:
             if parse_partition_pair(self.build_relative_name(file)) not in wanted:
                 file.unlink()
 
+    def list_partition_files(self, wanted: AbstractSet[tuple[str, str]]) -> list[Path]:
+        """Every file that can hold a series of ``wanted``, for a read that must open no
+        other partition of a directory holding every one."""
+        return [
+            file
+            for file in self.list_files()
+            if _can_hold_a_wanted_series(self.build_relative_name(file), wanted)
+        ]
+
     def build_path(self, relative: str) -> Path:
         return self.location / relative
 
@@ -580,13 +596,18 @@ def _build_update_rows_query(table: str, url: str = SERIES_URL) -> str:
 
 
 def _build_previous_version_rows_query(
-    parquet: StoredSeries, table: str, renumbers: bool = False
+    parquet: StoredSeries,
+    table: str,
+    renumbers: bool = False,
+    files: Sequence[Path] | None = None,
 ) -> str:
     """``hive_partitioning`` because the component type and the attribute are in the
     directory names, not in the files. The join names each row by the series that takes
     it, which ``_create_wanted_sources_table`` lists. ``renumbers`` joins the table
-    ``_create_kept_timesteps_table`` made, which drops every other timestep."""
-    partitions = encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    ``_create_kept_timesteps_table`` made, which drops every other timestep. ``files``
+    names the partition files to read, where the directory holds partitions this query
+    wants none of; without it the query reads every partition the directory holds."""
+    partitions = _encode_partitions_to_read(parquet, files)
     held = (
         "SELECT stored.component_type, wanted.component_name, stored.attribute, "
         "stored.timestep_index, stored.value "
@@ -602,6 +623,12 @@ def _build_previous_version_rows_query(
         f"FROM ({held}) AS held "
         f"JOIN {_KEPT_TIMESTEPS} AS kept ON held.timestep_index = kept.source_index"
     )
+
+
+def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | None) -> str:
+    if files is None:
+        return encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    return f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
 
 
 class SeriesReader(Protocol):

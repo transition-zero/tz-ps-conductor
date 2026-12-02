@@ -29,7 +29,6 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_expressions import (
-    Figure,
     FigureAnswer,
     StoredFigure,
     build_figure_key,
@@ -41,6 +40,7 @@ from tz_ps_models import (
     Aggregate,
     ComponentKey,
     ComponentModel,
+    Figure,
     NetworkKey,
     NetworkModel,
     NetworkStatus,
@@ -64,28 +64,24 @@ CAPACITY = Figure(
     name="capacity",
     expression="sum(Generator.p_nom)",
     unit="MW",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
 DISPATCH = Figure(
     name="dispatch",
     expression="sum(Generator.p)",
     unit="MWh",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=True,
 )
 AVAILABILITY = Figure(
     name="availability",
     expression="sum(Generator.p_max_pu)",
     unit="p.u.",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
 BY_CARRIER = Figure(
     name="capacity_by_carrier",
     expression="Generator.p_nom",
     unit="MW",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
     group_by="carrier",
     aggregate=Aggregate.SUM,
@@ -95,7 +91,6 @@ SUPPLIED = Figure(
     name="supplied",
     expression="sum(supply(Generator))",
     unit="MWh",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=True,
 )
 
@@ -307,7 +302,6 @@ class TestTheWriteThatStoresAFigure:
                 name="refused",
                 expression="sum(Generator.p_nom / Generator.p_max_pu)",
                 unit="MW",
-                frameworks=frozenset({FRAMEWORK}),
                 is_result_figure=False,
             ),
         )

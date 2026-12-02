@@ -366,8 +366,11 @@ test("Split docks the table under the map, reading the drawn version's rows", as
 	expect(await screen.findByText("kV")).toBeInTheDocument();
 	expect(within(grid).queryByText("marginal_price")).not.toBeInTheDocument();
 	expect(
-		listed.map((url) => [url.pathname.split("/").at(-1), url.search]),
-	).toContainEqual(["buses", "?version=v2"]);
+		listed.map((url) => [
+			url.pathname.split("/").at(-1),
+			url.searchParams.get("version"),
+		]),
+	).toContainEqual(["buses", "v2"]);
 });
 
 test("a tab in Map view opens Split on that type", async () => {
@@ -617,7 +620,7 @@ test("Map | Split carries across networks and versions", async () => {
 	expect(
 		await screen.findByRole("grid", { name: "Buses" }),
 	).toBeInTheDocument();
-	expect(listed.map((url) => url.search)).toContain("?version=v1");
+	expect(listed.map((url) => url.searchParams.get("version"))).toContain("v1");
 });
 
 test("a selection carried between the current map and a version's scrolls the new table to its row", async () => {
@@ -636,7 +639,9 @@ test("a selection carried between the current map and a version's scrolls the ne
 
 	// Assert
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v1"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v1",
+		),
 	);
 	expect(await row("Buses", "South")).toHaveAttribute("aria-selected", "true");
 	await waitFor(() => expect(scrolled.at(-1)).toBeGreaterThan(0));
@@ -931,7 +936,7 @@ test("a field held as a series reads its step count, as on the Components page",
 
 	// Assert
 	expect(
-		within(await row("Generators", "wind")).getByText("Series · 8,760 steps"),
+		within(await row("Generators", "wind")).getByText("8,760 steps"),
 	).toBeInTheDocument();
 });
 
@@ -972,6 +977,172 @@ test("the row menu opens from the keyboard, from the name cell", async () => {
 			name: "Edit…",
 		}),
 	).toBeInTheDocument();
+});
+
+test("a column choice holding no input of its own, as Results picked on the Components grid stores, leaves the table its default columns", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+
+	// Act
+	await openSplit();
+
+	// Assert
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	expect(
+		await within(grid).findByRole("columnheader", { name: /^v_nom/ }),
+	).toBeInTheDocument();
+	expect(localStorage.getItem(key)).toBe(JSON.stringify(["marginal_price"]));
+});
+
+test("a Link's choice from Results on the Components grid, its buses and an output, leaves the table its default columns", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit();
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
+test("on an earlier version, a Link's choice from Results leaves the table its default columns while the framework's types are read", async () => {
+	// Arrange
+	const toBus = {
+		kind: "component" as const,
+		component_types: ["Bus"],
+		type_from_field: null,
+		component_type: null,
+		strength: null,
+		also_catalogue: false,
+	};
+	serveNetwork({
+		fields: {
+			...FIELDS,
+			links: [
+				...(FIELDS.links ?? []).map((each) =>
+					each.name.startsWith("bus") ? { ...each, references: toBus } : each,
+				),
+				field("p0", { is_output: true, group: "results" }),
+			],
+		},
+		rows: ROWS,
+		ports: { links: [{ ...BUS_PORTS, references: toBus }] },
+	});
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => new Promise(() => {})),
+	);
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "p0"]),
+	);
+	await openSplit(`${NETWORK}/versions/v1/map`);
+
+	// Act
+	await userEvent.click(tab(/^Links/));
+
+	// Assert
+	const links = await screen.findByRole("grid", { name: "Links" });
+	expect(
+		await within(links).findByRole("columnheader", { name: /^p_nom/ }),
+	).toBeInTheDocument();
+});
+
+test("unticking every column the table lists leaves it without them", async () => {
+	// Arrange
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^v_nom/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show v_nom" }),
+	);
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show x" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+});
+
+test("a column toggled on the table's defaults keeps the outputs the Components grid's choice names", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	await within(grid).findByRole("columnheader", { name: /^x/ });
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			within(grid).queryByRole("columnheader", { name: /^x/ }),
+		).not.toBeInTheDocument(),
+	);
+	expect(new Set(JSON.parse(localStorage.getItem(key) ?? "[]"))).toEqual(
+		new Set(["v_nom", "marginal_price"]),
+	);
+});
+
+test("unticking every column the table lists over the Components grid's Results choice leaves the table without them", async () => {
+	// Arrange
+	const key = "conductor.columns.pypsa/buses";
+	localStorage.setItem(key, JSON.stringify(["marginal_price"]));
+	await openSplit();
+	const grid = await screen.findByRole("grid", { name: "Buses" });
+	const header = (name: RegExp) =>
+		within(grid).queryByRole("columnheader", { name });
+	await waitFor(() => expect(header(/^x/)).toBeInTheDocument());
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "Show x" }),
+	);
+	await waitFor(() => expect(header(/^x/)).not.toBeInTheDocument());
+	await userEvent.click(screen.getByRole("checkbox", { name: "Show v_nom" }));
+
+	// Assert
+	await waitFor(() => expect(header(/^v_nom/)).not.toBeInTheDocument());
+	expect(header(/^x/)).not.toBeInTheDocument();
+	expect(JSON.parse(localStorage.getItem(key) ?? "")).toEqual([]);
 });
 
 test("Columns hides and shows a column", async () => {
@@ -1352,7 +1523,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter names the bus", async () => {
+test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1361,7 +1532,28 @@ test("an empty tab under the filter names the bus", async () => {
 	await userEvent.click(tab(/^Loads/));
 
 	// Assert
-	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
+	const table = within(screen.getByRole("region", { name: "Component table" }));
+	expect(
+		await table.findByRole("columnheader", { name: /^name/ }),
+	).toBeVisible();
+	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
+});
+
+test("an empty tab on an earlier version shows no empty message", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/versions/v1/map`);
+	await showNorthInTable();
+
+	// Act
+	await userEvent.click(tab(/^Loads/));
+
+	// Assert
+	const table = within(screen.getByRole("region", { name: "Component table" }));
+	expect(
+		await table.findByRole("columnheader", { name: /^name/ }),
+	).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
 });
 
 test("Select bus outside the filter clears it", async () => {
@@ -1498,7 +1690,9 @@ test("Back from one version to another in Split lands the scroll on the earlier 
 		}),
 	);
 	await waitFor(() =>
-		expect(listed.map((url) => url.search)).toContain("?version=v3"),
+		expect(listed.map((url) => url.searchParams.get("version"))).toContain(
+			"v3",
+		),
 	);
 	expect(await row("Buses", "North")).toHaveAttribute("aria-selected", "true");
 	const outgoing = screen.getByRole("region", { name: "Component table" });
@@ -1657,6 +1851,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -2173,6 +2368,67 @@ describe("the draft", () => {
 		const power = await cell("n-c", "s_nom");
 		expect(power).toHaveTextContent("1,490.4");
 		expect(power.querySelector("[data-drafted]")).toBeNull();
+	});
+
+	test("the Split table ends in Add a row, which adds a row to the draft and focuses its name", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		await act(() => draftsSettled());
+		expect(
+			await storedInIndexedDb(
+				"conductor",
+				DRAFT_STORE,
+				draftKey("gb", "zonal"),
+			),
+		).toMatchObject({
+			entries: [{ op: "create", type: "generators", name: "New generator 1" }],
+		});
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
+	});
+
+	test("Add a row under a bus filter clears the filter so the new row shows", async () => {
+		// Arrange
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+		expect(chipOf().getByText("North bus")).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		expect(await cell("New generator 1", "name")).toBeInTheDocument();
+		expect(screen.queryByText("North bus")).toBeNull();
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
+	});
+
+	test("an earlier version's table has no Add a row", async () => {
+		// Arrange
+		await openSplit(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Assert
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 	});
 
 	test("an earlier version's table edits nothing", async () => {

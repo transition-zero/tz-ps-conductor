@@ -76,6 +76,7 @@ from tz_ps_conductor.durability import (
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.export_space import ExportSpace
 from tz_ps_conductor.figures_backfill import FiguresBackfill
+from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
@@ -437,8 +438,9 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     whether it is provisioned and which options it offers."""
     settings = build_solve_process_settings(storage)
     discard_left_solve_directories(settings.work_directory)
+    gurobi_licence_file = configure_gurobi(get_config(GurobiConfig))
     solvers = SolverRegistry(
-        build_solver_dependencies(storage, object_store),
+        build_solver_dependencies(storage, object_store, gurobi_licence_file),
         lambda solver: LocalProcessSolver(solver, settings),
     )
     solvers.discover()
@@ -461,11 +463,16 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
 
 
 def build_solver_dependencies(
-    storage: StorageConfig, object_store: ObjectStore
+    storage: StorageConfig, object_store: ObjectStore, gurobi_licence_file: Path | None = None
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
     limits = build_memory_limits().build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
+    return SolverDependencies(
+        object_store,
+        limits,
+        get_config(DurableConfig).log_poll_seconds,
+        gurobi_licence_file,
+    )
 
 
 def build_memory_limits() -> MemoryLimits:

@@ -7,14 +7,15 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
-from typing import NamedTuple
+from typing import TYPE_CHECKING, NamedTuple
 
 from pydantic import TypeAdapter, ValidationError
-from tz_ps_models import ProjectAlias, ProjectModel
+from tz_ps_models import ProjectAlias, ProjectModel, WorkflowRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
@@ -40,8 +41,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
+    has_json_project,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError, ProjectNotFoundError
+
+if TYPE_CHECKING:
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +84,19 @@ class _ProjectMove(NamedTuple):
     old_stored: StoredProject
 
 
+def build_git_workflows(root: Path) -> GitJsonWorkflowWarehouse:
+    """Built here rather than passed in, as ``ProjectMirror`` builds its own warehouses:
+    a rename being rolled forward at construction has no adapter to borrow. The import is
+    inside the call because the workflow adapter imports this package's paths."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (  # noqa: E501
+        GitJsonWorkflowWarehouse,
+    )
+
+    # The finisher is a no-op: this warehouse is built inside the roll-forward, so a
+    # write of its own that finished the renames again would recurse.
+    return GitJsonWorkflowWarehouse(root, partial(has_json_project, root), lambda project: None)
+
+
 def build_intent_ref(old: str) -> str:
     return f"{_RENAMES_REF}{encode_project_segment(old)}"
 
@@ -103,11 +123,13 @@ def _find_intent(root: Path, old: str) -> tuple[RenameIntent, str] | None:
     return None if sha is None else (_read_intent(root, sha), sha)
 
 
-def is_a_rename_pending_naming(root: Path, name: str) -> bool:
+def is_a_rename_pending_naming(root: Path, *names: str) -> bool:
     """Only an intent the finish can find, or a misfiled one would loop forever."""
     for _, sha in _git.list_refs(root, _RENAMES_REF):
         listed = _read_intent(root, sha)
-        if name in (listed.old, listed.new) and _find_intent(root, listed.old) is not None:
+        if listed.old not in names and listed.new not in names:
+            continue
+        if _find_intent(root, listed.old) is not None:
             return True
     return False
 
@@ -260,10 +282,14 @@ def rename(
             moves = build_network_moves(root, intent.old, intent.new, held)
         project = _build_project_move(root, intent)
         starting = intent_sha is None
+        # Before the intent ref, as the network payloads are read before the JSON intent:
+        # a workflow this move cannot read would otherwise leave a ref that every later
+        # build of a warehouse on this root raises where it tries to finish it.
+        workflow_records = build_git_workflows(root).read_every_record_to_move(intent.old)
         written = _write_the_intent_ref(root, intent) if intent_sha is None else intent_sha
         mtime_ns = _UNCHECKED_MTIME_NS
         if starting or not _has_the_mirror_moved(root, intent):
-            mtime_ns = _move_the_mirror(root, mirror, intent, project)
+            mtime_ns = _move_the_mirror(root, mirror, intent, project, workflow_records)
         _update_every_ref(
             root,
             [
@@ -419,11 +445,18 @@ def _has_the_mirror_moved(root: Path, intent: RenameIntent) -> bool:
 
 
 def _move_the_mirror(
-    root: Path, mirror: ProjectMirror, intent: RenameIntent, project: _ProjectMove
+    root: Path,
+    mirror: ProjectMirror,
+    intent: RenameIntent,
+    project: _ProjectMove,
+    records: Sequence[WorkflowRecord],
 ) -> int:
     """Writes git's own project record, so both backends read the same stamps, and
     answers its mtime for the publish marker. Publishes the old record first when the
-    mirror lacks both, so the JSON adapter alone can finish the JSON intent."""
+    mirror lacks both, so the JSON adapter alone can finish the JSON intent.
+
+    ``records`` are the workflows the caller read before it wrote either intent.
+    """
     old_path = build_project_record_path(root, intent.old)
     if not old_path.exists() and not build_project_record_path(root, intent.new).exists():
         mirror.save_project(project.old_stored)
@@ -432,6 +465,10 @@ def _move_the_mirror(
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
+        # Inside the intent, so a stop here is rolled forward with the networks.
+        workflows = build_git_workflows(root)
+        for record in records:
+            workflows.update_project(record.key, intent.new)
         mtime_ns = mirror.save_project(project.stored)
         old_path.unlink(missing_ok=True)
         _json_rename.add_alias(root, intent)

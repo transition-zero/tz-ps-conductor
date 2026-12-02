@@ -9,13 +9,12 @@ from dataclasses import dataclass
 
 from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
 from tz_ps_expressions import (
-    Figure,
     build_document_with_figures,
     build_figure_key,
     find_stored_figure,
     list_framework_figures,
 )
-from tz_ps_models import NetworkKey, NetworkRecord, NetworkStatus, VersionId
+from tz_ps_models import Figure, NetworkKey, NetworkRecord, NetworkStatus, VersionId
 from tz_ps_models.run_values import RunValueKind
 from tz_ps_models.values import MetadataValue
 from tz_ps_ports import FiguresWritten, set_log_context

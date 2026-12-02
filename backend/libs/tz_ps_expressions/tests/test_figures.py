@@ -6,16 +6,18 @@ from dataclasses import replace
 
 import pytest
 from tz_ps_expressions import (
-    FIGURES,
     Call,
-    Figure,
-    find_figure,
     iterate_calls,
     list_framework_figures,
     parse_derived_value,
 )
 from tz_ps_expressions._functions import list_functions
-from tz_ps_expressions.measures import PYPSA, TONNE
+from tz_ps_models import Figure
+from tz_ps_pypsa import FRAMEWORK_NAME as PYPSA
+from tz_ps_pypsa import PyPSAFramework
+from tz_ps_pypsa.figures import FIGURES
+
+TONNE = "t"
 
 _REDUCTIONS = frozenset(list_functions("collapsing"))
 
@@ -92,13 +94,13 @@ def test_a_grouped_figure_names_an_aggregate_and_a_scalar_one_does_not() -> None
 
 
 def test_find_figure_answers_the_figure_its_name_holds() -> None:
-    assert find_figure("curtailment") is next(
+    assert PyPSAFramework().find_figure("curtailment") is next(
         figure for figure in FIGURES if figure.name == "curtailment"
     )
 
 
 def test_find_figure_answers_none_for_a_name_no_figure_holds() -> None:
-    assert find_figure("objective") is None
+    assert PyPSAFramework().find_figure("objective") is None
 
 
 def test_a_framework_no_figure_names_gets_none() -> None:

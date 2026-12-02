@@ -9,8 +9,6 @@ import pytest
 # only if another test imported it first.
 import tz_ps_pypsa  # noqa: F401
 from tz_ps_expressions import (
-    MAX_FIGURE_ROWS,
-    Figure,
     FigureRow,
     OtherRows,
     VersionValues,
@@ -27,9 +25,11 @@ from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
+    MAX_FIGURE_ROWS,
     Aggregate,
     ComponentModel,
     DerivedValue,
+    Figure,
     NetworkStatus,
     Parameter,
     ProblemSeverity,
@@ -41,6 +41,7 @@ from tz_ps_models import (
     ValueKind,
 )
 from tz_ps_models.expressions import Quantity
+from tz_ps_pypsa import PyPSAFramework
 
 from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
@@ -78,7 +79,6 @@ BY_STORAGE = Figure(
     name="capacity_by_carrier_of_storage",
     expression="StorageUnit.p_nom",
     unit="MW",
-    frameworks=frozenset({"pypsa"}),
     is_result_figure=False,
     group_by="carrier",
     aggregate=Aggregate.SUM,
@@ -87,7 +87,6 @@ BY_CARRIER = Figure(
     name="capacity_by_carrier",
     expression="Generator.p_nom",
     unit="MW",
-    frameworks=frozenset({"pypsa"}),
     is_result_figure=False,
     group_by="carrier",
     aggregate=Aggregate.SUM,
@@ -269,10 +268,12 @@ def test_a_scalar_figure_reduces_every_axis_through_the_engine_alone(
     network = _build_pypsa_network()
     network.add_component("Generator", "ocgt", bus="b0", carrier="gas", p_nom=40.0)
     values = _build_values(network)
-    read_operand = calculate_derived_value(parse_derived_value(operand), values, "pypsa")
+    read_operand = calculate_derived_value(parse_derived_value(operand), values, PyPSAFramework())
 
     # Act
-    cells = calculate_derived_value(parse_derived_value(f"{reduction}({operand})"), values, "pypsa")
+    cells = calculate_derived_value(
+        parse_derived_value(f"{reduction}({operand})"), values, PyPSAFramework()
+    )
 
     # Assert
     assert read_operand.values.shape == operand_shape
@@ -295,7 +296,7 @@ def test_every_scalar_figure_answers_one_cell_over_a_solved_version(figure: Figu
 
     # Act
     cells = calculate_derived_value(
-        parse_derived_value(figure.expression), _build_solved_values(), "pypsa"
+        parse_derived_value(figure.expression), _build_solved_values(), PyPSAFramework()
     )
 
     # Assert
@@ -316,8 +317,8 @@ def test_a_solved_version_hides_its_results_too_when_a_reader_asks_for_the_input
     optimised = _SOLVED_GENERATOR_CAPACITY + _LOSS_MAKER_CAPACITY
 
     # Act
-    showing = calculate_derived_value(expression, solved, "pypsa")
-    hiding = calculate_derived_value(expression, solved.build_without_results(), "pypsa")
+    showing = calculate_derived_value(expression, solved, PyPSAFramework())
+    hiding = calculate_derived_value(expression, solved.build_without_results(), PyPSAFramework())
 
     # Assert
     assert solved.is_solved is True
@@ -463,8 +464,10 @@ def test_a_version_with_no_solve_must_hide_its_results_before_a_figure_is_read()
     expression = parse_derived_value("sum(Generator.p_nom)")
 
     # Act
-    showing = calculate_derived_value(expression, _build_values_showing_results(network), "pypsa")
-    hiding = calculate_derived_value(expression, _build_values(network), "pypsa")
+    showing = calculate_derived_value(
+        expression, _build_values_showing_results(network), PyPSAFramework()
+    )
+    hiding = calculate_derived_value(expression, _build_values(network), PyPSAFramework())
 
     # Assert
     assert showing.values[0][0] != _GENERATOR_CAPACITY
@@ -485,10 +488,10 @@ def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> Non
     operand = parse_derived_value("StorageUnit.p_nom")
 
     # Act
-    empty = calculate_derived_value(expression, _build_values(without), "pypsa")
-    zero = calculate_derived_value(expression, _build_values(with_a_zero), "pypsa")
-    no_rows = calculate_derived_value(operand, _build_values(without), "pypsa")
-    one_row = calculate_derived_value(operand, _build_values(with_a_zero), "pypsa")
+    empty = calculate_derived_value(expression, _build_values(without), PyPSAFramework())
+    zero = calculate_derived_value(expression, _build_values(with_a_zero), PyPSAFramework())
+    no_rows = calculate_derived_value(operand, _build_values(without), PyPSAFramework())
+    one_row = calculate_derived_value(operand, _build_values(with_a_zero), PyPSAFramework())
 
     # Assert
     assert (empty.values[0][0], bool(empty.is_held[0][0])) == (0.0, True)

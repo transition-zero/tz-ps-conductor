@@ -4,16 +4,20 @@ wind, and a bus north that only wind's ``bus`` names."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
+    ConstraintCheckError,
     DivisionByZeroError,
-    Measure,
+    build_derived_shape,
     calculate_derived_value,
+    list_built_ins,
     parse_derived_value,
 )
+from tz_ps_models import BuiltIn, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -21,6 +25,10 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_models.framework import Framework
+from tz_ps_pypsa import PyPSAFramework
+
+_PYPSA = PyPSAFramework()
 
 _FACTS = {
     "Generator.p": AttributeFacts(AttributeKind.VARIABLE, True),
@@ -52,6 +60,10 @@ _VALUES: dict[tuple[str, str, str], list[float]] = {
 
 
 class _Source:
+    @property
+    def framework(self) -> Framework:
+        return PyPSAFramework()
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return _FACTS.get(f"{component_type}.{attribute}")
 
@@ -180,6 +192,18 @@ class _ZeroGeneratorsWeightedSource(_Source):
         return np.zeros(2) if name == "generators" else np.ones(2)
 
 
+class _NoGasSupplySource(_Source):
+    """Gas supplies nothing; every other measure over time is as ``_Source`` holds it."""
+
+    def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
+        cells = super().read_measure(measure, selection)
+        if measure.name != "supply":
+            return cells
+        values = cells.values.copy()
+        values[0] = 0.0
+        return replace(cells, values=values)
+
+
 class _OtherEnergyWeightingSource(_GeneratorsWeightedSource):
     """A framework that counts energy by a weighting it names ``energy``, 2 and 5."""
 
@@ -199,10 +223,53 @@ class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
         return None
 
 
+class _NoLinkSource(_Source):
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return [] if quantity.component_type == "Link" else super().list_matches(quantity)
+
+
+class _LinkNamedGasSource(_Source):
+    """A link named gas, beside the generator named gas, with an optimal capacity of 5."""
+
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return ["gas"] if quantity.component_type == "Link" else super().list_matches(quantity)
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        if component_type == "Link":
+            names = ["line" if name == "gas" else name for name in names]
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
+class _OwnBuiltInFramework(PyPSAFramework):
+    """PyPSA with one built-in of its own, declared for generators unless told others."""
+
+    def __init__(self, formula: str, types: frozenset[str] = frozenset({"Generator"})) -> None:
+        self._formula = formula
+        self._types = types
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        return (
+            BuiltIn(
+                name="own",
+                description="A built-in of the test's own.",
+                unit="MW",
+                formula=self._formula,
+                component_types=self._types,
+            ),
+        )
+
+
 def _calculate(
-    text: str, source: _Source | None = None
+    text: str, source: _Source | None = None, framework: PyPSAFramework = _PYPSA
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
-    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), "pypsa")
+    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), framework)
     rows = [
         [float(value) if held else None for value, held in zip(values, is_held, strict=True)]
         for values, is_held in zip(cells.values.tolist(), cells.is_held.tolist(), strict=True)
@@ -489,6 +556,14 @@ def test_a_capacity_factor_over_a_generators_weighting_of_zero_is_a_gap() -> Non
     assert found == (("gas", "wind"), [[None], [None]])
 
 
+def test_a_market_value_over_a_supply_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("market_value(Generator)", _NoGasSupplySource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [1.0]])
+
+
 def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
     # Act
     found = _calculate("total_timestep_weight()", _GeneratorsWeightedSource())
@@ -638,7 +713,7 @@ def test_a_where_row_s_total_counts_the_hours_its_condition_holds_for() -> None:
     cells = calculate_derived_value(
         parse_derived_value('where(Generator["gas"].p > 5, Generator["gas"].p_nom_opt)'),
         _GeneratorsWeightedSource(),
-        "pypsa",
+        _PYPSA,
     )
 
     # Act
@@ -814,7 +889,7 @@ def test_a_row_s_total_adds_it_up_over_time_as_a_sum_does(
     text: str, totals: list[float | None]
 ) -> None:
     # Arrange
-    cells = calculate_derived_value(parse_derived_value(text), _GeneratorsWeightedSource(), "pypsa")
+    cells = calculate_derived_value(parse_derived_value(text), _GeneratorsWeightedSource(), _PYPSA)
 
     # Act
     found = cells.calculate_totals()
@@ -826,7 +901,7 @@ def test_a_row_s_total_adds_it_up_over_time_as_a_sum_does(
 def test_a_row_holding_no_cell_has_no_total() -> None:
     # Arrange
     cells = calculate_derived_value(
-        parse_derived_value("Generator.bus.marginal_price"), _Source(), "pypsa"
+        parse_derived_value("Generator.bus.marginal_price"), _Source(), _PYPSA
     )
 
     # Act
@@ -834,3 +909,121 @@ def test_a_row_holding_no_cell_has_no_total() -> None:
 
     # Assert
     assert found == [None, 16.0]
+
+
+def test_a_division_by_zero_inside_a_built_in_s_formula_is_marked_on_the_call() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt / {components}.p")
+    text = "2 * own(Generator)"
+
+    # Act
+    with pytest.raises(DivisionByZeroError) as raised:
+        calculate_derived_value(parse_derived_value(text), _Source(), framework)
+
+    # Assert
+    assert (raised.value.position, raised.value.end) == (4, len(text))
+
+
+def test_curtailment_of_no_selection_skips_a_type_the_network_holds_none_of() -> None:
+    # Act
+    found = _calculate("curtailment()", _NoLinkSource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[30.0, 10.0], [10.0, 0.0]])
+
+
+def test_curtailment_of_a_selection_that_matches_nothing_has_no_row() -> None:
+    # Act
+    found = _calculate('curtailment(Generator["coal", "oil"])')
+
+    # Assert
+    assert found == ((), [])
+
+
+def test_a_built_in_s_formula_over_two_sides_that_share_no_component_is_refused() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt - Link.p_nom_opt")
+
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        calculate_derived_value(parse_derived_value("own()"), _Source(), framework)
+
+    # Assert
+    assert raised.value.message.startswith("The two sides share no component.")
+
+
+def test_a_mean_over_time_of_a_built_in_over_two_types_keeps_each_row_s_once_costs() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("opex({components})", frozenset({"Generator", "Link"}))
+
+    # Act
+    _, rows = _calculate("mean(own(), over=time)", _MoneySource(), framework)
+
+    # Assert
+    assert rows[0] == [0.9375]
+
+
+@pytest.mark.parametrize("text", ["own() + own()", "where(own() > 0, own() + own(), 0)"])
+def test_rows_of_two_types_with_one_name_stay_apart(text: str) -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt", frozenset({"Generator", "Link"}))
+
+    # Act
+    found = _calculate(text, _LinkNamedGasSource(), framework)
+
+    # Assert
+    assert found == (("gas", "wind", "gas"), [[80.0], [40.0], [10.0]])
+
+
+def test_two_types_written_apart_pair_their_rows_by_name() -> None:
+    # Act
+    found = _calculate("Generator.p_nom_opt - Link.p_nom_opt", _LinkNamedGasSource())
+
+    # Assert
+    assert found == (("gas",), [[35.0]])
+
+
+def test_a_where_takes_a_row_by_its_type_and_name() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt", frozenset({"Generator", "Link"}))
+
+    # Act
+    found = _calculate("where(own() < 10, 1 / (own() - 40), 0)", _LinkNamedGasSource(), framework)
+
+    # Assert
+    assert found == (("gas", "wind", "gas"), [[0.0], [0.0], [1 / (5.0 - 40.0)]])
+
+
+def test_a_built_in_whose_formula_does_not_read_its_selection_is_refused_and_not_served() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("optimal_capacity(Generator)")
+
+    # Act
+    with pytest.raises(ConstraintCheckError) as raised:
+        _calculate('own(Generator["wind"])', _Source(), framework)
+
+    # Assert
+    assert raised.value.message == "`own` can't be used in a derived value yet."
+    assert "own" not in [held.name for held in list_built_ins(framework)]
+
+
+def test_a_built_in_of_one_named_component_has_no_component_dimension() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework('{components}[carrier="gas"].p_nom_opt')
+
+    # Act
+    found = _calculate('own(Generator["gas"])', _Source(), framework)
+
+    # Assert
+    assert found == (None, [[40.0]])
+
+
+def test_the_check_of_a_built_in_of_one_named_component_has_no_component_dimension() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework('{components}[carrier="gas"].p_nom_opt')
+
+    # Act
+    shape = build_derived_shape(parse_derived_value('own(Generator["gas"])'), _Source(), framework)
+
+    # Assert
+    assert not shape.has_components

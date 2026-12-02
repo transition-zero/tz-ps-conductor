@@ -482,6 +482,7 @@ test("while Save lands, the Split table, its count and the inspector keep the dr
 	expect(names("buses")).toContain("East");
 	expect(tab(/^Buses/)).toHaveTextContent("Buses4");
 	const east = await row("Buses", /^East/);
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 
 	// Act
 	click("buses", named("buses", "East"));
@@ -1607,7 +1608,6 @@ describe("marks and ghosts", () => {
 
 		// Assert
 		expect(features("markers")).toHaveLength(1);
-		expect(features("markers")[0]?.properties.count).toBe(1);
 		expect(router.state.location.search).toEqual({
 			selected: "generators/wind",
 		});

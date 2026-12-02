@@ -10,9 +10,9 @@ import pytest
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
 import tz_ps_pypsa  # noqa: F401
-from tz_ps_expressions import Figure, build_figure_key
+from tz_ps_expressions import build_figure_key
 from tz_ps_expressions import figures as figures_registry
-from tz_ps_models import Aggregate, NetworkKey, Parameter, ValueKind
+from tz_ps_models import Aggregate, Figure, NetworkKey, Parameter, ValueKind
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
 from tz_ps_conductor.figures_backfill import FiguresBackfill, list_missing_figure_names
@@ -26,28 +26,24 @@ CAPACITY = Figure(
     name="capacity",
     expression="sum(Generator.p_nom)",
     unit="MW",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
 REFUSED = Figure(
     name="refused",
     expression="sum(Generator.p_nom / Generator.efficiency)",
     unit="MW",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
 DISPATCHED = Figure(
     name="dispatched",
     expression="sum(Generator.p)",
     unit="MWh",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=True,
 )
 SUPPLIED = Figure(
     name="supplied",
     expression="sum(supply(Generator))",
     unit="MWh",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
 )
 
@@ -67,7 +63,6 @@ BY_CARRIER = Figure(
     name="capacity_by_carrier",
     expression="Generator.p_nom",
     unit="MW",
-    frameworks=frozenset({FRAMEWORK}),
     is_result_figure=False,
     group_by="carrier",
     aggregate=Aggregate.SUM,
@@ -232,7 +227,6 @@ class TestTheFiguresFillingJob:
             name=CAPACITY.name,
             expression="sum(Generator.p_nom * 2)",
             unit=CAPACITY.unit,
-            frameworks=CAPACITY.frameworks,
             is_result_figure=False,
         )
         declare(moved)

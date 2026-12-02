@@ -6,10 +6,16 @@ from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
     build_derived_shape,
+    find_declared,
+    is_measure,
     is_one_name,
+    iterate_built_in_expansions,
+    list_built_in_expansions,
+    list_built_ins,
     validate_derived_measures,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
+from tz_ps_expressions._functions import list_run_level_built_ins
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
 from tz_ps_expressions._tree import (
     Call,
@@ -44,20 +50,8 @@ from tz_ps_expressions.evaluation import (
     find_attribute_facts,
 )
 from tz_ps_expressions.figures import (
-    FIGURES,
-    MAX_FIGURE_ROWS,
-    Figure,
-    find_figure,
+    list_figure_component_types,
     list_framework_figures,
-)
-from tz_ps_expressions.measures import (
-    BUILT_INS,
-    MEASURES,
-    Measure,
-    find_built_in,
-    find_measure,
-    list_framework_built_ins,
-    list_framework_measures,
 )
 from tz_ps_expressions.problems import (
     list_constraint_problems,
@@ -94,7 +88,12 @@ from tz_ps_expressions.version_values import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
-    "BUILT_INS",
+    "list_run_level_built_ins",
+    "is_measure",
+    "iterate_built_in_expansions",
+    "list_built_in_expansions",
+    "list_built_ins",
+    "find_declared",
     "COMPONENTS",
     "Call",
     "Comparator",
@@ -105,17 +104,12 @@ __all__ = [
     "ConstraintSyntaxError",
     "DivisionByZeroError",
     "Expression",
-    "FIGURES",
-    "Figure",
     "FigureAnswer",
     "FigureRow",
     "LogicalNot",
     "LogicalOperation",
     "LogicalOperator",
     "MAX_EXPRESSION_CELLS",
-    "MAX_FIGURE_ROWS",
-    "MEASURES",
-    "Measure",
     "Negation",
     "Number",
     "Operation",
@@ -141,10 +135,7 @@ __all__ = [
     "calculate_derived_value",
     "calculate_figure",
     "find_attribute_facts",
-    "find_built_in",
-    "find_figure",
     "find_stored_figure",
-    "find_measure",
     "has_a_measure_read",
     "has_a_series_read",
     "is_one_name",
@@ -156,10 +147,9 @@ __all__ = [
     "list_derived_syntax_problems",
     "list_derived_value_problems",
     "list_form_problems",
-    "list_framework_built_ins",
+    "list_figure_component_types",
     "list_framework_figures",
     "list_measure_reads",
-    "list_framework_measures",
     "list_quantity_match_counts",
     "list_syntax_problems",
     "parse_constraint",

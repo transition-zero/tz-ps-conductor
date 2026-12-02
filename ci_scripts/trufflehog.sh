@@ -19,7 +19,7 @@
 # Override for a one-off with TRUFFLEHOG_VERSION=3.x.y.
 set -euo pipefail
 
-TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-3.99.2}"
+TRUFFLEHOG_VERSION="${TRUFFLEHOG_VERSION:-3.100.1}"
 CACHE_DIR="${XDG_CACHE_HOME:-$HOME/.cache}/trufflehog/${TRUFFLEHOG_VERSION}"
 BIN="${CACHE_DIR}/trufflehog"
 
@@ -27,7 +27,7 @@ BIN="${CACHE_DIR}/trufflehog"
 # the pinned version, otherwise it would reintroduce the drift the pin exists to
 # prevent. `trufflehog --version` writes "trufflehog <version>" to stderr, so
 # take the last field of the first line and compare for equality: a substring
-# test would also accept 3.99.2-beta and 3.99.21.
+# test would also accept 3.100.1-beta and 3.100.11.
 path_bin="$(command -v trufflehog 2>/dev/null || true)"
 path_version=""
 if [ -n "$path_bin" ]; then
@@ -38,13 +38,22 @@ if [ "$path_version" = "$TRUFFLEHOG_VERSION" ]; then
 elif [ ! -x "$BIN" ]; then
   echo "trufflehog (${TRUFFLEHOG_VERSION}) not found — installing to ${CACHE_DIR} ..." >&2
   mkdir -p "$CACHE_DIR"
-  if [ "$TRUFFLEHOG_VERSION" = "latest" ]; then
-    curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh \
-      | sh -s -- -b "$CACHE_DIR" >&2
-  else
-    curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh \
-      | sh -s -- -b "$CACHE_DIR" "v${TRUFFLEHOG_VERSION}" >&2
-  fi
+  release=()
+  [ "$TRUFFLEHOG_VERSION" = "latest" ] || release=("v${TRUFFLEHOG_VERSION}")
+  # GitHub's release downloads fail now and then with a passing error; one such failure
+  # would otherwise fail the commit or the CI lint job with no secret found.
+  for attempt in 1 2 3; do
+    if curl -sSfL https://raw.githubusercontent.com/trufflesecurity/trufflehog/main/scripts/install.sh \
+      | sh -s -- -b "$CACHE_DIR" ${release[@]+"${release[@]}"} >&2; then
+      break
+    fi
+    if [ "$attempt" -eq 3 ]; then
+      echo "trufflehog (${TRUFFLEHOG_VERSION}) could not be installed after 3 attempts" >&2
+      exit 1
+    fi
+    echo "trufflehog install failed; trying again ..." >&2
+    sleep $((attempt * 5))
+  done
 fi
 
 # Keep only paths that still exist (skip deletions / renames' old paths).
