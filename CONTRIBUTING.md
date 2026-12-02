@@ -293,33 +293,6 @@ are 14 of them.
 They are not required reading to send a patch. They are required reading before you change
 a convention, because the rule you are about to break is probably written in one of them.
 
-### For maintainers: the private Claude Code plugin
-
-The maintainers' `tz-skills` plugin holds `/tz-skills:stack`, which moves a stack's rungs,
-and `/tz-skills:epic`, which runs the epic process. It lives in a private repository, so
-the shared `.claude/settings.json` does not load it: Claude Code would show an error to
-everyone who cannot see that repository. A maintainer enables it once. Merge these two keys
-into `~/.claude/settings.json`, or into `.claude/settings.local.json` in your
-checkout, and keep anything already there:
-
-```json
-{
-  "extraKnownMarketplaces": {
-    "tz": {
-      "source": {
-        "source": "github",
-        "repo": "transition-zero/tz-skills"
-      }
-    }
-  },
-  "enabledPlugins": {
-    "tz-skills@tz": true
-  }
-}
-```
-
-Git ignores `.claude/settings.local.json`, so it stays on your machine.
-
 ### Comments and docstrings
 
 **Write none by default.** A file with no comment is the normal case, not a gap. Add one

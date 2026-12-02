@@ -297,7 +297,7 @@ terraform.rc
 
 # Claude Code worktrees (created by EnterWorktree)
 .claude/worktrees/
-# One person's Claude Code settings, such as a maintainer's private plugin
+# One person's own Claude Code settings
 .claude/settings.local.json
 
 ## Frontend

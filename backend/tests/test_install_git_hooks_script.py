@@ -271,6 +271,6 @@ def test_the_shared_claude_settings_load_no_plugin() -> None:
 
     # Assert
     # An outside contributor cannot load the private plugin repository, so a maintainer
-    # enables it in their own settings instead, as CONTRIBUTING.md says.
+    # installs it in their own user settings instead.
     assert "extraKnownMarketplaces" not in settings
     assert "enabledPlugins" not in settings
