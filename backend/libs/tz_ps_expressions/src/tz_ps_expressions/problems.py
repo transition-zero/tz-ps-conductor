@@ -8,6 +8,7 @@ answers about one reference at a time, through ``ReferenceRules``.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 from tz_ps_models import Framework
 from tz_ps_models.constraints import ConstraintProblem, CustomConstraint, QuantityMatchCount
@@ -24,6 +25,7 @@ from tz_ps_models.expressions import (
 from tz_ps_expressions._checks import (
     build_constraint_shape,
     build_derived_shape,
+    iterate_built_in_expansions,
     validate_derived_measures,
 )
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
@@ -85,7 +87,10 @@ def list_derived_form_problems(
     """As ``list_form_problems``, by the rules of a derived value: it reads results and the
     measures and built-ins ``framework`` declares."""
     held = list(iterate_references(expression))
-    errors = _list_reference_errors(held, lookup)
+    errors = [
+        *_list_reference_errors(held, lookup),
+        *_list_built_in_reference_errors(expression, lookup, framework),
+    ]
     if errors:
         return errors
     try:
@@ -144,6 +149,17 @@ def _list_reference_errors(
     references: Sequence[Reference], lookup: ConstraintLookup | ValueLookup
 ) -> list[ExpressionProblem]:
     return [problem for found in references for problem in lookup.list_reference_problems(found)]
+
+
+def _list_built_in_reference_errors(
+    expression: Expression, lookup: ValueLookup, framework: Framework
+) -> list[ExpressionProblem]:
+    """Each in a built-in's formula, marked on the call written in ``expression``."""
+    return [
+        replace(problem, position=call.position, end=call.end)
+        for call, expansion in iterate_built_in_expansions(expression, framework)
+        for problem in _list_reference_errors(list(iterate_references(expansion)), lookup)
+    ]
 
 
 def _list_matched_problems(

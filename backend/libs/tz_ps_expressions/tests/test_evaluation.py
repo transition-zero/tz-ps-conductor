@@ -222,10 +222,11 @@ class _NoLinkSource(_Source):
 
 
 class _OwnBuiltInFramework(PyPSAFramework):
-    """PyPSA with one built-in of its own, declared for generators."""
+    """PyPSA with one built-in of its own, declared for generators unless told others."""
 
-    def __init__(self, formula: str) -> None:
+    def __init__(self, formula: str, types: frozenset[str] = frozenset({"Generator"})) -> None:
         self._formula = formula
+        self._types = types
 
     @property
     def built_ins(self) -> tuple[BuiltIn, ...]:
@@ -235,15 +236,15 @@ class _OwnBuiltInFramework(PyPSAFramework):
                 description="A built-in of the test's own.",
                 unit="MW",
                 formula=self._formula,
-                component_types=frozenset({"Generator"}),
+                component_types=self._types,
             ),
         )
 
 
 def _calculate(
-    text: str, source: _Source | None = None
+    text: str, source: _Source | None = None, framework: PyPSAFramework = _PYPSA
 ) -> tuple[tuple[str, ...] | None, list[list[float | None]]]:
-    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), _PYPSA)
+    cells = calculate_derived_value(parse_derived_value(text), source or _Source(), framework)
     rows = [
         [float(value) if held else None for value, held in zip(values, is_held, strict=True)]
         for values, is_held in zip(cells.values.tolist(), cells.is_held.tolist(), strict=True)
@@ -924,3 +925,14 @@ def test_a_built_in_s_formula_over_two_sides_that_share_no_component_is_refused(
 
     # Assert
     assert raised.value.message.startswith("The two sides share no component.")
+
+
+def test_a_mean_over_time_of_a_built_in_over_two_types_keeps_each_row_s_once_costs() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("opex({components})", frozenset({"Generator", "Link"}))
+
+    # Act
+    _, rows = _calculate("mean(own(), over=time)", _MoneySource(), framework)
+
+    # Assert
+    assert rows[0] == [0.9375]

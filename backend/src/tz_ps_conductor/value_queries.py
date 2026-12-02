@@ -65,6 +65,7 @@ from tz_ps_conductor.expression_checks import (
     find_attribute_facts,
     has_result_reference,
     is_result_function,
+    list_expanded_parts,
 )
 from tz_ps_conductor.grouped_values import (
     Groups,
@@ -168,11 +169,11 @@ def _parse_checked(text: str, values: VersionValues) -> tuple[Expression, Shape]
 def _has_result_read(expression: Expression, values: VersionValues, framework: str) -> bool:
     """Whether only a solve gives what the formula reads: a measure, or an attribute the
     solve writes. A capacity is a variable with an input, so it reads that input."""
-    if any(
-        is_result_function(call.function, values.framework) for call in iterate_calls(expression)
-    ):
+    parts = list_expanded_parts(expression, values.framework)
+    calls = (call for part in parts for call in iterate_calls(part))
+    if any(is_result_function(call.function, values.framework) for call in calls):
         return True
-    for reference in iterate_references(expression):
+    for reference in (held for part in parts for held in iterate_references(part)):
         if not isinstance(reference, Quantity):
             continue
         parameter = _find_parameter(_find_owner(reference, values), reference.attribute, framework)

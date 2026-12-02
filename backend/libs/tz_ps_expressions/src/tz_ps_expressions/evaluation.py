@@ -552,7 +552,9 @@ def _build_stacked(parts: list[Cells]) -> Cells:
         is_held=np.vstack([part.is_held for part in parts]),
         components=tuple(name for part in parts for name in part.components or ()),
         component_types=tuple(kind for part in parts for kind in part.component_types),
-        once=None,
+        once=None
+        if all(part.once is None for part in parts)
+        else np.vstack([_find_once(part) for part in parts]),
     )
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Iterator
 from dataclasses import dataclass, replace
 
 from tz_ps_models import Framework, Measure
@@ -38,7 +39,7 @@ from tz_ps_expressions._tree import (
     find_start,
     iterate_calls,
 )
-from tz_ps_expressions.errors import ConstraintCheckError
+from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 _NAME_KEY = "name"
 _WHERE = "where"
@@ -76,6 +77,8 @@ class _Rules:
     """The framework a derived value is read on, or None for a constraint."""
     expanding: Formula | None = None
     """The built-in whose formula is being checked, where one is."""
+    expanded: frozenset[str] = frozenset()
+    """Each built-in whose formula encloses the one being checked."""
 
 
 def build_constraint_shape(parsed: ParsedConstraint, lookup: ExpressionLookup) -> Shape:
@@ -354,19 +357,26 @@ def _get_selection(node: Call, types: frozenset[str] | None) -> Selection | None
 def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Checked:
     """Its formula's shape, with the call's selection in place, where a call with no
     selection keeps the component dimension."""
+    not_yet = _build_error("not_yet", node.position, node.end, function=node.function)
+    if formula.name in rules.expanded or formula.component_types == frozenset():
+        raise not_yet
     selection = _get_selection(node, formula.component_types)
-    expanding = replace(rules, expanding=formula)
+    expanding = replace(rules, expanding=formula, expanded=rules.expanded | {formula.name})
+    try:
+        expansions = build_expansions(formula, selection)
+    except ConstraintSyntaxError as refusal:
+        raise not_yet from refusal
     with locate_in_call(node):
-        checked = [
-            _build_checked_value(expansion, expanding)
-            for expansion in build_expansions(formula, selection)
-        ]
+        checked = [_build_checked_value(expansion, expanding) for expansion in expansions]
     keeps_components = selection is None or not is_one_name(selection.filters)
     is_lost = keeps_components and not all(held.shape.has_components for held in checked)
     first = checked[0]
+    agrees = all(
+        (held.shape.has_time, held.hours) == (first.shape.has_time, first.hours) for held in checked
+    )
     is_power = first.hours == 0
-    if is_lost or (formula.is_energy and not is_power):
-        raise _build_error("not_yet", node.position, node.end, function=node.function)
+    if is_lost or not agrees or (formula.is_energy and not is_power):
+        raise not_yet
     hours = 1 if formula.is_energy else first.hours
     if selection is None:
         return _Checked(Shape(True, first.shape.has_time), None, None, hours)
@@ -408,6 +418,31 @@ def list_built_in_expansions(framework: Framework, call: Call) -> list[Expressio
         return []
     selection = next(iter(call.arguments), None)
     return build_expansions(formula, selection if isinstance(selection, Selection) else None)
+
+
+def iterate_built_in_expansions(
+    expression: Expression, framework: Framework
+) -> Iterator[tuple[Call, Expression]]:
+    """Each expansion of each built-in ``expression`` calls, and of each built-in such a
+    formula calls in turn, with the call written in ``expression`` that led to it. A formula
+    that does not parse, or that calls itself, yields no more."""
+    for call in iterate_calls(expression):
+        yield from _iterate_expansions(call, call, framework, frozenset())
+
+
+def _iterate_expansions(
+    written: Call, call: Call, framework: Framework, seen: frozenset[str]
+) -> Iterator[tuple[Call, Expression]]:
+    if call.function in seen:
+        return
+    try:
+        expansions = list_built_in_expansions(framework, call)
+    except ConstraintSyntaxError:
+        return
+    for expansion in expansions:
+        yield written, expansion
+        for inner in iterate_calls(expansion):
+            yield from _iterate_expansions(written, inner, framework, seen | {call.function})
 
 
 def _build_description(framework: Framework, formula: Formula) -> Measure | None:

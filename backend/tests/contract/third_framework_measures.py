@@ -25,7 +25,7 @@ from tz_ps_models import (
     RunTarget,
     RunValueKind,
 )
-from tz_ps_models.expressions import ExpressionProblem, Reference
+from tz_ps_models.expressions import AttributeFacts, AttributeKind, ExpressionProblem, Reference
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_solver_support import write_run_values
@@ -520,6 +520,69 @@ def test_a_third_framework_has_no_capacity_factor_before_it_declares_what_that_r
     (result,) = answer["derived_values"]
     assert result["value"] is None
     assert result["problem"] is not None
+
+
+def _build_own(name: str, formula: str, types: frozenset[str]) -> BuiltIn:
+    return BuiltIn(
+        name=name,
+        description="A built-in of the test's own.",
+        unit="h",
+        formula=formula,
+        component_types=types,
+    )
+
+
+_MALFORMED = (
+    _build_own("unclosed", "sunshine_hours({components}", frozenset({"Generator"})),
+    _build_own("loop_a", "loop_b({components})", frozenset({"Generator"})),
+    _build_own("loop_b", "loop_a({components})", frozenset({"Generator"})),
+    _build_own("of_nothing", "sunshine_hours({components})", frozenset()),
+)
+
+
+@pytest.mark.parametrize("call", ["unclosed()", "loop_a(Generator)", "of_nothing()"])
+def test_a_malformed_built_in_is_left_out_and_its_call_refused_as_not_yet(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    # Arrange
+    declared = (_SUNSHINE_DAYS, *_MALFORMED)
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: declared))
+    name = call.split("(")[0]
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, call)
+
+    # Assert
+    assert [held["name"] for held in served["built_ins"]] == [
+        "sunshine_days",
+        "total_timestep_weight",
+        "objective",
+    ]
+    assert problems == [f"`{name}` can't be used in a derived value yet."]
+
+
+def test_a_built_in_whose_types_read_a_value_over_time_and_a_fixed_one_is_refused(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    facts = {
+        "Generator": AttributeFacts(AttributeKind.INPUT, True),
+        "Bus": AttributeFacts(AttributeKind.INPUT, False),
+    }
+    monkeypatch.setattr(
+        _StandInLookup,
+        "find_attribute",
+        lambda self, component_type, attribute: facts.get(component_type),
+    )
+    mixed = _build_own("mixed", "{components}.p_max_pu", frozenset({"Generator", "Bus"}))
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (mixed,)))
+
+    # Act
+    problems = _check(client, "mixed()")
+
+    # Assert
+    assert problems == ["`mixed` can't be used in a derived value yet."]
 
 
 def test_a_framework_with_no_value_lookup_serves_only_the_built_ins_it_can_describe(

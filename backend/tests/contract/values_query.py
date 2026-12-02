@@ -584,6 +584,68 @@ def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
     _assert_problem(response, 422, "query-too-large")
 
 
+def _declare_own(monkeypatch: pytest.MonkeyPatch, formula: str) -> None:
+    own = BuiltIn(
+        name="own",
+        description="A built-in of the test's own.",
+        unit="p.u.",
+        formula=formula,
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (own,)))
+
+
+def test_a_built_in_that_reads_only_inputs_answers_on_an_unsolved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.p_max_pu")
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.p_max_pu"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert _series(response.json()) == _series(inline.json())
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        pytest.param("supply({components})", id="a-measure"),
+        pytest.param("{components}.p_nom_opt", id="a-solved-attribute"),
+    ],
+)
+def test_a_built_in_that_reads_a_result_needs_a_solved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, formula: str
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, formula)
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+
+    # Assert
+    _assert_problem(response, 409, "network-not-solved")
+
+
+def test_a_misspelt_filter_in_a_built_in_s_formula_is_refused_on_the_call(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, '{components}[carier="gas"].p_max_pu')
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+    inline = _query(inputs, {"expression": 'Generator[carier="gas"].p_max_pu'})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    (written,) = _assert_problem(inline, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (written["message"], 4)
+
+
 def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -42,18 +42,27 @@ def test_calliope_has_the_generic_capacity_factor_in_per_unit_and_no_market_valu
 def test_pypsa_s_curtailment_is_declared_for_each_type_that_holds_what_it_reads() -> None:
     # Arrange
     framework = PyPSAFramework()
+    holding = {
+        component_type
+        for component_type in ("Generator", "Link", "Store")
+        if {"p_max_pu", "p_nom_opt", "p"}
+        <= {held.name for held in framework.list_parameter_types(component_type)}
+    }
 
     # Act
     curtailment = framework.find_built_in("curtailment")
 
     # Assert
     assert curtailment is not None
-    assert curtailment.component_types == frozenset({"Generator", "Link"})
+    assert curtailment.component_types == frozenset(holding)
 
 
-@pytest.mark.parametrize("framework", [PyPSAFramework(), CalliopeFramework()])
+@pytest.mark.parametrize(
+    ("framework", "representative"),
+    [(PyPSAFramework(), "Generator"), (CalliopeFramework(), "TechNode")],
+)
 def test_each_built_in_a_framework_has_passes_the_check_with_and_without_a_selection(
-    framework: Framework,
+    framework: Framework, representative: str
 ) -> None:
     # Arrange
     lookup = framework.find_value_lookup(None)
@@ -64,7 +73,7 @@ def test_each_built_in_a_framework_has_passes_the_check_with_and_without_a_selec
     calls = [
         f"{name}({component_type})"
         for name, declared in types.items()
-        for component_type in ("", *sorted(declared or ()))
+        for component_type in ("", *sorted(declared or {representative}))
     ]
 
     # Act

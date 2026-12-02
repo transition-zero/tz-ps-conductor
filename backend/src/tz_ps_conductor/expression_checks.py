@@ -132,17 +132,31 @@ def has_result_reference(
     """Whether the expression reads something only a successful solve gives: a measure, the
     objective, or an attribute the solve sets. A capacity such as ``Generator.p_nom`` is a
     variable, and after a solve it reads the capacity the solve chose."""
-    calls = tz_ps_expressions.iterate_calls(expression)
+    parts = list_expanded_parts(expression, framework)
+    calls = (call for part in parts for call in tz_ps_expressions.iterate_calls(part))
     if any(is_result_function(call.function, framework) for call in calls):
         return True
-    references = tz_ps_expressions.iterate_references(expression)
+    references = (
+        reference for part in parts for reference in tz_ps_expressions.iterate_references(part)
+    )
     return any(_is_result_attribute(reference, source) for reference in references)
 
 
+def list_expanded_parts(
+    expression: tz_ps_expressions.Expression, framework: Framework
+) -> list[tz_ps_expressions.Expression]:
+    """The expression and the formula of each built-in it reaches, which a built-in is
+    read through rather than being a result itself."""
+    expansions = tz_ps_expressions.iterate_built_in_expansions(expression, framework)
+    return [expression, *(expansion for _, expansion in expansions)]
+
+
 def is_result_function(function: str, framework: Framework) -> bool:
+    """A stored measure, or ``objective()``."""
     if function == _OBJECTIVE:
         return True
-    return tz_ps_expressions.find_declared(framework, function) is not None
+    declared = tz_ps_expressions.find_declared(framework, function)
+    return declared is not None and framework.find_measure(function) is declared
 
 
 def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:
