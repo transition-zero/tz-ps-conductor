@@ -6,6 +6,7 @@ import type { ChartWindow } from "@/components/chart";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import { isFilterable } from "@/features/visualisation/filters";
 import {
 	type ChartSettings,
 	type DataTable,
@@ -80,7 +81,9 @@ export function ChartData({
 		return (
 			<ChartCardState role="alert" title={t`Too much data`}>
 				<p>{problem.detail}</p>
-				<p>{t`Narrow the formula with a selection.`}</p>
+				{isFilterable(settings, network.framework) && current && (
+					<p>{t`Narrow it with a filter.`}</p>
+				)}
 			</ChartCardState>
 		);
 	if (problem?.type === "/problems/invalid-derived-values")

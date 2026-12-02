@@ -1341,9 +1341,7 @@ test("each card draws its own state, and one card's failure holds up no other", 
 	expect(
 		within(large).getByText("This formula reads 23.2 million values."),
 	).toBeTruthy();
-	expect(
-		within(large).getByText("Narrow the formula with a selection."),
-	).toBeTruthy();
+	expect(within(large).getByText("Narrow it with a filter.")).toBeTruthy();
 	const refused = await card("Capital cost by carrier");
 	await within(refused).findByText("This formula could not be worked out");
 	expect(refused).toHaveTextContent("capital_cost is divided by zero.");

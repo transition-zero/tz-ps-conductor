@@ -32,11 +32,7 @@ import { ExpressionEditor } from "@/features/expressions/expression-editor";
 import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
-import {
-	typeLabel,
-	typeNoun as typeNounOf,
-	typeNounOne,
-} from "@/features/networks/utils";
+import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
@@ -123,7 +119,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface CustomiseCatalogue {
+	// The types the network holds components of.
 	types: readonly ComponentTypeSummary[];
+	// Every type the framework describes.
+	framework: readonly ComponentTypeSummary[];
 	descriptions: readonly ComponentTypeDescription[];
 	// The types the held types reference but the network holds none of, for filters
 	// through a reference.
@@ -149,6 +148,8 @@ export interface CustomiseProps {
 	triggerRef?: RefObject<HTMLButtonElement | null>;
 	// The card is too narrow for the trigger's label, so its tooltip names it.
 	folded?: boolean;
+	// Each change opens Customise on the Filters tab.
+	filtersAsked?: number;
 }
 
 const NONE = "";
@@ -200,6 +201,14 @@ export function Customise(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const [open, setOpen] = useState(props.defaultOpen ?? false);
+	const asked = props.filtersAsked ?? 0;
+	const [seen, setSeen] = useState(asked);
+	const [tab, setTab] = useState<CustomiseTab>("chart");
+	if (asked !== seen) {
+		setSeen(asked);
+		setTab("filters");
+		setOpen(true);
+	}
 	const onApplyFormula = (expression: string, named: string) => {
 		const text = oneLine(expression);
 		const name = named.trim() || text;
@@ -243,7 +252,12 @@ export function Customise(props: CustomiseProps) {
 		<CustomiseDrawer
 			{...props}
 			open={open}
-			onOpenChange={setOpen}
+			onOpenChange={(next) => {
+				if (next) setTab("chart");
+				setOpen(next);
+			}}
+			tab={tab}
+			onTab={setTab}
 			onApplyFormula={readOnly ? undefined : onApplyFormula}
 			refusal={refusal}
 		/>
@@ -323,7 +337,9 @@ function CustomiseDrawer({
 				ref={popup}
 				// Component, the first option, takes the focus, as Add chart's card needs.
 				initialFocus={() =>
-					popup.current?.querySelector<HTMLElement>("[role=combobox]") ?? true
+					popup.current?.querySelector<HTMLElement>(
+						props.tab === "filters" ? "[data-add-filter]" : "[role=combobox]",
+					) ?? true
 				}
 			>
 				<CustomiseOptions key={opens} {...props} />
@@ -342,7 +358,11 @@ const givenName = (formula: Formula) =>
 		? formula.name
 		: "";
 
+type CustomiseTab = "chart" | "filters";
+
 interface CustomiseOptionsProps extends CustomiseProps {
+	tab: CustomiseTab;
+	onTab: (tab: CustomiseTab) => void;
 	// Undefined on an earlier version, whose formula is only read.
 	onApplyFormula?: (expression: string, name: string) => void;
 	refusal: (expression: string) => string | undefined;
@@ -350,6 +370,8 @@ interface CustomiseOptionsProps extends CustomiseProps {
 
 function CustomiseOptions({
 	settings,
+	tab,
+	onTab,
 	catalogue,
 	carriers,
 	network,
@@ -360,6 +382,7 @@ function CustomiseOptions({
 	onApplyFormula,
 	refusal,
 	readOnly = false,
+	filtersAsked,
 }: CustomiseOptionsProps) {
 	const { t, i18n } = useLingui();
 	const id = useId();
@@ -404,6 +427,11 @@ function CustomiseOptions({
 		if (writing !== undefined) closing.current = true;
 		setWriting(undefined);
 	}
+	const tabsRef = useRef<HTMLDivElement>(null);
+	useEffect(() => {
+		if (filtersAsked)
+			tabsRef.current?.querySelector<HTMLElement>("[data-add-filter]")?.focus();
+	}, [filtersAsked]);
 	const solved = network.results_run_id != null;
 	const unfit = unfilterable(settings, network.framework);
 	const filterable = unfit === undefined;
@@ -419,9 +447,7 @@ function CustomiseOptions({
 				? t`Filters need a value that reads every ${one}, not one named component.`
 				: t`Filters need a chart of one component type.`;
 	const filters = appliedConditions(settings, network.framework).length;
-	const typeNoun = token
-		? typeNounOf(token)
-		: settings.componentType.toLocaleLowerCase();
+	const typeNoun = typePlural(catalogue.framework, settings.componentType);
 	const choices = valueChoices(
 		i18n,
 		groupLabels,
@@ -493,10 +519,12 @@ function CustomiseOptions({
 			valueChange(i18n, settings, catalogue.descriptions, solved, choice),
 		);
 
-	if (writing !== undefined)
-		return (
+	// A formula draft stays mounted, hidden, while Add a filter shows the Filters tab.
+	const formula = writing !== undefined && (
+		<div className={tab === "filters" ? "hidden" : "contents"}>
 			<CustomiseFormula
 				key={session}
+				visible={tab === "chart"}
 				network={network}
 				initial={writing}
 				initialName={naming}
@@ -513,7 +541,9 @@ function CustomiseOptions({
 				}
 				onClose={closeFormula}
 			/>
-		);
+		</div>
+	);
+	if (writing !== undefined && tab === "chart") return <>{formula}</>;
 	const chartForm = (
 		<ScrollArea className="h-full">
 			<div className="flex flex-col gap-3.5 p-4">
@@ -756,6 +786,7 @@ function CustomiseOptions({
 	);
 	return (
 		<>
+			{formula}
 			<DrawerHeader>
 				<DrawerTitle>{t`Customise`}</DrawerTitle>
 				<DrawerClose
@@ -767,7 +798,12 @@ function CustomiseOptions({
 			{unfit === "framework" ? (
 				<div className="min-h-0 flex-1">{chartForm}</div>
 			) : (
-				<Tabs defaultValue="chart" className="min-h-0 flex-1 gap-0">
+				<Tabs
+					ref={tabsRef}
+					value={tab}
+					onValueChange={(next) => onTab(next as CustomiseTab)}
+					className="min-h-0 flex-1 gap-0"
+				>
 					<TabsList
 						variant="line"
 						className="w-full justify-start gap-4 border-b px-4"
@@ -836,6 +872,7 @@ function CustomiseOptions({
 }
 
 function CustomiseFormula({
+	visible,
 	network,
 	initial,
 	initialName,
@@ -843,6 +880,8 @@ function CustomiseFormula({
 	onApply,
 	onClose,
 }: {
+	// False while Add a filter shows the Filters tab over a draft kept mounted.
+	visible: boolean;
 	network: Network;
 	initial: string;
 	initialName: string;
@@ -852,7 +891,9 @@ function CustomiseFormula({
 }) {
 	const { t } = useLingui();
 	const box = useRef<HTMLTextAreaElement>(null);
-	useEffect(() => box.current?.focus(), []);
+	useEffect(() => {
+		if (visible) box.current?.focus();
+	}, [visible]);
 	const header = (
 		<DrawerHeader className="ps-2.5">
 			<Button
@@ -863,13 +904,16 @@ function CustomiseFormula({
 			>
 				<ChevronLeftIcon />
 			</Button>
-			<DrawerTitle className="ms-1">
-				{!onApply
-					? t`View formula`
-					: initial === ""
-						? t`Write a formula`
-						: t`Edit formula`}
-			</DrawerTitle>
+			{/* The drawer's name follows the last title to mount, so only a shown one does. */}
+			{visible && (
+				<DrawerTitle className="ms-1">
+					{!onApply
+						? t`View formula`
+						: initial === ""
+							? t`Write a formula`
+							: t`Edit formula`}
+				</DrawerTitle>
+			)}
 			<DrawerClose
 				render={<Button variant="ghost" size="icon" aria-label={t`Close`} />}
 			>

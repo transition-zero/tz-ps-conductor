@@ -181,6 +181,7 @@ export function ChartFilters({
 				disabled={readOnly}
 				name={t`Add filter`}
 				className="self-start border-dashed [&>svg:last-child]:hidden"
+				data-add-filter
 				onPick={(field) =>
 					set({
 						conditions: [
@@ -538,6 +539,7 @@ function ChartFiltersAttributes({
 	tip,
 	children,
 	onPick,
+	...rest
 }: {
 	groups: FilterFieldGroup[];
 	type: string;
@@ -551,6 +553,7 @@ function ChartFiltersAttributes({
 	tip?: string;
 	children: ReactNode;
 	onPick: (field: FilterField) => void;
+	"data-add-filter"?: boolean;
 }) {
 	const { t } = useLingui();
 	const [open, setOpen] = useState(false);
@@ -574,6 +577,7 @@ function ChartFiltersAttributes({
 				<TooltipTrigger
 					render={
 						<ComboboxTrigger
+							{...rest}
 							aria-label={name}
 							disabled={disabled}
 							className={buttonVariants({ variant: "outline", className })}
