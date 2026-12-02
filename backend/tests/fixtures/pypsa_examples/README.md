@@ -3,8 +3,9 @@
 The notebooks in `docs/examples/pypsa/` read these files instead of downloading them, so
 they run offline. Each file is a copy, often cut down, of a file that one of PyPSA's
 example notebooks at v1.4.0 downloads. The script in `backend/ci_scripts/` that names each
-group rebuilds it. `REUSE.toml` at the repository root holds each file's licence in
-machine-readable form.
+group rebuilds it. `REUSE.toml` at the repository root records, in machine-readable form, the
+licence of each file in the first table below. The files in the second table have no
+entry there until #2832 settles their licence.
 
 ## Licence
 

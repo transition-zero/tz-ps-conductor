@@ -444,9 +444,10 @@ projects under their own licences:
   Renewables.ninja and Calliope. Two Renewables.ninja series there are for
   non-commercial use only (CC-BY-NC-4.0).
 
-[`REUSE.toml`](REUSE.toml) lists each file's licence, and [`LICENSES/`](LICENSES) holds the
-licence texts. The README in each of those folders names the source of each file and what
-we changed.
+[`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
+know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
+settled have no entry in `REUSE.toml`; #2832 tracks them. The README in each of those
+folders names the source of each file and what we changed.
 
 ## Continuous integration
 

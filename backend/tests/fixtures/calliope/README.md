@@ -1,7 +1,9 @@
 # Calliope fixtures
 
 `backend/ci_scripts/build_calliope_fixtures.py` writes every file here. `REUSE.toml` at
-the repository root holds each file's licence in machine-readable form.
+the repository root records the licence of `urban_scale.nc` in machine-readable form.
+`national_scale.nc` has no entry there until #2832 settles the rights to two of its
+series.
 
 ## Licence
 
