@@ -116,14 +116,16 @@ def build_carry_plan(
     partition whole, because its other files would then hold the wrong set.
     """
     held = read_parquet_series_lengths(document)
-    parent_held = _split_by_partition(read_parquet_series_lengths(parent_document))
+    parent_held = _build_lengths_by_partition(read_parquet_series_lengths(parent_document))
     files = _build_files_by_partition(parent_blobs)
     groups = build_group_plan(held)
     carryable = {}
-    for pair, kept in _split_by_partition(held).items():
+    for pair, kept in _build_lengths_by_partition(held).items():
         if kept != parent_held.get(pair):
             continue
-        if _changes_the_series_of(pair, kept, named_lengths, removed_series, max_inline_length):
+        if _has_a_change_to_the_series_set(
+            pair, kept, named_lengths, removed_series, max_inline_length
+        ):
             continue
         names = files.get(pair, ())
         if not is_laid_out_in_groups(names, {groups[identity] for identity in kept}):
@@ -132,7 +134,7 @@ def build_carry_plan(
     return SeriesCarryPlan(groups, carryable, dict(parent_blobs))
 
 
-def _changes_the_series_of(
+def _has_a_change_to_the_series_set(
     pair: _Pair,
     kept: Mapping[SeriesIdentity, int],
     named_lengths: Mapping[SeriesIdentity, int],
@@ -167,7 +169,7 @@ def _build_files_by_group(names: Collection[str]) -> dict[int, tuple[str, ...]]:
     return {group: tuple(sorted(files)) for group, files in found.items()}
 
 
-def _split_by_partition(
+def _build_lengths_by_partition(
     lengths: Mapping[SeriesIdentity, int],
 ) -> dict[_Pair, dict[SeriesIdentity, int]]:
     found: dict[_Pair, dict[SeriesIdentity, int]] = {}

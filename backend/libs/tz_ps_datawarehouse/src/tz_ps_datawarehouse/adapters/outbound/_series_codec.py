@@ -424,7 +424,7 @@ class StoredSeries:
                 "OVERWRITE_OR_IGNORE)"
             )
             if group_plan:
-                _name_the_group_files(self.location)
+                _rename_the_group_files(self.location)
 
     def write_copy(self, location: Path) -> StoredSeries:
         """These files, byte for byte, at ``location``, which must not exist. Nothing is
@@ -536,7 +536,7 @@ def _build_grouped_rows_query(rows_to_write: str) -> str:
     )
 
 
-def _name_the_group_files(location: Path) -> None:
+def _rename_the_group_files(location: Path) -> None:
     """DuckDB writes each group to a hive directory of its own, which no reader expects;
     the files move up beside the partition's other files, named for their group."""
     for folder in sorted(location.glob(f"*/*/{SERIES_GROUP_COLUMN}=*")):

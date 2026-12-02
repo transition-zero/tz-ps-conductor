@@ -269,7 +269,7 @@ class _NewVersion:
         return None
 
 
-def _link_carried_files(held: StoredSeries, destination: Path, carried: Collection[str]) -> None:
+def _write_carried_files(held: StoredSeries, destination: Path, carried: Collection[str]) -> None:
     """A hard link, so a partition file the save did not change is not copied. No write
     ever changes a stored file in place, so two records may share one inode; a filesystem
     that refuses the link gets a copy."""
@@ -472,7 +472,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         fresh = build_fresh_series_name()
         destination = build_series_directory(path, fresh)
         partitions.write_copy(destination)
-        _link_carried_files(held, destination, carried)
+        _write_carried_files(held, destination, carried)
         self._publish_series(path, build_unsplit_record(document, created_at), fresh)
         return True
 
