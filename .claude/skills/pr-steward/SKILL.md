@@ -4,6 +4,8 @@ description: Every hour, take the owner's PRs labelled PR Ready through one Code
 argument-hint: "[preflight|dry-run]"
 ---
 
+> Maintainers only: this skill needs the organisation's secrets and accounts.
+
 # PR Steward
 
 One run an hour, unattended, on `transition-zero/tz-ps-composer`. **The owner**

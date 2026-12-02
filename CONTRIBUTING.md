@@ -264,12 +264,39 @@ rather than for you:
 - **A `CLAUDE.md`** holds the rules, traps and constraints of the directory it sits in,
   the ones that no code, test, docstring or config file states. There are 18 of them.
 - **`.claude/skills/`** holds this repository's own procedures, each one a script and its
-  instructions: `stack` moves a stack's rungs, `epic` runs the epic process, `pr-steward`
-  takes a reviewed pull request to merge, and `nightly` triages issues. Each has tests,
-  which `make lint` runs.
+  instructions: `pr-steward` takes a reviewed pull request to merge, and `nightly` triages
+  issues. Each has tests, which `make lint` runs. Both are for maintainers only, because
+  they need the organisation's secrets.
 
 Neither is required reading to send a patch. Both are required reading before you change a
 convention, because the rule you are about to break is probably written in one of them.
+
+### For maintainers: the private Claude Code plugin
+
+The maintainers' `tz-skills` plugin holds `/tz-skills:stack`, which moves a stack's rungs,
+and `/tz-skills:epic`, which runs the epic process. It lives in a private repository, so
+the shared `.claude/settings.json` does not load it: Claude Code would show an error to
+everyone who cannot see that repository. A maintainer enables it once. Merge these two
+blocks into `~/.claude/settings.json`, or into `.claude/settings.local.json` in your
+checkout, and keep anything already there:
+
+```json
+{
+  "extraKnownMarketplaces": {
+    "tz": {
+      "source": {
+        "source": "github",
+        "repo": "transition-zero/tz-skills"
+      }
+    }
+  },
+  "enabledPlugins": {
+    "tz-skills@tz": true
+  }
+}
+```
+
+Git ignores `.claude/settings.local.json`, so it stays on your machine.
 
 ### Comments and docstrings
 

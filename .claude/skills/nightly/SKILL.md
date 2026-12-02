@@ -4,6 +4,8 @@ description: The nightly routine for tz-ps-composer — triage issues with type 
 argument-hint: "[preflight]"
 ---
 
+> Maintainers only: this skill needs the organisation's secrets and accounts.
+
 # Nightly
 
 One run a night, unattended, on `transition-zero/tz-ps-composer`. **The owner** is the

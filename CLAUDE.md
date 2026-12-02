@@ -64,8 +64,12 @@ filtering its output for `Failed` alone; check that the commit exists.
 - Keep cross-cutting changes (shared `.gitignore`, root CI, repo docs) at the root;
   keep stack-specific changes inside `backend/`, `frontend/` or `desktop/`.
 - Branch off `main`; open PRs against `main`.
-- **Move a stack's rungs with `/tz-skills:stack`**, which says which rungs are rebased
-  and which take their parent by merge.
+- **`/tz-skills:` commands are for maintainers only.** They come from a private plugin
+  that `CONTRIBUTING.md` says how to enable. A contributor outside the organisation
+  sends each change as a single PR off `main`, not as a stack, and describes a feature
+  larger than one PR in an issue, not as an epic.
+- **A maintainer moves a stack's rungs with `/tz-skills:stack`**, which says which rungs
+  are rebased and which take their parent by merge.
 - **Resolve a stack's conflicts yourself, and keep both sides.** The parent's side often
   carries a review fix the child never saw. Never settle a conflict with `-X theirs` or
   `-X ours`. Do not stop to ask unless both sides changed the same logic and keeping
@@ -84,7 +88,8 @@ filtering its output for `Failed` alone; check that the commit exists.
   stack once per round.
 - **Merge a stack bottom-up** as soon as a rung has a person's approval, at least one
   CodeRabbit review, green CI and no open threads, then move the next rung with
-  `/tz-skills:stack`. Work the stack as one queue until every rung is merged.
+  `/tz-skills:stack` (maintainers only). Work the stack as one queue until every rung is
+  merged.
 - **A broken intermediate revision in a stack is the author's call, not a reviewer's.**
   A reviewer will say that a rung which cannot import or type-check is unsafe whatever a
   descendant does. Do not act on that class of comment. The slicing of a stack belongs to
@@ -156,8 +161,9 @@ points at a deleted file is worse than no comment.
 
 ### A feature larger than one PR is an epic
 
-`/tz-skills:epic` runs the process. **Create no sub-issues until the owner approves the
-epic.**
+A maintainer runs the process with `/tz-skills:epic`. A contributor outside the
+organisation describes the feature in an issue instead. **Create no sub-issues until the
+owner approves the epic.**
 
 ## Capabilities
 
