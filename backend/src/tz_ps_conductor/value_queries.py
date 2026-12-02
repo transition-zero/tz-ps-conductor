@@ -204,10 +204,11 @@ def _find_aggregate_plan(
     """The plan that answers this request in storage, or None where the engine answers it.
 
     Only a request for one number takes the compiled path: the formula states its own
-    reduction, nothing is grouped and no window narrows the time axis. Anything else needs
-    the grid, so it keeps the cell limit and the one-at-a-time lock.
+    reduction, nothing is grouped, no window narrows the time axis and the query counts
+    nothing. Anything else needs the grid, so it keeps the cell limit and the one-at-a-time
+    lock. A count reads the components the grid holds, which one number does not carry.
     """
-    if query.group_by or query.time != TimeWindow():
+    if query.group_by or query.time != TimeWindow() or query.aggregate is Aggregate.COUNT:
         return None
     plan = build_aggregate_plan(expression, values)
     return None if isinstance(plan, UnsupportedPart) else plan
