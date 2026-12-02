@@ -20,7 +20,7 @@ on:
   workflow_call:
     inputs:
       os:
-        description: ubuntu-latest, windows-latest or macos-self-hosted
+        description: ubuntu-latest, windows-latest, macos-15 (a PR) or macos-self-hosted (the nightly)
         type: string
         required: true
       pythons:

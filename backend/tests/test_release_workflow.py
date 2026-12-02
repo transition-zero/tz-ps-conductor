@@ -612,9 +612,11 @@ def test_the_macos_app_is_left_out_only_when_a_caller_asks() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
     assert matrix == _compact(
-        "${{ fromJSON((github.event_name == 'push' || github.event_name == 'pull_request'"
+        "${{ fromJSON((github.event_name == 'push' || inputs.macos)"
+        ' && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
+        " || github.event_name == 'pull_request'"
         " && github.event.pull_request.head.repo.full_name == github.repository"
-        ' || inputs.macos) && \'["windows-latest", "ubuntu-22.04", "macos-self-hosted"]\''
+        ' && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )
 
@@ -802,6 +804,31 @@ def test_a_nightly_builds_the_macos_app_whenever_the_self_hosted_mac_is_online()
     assert offline.split()[:2] == ["exit", "1"]
 
 
+def test_every_mac_check_lists_the_organisations_runners() -> None:
+    # The Mac is an organisation runner, which the repository's own runners list leaves out.
+    nightly = _load("nightly-release.yml")["jobs"]["mac"]["steps"]
+    desktop = _load("desktop.yml")["jobs"]["mac-runner"]["steps"]
+
+    for step in [*nightly, *desktop]:
+        if "actions/runners" in step.get("run", ""):
+            assert '"orgs/$GITHUB_REPOSITORY_OWNER/actions/runners"' in step["run"]
+            assert '"repos/$GITHUB_REPOSITORY/actions/runners"' not in step["run"]
+    assert sum("actions/runners" in step.get("run", "") for step in [*nightly, *desktop]) == 2
+
+
+def test_no_pull_request_asks_for_the_self_hosted_mac() -> None:
+    # The Mac's runner group admits only workflows running from main, so a PR job that asks
+    # for it would queue until it times out.
+    frontend = _compact(_load("frontend.yml")["jobs"]["check"]["strategy"]["matrix"]["os"])
+    backend = _test_legs(_load("backend.yml")["jobs"])
+    desktop = _compact(_package_job()["strategy"]["matrix"]["os"])
+    pull_request_branch = desktop.split("github.event_name=='pull_request'", 1)[1]
+
+    assert "macos-self-hosted" not in frontend
+    assert "macos-self-hosted" not in backend.values()
+    assert "macos-self-hosted" not in pull_request_branch
+
+
 _BACKEND_TESTS = "./.github/workflows/backend-tests.yml"
 
 
@@ -862,9 +889,7 @@ def test_a_failing_night_files_its_issue_only_from_a_real_run_on_main_that_ran()
     )
 
 
-@pytest.mark.parametrize(
-    ("label", "os"), [("windows", "windows-latest"), ("macos", "macos-self-hosted")]
-)
+@pytest.mark.parametrize(("label", "os"), [("windows", "windows-latest"), ("macos", "macos-15")])
 def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
     label: str, os: str
 ) -> None:

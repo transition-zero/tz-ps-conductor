@@ -441,7 +441,7 @@ Python the backend supports (3.13), only when it touches `backend/` or `contract
 Calliope tests run in a shard of their own on that leg alone; every other leg installs no
 Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gate the
 nightly release. A PR from this repository labelled `windows` or `macos` also runs the
-backend's tests on Windows or on the self-hosted Mac, with 3.13 and without Calliope.
+backend's tests on Windows or on GitHub's macOS runner, with 3.13 and without Calliope.
 
 ## Releases
 
