@@ -17,7 +17,6 @@ from tz_ps_datawarehouse import (
     SolveResult,
     VersionNotFoundError,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -60,9 +59,9 @@ COAL_MAX = SeriesIdentity("Generator", "coal", "p_max_pu")
 
 CAPABLE = frozenset({"p", "p_max_pu"})
 
-LONG = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
-"""One value longer than the limit, so a version keeps each series apart from its
-document."""
+LONG = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up. A version keeps every series apart from its document, whatever its length."""
 
 
 def _parameter_type(name: str, *, is_output: bool) -> ParameterType:

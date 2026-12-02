@@ -17,7 +17,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_version_to_write,
     parse_stored_network,
 )
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import (
     ComponentKey,
@@ -106,17 +105,29 @@ def _network(*parameters: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+_LONG_LENGTH = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up."""
+
+
 def _long() -> tuple[float, ...]:
-    return tuple(float(index) for index in range(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1))
+    return tuple(float(index) for index in range(_LONG_LENGTH))
 
 
 def _short() -> tuple[float, ...]:
     return (0.1, 0.2, 0.3)
 
 
+_KEEPS_A_SHORT_SERIES = 512
+"""An inline limit a deployment may set. The default keeps no series in the document, so a
+test of the inline form names the limit it needs."""
+
+
 class TestSplitting:
     def test_a_short_series_keeps_its_numbers_in_the_document(self) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
+        version_to_write = build_version_to_write(
+            _network(_parameter("p_max_pu", _short())), _KEEPS_A_SHORT_SERIES
+        )
 
         held = version_to_write.document["parameters"][0]
         assert held["values"] == [0.1, 0.2, 0.3]
@@ -256,7 +267,9 @@ class TestPartitions:
         ]
 
     def test_no_partitions_when_nothing_is_long(self, dataset: StoredSeries) -> None:
-        version_to_write = build_version_to_write(_network(_parameter("p_max_pu", _short())))
+        version_to_write = build_version_to_write(
+            _network(_parameter("p_max_pu", _short())), _KEEPS_A_SHORT_SERIES
+        )
 
         dataset.write(version_to_write.series_values)
 
@@ -268,16 +281,22 @@ class TestPartitions:
         assert dataset.read() == {}
 
 
-@pytest.mark.parametrize(
-    "length", [DEFAULT_MAX_INLINE_SERIES_LENGTH, DEFAULT_MAX_INLINE_SERIES_LENGTH + 1]
-)
+@pytest.mark.parametrize("length", [_KEEPS_A_SHORT_SERIES, _KEEPS_A_SHORT_SERIES + 1])
 def test_the_threshold_is_where_the_form_changes(length: int) -> None:
     values = tuple(float(index) for index in range(length))
 
-    version_to_write = build_version_to_write(_network(_parameter("p", values)))
+    version_to_write = build_version_to_write(
+        _network(_parameter("p", values)), _KEEPS_A_SHORT_SERIES
+    )
 
-    expected = "inline" if length <= DEFAULT_MAX_INLINE_SERIES_LENGTH else "parquet"
+    expected = "inline" if length <= _KEEPS_A_SHORT_SERIES else "parquet"
     assert version_to_write.document["parameters"][0]["form"] == expected
+
+
+def test_the_default_threshold_keeps_no_series_in_the_document() -> None:
+    version_to_write = build_version_to_write(_network(_parameter("p", _short())))
+
+    assert version_to_write.document["parameters"][0]["form"] == "parquet"
 
 
 class TestTheRoundTripAnAdapterMakes:
@@ -307,8 +326,7 @@ class TestTheRoundTripAnAdapterMakes:
     def test_every_value_of_several_series_is_written_as_given(self, dataset: StoredSeries) -> None:
         # Arrange
         series_values = {
-            SeriesIdentity(*identity): np.arange(DEFAULT_MAX_INLINE_SERIES_LENGTH + 1.0) / 7
-            - offset
+            SeriesIdentity(*identity): np.arange(float(_LONG_LENGTH)) / 7 - offset
             for offset, identity in enumerate(
                 [
                     ("Generator", "gas", "p_max_pu"),
@@ -448,10 +466,13 @@ class TestAgainstWhatANetworkActuallySerialises:
         generator.set_parameter(Parameter(attribute="p", values=values), check_capability=False)
         return network
 
-    def _split(self, values: tuple[float, ...]) -> VersionToWrite:
+    def _split(
+        self, values: tuple[float, ...], max_inline_length: int | None = None
+    ) -> VersionToWrite:
         network = self._network_with(values)
         return build_version_to_write(
             network.serialize_with_series_lengths(),
+            max_inline_length,
             series_values=dict(network.iterate_series_values()),
         )
 
@@ -466,7 +487,7 @@ class TestAgainstWhatANetworkActuallySerialises:
         assert version_to_write.series_values[_GAS_P] is held[_GAS_P]
 
     def test_a_real_short_series_stays_inline(self) -> None:
-        version_to_write = self._split(_short())
+        version_to_write = self._split(_short(), _KEEPS_A_SHORT_SERIES)
 
         assert version_to_write.document["parameters"][0] == {
             "component_type": "Generator",
@@ -478,7 +499,7 @@ class TestAgainstWhatANetworkActuallySerialises:
         assert version_to_write.series_values == {}
 
     def test_a_real_short_series_spells_a_non_finite_number_as_a_string(self) -> None:
-        version_to_write = self._split((math.nan, math.inf, -math.inf))
+        version_to_write = self._split((math.nan, math.inf, -math.inf), _KEEPS_A_SHORT_SERIES)
 
         held = version_to_write.document["parameters"][0]["values"]
         assert held == ["NaN", "Infinity", "-Infinity"]

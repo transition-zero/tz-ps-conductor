@@ -519,7 +519,9 @@ class _Warehouses(NamedTuple):
 
     writes_series_inline: bool = True
     """False for a backend whose stored document holds every series apart, as its length,
-    however short."""
+    however short. Every backend here does, because ``max_inline_series_length`` keeps
+    none by default; a deployment that raises it keeps a short series in the document, which
+    ``test_series_codec`` covers."""
 
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
@@ -556,6 +558,7 @@ def _json_warehouses(root: Path) -> _Warehouses:
         projects,
         workflows,
         keeps_every_version=False,
+        writes_series_inline=False,
         records_a_rename_version=False,
         open_projects_again=partial(
             _open_projects, _build_file_storage(root, WarehouseKind.NON_VERSIONED)
@@ -603,6 +606,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         projects,
         workflows,
         keeps_every_version=True,
+        writes_series_inline=False,
         records_a_rename_version=True,
         open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
         corrupt_a_network=partial(_corrupt_a_git_network, root),

@@ -188,6 +188,9 @@ class _Lengths:
     def read_lengths(self) -> dict[Any, int]:
         return dict(self._lengths)
 
+    def read_incomplete_series(self) -> dict[Any, Any]:
+        return {}
+
     def read_values(self, identities: Any) -> dict[Any, FloatArray]:
         return {identity: build_float_array([1.0, 2.0]) for identity in identities}
 

@@ -10,7 +10,6 @@ from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
-from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -44,7 +43,9 @@ GAS_MIN = SeriesIdentity("Generator", "gas", "p_min_pu")
 
 WIND_MAX = SeriesIdentity("Generator", "wind", "p_max_pu")
 
-LONG = DEFAULT_MAX_INLINE_SERIES_LENGTH + 1
+LONG = 513
+"""More values than a test can read at a glance, so a write that reorders or truncates one
+shows up. A version keeps every series apart from its document, whatever its length."""
 
 SHORT = 2
 """``gas.p_min_pu`` is this long whatever the axis, so a window that starts here leaves
