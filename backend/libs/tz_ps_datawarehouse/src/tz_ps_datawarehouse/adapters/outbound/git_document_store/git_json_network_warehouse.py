@@ -441,10 +441,10 @@ def _find_step_the_mirror_keeps(
     return step if parent_sha is None else None
 
 
-def _fills_results(save: _Save) -> bool:
+def _holds_results(save: _Save) -> bool:
     """Whether this write brings the results a result figure reads. A save that keeps the
-    parent's partitions brings none: its results and its result figures are the parent's,
-    which its document already carries."""
+    parent's partitions brings none of its own: only a derived values change also keeps the
+    parent's results, and every other such save cleared them."""
     return save.status == NetworkStatus.SUCCEEDED.value and not save.keeps_parent_partitions
 
 
@@ -712,13 +712,17 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             kept_timesteps=save.kept_timesteps,
             sources=save.series_sources,
         )
+        run_values = save.run_values
         document = build_document_with_figures(
             save.document,
-            read_series=series.read,
-            read_run_values=lambda query: read_run_value_table(
-                save.run_values, save.document, query, self._limits
-            ),
-            fills_results=_fills_results(save),
+            # A save that keeps the parent's partitions carries no reader for them, so it
+            # reads no series: without this a figure over one would take the framework
+            # default and store a wrong number.
+            read_series=None if save.keeps_parent_partitions else series.read,
+            read_run_values=None
+            if run_values is None
+            else lambda query: read_run_value_table(run_values, save.document, query, self._limits),
+            fills_results=_holds_results(save),
         )
         return replace(save, document=document)
 

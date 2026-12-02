@@ -267,7 +267,7 @@ class _NewVersion:
         return None
 
 
-def _fills_results(document: Mapping[str, Any]) -> bool:
+def _holds_results(document: Mapping[str, Any]) -> bool:
     """Whether this write brings the results a result figure reads."""
     return str(document.get("status")) == NetworkStatus.SUCCEEDED.value
 
@@ -619,7 +619,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 sources=new.series_sources,
             ),
             run_values=None,
-            fills_results=_fills_results(document),
+            fills_results=_holds_results(document),
         )
         self._write_document(
             path,
@@ -639,12 +639,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         payload = StoredNetwork.payload_in(path)
         document = self._build_document_for_write(payload, path, new)
         if self._can_keep_held_partitions(payload, path, new, document):
-            # It keeps the parent's partitions, its run values and its result figures, so
-            # the hook works out its input figures alone.
+            # It keeps the parent's partitions, so the hook works out its input figures
+            # alone. Only a derived values change also keeps the parent's run values and
+            # its result figures; every other such save cleared the results.
             document = self._build_document_with_figures(
                 WrittenSeries(document, carried_from=self._build_stored_series(payload, path)),
                 run_values=None,
                 fills_results=False,
+                # The series this version keeps in place are the parent's, and no reader
+                # here reaches them: a figure over one would take the framework default.
+                reads_series=False,
             )
             self._write_document_onto_held_partitions(
                 path,
@@ -666,7 +670,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                     sources=new.series_sources,
                 ),
                 run_values=new.run_values,
-                fills_results=_fills_results(document),
+                fills_results=_holds_results(document),
             )
             self._write_document(
                 path,
@@ -940,7 +944,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         figures = build_figure_metadata(
             document,
             read_series=series.read,
-            read_run_values=lambda query: read_run_value_table(None, document, query, self._limits),
+            read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
         )
         if not figures:
@@ -956,6 +960,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         *,
         run_values: StoredObject | Path | None,
         fills_results: bool,
+        reads_series: bool = True,
     ) -> dict[str, Any]:
         """``series.document`` with each figure this write can fill in its metadata. The
         run values are copied out first, because a measure is read from a file."""
@@ -964,8 +969,10 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             copied = held if copy_run_values(run_values, held) else None
             return build_document_with_figures(
                 series.document,
-                read_series=series.read,
-                read_run_values=lambda query: read_run_value_table(
+                read_series=series.read if reads_series else None,
+                read_run_values=None
+                if copied is None
+                else lambda query: read_run_value_table(
                     copied, series.document, query, self._limits
                 ),
                 fills_results=fills_results,

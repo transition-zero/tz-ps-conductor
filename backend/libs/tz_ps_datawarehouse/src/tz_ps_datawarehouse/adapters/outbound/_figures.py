@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -81,12 +82,17 @@ class StoredFigure:
 
     def encode(self) -> str:
         return json.dumps(
-            {"value": self.value, "held_cells": self.held_cells, "hash": self.expression_hash},
+            {
+                "value": self.value,
+                "held_cells": self.held_cells,
+                "hash": self.expression_hash,
+                "rows": None,
+            },
             allow_nan=False,
         )
 
     @classmethod
-    def decode(cls, text: str) -> StoredFigure | None:
+    def parse(cls, text: str) -> StoredFigure | None:
         """None for text no release of this code wrote, so a reader shows a dash rather
         than failing on a value another version of the shape left behind."""
         try:
@@ -170,7 +176,7 @@ def build_figure_metadata(
         has_series=read_series is not None,
         has_measures=read_run_values is not None,
     )
-    counts = _count_components(document)
+    counts = _calculate_component_counts(document)
     steps = len(document.get(_TIMESTEPS) or ())
     built: dict[str, str] = {}
     for figure in wanted:
@@ -187,7 +193,7 @@ def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
     held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
     if not isinstance(held, str):
         return False
-    stored = StoredFigure.decode(held)
+    stored = StoredFigure.parse(held)
     return stored is not None and stored.expression_hash == figure.hash_expression()
 
 
@@ -275,10 +281,16 @@ def _calculate_stored_figure(
         return StoredFigure(None, 0, digest)
     if not bool(cells.is_held[0][0]):
         return StoredFigure(None, answer.held_cells, digest)
-    return StoredFigure(float(cells.values[0][0]), answer.held_cells, digest)
+    value = float(cells.values[0][0])
+    if not math.isfinite(value):
+        # JSON holds no infinity, and `encode` runs outside the refusal below, so a
+        # non-finite value here would fail the whole version write.
+        logger.warning("figure %r answers %s, which no stored figure holds", figure.name, value)
+        return StoredFigure(None, 0, digest)
+    return StoredFigure(value, answer.held_cells, digest)
 
 
-def _count_components(document: Mapping[str, Any]) -> dict[str, int]:
+def _calculate_component_counts(document: Mapping[str, Any]) -> dict[str, int]:
     counts: dict[str, int] = {}
     for component_type, _ in list_component_keys(document):
         counts[component_type] = counts.get(component_type, 0) + 1

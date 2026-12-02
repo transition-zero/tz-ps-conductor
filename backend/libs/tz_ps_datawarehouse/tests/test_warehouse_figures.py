@@ -1,8 +1,7 @@
 """Each write stores the figures its framework provides, against each adapter (#2801).
 
-The figures this repository ships are declared in `tz_ps_expressions`, and rung 1 of the
-epic holds their own tests. These tests declare three of their own over PyPSA's component
-types, so they hold the hook's behaviour rather than today's registry.
+These tests declare figures of their own over PyPSA's component types, so they hold the
+hook's behaviour rather than the registry this repository happens to ship.
 """
 
 from __future__ import annotations
@@ -11,6 +10,7 @@ import json
 from collections.abc import Iterator
 from typing import Any
 
+import numpy as np
 import pytest
 
 # Registers the framework the components and the expressions below need.
@@ -26,7 +26,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _figures
 from tz_ps_datawarehouse.adapters.outbound._figures import build_figure_key
-from tz_ps_expressions import Figure
+from tz_ps_expressions import Figure, FigureAnswer
 from tz_ps_models import (
     Aggregate,
     ComponentModel,
@@ -39,6 +39,7 @@ from tz_ps_models import (
     SeriesIdentity,
     ValueKind,
 )
+from tz_ps_models.expressions import Cells
 from tz_ps_ports import StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
@@ -77,6 +78,14 @@ BY_CARRIER = Figure(
     aggregate=Aggregate.SUM,
 )
 
+SUPPLIED = Figure(
+    name="supplied",
+    expression="sum(supply(Generator))",
+    unit="MWh",
+    frameworks=frozenset({FRAMEWORK}),
+    is_result_figure=True,
+)
+
 DECLARED = (CAPACITY, DISPATCH, AVAILABILITY)
 
 
@@ -102,7 +111,9 @@ def _build_network(*, count: int, is_solved: bool, capacity: float = 50.0) -> Ne
     generator = _build_generator()
     network.add_or_replace(generator)
     generator.set_parameter(
-        Parameter(attribute="p_max_pu", values=tuple(1.0 for _ in range(count))),
+        # Not PyPSA's default of 1, so a figure over it answers another number when the
+        # write reads no series and the engine falls back to that default.
+        Parameter(attribute="p_max_pu", values=tuple(0.5 for _ in range(count))),
         check_capability=False,
     )
     generator.set_parameter(
@@ -159,7 +170,7 @@ class TestTheWriteThatStoresAFigure:
         assert sorted(stored) == ["availability", "capacity", "dispatch"]
         assert stored["capacity"]["value"] == 50.0
         assert stored["dispatch"]["value"] == 2.0 * count
-        assert stored["availability"]["value"] == float(count)
+        assert stored["availability"]["value"] == 0.5 * count
 
     def test_a_figure_carries_the_hash_of_the_expression_it_was_worked_out_from(
         self, warehouse: NetworkWarehouse
@@ -236,14 +247,19 @@ class TestTheWriteThatStoresAFigure:
         # Assert
         assert _read_figures(warehouse)["dispatch"]["value"] == 2.0 * count
 
-    def test_a_snapshot_weightings_change_keeps_the_input_figure_answering(
+    def test_a_snapshot_weightings_change_leaves_a_figure_over_a_kept_series(
         self, warehouse: NetworkWarehouse
     ) -> None:
+        """No write reads the series its version keeps in place, so a figure over one is
+        left for the filling job. The fixture's series is not the framework default, so a
+        write that answered from that default would store a number here."""
         # Act
         warehouse.update(KEY, SnapshotWeightingsChange({"generators": (2.0,)}), "weightings")
 
         # Assert
-        assert _read_figures(warehouse)["capacity"]["value"] == 50.0
+        stored = _read_figures(warehouse)
+        assert stored["capacity"]["value"] == 50.0
+        assert stored["availability"]["value"] is None
 
     def test_a_figure_above_the_cell_limit_stores_no_value_and_the_write_succeeds(
         self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch, count: int
@@ -261,6 +277,7 @@ class TestTheWriteThatStoresAFigure:
             "value": None,
             "held_cells": 0,
             "hash": CAPACITY.hash_expression(),
+            "rows": None,
         }
 
     def test_a_figure_the_engine_refuses_stores_no_value_and_the_write_succeeds(
@@ -295,7 +312,7 @@ class TestTheWriteThatStoresAFigure:
     def test_a_grouped_figure_is_not_stored_yet(
         self, warehouse: NetworkWarehouse, declared: list[Figure]
     ) -> None:
-        """Part 4 of the epic stores a grouped figure; this write leaves it out rather
+        """This write stores no grouped figure, and leaves it out rather
         than storing a scalar for it."""
         # Arrange
         declared.append(BY_CARRIER)
@@ -305,6 +322,48 @@ class TestTheWriteThatStoresAFigure:
 
         # Assert
         assert build_figure_key(BY_CARRIER.name) not in _read_metadata_keys(warehouse)
+
+    def test_a_solved_write_with_no_run_values_leaves_a_figure_over_a_measure(
+        self,
+        networks: NetworkWarehouse,
+        projects: ProjectWarehouse,
+        declared: list[Figure],
+        count: int,
+    ) -> None:
+        """A write that holds no run values reads no measure, so the figure is left for the
+        filling job (decision 24). An empty measure table would otherwise sum to a held
+        zero and store it under the current hash, which the filling job never revisits."""
+        # Arrange
+        declared.append(SUPPLIED)
+        projects.create(ProjectModel(name=KEY.project))
+
+        # Act
+        networks.add(_build_network(count=count, is_solved=True), "create network")
+
+        # Assert
+        stored = _read_figures(networks)["supplied"]
+        assert stored["value"] is None
+        assert stored["held_cells"] == 0
+
+    def test_a_figure_that_answers_infinity_stores_no_value_and_the_write_succeeds(
+        self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """JSON holds no infinity, and the encode runs outside the refusal, so an unguarded
+        non-finite answer would fail the whole version write."""
+        # Arrange
+        monkeypatch.setattr(_figures, "calculate_figure", _answer_infinity)
+
+        # Act
+        info = warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
+
+        # Assert
+        assert info.status is NetworkStatus.NOT_RUN
+        assert _read_figures(warehouse)["capacity"] == {
+            "value": None,
+            "held_cells": 0,
+            "hash": CAPACITY.hash_expression(),
+            "rows": None,
+        }
 
     def test_a_series_write_moves_a_figure_that_reads_that_series(
         self, warehouse: NetworkWarehouse, count: int, reads_a_series_at_a_write: bool
@@ -322,6 +381,20 @@ class TestTheWriteThatStoresAFigure:
         # Assert
         stored = _read_figures(warehouse)["availability"]
         assert stored["value"] == (2.0 * count if reads_a_series_at_a_write else None)
+
+
+def _answer_infinity(expression: Any, source: Any, framework: str) -> FigureAnswer:
+    """One held cell holding infinity, as a figure over an unbounded value answers."""
+    return FigureAnswer(
+        Cells(
+            np.array([[float("inf")]]),
+            np.array([[True]]),
+            None,
+            (),
+            has_time=False,
+        ),
+        1,
+    )
 
 
 def _build_capacity_change(capacity: float) -> ComponentsChange:

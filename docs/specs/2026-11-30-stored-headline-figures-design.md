@@ -705,6 +705,22 @@ and a preset is a separate feature.
   filling job alike. Until #2800 merges, that figure stores "not worked out" on a network of
   that size.
 - **Decision 2's read-set comparison,** sized in the hook's section above.
+- **A figure over the series its version keeps in place.** A save that keeps the parent's
+  partitions carries no reader for them, so such a figure is stored as not worked out and
+  the filling job answers it. The git adapter would have to extract the parent commit's
+  partitions, and the JSON adapter to read the parent's directory, which neither does at a
+  write. `test_a_snapshot_weightings_change_leaves_a_figure_over_a_kept_series` holds the
+  behaviour on every backend. Size: about 60 lines in each document adapter.
+- **A built-in that reads no measure.** `has_a_measure_read` counts every measure and every
+  built-in, and `curtailment` is a built-in that works its answer out from the version's own
+  series. So a write that holds the series but no run values stores "not worked out" for it,
+  and the filling job answers it. Narrowing the predicate needs a fact for each built-in,
+  recorded where the built-in is declared, and getting it wrong stores a number worked out
+  from a measure that read nothing. The safe answer is the one in place. Size: one field on
+  `Measure`, its three built-in declarations and the predicate: about 30 lines.
+- **`calculate_figure` reports the held cells of the last reduction to finish,** not the
+  outermost one, so `sum(A) + sum(B)` counts only `B`. No figure of that shape is declared.
+  Size: about 20 lines in `evaluation.py` and a test.
 - **`build_version_values` answers None, and the verb table gives `build_` no absent
   case.** The name and the behaviour predate the move of decision 20, and that move
   changed neither. Four callers turn the None into a message that says the framework

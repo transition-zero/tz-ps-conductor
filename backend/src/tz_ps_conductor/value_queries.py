@@ -103,7 +103,7 @@ def read_grouped_values(
     selection = _find_selection(expression)
     measure = _find_plain_measure(expression, query, selection, record, shape)
     if measure is None:
-        validate_cell_count(_count_cells(expression, values, record))
+        validate_cell_count(_calculate_cell_count(expression, values, record))
     # A read by time step builds a component × time grid wherever it is grouped.
     is_gridded = measure is None or _is_read_by_step(measure, query)
     with evaluation_lock if is_gridded else nullcontext():
@@ -282,7 +282,7 @@ def _read_measure_groups(
     timestep_count = len(record.timesteps)
     filters: dict[str, frozenset[str]] = {}
     if selection is None:
-        matched = _count_components(measure, record)
+        matched = _calculate_component_counts(measure, record)
     else:
         names = values.list_matches(selection)
         matched = len(names)
@@ -371,7 +371,9 @@ def _read_key_or_default(
     return None if parameter is None or parameter.default is None else str(parameter.default)
 
 
-def _count_cells(expression: Expression, values: VersionValues, record: NetworkRecord) -> int:
+def _calculate_cell_count(
+    expression: Expression, values: VersionValues, record: NetworkRecord
+) -> int:
     return calculate_cell_count(
         expression,
         values,
@@ -380,7 +382,7 @@ def _count_cells(expression: Expression, values: VersionValues, record: NetworkR
     )
 
 
-def _count_components(measure: Measure, record: NetworkRecord) -> int:
+def _calculate_component_counts(measure: Measure, record: NetworkRecord) -> int:
     return sum(record.component_counts[held] for held in _list_component_types(measure, record))
 
 

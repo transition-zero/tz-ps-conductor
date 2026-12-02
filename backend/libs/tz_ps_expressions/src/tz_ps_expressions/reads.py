@@ -21,7 +21,11 @@ def has_a_series_read(expression: Expression, source: ValueSource) -> bool:
 
 
 def has_a_measure_read(expression: Expression) -> bool:
-    """Whether it calls a measure or a built-in, each of which reads a run's values."""
+    """Whether it calls a measure or a built-in. A built-in that works its answer out from
+    the version's own series, as ``curtailment`` does, is counted too: a caller that cannot
+    read a run's values then stores no number for it, which the filling job answers later.
+    Counting it the other way would store a number worked out from a measure that read
+    nothing."""
     return any(
         find_measure(call.function) is not None or find_built_in(call.function) is not None
         for call in iterate_calls(expression)
