@@ -22,6 +22,7 @@ shared, repo-wide snapshot on every write.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
 import os
@@ -1346,6 +1347,9 @@ def _extract_blobs(root: Path, commit_sha: str, entries: Sequence[tuple[str, Pat
             " ".join(_BATCH),
         )
         is_whole = _write_each_blob(process.stdin, process.stdout, commit_sha, entries)
+        # The input pipe is closed above, and dropping it keeps the context manager from
+        # closing it again: a git that has exited makes that second close raise.
+        process.stdin = None
         stderr = process.stderr.read() if process.stderr is not None else b""
     _raise_when_git_failed(_BATCH, process.returncode, stderr)
     if not is_whole:
@@ -1368,9 +1372,11 @@ def _write_each_blob(
             sink.flush()
             if not _write_one_blob(source, destination, entry_name):
                 return False
-        sink.close()
     except BrokenPipeError:
         return False
+    finally:
+        with contextlib.suppress(BrokenPipeError):
+            sink.close()
     return True
 
 
