@@ -14,6 +14,7 @@ from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import (
+    AsyncDashboardWarehouse,
     AsyncDurableRunStore,
     AsyncExecutorHeartbeatStore,
     AsyncExportStore,
@@ -22,6 +23,7 @@ from tz_ps_datawarehouse import (
     AsyncProjectWarehouse,
     AsyncWorkflowRunStore,
     AsyncWorkflowWarehouse,
+    DashboardWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -58,6 +60,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import 
     PostgresqlWorkflowRunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
+    SyncDashboardWarehouse,
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
     SyncExportStore,
@@ -68,6 +71,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+    ThreadedDashboardWarehouse,
     ThreadedDurableRunStore,
     ThreadedExportStore,
     ThreadedImportStore,
@@ -634,6 +638,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
     (WorkflowWarehouse, AsyncWorkflowWarehouse),
+    (DashboardWarehouse, AsyncDashboardWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
@@ -645,10 +650,12 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
     (SyncWorkflowWarehouse, WorkflowWarehouse),
+    (SyncDashboardWarehouse, DashboardWarehouse),
     (SyncDurableRunStore, DurableRunStore),
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
     (ThreadedWorkflowWarehouse, AsyncWorkflowWarehouse),
+    (ThreadedDashboardWarehouse, AsyncDashboardWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),

@@ -10,11 +10,18 @@ import logging
 
 from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseBackend
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
+from tz_ps_datawarehouse.dashboard_warehouse import (
+    AsyncDashboardWarehouse,
+    DashboardGuard,
+    DashboardsChange,
+    DashboardWarehouse,
+)
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
+    DashboardChangedError,
     DuplicateWarehouseKindError,
     EmptyIdempotencyKeyError,
     ExportNotFoundError,
@@ -116,6 +123,11 @@ from tz_ps_datawarehouse.workflow_warehouse import AsyncWorkflowWarehouse, Workf
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "AsyncDashboardWarehouse",
+    "DashboardChangedError",
+    "DashboardGuard",
+    "DashboardWarehouse",
+    "DashboardsChange",
     # config
     "StorageConfig",
     "WarehouseKind",

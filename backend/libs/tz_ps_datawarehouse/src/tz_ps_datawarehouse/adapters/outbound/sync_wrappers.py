@@ -9,6 +9,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
+    Dashboard,
     ExportOutcome,
     ExportRequest,
     ExportStatus,
@@ -66,6 +67,11 @@ from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
+from tz_ps_datawarehouse.dashboard_warehouse import (
+    AsyncDashboardWarehouse,
+    DashboardGuard,
+    DashboardsChange,
+)
 from tz_ps_datawarehouse.export_store import AsyncExportStore
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore
@@ -700,6 +706,27 @@ class SyncExecutorHeartbeatStore:
 
     def discard_beats_before(self, before: float) -> None:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
+
+
+class SyncDashboardWarehouse:
+    def __init__(self, dashboards: AsyncDashboardWarehouse, loop_thread: EventLoopThread) -> None:
+        self._dashboards = dashboards
+        self._loop_thread = loop_thread
+
+    def find(self, key: NetworkKey) -> Sequence[Dashboard] | None:
+        return self._loop_thread.run_until_complete(self._dashboards.find(key))
+
+    def save(
+        self,
+        key: NetworkKey,
+        change: DashboardsChange,
+        *,
+        seed: Sequence[Dashboard],
+        guard: DashboardGuard | None = None,
+    ) -> Sequence[Dashboard]:
+        return self._loop_thread.run_until_complete(
+            self._dashboards.save(key, change, seed=seed, guard=guard)
+        )
 
 
 class SyncWorkflowWarehouse:

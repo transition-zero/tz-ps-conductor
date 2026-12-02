@@ -10,6 +10,7 @@ from tz_ps_models import (
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
+    Dashboard,
     ExportOutcome,
     ExportRequest,
     ExportStatus,
@@ -61,6 +62,11 @@ from tz_ps_models import (
 from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.dashboard_warehouse import (
+    DashboardGuard,
+    DashboardsChange,
+    DashboardWarehouse,
+)
 from tz_ps_datawarehouse.export_store import ExportStore
 from tz_ps_datawarehouse.import_store import ImportStore
 from tz_ps_datawarehouse.run_store import DurableRunStore, RunFilter, RunRequest, RunSubmission
@@ -563,6 +569,24 @@ class ThreadedExportStore:
 
     async def record_outcome(self, export_id: str, outcome: ExportOutcome) -> RecordResult:
         return await to_thread(self._store.record_outcome, export_id, outcome)
+
+
+class ThreadedDashboardWarehouse:
+    def __init__(self, dashboards: DashboardWarehouse) -> None:
+        self._dashboards = dashboards
+
+    async def find(self, key: NetworkKey) -> Sequence[Dashboard] | None:
+        return await to_thread(self._dashboards.find, key)
+
+    async def save(
+        self,
+        key: NetworkKey,
+        change: DashboardsChange,
+        *,
+        seed: Sequence[Dashboard],
+        guard: DashboardGuard | None = None,
+    ) -> Sequence[Dashboard]:
+        return await to_thread(self._dashboards.save, key, change, seed=seed, guard=guard)
 
 
 class ThreadedWorkflowWarehouse:

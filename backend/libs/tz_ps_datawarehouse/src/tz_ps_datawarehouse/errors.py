@@ -117,6 +117,21 @@ class WorkflowChangedError(RuntimeError):
         self.found = found
 
 
+class DashboardChangedError(RuntimeError):
+    """Raised when a dashboard moved on between the read a save derived from and the save
+    itself. Not a KeyError, as ``VersionConflictError`` is not."""
+
+    def __init__(self, key: NetworkKey, dashboard_id: str, expected: str, found: str) -> None:
+        super().__init__(
+            f"the dashboard {dashboard_id!r} of the network {key.name!r} changed after "
+            f"revision {expected!r} was read; it is now at revision {found!r}"
+        )
+        self.key = key
+        self.dashboard_id = dashboard_id
+        self.expected = expected
+        self.found = found
+
+
 def _build_workflow_changed_detail(key: WorkflowKey, expected: VersionId, found: VersionId) -> str:
     """``VersionId.LATEST`` names no version a caller read, so the stale-version wording
     would tell a person to reload a workflow nobody changed."""
