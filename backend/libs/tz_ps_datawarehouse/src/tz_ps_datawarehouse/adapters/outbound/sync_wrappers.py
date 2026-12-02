@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Collection, Sequence
 from datetime import datetime
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -79,6 +80,7 @@ from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     ComponentsChange,
+    ExpressionAggregate,
     SeriesChange,
     SeriesWriteResult,
     VersionContent,
@@ -255,6 +257,13 @@ class SyncNetworkWarehouse:
             self._networks.read_series_aggregates(
                 key, aggregates, version_id=version_id, selection=selection
             )
+        )
+
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        return self._loop_thread.run_until_complete(
+            self._networks.read_expression_aggregate(key, plan, version_id=version_id)
         )
 
     def write_output_series(

@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -14,6 +22,7 @@ from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from tz_ps_expression_sql import AggregatePlan, build_series_components
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -61,6 +70,9 @@ from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -97,6 +109,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
+    read_expression_aggregate,
     write_handover_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
@@ -183,6 +196,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     SeriesChange,
     SeriesWriteResult,
@@ -569,6 +583,29 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         return await self._write_selected_series(
             key, target, version_id, selection, are_outputs=False
         )
+
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """The arrays are unnested in the attached database, so none of a stored number
+        becomes a Python object. This warehouse keeps no measure, so a plan that names one
+        is refused rather than answered as a formula holding no cell, after the read that
+        says whether the network and the version are there at all."""
+        rows = await self._read_series_rows(key, version_id, None)
+        if any(leaf.is_measure for leaf in plan.stored):
+            raise_logged(logger, RunValuesNotKeptError(key))
+        wanted = build_series_components(plan)
+        selected = [
+            row.row_id
+            for row in (*rows.list_series(are_outputs=False), *rows.list_series(are_outputs=True))
+            if _is_read_by(wanted, _build_series_identity(row))
+        ]
+        answer = await asyncio.to_thread(
+            read_expression_aggregate, self._attachment, plan, selected
+        )
+        await self._validate_still_held(key, rows.found)
+        validate_no_zero_divisor(plan, answer)
+        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
 
     async def write_output_series(
         self,
@@ -1491,3 +1528,11 @@ async def _create_first_version(
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()
+
+
+def _is_read_by(wanted: Mapping[tuple[str, str], frozenset[str]], identity: SeriesIdentity) -> bool:
+    """Whether a leaf of the plan reads this series, by its component as well as its type
+    and attribute. The component matters here: a formula over one generator of thousands
+    would otherwise send the database every generator's array to answer over one."""
+    names = wanted.get((identity.component_type.strip().lower(), identity.attribute))
+    return names is not None and identity.component_name in names

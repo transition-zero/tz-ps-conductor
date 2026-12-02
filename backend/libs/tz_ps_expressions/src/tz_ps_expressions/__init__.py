@@ -6,6 +6,7 @@ from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
     build_derived_shape,
+    calculate_hours,
     find_declared,
     is_measure,
     is_one_name,
@@ -35,13 +36,14 @@ from tz_ps_expressions._tree import (
     iterate_calls,
     iterate_references,
 )
-from tz_ps_expressions.errors import (
-    ConstraintCheckError,
-    ConstraintError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
+from tz_ps_expressions.evaluation import (
+    OBJECTIVE_WEIGHTING,
+    PRICE,
+    SOLVED_SUFFIX,
+    ValueSource,
+    calculate_derived_value,
+    find_solved_attribute,
 )
-from tz_ps_expressions.evaluation import ValueSource, calculate_derived_value
 from tz_ps_expressions.problems import (
     list_constraint_problems,
     list_derived_form_problems,
@@ -55,6 +57,9 @@ from tz_ps_expressions.problems import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "OBJECTIVE_WEIGHTING",
+    "PRICE",
+    "SOLVED_SUFFIX",
     "list_run_level_built_ins",
     "is_measure",
     "iterate_built_in_expansions",
@@ -66,10 +71,6 @@ __all__ = [
     "Comparator",
     "Comparison",
     "Condition",
-    "ConstraintCheckError",
-    "ConstraintError",
-    "ConstraintSyntaxError",
-    "DivisionByZeroError",
     "Expression",
     "LogicalNot",
     "LogicalOperation",
@@ -86,6 +87,8 @@ __all__ = [
     "build_constraint_shape",
     "build_derived_shape",
     "calculate_derived_value",
+    "calculate_hours",
+    "find_solved_attribute",
     "is_one_name",
     "iterate_calls",
     "iterate_references",

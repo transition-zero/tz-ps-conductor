@@ -19,6 +19,7 @@ members = [
     "tz-ps-demo-data",
     "tz-ps-duckdb-filesystem",
     "tz-ps-durable-runner",
+    "tz-ps-expression-sql",
     "tz-ps-expressions",
     "tz-ps-files-calliope",
     "tz-ps-files-pypsa",
@@ -3763,6 +3764,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-durable-runner" },
+    { name = "tz-ps-expression-sql" },
     { name = "tz-ps-local-objectstore" },
     { name = "tz-ps-ports" },
     { name = "tz-ps-runner" },
@@ -3846,6 +3848,7 @@ requires-dist = [
     { name = "tz-ps-datawarehouse", extras = ["postgresql"], marker = "extra == 'postgresql'", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], marker = "extra == 'git'", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-durable-runner", editable = "libs/tz_ps_durable_runner" },
+    { name = "tz-ps-expression-sql", editable = "libs/tz_ps_expression_sql" },
     { name = "tz-ps-files-calliope", marker = "extra == 'calliope'", editable = "libs/tz_ps_files_calliope" },
     { name = "tz-ps-files-calliope", marker = "extra == 'calliope-import'", editable = "libs/tz_ps_files_calliope" },
     { name = "tz-ps-files-pypsa", marker = "extra == 'pypsa'", editable = "libs/tz_ps_files_pypsa" },
@@ -3904,6 +3907,7 @@ dependencies = [
     { name = "numpy" },
     { name = "pydantic" },
     { name = "tz-ps-duckdb-filesystem" },
+    { name = "tz-ps-expression-sql" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -3939,6 +3943,7 @@ requires-dist = [
     { name = "sqlalchemy", marker = "extra == 'sqlite'", specifier = ">=2" },
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgresql'", specifier = ">=2" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
+    { name = "tz-ps-expression-sql", editable = "libs/tz_ps_expression_sql" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
@@ -4031,6 +4036,33 @@ requires-dist = [
 dev = [
     { name = "tz-ps-datawarehouse", extras = ["sqlite"], editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-testing", editable = "libs/tz_ps_testing" },
+]
+
+[[package]]
+name = "tz-ps-expression-sql"
+version = "0.1.0"
+source = { editable = "libs/tz_ps_expression_sql" }
+dependencies = [
+    { name = "tz-ps-expressions" },
+    { name = "tz-ps-models" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "duckdb" },
+    { name = "tz-ps-pypsa" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
+    { name = "tz-ps-models", editable = "libs/tz_ps_models" },
+]
+
+[package.metadata.requires-dev]
+dev = [
+    { name = "duckdb", specifier = ">=1.1" },
+    { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
 ]
 
 [[package]]

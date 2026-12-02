@@ -27,6 +27,7 @@ from tz_ps_models.float_array import build_float_array, serialize_json_numbers
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeries,
     MisindexedSeriesError,
@@ -37,7 +38,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_view import (
     create_series_view,
     write_partitions,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -474,22 +474,33 @@ def open_series_connection(
         yield connection
 
 
+@contextmanager
 def _open_connection(
     limits: DuckdbLimits,
     parquet: StoredObject | None = None,
     named: Mapping[str, StoredObject] | None = None,
-) -> duckdb.DuckDBPyConnection:
+) -> Iterator[duckdb.DuckDBPyConnection]:
     """``parquet`` registers the filesystem that resolves ``SERIES_URL``, and each of
-    ``named`` beside it, so a statement can name an object without holding its key."""
+    ``named`` beside it, so a statement can name an object without holding its key.
+
+    The connection spills into a folder of its own, removed after it closes, because two
+    connections that share one corrupt each other's blocks. Nothing serialises these
+    reads: a compiled aggregate takes no lock, and a second process on the same storage
+    root spills under it too.
+    """
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect()
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
-    if parquet is not None:
-        connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
-    return connection
+    with TemporaryDirectory(dir=limits.temp_directory) as spilling:
+        connection = duckdb.connect()
+        try:
+            for statement in limits.build_statements_in(Path(spilling)):
+                connection.execute(statement)
+            if parquet is not None:
+                connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
+            yield connection
+        finally:
+            connection.close()
 
 
 def _list_series(
