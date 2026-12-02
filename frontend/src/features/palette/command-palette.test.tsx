@@ -15,6 +15,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkResponseMock,
+	getListFrameworkComponentTypesMockHandler,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -2472,6 +2473,69 @@ test("in a network, the search finds the names the draft gives, not the saved on
 		expect(
 			screen.getByTestId(gridTestId.cell("NI South", "name")),
 		).toHaveFocus(),
+	);
+});
+
+test("in a network with no lines, a line the draft creates is found", async () => {
+	// Arrange
+	arrangeComponents();
+	act(() => {
+		updateDraft("gb", "zonal", "v7", (draft) => ({
+			...draft,
+			entries: [{ op: "create", type: "lines", name: "NI East", body: {} }],
+		}));
+	});
+	await act(() => draftsSettled());
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+	const dialog = await openWithKeys();
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "east");
+
+	// Assert
+	const found = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			found.getAllByRole("option").map((option) => option.textContent),
+		).toEqual(["NI EastLines"]),
+	);
+});
+
+test("in a network, the component types failing to load says Couldn't load this network's components. before and while typing", async () => {
+	// Arrange
+	arrangeComponents();
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Boom", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	const dialog = await openWithKeys();
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
+	);
+
+	// Act
+	await userEvent.type(dialog.getByRole("combobox"), "ni");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			group("Components").getByText("Couldn't load this network's components."),
+		).toBeVisible(),
 	);
 });
 

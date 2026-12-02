@@ -276,13 +276,18 @@ function CommandPaletteBody({
 		enabled: network.data !== undefined,
 		retry: false,
 	});
-	const held = useMemo(
+	const draft = useDraft(project ?? "", networkName ?? "", inNetwork);
+	// The held types, and any the draft creates a component in.
+	const searchable = useMemo(
 		() =>
 			network.data && declared.data
 				? declared.data.items
 						.filter(
 							({ url_token }) =>
-								(network.data.component_counts?.[url_token] ?? 0) > 0,
+								(network.data.component_counts?.[url_token] ?? 0) > 0 ||
+								draft?.entries.some(
+									(entry) => entry.op === "create" && entry.type === url_token,
+								),
 						)
 						.sort(
 							(a, b) =>
@@ -290,22 +295,25 @@ function CommandPaletteBody({
 								a.display.rank - b.display.rank,
 						)
 				: undefined,
-		[network.data, declared.data],
+		[network.data, declared.data, draft],
 	);
-	// Every held type's names in one read, which the search then filters as typed.
+	const held = searchable?.filter(
+		({ url_token }) => (network.data?.component_counts?.[url_token] ?? 0) > 0,
+	);
+	// Every searchable type's names in one read, which the search then filters as typed.
 	const names = useQuery({
 		...getGetComponentColumnsQueryOptions(project ?? "", networkName ?? "", {
-			type: (held ?? []).map(({ url_token }) => url_token),
+			type: (searchable ?? []).map(({ url_token }) => url_token),
 		}),
-		enabled: inNetwork && typing && held !== undefined && held.length > 0,
+		enabled:
+			inNetwork && typing && searchable !== undefined && searchable.length > 0,
 		retry: false,
 	});
-	const draft = useDraft(project ?? "", networkName ?? "", inNetwork);
 	// The names the table shows, the draft over the saved read, lower-cased once per read.
 	const named = useMemo(
 		(): TypeNames[] | undefined =>
 			names.data &&
-			held?.map((type) => ({
+			searchable?.map((type) => ({
 				type,
 				names: overlayRows(
 					draft,
@@ -324,7 +332,7 @@ function CommandPaletteBody({
 						lower: name.toLowerCase(),
 					})),
 			})),
-		[names.data, held, draft],
+		[names.data, searchable, draft],
 	);
 
 	const networkItem = (network: Network | NetworkSummary): Row => ({
@@ -460,10 +468,20 @@ function CommandPaletteBody({
 			: all.sort(lastUpdatedFirst).slice(0, LIMIT).map(networkItem);
 	};
 
+	const typesFailed = network.isError || declared.isError;
+	const componentsFailed = t`Couldn't load this network's components.`;
 	const componentGroups = (): Group[] => {
-		if (network.isError || declared.isError) return [];
+		if (typesFailed)
+			return [
+				{
+					heading: t`Components`,
+					placeholders: 0,
+					rows: [],
+					failed: componentsFailed,
+				},
+			];
 		const found =
-			held?.length === 0
+			searchable?.length === 0
 				? []
 				: named && !names.isFetching
 					? searchComponents(named, needle, LIMIT).map(componentItem)
@@ -479,9 +497,7 @@ function CommandPaletteBody({
 				placeholders: 4,
 				withProject: true,
 				rows: found,
-				failed: names.isError
-					? t`Couldn't load this network's components.`
-					: undefined,
+				failed: names.isError ? componentsFailed : undefined,
 			},
 		];
 	};
@@ -534,7 +550,8 @@ function CommandPaletteBody({
 			groups.push({
 				heading: t`Components`,
 				placeholders: BEFORE_TYPING,
-				rows: network.isError || declared.isError ? [] : held?.map(typeItem),
+				rows: typesFailed ? [] : held?.map(typeItem),
+				failed: typesFailed ? componentsFailed : undefined,
 			});
 		groups.push({
 			heading: t`Recent`,
