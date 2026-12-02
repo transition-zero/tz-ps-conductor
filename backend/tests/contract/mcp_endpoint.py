@@ -222,6 +222,32 @@ def test_serving_mcp_reads_its_folder_from_the_config(
     )
 
 
+def test_serving_mcp_reads_its_response_cap_from_the_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+    document = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "mcp": {"max_response_bytes": 20_000},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert seen[-1].max_response_bytes == 20_000
+
+
 def test_serving_mcp_creates_the_default_import_folder_but_not_a_configured_one(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

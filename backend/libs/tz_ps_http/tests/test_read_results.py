@@ -9,7 +9,9 @@ import pytest
 import tz_ps_pypsa
 from mcp.types import CallToolResult, TextContent
 from tz_ps_http.mcp import result_tools, tool_support
+from tz_ps_http.mcp.config import DEFAULT_MAX_RESPONSE_BYTES
 from tz_ps_http.mcp.errors import ResponseTooLargeError
+from tz_ps_http.mcp.tool_support import ResponseCap
 from tz_ps_models import CustomConstraint, RunValueGroup, RunValueTable
 from tz_ps_runner.fold import build_run_result
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
@@ -142,15 +144,14 @@ def test_one_group_pages_from_its_offset_until_next_offset_is_null(
 
 
 def test_a_group_the_response_has_no_room_for_answers_its_total_and_no_rows(
-    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+    call_tool: CallTool, solved: str
 ) -> None:
     # Arrange
     whole = _content(call_tool("get_results_summary", _NETWORK))
     cap = tool_support.calculate_response_bytes(whole) - 1
-    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
 
     # Act
-    summary = _content(call_tool("get_results_summary", _NETWORK))
+    summary = _content(call_tool("get_results_summary", _NETWORK, max_response_bytes=cap))
 
     # Assert
     emptied = [group for group in summary["groups"] if group["total"] and not group["rows"]]
@@ -230,7 +231,7 @@ def test_the_largest_page_of_an_exact_read_reaches_the_client_within_the_byte_ca
     assert isinstance(block, TextContent)
     assert json.loads(block.text) == page
     assert len(block.text.encode()) == tool_support.calculate_response_bytes(page)
-    assert len(block.text.encode()) <= tool_support.MAX_RESPONSE_BYTES
+    assert len(block.text.encode()) <= DEFAULT_MAX_RESPONSE_BYTES
     assert page["next_offset"] == len(page["timesteps"]) < len(timesteps)
     assert page["values"][names[-1]] == full_precision[: len(page["timesteps"])]
 
@@ -276,6 +277,28 @@ def test_more_values_than_a_response_holds_are_refused_naming_the_limit_that_fit
     # Assert
     assert result.is_error
     assert "limit 150" in _text(result)
+
+
+def test_a_smaller_response_cap_permits_fewer_values_in_one_read(
+    call_tool: CallTool, solved: str
+) -> None:
+    # Act
+    result = call_tool(
+        "read_output_series",
+        {
+            **_NETWORK,
+            "version_id": solved,
+            "component_type": "Generator",
+            "attribute": "p",
+            "component_names": ["vic_gas", "sa_solar"],
+            "limit": 100,
+        },
+        max_response_bytes=2_000,
+    )
+
+    # Assert
+    assert result.is_error
+    assert "limit 50" in _text(result)
 
 
 def test_each_constraint_cell_equals_the_cell_the_results_hold(
@@ -388,33 +411,34 @@ def test_a_number_that_is_not_finite_comes_back_as_it_is_stored(
 
 def test_a_page_over_the_byte_cap_comes_back_with_fewer_whole_rows() -> None:
     # Act
-    result = tool_support.build_result_within_cap(lambda count: {"rows": ["x" * 1000] * count}, 100)
+    result = ResponseCap(60_000).build_result_within_cap(
+        lambda count: {"rows": ["x" * 1000] * count}, 100
+    )
 
     # Assert
     page = _content(result)
     assert 1 <= len(page["rows"]) < 100
-    assert len(page["rows"]) * 1000 <= tool_support.MAX_RESPONSE_BYTES
+    assert len(page["rows"]) * 1000 <= 60_000
 
 
 def test_one_row_over_the_byte_cap_is_refused() -> None:
     # Act
     with pytest.raises(ResponseTooLargeError):
-        tool_support.build_result_within_cap(
-            lambda count: {"rows": ["x" * (tool_support.MAX_RESPONSE_BYTES + 1)] * count}, 5
+        ResponseCap(60_000).build_result_within_cap(
+            lambda count: {"rows": ["x" * 60_001] * count}, 5
         )
 
 
 def test_one_group_s_page_and_the_fields_around_it_fit_the_byte_cap(
-    call_tool: CallTool, solved: str, monkeypatch: pytest.MonkeyPatch
+    call_tool: CallTool, solved: str
 ) -> None:
     # Arrange
     arguments = {**_NETWORK, "group": "generators", "limit": 4}
     whole = _content(call_tool("get_results_summary", arguments))
     cap = tool_support.calculate_response_bytes(whole) - 1
-    monkeypatch.setattr(tool_support, "MAX_RESPONSE_BYTES", cap)
 
     # Act
-    capped = _content(call_tool("get_results_summary", arguments))
+    capped = _content(call_tool("get_results_summary", arguments, max_response_bytes=cap))
 
     # Assert
     rows = _group(capped, "generators")["rows"]
@@ -429,9 +453,7 @@ def test_a_group_s_page_cut_to_the_byte_cap_reads_its_group_once(
     # Arrange
     arguments = {**_NETWORK, "group": "generators", "limit": 4}
     whole = _content(call_tool("get_results_summary", arguments))
-    monkeypatch.setattr(
-        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
-    )
+    cap = tool_support.calculate_response_bytes(whole) - 1
     read = result_tools._build_component_group
     reads: list[int] = []
 
@@ -442,7 +464,7 @@ def test_a_group_s_page_cut_to_the_byte_cap_reads_its_group_once(
     monkeypatch.setattr(result_tools, "_build_component_group", count_the_read)
 
     # Act
-    capped = _content(call_tool("get_results_summary", arguments))
+    capped = _content(call_tool("get_results_summary", arguments, max_response_bytes=cap))
 
     # Assert
     assert len(_group(capped, "generators")["rows"]) < 4
@@ -456,24 +478,23 @@ def _build_group(name: str, offset: int, count: int) -> Any:
     return {"group": name, "total": 1, "offset": offset, "next_offset": None, "rows": ["x" * 300]}
 
 
-def _summarise_first_pages(monkeypatch: pytest.MonkeyPatch, cap: int) -> Any:
-    monkeypatch.setattr(result_tools, "MAX_RESPONSE_BYTES", cap)
+def _summarise_first_pages(cap: int) -> Any:
     return _content(
-        result_tools._build_summary_of_first_pages(_SUMMARY, _build_group, ["a", "b"], 20)
+        result_tools._build_summary_of_first_pages(
+            _SUMMARY, _build_group, ["a", "b"], 20, ResponseCap(cap)
+        )
     )
 
 
-def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_last_group(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_last_group() -> None:
     # Arrange
     whole = tool_support.calculate_response_bytes(
         {**_SUMMARY, "groups": [_build_group("a", 0, 20), _build_group("b", 0, 20)]}
     )
 
     # Act
-    at_the_cap = _summarise_first_pages(monkeypatch, whole)
-    one_over = _summarise_first_pages(monkeypatch, whole - 1)
+    at_the_cap = _summarise_first_pages(whole)
+    one_over = _summarise_first_pages(whole - 1)
 
     # Assert
     assert [bool(group["rows"]) for group in at_the_cap["groups"]] == [True, True]
@@ -482,9 +503,7 @@ def test_a_summary_one_byte_over_the_cap_with_every_row_drops_the_rows_of_its_la
     assert tool_support.calculate_response_bytes(one_over) <= whole - 1
 
 
-def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_rows(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_rows() -> None:
     # Arrange
     rowless = {**_build_group("b", 0, 20), "rows": [], "next_offset": 0}
     one_short = (
@@ -495,7 +514,7 @@ def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_
     )
 
     # Act
-    summary = _summarise_first_pages(monkeypatch, one_short)
+    summary = _summarise_first_pages(one_short)
 
     # Assert
     assert [group["rows"] for group in summary["groups"]] == [[], []]
@@ -503,12 +522,10 @@ def test_a_first_group_that_leaves_no_room_for_the_totals_after_it_gives_up_its_
     assert [group["total"] for group in summary["groups"]] == [1, 1]
 
 
-def test_a_summary_too_large_with_no_rows_at_all_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_a_summary_too_large_with_no_rows_at_all_is_refused() -> None:
     # Act
     with pytest.raises(ResponseTooLargeError):
-        _summarise_first_pages(monkeypatch, tool_support.calculate_response_bytes(_SUMMARY))
+        _summarise_first_pages(tool_support.calculate_response_bytes(_SUMMARY))
 
 
 def _table(*values: tuple[float, ...] | None) -> RunValueTable:

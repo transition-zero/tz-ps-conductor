@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -85,9 +86,16 @@ def mcp_settings(import_folder: Path, export_folder: Path) -> McpSettings:
 
 @pytest.fixture
 def call_tool(mcp_settings: McpSettings) -> Callable[..., CallToolResult]:
-    def call(name: str, arguments: dict[str, Any] | None = None) -> CallToolResult:
+    def call(
+        name: str,
+        arguments: dict[str, Any] | None = None,
+        *,
+        max_response_bytes: int = mcp_settings.max_response_bytes,
+    ) -> CallToolResult:
+        settings = replace(mcp_settings, max_response_bytes=max_response_bytes)
+
         async def run() -> CallToolResult:
-            async with Client(build_mcp_server(mcp_settings)) as client:
+            async with Client(build_mcp_server(settings)) as client:
                 return await client.call_tool(name, arguments or {})
 
         return anyio.run(run)

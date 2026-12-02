@@ -4,6 +4,7 @@ import json
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Any, NoReturn, TypedDict, TypeVar
 
 import anyio
@@ -62,13 +63,9 @@ MAX_WAIT_SECONDS = 50.0
 """Under the 60 seconds after which the MCP clients tested so far give up on a call."""
 MAX_FOLLOW_UP_SECONDS = 5.0
 """What a call may still read once its wait is over, inside those 60 seconds."""
-MAX_RESPONSE_BYTES = 60_000
-"""A response must fit the smallest tool-output limit of the MCP clients tested so far,
-which is 25,000 tokens, Claude Code's default. Numeric JSON costs about 2.5 characters for
-each token."""
-MAX_VALUES = 3_000
-"""How many numbers one exact read holds: at full precision a number is about 18
-characters of JSON, so these fill ``MAX_RESPONSE_BYTES``."""
+_BYTES_FOR_EACH_VALUE = 20
+"""At full precision a number is about 18 characters of JSON. Its separator and its share
+of the page's own fields make 20."""
 POLL_SECONDS = 0.5
 
 _Read = TypeVar("_Read")
@@ -203,25 +200,36 @@ def build_result(page: Mapping[str, Any]) -> CallToolResult:
     )
 
 
-def build_result_within_cap(
-    build: Callable[[int], Mapping[str, Any]], count: int
-) -> CallToolResult:
-    """``build`` answers a page of that many rows. The page is sent with fewer rows until
-    its text fits ``MAX_RESPONSE_BYTES``."""
-    while True:
-        page = build(count)
-        size = calculate_response_bytes(page)
-        if size <= MAX_RESPONSE_BYTES:
-            return build_result(page)
-        if count <= 1:
-            raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
-        count = max(1, min(count - 1, count * MAX_RESPONSE_BYTES // size))
+@dataclass(frozen=True)
+class ResponseCap:
+    """``max_bytes`` is ``mcp.max_response_bytes``: the most the text of one capped
+    response holds."""
 
+    max_bytes: int
 
-def validate_value_count(rows: int, limit: int) -> None:
-    """``rows`` is how many numbers each timestep of the window holds."""
-    if rows * limit > MAX_VALUES:
-        raise TooManyValuesError(rows, limit, max(1, MAX_VALUES // max(rows, 1)))
+    @property
+    def max_values(self) -> int:
+        """How many numbers one exact read holds, which fill ``max_bytes``."""
+        return max(1, self.max_bytes // _BYTES_FOR_EACH_VALUE)
+
+    def build_result_within_cap(
+        self, build: Callable[[int], Mapping[str, Any]], count: int
+    ) -> CallToolResult:
+        """``build`` answers a page of that many rows. The page is sent with fewer rows
+        until its text fits ``max_bytes``."""
+        while True:
+            page = build(count)
+            size = calculate_response_bytes(page)
+            if size <= self.max_bytes:
+                return build_result(page)
+            if count <= 1:
+                raise ResponseTooLargeError(size, self.max_bytes)
+            count = max(1, min(count - 1, count * self.max_bytes // size))
+
+    def validate_value_count(self, rows: int, limit: int) -> None:
+        """``rows`` is how many numbers each timestep of the window holds."""
+        if rows * limit > self.max_values:
+            raise TooManyValuesError(rows, limit, max(1, self.max_values // max(rows, 1)))
 
 
 @contextmanager

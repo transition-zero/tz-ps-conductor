@@ -38,15 +38,13 @@ from tz_ps_http.mcp.errors import (
     TooManyConstraintRowsError,
 )
 from tz_ps_http.mcp.tool_support import (
-    MAX_RESPONSE_BYTES,
     READ_ONLY,
+    ResponseCap,
     build_result,
-    build_result_within_cap,
     calculate_next_offset,
     calculate_response_bytes,
     get_declared_type,
     raise_refusals_as_tool_errors,
-    validate_value_count,
 )
 
 MAX_SUMMARY_PAGE = 100
@@ -119,7 +117,7 @@ class ConstraintCellsPage(ResultSource):
     rows: list[ConstraintRow]
 
 
-def add_result_tools(server: MCPServer) -> None:
+def add_result_tools(server: MCPServer, cap: ResponseCap) -> None:
     @server.tool(annotations=READ_ONLY)
     def get_results_summary(
         project: str,
@@ -164,7 +162,7 @@ def add_result_tools(server: MCPServer) -> None:
                 if offset:
                     raise McpError("offset pages one group; name the group")
                 return _build_summary_of_first_pages(
-                    summary, build, _list_group_names(record), limit
+                    summary, build, _list_group_names(record), limit, cap
                 )
             page = build(_get_group_name(record, group), offset, limit)
 
@@ -173,7 +171,7 @@ def add_result_tools(server: MCPServer) -> None:
                 following = calculate_next_offset(offset, len(rows), page["total"])
                 return {**summary, "groups": [{**page, "rows": rows, "next_offset": following}]}
 
-            return build_result_within_cap(build_page, limit)
+            return cap.build_result_within_cap(build_page, limit)
 
     @server.tool(annotations=READ_ONLY)
     def read_output_series(
@@ -194,11 +192,12 @@ def add_result_tools(server: MCPServer) -> None:
         weighting over the same window, as one number when the whole window holds it;
         use them for an energy or a cost, and do not assume hourly timesteps.
         ``default_weights`` names the weightings the network does not set, which are 1.
-        The count of components times ``limit`` is at most 3,000. Pass ``next_offset``
-        back as ``offset`` while it is not null.
+        The count of components times ``limit`` has a cap, 3,000 unless the server sets
+        another, and a refusal names the ``limit`` it permits. Pass ``next_offset`` back
+        as ``offset`` while it is not null.
         """
         with raise_refusals_as_tool_errors():
-            validate_value_count(len(component_names), limit)
+            cap.validate_value_count(len(component_names), limit)
             owner = Project.get(project)
             record, source = _read_result_source(owner, network, version_id)
             spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
@@ -242,7 +241,7 @@ def add_result_tools(server: MCPServer) -> None:
                     ],
                 }
 
-            return build_result_within_cap(build_page, limit)
+            return cap.build_result_within_cap(build_page, limit)
 
     @server.tool(annotations=READ_ONLY)
     def read_constraint_cells(
@@ -269,7 +268,8 @@ def add_result_tools(server: MCPServer) -> None:
         for a row that does not vary over time, whose ``totals`` hold its numbers. A
         ``binding`` cell is 1 where it binds. A dual is the price at its own cell: do
         not add duals up and call the sum a shadow price. The count of rows times the
-        count of fields times ``limit`` is at most 3,000.
+        count of fields times ``limit`` has a cap, 3,000 unless the server sets another,
+        and a refusal names the ``limit`` it permits.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
@@ -295,7 +295,7 @@ def add_result_tools(server: MCPServer) -> None:
             if row_count > MAX_NAMED_ROWS:
                 raise TooManyConstraintRowsError(name, row_count, MAX_NAMED_ROWS)
             kinds = [RunValueKind(field) for field in dict.fromkeys(fields)]
-            validate_value_count(row_count * len(kinds), limit)
+            cap.validate_value_count(row_count * len(kinds), limit)
             tables = {kind: read_values(kind, is_over_time=True) for kind in kinds}
             binding = tables.get(RunValueKind.BINDING)
             if only_binding and binding is None:
@@ -316,7 +316,7 @@ def add_result_tools(server: MCPServer) -> None:
                     "rows": _list_constraint_rows(tables, window),
                 }
 
-            return build_result_within_cap(build_page, limit)
+            return cap.build_result_within_cap(build_page, limit)
 
 
 def _read_result_source(
@@ -426,6 +426,7 @@ def _build_summary_of_first_pages(
     build: Callable[[str, int, int], SummaryGroup],
     names: Sequence[str],
     limit: int,
+    cap: ResponseCap,
 ) -> CallToolResult:
     """``summary`` with the first page of each group. Every group's total has its room
     first, and the rows then go back in, group by group, while the whole response fits
@@ -436,12 +437,12 @@ def _build_summary_of_first_pages(
     ]
     for position, page in enumerate(pages):
         with_rows = [*groups[:position], page, *groups[position + 1 :]]
-        if calculate_response_bytes({**summary, "groups": with_rows}) <= MAX_RESPONSE_BYTES:
+        if calculate_response_bytes({**summary, "groups": with_rows}) <= cap.max_bytes:
             groups = with_rows
     filled: ResultsSummary = {**summary, "groups": groups}
     size = calculate_response_bytes(filled)
-    if size > MAX_RESPONSE_BYTES:
-        raise ResponseTooLargeError(size, MAX_RESPONSE_BYTES)
+    if size > cap.max_bytes:
+        raise ResponseTooLargeError(size, cap.max_bytes)
     return build_result(filled)
 
 

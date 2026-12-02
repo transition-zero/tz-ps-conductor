@@ -617,17 +617,15 @@ def test_remove_components_removes_a_component_stored_under_another_casing_of_it
 
 
 def test_list_components_answers_only_the_components_whose_page_fits_the_byte_cap(
-    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch
+    call_tool: CallTool, held_network: Project
 ) -> None:
     # Arrange
     arguments = {**_NETWORK, "type": "Generator"}
     whole = _content(call_tool("list_components", arguments))
-    monkeypatch.setattr(
-        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
-    )
+    cap = tool_support.calculate_response_bytes(whole) - 1
 
     # Act
-    capped = _content(call_tool("list_components", arguments))
+    capped = _content(call_tool("list_components", arguments, max_response_bytes=cap))
 
     # Assert
     assert [component["name"] for component in whole["components"]] == ["solar", "wind"]
@@ -636,18 +634,16 @@ def test_list_components_answers_only_the_components_whose_page_fits_the_byte_ca
 
 
 def test_summarise_series_answers_only_the_series_whose_page_fits_the_byte_cap(
-    call_tool: CallTool, held_network: Project, monkeypatch: pytest.MonkeyPatch
+    call_tool: CallTool, held_network: Project
 ) -> None:
     # Arrange
     _write_series(call_tool, "Generator", "p_max_pu", "solar", [0.1, 0.5, 0.9])
     _write_series(call_tool, "Load", "p_set", "demand", [1.0, 2.0, 3.0])
     whole = _content(call_tool("summarise_series", _NETWORK))
-    monkeypatch.setattr(
-        tool_support, "MAX_RESPONSE_BYTES", tool_support.calculate_response_bytes(whole) - 1
-    )
+    cap = tool_support.calculate_response_bytes(whole) - 1
 
     # Act
-    capped = _content(call_tool("summarise_series", _NETWORK))
+    capped = _content(call_tool("summarise_series", _NETWORK, max_response_bytes=cap))
 
     # Assert
     assert len(whole["series"]) == 2

@@ -5,6 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
 
+from pydantic import Field
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
@@ -14,6 +15,7 @@ logger = logging.getLogger(__name__)
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 IMPORT_FOLDER_NAME = "mcp-imports"
 EXPORT_FOLDER_NAME = "mcp-exports"
+DEFAULT_MAX_RESPONSE_BYTES = 60_000
 
 
 class McpConfig(Config):
@@ -29,6 +31,13 @@ class McpConfig(Config):
     export_folder: str | None = None
     """The one folder the tools write an export to. None is the storage root's
     ``mcp-exports`` folder."""
+
+    max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
+    """The most the text of one capped tool response holds. A response must fit the
+    tool-output limit of the MCP client in use: the default fits the smallest limit of
+    the clients tested so far, which is 25,000 tokens, Claude Code's default, at about 2.5
+    characters of numeric JSON for each token. Lower it for a client with a smaller
+    limit."""
 
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):

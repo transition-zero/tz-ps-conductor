@@ -968,7 +968,11 @@ def _build_mcp_settings() -> McpSettings:
         if configured is None:
             folder.mkdir(parents=True, exist_ok=True)
     discard_unfinished_export_files(export_folder)
-    return McpSettings(import_folder=import_folder, export_folder=export_folder)
+    return McpSettings(
+        import_folder=import_folder,
+        export_folder=export_folder,
+        max_response_bytes=config.max_response_bytes,
+    )
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:
