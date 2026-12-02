@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import types
-from collections.abc import Callable
 from pathlib import Path
 
 from tz_ps_testing.workflow_steps import (
@@ -111,17 +110,18 @@ def test_a_star_parameter_keeps_the_arguments_before_it_positional(tmp_path: Pat
 def test_a_positional_only_parameter_is_written_by_position(
     tmp_path: Path, keywordless_steps: types.ModuleType
 ) -> None:
-    workflow = Workflow("sample").add_step("add", keywordless_steps.add, 1.0, extra=2.0)
+    """``scale`` takes two positional-only parameters, so a rule that only writes the input
+    by position would write ``factor`` by keyword, which the call refuses."""
+    workflow = Workflow("sample").add_step("scale", keywordless_steps.scale, 1.0, 2.0, extra=3.0)
 
     written = _write(workflow, tmp_path)
 
-    assert 'add(1.0, extra=2.0, id="add")' in written
+    assert 'scale(1.0, 2.0, extra=3.0, id="scale")' in written
 
 
 def test_a_module_in_the_one_form_reads_back_and_generates_the_same_text(
-    tmp_path: Path, build_step_module: Callable[[str, str], types.ModuleType]
+    tmp_path: Path,
 ) -> None:
-    del build_step_module
     workflow = (
         Workflow("sample")
         .add_network_variable("base", framework="pypsa")

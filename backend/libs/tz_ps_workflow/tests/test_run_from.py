@@ -34,7 +34,7 @@ from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
-from tz_ps_composer.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _REUSE_STEPS = """\
 import threading
@@ -428,7 +428,10 @@ def test_a_run_from_a_step_writes_no_object_for_a_reused_output(
     # Assert
     prefix = f"workflow-run/{again.run_id}/"
     keys = get_object_store().iterate_keys_under(ObjectKey(prefix.removesuffix("/")))
-    written = {key.removeprefix(prefix).split("/recorded/")[0] for key in keys}
+    # The recorded outputs alone: a preview is written for every step that answers, so a
+    # RECOMPUTE step that runs again has one and keeps no output.
+    recorded = (key for key in keys if "/recorded/" in key)
+    written = {key.removeprefix(prefix).split("/recorded/")[0] for key in recorded}
     assert written == {"count/3", "count/3/add", "count/4", "count/4/add", "count"}
 
 

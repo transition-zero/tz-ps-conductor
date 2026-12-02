@@ -43,7 +43,7 @@ test.afterEach(() => {
 });
 
 function writeDefaultConfig(document: object) {
-	const directory = path.join(home, "tz-ps-composer");
+	const directory = path.join(home, "tz-ps-conductor");
 	mkdirSync(directory, { recursive: true });
 	writeFileSync(path.join(directory, "config.json"), JSON.stringify(document));
 }
@@ -81,6 +81,8 @@ test("starts the bundled Python, keeping what the default config sets", () => {
 		logging: { level: "DEBUG" },
 		storage: { max_inline_series_length: 10 },
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -103,6 +105,8 @@ test("passes the git the user's config names through untouched", () => {
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -123,21 +127,25 @@ test("moves an old git path into the warehouse settings before it gives the conf
 			root_path: "/data/composer",
 		},
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
 test("runs the backend the environment names in place of the bundled one", () => {
 	// Act
 	const backend = readSettings(
-		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-composer" },
+		{ [BACKEND_VARIABLE]: "/elsewhere/tz-ps-conductor" },
 		{ resourcesPath, home, platform },
 	).backend(0);
 
 	// Assert
-	expect(backend.command).toBe("/elsewhere/tz-ps-composer");
+	expect(backend.command).toBe("/elsewhere/tz-ps-conductor");
 	expect(backend.args).toEqual(["serve", "--no-open", "--stop-on-stdin-close"]);
 	expect(JSON.parse(backend.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		http_server: { port: 0 },
+		durable: { worker_concurrency: 1 },
+		compute: { solve_memory_unlimited: true },
 	});
 });
 
@@ -178,6 +186,7 @@ test("reads the config document again at each launch", () => {
 	expect(JSON.parse(relaunched.env?.[CONFIG_VARIABLE] ?? "")).toEqual({
 		durable: { worker_concurrency: 4 },
 		http_server: { port: 0 },
+		compute: { solve_memory_unlimited: false },
 	});
 });
 
@@ -193,7 +202,7 @@ test("works out the log folder from the document as it is now", () => {
 
 	// Assert
 	expect([before, after]).toEqual([
-		path.join(home, "tz-ps-composer", "logs"),
+		path.join(home, "tz-ps-conductor", "logs"),
 		path.join(home, "elsewhere", "logs"),
 	]);
 });
@@ -202,7 +211,7 @@ test("the log folder is the folder of a log file the document names", () => {
 	// Arrange
 	writeDefaultConfig({
 		storage: { root_path: "~/elsewhere" },
-		logging: { file: { path: "~/logs/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "~/logs/conductor.log", level: "DEBUG" } },
 	});
 
 	// Act
@@ -224,7 +233,7 @@ test("starts the backend in the storage folder, which it creates and which a fol
 
 	// Assert
 	expect([first.cwd, relaunched.cwd]).toEqual([
-		path.join(home, "tz-ps-composer"),
+		path.join(home, "tz-ps-conductor"),
 		path.join(home, "elsewhere"),
 	]);
 	expect(existsSync(path.join(home, "elsewhere"))).toBe(true);
@@ -249,7 +258,7 @@ test("the log folder of a relative log file path is under the storage folder", (
 	// Arrange
 	writeDefaultConfig({
 		storage: { root_path: "~/elsewhere" },
-		logging: { file: { path: "diagnostics/composer.log", level: "DEBUG" } },
+		logging: { file: { path: "diagnostics/conductor.log", level: "DEBUG" } },
 	});
 
 	// Act

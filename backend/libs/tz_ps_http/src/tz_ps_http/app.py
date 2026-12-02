@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from typing import Any, Protocol, cast, override
+from pathlib import Path
+from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -18,6 +19,7 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
+    ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
     NetworkAlreadyExistsError,
@@ -25,10 +27,10 @@ from tz_ps_datawarehouse import (
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
     ProjectHasWorkflowsError,
-    ReservedProjectError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
+    StorageConfig,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
@@ -39,7 +41,6 @@ from tz_ps_datawarehouse import (
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
-    UNASSIGNED_PROJECT_TOKEN,
     ConstraintProblem,
     ConstraintsNotSupportedError,
     InvalidConstraintsError,
@@ -48,6 +49,7 @@ from tz_ps_models import (
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MethodNotApplicableError,
+    UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnknownMethodError,
@@ -66,17 +68,23 @@ from tz_ps_runner import (
 from tz_ps_workflow import (
     DuplicateStepNameError,
     InvalidRunValuesError,
+    NetworkNotInOutputError,
+    StepOutputExpiredError,
+    StepOutputNotKeptError,
+    StepOutputNotRecordedError,
     StepPackageBrokenError,
+    StepPreviewNotFoundError,
     UnannouncedStepModuleError,
     UnknownStepError,
 )
 
-from tz_ps_composer import (
+from tz_ps_conductor import (
     ComponentHasReferrersError,
     ComponentNotFoundError,
     CurrentVersionCannotBeDeletedError,
     DuplicateComponentError,
     FileTooLargeError,
+    ImportFinishedError,
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
@@ -86,6 +94,8 @@ from tz_ps_composer import (
     SeriesNotFoundError,
     TimestepsHaveSeriesError,
     TimestepsSliceRefusedError,
+    UnknownExportFormatError,
+    UnknownFileFormatError,
     UnsupportedImportFileError,
     VersionHasDerivedVersionsError,
     VersionNotFoundError,
@@ -97,15 +107,26 @@ from tz_ps_composer import (
     stop_persistence,
     stop_root_lock,
     stop_runner,
+    write_demo_project_at_first_start,
 )
-from tz_ps_composer.errors import NetworkNotSolvedError
-from tz_ps_composer.release import get_release
-from tz_ps_composer.telemetry import (
+from tz_ps_conductor.errors import (
+    ExportFileGoneError,
+    ExportFinishedError,
+    ExportNotSucceededError,
+    InvalidFormulaError,
+    InvalidValueQueryError,
+    NetworkNotSolvedError,
+    QueryTooLargeError,
+)
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
+from tz_ps_conductor.release import get_release
+from tz_ps_conductor.telemetry import (
     TelemetryConfig,
     log_telemetry_state,
     start_telemetry,
     stop_telemetry,
 )
+from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
 from tz_ps_http.errors import (
     BatchRefusedError,
@@ -116,10 +137,19 @@ from tz_ps_http.errors import (
     InvalidWorkflowError,
     PreconditionFailedError,
     PreconditionRequiredError,
+    UnreadableWorkflowError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
-    WorkflowNameMismatchError,
     WorkflowRunUnreadableError,
+)
+from tz_ps_http.mcp import (
+    IMPORT_FOLDER_NAME,
+    McpConfig,
+    McpEncodingMiddleware,
+    McpSettings,
+    build_mcp_app,
+    log_unserved_mcp,
+    validate_import_folder,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -129,6 +159,7 @@ from tz_ps_http.schemas import (
     build_problem_schemas,
     build_streamed_body_schemas,
 )
+from tz_ps_http.segments import ENTITY_TAG_PATTERN
 from tz_ps_http.workflow_routes import router as workflow_router
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
@@ -222,6 +253,17 @@ def _network_not_solved(exc: Exception) -> str:
     return cast(NetworkNotSolvedError, exc).summary
 
 
+def _build_output_not_kept_detail(exc: Exception) -> str:
+    # ``str(exc)`` names an object store key, which is server layout, and tells a Python
+    # caller to save an output; the request already names the run and the step.
+    return "the run kept no network of this step, so there is none to save"
+
+
+def _build_outputs_expired_detail(exc: Exception) -> str:
+    # ``str(exc)`` tells a Python caller to save an output, which this route cannot do.
+    return "the outputs of this run were deleted a cache time after their last use"
+
+
 def _current_version(exc: Exception) -> str:
     # ``str(exc)`` tells a Python caller to call update(), which this route has no
     # equivalent of.
@@ -230,10 +272,6 @@ def _current_version(exc: Exception) -> str:
         f"version {refused.version_id!r} is the current version of network "
         f"{refused.key.name!r} and cannot be deleted"
     )
-
-
-def _reserved_project(_exc: Exception) -> str:
-    return f"project {UNASSIGNED_PROJECT_TOKEN!r} is the unassigned project and cannot be changed"
 
 
 def _storage_is_not_writable(_exc: Exception) -> str:
@@ -269,18 +307,16 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
 
 def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
     """One `LocatedError` naming the path in the document, under `body.workflow`, so a
-    client points at the node the builder refused."""
+    client points at the node the builder refused. A location that already starts at the
+    body names a field of a request that carries no document, such as a copy's
+    destination name."""
     refusal = cast(InvalidWorkflowError, exc)
-    located = LocatedError(
-        location=_build_location(("body", "workflow", refusal.location)), message=str(refusal)
+    held = (
+        (refusal.location,)
+        if refusal.location.startswith("body.")
+        else ("body", "workflow", refusal.location)
     )
-    return {"errors": [located.model_dump()]}
-
-
-def _build_workflow_name_fault(exc: Exception) -> dict[str, Any]:
-    """The document's own name is the field at fault, so the client points at it rather
-    than at the whole body."""
-    located = LocatedError(location=_build_location(("body", "workflow", "name")), message=str(exc))
+    located = LocatedError(location=_build_location(held), message=str(refusal))
     return {"errors": [located.model_dump()]}
 
 
@@ -363,6 +399,12 @@ def _build_constraint_problems(exc: Exception) -> dict[str, Any]:
     return {"errors": [_build_constraint_error(problem).model_dump() for problem in problems]}
 
 
+def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
+    refused = cast(InvalidValueQueryError, exc)
+    error = LocatedError(location=f"body.{refused.field}", message=str(refused))
+    return {"errors": [error.model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -374,6 +416,12 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
             _build_constraint_error(problem, "derived_values").model_dump() for problem in problems
         ]
     }
+
+
+def _build_formula_problems(exc: Exception) -> dict[str, Any]:
+    problem = cast(InvalidFormulaError, exc).problems[0]
+    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    return {"errors": [error.model_dump()]}
 
 
 def _build_constraint_error(
@@ -501,6 +549,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     SeriesNotFoundError: Problem(404, "series-not-found", "Series not found"),
     RunNotFoundError: Problem(404, "run-not-found", "Run not found", _no_such_run),
     ImportNotFoundError: Problem(404, "import-not-found", "Import not found"),
+    ExportNotFoundError: Problem(404, "export-not-found", "Export not found"),
     WorkflowRunNotFoundError: Problem(404, "workflow-run-not-found", "Workflow run not found"),
     FrameworkNotFoundError: Problem(404, "framework-not-found", "Framework not found"),
     ComponentTypeNotFoundError: Problem(
@@ -532,9 +581,6 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
     ProjectHasNetworksError: Problem(409, "project-has-networks", "Project still has networks"),
-    ReservedProjectError: Problem(
-        409, "reserved-project", "Project is reserved", _reserved_project
-    ),
     ProjectMismatchError: Problem(409, "project-mismatch", "Network belongs to another project"),
     LastVersionError: Problem(409, "last-version", "Version is the network's only version"),
     CurrentVersionCannotBeDeletedError: Problem(
@@ -583,6 +629,25 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     WorkflowRunUnreadableError: Problem(
         409, "workflow-run-unreadable", "The server cannot read the code of this run"
     ),
+    StepOutputNotKeptError: Problem(
+        409,
+        "step-output-not-kept",
+        "The run kept no output of this step",
+        _build_output_not_kept_detail,
+    ),
+    StepPreviewNotFoundError: Problem(404, "step-preview-not-found", "This step has no preview"),
+    StepOutputNotRecordedError: Problem(
+        404, "step-output-not-recorded", "This step recorded no output"
+    ),
+    StepOutputExpiredError: Problem(
+        410,
+        "step-output-expired",
+        "The outputs of this run are no longer available",
+        _build_outputs_expired_detail,
+    ),
+    NetworkNotInOutputError: Problem(
+        422, "network-not-in-output", "The output of this step holds no one network"
+    ),
     MethodNotApplicableError: Problem(
         409,
         "method-not-applicable",
@@ -610,6 +675,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
+    UnknownAttributeError: Problem(422, "unknown-attribute", "Unknown attribute"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
@@ -638,6 +704,13 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ConstraintsNotSupportedError: Problem(
         422, "constraints-not-supported", "Framework takes no constraints"
     ),
+    InvalidFormulaError: Problem(
+        422,
+        "invalid-derived-values",
+        "Invalid derived values",
+        lambda exc: cast(InvalidFormulaError, exc).problems[0].message,
+        _build_formula_problems,
+    ),
     InvalidDerivedValuesError: Problem(
         422,
         "invalid-derived-values",
@@ -661,6 +734,11 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         log_detail=str,
     ),
     UnknownFrameworkError: Problem(422, "unknown-framework", "Unknown framework"),
+    UnknownFileFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    UnknownExportFormatError: Problem(422, "unknown-file-format", "Unknown file format"),
+    ExportNotSucceededError: Problem(409, "export-not-succeeded", "Export has no file"),
+    ExportFinishedError: Problem(409, "export-finished", "Export has finished"),
+    ExportFileGoneError: Problem(410, "export-file-gone", "Export file is gone"),
     UnknownMethodError: Problem(422, "unknown-method", "Unknown method"),
     CorruptRecordError: Problem(
         500,
@@ -677,6 +755,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     UnsupportedMediaTypeError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     UnsupportedImportFileError: Problem(415, "unsupported-media-type", "Unsupported media type"),
     FileTooLargeError: Problem(413, "file-too-large", "File too large"),
+    ImportFinishedError: Problem(409, "import-finished", "Import has finished"),
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
@@ -705,10 +784,10 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     StepPackageBrokenError: _STEP_NOT_AVAILABLE,
     DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
-    ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
-    WorkflowNameMismatchError: Problem(
-        422, "validation-failed", "Validation failed", members=_build_workflow_name_fault
+    UnreadableWorkflowError: Problem(
+        409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
     ),
+    ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
     InvalidWorkflowError: Problem(
         422,
         "invalid-workflow",
@@ -722,6 +801,14 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         501, "network-rename-not-supported", "This server cannot rename a network"
     ),
     RunValuesNotKeptError: Problem(501, "measures-not-kept", "This server keeps no measures"),
+    QueryTooLargeError: Problem(422, "query-too-large", "Query too large"),
+    InvalidValueQueryError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_value_query,
+    ),
 }
 
 VALIDATION_FAILED = Problem(422, "validation-failed", "Validation failed")
@@ -850,8 +937,10 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # startup before the runner recovers jobs against it.
         get_warehouse()
         get_import_store()
+        _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
+        log_unserved_mcp(get_config(HttpServerConfig).host)
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
@@ -862,6 +951,16 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
     await _stop_dependencies()
+
+
+def _write_the_demo_project() -> None:
+    """A failed seed must not stop the server: demo data is a convenience, and a root that
+    refuses it still holds every project a person made."""
+    try:
+        if write_demo_project_at_first_start():
+            logger.info("wrote the demo project into an empty storage root")
+    except Exception:
+        logger.exception("the demo project was not written, so the app starts empty")
 
 
 async def _stop_dependencies() -> None:
@@ -894,9 +993,16 @@ _GZIP_LEVEL = 1
 level 9."""
 
 
-def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
+def build_app(
+    *,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    mcp: McpSettings | None = None,
+) -> FastAPI:
     """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-composer serve`` has put its flags in place."""
+    is built at import, before ``tz-ps-conductor serve`` has put its flags in place.
+    ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds them from the
+    config when ``mcp`` is absent."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -927,7 +1033,36 @@ def build_app(*, allowed_origins: Sequence[str] = ()) -> FastAPI:
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
+    settings = mcp if mcp is not None else (_build_mcp_settings() if serves_mcp else None)
+    app.state.serves_mcp = settings is not None
+    if settings is not None:
+        _add_mcp(app, settings)
     return app
+
+
+def _build_mcp_settings() -> McpSettings:
+    configured = get_config(McpConfig).import_folder
+    root = get_config(StorageConfig).resolved_root_path
+    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
+    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
+    if configured is None:
+        folder.mkdir(parents=True, exist_ok=True)
+    return McpSettings(import_folder=folder)
+
+
+def _add_mcp(app: FastAPI, settings: McpSettings) -> None:
+    mcp = build_mcp_app(settings)
+    app.router.routes.extend(mcp.routes)
+    # Added last so it runs first, before GZip sees the request's Accept-Encoding.
+    app.add_middleware(McpEncodingMiddleware)
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def run_lifespan(app: FastAPI) -> AsyncIterator[Any]:
+        async with inner(app) as state, mcp.run():
+            yield state
+
+    app.router.lifespan_context = run_lifespan
 
 
 def _set_openapi_description(app: FastAPI) -> None:
@@ -944,9 +1079,51 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
+        _set_the_if_match_parameters(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
+
+
+_IF_MATCH_IS_REQUIRED: Final = frozenset({"save_workflow", "restore_workflow_version"})
+"""Each operation that answers 428 for a write with no ``If-Match``.
+
+FastAPI reads a parameter's ``required`` from its default, and a required header makes a
+request without it answer the framework's own 422. Decision 5 of #1438 asks for 428 with
+the remedy in it, so the route takes the header as optional and the document says what the
+route enforces.
+"""
+
+
+_IF_MATCH_SCHEMA: Final[dict[str, Any]] = {"type": "string", "pattern": ENTITY_TAG_PATTERN}
+"""The contract's own schema for the header: one strong entity-tag.
+
+``parse_if_match`` reads the field as a ``list[str]`` so a repeated one is refused rather
+than read, and FastAPI describes that as an array. The document must publish the shape a
+client sends, so it goes back to the contract's string here.
+"""
+
+
+def _set_the_if_match_parameters(document: dict[str, Any]) -> None:
+    """Sets the served ``If-Match`` back to the contract: one patterned string, and required
+    on each operation that answers 428 without it."""
+    for operation in _iterate_operations(document):
+        for parameter in operation.get("parameters", []):
+            if parameter.get("in") != "header" or parameter.get("name", "").lower() != "if-match":
+                continue
+            parameter["schema"] = dict(_IF_MATCH_SCHEMA)
+            if operation.get("operationId") in _IF_MATCH_IS_REQUIRED:
+                parameter["required"] = True
+
+
+def _iterate_operations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for methods in document.get("paths", {}).values():
+        for method, operation in methods.items():
+            if method in _METHODS:
+                yield operation
+
+
+_METHODS: Final = frozenset({"get", "put", "post", "patch", "delete", "head", "options"})
 
 
 _ROUTERS = (router, workflow_router)

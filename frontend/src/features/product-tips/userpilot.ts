@@ -5,7 +5,8 @@ export interface Userpilot {
 	anonymous(): void;
 	reload(page: { url: string }): void;
 	track(event: string, properties?: object): void;
-	/** Set once the SDK has started, by which time it has recorded the page's address. */
+	/** -1 from the loader script; 1 once the SDK has started, by which time it has
+	 * recorded the page's address. */
 	initialized?: unknown;
 }
 
@@ -52,7 +53,7 @@ export function loadUserpilot(token: string): Promise<Userpilot> {
 			window.userpilot.anonymous();
 			poll = setInterval(() => {
 				const started = window.userpilot;
-				if (started?.initialized) {
+				if (started?.initialized === 1) {
 					clearInterval(poll);
 					clearTimeout(giveUp);
 					resolve(started);

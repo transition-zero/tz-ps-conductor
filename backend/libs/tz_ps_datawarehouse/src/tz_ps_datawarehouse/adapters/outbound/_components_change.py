@@ -8,9 +8,9 @@ from typing import Any, NamedTuple
 
 from tz_ps_models import (
     ComponentKey,
-    ComponentModel,
     SeriesIdentity,
     ValueKind,
+    build_document_with_constraints,
     document_without_results,
     list_component_keys,
     list_input_parameters,
@@ -25,7 +25,6 @@ from tz_ps_datawarehouse.errors import ComponentsChangeRefusedError
 from tz_ps_datawarehouse.warehouse import ComponentsChange, PutComponent
 
 _PARQUET = "parquet"
-_IDENTITY_KEYS = ("component_type", "name")
 
 
 class ParentHoldings(NamedTuple):
@@ -69,7 +68,7 @@ def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str
     for parameter in component.parameters:
         if parameter.value_kind is ValueKind.SERIES:
             yield f"{named} holds the series {parameter.attribute!r}, which no put component may"
-    held = list_held_attributes(component)
+    held = set(component.list_held_attributes())
     attributes = [identity.attribute for identity in put.kept_series]
     for identity in sorted(put.kept_series):
         if identity not in parent.input_series:
@@ -80,15 +79,11 @@ def _list_put_reasons(put: PutComponent, parent: ParentHoldings) -> Iterator[str
             yield f"{named} keeps two series {identity.attribute!r}"
         if identity.attribute in held:
             yield f"{named} keeps the series {identity.attribute!r} and holds it itself"
-
-
-def list_held_attributes(component: ComponentModel) -> set[str]:
-    """Each attribute the component holds a value for, other than a series."""
-    body = component.serialize_stored_body()
-    held = {attribute for attribute in body if attribute not in _IDENTITY_KEYS}
-    held |= set(body.get("unmapped") or {})
-    held |= {parameter.attribute for parameter in component.parameters}
-    return held
+    for attribute in sorted(put.replaced_series):
+        if attribute in attributes:
+            yield f"{named} replaces the series {attribute!r} and keeps it"
+        if attribute not in held:
+            yield f"{named} replaces the series {attribute!r} with no value of its own"
 
 
 def _build_label(key: ComponentKey) -> str:
@@ -131,6 +126,8 @@ def build_document_with_components(
     }
     if change.network_description is not None:
         edited["description"] = change.network_description
+    if change.constraints is not None:
+        edited = build_document_with_constraints(edited, change.constraints)
     return document_without_results(edited)
 
 
@@ -149,7 +146,20 @@ def _list_put_parameters(
 
 def holds_changes(change: ComponentsChange | None) -> bool:
     return change is not None and bool(
-        change.removed_components or change.put_components or change.network_description is not None
+        change.removed_components
+        or change.put_components
+        or change.network_description is not None
+        or change.constraints is not None
+    )
+
+
+def build_replaced_series(change: ComponentsChange | None) -> frozenset[SeriesIdentity]:
+    if change is None:
+        return frozenset()
+    return frozenset(
+        SeriesIdentity(put.component.component_type, put.component.name, attribute)
+        for put in change.put_components
+        for attribute in put.replaced_series
     )
 
 
@@ -165,13 +175,19 @@ def list_renamed_series(change: ComponentsChange) -> dict[SeriesIdentity, Series
 
 
 def is_kept_in_place(
-    parent: Mapping[str, Any], written: Mapping[str, Any], change: ComponentsChange
+    parent_parameters: Iterable[Mapping[str, Any]],
+    written: Mapping[str, Any],
+    change: ComponentsChange,
 ) -> bool:
     """Whether ``written`` can hold the parent's partitions as they are: no series it holds
     in parquet takes another series' rows, and it drops no series from a partition it still
     names. A partition is named by any parameter of its pair, as ``parse_partition_pairs``
-    names the partitions that a write keeps."""
-    held = _list_parquet_series(parent)
+    names the partitions that a write keeps.
+
+    ``parent_parameters`` are the parent's parameters without its results, which is all of
+    the parent this reads.
+    """
+    held = _list_parquet_series_of(parent_parameters)
     if any(source in held for source in list_renamed_series(change).values()):
         return False
     kept = _list_parquet_series(written)
@@ -184,10 +200,12 @@ def is_kept_in_place(
 
 
 def _list_parquet_series(document: Mapping[str, Any]) -> set[SeriesIdentity]:
+    return _list_parquet_series_of(document.get("parameters") or [])
+
+
+def _list_parquet_series_of(parameters: Iterable[Mapping[str, Any]]) -> set[SeriesIdentity]:
     return {
-        _build_identity(parameter)
-        for parameter in document.get("parameters") or []
-        if parameter.get("form") == _PARQUET
+        _build_identity(parameter) for parameter in parameters if parameter.get("form") == _PARQUET
     }
 
 

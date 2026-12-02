@@ -12,7 +12,7 @@ from tz_ps_models import (
     UnknownFrameworkError,
 )
 
-from tz_ps_composer.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 
 FRAMEWORK_NAME = "stub-fw"
 
@@ -92,11 +92,12 @@ def test_a_body_carries_the_declared_spelling_not_the_stored_one(
     # as `Bus`, because the write path compares the discriminator exactly - a body read
     # back has to be one the same API would accept back. Asserting it differs from
     # `serialize_write_body` is what stops the translation being quietly dropped as redundant.
-    from tz_ps_http.routes import _build_component_body
+    from tz_ps_http.routes import _build_written_body
 
     component = ComponentModel(name="b1", component_type="bus")
-    body = _build_component_body(
-        component, ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME)
+    body = _build_written_body(
+        component.serialize_write_body(),
+        ComponentTypeSpellings.build_for_framework(FRAMEWORK_NAME),
     )
 
     assert body["component_type"] == "Bus"

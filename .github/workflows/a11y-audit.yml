@@ -1,6 +1,6 @@
 name: Accessibility audit
 
-# Lighthouse's accessibility audit of the pages a crawl from /projects finds, in the
+# Lighthouse's accessibility audit of the pages a crawl from / finds, in the
 # light and dark themes, against the built frontend the backend serves,
 # as the end-to-end job does.
 # A failing audit fails the run and opens or updates its tracking issue, which is
@@ -59,10 +59,14 @@ jobs:
         run: make bundle
 
       - name: Start the app
+        # TZ_PS_CONDUCTOR_SEED off: a seeded demo project would add its pages to the crawl
+        # from /, and so to what the audit reports.
+        env:
+          TZ_PS_CONDUCTOR_SEED: "0"
         run: |
           mkdir -p "$RUNNER_TEMP/servers"
           cd backend
-          setsid nohup uv run --no-sync tz-ps-composer serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
+          setsid nohup uv run --no-sync tz-ps-conductor serve --no-open --port 3000 --root "$RUNNER_TEMP/storage" > "$RUNNER_TEMP/servers/backend.log" 2>&1 &
           echo $! > "$RUNNER_TEMP/servers/backend.pid"
           curl --retry 90 --retry-delay 2 --retry-all-errors -fsS -o /dev/null "$A11Y_BASE_URL/api/projects"
 

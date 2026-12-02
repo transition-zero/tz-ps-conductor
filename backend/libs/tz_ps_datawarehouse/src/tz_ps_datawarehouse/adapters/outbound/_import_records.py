@@ -11,6 +11,7 @@ from sqlalchemy import Row
 from tz_ps_models import (
     ImportFailureReason,
     ImportOutcome,
+    ImportPhase,
     ImportRequest,
     ImportStatus,
     NetworkFileWarning,
@@ -19,6 +20,7 @@ from tz_ps_models import (
     VersionId,
 )
 
+from tz_ps_datawarehouse.adapters.outbound._located_messages import parse_problems
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
 
 logger = logging.getLogger(__name__)
@@ -37,6 +39,7 @@ def build_import(row: Row[Any]) -> NetworkImport:
         request=_build_request(row),
         status=status,
         created_at=parse_time(row.created_at),
+        phase=None if row.phase is None else ImportPhase(row.phase),
         workflow_id=row.workflow_id,
         started_at=parse_timestamp(row.started_at),
         finished_at=parse_timestamp(row.finished_at),
@@ -47,6 +50,13 @@ def build_import(row: Row[Any]) -> NetworkImport:
 def report_refused_outcome(recorded: NetworkImport, outcome: ImportOutcome) -> RecordResult:
     if outcome.status is recorded.status:
         return RecordResult.DUPLICATE
+    if recorded.status is ImportStatus.CANCELLED:
+        logger.info(
+            "import %r was cancelled; its %s outcome is dropped",
+            recorded.import_id,
+            outcome.status.value,
+        )
+        return RecordResult.CANCELLED
     logger.error(
         "conflicting outcome for import %r: recorded %s, refused %s",
         recorded.import_id,
@@ -61,10 +71,12 @@ def _build_request(row: Row[Any]) -> ImportRequest:
         project=row.project,
         name=row.network_name,
         framework=row.framework,
+        format=row.format,
         file_name=row.file_name,
         staged_file=row.staged_file,
         title=row.title,
         description=row.description,
+        network_description=row.network_description,
     )
 
 
@@ -79,6 +91,7 @@ def _build_outcome(row: Row[Any], status: ImportStatus) -> ImportOutcome | None:
             ImportFailureReason(row.failure_reason),
             row.failure_detail or "",
             load_failure_reason=row.load_failure_reason,
+            problems=parse_problems(row.problems),
             warnings=warnings,
             dropped_warnings=row.dropped_warnings,
         )

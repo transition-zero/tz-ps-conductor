@@ -4,7 +4,7 @@ in an installed package."""
 from __future__ import annotations
 
 import json
-from enum import StrEnum
+from enum import Enum, StrEnum
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
@@ -12,7 +12,7 @@ from tz_ps_models import OBJECTIVE, NetworkModel, NetworkRef
 from tz_ps_workflow import LoopResult, Recovery, step
 from tz_ps_workflow.steps import ComponentId, SolveResult
 
-from tz_ps_composer import Network, Project
+from tz_ps_conductor import Network, Project
 
 
 class Fuel(StrEnum):
@@ -111,6 +111,41 @@ def remove_components(net: Network, component_type: str, *names: str) -> Network
 @step(name="testing.set_description", version=1, recovery=Recovery.RECOMPUTE)
 def set_description(net: Network, description: object) -> Network:
     net.description = str(description)
+    return net
+
+
+@step(name="testing.add_unmapped_name", version=1, recovery=Recovery.RECOMPUTE)
+def add_unmapped_name(net: Network, component_type: str, name: str) -> Network:
+    """A file may carry a column the framework declares nothing about, called anything."""
+    held = net.find_component(component_type, name)
+    assert held is not None, f"no {component_type} {name!r}"
+    net.add_or_replace_component(held.model_copy(update={"unmapped": {"name": "from the file"}}))
+    return net
+
+
+@step(name="testing.list_limits", version=1, recovery=Recovery.RECOMPUTE)
+def list_limits(net: Network) -> list[float]:
+    """The three numbers JSON cannot hold, and one it can."""
+    return [float("nan"), float("inf"), float("-inf"), 1.0]
+
+
+class LimitGroup(Enum):
+    """Two members whose values a preview must reach inside: a sequence longer than a
+    preview keeps, and a number JSON cannot hold."""
+
+    HOURLY = tuple(float(hour) for hour in range(12))
+    UNBOUNDED = float("inf")
+
+
+@step(name="testing.build_limit_group", version=1, recovery=Recovery.RECOMPUTE)
+def build_limit_group(net: Network, name: str) -> LimitGroup:
+    return LimitGroup[name]
+
+
+@step(name="testing.remove_absent_component", version=1, recovery=Recovery.RECOMPUTE)
+def remove_absent_component(net: Network, component_type: str) -> Network:
+    """Fails, so a test can read what a failed step left behind."""
+    net.remove_component(component_type, "no-such-component")
     return net
 
 

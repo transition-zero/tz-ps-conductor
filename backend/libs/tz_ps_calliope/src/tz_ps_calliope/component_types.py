@@ -35,6 +35,8 @@ from tz_ps_calliope.registry.attribute_groups import (
     PAIRED_INPUTS,
     POSITION_BY_NAME,
 )
+from tz_ps_calliope.registry.field_names import DISPLAY_NAMES
+from tz_ps_calliope.registry.type_display import DISPLAY_BY_URL_TOKEN
 
 logger = logging.getLogger(__name__)
 
@@ -122,6 +124,7 @@ def _build_component_type(
         framework_name=FRAMEWORK_NAME,
         url_token=url_token,
         description=description,
+        display=DISPLAY_BY_URL_TOKEN[url_token],
         parameter_types=tuple(
             build_group_order(
                 parameter_types,
@@ -223,7 +226,7 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
         framework_name=FRAMEWORK_NAME,
         value_type=_VALUE_TYPES[entry.dtype],
         series_support=_find_series_support(entry, is_output),
-        display_name=entry.title or entry.name,
+        display_name=_build_display_name(entry),
         description=entry.description or "",
         is_output_field=is_output,
         kind=_KINDS[entry.kind],
@@ -236,6 +239,15 @@ def _build_parameter_type(type_name: str, entry: Entry, declared_inputs: set[str
         group=group,
         paired_input=paired_input,
     )
+
+
+def _build_display_name(entry: Entry) -> str:
+    named = DISPLAY_NAMES.get(entry.name)
+    if named is not None:
+        return named
+    if entry.title:
+        return entry.title.removesuffix(".")
+    return entry.name[:1].upper() + entry.name[1:].replace("_", " ")
 
 
 def _find_series_support(entry: Entry, is_output: bool) -> SeriesSupport:

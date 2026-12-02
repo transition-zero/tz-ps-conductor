@@ -9,7 +9,7 @@ import math
 from collections.abc import Iterable, Iterator, Mapping
 from enum import StrEnum
 
-from pydantic import BaseModel, ConfigDict, JsonValue
+from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from tz_ps_models.errors import InvalidSolveParamsError, SolveParamFailure
 
@@ -36,10 +36,23 @@ class SolveOptionCondition(BaseModel):
     values: tuple[JsonScalar, ...]
 
 
+class SolveOptionGroup(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    slug: str = Field(pattern=r"^[a-z][a-z0-9-]*$")
+    """Named by the framework, so the set is open."""
+
+    label: str
+
+
+_OTHER_GROUP = SolveOptionGroup(slug="other", label="Other")
+
+
 class SolveOption(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     name: str
+    label: str | None = None
     value_type: SolveOptionType
     default: JsonValue = None
     """What the solve uses when the option is not chosen; ``None`` leaves it to the
@@ -55,6 +68,10 @@ class SolveOption(BaseModel):
     unchecked, and some write files on the server."""
 
     applies_when: tuple[SolveOptionCondition, ...] = ()
+    group: SolveOptionGroup = Field(
+        default=_OTHER_GROUP,
+        description="A framework plug-in that names no group lists the option under other",
+    )
 
 
 class SolveOptions(BaseModel):
@@ -80,7 +97,8 @@ class SolveOptions(BaseModel):
         self, name: str, offered: Iterable[str], description: str | None = None
     ) -> SolveOptions:
         """Narrows a choice to ``offered``, keeping the declared order; an open choice
-        takes ``offered`` as it is. A ``description`` replaces the declared one."""
+        takes ``offered`` as it is. A ``description`` replaces the declared one. A default
+        that ``offered`` leaves out is cleared."""
         option = self.get_option(name)
         offered = tuple(offered)
         allowed = (
@@ -88,8 +106,15 @@ class SolveOptions(BaseModel):
             if option.allowed_values is None
             else tuple(value for value in option.allowed_values if value in offered)
         )
+        kept_default = (
+            option.default if option.default is None or option.default in allowed else None
+        )
         narrowed = option.model_copy(
-            update={"allowed_values": allowed, "description": description or option.description}
+            update={
+                "allowed_values": allowed,
+                "description": description or option.description,
+                "default": kept_default,
+            }
         )
         return self.model_copy(
             update={

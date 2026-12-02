@@ -1,6 +1,11 @@
 from typing import Final
 
-from tz_ps_models import SolveOption, SolveOptions, SolveOptionType
+from tz_ps_models import (
+    SolveOption,
+    SolveOptionGroup,
+    SolveOptions,
+    SolveOptionType,
+)
 
 BACKEND: Final = "backend"
 DEFAULT_BACKEND: Final = "highs"
@@ -45,10 +50,14 @@ ACCEPTED_SOLVER_OPTIONS: Final = (
     "mip_feasibility_tolerance",
 )
 
+_CALLIOPE_GROUP = SolveOptionGroup(slug="calliope", label="Calliope")
+
 CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
     options=(
         SolveOption(
             name=BACKEND,
+            group=_CALLIOPE_GROUP,
+            label="Backend",
             value_type=SolveOptionType.STRING,
             default=DEFAULT_BACKEND,
             description="The backend Calliope builds the optimisation problem on. Only HiGHS "
@@ -57,6 +66,8 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name=SOLVER_OPTIONS,
+            group=_CALLIOPE_GROUP,
+            label="Solver options",
             value_type=SolveOptionType.MAPPING,
             description="Further solver options, under the solver's own names, passed on as "
             "given. Only the options listed in allowed_keys are accepted.",
@@ -64,6 +75,8 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="zero_threshold",
+            group=_CALLIOPE_GROUP,
+            label="Zero threshold",
             value_type=SolveOptionType.NUMBER,
             minimum=0,
             description="Result values smaller than this are set to zero, as optimisation "
@@ -71,6 +84,8 @@ CALLIOPE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name="postprocessing_active",
+            group=_CALLIOPE_GROUP,
+            label="Postprocessing",
             value_type=SolveOptionType.BOOLEAN,
             description="Whether Calliope runs its postprocessing after the solve.",
         ),
@@ -82,6 +97,8 @@ OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
         *CALLIOPE_SOLVE_OPTIONS.options,
         SolveOption(
             name=WINDOW,
+            group=_CALLIOPE_GROUP,
+            label="Window",
             value_type=SolveOptionType.STRING,
             default="24h",
             description="How far each window moves on from the last, as a pandas frequency "
@@ -89,6 +106,8 @@ OPERATE_SOLVE_OPTIONS: Final = SolveOptions(
         ),
         SolveOption(
             name=HORIZON,
+            group=_CALLIOPE_GROUP,
+            label="Horizon",
             value_type=SolveOptionType.STRING,
             default="48h",
             description="How far ahead each window looks, as a pandas frequency such as 48h. "

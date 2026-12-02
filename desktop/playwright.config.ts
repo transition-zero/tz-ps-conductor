@@ -25,6 +25,9 @@ export default defineConfig({
 				"updates.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
+				"user-data.spec.ts",
+				"root-move.spec.ts",
+				"nsis-guid.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,
@@ -44,7 +47,7 @@ export default defineConfig({
 			name: "update",
 			testMatch: "update.spec.ts",
 			workers: 1,
-			timeout: 1_800_000,
+			timeout: 900_000,
 		},
 	],
 });

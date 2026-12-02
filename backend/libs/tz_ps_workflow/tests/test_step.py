@@ -20,12 +20,12 @@ from tz_ps_workflow import (
     step,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 _OWN_ENUM_STEPS = """\
 from enum import Enum
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 
@@ -43,7 +43,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 from tz_ps_workflow import step
 
 

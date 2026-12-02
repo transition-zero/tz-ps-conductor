@@ -15,7 +15,7 @@ from tz_ps_testing.workflow_runs import (
 )
 from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow, get_workflow_run
 
-from tz_ps_composer.dependencies import get_workflow_run_store
+from tz_ps_conductor.dependencies import get_workflow_run_store
 
 _CODE_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
 

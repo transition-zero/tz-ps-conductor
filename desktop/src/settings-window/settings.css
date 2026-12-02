@@ -1,5 +1,5 @@
-/* The colour tokens and radius are copied from frontend/src/ui/styles.css; a change there
-reaches this window only when it is copied here too. */
+/* The colour tokens and radius are copied by hand, and follow no file in frontend/: a
+change to the app's tokens reaches this window only when it is copied here too. */
 :root {
 	color-scheme: light dark;
 	--background: oklch(1 0 0);

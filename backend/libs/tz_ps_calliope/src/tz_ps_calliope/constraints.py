@@ -227,7 +227,7 @@ def is_admitted(label: str | None, wanted: Filter) -> bool:
 def list_variable_entries(
     network: NetworkModel, definition: QuantityDefinition
 ) -> list[VariableEntry]:
-    """The indexes Calliope gives the variable on this network, read from how Composer
+    """The indexes Calliope gives the variable on this network, read from how Conductor
     places techs at nodes. Custom maths that changes a variable's `where` is not seen."""
     entries: list[VariableEntry] = []
     for placement in _iterate_placements(network):

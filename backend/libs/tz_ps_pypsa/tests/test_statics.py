@@ -12,7 +12,7 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     ComponentKey,
     Framework,
-    InvalidNetworkValuesError,
+    InvalidNetworkFileError,
     NetworkFileWarning,
     NetworkModel,
 )
@@ -582,9 +582,10 @@ class TestRowsWithNoName:
         with caplog.at_level("WARNING"):
             _import(self._carrier_network({"": {"co2_emissions": 0.9}, "coal": {}}))
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("Carrier" in message for message in warnings)
-        assert any("co2_emissions" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        [warning] = [found for found in located if found is not None]
+        assert warning.location == "Carrier"
+        assert "co2_emissions" in warning.message
 
     def test_a_value_only_in_an_undeclared_column_is_warned_about(
         self, caplog: pytest.LogCaptureFixture
@@ -623,8 +624,8 @@ class TestTheGenericFallback:
         with caplog.at_level("WARNING"):
             _import(self._network_with_a_bad_row())
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("Widget" in message and "z1" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        assert "Widget.z1" in [found.location for found in located if found is not None]
 
     def test_falling_back_is_located_at_the_component(
         self, caplog: pytest.LogCaptureFixture
@@ -688,8 +689,9 @@ class TestUndeclaredColumnsThatAreAwkward:
         with caplog.at_level("WARNING"):
             _import(self._bus_network({"commissioned": pd.Timestamp("2020-01-01")}))
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("commissioned" in message for message in warnings)
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        places = [found.location for found in located if found is not None]
+        assert "Bus.z1.commissioned" in places
 
     def test_the_rest_of_the_row_survives_a_value_that_cannot_be_held(self) -> None:
         model = _import(
@@ -783,8 +785,10 @@ class TestASpellingThatDiffersOnlyByCase:
         with caplog.at_level("WARNING"):
             _import(self._network())
 
-        reported = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("V_nom" in m and "v_nom" in m for m in reported), reported
+        located = [NetworkFileWarning.find_in_log_record(r) for r in caplog.records]
+        [warning] = [found for found in located if found is not None]
+        assert warning.attribute == "V_nom"
+        assert "'v_nom'" in warning.message
 
     def test_the_clash_is_located_at_the_column_without_reading_as_a_component(
         self, caplog: pytest.LogCaptureFixture
@@ -826,11 +830,13 @@ class TestImportRefusesAComponentWithoutItsRequiredValue:
         network = SimpleNamespace(name="n", components=[generators], snapshots=None)
 
         # Act
-        with pytest.raises(InvalidNetworkValuesError) as refused:
+        with pytest.raises(InvalidNetworkFileError) as refused:
             _import(network)
 
         # Assert
-        assert [problem.location for problem in refused.value.problems] == ["Generator.gen_1.bus"]
+        assert [(problem.type, problem.location) for problem in refused.value.problems] == [
+            ("value-required", "Generator.gen_1.bus")
+        ]
 
 
 class TestImportLeavesOutEveryInvalidPortValue:

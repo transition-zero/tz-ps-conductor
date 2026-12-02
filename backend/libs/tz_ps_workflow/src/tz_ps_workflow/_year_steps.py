@@ -5,7 +5,7 @@ from datetime import datetime
 
 from tz_ps_models import CarriedAsset, ComponentModel, Framework
 
-from tz_ps_composer import DuplicateComponentError, Network
+from tz_ps_conductor import DuplicateComponentError, Network
 from tz_ps_workflow.errors import (
     BuildYearsNotSupportedError,
     TimestepNotADateError,

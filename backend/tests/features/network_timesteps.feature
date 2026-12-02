@@ -49,6 +49,14 @@ Feature: Replacing a network's time axis
     And version "replaced" of network "baseline" of "acme" is read
     Then the version body is titled "replace timesteps"
 
+  Scenario: A replace saves the title it is given
+    Given a running API against an empty versioned warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the timesteps of the network are replaced with ["a", "b"] titled "Edit time axis"
+    And the version the body reports is remembered as "replaced"
+    And version "replaced" of network "baseline" of "acme" is read
+    Then the version body is titled "Edit time axis"
+
   Scenario Outline: The axis a network already holds writes nothing, <held>, on a <backend> warehouse
     Given a running API against an empty <backend> warehouse
     And project "acme" holds network "baseline" over 2 timesteps

@@ -1,855 +1,1762 @@
-import type { Network } from "@tz-ps-composer/sdk/generated/model/network";
-import type { NetworkSeriesIndexSeries } from "@tz-ps-composer/sdk/generated/model/networkSeriesIndexSeries";
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import { getListComponentsQueryKey } from "@tz-ps-conductor/sdk/generated/components/components";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import type {
+	Network,
+	NetworkSeriesIndexSeries,
+	NetworkTimesteps,
+	NetworkVersion,
+	TimestepsSlice,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkSeriesIndexQueryKey,
+	getGetNetworkSeriesItemQueryKey,
+	getListAllNetworksQueryKey,
+	getListNetworksQueryKey,
+	getListNetworkVersionsQueryKey,
+} from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSnapshotWeightingsMockHandler,
+	getGetNetworkVersionMockHandler,
+	getListAllNetworksMockHandler,
+	getListNetworksMockHandler,
+	getListNetworkVersionsMockHandler,
 	getSliceNetworkTimestepsMockHandler,
 	getWriteNetworkTimestepsMockHandler,
-} from "@tz-ps-composer/sdk/generated/networks/networks.msw";
-import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-composer/sdk/generated/registry/registry.msw";
-import { HttpResponse, http } from "msw";
-import { act } from "react";
-import { expect, test } from "vitest";
-import { readDraft, writeDraft } from "#/features/components/draft/store";
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
-	componentTypeSummary,
-	componentTypeSummaryPage,
-	network,
-	version,
-} from "#/test/fixtures";
-import { problemResponse } from "#/test/problem";
+	getGetFrameworkComponentTypeMockHandler,
+	getListFrameworkComponentTypesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
+import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { delay, HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
 import {
+	act,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
 	waitFor,
 	within,
-} from "#/test/render";
-import { server } from "#/test/server";
-import { startUserpilot } from "#/test/usage-events";
+} from "@/test/render";
+import { server } from "@/test/server";
+import { startUserpilot } from "@/test/usage-events";
 
-const TIMESTEPS = "*/projects/:project/networks/:name/timesteps";
+const NETWORK = "/projects/gb/networks/zonal";
 
-const HOURS = [
-	"2030-01-01T00:00",
-	"2030-01-01T01:00",
-	"2030-01-01T02:00",
-	"2030-01-01T03:00",
-	"2030-01-01T04:00",
+const TYPES: [string, string][] = [
+	["buses", "Bus"],
+	["generators", "Generator"],
+	["loads", "Load"],
 ];
 
-interface Sent {
-	ifMatch: string | null;
-	body: unknown;
+let current: Network;
+let series: NetworkSeriesIndexSeries;
+let networkReads: number;
+let weightingsReads: number;
+let indexReads: number;
+let written: { body: NetworkTimesteps; ifMatch: string | null }[];
+let sliced: { body: TimestepsSlice; ifMatch: string | null }[];
+
+function page<T>(items: T[]) {
+	return { items, total: items.length, limit: 200, offset: 0 };
 }
 
-function serveAxis(timesteps: string[], series: NetworkSeriesIndexSeries = {}) {
-	const state = {
-		network: network("Iberia 2035", "iberia-base", {
-			version_id: "v-7",
-			timesteps,
-		}) as Network,
-		series,
-		written: [] as Sent[],
-		sliced: [] as Sent[],
+function version(id: string, number: number): NetworkVersion {
+	return {
+		version_id: id,
+		version_number: number,
+		title: `Edit ${number}`,
+		created_at: "2026-11-01T00:00:00Z",
+		copied_from: null,
 	};
+}
+
+function problem(
+	status: number,
+	type: string,
+	detail: string,
+	errors?: { location: string; message: string }[],
+) {
+	return HttpResponse.json(
+		{ type, title: "Refused", status, detail, ...(errors && { errors }) },
+		{ status, headers: { "content-type": "application/problem+json" } },
+	);
+}
+
+function hourly(count: number) {
+	return Array.from({ length: count }, (_, hour) => {
+		const day = String(1 + Math.floor(hour / 24)).padStart(2, "0");
+		return `2019-01-${day}T${String(hour % 24).padStart(2, "0")}:00:00`;
+	});
+}
+
+function held(count: number): NetworkSeriesIndexSeries {
+	return {
+		generators: {
+			p_max_pu: Object.fromEntries(
+				Array.from({ length: count }, (_, i) => [`Wind ${i + 1}`, 24]),
+			),
+		},
+	};
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v2",
+		status: "not_run",
+		description: "",
+		updated_at: new Date().toISOString(),
+		timesteps: hourly(24),
+		component_counts: { buses: 1 },
+	});
+	series = {};
+	networkReads = 0;
+	weightingsReads = 0;
+	indexReads = 0;
+	written = [];
+	sliced = [];
 	server.use(
-		getGetNetworkMockHandler(() => state.network),
-		getGetNetworkSeriesIndexMockHandler(() => ({
-			version_id: state.network.version_id ?? "",
-			series: state.series,
-		})),
-		getListFrameworkComponentTypesMockHandler(
-			componentTypeSummaryPage([
-				componentTypeSummary("Generator", "generators"),
-				componentTypeSummary("Load", "loads"),
-				componentTypeSummary("StorageUnit", "storage_units"),
-			]),
+		getGetNetworkMockHandler(({ request }) => {
+			networkReads += 1;
+			return new URL(request.url).searchParams.get("version") === "v1"
+				? { ...current, version_id: "v1" }
+				: current;
+		}),
+		getGetNetworkVersionMockHandler(({ params }) =>
+			version(String(params.versionId), params.versionId === "v1" ? 1 : 2),
 		),
-		getWriteNetworkTimestepsMockHandler(async ({ request }) => {
-			const body = (await request.json()) as { timesteps: string[] };
-			state.written.push({ ifMatch: request.headers.get("If-Match"), body });
-			state.network = {
-				...state.network,
-				version_id: "v-8",
-				timesteps: body.timesteps,
+		getListNetworkVersionsMockHandler(() => ({
+			items: [version("v1", 1), version("v2", 2)],
+		})),
+		getListFrameworkComponentTypesMockHandler(() => ({
+			items: TYPES.map(([token, type]) => ({
+				url_token: token,
+				component_type: type,
+				field_count: 1,
+				display: {
+					glyph: "generic",
+					rank: 0,
+					visibility: "always",
+					section: { slug: "other", rank: 0 },
+					parent: null,
+				},
+			})),
+		})),
+		getGetNetworkSnapshotWeightingsMockHandler(() => {
+			weightingsReads += 1;
+			return {
+				version_id: current.version_id ?? "v2",
+				weightings: { objective: (current.timesteps ?? []).map(() => 1) },
 			};
-			return version(8, "Replaced the time axis", {
-				parent_version_id: "v-7",
-			});
+		}),
+		getGetNetworkSeriesIndexMockHandler(() => {
+			indexReads += 1;
+			return { version_id: current.version_id ?? "v2", series };
+		}),
+		getWriteNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as NetworkTimesteps;
+			written.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.timesteps };
+			return version("v3", 3);
 		}),
 		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
-			const body = (await request.json()) as { keep: string[] };
-			state.sliced.push({ ifMatch: request.headers.get("If-Match"), body });
-			state.network = {
-				...state.network,
-				version_id: "v-8",
-				timesteps: body.keep,
-			};
-			return { ...version(8, "Sliced the time axis"), warnings: [] };
+			const body = (await request.json()) as TimestepsSlice;
+			sliced.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return { ...version("v3", 3), warnings: [] };
+		}),
+		getListRunsMockHandler(() => page([])),
+		getListComponentsMockHandler({
+			version_id: "v2",
+			items: [],
+			total: 0,
+			limit: null,
+			offset: 0,
+		}),
+		getGetFrameworkComponentTypeMockHandler(({ params }) => ({
+			component_type: String(params.type),
+			url_token: String(params.type),
+			fields: [],
+			display: {
+				glyph: "generic",
+				rank: 0,
+				visibility: "always",
+				section: { slug: "other", rank: 0 },
+				parent: null,
+			},
+			port_families: [],
+			referenced_by: [],
+		})),
+		getListNetworksMockHandler(page([])),
+		getListAllNetworksMockHandler(page([])),
+		getListProjectsMockHandler(page([])),
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: { is_available: true, reason: "configured", detail: "" },
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
-	return state;
-}
+});
 
-function timeAxisOf() {
-	return within(screen.getByRole("region", { name: "Time axis" }));
-}
-
-async function openEditor() {
-	await renderWithRouter({
-		initialLocation: "/projects/Iberia%202035/networks/iberia-base",
+async function facts() {
+	const panel = await screen.findByRole("complementary", {
+		name: "Network at a glance",
 	});
-	await screen.findByRole("heading", { name: "Time axis" });
-	await userEvent.click(
-		await timeAxisOf().findByRole("button", { name: "Edit time axis" }),
+	return within(await within(panel).findByRole("list", { name: "Facts" }));
+}
+
+async function typeLabel(
+	user: ReturnType<typeof userEvent.setup>,
+	input: HTMLElement,
+	text: string,
+) {
+	await user.clear(input);
+	await user.type(input, text);
+	await user.keyboard("{Escape}");
+}
+
+// The title draws before the series read lands; Cancel only once a form is drawn.
+async function openDialog(
+	name: RegExp = /^Snapshots 24 snapshots/,
+	{ ready = true }: { ready?: boolean } = {},
+) {
+	const user = userEvent.setup();
+	const { queryClient, router } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await user.click(await (await facts()).findByRole("button", { name }));
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	);
-	return screen.findByRole("dialog", { name: "Edit time axis" });
+	if (ready) await dialog.findByRole("button", { name: "Cancel" });
+	return { user, dialog, queryClient, router };
 }
 
-async function choose(dialog: HTMLElement, field: string, label: string) {
-	await userEvent.click(within(dialog).getByRole("combobox", { name: field }));
-	await userEvent.type(
-		await screen.findByRole("combobox", { name: "Find a timestep" }),
-		label,
-	);
-	await userEvent.click(await screen.findByRole("option", { name: label }));
-}
-
-function hourlyLabels(count: number): string[] {
-	const start = Date.UTC(2030, 0, 1);
-	return Array.from({ length: count }, (_, hour) =>
-		new Date(start + hour * 3_600_000).toISOString().slice(0, 16),
-	);
-}
-
-const EIGHT_SERIES: NetworkSeriesIndexSeries = {
-	generators: {
-		p_max_pu: { wind_north: 5, solar_south: 5 },
-		marginal_cost: { gas_ccgt: 5 },
-	},
-	loads: { p_set: { load_city: 5, load_industry: 5 } },
-	storage_units: { inflow: { hydro_duero: 5, hydro_tajo: 5, hydro_ebro: 5 } },
-};
-
-async function typeInto(dialog: HTMLElement, field: string, text: string) {
-	const input = within(dialog).getByLabelText(field);
-	await userEvent.clear(input);
-	await userEvent.type(input, text);
-}
-
-function labelsEvery(count: number, minutes: number, form = "T"): string[] {
-	const start = Date.UTC(2030, 0, 1);
-	return Array.from({ length: count }, (_, index) =>
-		new Date(start + index * minutes * 60_000)
-			.toISOString()
-			.slice(0, 16)
-			.replace("T", form),
-	);
-}
-
-const DAY = labelsEvery(24, 60);
-
-test("with no input series, Edit time axis opens on the current axis and replaces it with the version's If-Match", async () => {
-	// Arrange
-	const state = serveAxis(DAY);
-	const dialog = await openEditor();
+test("Snapshots opens Edit time axis on the current axis, with Save off until it changes", async () => {
+	// Act
+	const { dialog } = await openDialog();
 
 	// Assert
-	expect(within(dialog).getByLabelText("Starts")).toHaveValue(
-		"2030-01-01T00:00",
+	expect(dialog.getByRole("button", { name: "Define" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
 	);
+	expect(dialog.getByLabelText("Starts")).toHaveValue("2019-01-01T00:00");
 	expect(
-		within(dialog).getByLabelText("A length or an end date"),
-	).toHaveTextContent("for");
-	expect(within(dialog).getByLabelText("Length")).toHaveValue("1");
-	expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent("day");
-	expect(within(dialog).getByLabelText("Step")).toHaveTextContent("Hourly");
-	expect(
-		await within(dialog).findByText(
-			"No input series use the axis, so it can be replaced.",
-		),
+		await dialog.findByText(/2019-01-01 00:00 to 2019-01-01 23:00/),
 	).toBeInTheDocument();
-
-	// Act
-	await typeInto(dialog, "Length", "2");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-
-	// Assert
 	expect(
-		await screen.findByText("Replaced the time axis of iberia-base."),
-	).toBeInTheDocument();
-	expect(state.written).toEqual([
-		{
-			ifMatch: '"v-7"',
-			body: { timesteps: labelsEvery(48, 60, " ") },
-		},
-	]);
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await timeAxisOf().findByText("2030-01-02 23:00")).toBeInTheDocument();
-});
-
-test("an hourly axis opened with until shows its last timestep as the end", async () => {
-	// Arrange
-	serveAxis(DAY);
-	const dialog = await openEditor();
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByLabelText("A length or an end date"),
-	);
-	await userEvent.click(await screen.findByRole("option", { name: "until" }));
-
-	// Assert
-	expect(within(dialog).getByLabelText("End date")).toHaveValue(
-		"2030-01-01T23:00",
-	);
-});
-
-test("Edit time axis states the current axis under its title", async () => {
-	// Arrange
-	serveAxis(
-		labelsEvery(8760, 60, " ").map((label) => label.replace("2030", "2026")),
-	);
-
-	// Act
-	const dialog = await openEditor();
-
-	// Assert
-	expect(dialog).toHaveAccessibleDescription(
-		"Now 8,760 steps · 2026-01-01 00:00 to 2026-12-31 23:00",
-	);
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		"8,760 steps · 2026-01-01 00:00 to 2026-12-31 23:00",
-	);
-});
-
-test("an axis that names the timesteps held, in another form, is not written again", async () => {
-	// Arrange
-	const state = serveAxis(DAY);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-
-	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(state.written).toEqual([]);
-});
-
-test("an axis that differs only past the milliseconds is written", async () => {
-	// Arrange
-	const state = serveAxis(DAY.map((label) => `${label}:00.0001`));
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-
-	// Assert
-	await waitFor(() => expect(state.written).toHaveLength(1));
-});
-
-test.each([
-	[
-		"an irregular axis",
-		["2030-01-01T00:00", "2030-01-01T01:00", "2030-01-01T03:00"],
-	],
-	[
-		"a step the dialog does not offer",
-		["2030-01-01T00:00", "2030-01-01T00:07"],
-	],
-])("%s opens on Upload CSV and names the current axis", async (_, labels) => {
-	// Arrange
-	serveAxis(labels);
-
-	// Act
-	const dialog = await openEditor();
-
-	// Assert
-	expect(
-		within(dialog).getByRole("tab", { name: "Upload CSV" }),
-	).toHaveAttribute("aria-selected", "true");
-	expect(within(dialog).queryByRole("tab", { name: "None" })).toBeNull();
-	expect(dialog).toHaveTextContent(
-		`Now ${labels.length} steps · ${labels[0]} to ${labels.at(-1)}`,
-	);
-});
-
-test.each<[string, string[], string, string | undefined, string]>([
-	[
-		"an hourly axis labelled with a space and seconds",
-		DAY.map((label) => `${label.replace("T", " ")}:00`),
-		"Hourly",
-		undefined,
-		"24 steps · 2030-01-01 00:00 to 2030-01-01 23:00",
-	],
-	[
-		"a monthly axis",
-		["2030-01-31T00:00", "2030-02-28T00:00", "2030-03-31T00:00"],
-		"Monthly",
-		undefined,
-		"3 steps · 2030-01-31 00:00 to 2030-03-31 00:00",
-	],
-	[
-		"an axis of every 5 years",
-		["2025-01-01T00:00", "2030-01-01T00:00", "2035-01-01T00:00"],
-		"Custom",
-		"5 years",
-		"3 steps · 2025-01-01 00:00 to 2035-01-01 00:00",
-	],
-	[
-		"an axis of every 3 days",
-		["2030-01-01T00:00", "2030-01-04T00:00"],
-		"Custom",
-		"3 days",
-		"2 steps · 2030-01-01 00:00 to 2030-01-04 00:00",
-	],
-	[
-		"an axis of every 48 hours",
-		["2030-01-01T00:00", "2030-01-03T00:00"],
-		"Custom",
-		"2 days",
-		"2 steps · 2030-01-01 00:00 to 2030-01-03 00:00",
-	],
-	[
-		"a quarterly axis",
-		["2030-01-01T00:00", "2030-04-01T00:00", "2030-07-01T00:00"],
-		"Quarterly",
-		undefined,
-		"3 steps · 2030-01-01 00:00 to 2030-07-01 00:00",
-	],
-	[
-		"an axis of every 15 minutes for a day",
-		labelsEvery(96, 15),
-		"Custom",
-		"15 minutes",
-		"96 steps · 2030-01-01 00:00 to 2030-01-01 23:45",
-	],
-	[
-		"an axis of every 12 months",
-		["2030-03-31T00:00", "2031-03-31T00:00"],
-		"Yearly",
-		undefined,
-		"2 steps · 2030-03-31 00:00 to 2031-03-31 00:00",
-	],
-	[
-		"a weekly axis",
-		["2030-01-01T00:00", "2030-01-08T00:00"],
-		"Weekly",
-		undefined,
-		"2 steps · 2030-01-01 00:00 to 2030-01-08 00:00",
-	],
-	[
-		"a daily axis at 07:00",
-		["2030-01-01T07:00", "2030-01-02T07:00"],
-		"Daily",
-		undefined,
-		"2 steps · 2030-01-01 07:00 to 2030-01-02 07:00",
-	],
-])(
-	"%s opens on Define with its step and makes the same axis",
-	async (_, labels, step, custom, summary) => {
-		// Arrange
-		serveAxis(labels);
-
-		// Act
-		const dialog = await openEditor();
-
-		// Assert
-		expect(within(dialog).getByRole("tab", { name: "Define" })).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
-		expect(within(dialog).getByLabelText("Step")).toHaveTextContent(step);
-		if (custom === undefined) {
-			expect(within(dialog).queryByLabelText("Every")).toBeNull();
-		} else {
-			const [every, unit] = custom.split(" ");
-			const field = within(dialog).getByLabelText("Every");
-			expect(
-				field instanceof HTMLInputElement
-					? field.value
-					: field.textContent?.match(/\d+/)?.[0],
-			).toBe(every);
-			expect(within(dialog).getByLabelText("Every unit")).toHaveTextContent(
-				unit ?? "",
-			);
-		}
-		expect(within(dialog).getByRole("status")).toHaveTextContent(summary);
-	},
-);
-
-test.each([
-	["a single hourly step", ["2030-01-01T00:00"], "1", "hour", "Hourly"],
-	["five hourly steps", HOURS, "5", "hours", "Hourly"],
-	["24 hourly steps", DAY, "1", "day", "Hourly"],
-	["8 steps of 15 minutes", labelsEvery(8, 15), "2", "hours", "Custom"],
-])(
-	"%s opens on Define with the length it spans",
-	async (_, labels, length, unit, step) => {
-		// Arrange
-		serveAxis(labels);
-
-		// Act
-		const dialog = await openEditor();
-
-		// Assert
-		expect(within(dialog).getByRole("tab", { name: "Define" })).toHaveAttribute(
-			"aria-selected",
-			"true",
-		);
-		expect(within(dialog).getByLabelText("Length")).toHaveValue(length);
-		expect(within(dialog).getByLabelText("Length unit")).toHaveTextContent(
-			unit,
-		);
-		expect(within(dialog).getByLabelText("Step")).toHaveTextContent(step);
-		expect(within(dialog).getByRole("status")).toHaveTextContent(
-			`${labels.length === 1 ? "1 step" : `${labels.length} steps`} ·`,
-		);
-	},
-);
-
-test("a one-step axis is named by its time alone, in the Now line and the summary", async () => {
-	// Arrange
-	serveAxis(["2030-01-01T00:00"]);
-
-	// Act
-	const dialog = await openEditor();
-
-	// Assert
-	expect(dialog).toHaveAccessibleDescription("Now 1 step · 2030-01-01T00:00");
-	expect(within(dialog).getByRole("status")).toHaveTextContent(
-		/^1 step · 2030-01-01 00:00$/,
-	);
-});
-
-test("with input series held, the dialog names the series in the way and slices to the chosen range", async () => {
-	// Arrange
-	const state = serveAxis(HOURS, EIGHT_SERIES);
-	const dialog = await openEditor();
-
-	// Assert
-	expect(
-		await within(dialog).findByText(
-			"8 input series use this axis, so it cannot be replaced",
+		dialog.getByText(
+			"Saves a new version. The network will need to be run again.",
 		),
 	).toBeInTheDocument();
 	expect(
-		within(dialog)
+		await dialog.findByRole("button", { name: "Save time axis" }),
+	).toBeDisabled();
+});
+
+test("Save writes the new axis with If-Match for the version the dialog opened at, and the side panel reads it", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(weightingsReads).toBe(1));
+	const length = dialog.getByRole("textbox", { name: "Length" });
+
+	// Act
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	expect(written).toHaveLength(1);
+	expect(written[0]?.ifMatch).toBe('"v2"');
+	expect(written[0]?.body.timesteps).toHaveLength(48);
+	expect(written[0]?.body.timesteps[47]).toBe("2019-01-02 23:00");
+	expect(
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 48 snapshots/,
+		}),
+	).toBeInTheDocument();
+	await waitFor(() => expect(weightingsReads).toBe(2));
+});
+
+test("Not set opens the dialog on a defined axis, and None is not a change", async () => {
+	// Arrange
+	current = { ...current, timesteps: [] };
+	const { user, dialog } = await openDialog(/^Snapshots Not set/);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+	await user.click(dialog.getByRole("button", { name: "Define" }));
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeEnabled();
+});
+
+test("None saves an empty axis", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(1));
+	expect(written[0]?.body.timesteps).toEqual([]);
+});
+
+test("an axis no step generates opens on Upload CSV", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: ["2019-01-01 00:00", "2019-01-01 01:00", "2019-01-01 05:00"],
+	};
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Upload CSV" })).toHaveAttribute(
+		"aria-pressed",
+		"true",
+	);
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("an earlier version's Snapshots row opens nothing", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v1` });
+
+	// Assert
+	const list = await facts();
+	expect(await list.findByText("24 snapshots")).toBeInTheDocument();
+	expect(list.queryByRole("button", { name: /^Snapshots/ })).toBeNull();
+});
+
+test("with series held, the dialog says why it cannot replace, lists the series in the way and slices to a range", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"5 input series use this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	const listed = dialog.getByRole("list", { name: "Series in the way" });
+	expect(
+		within(listed)
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual([
-		"Generatorwind_north · p_max_pu",
-		"Generatorsolar_south · p_max_pu",
-		"Generatorgas_ccgt · marginal_cost",
-		"Loadload_city · p_set",
-		"Loadload_industry · p_set",
-		"StorageUnithydro_duero · inflow",
+		"GeneratorWind 1 · p_max_pu",
+		"GeneratorWind 2 · p_max_pu",
+		"GeneratorWind 3 · p_max_pu",
 		"+2 more",
 	]);
-	expect(
-		within(dialog).queryByRole("button", { name: "Replace time axis" }),
-	).toBeNull();
-
-	// Act
-	await choose(dialog, "From", "2030-01-01T01:00");
-	await choose(dialog, "To (inclusive)", "2030-01-01T03:00");
-
-	// Assert
-	expect(dialog).toHaveTextContent(
-		"Keeps 3 of 5 timesteps and cuts all 8 series to match, in one version.",
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+	expect(dialog.getByLabelText("From")).toHaveValue("2019-01-01 00:00");
+	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
+		"2019-01-01 23:00",
 	);
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Slice to range" }),
-	);
-
-	// Assert
 	expect(
-		await screen.findByText("Sliced iberia-base to 3 timesteps."),
+		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
 	).toBeInTheDocument();
-	expect(state.sliced).toEqual([
-		{ ifMatch: '"v-7"', body: { keep: HOURS.slice(1, 4) } },
-	]);
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(await timeAxisOf().findByText("2030-01-01 01:00")).toBeInTheDocument();
-	expect(timeAxisOf().getByText("2030-01-01 03:00")).toBeInTheDocument();
-});
-
-test("a range ending before it starts is refused before it is sent", async () => {
-	// Arrange
-	const state = serveAxis(HOURS, EIGHT_SERIES);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"8 input series use this axis, so it cannot be replaced",
-	);
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 
 	// Act
-	await choose(dialog, "From", "2030-01-01T03:00");
-	await choose(dialog, "To (inclusive)", "2030-01-01T01:00");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Slice to range" }),
-	);
+	const to = dialog.getByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 11:00");
 
 	// Assert
 	expect(
-		await within(dialog).findByText("The end is before the start."),
-	).toBeInTheDocument();
-	expect(state.sliced).toEqual([]);
-});
-
-test("on a 100,000-step axis the From picker lists 50 labels and narrows to the ones typed", async () => {
-	// Arrange
-	serveAxis(hourlyLabels(100_000), EIGHT_SERIES);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"8 input series use this axis, so it cannot be replaced",
-	);
-
-	// Act
-	await userEvent.click(within(dialog).getByRole("combobox", { name: "From" }));
-	const search = await screen.findByRole("combobox", {
-		name: "Find a timestep",
-	});
-
-	// Assert
-	expect(screen.getAllByRole("option")).toHaveLength(50);
-	expect(
-		screen.getByText("Showing 50 of 100,000 timesteps. Type to narrow."),
+		dialog.getByText(
+			"Keeps 12 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
+		),
 	).toBeInTheDocument();
 
 	// Act
-	await userEvent.type(search, "2035-06-01T0");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
 	// Assert
-	expect(
-		screen.getAllByRole("option").map((option) => option.textContent),
-	).toEqual(Array.from({ length: 10 }, (_, hour) => `2035-06-01T0${hour}:00`));
-
-	// Act
-	await userEvent.click(
-		screen.getByRole("option", { name: "2035-06-01T05:00" }),
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
 	);
-
-	// Assert
+	expect(sliced).toHaveLength(1);
+	expect(sliced[0]?.ifMatch).toBe('"v2"');
+	expect(sliced[0]?.body.keep).toEqual(hourly(12));
 	expect(
-		within(dialog).getByRole("combobox", { name: "From" }),
-	).toHaveTextContent("2035-06-01T05:00");
-});
-
-test("a replace refused for the series it would orphan shows them and offers the slice", async () => {
-	// Arrange
-	serveAxis(DAY);
-	server.use(
-		http.put(TIMESTEPS, () => {
-			return problemResponse(
-				409,
-				"timesteps-have-series",
-				"the network holds 1 input series aligned to its timesteps",
-				{
-					errors: [
-						{
-							location: "Generator.wind.north.p_max_pu",
-							message: "holds a series on the timesteps",
-						},
-					],
-				},
-			);
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 12 snapshots/,
 		}),
-	);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-	await typeInto(dialog, "Length", "2");
+	).toBeInTheDocument();
+});
+
+test.each([
+	["Save", false],
+	["Slice", true],
+])(
+	"%s closes the dialog without waiting for the reads it refreshes",
+	async (_, slicing) => {
+		// Arrange
+		if (slicing) series = held(1);
+		let saved = false;
+		server.use(
+			getListNetworkVersionsMockHandler(async () => {
+				if (saved) await delay("infinite");
+				return { items: [version("v1", 1), version("v2", 2)] };
+			}),
+			getWriteNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return version("v3", 3);
+			}),
+			getSliceNetworkTimestepsMockHandler(() => {
+				saved = true;
+				return { ...version("v3", 3), warnings: [] };
+			}),
+		);
+		const { user, dialog } = await openDialog();
+
+		// Act
+		if (slicing) {
+			const to = await dialog.findByLabelText("To (inclusive)");
+			await typeLabel(user, to, "2019-01-01 11:00");
+			await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+		} else {
+			await user.click(dialog.getByRole("button", { name: "None" }));
+			await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		}
+
+		// Assert
+		await waitFor(() =>
+			expect(
+				screen.queryByRole("dialog", { name: "Edit time axis" }),
+			).not.toBeInTheDocument(),
+		);
+	},
+);
+
+test("one series held reads in the singular and cuts the series", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
 
 	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
+	const from = dialog.getByLabelText("From");
+	await typeLabel(user, from, "2019-01-01 12:00");
 
 	// Assert
 	expect(
-		await within(dialog).findByText(
+		await dialog.findByText(
 			"1 input series uses this axis, so it cannot be replaced",
 		),
 	).toBeInTheDocument();
 	expect(
-		within(dialog)
+		dialog.getByText(
+			"Keeps 12 of 24 snapshots and cuts the series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+});
+
+test("a range that ends before it starts, or names a label off the axis, is refused before it is sent", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
+	const from = dialog.getByLabelText("From");
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await typeLabel(user, to, "2019-01-01 03:00");
+	await typeLabel(user, from, "2019-01-01 05:00");
+
+	// Assert
+	expect(dialog.getByText("The end is before the start.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	await typeLabel(user, from, "2020-01-01 00:00");
+
+	// Assert
+	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+	expect(sliced).toEqual([]);
+});
+
+test("a write refused for series held turns the dialog to the series in the way", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(409, "/problems/timesteps-have-series", "2 input series.", [
+				{ location: "Load.Capital.p_set", message: "held" },
+				{ location: "Generator.North.wind.p_max_pu", message: "held" },
+			]);
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await waitFor(() => expect(indexReads).toBe(1));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(
+		await dialog.findByText(
+			"2 input series use this axis, so it cannot be replaced",
+		),
+	).toBeInTheDocument();
+	expect(
+		within(dialog.getByRole("list", { name: "Series in the way" }))
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
-	).toEqual(["Generatorwind.north · p_max_pu"]);
+	).toEqual(["LoadCapital · p_set", "GeneratorNorth.wind · p_max_pu"]);
+	await waitFor(() => expect(indexReads).toBe(2));
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test.each([
+	["a 412", 412, "/problems/precondition-failed"],
+	["a version conflict", 409, "/problems/version-conflict"],
+])(
+	"%s shows Reload, which reads the network again and sends its version next",
+	async (_, status, type) => {
+		// Arrange
+		let refused = false;
+		server.use(
+			getWriteNetworkTimestepsMockHandler(async ({ request }) => {
+				if (!refused) {
+					refused = true;
+					current = { ...current, version_id: "v9" };
+					throw problem(status, type, "Changed.");
+				}
+				const body = (await request.json()) as NetworkTimesteps;
+				written.push({ body, ifMatch: request.headers.get("If-Match") });
+				return version("v10", 10);
+			}),
+		);
+		const { user, dialog } = await openDialog();
+		await user.click(dialog.getByRole("button", { name: "None" }));
+		await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		const alert = await dialog.findByRole("alert");
+		expect(alert).toHaveTextContent("zonal changed since you opened it.");
+		const reads = networkReads;
+
+		// Act
+		await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+		// Assert
+		await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+		expect(networkReads).toBeGreaterThan(reads);
+		await user.click(dialog.getByRole("button", { name: "None" }));
+		await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+		await waitFor(() => expect(written).toHaveLength(1));
+		expect(written[0]?.ifMatch).toBe('"v9"');
+	},
+);
+
+test("a retry that fails after a 412 keeps the stale notice and Reload beside its detail", async () => {
+	// Arrange
+	let tries = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			tries += 1;
+			throw tries === 1
+				? problem(412, "/problems/precondition-failed", "Changed.")
+				: problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await dialog.findByRole("button", { name: "Reload" });
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	await waitFor(() => expect(alert).toHaveTextContent("Storage is down."));
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
 	expect(
-		within(dialog).getByRole("button", { name: "Slice to range" }),
+		within(alert).getByRole("button", { name: "Reload" }),
 	).toBeInTheDocument();
 });
 
-test("a stale version offers to reload, and the next replace names the version reloaded", async () => {
+test("Reload is off while a retried Save runs, and Save is off while Reload runs", async () => {
 	// Arrange
-	const state = serveAxis(DAY);
+	let tries = 0;
+	let release = () => {};
+	const writing = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	server.use(
-		http.put(TIMESTEPS, async ({ request }) => {
-			const ifMatch = request.headers.get("If-Match");
-			state.written.push({ ifMatch, body: await request.json() });
-			if (ifMatch === '"v-7"') {
-				state.network = { ...state.network, version_id: "v-9" };
-				return problemResponse(412, "precondition-failed", "stale");
-			}
-			return HttpResponse.json(version(10, "Replaced the time axis"));
+		getWriteNetworkTimestepsMockHandler(async () => {
+			tries += 1;
+			if (tries > 1) await writing;
+			throw problem(412, "/problems/precondition-failed", "Changed.");
 		}),
 	);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-	await typeInto(dialog, "Length", "2");
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const reload = await dialog.findByRole("button", { name: "Reload" });
 
 	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+
+	// Act
+	release();
+	await waitFor(() => expect(reload).toBeEnabled());
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Slice is off while Reload runs", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await typeLabel(user, dialog.getByLabelText("From"), "2019-01-01 12:00");
+	const slice = dialog.getByRole("button", { name: "Slice to range" });
+	await user.click(slice);
+	const reload = await dialog.findByRole("button", { name: "Reload" });
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await delay("infinite");
+			return current;
+		}),
+	);
+
+	// Act
+	await user.click(reload);
+
+	// Assert
+	await waitFor(() => expect(reload).toBeDisabled());
+	expect(slice).toBeDisabled();
+});
+
+test("a project gone when the series are read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/project-not-found", "No such project.");
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
 	);
 
 	// Assert
 	expect(
-		await within(dialog).findByText("iberia-base changed since you opened it."),
-	).toBeInTheDocument();
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a failed Reload shows the problem and keeps Reload", async () => {
+	// Arrange
+	series = held(2);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	const alert = await dialog.findByRole("alert");
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
 	await waitFor(() =>
-		expect(
-			within(dialog).queryByText("iberia-base changed since you opened it."),
-		).toBeNull(),
+		expect(dialog.getByRole("alert")).toHaveTextContent("Storage is down."),
 	);
-	await typeInto(dialog, "Length", "2");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"zonal changed since you opened it.",
 	);
-
-	// Assert
 	expect(
-		await screen.findByText("Replaced the time axis of iberia-base."),
+		within(dialog.getByRole("alert")).getByRole("button", { name: "Reload" }),
 	).toBeInTheDocument();
-	expect(state.written.map((sent) => sent.ifMatch)).toEqual(['"v-7"', '"v-9"']);
 });
 
-test("a reload that fails says why and keeps the offer", async () => {
+test("any other refusal shows the problem's detail and keeps the dialog open", async () => {
 	// Arrange
-	serveAxis(DAY);
 	server.use(
-		http.put(TIMESTEPS, async () => {
-			server.use(
-				http.get("*/projects/:project/networks/:name", () =>
-					problemResponse(503, "unavailable", "The warehouse is down."),
-				),
-			);
-			return problemResponse(412, "precondition-failed", "stale");
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
 		}),
 	);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-	await typeInto(dialog, "Length", "2");
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-	await within(dialog).findByText("iberia-base changed since you opened it.");
+	const { user, dialog } = await openDialog();
 
 	// Act
-	await userEvent.click(within(dialog).getByRole("button", { name: "Reload" }));
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	expect(await dialog.findByRole("alert")).toHaveTextContent(
+		"Storage is down.",
+	);
+	expect(
+		within(dialog.getByRole("alert")).queryByRole("button", { name: "Reload" }),
+	).toBeNull();
+});
+
+test("a failed read of the series shows its detail and Try again", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+
+	// Act
+	const { dialog } = await openDialog(undefined, { ready: false });
+
+	// Assert
+	expect(await dialog.findByText("Storage is down.")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+});
+
+test("labels that read as the same time are told apart, and Slice keeps each exactly", async () => {
+	// Arrange
+	const axis = [
+		"2019-01-01T00:00:00",
+		"2019-01-01 00:00",
+		"2019-01-01 01:00",
+		"2019-01-01 02:00",
+	];
+	current = { ...current, timesteps: axis };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
 
 	// Assert
 	expect(
-		await within(dialog).findByText("The warehouse is down."),
+		await dialog.findByText("Keeps all 4 snapshots. Choose a shorter range."),
 	).toBeInTheDocument();
-	expect(within(dialog).getByRole("button", { name: "Reload" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	const from = dialog.getByLabelText("From");
+	await typeLabel(user, from, "2019-01-01 00:00:00");
+
+	// Assert
+	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
+
+	// Act
+	await typeLabel(user, from, "2019-01-01T00:00:00");
+	const to = dialog.getByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(axis.slice(0, 3));
 });
 
-test("Upload CSV of several columns replaces the axis with the column clicked", async () => {
+test("Slice keeps from the axis it opened on when the network is read again", async () => {
 	// Arrange
-	const state = serveAxis(HOURS);
-	const dialog = await openEditor();
-	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "Upload CSV" }),
+	series = held(1);
+	const { user, dialog, queryClient } = await openDialog();
+	await dialog.findByLabelText("To (inclusive)");
+	current = {
+		...current,
+		timesteps: hourly(24).map((label) => label.replace("2019", "2020")),
+	};
+	await act(() => queryClient.refetchQueries());
+
+	// Act
+	const to = dialog.getByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 11:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(hourly(12));
+});
+
+test("a network gone when its series are read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No such network.");
+		}),
 	);
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
+
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("one snapshot with series held cannot be sliced, and says only what it keeps", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["2019-01-01 00:00"] };
+	series = held(1);
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 1 snapshot/);
+
+	// Assert
+	expect(
+		await dialog.findByText("Keeps the only snapshot."),
+	).toBeInTheDocument();
+	expect(dialog.queryByText(/Choose a shorter range/)).toBeNull();
+	expect(dialog.getByText(/Remove the series first/)).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("a range being typed stays when the series are read again and none are held", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog, queryClient } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 05:00");
+
+	// Act
+	series = {};
+	await act(() => queryClient.refetchQueries());
+	await waitFor(() => expect(indexReads).toBe(2));
+
+	// Assert
+	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
+		"2019-01-01 05:00",
+	);
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeEnabled();
+	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
+});
+
+test("Save compares with the axis the dialog opened on when the network is read again", async () => {
+	// Arrange
+	const { user, dialog, queryClient } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	current = { ...current, timesteps: hourly(48) };
+	await act(() => queryClient.refetchQueries());
+	await waitFor(() => expect(weightingsReads).toBe(2));
+
+	// Assert
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeEnabled();
+});
+
+test("a CSV that spells the held axis another way leaves Save off", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: [
+			"2019-01-01T00:00:00+00:00",
+			"2019-01-01T01:00:00+00:00",
+			"2019-01-01T05:00:00+00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Act
+	await user.upload(
+		dialog.getByLabelText("Timestep labels file", { selector: "input" }),
 		new File(
-			["id,timestep,load\n1,winter peak,5\n2,winter night,4\n3,spring day,3\n"],
+			["2019-01-01 00:00Z\n2019-01-01 01:00Z\n2019-01-01 05:00+0000\n"],
 			"axis.csv",
 			{ type: "text/csv" },
 		),
 	);
-	const table = await within(dialog).findByRole("table", {
-		name: "File columns",
-	});
+
+	// Assert
+	expect(await dialog.findByText("3 steps")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Reload reads the series again with the axis, so a series removed elsewhere lets the axis be replaced", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = await dialog.findByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 01:00");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	const alert = await dialog.findByRole("alert");
+	series = {};
 
 	// Act
-	await userEvent.click(
-		within(table).getByRole("button", { name: /^Column 2\b/ }),
-	);
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
 
 	// Assert
 	expect(
-		within(table).getByRole("button", { name: /^Column 2\b/ }),
-	).toHaveAccessibleName("Column 2: Timestep");
-	expect(await within(dialog).findByRole("status")).toHaveTextContent(
-		"3 timesteps · header “timestep” skipped · no repeats",
-	);
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-
-	// Assert
-	expect(
-		await screen.findByText("Replaced the time axis of iberia-base."),
+		await dialog.findByRole("button", { name: "Save time axis" }),
 	).toBeInTheDocument();
-	expect(state.written).toEqual([
-		{
-			ifMatch: '"v-7"',
-			body: { timesteps: ["winter peak", "winter night", "spring day"] },
-		},
+	expect(dialog.queryByLabelText("To (inclusive)")).toBeNull();
+});
+
+test("a stored label with spaces at either end keeps its own place in the range", async () => {
+	// Arrange
+	current = { ...current, timesteps: [" peak", "peak", "off-peak"] };
+	series = held(1);
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Assert
+	expect(dialog.getByLabelText("From")).toHaveValue(" peak");
+	expect(
+		await dialog.findByText("Keeps all 3 snapshots. Choose a shorter range."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("a range holding a label the slice cannot keep says so before it is sent", async () => {
+	// Arrange
+	current = { ...current, timesteps: [" peak", "peak", "off-peak"] };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await typeLabel(user, to, "peak");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"“ peak” has spaces at either end, so a slice cannot keep it. Choose a range without it.",
+		),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+
+	// Act
+	const from = dialog.getByLabelText("From");
+	await typeLabel(user, from, "peak");
+	await typeLabel(user, to, "off-peak");
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(["peak", "off-peak"]);
+});
+
+test("a version retired before its series are read shows Reload, which reads the network again", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			indexReads += 1;
+			if (new URL(request.url).searchParams.get("version") === "v2")
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			return { version_id: "v9", series: {} };
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+
+	// Assert
+	const alert = await dialog.findByRole("alert");
+	expect(alert).toHaveTextContent("zonal changed since you opened it.");
+	expect(dialog.queryByRole("button", { name: "Try again" })).toBeNull();
+
+	// Act
+	current = { ...current, version_id: "v9" };
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await dialog.findByRole("button", { name: "Save time axis" }),
+	).toBeInTheDocument();
+	expect(dialog.queryByRole("alert")).toBeNull();
+});
+
+test("a version retired while Reload reads its series keeps the stale notice and Reload, and a later Reload installs the newer version", async () => {
+	// Arrange
+	let retiredReads = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			const at = new URL(request.url).searchParams.get("version");
+			if (at === "v9") {
+				retiredReads += 1;
+				throw problem(404, "/problems/version-not-found", "No such version.");
+			}
+			return { version_id: at ?? "v2", series: {} };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	await waitFor(() => expect(retiredReads).toBe(1));
+	await waitFor(() =>
+		expect(
+			within(dialog.getByRole("alert")).getByRole("button", {
+				name: "Reload",
+			}),
+		).toBeEnabled(),
+	);
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		/^zonal changed since you opened it\.Reload$/,
+	);
+
+	// Act
+	current = { ...current, version_id: "v10", timesteps: hourly(48) };
+	await user.click(
+		within(dialog.getByRole("alert")).getByRole("button", { name: "Reload" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("2");
+	expect(dialog.getByRole("button", { name: "Save time axis" })).toBeDisabled();
+});
+
+test("Reload is off while it reads, so a second click cannot start another", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const reload = within(await dialog.findByRole("alert")).getByRole("button", {
+		name: "Reload",
+	});
+	let release = () => {};
+	const reading = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			await reading;
+			return current;
+		}),
+	);
+
+	// Act
+	await user.click(reload);
+
+	// Assert
+	expect(reload).toBeDisabled();
+
+	// Act
+	release();
+
+	// Assert
+	await waitFor(() => expect(dialog.queryByRole("alert")).toBeNull());
+});
+
+test("a series read begun by a refused Save that lands after Reload installed a newer version is ignored", async () => {
+	// Arrange
+	let landLate: (() => void) | undefined;
+	let v2Reads = 0;
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(409, "/problems/timesteps-have-series", "Held.", [
+				{ location: "Generator.Wind 1.p_max_pu", message: "Held." },
+			]);
+		}),
+		getSliceNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(async ({ request }) => {
+			const at = new URL(request.url).searchParams.get("version") ?? "v2";
+			if (at === "v2" && ++v2Reads > 1) {
+				await new Promise<void>((resolve) => {
+					landLate = resolve;
+				});
+				return { version_id: "v2", series: held(3) };
+			}
+			return { version_id: at, series: {} };
+		}),
+	);
+	const { user, dialog, queryClient } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await typeLabel(
+		user,
+		await dialog.findByRole("combobox", { name: "From" }),
+		"2019-01-01 05:00",
+	);
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+	await dialog.findByRole("button", { name: "Save time axis" });
+
+	// Act
+	await waitFor(() => expect(landLate).toBeDefined());
+	landLate?.();
+	await waitFor(() =>
+		expect(
+			queryClient.getQueryState(
+				getGetNetworkSeriesIndexQueryKey("gb", "zonal", { version: "v2" }),
+			)?.fetchStatus,
+		).toBe("idle"),
+	);
+	await act(async () => {});
+
+	// Assert
+	expect(dialog.queryByRole("list", { name: "Series in the way" })).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Save time axis" }),
+	).toBeInTheDocument();
+});
+
+test("Reload after the network is deleted draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	server.use(
+		getGetNetworkMockHandler(() => {
+			throw problem(404, "/problems/network-not-found", "No such network.");
+		}),
+	);
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("Reload that finds the network gone when it reads the series draws Not found", async () => {
+	// Arrange
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v9")
+				throw problem(404, "/problems/network-not-found", "No such network.");
+			return { version_id: "v2", series: {} };
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
+
+	// Act
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("a daily axis at 09:00 keeps its time of day when only the start date changes", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from(
+			{ length: 31 },
+			(_, day) => `2019-01-${String(day + 1).padStart(2, "0")}T09:00:00`,
+		),
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 31 snapshots/);
+	const starts = dialog.getByLabelText("Starts");
+	expect(starts).toHaveValue("2019-01-01T09:00");
+
+	// Act
+	fireEvent.change(starts, { target: { value: "2019-02-01T09:00" } });
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(1));
+	const labels = written[0]?.body.timesteps ?? [];
+	expect(labels[0]).toBe("2019-02-01 09:00");
+	expect(labels.every((label) => label.endsWith(" 09:00"))).toBe(true);
+});
+
+test("Cancel then Snapshots opens the dialog fresh on the stored axis", async () => {
+	// Arrange
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Cancel" }));
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", {
+			name: /^Snapshots 24 snapshots/,
+		}),
+	);
+
+	// Assert
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	expect(reopened.getByRole("textbox", { name: "Length" })).toHaveValue("1");
+	expect(
+		await reopened.findByRole("button", { name: "Save time axis" }),
+	).toBeDisabled();
+});
+
+test("Save refreshes the network, its versions, weightings and series, and the network lists, and no other list", async () => {
+	// Arrange
+	const { user, dialog, queryClient } = await openDialog();
+	await waitFor(() => expect(weightingsReads).toBe(1));
+	const seeded = [
+		getListAllNetworksQueryKey(),
+		getListNetworksQueryKey("gb"),
+		getListProjectsQueryKey(),
+		getListRunsQueryKey(),
+		getListComponentsQueryKey("gb", "zonal", "generators"),
+		getGetNetworkSeriesItemQueryKey(
+			"gb",
+			"zonal",
+			"generators",
+			"p_max_pu",
+			"Wind",
+		),
+		getListNetworkVersionsQueryKey("gb", "zonal", { solved: true }),
+	];
+	for (const key of seeded) queryClient.setQueryData(key, page([]));
+	const updates = seeded.map(
+		(key) => queryClient.getQueryState(key)?.dataUpdateCount ?? 0,
+	);
+	const reads = networkReads;
+	const length = dialog.getByRole("textbox", { name: "Length" });
+
+	// Act
+	await user.clear(length);
+	await user.type(length, "2");
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(weightingsReads).toBe(2));
+	expect(networkReads).toBeGreaterThan(reads);
+	const refreshed = (key: readonly unknown[], at: number) => {
+		const state = queryClient.getQueryState(key);
+		return (
+			state?.isInvalidated === true ||
+			(state?.dataUpdateCount ?? 0) > (updates[at] ?? 0)
+		);
+	};
+	expect(seeded.map(refreshed)).toEqual([
+		true,
+		true,
+		false,
+		false,
+		true,
+		true,
+		true,
 	]);
 });
 
-test("Upload CSV of 200 columns shows the column picked from the list in the list", async () => {
+test("Slice's From and To are pickers that filter the axis as typed and set the range from the label chosen", async () => {
 	// Arrange
-	serveAxis(HOURS);
-	const dialog = await openEditor();
-	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "Upload CSV" }),
-	);
-	const header = Array.from({ length: 200 }, (_, index) => `h${index + 1}`);
-	const values = Array.from({ length: 200 }, (_, index) => `t${index + 1}`);
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
-		new File([`${header}\n${values}\n`], "axis.csv", { type: "text/csv" }),
-	);
-	await within(dialog).findByRole("table", { name: "File columns" });
+	series = held(5);
+	const { user, dialog } = await openDialog();
+	const from = dialog.getByRole("combobox", { name: "From" });
+	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
 
 	// Act
-	await userEvent.click(
-		within(dialog).getByRole("combobox", { name: "Pick a column" }),
+	await user.clear(from);
+	await user.type(from, "05:00");
+
+	// Assert
+	const shown = await screen.findAllByRole("option");
+	expect(shown.map((option) => option.textContent)).toEqual([
+		"2019-01-01 05:00",
+	]);
+
+	// Act
+	await user.click(shown[0] as HTMLElement);
+	await user.clear(to);
+	await user.type(to, "10:");
+	await user.click(
+		await screen.findByRole("option", { name: "2019-01-01 10:00" }),
 	);
-	await userEvent.click(
-		await screen.findByRole("option", { name: "Column 150: h150" }),
+
+	// Assert
+	expect(from).toHaveValue("2019-01-01 05:00");
+	expect(to).toHaveValue("2019-01-01 10:00");
+	expect(
+		dialog.getByText(
+			"Keeps 6 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(hourly(24).slice(5, 11));
+});
+
+test("a year of hourly snapshots lists only the first matches as typed", async () => {
+	// Arrange
+	series = held(1);
+	current = {
+		...current,
+		timesteps: Array.from({ length: 8760 }, (_, hour) =>
+			new Date(Date.UTC(2019, 0, 1, hour)).toISOString().slice(0, 19),
+		),
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 8,760 snapshots/);
+	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
+
+	// Act
+	await user.clear(to);
+	await user.type(to, "2019-0");
+
+	// Assert
+	expect(await screen.findAllByRole("option")).toHaveLength(50);
+
+	// Act
+	await user.type(to, "6-30 2");
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual([
+		"2019-06-30 20:00",
+		"2019-06-30 21:00",
+		"2019-06-30 22:00",
+		"2019-06-30 23:00",
+	]);
+});
+
+test("a slice the server warns about lists each warning in the toast", async () => {
+	// Arrange
+	series = held(1);
+	server.use(
+		getSliceNetworkTimestepsMockHandler(async ({ request }) => {
+			const body = (await request.json()) as TimestepsSlice;
+			sliced.push({ body, ifMatch: request.headers.get("If-Match") });
+			current = { ...current, version_id: "v3", timesteps: body.keep };
+			return {
+				...version("v3", 3),
+				warnings: [
+					{
+						type: "part-year-investment",
+						location: "timesteps",
+						message: "The kept range is part of a year.",
+					},
+					{
+						type: "other-warning",
+						location: "timesteps",
+						message: "Another thing to know.",
+					},
+				],
+			};
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const to = dialog.getByLabelText("To (inclusive)");
+	await typeLabel(user, to, "2019-01-01 11:00");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	const toast = (await screen.findByText("Time axis sliced")).closest(
+		"[data-slot=toast-content]",
+	) as HTMLElement;
+	expect(
+		within(toast).getByText("The kept range is part of a year."),
+	).toBeVisible();
+	expect(within(toast).getByText("Another thing to know.")).toBeVisible();
+});
+
+test("a label typed off the axis stays in its picker after the picker closes", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
+	const from = dialog.getByRole("combobox", { name: "From" });
+
+	// Act
+	await typeLabel(user, from, "2020-01-01 00:00");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+
+	// Assert
+	expect(from).toHaveValue("2020-01-01 00:00");
+	expect(dialog.getByText("Not a snapshot on this axis.")).toBeInTheDocument();
+});
+
+test("the picker's options scroll in a scroll area", async () => {
+	// Arrange
+	series = held(1);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await user.click(dialog.getByRole("combobox", { name: "To (inclusive)" }));
+
+	// Assert
+	expect(
+		(await screen.findByRole("listbox")).closest("[data-slot=scroll-area]"),
+	).not.toBeNull();
+});
+
+test("moving to another network closes the editor", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkMockHandler(({ params }) => ({
+			...current,
+			name: String(params.name),
+		})),
+	);
+	const { router } = await openDialog();
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "nodal" },
+		}),
+	);
+
+	// Assert
+	await screen.findByRole("heading", { name: "nodal" });
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+});
+
+test("a daily axis at 09:00 keeps a date and time Starts when the field is cleared", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from(
+			{ length: 31 },
+			(_, day) => `2019-01-${String(day + 1).padStart(2, "0")}T09:00:00`,
+		),
+	};
+	const { dialog } = await openDialog(/^Snapshots 31 snapshots/);
+
+	// Act
+	fireEvent.change(dialog.getByLabelText("Starts"), {
+		target: { value: "" },
+	});
+
+	// Assert
+	expect(dialog.getByLabelText("Starts")).toHaveAttribute(
+		"type",
+		"datetime-local",
+	);
+});
+
+test("a project gone when the series are first read draws Not found", async () => {
+	// Arrange
+	server.use(
+		getGetNetworkSeriesIndexMockHandler(() => {
+			throw problem(404, "/problems/project-not-found", "No such project.");
+		}),
+	);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
 	);
 
 	// Assert
 	expect(
-		within(dialog).getByRole("combobox", { name: "Pick a column" }),
-	).toHaveTextContent("Column 150: h150");
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
 });
 
-test("A wide CSV preview scrolls in its own frame and does not widen the dialog", async () => {
+test("Reload that finds the project gone draws Not found", async () => {
 	// Arrange
-	serveAxis(HOURS);
-	const dialog = await openEditor();
-	await userEvent.click(
-		within(dialog).getByRole("tab", { name: "Upload CSV" }),
-	);
-
-	// Act
-	await userEvent.upload(
-		within(dialog).getByLabelText("Timestep labels"),
-		new File(["a,b,c\n1,2,3\n"], "axis.csv", { type: "text/csv" }),
-	);
-	const table = await within(dialog).findByRole("table", {
-		name: "File columns",
-	});
-
-	// Assert
-	expect(table.parentElement).toHaveClass("overflow-x-auto");
-	for (const tag of ["fieldset", "form"]) {
-		expect(table.closest(tag)).toHaveClass("min-w-0");
-	}
-	expect(table.closest("form")?.parentElement).toHaveClass("min-w-0");
-});
-
-test("replacing the time axis sends timesteps_changed once, with the count", async () => {
-	// Arrange
-	const track = startUserpilot();
-	serveAxis(DAY);
-	const dialog = await openEditor();
-	await typeInto(dialog, "Length", "2");
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-
-	// Assert
-	await screen.findByText("Replaced the time axis of iberia-base.");
-	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("timesteps_changed", { count: 48 });
-});
-
-test("slicing the time axis sends timesteps_changed once, with the count kept", async () => {
-	// Arrange
-	const track = startUserpilot();
-	serveAxis(HOURS, EIGHT_SERIES);
-	const dialog = await openEditor();
-	await choose(dialog, "From", "2030-01-01T01:00");
-	await choose(dialog, "To (inclusive)", "2030-01-01T03:00");
-
-	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Slice to range" }),
-	);
-
-	// Assert
-	await screen.findByText("Sliced iberia-base to 3 timesteps.");
-	expect(track).toHaveBeenCalledTimes(1);
-	expect(track).toHaveBeenCalledWith("timesteps_changed", { count: 3 });
-});
-
-test("a time axis edit leaves a pending draft stale, still based on the version it was made on", async () => {
-	// Arrange
-	serveAxis(DAY);
-	act(() =>
-		writeDraft("Iberia 2035", "iberia-base", {
-			baseVersion: "v-7",
-			entries: [
-				{
-					op: "update",
-					type: "generators",
-					name: "ES1-ccgt",
-					patch: { p_nom: 3600 },
-					before: { p_nom: 3300 },
-				},
-			],
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(412, "/problems/precondition-failed", "Changed.");
+		}),
+		getGetNetworkSeriesIndexMockHandler(({ request }) => {
+			if (new URL(request.url).searchParams.get("version") === "v9")
+				throw problem(404, "/problems/project-not-found", "No such project.");
+			return { version_id: "v2", series: {} };
 		}),
 	);
-	const dialog = await openEditor();
-	await within(dialog).findByText(
-		"No input series use the axis, so it can be replaced.",
-	);
-	await typeInto(dialog, "Length", "2");
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	const alert = await dialog.findByRole("alert");
+	current = { ...current, version_id: "v9" };
 
 	// Act
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Replace time axis" }),
-	);
-	await screen.findByText("Replaced the time axis of iberia-base.");
+	await user.click(within(alert).getByRole("button", { name: "Reload" }));
 
 	// Assert
-	const bar = await screen.findByRole("region", { name: "Draft" });
-	expect(await within(bar).findByText("STALE")).toBeInTheDocument();
-	expect(readDraft("Iberia 2035", "iberia-base")?.baseVersion).toBe("v-7");
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
+test("reopening at once after a save opens on the saved axis and its version", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const landed = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			networkReads += 1;
+			if (written.length > 0) await landed;
+			return current;
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+	await waitFor(() => expect(written).toHaveLength(1));
+	setTimeout(release, 100);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	await reopened.findByRole("button", { name: "Cancel" });
+
+	// Assert
+	expect(
+		await reopened.findByText(/2019-01-01 00:00 to 2019-01-02 23:00/),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(reopened.getByRole("button", { name: "None" }));
+	await user.click(reopened.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(written).toHaveLength(2));
+	expect(written[1]?.ifMatch).toBe('"v3"');
+});
+
+test("a range holding an empty label says so before it is sent", async () => {
+	// Arrange
+	current = { ...current, timesteps: ["start", "", "end"] };
+	series = held(1);
+	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
+	const to = dialog.getByLabelText("To (inclusive)");
+
+	// Act
+	await user.clear(to);
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(
+		dialog.getByText(
+			"An empty label sits in this range, so a slice cannot keep it. Choose a range without it.",
+		),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("reopening at once after a slice opens on the sliced axis and its version", async () => {
+	// Arrange
+	let release: () => void = () => undefined;
+	const landed = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		getGetNetworkMockHandler(async () => {
+			networkReads += 1;
+			if (sliced.length > 0) await landed;
+			return current;
+		}),
+	);
+	series = held(1);
+	const { user, dialog } = await openDialog();
+	await typeLabel(
+		user,
+		dialog.getByLabelText("To (inclusive)"),
+		"2019-01-01 11:00",
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	setTimeout(release, 100);
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("dialog", { name: "Edit time axis" }),
+		).not.toBeInTheDocument(),
+	);
+	await user.click(
+		await (await facts()).findByRole("button", { name: /^Snapshots/ }),
+	);
+	const reopened = within(
+		await screen.findByRole("dialog", { name: "Edit time axis" }),
+	);
+	const to = await reopened.findByLabelText("To (inclusive)");
+
+	// Assert
+	expect(to).toHaveValue("2019-01-01 11:00");
+
+	// Act
+	await typeLabel(user, to, "2019-01-01 05:00");
+	await user.click(reopened.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(2));
+	expect(sliced[1]?.ifMatch).toBe('"v3"');
+});
+
+test("saving a time axis sends network_edited with the new snapshot count", async () => {
+	// Arrange
+	const track = startUserpilot();
+	const { user, dialog } = await openDialog();
+	const length = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(length);
+	await user.type(length, "2");
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_edited", {
+		what: "time_axis",
+		timesteps: 48,
+	});
+});
+
+test("a refused time axis sends no network_edited", async () => {
+	// Arrange
+	const track = startUserpilot();
+	server.use(
+		getWriteNetworkTimestepsMockHandler(() => {
+			throw problem(503, "/problems/storage-unavailable", "Storage is down.");
+		}),
+	);
+	const { user, dialog } = await openDialog();
+	await user.click(dialog.getByRole("button", { name: "None" }));
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Save time axis" }));
+
+	// Assert
+	await dialog.findByRole("alert");
+	expect(track).not.toHaveBeenCalled();
+});
+
+test("slicing a time axis sends network_edited with the snapshots kept", async () => {
+	// Arrange
+	const track = startUserpilot();
+	series = held(5);
+	const { user, dialog } = await openDialog();
+	await typeLabel(
+		user,
+		await dialog.findByLabelText("To (inclusive)"),
+		"2019-01-01 11:00",
+	);
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(track).toHaveBeenCalledTimes(1));
+	expect(track).toHaveBeenCalledWith("network_edited", {
+		what: "time_axis_slice",
+		timesteps: 12,
+	});
 });

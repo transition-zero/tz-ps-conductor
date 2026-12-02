@@ -49,7 +49,8 @@ from tz_ps_models import (
     ReferenceStrength,
     build_group_order,
 )
-from tz_ps_pypsa.registry import attribute_groups
+from tz_ps_pypsa.registry import attribute_groups, field_names
+from tz_ps_pypsa.registry.type_display import DISPLAY_BY_URL_TOKEN
 from tz_ps_pypsa.registry.vocabulary import (
     SERIES_CAPABLE_TYPES,
     UNSET,
@@ -233,9 +234,11 @@ def _series_support(attr: Attribute) -> str:
             return "NONE"
 
 
-def _display_name(name: str) -> str:
-    """Humanize a field name for display, e.g. ``v_nom`` -> ``V Nom``."""
-    return name.replace("_", " ").title()
+def _display_name(stem: str, name: str) -> str:
+    named = field_names.DISPLAY_NAME_OVERRIDES.get((stem, name))
+    if named is None:
+        named = field_names.DISPLAY_NAMES.get(name)
+    return named if named is not None else name.replace("_", " ").title()
 
 
 # A ParameterType description nests deeper than a model-field description, so its
@@ -357,6 +360,7 @@ def _find_kind(stem: str, attr: Attribute, declared: frozenset[str]) -> str:
 
 def _parameter_type_literal(
     attr: Attribute,
+    display_name: str,
     kind: str,
     curve: str | None = None,
     references: str | None = None,
@@ -369,9 +373,8 @@ def _parameter_type_literal(
     ``is_output_field`` marks a solver output (known to the metamodel but never
     imported); ``series_support`` carries PyPSA's own three-way distinction, so a
     field PyPSA types as `static or series` stays permitted to hold either.
-    ``display_name`` and ``description`` mirror the model field, so these projected
-    ParameterTypes are the framework's single source of truth for a component
-    type's parameters.
+    ``description`` mirrors the model field, so these projected ParameterTypes are the
+    framework's single source of truth for a component type's parameters.
 
     ``series_support`` is emitted only when it is not the field default, which keeps
     it off the three quarters of entries that refuse a series.
@@ -383,7 +386,7 @@ def _parameter_type_literal(
         f"    name={_literal(attr.name)},",
         "    framework_name=FRAMEWORK_NAME,",
         f"    value_type=ValueType.{_value_type(attr)},",
-        f"    display_name={_literal(_display_name(attr.name))},",
+        f"    display_name={_literal(display_name)},",
     ]
     description = _description(attr)
     if description:
@@ -794,6 +797,23 @@ def _port_family_literal(stem: str, family: dict[str, Any], expansion: dict[str,
     return f"        PortFamily({', '.join(arguments)}),"
 
 
+def _display_literal(stem: str, list_name: str) -> str:
+    display = DISPLAY_BY_URL_TOKEN.get(list_name)
+    if display is None:
+        raise ValueError(
+            f"{stem}: no display for {list_name!r}; add it to tz_ps_pypsa/registry/type_display.py."
+        )
+    parent = "" if display.parent is None else f", parent={display.parent!r}"
+    return (
+        "ComponentTypeDisplay("
+        f"glyph=TypeGlyph.{display.glyph.name}, "
+        f"rank={display.rank}, "
+        f"visibility=TypeVisibility.{display.visibility.name}, "
+        f"section=ComponentTypeSection(slug=TypeSection.{display.section.slug.name}, "
+        f"rank={display.section.rank}){parent})"
+    )
+
+
 def _component_type_literal(
     stem: str,
     list_name: str,
@@ -808,6 +828,7 @@ def _component_type_literal(
         "    framework_name=FRAMEWORK_NAME,",
         f"    url_token={list_name!r},",
         f"    description={description!r},  # noqa: E501",
+        f"    display={_display_literal(stem, list_name)},",
     ]
     if expansion is not None:
         lines.append("    port_families=(")
@@ -865,8 +886,10 @@ def _init_module(
         "from typing import Annotated, Any, TypeAlias",
         "",
         "from pydantic import Field, TypeAdapter",
-        "from tz_ps_models import ComponentModel, ComponentType"
-        + (", PortFamily" if "PortFamily(" in emitted else ""),
+        "from tz_ps_models import ComponentModel, ComponentType, ComponentTypeDisplay"
+        + ", ComponentTypeSection"
+        + (", PortFamily" if "PortFamily(" in emitted else "")
+        + ", TypeGlyph, TypeSection, TypeVisibility",
         "from tz_ps_models.expressions import AttributeKind",
         _parameter_import_line(emitted),
         "",
@@ -964,6 +987,7 @@ def build(registry: dict[str, Any]) -> dict[str, str]:
         parameter_types_by_stem[stem] = [
             _parameter_type_literal(
                 a,
+                _display_name(stem, a.name),
                 _find_kind(stem, a, declared),
                 curves.get(a.name),
                 _field_reference_literal(stem, a),

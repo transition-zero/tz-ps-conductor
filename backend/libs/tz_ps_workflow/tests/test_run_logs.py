@@ -27,7 +27,7 @@ from tz_ps_workflow import (
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._generator import build_module_text
 
-from tz_ps_composer.dependencies import (
+from tz_ps_conductor.dependencies import (
     build_logging_config,
     get_object_store,
     get_workflow_run_store,
@@ -75,7 +75,7 @@ def double(value: float) -> float:
     return value * 2
 """
 
-# The format of tz_ps_composer.logging_config, with the context ids as group 3.
+# The format of tz_ps_conductor.logging_config, with the context ids as group 3.
 _LINE: Final = re.compile(r"\S+ \S+ (\w+) (\S+?)(?: \[([^\]]*)\])? (.*)")
 
 

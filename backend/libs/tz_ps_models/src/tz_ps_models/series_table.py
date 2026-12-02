@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
@@ -53,10 +54,28 @@ class SeriesIndex:
     series: tuple[HeldSeries, ...]
 
 
+class SeriesAggregate(StrEnum):
+    """One number worked out from every value of one series."""
+
+    MEAN = "mean"
+    MIN = "min"
+    MAX = "max"
+
+
+@dataclass(frozen=True)
+class SeriesAggregates:
+    """The aggregates asked for over each input series one version holds, worked out from
+    the stored values."""
+
+    record: NetworkRecord
+    aggregates: dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
+
+
 @dataclass(frozen=True)
 class SeriesSelection:
     """Which series a read keeps. An empty set keeps every value of that column, and the
-    three sets AND together. A component type matches whatever its case."""
+    three sets AND together. A component type matches whatever its case and its surrounding
+    whitespace."""
 
     component_types: frozenset[str] = frozenset()
     attributes: frozenset[str] = frozenset()
@@ -69,10 +88,14 @@ class SeriesSelection:
             _is_kept(self.attributes, identity.attribute)
             and _is_kept(self.component_names, identity.component_name)
             and _is_kept(
-                frozenset(name.lower() for name in self.component_types),
-                identity.component_type.lower(),
+                frozenset(_normalise_component_type(name) for name in self.component_types),
+                _normalise_component_type(identity.component_type),
             )
         )
+
+
+def _normalise_component_type(component_type: str) -> str:
+    return component_type.strip().lower()
 
 
 def _is_kept(wanted: frozenset[str], value: str) -> bool:

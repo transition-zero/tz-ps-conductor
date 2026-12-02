@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from httpx import Response
+from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_calliope.attribute_names import build_attribute_name, parse_attribute_name
 from tz_ps_models import InvalidSolveParamsError
@@ -37,9 +37,14 @@ from tests.steps.calliope_components import (
     TIMESTEPS,
     URL_TOKENS,
 )
-from tz_ps_composer import Project
-from tz_ps_composer.dependencies import get_runner, get_series_staging_space, get_warehouse
-from tz_ps_composer.network import Network
+from tz_ps_conductor import Project
+from tz_ps_conductor.dependencies import (
+    get_evaluation_lock,
+    get_runner,
+    get_series_staging_space,
+    get_warehouse,
+)
+from tz_ps_conductor.network import Network
 
 _FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "calliope"
 _NETWORK = "baseline"
@@ -69,7 +74,9 @@ def _client(context: LifecycleContext) -> Any:
 
 
 def _project() -> Project:
-    return Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
+    return Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).get(PROJECT)
 
 
 def _list_held(context: LifecycleContext) -> set[tuple[str, str]]:
@@ -145,7 +152,7 @@ def _read_direct_solve(solve: CalliopeSolveContext) -> _DirectSolve:
 
 @dataclass(frozen=True)
 class _DirectValue:
-    """One value of a direct solve's results, where Composer places it: on a component of
+    """One value of a direct solve's results, where Conductor places it: on a component of
     a url token, or in the solved version's metadata when ``token`` is None."""
 
     token: str | None
@@ -199,7 +206,9 @@ def _(
     _client(lifecycle_context)
     network = Network.load_network_file("calliope", _FIXTURES / f"{fixture}.nc")
     network.name = _NETWORK
-    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
+    project = Project.build_factory(
+        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+    ).create(PROJECT)
     project.save_network(network, title="import")
     calliope_solve_context.fixture = fixture
 

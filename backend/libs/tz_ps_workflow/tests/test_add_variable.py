@@ -19,7 +19,7 @@ from tz_ps_workflow import (
     Workflow,
 )
 
-from tz_ps_composer import Network
+from tz_ps_conductor import Network
 
 
 @pytest.mark.parametrize(
@@ -34,6 +34,13 @@ def test_a_workflow_refuses_a_malformed_name(name: str) -> None:
 def test_a_workflow_refuses_a_name_that_is_a_python_keyword(name: str) -> None:
     with pytest.raises(ReservedNameError, match=repr(name)):
         Workflow(name)
+
+
+def test_a_workflow_takes_a_name_the_editor_uses_for_a_route() -> None:
+    """The refusal belongs where a stored name is made, which ``ProjectWorkflows.add``,
+    ``copy`` and ``rename`` do: a module written under that name still reads back and still
+    runs."""
+    assert Workflow("new")._graph.name == "new"
 
 
 @pytest.mark.parametrize("name", ["Base", "step-mw", "_base", "base_", "step__mw", "1base", ""])

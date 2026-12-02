@@ -13,7 +13,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from tz_ps_models import ComponentKey, NetworkFileWarning
+from tz_ps_models import ComponentKey, InvalidNetworkFileError, NetworkFileWarning
 from tz_ps_models.parameter import ValueKind
 from tz_ps_pypsa.statics import import_pypsa_network
 
@@ -61,6 +61,12 @@ def _network(groups: list[SimpleNamespace], snapshots: Any = SNAPS) -> SimpleNam
 
 def _import(network: Any) -> Any:
     return import_pypsa_network(network)
+
+
+def _list_warning_places(caplog: pytest.LogCaptureFixture) -> list[str]:
+    """Where each warning the reader logged is located, as its dotted place."""
+    found = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+    return [warning.location for warning in found if warning is not None]
 
 
 def _solar() -> ComponentKey:
@@ -198,7 +204,10 @@ class TestImportDynamics:
         key = ComponentKey("widget", "FutureThing")
         assert model.find_component(key) is not None  # component still imported
         assert model.list_component_parameters(key) == []  # series not attached
-        assert any("FutureThing" in record.getMessage() for record in caplog.records)
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        assert "FutureThing" in [
+            warning.component_type for warning in located if warning is not None
+        ]
 
     def test_the_unknown_type_warning_names_the_registry_version(
         self, caplog: pytest.LogCaptureFixture
@@ -221,9 +230,13 @@ class TestImportDynamics:
         with caplog.at_level("WARNING"):
             _import(network)
 
-        reported = " ".join(record.getMessage() for record in caplog.records)
-        assert "FutureThing" in reported
-        assert read_registry_version() in reported
+        located = [NetworkFileWarning.find_in_log_record(record) for record in caplog.records]
+        [reported] = [
+            warning
+            for warning in located
+            if warning is not None and read_registry_version() in warning.message
+        ]
+        assert reported.component_type == "FutureThing"
 
     def test_component_type_is_matched_case_insensitively(self) -> None:
         # a component type differing only in case resolves to the registry
@@ -247,8 +260,9 @@ class TestImportDynamics:
     def test_multiindex_timesteps_are_rejected(self) -> None:
         multi = pd.MultiIndex.from_tuples([(2030, "s0"), (2030, "s1")])
         network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=multi)
-        with pytest.raises(ValueError, match="MultiIndex"):
+        with pytest.raises(InvalidNetworkFileError) as refused:
             _import(network)
+        assert [problem.type for problem in refused.value.problems] == ["structured-timesteps"]
 
     def test_a_network_without_timesteps_imports_statics_but_no_series(self) -> None:
         # An object exposing no `snapshots` models no time dimension: the static
@@ -261,6 +275,32 @@ class TestImportDynamics:
         assert model.timesteps == ()
         assert model.find_component(_solar()) is not None
         assert model.list_component_parameters(_solar()) == []
+
+    def test_one_snapshot_marked_as_no_timesteps_imports_no_timesteps(self) -> None:
+        network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
+        network.meta = {"composer": {"has_timesteps": False}}
+
+        assert _import(network).timesteps == ()
+
+    def test_the_newer_meta_key_wins_over_the_older_one_for_the_no_timesteps_mark(self) -> None:
+        network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
+        network.meta = {"conductor": {"has_timesteps": True}, "composer": {"has_timesteps": False}}
+
+        assert _import(network).timesteps == ("now",)
+
+    def test_snapshots_marked_as_no_timesteps_still_import_when_there_is_more_than_one(
+        self,
+    ) -> None:
+        group = _gen_group(
+            {"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": [0.1, 0.2, 0.3]})}
+        )
+        network = _network([group])
+        network.meta = {"composer": {"has_timesteps": False}}
+
+        model = _import(network)
+
+        assert model.timesteps == ("s0", "s1", "s2")
+        assert _held(model.find_value(_solar(), "p_max_pu")) == (0.1, 0.2, 0.3)
 
     def test_non_finite_series_values_stay_floats(self) -> None:
         model = _import(
@@ -468,7 +508,7 @@ class TestSeriesThatMustNotBeCarried:
         with caplog.at_level("WARNING"):
             _import(network)
 
-        assert any("status_text" in r.getMessage() for r in caplog.records)
+        assert "Generator.solar.status_text" in _list_warning_places(caplog)
 
     def test_a_boolean_series_is_not_quietly_turned_into_numbers(
         self, caplog: pytest.LogCaptureFixture
@@ -487,7 +527,7 @@ class TestSeriesThatMustNotBeCarried:
             model = _import(network)
 
         assert model.find_value(_solar(), "available") is None
-        assert any("available" in r.getMessage() for r in caplog.records)
+        assert "Generator.solar.available" in _list_warning_places(caplog)
 
     def test_a_complex_series_is_refused_as_not_numeric(
         self, caplog: pytest.LogCaptureFixture
@@ -504,9 +544,8 @@ class TestSeriesThatMustNotBeCarried:
             model = _import(network)
 
         assert model.find_value(_solar(), "phasor") is None
-        assert any(
-            "phasor" in r.getMessage() and "not numeric" in r.getMessage() for r in caplog.records
-        )
+        assert "Generator.solar.phasor" in _list_warning_places(caplog)
+        assert any("not numeric" in r.getMessage() for r in caplog.records)
 
     def test_a_series_of_numbers_and_a_boolean_is_not_carried(self) -> None:
         network = _network(
@@ -560,9 +599,9 @@ class TestOneBadColumnCostsOnlyItself:
         with caplog.at_level("WARNING"):
             _import(self._mixed())
 
-        warnings = [r.getMessage() for r in caplog.records if r.levelname == "WARNING"]
-        assert any("bad" in message and "future_input" in message for message in warnings)
-        assert not any("'good'" in message for message in warnings)
+        places = _list_warning_places(caplog)
+        assert "Generator.bad.future_input" in places
+        assert "Generator.good.future_input" not in places
 
 
 class TestSeriesForARowThatWasSkipped:
@@ -606,7 +645,7 @@ class TestImportingACurveTheModelCannotHold:
             _set_curve(model, key, "p_max_pu", np.array([0.0, 1.0]), np.array([0.0, 0.9]))
 
         assert generator.find_parameter("p_max_pu") is None
-        assert "p_max_pu" in caplog.text
+        assert "Generator.solar.p_max_pu" in _list_warning_places(caplog)
 
 
 class TestImportingACurve:
@@ -652,8 +691,7 @@ class TestImportingACurve:
             model = _import(_network([group]))
 
         assert model.find_component(_solar()).parameters == ()
-        assert "solar" in caplog.text
-        assert "marginal_cost" in caplog.text
+        assert "Generator.solar.marginal_cost" in _list_warning_places(caplog)
 
     def test_text_in_a_padding_row_does_not_cost_the_curve(self) -> None:
         group = _gen_group({"solar": {"bus": "z1"}}, {})
@@ -738,7 +776,7 @@ class TestImportingACurve:
         wind = ComponentKey(name="wind", component_type="Generator")
         assert model.find_component(wind).find_parameter("marginal_cost") is not None
         assert model.find_component(_solar()).find_parameter("marginal_cost") is None
-        assert "solar" in caplog.text
+        assert _list_warning_places(caplog) == ["Generator.solar.marginal_cost"]
         assert "strictly increasing" in caplog.text
 
     def test_a_subnetwork_group_is_not_walked_for_curves(

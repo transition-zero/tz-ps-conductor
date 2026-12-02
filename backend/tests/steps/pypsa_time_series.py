@@ -12,12 +12,18 @@ import pandas as pd
 import pypsa
 import pytest
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import ComponentModel, ComponentType, SeriesSupport
+from tz_ps_models import (
+    ComponentModel,
+    ComponentType,
+    InvalidNetworkFileError,
+    NetworkFileWarning,
+    SeriesSupport,
+)
 from tz_ps_pypsa import FRAMEWORK_NAME
 from tz_ps_pypsa.registry import read_registry_version
 
 from tests.support.held_values import normalise_held_value
-from tz_ps_composer.network import Network
+from tz_ps_conductor.network import Network
 
 
 @dataclass
@@ -263,7 +269,7 @@ def when_the_network_import_is_attempted(
         series_context.network = Network.import_network(
             FRAMEWORK_NAME, series_context.pypsa_network
         )
-    # Every composer error subclasses ValueError, so this catches each refusal a
+    # Every conductor error subclasses ValueError, so this catches each refusal a
     # scenario asserts on and lets anything else fail the scenario where it happened.
     except ValueError as error:
         series_context.import_error = error
@@ -272,8 +278,12 @@ def when_the_network_import_is_attempted(
 
 @then("the import fails, naming the series as misaligned")
 def then_import_fails_misaligned(series_context: SeriesContext) -> None:
-    assert series_context.import_error is not None
-    assert "misaligned" in str(series_context.import_error)
+    refused = series_context.import_error
+    assert isinstance(refused, InvalidNetworkFileError), refused
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in refused.problems
+    ] == [("series-misaligned", "Generator", None, "p_max_pu")]
 
 
 @given(parsers.parse('a {attribute} series naming a generator "{name}" the network does not hold'))
@@ -292,8 +302,12 @@ def given_a_series_naming_an_absent_component(
 
 @then("the import fails, naming the component it could not find")
 def then_import_fails_component_not_found(series_context: SeriesContext) -> None:
-    assert series_context.import_error is not None
-    assert "no component" in str(series_context.import_error)
+    refused = series_context.import_error
+    assert isinstance(refused, InvalidNetworkFileError), refused
+    assert [
+        (problem.type, problem.component_type, problem.name, problem.attribute)
+        for problem in refused.problems
+    ] == [("component-missing", "Generator", "ghost", "p_max_pu")]
 
 
 @given(parsers.parse("a generator with an empty name carrying a {attribute} series"))
@@ -361,9 +375,14 @@ def then_imported_and_carries_no_series(series_context: SeriesContext, name: str
     assert _series_for(network, name, component_type) == []
 
 
+def _list_located_warnings(series_context: SeriesContext) -> list[NetworkFileWarning]:
+    found = [NetworkFileWarning.find_in_log_record(record) for record in series_context.log_records]
+    return [warning for warning in found if warning is not None]
+
+
 @then(parsers.parse('the import reports "{column}" as a column it could not carry'))
 def then_reports_uncarryable_column(series_context: SeriesContext, column: str) -> None:
-    assert any(f"{column!r}" in record.getMessage() for record in series_context.log_records)
+    assert column in [warning.attribute for warning in _list_located_warnings(series_context)]
 
 
 @given(parsers.parse('generator "{name}" has a populated {attribute} series of {kind}'))
@@ -397,14 +416,16 @@ def given_a_series_of_kind(
 
 @then(parsers.parse('the import reports "{bad}" and does not report "{good}"'))
 def then_reports_bad_not_good(series_context: SeriesContext, bad: str, good: str) -> None:
-    messages = [record.getMessage() for record in series_context.log_records]
-    assert any(bad in message for message in messages)
-    assert not any(f"'{good}'" in message for message in messages)
+    named = [warning.name for warning in _list_located_warnings(series_context)]
+    assert bad in named
+    assert good not in named
 
 
 @then(parsers.parse('the import reports "{type_name}" as a type it could not attach a series to'))
 def then_reports_unattachable_type(series_context: SeriesContext, type_name: str) -> None:
-    assert any(type_name in record.getMessage() for record in series_context.log_records)
+    assert type_name in [
+        warning.component_type for warning in _list_located_warnings(series_context)
+    ]
 
 
 @then("the report names the version the registry was generated from")
