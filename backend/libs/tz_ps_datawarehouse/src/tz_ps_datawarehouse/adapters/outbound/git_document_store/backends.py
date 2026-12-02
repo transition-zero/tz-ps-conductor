@@ -45,6 +45,7 @@ class _FileWarehouseBackend(ABC):
 
     def build_async_warehouse(self, dependencies: WarehouseDependencies) -> AsyncWarehouse:
         from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
+            ThreadedDashboardWarehouse,
             ThreadedNetworkWarehouse,
             ThreadedProjectWarehouse,
             ThreadedWorkflowWarehouse,
@@ -55,6 +56,7 @@ class _FileWarehouseBackend(ABC):
             networks=ThreadedNetworkWarehouse(warehouse.networks),
             projects=ThreadedProjectWarehouse(warehouse.projects),
             workflows=ThreadedWorkflowWarehouse(warehouse.workflows),
+            dashboards=ThreadedDashboardWarehouse(warehouse.dashboards),
         )
 
     def build_persistence(self, dependencies: WarehouseDependencies) -> Persistence:
@@ -140,6 +142,7 @@ class GitBackend(_FileWarehouseBackend):
             git_json_network_warehouse,
             git_json_project_warehouse,
             git_json_workflow_warehouse,
+            json_dashboard_warehouse,
         )
 
         storage = dependencies.storage
@@ -159,7 +162,12 @@ class GitBackend(_FileWarehouseBackend):
             networks.rename_every_pending_project,
         )
         projects = git_json_project_warehouse.GitJsonProjectWarehouse(root, networks, workflows)
-        warehouse = Warehouse(networks=networks, projects=projects, workflows=workflows)
+        warehouse = Warehouse(
+            networks=networks,
+            projects=projects,
+            workflows=workflows,
+            dashboards=json_dashboard_warehouse.JsonDashboardWarehouse(root, networks.exists),
+        )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
         return warehouse
@@ -186,6 +194,9 @@ class NonVersionedBackend(_FileWarehouseBackend):
             discard_an_empty_unassigned_project,
         )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store import _project_gate
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (  # noqa: E501
+            JsonDashboardWarehouse,
+        )
         from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (  # noqa: E501
             JsonNetworkWarehouse,
         )
@@ -210,6 +221,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             networks=networks,
             projects=JsonProjectWarehouse(root, networks, workflows),
             workflows=workflows,
+            dashboards=JsonDashboardWarehouse(root, networks.exists),
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)

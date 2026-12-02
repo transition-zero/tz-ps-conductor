@@ -79,9 +79,6 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     WORKFLOW_STEPS as POSTGRESQL_WORKFLOW_STEPS,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql.dashboard_warehouse import (
-    PostgresqlDashboardWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
@@ -643,15 +640,8 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
-        dashboards=_build_postgresql_dashboards(request),
+        dashboards=warehouse.dashboards,
     )
-
-
-def _build_postgresql_dashboards(request: pytest.FixtureRequest) -> DashboardWarehouse:
-    loop_thread: EventLoopThread = request.getfixturevalue("event_loop_thread")
-    engine = build_engine(request.getfixturevalue("postgresql_url"), PostgresqlLimits())
-    request.addfinalizer(lambda: loop_thread.run_until_complete(engine.dispose()))
-    return SyncDashboardWarehouse(PostgresqlDashboardWarehouse(engine), loop_thread)
 
 
 def _open_postgresql_projects(

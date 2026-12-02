@@ -942,7 +942,7 @@ def test_logging_is_configured_before_frameworks_are_discovered(
         dependencies,
         "build_persistence",
         lambda: Persistence(
-            Warehouse(Mock(), Mock(), Mock()),
+            Warehouse(Mock(), Mock(), Mock(), Mock()),
             Mock(),
             Mock(),
             Mock(),
