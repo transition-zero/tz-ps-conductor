@@ -145,7 +145,7 @@ wf = (
 
 workflows = ProjectWorkflows.get("Demo")
 first = workflows.add(wf, title="Raise gas by 20 MW")            # version 1
-stored = workflows.get("raise-gas")                              # StoredWorkflow
+stored = workflows.open("raise-gas")                             # StoredWorkflow
 second = workflows.save(
     stored.workflow.add_variable("note", str, default=""),
     title="Add a note",
@@ -157,32 +157,35 @@ for version in workflows.list_versions("raise-gas"):
 # 1 Raise gas by 20 MW None 3f9a1c0e
 # 2 Add a note None 8b27d4aa
 
-earlier = workflows.get("raise-gas", version_id=first.version_id)
+earlier = workflows.open("raise-gas", version_id=first.version.version_id)
 restored = workflows.restore_version(
-    "raise-gas", first.version_id, expected_version_id=second.version_id
+    "raise-gas", first.version.version_id, expected_version_id=second.version.version_id
 )                                                                # version 3, code of version 1
-copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version_id)
+copy = workflows.copy("raise-gas", to_name="raise-gas-fast", version_id=first.version.version_id)
 ```
 
 A save from the copy that the modeller opened before version 3 raises
 `WorkflowChangedError`:
 
 ```python
-workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version_id)
+workflows.save(stored.workflow, title="Late edit", expected_version_id=second.version.version_id)
 # WorkflowChangedError: the workflow 'raise-gas' of the project 'Demo' changed after you
 # opened version '...'; it is now at version '...'. Reload it, and make the edit again.
 ```
 
 ### The stored code
 
+> Superseded in part by `docs/specs/2026-11-23-workflow-code-storage-design.md`: a
+> version's code now lives where the workflow lives, and the warehouse writes it. A run
+> still writes its own module to the object store, for the reasons that design gives.
+
 Each version names the hash of one module, and `code_hash` stays that identity on every
 backend. The module is the text that a run writes for the same workflow
 (`_launch.py:45`, `:48`).
 
-**Where a version's bytes sit changed after this design.**
-`docs/specs/2026-11-23-workflow-code-storage-design.md` moves them into the workflow's own
-directory on the file-backed backends, so a copy of a project directory carries the code of
-the workflows in it. A run keeps its own copy in the object store, at
+**Where a version's bytes sit changed after this design.** The later design moves them into
+the workflow's own directory on the file-backed backends, so a copy of a project directory
+carries the code of the workflows in it. A run keeps its own copy in the object store, at
 `workflow-code/<hash>.py` (`_stored_code.py`), because a finished run must stay readable
 after its workflow is gone. The later design controls each sentence below that puts a
 version's code in the object store.
@@ -487,10 +490,18 @@ The principle of #817 is "fluent API first". `Project` is in `tz_ps_composer`, b
 `tz_ps_workflow`, so `Project` cannot return a `Workflow`.
 
 - **Option A: a `ProjectWorkflows` class in `tz_ps_workflow`.** `ProjectWorkflows.get(project)`
-  gives `add`, `save`, `get`, `list`, `list_versions`, `restore_version` and `copy`. `get`
-  answers a `StoredWorkflow` holding a `Workflow` and a `WorkflowVersionInfo`. A notebook
-  and an HTTP route call the same methods. It reaches the warehouse through the composition
-  root, as `run_workflow` does (`_launch.py:10-16`).
+  gives `add`, `save`, `open`, `get_record`, `read_code`, `list`, `list_versions`,
+  `restore_version`, `rename` and `copy`. `open` answers a `StoredWorkflow` holding a
+  `Workflow` and a `WorkflowVersionInfo`, under the name the record is stored under, so a
+  save of that builder names the workflow it was read from. `get_record` answers the
+  version facts alone, which read whether or not the code still parses. `rename` moves one
+  workflow within its project, as the warehouse call of that name does. The read is `open`, not `get`, because `ProjectWorkflows.get`
+  already names the project's workflows, as `Project.get` and `Project.get_network` are
+  named apart. `restore_version` answers the `WorkflowRecord` alone and never parses the
+  code: its write has already happened, so a step package that has gone since would
+  otherwise raise for a version that is stored. A notebook and an HTTP route call the same
+  methods. It reaches the warehouse through the composition root, as `run_workflow` does
+  (`_launch.py:10-16`).
 - **Option B: text methods on `Project`,** with `Workflow.build_code()` and
   `Workflow.parse_code()` in `tz_ps_workflow`, joined by the route. A notebook then calls
   two objects for one save, and the check that the text is generated code sits in the
@@ -608,8 +619,8 @@ refuses the stored code.
 
 - **Option A: answer the code, and leave out the JSON form with a reason.** The body has
   `workflow: null` and `unreadable_reason`, the message of the parser's error. A save from
-  that read is still possible once the package is installed. In Python, `get` raises the
-  parser's error and `get_code` answers the text.
+  that read is still possible once the package is installed. In Python, `open` raises the
+  parser's error, and `read_code` and `get_record` answer the text and the version facts.
 - **Option B: refuse the read with 409 `workflow-unreadable`.** The modeller cannot then
   see the code of their own workflow until the package is back.
 
@@ -837,8 +848,8 @@ The spec travels with it, under the epic rule that no sub-issue is for the spec 
   - A stored workflow reads back as a `Workflow` that generates the same text.
   - The hash of a version equals the hash a run of the same workflow writes.
   - A copy has the new name in its code and its own hash.
-  - `get` of code that no longer parses raises the parser's error, and `get_code` answers
-    the text.
+  - `open` of code that no longer parses raises the parser's error, and `read_code`
+    answers the text.
 - **Depends on:** #1996, #1997
 - **Size:** M
 
