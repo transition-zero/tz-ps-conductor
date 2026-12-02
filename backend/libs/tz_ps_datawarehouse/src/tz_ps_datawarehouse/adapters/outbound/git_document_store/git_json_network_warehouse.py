@@ -944,9 +944,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             try:
                 return write()
             except _PendingRenameError as pending:
-                self._rename_every_pending_project_and_network(pending.project)
+                self.rename_every_pending_project(pending.project)
 
-    def _rename_every_pending_project_and_network(self, project: str) -> None:
+    def rename_every_pending_project(self, project: str) -> None:
         """Call with no lock held: finishing a rename takes the project locks first."""
         _git_rename.finish_the_pending_renames_naming(
             self._root, ProjectMirror(self._root), project, index=self._index
@@ -2040,7 +2040,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
     ) -> NetworkRecord:
-        self._rename_every_pending_project_and_network(key.project)
+        self.rename_every_pending_project(key.project)
         if not self.exists(key):
             raise_logged(logger, NetworkNotFoundError(key))
         validate_network_name(new_name)
