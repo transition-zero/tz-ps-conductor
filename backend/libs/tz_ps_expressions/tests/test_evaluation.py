@@ -223,6 +223,24 @@ class _NoLinkSource(_Source):
         return [] if quantity.component_type == "Link" else super().list_matches(quantity)
 
 
+class _LinkNamedGasSource(_Source):
+    """A link named gas, beside the generator named gas, with an optimal capacity of 5."""
+
+    def list_matches(self, quantity: Quantity | Selection) -> list[str]:
+        return ["gas"] if quantity.component_type == "Link" else super().list_matches(quantity)
+
+    def read_values(
+        self,
+        component_type: str,
+        attribute: str,
+        names: Sequence[str | None],
+        is_over_time: bool,
+    ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.bool_]]:
+        if component_type == "Link":
+            names = ["line" if name == "gas" else name for name in names]
+        return super().read_values(component_type, attribute, names, is_over_time)
+
+
 class _OwnBuiltInFramework(PyPSAFramework):
     """PyPSA with one built-in of its own, declared for generators unless told others."""
 
@@ -938,6 +956,29 @@ def test_a_mean_over_time_of_a_built_in_over_two_types_keeps_each_row_s_once_cos
 
     # Assert
     assert rows[0] == [0.9375]
+
+
+@pytest.mark.parametrize("text", ["own() + own()", "where(own() > 0, own() + own(), 0)"])
+def test_rows_of_two_types_with_one_name_stay_apart(text: str) -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt", frozenset({"Generator", "Link"}))
+
+    # Act
+    found = _calculate(text, _LinkNamedGasSource(), framework)
+
+    # Assert
+    assert found == (("gas", "wind", "gas"), [[80.0], [40.0], [10.0]])
+
+
+def test_a_where_takes_a_row_by_its_type_and_name() -> None:
+    # Arrange
+    framework = _OwnBuiltInFramework("{components}.p_nom_opt", frozenset({"Generator", "Link"}))
+
+    # Act
+    found = _calculate("where(own() < 10, 1 / (own() - 40), 0)", _LinkNamedGasSource(), framework)
+
+    # Assert
+    assert found == (("gas", "wind", "gas"), [[0.0], [0.0], [1 / (5.0 - 40.0)]])
 
 
 def test_a_built_in_whose_formula_does_not_read_its_selection_is_refused_and_not_served() -> None:
