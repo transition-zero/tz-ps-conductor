@@ -39,6 +39,7 @@ async function generators(request: APIRequestContext) {
 				bus: "north",
 				carrier: "gas",
 				p_nom: 100,
+				p_nom_max: 500,
 				marginal_cost: 90,
 			}),
 			create("loads", "demand", { bus: "north", p_set: 100 }),
@@ -69,12 +70,6 @@ const grid = (page: Page) => page.getByRole("grid", { name: "Generators" });
 
 const trigger = (page: Page) =>
 	page.getByRole("button", { name: /^View(:|$)/ });
-
-// A header's name carries its description's button after it.
-const column = (page: Page, name: string) =>
-	grid(page).getByRole("columnheader", {
-		name: new RegExp(`^${name}( About .*)?$`),
-	});
 
 async function open(page: Page, path: string) {
 	await page.goto(`${path}/components/generators`);
@@ -115,6 +110,21 @@ async function columns(page: Page) {
 			cells.map((cell) => cell.getAttribute("col-id") ?? ""),
 		);
 	return ids.filter((id) => !id.includes("ag-Grid-SelectionColumn")).sort();
+}
+
+async function shows(page: Page, has: string[], lacks: string[] = []) {
+	for (const id of has) await expect.poll(() => columns(page)).toContain(id);
+	for (const id of lacks)
+		await expect.poll(() => columns(page)).not.toContain(id);
+}
+
+async function expectChecked(page: Page, view: RegExp) {
+	const views = await menu(page);
+	await expect(
+		views.getByRole("menuitemcheckbox", { name: view }),
+	).toHaveAttribute("aria-checked", "true");
+	await page.keyboard.press("Escape");
+	await expect(views).toBeHidden();
 }
 
 async function showActive(page: Page) {
@@ -165,20 +175,25 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 
 	// Assert
 	await expect(trigger(page)).toHaveAccessibleName("View: Unit Commitment");
-	await expect(column(page, "committable")).toBeVisible();
-	await expect(column(page, "start_up_cost")).toBeVisible();
-	await expect(column(page, "efficiency")).toBeVisible();
+	await shows(page, [
+		...initial,
+		"committable",
+		"start_up_cost",
+		"shut_down_cost",
+		"stand_by_cost",
+		"min_up_time",
+		"min_down_time",
+	]);
 
 	// Act
 	await pick(page, /^Modified, /);
 
 	// Assert
 	await expect(trigger(page)).toHaveAccessibleName("View: Modified");
-	await expect(column(page, "committable")).toBeHidden();
-	await expect(column(page, "efficiency")).toBeHidden();
+	await expectChecked(page, /^Modified, /);
 	await expect
 		.poll(() => columns(page))
-		.toEqual(["bus", "carrier", "marginal_cost", "name", "p_nom"]);
+		.toEqual(["bus", "carrier", "marginal_cost", "name", "p_nom", "p_nom_max"]);
 
 	// Act
 	await pick(page, /^Default columns, /);
@@ -192,9 +207,7 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 
 	// Assert
 	await expect(trigger(page)).toHaveAccessibleName("View: Essential");
-	await expect(column(page, "efficiency")).toBeVisible();
-	await expect(column(page, "capital_cost")).toBeVisible();
-	await expect(column(page, "committable")).toBeHidden();
+	await expect.poll(() => columns(page)).toEqual(initial);
 
 	// Act
 	await solve(request, base);
@@ -213,9 +226,11 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 
 	// Assert
 	await expect(trigger(page)).toHaveAccessibleName("View: Results");
-	await expect(column(page, "bus")).toBeVisible();
-	await expect(column(page, "p_nom_opt")).toBeVisible();
-	await expect(column(page, "efficiency")).toBeHidden();
+	await shows(
+		page,
+		["name", "bus", "p", "p_nom_opt"],
+		["p_nom", "marginal_cost", "efficiency"],
+	);
 
 	// Act
 	await showActive(page);
@@ -236,9 +251,11 @@ test("the View menu shows each built-in view's columns, and holds Results and St
 
 	// Assert
 	await expect(trigger(page)).toHaveAccessibleName("View: Statistics");
-	await expect(column(page, "Optimal capacity")).toBeVisible();
-	await expect(column(page, "Supply")).toBeVisible();
-	await expect(column(page, "p_nom_opt")).toBeHidden();
+	await shows(
+		page,
+		["name", "bus", "measure:optimal_capacity", "measure:supply"],
+		["p_nom", "marginal_cost", "p_nom_opt", "p"],
+	);
 });
 
 test("a saved view keeps a column set through a reload, and can be renamed, deleted and brought back", async ({
@@ -249,6 +266,7 @@ test("a saved view keeps a column set through a reload, and can be renamed, dele
 	const { page: network } = await generators(request);
 	await open(page, network);
 	await pick(page, /^Modified, /);
+	await expectChecked(page, /^Modified, /);
 	await showActive(page);
 	await saveAs(page, "Peakers");
 	await expect(trigger(page)).toHaveAccessibleName("View: Peakers");
@@ -265,7 +283,7 @@ test("a saved view keeps a column set through a reload, and can be renamed, dele
 	await expect.poll(() => columns(page)).toEqual(peakers);
 	await expect(
 		(await menu(page)).getByRole("menuitemcheckbox", {
-			name: "Peakers, 6 columns",
+			name: "Peakers, 7 columns",
 		}),
 	).toHaveAttribute("aria-checked", "true");
 	await page.keyboard.press("Escape");
@@ -285,8 +303,9 @@ test("a saved view keeps a column set through a reload, and can be renamed, dele
 	const renamed = await menu(page);
 
 	// Assert
+	await expect(trigger(page)).toHaveAccessibleName("View: Gas units");
 	await expect(
-		renamed.getByRole("menuitemcheckbox", { name: "Gas units, 6 columns" }),
+		renamed.getByRole("menuitemcheckbox", { name: "Gas units, 7 columns" }),
 	).toBeVisible();
 	await expect(
 		renamed.getByRole("menuitemcheckbox", { name: /^Peakers/ }),
@@ -297,6 +316,7 @@ test("a saved view keeps a column set through a reload, and can be renamed, dele
 	await fromSubmenu(page, "Delete view", "Delete Gas units");
 	const deleted = page.getByRole("dialog", { name: "Deleted view Gas units" });
 	await expect(deleted).toBeVisible();
+	await expect(trigger(page)).toHaveAccessibleName("View: Custom");
 	await deleted.getByRole("button", { name: "Undo" }).click();
 	await pick(page, /^Essential, /);
 	await pick(page, /^Gas units, /);
