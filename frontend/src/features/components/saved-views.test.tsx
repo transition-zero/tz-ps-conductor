@@ -82,7 +82,9 @@ afterEach(() => {
 beforeEach(() => {
 	localStorage.clear();
 	// As another tab's clear, which also lets go of what this tab could not store.
-	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: null }),
+	);
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 });
 
@@ -656,7 +658,9 @@ test("a view saved in another tab is listed", async () => {
 	);
 
 	// Act
-	window.dispatchEvent(new StorageEvent("storage", { key: STORE }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: STORE }),
+	);
 
 	// Assert
 	const menu = await openMenu();
@@ -749,6 +753,7 @@ test("Save view says the view is saved, politely, where the trigger still names 
 	// Assert
 	const toast = await screen.findByRole("dialog", { name: "Saved view Mine" });
 	expect(toast).toBeVisible();
+	expect(toast.closest('[aria-live="polite"]')).not.toBeNull();
 	expect(viewButton()).toHaveAccessibleName("View: Default columns");
 });
 
@@ -917,7 +922,9 @@ test("removing the saved views in another tab empties them here, and the next sa
 
 	// Act
 	localStorage.removeItem(STORE);
-	window.dispatchEvent(new StorageEvent("storage", { key: STORE }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: STORE }),
+	);
 
 	// Assert
 	expect(
@@ -939,7 +946,9 @@ test("clearing storage in another tab empties the saved views here", async () =>
 
 	// Act
 	localStorage.clear();
-	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: null }),
+	);
 
 	// Assert
 	expect(
@@ -1208,6 +1217,7 @@ test("Delete from a submenu opened before another tab replaced that view deletes
 	act(() => {
 		window.dispatchEvent(
 			new StorageEvent("storage", {
+				storageArea: localStorage,
 				key: STORE,
 				newValue: localStorage.getItem(STORE),
 			}),
@@ -1266,4 +1276,127 @@ test("a long name of a saved view that cannot be picked can still be read in ful
 		name,
 	);
 	expect(label).toHaveClass("pointer-events-auto");
+});
+
+test("Save keeps the members of a port family the type has, though no row holds them", async () => {
+	// Arrange
+	const family = (name: string, base: string) => ({
+		name,
+		base,
+		input: true,
+		pattern: `^${name}(?:[2-9]|[1-9]\\d+)$`,
+		members: "",
+		references: null,
+	});
+	arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+				field("efficiency", { default: 1, rank: 3 }),
+			],
+		},
+		families: {
+			links: [family("bus", "bus1"), family("efficiency", "efficiency")],
+		},
+		rows: {
+			links: [
+				{
+					component_type: "Link",
+					name: "L1",
+					bus0: "Z1",
+					bus1: "Z2",
+				} as ComponentBody,
+			],
+		},
+	});
+	localStorage.setItem(
+		"conductor.columns.pypsa/links",
+		JSON.stringify(["bus0", "bus1", "bus2", "efficiency2"]),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
+
+	// Act
+	await saveAs("Ports");
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()["pypsa:links"]?.[0]?.columns).toEqual(
+			expect.arrayContaining(["bus2", "efficiency2"]),
+		),
+	);
+});
+
+test("Save while a Results choice is set aside before a solve stores that choice alone, which reads Results once solved", async () => {
+	// Arrange
+	const fields = [
+		...FIELDS,
+		field("p_nom_opt", { group: "capacity", pairedInput: "p_nom" }),
+	];
+	arrange({
+		fields: { generators: fields },
+		rows: { generators: ROWS },
+		outputs: { generators: NOT_SOLVED },
+	});
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom_opt"]));
+	await open();
+
+	// Act
+	await saveAs("Built");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			[...(stored()["pypsa:generators"]?.[0]?.columns ?? [])].sort(),
+		).toEqual(["bus", "p_nom_opt"]),
+	);
+	cleanup();
+	arrange({
+		fields: { generators: fields },
+		rows: { generators: ROWS },
+		outputs: {
+			generators: {
+				status: "succeeded",
+				values: { G1: { p_nom_opt: 120 } },
+				series: {},
+			},
+		},
+	});
+	await open();
+	const menu = await openMenu();
+	for (const name of [/^Results, /, /^Built, /])
+		expect(menu.getByRole("menuitemcheckbox", { name })).toHaveAttribute(
+			"aria-checked",
+			"true",
+		);
+});
+
+test("Delete from a submenu opened before another tab deleted the last saved view deletes nothing, and says so", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	const menu = await openMenu();
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete view" }));
+	const views = await screen.findByRole("menu", { name: "Delete view" });
+	otherTab({ "pypsa:generators": [] });
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				storageArea: localStorage,
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
+
+	// Act
+	await userEvent.click(
+		within(views).getByRole("menuitem", { name: "Delete Mine" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Mine no longer exists, so it was not deleted."),
+	).toBeVisible();
 });

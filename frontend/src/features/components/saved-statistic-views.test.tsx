@@ -143,7 +143,9 @@ const failed = (detail: string) =>
 beforeEach(() => {
 	localStorage.clear();
 	// As another tab's clear, which also lets go of what this tab could not store.
-	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: null }),
+	);
 });
 
 function store(columns: string[]) {
@@ -469,6 +471,74 @@ test("on a Calliope tech a saved view of statistics says it is loading until the
 	const item = await openTechs(["base_tech", "measure:curtailment"]);
 
 	// Assert
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item).toHaveAccessibleDescription("Loading…");
+});
+
+test("a saved Link view of statistics whose port no row holds now is gated as Statistics, saying it is loading", async () => {
+	// Arrange
+	const network = arrange({
+		fields: {
+			links: [
+				field("bus0", { value_type: "string", required: true, rank: 1 }),
+				field("bus1", { value_type: "string", required: true, rank: 2 }),
+				field("p0", { group: "operation", pairedInput: null }),
+			],
+		},
+		families: {
+			links: [
+				{
+					name: "bus",
+					base: "bus1",
+					input: true,
+					pattern: "^bus(?:[2-9]|[1-9]\\d+)$",
+					members: "",
+					references: null,
+				},
+			],
+		},
+		rows: {
+			links: [
+				{
+					component_type: "Link",
+					name: "L1",
+					bus0: "Z1",
+					bus1: "Z2",
+				} as ComponentBody,
+			],
+		},
+		outputs: {
+			links: { status: "succeeded", values: { L1: { p0: 1 } }, series: {} },
+		},
+		measures: { measures: [measure("curtailment", ["Link"])], built_ins: [] },
+		resultsRunId: "run-1",
+	});
+	server.use(networkAtRows(network, () => new Promise(() => {})));
+	localStorage.setItem(
+		STORE,
+		JSON.stringify({
+			state: {
+				views: {
+					"pypsa:links": [
+						{
+							name: "Ports",
+							columns: ["bus0", "bus1", "bus2", "measure:curtailment"],
+						},
+					],
+				},
+			},
+			version: 1,
+		}),
+	);
+	await useSavedViews.persist.rehydrate();
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/links` });
+	await screen.findByTestId(gridTestId.cell("L1", "name"));
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const item = menu.getByRole("menuitemcheckbox", { name: /^Ports/ });
 	expect(item).toHaveAttribute("aria-disabled", "true");
 	expect(item).toHaveAccessibleDescription("Loading…");
 });

@@ -36,6 +36,7 @@ import { ColumnChooser } from "@/features/components/column-chooser";
 import {
 	COLUMN_VIEWS,
 	identityColumns,
+	isIdentity,
 	matchingViews,
 	mayOffer,
 	savedColumns,
@@ -83,6 +84,7 @@ import {
 	deletedReferenceIn,
 	draftOnlySeries,
 	exportShown,
+	familyMember,
 	gridFields,
 	inDeclaredOrder,
 	isResultColumn,
@@ -770,8 +772,11 @@ export function ComponentsPageCard({
 	const holdsResults = (columns: ReadonlySet<string>) =>
 		description.data !== undefined &&
 		[...columns].some((name) => isResultColumn(description.data, name));
+	const inIdentity = (name: string) =>
+		description.data !== undefined &&
+		isIdentity(description.data, identity, name);
 	const holdsListedInput = (columns: ReadonlySet<string>) =>
-		[...columns].some((name) => listedNames.has(name) && !identity.has(name));
+		[...columns].some((name) => listedNames.has(name) && !inIdentity(name));
 	const knownStatistics = {
 		measures:
 			measuresKnown && measuresOff === undefined && !measuresFailed
@@ -812,7 +817,7 @@ export function ComponentsPageCard({
 				},
 			];
 		const shows = new Set([...kept, ...pinned]);
-		const beyond = [...shows].filter((each) => !identity.has(each));
+		const beyond = [...shows].filter((each) => !inIdentity(each));
 		const reason =
 			beyond.length > 0 && beyond.every(isStatisticName)
 				? statisticsReason()
@@ -894,15 +899,21 @@ export function ComponentsPageCard({
 			framework,
 			type,
 			named,
-			// A result is listed only on a solved version, and a statistic only once the
-			// statistics are read; a choice set aside, as Results before a solve, is kept.
-			[...new Set([...(storedChoice ?? []), ...visible])].filter((each) =>
+			// A choice set aside, as Results before a solve, is saved as it will show once
+			// listed. A result is listed only on a solved version, a statistic only once
+			// the statistics are read, and a port only while a row holds it.
+			[
+				...(chosen === undefined && storedChoice !== undefined
+					? storedChoice
+					: visible),
+			].filter((each) =>
 				listedNames.has(each)
 					? true
 					: isStatisticName(each)
 						? mayOffer(each, knownStatistics)
 						: description.data !== undefined &&
-							isResultColumn(description.data, each),
+							(isResultColumn(description.data, each) ||
+								familyMember(description.data, each) !== undefined),
 			),
 			replacing,
 		);

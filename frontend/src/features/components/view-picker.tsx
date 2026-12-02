@@ -75,6 +75,8 @@ export function ViewPicker({
 	// The saved views as an open submenu lists them, so a view another tab changes
 	// meanwhile is refused rather than acted on in its new form.
 	const [listed, setListed] = useState(saved);
+	// An open submenu stays while another tab deletes the last view it lists.
+	const [submenuOpen, setSubmenuOpen] = useState(false);
 	const openDialog = (renaming: SavedView | undefined) => {
 		setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
 		setDialogOpen(true);
@@ -156,6 +158,7 @@ export function ViewPicker({
 		<DropdownMenuSub
 			onOpenChange={(open) => {
 				if (open) setListed(saved);
+				setSubmenuOpen(open);
 			}}
 		>
 			<DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
@@ -230,7 +233,7 @@ export function ViewPicker({
 					<DropdownMenuItem onClick={() => openDialog(undefined)}>
 						{t`Save view…`}
 					</DropdownMenuItem>
-					{saved.length > 0 && (
+					{(saved.length > 0 || submenuOpen) && (
 						<>
 							{eachSaved(
 								t`Rename view`,

@@ -99,7 +99,11 @@ const reread = (cleared = false) => {
 
 // Another tab's save lands here before this tab writes over it; a null key is a clear.
 window.addEventListener("storage", (event) => {
-	if (event.key === NAME || event.key === null) reread(event.newValue === null);
+	if (
+		event.storageArea === localStorage &&
+		(event.key === NAME || event.key === null)
+	)
+		reread(event.newValue === null);
 });
 
 const NO_VIEWS: readonly SavedView[] = [];
@@ -167,6 +171,13 @@ function write(key: string, views: SavedView[]): boolean {
 	try {
 		useSavedViews.setState({ stored: { ...stored, [key]: views } });
 	} catch {
+		// The change is set in memory before storage refuses it, so memory goes back to
+		// what storage holds.
+		try {
+			useSavedViews.setState({ stored });
+		} catch {
+			// Storage that refuses this too still holds it; memory is restored.
+		}
 		useUnsaved.setState({ [key]: { views, base: baseOf(stored, key) } });
 		toast.add({
 			title: t`This browser did not save the view.`,

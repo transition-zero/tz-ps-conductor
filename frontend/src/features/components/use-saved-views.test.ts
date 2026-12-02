@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { saveView, useTypeViews } from "@/features/components/use-saved-views";
+import {
+	saveView,
+	useSavedViews,
+	useTypeViews,
+} from "@/features/components/use-saved-views";
 import { act, renderHook } from "@/test/render";
 
 const STORE = "conductor:column-views";
@@ -36,7 +40,9 @@ afterEach(() => {
 beforeEach(() => {
 	localStorage.clear();
 	// As another tab's clear, which also lets go of what this tab could not store.
-	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+	window.dispatchEvent(
+		new StorageEvent("storage", { storageArea: localStorage, key: null }),
+	);
 });
 
 test("a view this tab could not store rides on no later write, so another tab's views of that type stay", () => {
@@ -86,7 +92,9 @@ test("a store cleared in another tab drops the views this tab could not store", 
 	// Act
 	localStorage.clear();
 	act(() => {
-		window.dispatchEvent(new StorageEvent("storage", { key: null }));
+		window.dispatchEvent(
+			new StorageEvent("storage", { storageArea: localStorage, key: null }),
+		);
 	});
 	saveView("pypsa", "buses", "Of buses", ["y"]);
 
@@ -138,6 +146,7 @@ test("a view saved here and deleted in another tab stays deleted here, and a lat
 	act(() => {
 		window.dispatchEvent(
 			new StorageEvent("storage", {
+				storageArea: localStorage,
 				key: STORE,
 				newValue: localStorage.getItem(STORE),
 			}),
@@ -152,4 +161,41 @@ test("a view saved here and deleted in another tab stays deleted here, and a lat
 	expect(stored()).toEqual({
 		"pypsa:generators": [{ name: "Other", columns: ["carrier"] }],
 	});
+});
+
+test("after a refused save this tab holds what storage holds, and shows the refused view over it", () => {
+	// Arrange
+	otherTab({ "pypsa:generators": [{ name: "Kept", columns: ["bus"] }] });
+	const refusing = refuse();
+
+	// Act
+	saveView("pypsa", "generators", "Refused", ["carrier"]);
+
+	// Assert
+	refusing.mockRestore();
+	expect(useSavedViews.getState().stored).toEqual(stored());
+	const { result } = renderHook(() => useTypeViews("pypsa", "generators"));
+	expect(result.current.map(({ name }) => name)).toEqual(["Kept", "Refused"]);
+});
+
+test("a change to session storage under the same key changes nothing here", () => {
+	// Arrange
+	const refusing = refuse();
+	saveView("pypsa", "generators", "Refused", ["bus"]);
+	refusing.mockRestore();
+	const { result } = renderHook(() => useTypeViews("pypsa", "generators"));
+
+	// Act
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				storageArea: sessionStorage,
+				key: STORE,
+				newValue: null,
+			}),
+		);
+	});
+
+	// Assert
+	expect(result.current).toEqual([{ name: "Refused", columns: ["bus"] }]);
 });

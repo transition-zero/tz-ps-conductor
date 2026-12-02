@@ -103,12 +103,11 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   write in that `<framework>:<type>` scope stores what was read. Views a newer version of the app stored
   are read as none and never written over: a save warns that it was not saved. Storage
   the browser blocks refuses each write the same way.
-- **Save** stores the stored choice with the columns the grid shows, so a Results choice
-  set aside before a solve keeps its outputs, keeping those the grid lists, Name aside;
-  each output or other
-  result column chosen though this version does not list it, as before a solve; and each
-  statistic chosen, unless the statistics read says the type or network has none of
-  that name. It says
+- **Save** stores the columns the grid shows, Name aside, or, while the stored choice is
+  set aside (a Results choice before a solve), that choice alone, as it will show once
+  a solve lists it. Of those it keeps each the grid lists; each result column this
+  version does not list; each port family member no row holds now; and each statistic,
+  unless the statistics read says the type or network has none of that name. It says
   "Saved view <name>" in a polite toast, as the trigger may still name a built-in view.
 - **Names** are compared without case, and are at most 80 characters. A name the View
   menu gives a built-in view, or "Custom", is refused. A name already used asks before
@@ -116,7 +115,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   another view's name asks the same. A name the menu cuts short shows in full on hover,
   on a view that cannot be picked too, and the Rename view and Delete view items are
   named "Rename <name>" and "Delete <name>". An open Rename view or Delete view submenu
-  keeps the views as it listed them on opening, so a view another tab changes meanwhile
+  keeps the views as it listed them on opening, and stays open where another tab deletes
+  the last of them, so a view another tab changes meanwhile
   is refused, not acted on in its new form.
 - **Every write decides on what storage holds now,** not on what the tab last rendered,
   as another tab may have written since. Replace writes only where the view it would
@@ -134,6 +134,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   view back before the view that followed it, else after the one before it, else last,
   as either may be gone; it refuses, saying so, where a view has taken its name since.
   In Full view the toasts are drawn inside it, so Undo is inside the modal.
+- **Storage events** from localStorage alone are read; session storage under the same
+  key is another store.
 - **Known limit.** localStorage has no compare-and-set: two tabs writing in the same
   instant can each read before the other writes, and the later write wins. Rereading
   immediately before each write, in one synchronous task, is as close as it gets; the
@@ -147,7 +149,9 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 - **Gating.** A saved view none of whose saved columns is left cannot be picked, and says
   "This type no longer has any of its columns." A view saved with Name only can be
   picked. A saved view whose columns outside the identity columns are all statistics is
-  gated as Statistics is (the `run_measures` detail, the solve reason, the read failure,
+  gated as Statistics is, a member of an identity column's port family counting as an
+  identity column though no row holds it (the `run_measures` detail, the solve reason,
+  the read failure,
   "Loading…"). Any other that a version with no succeeded solve would set aside, as it
   names results and no listed input outside the identity columns, says "Solve the
   network to see results." Picking a saved view stores exactly its own columns, as
