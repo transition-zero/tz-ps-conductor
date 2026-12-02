@@ -150,7 +150,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	result: false,
 	componentType: "",
 	value: null,
-	x: "component",
+	x: "",
 	colour: null,
 	facet: null,
 	aggregate: "sum",
