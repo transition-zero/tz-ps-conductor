@@ -35,10 +35,11 @@ jobs:
       e2e: ${{ steps.select.outputs.e2e }}
       desktop: ${{ steps.select.outputs.desktop }}
     steps:
-      # The head, not the default merge commit, so the diff is the PR's own changes.
+      # The default merge commit, not the head: a branch made before the selector script
+      # existed lacks it. The diff below still takes the head, so it lists only the PR's
+      # own changes.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -51,8 +52,9 @@ jobs:
         id: select
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git diff --no-renames --name-only -z "$(git merge-base "origin/$BASE" HEAD)" HEAD \
+          git diff --no-renames --name-only -z "$(git merge-base "origin/$BASE" "$HEAD_SHA")" "$HEAD_SHA" \
             | uv run --script backend/ci_scripts/ci_changes.py \
             | tee -a "$GITHUB_OUTPUT"
 

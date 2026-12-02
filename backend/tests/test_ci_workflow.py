@@ -5,16 +5,15 @@ import json
 import os
 import subprocess
 import sys
-from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 import yaml
+from tz_ps_testing.paths import REPOSITORY
 
-_ROOT = Path(__file__).parents[2]
-_WORKFLOWS = _ROOT / ".github" / "workflows"
-_SCRIPT = _ROOT / "backend" / "ci_scripts" / "ci_changes.py"
+_WORKFLOWS = REPOSITORY / ".github" / "workflows"
+_SCRIPT = REPOSITORY / "backend" / "ci_scripts" / "ci_changes.py"
 _SUITES = {
     "backend": "backend.yml",
     "frontend": "frontend.yml",
@@ -68,7 +67,7 @@ def _suite_jobs() -> dict[str, str]:
 
 
 def _selected(*paths: str) -> set[str]:
-    chosen = ci_changes.select(list(paths), ci_changes.load_rules(_ROOT))
+    chosen = ci_changes.select(list(paths), ci_changes.load_rules(REPOSITORY))
     return {suite for suite, needed in chosen.items() if needed}
 
 
@@ -115,7 +114,7 @@ def test_a_change_to_a_suites_workflow_runs_that_suite_whatever_its_paths_say(
 
 
 def test_each_suite_reads_its_rules_from_its_workflows_push_paths() -> None:
-    rules = ci_changes.load_rules(_ROOT)
+    rules = ci_changes.load_rules(REPOSITORY)
 
     assert set(rules) == set(_SUITES)
     for suite, workflow in _SUITES.items():
@@ -206,11 +205,12 @@ def test_ci_lists_the_changes_from_the_merge_base_to_the_pr_head() -> None:
     [checkout] = [step for step in changes["steps"] if "actions/checkout" in step.get("uses", "")]
     select = next(step for step in changes["steps"] if step.get("id") == "select")
 
-    assert _compact(checkout["with"]["ref"]) == "${{github.event.pull_request.head.sha}}"
+    assert "ref" not in checkout["with"]
     assert checkout["with"]["fetch-depth"] == 0
+    assert _compact(select["env"]["HEAD_SHA"]) == "${{github.event.pull_request.head.sha}}"
     assert (
-        'git diff --no-renames --name-only -z "$(git merge-base "origin/$BASE" HEAD)" HEAD'
-        in select["run"]
+        'git diff --no-renames --name-only -z "$(git merge-base "origin/$BASE" "$HEAD_SHA")"'
+        ' "$HEAD_SHA"' in select["run"]
     )
     assert "ci_changes.py" in select["run"]
 

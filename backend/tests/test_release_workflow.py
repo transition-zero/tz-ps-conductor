@@ -9,6 +9,7 @@ from typing import Any
 
 import pytest
 import yaml
+from tz_ps_testing.paths import REPOSITORY
 
 _WORKFLOWS = Path(__file__).parents[2] / ".github" / "workflows"
 _BUILD_WHEEL = "./.github/workflows/build-wheel.yml"
@@ -544,7 +545,7 @@ def _sign_mac_job() -> dict[str, Any]:
 
 def _desktop_build() -> dict[str, Any]:
     action: dict[str, Any] = yaml.safe_load(
-        (_REPOSITORY_ROOT / _DESKTOP_BUILD / "action.yml").read_text(encoding="utf-8")
+        (REPOSITORY / _DESKTOP_BUILD / "action.yml").read_text(encoding="utf-8")
     )
     return action
 
