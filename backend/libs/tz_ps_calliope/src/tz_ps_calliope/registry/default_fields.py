@@ -1,8 +1,4 @@
-"""Hand-kept, because the registry does not say which inputs a modeller must look at.
-
-A Tech's `base_tech` is a value on the component, not a type, so one list serves every
-base_tech.
-"""
+"""One list serves every base_tech, because base_tech is a value, not a type."""
 
 from typing import Final
 

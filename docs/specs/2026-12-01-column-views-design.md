@@ -113,9 +113,14 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   - PyPSA tags UC fields on Generator, Link and Process only
     (`component_types` in `backend/libs/tz_ps_pypsa/src/tz_ps_pypsa/models/__init__.py`);
     `ramp_limit_up` is in the Operation group there.
-  - Calliope's UC group is hand-kept (`_NAMES_BY_GROUP` in `tz_ps_calliope/registry/attribute_groups.py`),
-    but **Calliope sets no `default_rank` anywhere**, so a rank-based Essential would be
-    just `base_tech` (`_build_parameter_type` in `tz_ps_calliope/component_types.py`).
+  - Calliope's UC group is hand-kept (`_NAMES_BY_GROUP` in `tz_ps_calliope/registry/attribute_groups.py`).
+    Its `default_rank` is hand-kept too (`DEFAULT_INPUTS` in
+    `tz_ps_calliope/registry/default_fields.py`): one ranked list per component type,
+    across every base_tech, because `base_tech` is a value on a Tech, not a type.
+    Without it a rank-based Essential would be just `base_tech`.
+  - Calliope holds many of its ranked values on labelled members of a family, such as
+    `cost_flow_cap[costs=monetary]`, which the grid lists after the base
+    (`memberField` in `frontend/src/features/components/utils.ts`).
 - **Column choice is already persisted.** `useColumnChoice` stores a set under
   `conductor.columns.${framework}/${type}`, the old app's key, and migrates the old
   `#solved` key (`useColumnChoice` in
@@ -145,7 +150,11 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 
 ## Changes by package
 
-- `backend/libs/tz_ps_calliope`: `default_rank` on key fields per base_tech.
+- `backend/libs/tz_ps_calliope`: `default_rank` on the key inputs of each component
+  type, one list across base_tech.
+- `frontend/src/features/components/utils.ts`: a labelled member of a family takes its
+  base's `default_rank`, so Essential shows the values the base's family holds; a
+  member named by a port number does not. This rung's scope was widened for it.
 - `frontend/src/features/components`: a pure `viewColumns(view, …)` over the type
   description, rows, series index, outputs and statistics; a View picker; wiring into
   `useColumnChoice` and the Columns popover; the saved-views store.
@@ -164,5 +173,6 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 | Toggling a column after a view reads Custom | vitest on the picker |
 | A column set stored before this epic still loads | vitest on `useColumnChoice` |
 | Calliope Essential is non-trivial | backend test on the Calliope description |
+| A labelled member of a ranked family shows in Essential; a port past the first does not | vitest on the Components page with a Calliope Tech and a PyPSA Link |
 | A saved view survives a reload and is scoped to framework and type | vitest on the store; Playwright reload |
 | A person picks each view on a real network | Playwright journey in `components-grid.spec.ts` |

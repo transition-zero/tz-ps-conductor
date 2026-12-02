@@ -374,7 +374,8 @@ function memberField(
 		// A port's text names the base's port, as `bus1`'s calls it the first bus.
 		description: isPortNumber(suffix) ? undefined : base.description,
 		required: false,
-		default_rank: null,
+		// A labelled member holds the family's value; a later port is an extra.
+		default_rank: isPortNumber(suffix) ? null : base.default_rank,
 	};
 }
 
@@ -496,9 +497,6 @@ export function gridFields(
 				.sort((a, b) => compareSuffixes(a.suffix, b.suffix))
 				.map(({ key, suffix }) => ({
 					...memberField(base, key, suffix),
-					// A labelled member holds the family's value, so Essential shows it; a
-					// port past the first is an extra, which it does not.
-					default_rank: isPortNumber(suffix) ? null : base.default_rank,
 					references: family.references,
 				})),
 		);
