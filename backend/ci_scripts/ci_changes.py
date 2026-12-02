@@ -1,6 +1,6 @@
 # /// script
 # requires-python = ">=3.13"
-# dependencies = ["pyyaml"]
+# dependencies = ["pyyaml==6.0.4"]
 # ///
 """Say which test suites a pull request's changed files need, for ci.yml.
 

@@ -4,21 +4,29 @@ GitHub reads workflows only from `.github/workflows/` at the repo root, so each
 subproject's workflow is scoped to it with the rules below. Each workflow's header says
 what it does.
 
-- **A subproject's workflow has a `push: paths:` filter** (`backend/**`), with that
-  subproject's Markdown negated (`!backend/**/*.md`) so a docs-only change runs none of
-  them. GitHub refuses `paths` beside `paths-ignore`, and a later entry wins, so the
-  negation goes after the pattern it narrows. `backend/ci_scripts/ci_changes.py` reads
-  the same list to choose a PR's suites, and understands only `*`, `**` and a leading
-  `!` (owner, 2026-12-01).
+- **The workflow that runs a subproject's suite on main has a `push: paths:` filter**
+  (`backend/**`), with that subproject's Markdown negated (`!backend/**/*.md`) so a
+  docs-only change runs none of them. GitHub refuses `paths` beside `paths-ignore`, and a
+  later entry wins, so the negation goes after the pattern it narrows.
+  `backend/ci_scripts/ci_changes.py` reads the same list, from the file its `RULES` names,
+  to choose a PR's suites, and understands only `*`, `**` and a leading `!` (owner,
+  2026-12-01).
 - **`defaults.run.working-directory` names the subproject.** It does not reach `uses:`
   actions, whose paths stay repo-relative.
 - **A test suite reaches a PR only through `ci.yml`,** whose `tests` job is the one
-  required test check (owner, 2026-12-01). A suite workflow has `push` and
-  `workflow_call`, never `pull_request`; a new suite gets a job in `ci.yml`, an entry in
-  `ci_changes.py`'s `SUITES`, and a place in `tests`' `needs`. GitHub counts a skipped
-  required check as passed, so no `ci.yml` run may skip a needed suite, `labeled` runs
-  included. Beside `tests`, only the unfiltered `lint.yml`, `secret-scan.yml` and
-  `dco.yml` can be required.
+  required test check (owner, 2026-12-01). A suite workflow has `workflow_call`, never
+  `pull_request`; a new suite gets a job in `ci.yml`, an entry in `ci_changes.py`'s
+  `SUITES`, and a place in `tests`' `needs`, from which the gate reads every suite.
+  GitHub counts a skipped required check as passed, so no `ci.yml` run may skip a needed
+  suite, `labeled` runs included. Beside `tests`, only the unfiltered `lint.yml`,
+  `secret-scan.yml` and `dco.yml` can be required.
+- **A suite, and every workflow it calls, asks for at most `contents: read`.** `ci.yml`
+  grants no more, and GitHub refuses the whole call, before any job's `if:`, when a
+  called job asks for more. A job that needs more on main goes in a push-only caller
+  that holds the suite's `push` trigger, as `backend-main.yml` holds `backend.yml`'s, and
+  `ci_changes.py`'s `RULES` then names that caller. A suite with no such job has `push`
+  itself. A PR job that needs more, such as the maintainability report, gets its own
+  `pull_request` workflow outside `tests`.
 - **`pull_request` has no `branches:` filter.** A stack merges rung by rung into the one
   below, so a filter on `main` would run CI on the bottom rung alone. `push` stays on
   `main`.

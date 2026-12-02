@@ -1,0 +1,65 @@
+name: Maintainability
+
+# Posts the backend's maintainability report on a PR. It sits outside ci.yml because a
+# called workflow cannot hold more permissions than its caller, and outside `tests`
+# because a report that fails to post must not block a merge. It has no `labeled` type
+# and its own group, so adding a label neither rebuilds the report nor cancels one in
+# progress. A push to main builds the report in backend.yml.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - backend/**
+      - "!backend/**/*.md"
+      - .github/workflows/maintainability.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: maintainability-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  # A fork's token cannot write the comment.
+  maintainability:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository
+      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Resolve the Python version
+        id: resolve
+        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
+
+      - name: Set up Python ${{ steps.resolve.outputs.version }}
+        run: uv python install ${{ steps.resolve.outputs.version }}
+
+      - name: Sync dependencies
+        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+
+      - name: Build maintainability report
+        run: make maintainability
+
+      - name: Post sticky PR comment
+        if: always()
+        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
+        with:
+          header: backend-maintainability-report
+          path: backend/maintainability_report.md

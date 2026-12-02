@@ -169,8 +169,8 @@ jobs:
       calliope: ${{ needs.changes.outputs.calliope_drift == 'true' }}
       grammar: ${{ needs.changes.outputs.grammar_drift == 'true' }}
 
-  # A PR's report is built and posted by ci.yml: a called workflow cannot hold
-  # pull-requests: write when its caller does not.
+  # A PR's report is built and posted by maintainability.yml: a called workflow cannot
+  # hold pull-requests: write when its caller does not.
   maintainability:
     if: github.event_name == 'push'
     needs: versions

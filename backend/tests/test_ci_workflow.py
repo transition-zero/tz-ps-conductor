@@ -253,16 +253,20 @@ def test_the_tests_gate_waits_for_every_suite_whatever_their_result() -> None:
     assert set(tests["needs"]) == {"changes", *_suite_jobs()}
 
 
-def test_the_maintainability_report_is_outside_the_gate_and_not_in_any_suite() -> None:
-    jobs = _ci_jobs()
-    report = jobs["maintainability"]
+def test_a_label_neither_rebuilds_nor_cancels_the_maintainability_report() -> None:
+    # A `labeled` run of ci.yml cancels the run before it, so the report cannot live there.
+    workflow = _load("maintainability.yml")
+    [report] = workflow["jobs"].values()
 
-    assert "maintainability" not in jobs["tests"]["needs"]
+    assert "maintainability" not in _ci_jobs()
+    assert "labeled" not in _triggers(workflow)["pull_request"]["types"]
+    assert _compact(workflow["concurrency"]["group"]) == (
+        "maintainability-${{github.event.pull_request.number}}"
+    )
     assert report["permissions"]["pull-requests"] == "write"
     assert "github.event.pull_request.head.repo.full_name==github.repository" in _compact(
         report["if"]
     )
-    assert "github.event.action!='labeled'" in _compact(report["if"])
 
 
 @pytest.mark.parametrize("workflow", sorted({*_SUITES.values(), *_CALLED}))
@@ -302,7 +306,7 @@ def _gate(needs: dict[str, Any], draft: bool = False, base: str = "main") -> int
     return completed.returncode
 
 
-_ALL_PASS = {
+_ALL_PASS: dict[str, tuple[str | None, str]] = {
     "backend": ("true", "success"),
     "frontend": ("false", "skipped"),
     "frontend_sdk": ("false", "skipped"),
@@ -337,3 +341,13 @@ def test_the_tests_gate_passes_only_when_every_needed_suite_passed(
     needs = _needs(changes, {**_ALL_PASS, **overrides})
 
     assert (_gate(needs, draft=draft, base=base) == 0) is passes
+
+
+@_POSIX_ONLY
+@pytest.mark.parametrize(("result", "passes"), [("success", True), ("failure", False)])
+def test_the_tests_gate_judges_a_suite_it_does_not_name(result: str, passes: bool) -> None:
+    needs = _needs("success", _ALL_PASS)
+    needs["changes"]["outputs"]["load_tests"] = "true"
+    needs["load-tests"] = {"result": result, "outputs": {}}
+
+    assert (_gate(needs) == 0) is passes

@@ -2,8 +2,9 @@ name: CI
 
 # Every pull request's tests, ending in `tests`, the one test check the `code owners`
 # ruleset requires on a PR into main. `changes` lists the files the PR changes since its
-# merge base, and backend/ci_scripts/ci_changes.py matches them against each suite
-# workflow's own `push: paths:`. Each needed suite is called; the others skip. A path
+# merge base, and backend/ci_scripts/ci_changes.py matches them against the `push: paths:`
+# of the workflow that runs each suite on main (`RULES`). Each needed suite is called;
+# the others skip. A path
 # filter here would leave `tests` unreported on a PR it missed, which could never merge.
 #
 # GitHub counts a skipped required check as passed, so every event that runs this runs
@@ -101,53 +102,6 @@ jobs:
     secrets:
       TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
 
-  # Outside `tests`: a called workflow cannot hold more permissions than its caller, and
-  # a report that fails to post must not block a merge. A fork's token cannot write. A
-  # label leaves the code as it was, so it does not build the report again.
-  maintainability:
-    needs: changes
-    if: >-
-      needs.changes.outputs.backend == 'true'
-      && github.event.action != 'labeled'
-      && github.event.pull_request.head.repo.full_name == github.repository
-      && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      pull-requests: write
-    defaults:
-      run:
-        working-directory: backend
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Resolve the Python version
-        id: resolve
-        run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
-
-      - name: Set up Python ${{ steps.resolve.outputs.version }}
-        run: uv python install ${{ steps.resolve.outputs.version }}
-
-      - name: Sync dependencies
-        run: uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-
-      - name: Build maintainability report
-        run: make maintainability
-
-      - name: Post sticky PR comment
-        if: always()
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
-        with:
-          header: backend-maintainability-report
-          path: backend/maintainability_report.md
-
   # A draft into a feature branch is the one case where a needed suite may skip: each
   # suite's draft guard skips its tests there by design, and no ruleset requires `tests`
   # on such a PR.
@@ -168,7 +122,7 @@ jobs:
           if [[ $changes != success ]]; then
             problems+=("changes is $changes, so no suite can be trusted to have run")
           fi
-          for job in backend frontend frontend-sdk e2e desktop; do
+          for job in $(jq -r 'del(.changes) | keys[]' <<<"$NEEDS"); do
             needed=$(jq -r --arg key "${job//-/_}" '.changes.outputs[$key] // ""' <<<"$NEEDS")
             result=$(jq -r --arg job "$job" '.[$job].result // ""' <<<"$NEEDS")
             case $needed in
