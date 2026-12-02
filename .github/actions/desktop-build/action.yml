@@ -227,6 +227,19 @@ runs:
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY"
 
+    - name: Check the app carries the licence and the notice
+      shell: bash
+      working-directory: desktop
+      run: |
+        resources=${APP%%-unpacked/*}-unpacked/resources
+        [[ $RUNNER_OS == macOS ]] && resources=release/mac-arm64/Conductor.app/Contents/Resources
+        for file in LICENSE NOTICE; do
+          if [[ ! -f "$resources/$file" ]]; then
+            echo "::error::$resources/$file is missing. Apache-2.0 needs it with every copy of the app."
+            exit 1
+          fi
+        done
+
     # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
     # damaged.
     - name: Check the app's signature

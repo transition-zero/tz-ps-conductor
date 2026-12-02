@@ -1,5 +1,6 @@
 appId: org.transitionzero.conductor
 productName: Conductor
+copyright: Copyright 2026 TransitionZero
 artifactName: tz-ps-conductor-${version}-${os}-${arch}.${ext}
 
 directories:
@@ -20,10 +21,14 @@ files:
   - dist/**
   - package.json
 
-# The standalone Python `make payload` builds, beside the asar rather than in it.
 extraResources:
+  # The standalone Python `make payload` builds, beside the asar rather than in it.
   - from: payload
     to: payload
+  - from: ../LICENSE
+    to: LICENSE
+  - from: ../NOTICE
+    to: NOTICE
 
 # Unsigned except a release's macOS app, which desktop.yml signs and notarizes by
 # overriding `identity` and `hardenedRuntime`. Otherwise on macOS `-` signs the whole
