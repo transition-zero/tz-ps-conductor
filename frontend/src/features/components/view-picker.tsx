@@ -4,11 +4,13 @@ import { useContext, useId, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import {
 	type ColumnView,
+	isSaved,
 	type SavedViewId,
 	savedName,
 } from "@/features/components/column-views";
 import {
 	SaveViewDialog,
+	type SaveViewDialogProps,
 	type SaveViewNaming,
 } from "@/features/components/save-view-dialog";
 import { Button } from "@/ui/button";
@@ -45,8 +47,8 @@ export interface ViewPickerProps {
 	entries: readonly ViewPickerEntry[];
 	disabled: boolean;
 	onPick: (view: PickedView) => void;
-	onSave: (name: string) => void;
-	onRename: (from: string, to: string) => void;
+	onSave: SaveViewDialogProps["onSave"];
+	onRename: SaveViewDialogProps["onRename"];
 	onDelete: (name: string) => void;
 }
 
@@ -81,7 +83,7 @@ export function ViewPicker({
 		custom: t`Custom`,
 	};
 	const labelOf = (view: PickedView | "custom") =>
-		savedName(view) ?? labels[view as keyof typeof labels];
+		isSaved(view) ? savedName(view) : labels[view];
 	const name = matched && labelOf(matched[0] ?? "custom");
 	const title = name === undefined ? t`View` : t`View: ${name}`;
 	const item = (entry: ViewPickerEntry) => {
@@ -129,10 +131,12 @@ export function ViewPicker({
 		);
 	};
 	const views = entries.filter(
-		(each) => each.view !== "default" && savedName(each.view) === undefined,
+		(each) => each.view !== "default" && !isSaved(each.view),
 	);
-	const saved = entries.filter((each) => savedName(each.view) !== undefined);
-	const names = saved.flatMap(({ view }) => savedName(view) ?? []);
+	const saved = entries.filter((each) => isSaved(each.view));
+	const names = saved.flatMap(({ view }) =>
+		isSaved(view) ? savedName(view) : [],
+	);
 	const reset = entries.find((each) => each.view === "default");
 	const eachSaved = (label: string, act: (name: string) => void) => (
 		<DropdownMenuSub>
@@ -214,7 +218,6 @@ export function ViewPicker({
 			<SaveViewDialog
 				open={dialogOpen}
 				naming={naming}
-				names={names}
 				onOpenChange={setDialogOpen}
 				onSave={onSave}
 				onRename={onRename}

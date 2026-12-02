@@ -58,13 +58,29 @@ const CHOICE = "conductor.columns.pypsa/generators";
 
 type Saved = Record<string, { name: string; columns: string[] }[]>;
 
+const setStored = Storage.prototype.setItem;
+
+// Another tab's write, which reaches this one through no storage event.
+const otherTab = (views: Saved) =>
+	setStored.call(
+		localStorage,
+		STORE,
+		JSON.stringify({ state: { views }, version: 1 }),
+	);
+
+const NOT_SOLVED: ComponentOutputs = {
+	status: "not_run",
+	values: {},
+	series: {},
+};
+
 afterEach(() => {
 	vi.restoreAllMocks();
 });
 
 beforeEach(() => {
 	localStorage.clear();
-	useSavedViews.setState({ views: {} });
+	useSavedViews.setState({ views: {}, unsaved: {} });
 	arrange({ fields: { generators: FIELDS }, rows: { generators: ROWS } });
 });
 
@@ -130,7 +146,7 @@ async function fromSubmenu(submenu: string, view: string) {
 	await userEvent.click(within(views).getByRole("menuitem", { name: view }));
 }
 
-async function renameTo(from: string, to: string) {
+async function typeRename(from: string, to: string) {
 	await fromSubmenu("Rename view", from);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Rename view" }),
@@ -138,6 +154,11 @@ async function renameTo(from: string, to: string) {
 	const input = dialog.getByRole("textbox", { name: "Name" });
 	await userEvent.clear(input);
 	await userEvent.type(input, to);
+	return dialog;
+}
+
+async function renameTo(from: string, to: string) {
+	const dialog = await typeRename(from, to);
 	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
 	return dialog;
 }
@@ -180,14 +201,14 @@ test("Save view saves on Enter, and cannot save a blank name", async () => {
 	);
 });
 
-test("a saved view survives a reload", async () => {
+test("the views saved here are read back from storage, as after a reload", async () => {
 	// Arrange
 	await open();
 	await saveAs("Mine");
 	await waitFor(() => expect(stored()["pypsa:generators"]).toHaveLength(1));
 	cleanup();
 	const kept = localStorage.getItem(STORE) ?? "";
-	useSavedViews.setState({ views: {} });
+	useSavedViews.setState({ views: {}, unsaved: {} });
 	localStorage.setItem(STORE, kept);
 	localStorage.removeItem(CHOICE);
 
@@ -202,8 +223,19 @@ test("a saved view survives a reload", async () => {
 	).toBeVisible();
 });
 
-test("picking a saved view shows exactly its columns", async () => {
+test("picking a saved view shows exactly its columns, and stores exactly them over a choice holding an output", async () => {
 	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_opt", { group: "capacity", pairedInput: "p_nom" }),
+			],
+		},
+		rows: { generators: ROWS },
+		outputs: { generators: NOT_SOLVED },
+	});
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom_opt"]));
 	await store({
 		"pypsa:generators": [
 			{ name: "Costs", columns: ["bus", "marginal_cost", "efficiency"] },
@@ -224,6 +256,11 @@ test("picking a saved view shows exactly its columns", async () => {
 		]),
 	);
 	expect(viewButton()).toHaveAccessibleName("View: Costs");
+	expect(JSON.parse(localStorage.getItem(CHOICE) ?? "[]").sort()).toEqual([
+		"bus",
+		"efficiency",
+		"marginal_cost",
+	]);
 });
 
 test("the menu lists saved views after the built-in views and before Default columns, only those of the framework and type", async () => {
@@ -413,13 +450,15 @@ test("on a version no solve wrote, a saved view of outputs cannot be picked, and
 	expect(item).toHaveAccessibleDescription("Solve the network to see results.");
 });
 
-test("a saved entry edited by hand into another shape is left out", async () => {
+test("a saved entry edited by hand into another shape, a blank name, or a name used before in any case, is left out", async () => {
 	// Arrange
 	await store({
 		"pypsa:generators": [
 			{ name: "Mine", columns: ["bus"] },
 			{ name: 3 },
 			{ name: "Bad", columns: "bus" },
+			{ name: "  ", columns: ["bus"] },
+			{ name: "MINE", columns: ["bus", "carrier"] },
 		],
 	} as unknown as Saved);
 	await open();
@@ -678,4 +717,251 @@ test("in Full view Save view opens over it and saves, and the Rename view menu o
 	expect(
 		await within(full).findByRole("menu", { name: "Rename view" }),
 	).toBeVisible();
+});
+
+test("a view saved with Name only can be picked, and shows the required fields", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Bare", columns: [] }] });
+	await open();
+
+	// Act
+	await pick(/^Bare, 2 columns$/);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(["name", "bus"]));
+	expect(viewButton()).toHaveAccessibleName("View: Bare");
+});
+
+test("Save view says the view is saved, politely, where the trigger still names a built-in view", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	const toast = await screen.findByRole("dialog", { name: "Saved view Mine" });
+	expect(toast).toBeVisible();
+	expect(viewButton()).toHaveAccessibleName("View: Default columns");
+});
+
+test("Save onto a name another tab took while the dialog was open asks before it replaces that view", async () => {
+	// Arrange
+	await open();
+	const dialog = await nameDialog("Save view…", "Save view");
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+	otherTab({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"A view named Mine already exists.",
+	);
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Mine", columns: ["bus"] },
+	]);
+});
+
+test("Replace asks again where another tab changed that view after the question", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	const dialog = await saveAs("Mine");
+	expect(dialog.getByRole("alert")).toBeVisible();
+	otherTab({
+		"pypsa:generators": [{ name: "Mine", columns: ["bus", "carrier"] }],
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+
+	// Assert
+	expect(dialog.getByRole("alert")).toHaveTextContent(
+		"A view named Mine already exists.",
+	);
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Mine", columns: ["bus", "carrier"] },
+	]);
+	await userEvent.click(dialog.getByRole("button", { name: "Replace" }));
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]?.[0]?.columns).toHaveLength(6),
+	);
+});
+
+test("Rename of a view another tab deleted renames nothing, keeps the view it named, and says so", async () => {
+	// Arrange
+	await store({
+		"pypsa:generators": [
+			{ name: "Mine", columns: ["bus"] },
+			{ name: "Other", columns: ["bus", "carrier"] },
+		],
+	});
+	await open();
+	const dialog = await typeRename("Mine", "Other");
+	otherTab({
+		"pypsa:generators": [{ name: "Other", columns: ["bus", "carrier"] }],
+	});
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Mine no longer exists, so it was not renamed."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Other", columns: ["bus", "carrier"] },
+	]);
+});
+
+test("Rename of a view another tab renamed in case only renames nothing", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	const dialog = await typeRename("Mine", "Capacity");
+	otherTab({ "pypsa:generators": [{ name: "mine", columns: ["bus"] }] });
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Rename" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Mine no longer exists, so it was not renamed."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "mine", columns: ["bus"] },
+	]);
+});
+
+test("a save keeps the views another tab saved for another type", async () => {
+	// Arrange
+	await open();
+	otherTab({ "pypsa:buses": [{ name: "Of buses", columns: ["x"] }] });
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	await waitFor(() =>
+		expect(Object.keys(stored()).sort()).toEqual([
+			"pypsa:buses",
+			"pypsa:generators",
+		]),
+	);
+});
+
+test("after a refused save, a later save keeps another tab's views and the view the browser refused", async () => {
+	// Arrange
+	await open();
+	const refuse = vi
+		.spyOn(Storage.prototype, "setItem")
+		.mockImplementation(function (this: Storage, key, value) {
+			if (key === STORE) throw new DOMException("Full", "QuotaExceededError");
+			setStored.call(this, key, value);
+		});
+	await saveAs("Refused");
+	await screen.findByText("This browser did not save the view.");
+	refuse.mockRestore();
+	otherTab({ "pypsa:buses": [{ name: "Of buses", columns: ["x"] }] });
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]?.map(({ name }) => name)).toEqual([
+			"Refused",
+			"Mine",
+		]),
+	);
+	expect(stored()["pypsa:buses"]).toEqual([
+		{ name: "Of buses", columns: ["x"] },
+	]);
+});
+
+test("Undo of a delete after another tab took its name says so, and keeps that tab's view", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	await fromSubmenu("Delete view", "Mine");
+	await screen.findByText("Deleted view Mine");
+	otherTab({ "pypsa:generators": [{ name: "MINE", columns: ["carrier"] }] });
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"A view named Mine exists now, so Undo was not applied.",
+		),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "MINE", columns: ["carrier"] },
+	]);
+});
+
+test("removing the saved views in another tab empties them here, and the next save brings none back", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Old", columns: ["bus"] }] });
+	await open();
+
+	// Act
+	localStorage.removeItem(STORE);
+	window.dispatchEvent(new StorageEvent("storage", { key: STORE }));
+
+	// Assert
+	expect(
+		(await openMenu()).queryByRole("menuitemcheckbox", { name: /^Old/ }),
+	).toBeNull();
+	await userEvent.keyboard("{Escape}");
+	await saveAs("New");
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]?.map(({ name }) => name)).toEqual([
+			"New",
+		]),
+	);
+});
+
+test("clearing storage in another tab empties the saved views here", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Old", columns: ["bus"] }] });
+	await open();
+
+	// Act
+	localStorage.clear();
+	window.dispatchEvent(new StorageEvent("storage", { key: null }));
+
+	// Assert
+	expect(
+		(await openMenu()).queryByRole("menuitemcheckbox", { name: /^Old/ }),
+	).toBeNull();
+});
+
+test("in Full view the Undo of a delete sits inside it, and brings the view back", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Full view" }));
+	const full = screen.getByRole("dialog", { name: "Generators, full view" });
+	await userEvent.click(within(full).getByRole("button", { name: /^View: / }));
+	const menu = within(await within(full).findByRole("menu"));
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete view" }));
+	await userEvent.click(
+		within(
+			await within(full).findByRole("menu", { name: "Delete view" }),
+		).getByRole("menuitem", { name: "Mine" }),
+	);
+
+	// Act
+	await userEvent.click(
+		await within(full).findByRole("button", { name: "Undo" }),
+	);
+
+	// Assert
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Mine", columns: ["bus"] },
+	]);
 });

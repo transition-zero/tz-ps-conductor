@@ -9,7 +9,7 @@ import {
 import {
 	familyMember,
 	isSet,
-	isStatisticName,
+	statisticKind,
 	type TypeSeries,
 } from "@/features/components/utils";
 
@@ -100,9 +100,10 @@ export type SavedViewId = `${typeof SAVED}${string}`;
 
 export const savedViewId = (name: string): SavedViewId => `${SAVED}${name}`;
 
-/** The name of the saved view `view` names; undefined for a built-in view. */
-export const savedName = (view: string) =>
-	view.startsWith(SAVED) ? view.slice(SAVED.length) : undefined;
+export const isSaved = (view: string): view is SavedViewId =>
+	view.startsWith(SAVED);
+
+export const savedName = (view: SavedViewId) => view.slice(SAVED.length);
 
 export const COLUMN_VIEWS = Object.keys(VIEWS) as ColumnView[];
 
@@ -140,21 +141,33 @@ export function matchingViews<View extends string>(
 		: [...found, defaults[0]];
 }
 
+export interface KnownStatistics {
+	// The measure columns the type is offered, once the framework's measures are read.
+	measures: ReadonlySet<string> | undefined;
+	// The custom statistic columns of the network, once it is read at the rows' version.
+	custom: ReadonlySet<string> | undefined;
+}
+
 /**
  * The columns of a saved view the type still has. A port family's member is judged by
- * its family, as it is listed only while a row or series holds it; a statistic is the
- * network's, not the type's, and is kept.
+ * its family, as it is listed only while a row or series holds it; a statistic is kept
+ * until `known` says it is not offered.
  */
 export function savedColumns(
 	description: ComponentTypeDescription,
 	columns: readonly string[],
+	known: KnownStatistics,
 ): ReadonlySet<string> {
-	return new Set(
-		columns.filter(
-			(name) =>
-				isStatisticName(name) ||
-				description.fields.some((each) => each.name === name) ||
-				familyMember(description, name) !== undefined,
-		),
-	);
+	const kept = (name: string) => {
+		const kind = statisticKind(name);
+		if (kind !== undefined)
+			return (
+				(kind === "measure" ? known.measures : known.custom)?.has(name) ?? true
+			);
+		return (
+			description.fields.some((each) => each.name === name) ||
+			familyMember(description, name) !== undefined
+		);
+	};
+	return new Set(columns.filter(kept));
 }

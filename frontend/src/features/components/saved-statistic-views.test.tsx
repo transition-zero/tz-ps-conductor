@@ -1,0 +1,287 @@
+import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
+import type {
+	ComponentBody,
+	ComponentOutputs,
+	DerivedValueResults,
+	FieldDescription,
+	FrameworkMeasures,
+	MeasureDescription,
+	MeasureQuery,
+	Network,
+	RunMeasures,
+} from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkDerivedValueResultsMockHandler,
+	getGetNetworkMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetFrameworkMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
+import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { HttpResponse } from "msw";
+import { beforeEach, expect, test } from "vitest";
+import { gridTestId } from "@/components/data-grid/testing";
+import { useSavedViews } from "@/features/components/use-saved-views";
+import { arrange, field, NETWORK } from "@/test/components";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const FIELDS: FieldDescription[] = [
+	field("bus", { value_type: "string", required: true, rank: 1 }),
+	field("p_nom", { group: "capacity", default: 0, rank: 2 }),
+	field("p_nom_opt", { group: "capacity", rank: 1, pairedInput: "p_nom" }),
+];
+
+const ROWS = [
+	{
+		component_type: "Generator",
+		name: "G1",
+		bus: "Z1",
+		p_nom: 100,
+	} as ComponentBody,
+];
+
+const SOLVED: ComponentOutputs = {
+	status: "succeeded",
+	values: { G1: { p_nom_opt: 120 } },
+	series: {},
+};
+
+const measure = (
+	name: string,
+	componentTypes: string[] | null,
+): MeasureDescription => ({
+	name,
+	arguments: [],
+	description: "",
+	unit: "MWh",
+	dimensions: ["components"],
+	component_types: componentTypes,
+});
+
+const MEASURES: FrameworkMeasures = {
+	measures: [
+		measure("curtailment", ["Generator"]),
+		measure("energy_balance", ["Bus"]),
+	],
+	built_ins: [],
+};
+
+const runMeasures = (names: readonly string[]): RunMeasures => ({
+	run_id: "run-1",
+	timesteps: [],
+	group_by: ["component_type", "component"],
+	measures: names.map((name) => ({
+		name,
+		unit: "MWh",
+		dimensions: ["components"],
+		rows: [
+			{
+				group: { component_type: "Generator", component: "G1" },
+				total: 5,
+				values: null,
+			},
+		],
+	})),
+	measures_computing: [],
+	measures_unavailable: [],
+});
+
+const WIND_SHARE: DerivedValueResults = {
+	version_id: "v7",
+	authoring_run_id: "run-1",
+	timesteps: [],
+	derived_values: [],
+	measures_computing: [],
+	measures_unavailable: [],
+	is_live: false,
+};
+
+const CHOICE = "conductor.columns.pypsa/generators";
+const STORE = "conductor:column-views";
+
+function arrangeStatistics() {
+	const network = arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: ROWS },
+		outputs: { generators: SOLVED },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+		resultsRunId: "run-1",
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const body = (await request.json()) as MeasureQuery;
+			return runMeasures(body.measures ?? []);
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
+	);
+	return network;
+}
+
+const networkAtRows = (network: Network, answer: () => Promise<void>) =>
+	getGetNetworkMockHandler(async ({ request }) => {
+		const asked = new URL(request.url).searchParams.get("version");
+		if (asked === null) return network;
+		await answer();
+		return { ...network, version_id: asked };
+	});
+
+const failed = (detail: string) =>
+	HttpResponse.json(
+		{ type: "/problems/internal", title: "Failed", status: 500, detail },
+		{
+			status: 500,
+			headers: { "content-type": "application/problem+json" },
+		},
+	);
+
+beforeEach(() => {
+	localStorage.clear();
+	useSavedViews.setState({ views: {}, unsaved: {} });
+});
+
+function store(columns: string[]) {
+	localStorage.setItem(
+		STORE,
+		JSON.stringify({
+			state: { views: { "pypsa:generators": [{ name: "Stats", columns }] } },
+			version: 1,
+		}),
+	);
+	return useSavedViews.persist.rehydrate();
+}
+
+async function open() {
+	await renderWithRouter({
+		initialLocation: `${NETWORK}/components/generators`,
+	});
+	await screen.findByTestId(gridTestId.cell("G1", "name"));
+}
+
+async function openMenu() {
+	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	return within(await screen.findByRole("menu"));
+}
+
+const choice = (): string[] => JSON.parse(localStorage.getItem(CHOICE) ?? "[]");
+
+test("once the type's measures are known, a saved measure the type is not offered is left out", async () => {
+	// Arrange
+	arrangeStatistics();
+	await store(["bus", "measure:curtailment", "measure:energy_balance"]);
+	await open();
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
+	);
+
+	// Assert
+	await waitFor(() => expect(choice()).toContain("measure:curtailment"));
+	expect(choice()).not.toContain("measure:energy_balance");
+});
+
+test("once the network's custom statistics are known, a saved one it does not have is left out", async () => {
+	// Arrange
+	arrangeStatistics();
+	await store(["bus", "statistic:wind_share", "statistic:retired"]);
+	await open();
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
+	);
+
+	// Assert
+	await waitFor(() => expect(choice()).toContain("statistic:wind_share"));
+	expect(choice()).not.toContain("statistic:retired");
+});
+
+test("where the server keeps no run measures, a saved view of statistics cannot be picked and says why in the server's words", async () => {
+	// Arrange
+	arrangeStatistics();
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+	await store(["bus", "measure:curtailment"]);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const item = menu.getByRole("menuitemcheckbox", { name: "Stats" });
+	await waitFor(() =>
+		expect(item).toHaveAccessibleDescription(
+			"This storage keeps no run measures.",
+		),
+	);
+	expect(item).toHaveAttribute("aria-disabled", "true");
+});
+
+test("where the framework's measures cannot be listed, a saved view of statistics says so and cannot be picked", async () => {
+	// Arrange
+	arrangeStatistics();
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw failed("The measures can't be listed.");
+		}),
+	);
+	await store(["bus", "measure:curtailment"]);
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const item = menu.getByRole("menuitemcheckbox", { name: /^Stats/ });
+	await waitFor(() =>
+		expect(item).toHaveAccessibleDescription("Couldn't read the statistics."),
+	);
+	expect(item).toHaveAttribute("aria-disabled", "true");
+});
+
+test("a saved view of statistics waits, saying it is loading, until the network at the rows' version is read", async () => {
+	// Arrange
+	const network = arrangeStatistics();
+	let release = () => {};
+	const held = new Promise<void>((done) => {
+		release = done;
+	});
+	server.use(networkAtRows(network, () => held));
+	await store(["bus", "statistic:wind_share"]);
+	await open();
+	const menu = await openMenu();
+	const item = menu.getByRole("menuitemcheckbox", { name: "Stats" });
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item).toHaveAccessibleDescription("Loading…");
+
+	// Act
+	release();
+
+	// Assert
+	expect(
+		await menu.findByRole("menuitemcheckbox", { name: /^Stats, / }),
+	).not.toHaveAttribute("aria-disabled", "true");
+});

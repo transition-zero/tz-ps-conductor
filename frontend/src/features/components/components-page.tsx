@@ -63,6 +63,7 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import {
 	deleteView,
 	renameView,
+	type SavedView,
 	saveView,
 	useTypeViews,
 } from "@/features/components/use-saved-views";
@@ -76,6 +77,7 @@ import {
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
+	customColumn,
 	defaultColumns,
 	deletedReferenceIn,
 	draftOnlySeries,
@@ -170,7 +172,7 @@ import {
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { toast } from "@/ui/toast";
+import { toast, useToastContainer } from "@/ui/toast";
 
 const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
@@ -341,6 +343,7 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [full, setFull] = useState(false);
 	const fullView = useRef<HTMLDivElement>(null);
+	useToastContainer(full ? fullView : undefined);
 	useEffect(() => {
 		if (!full) return;
 		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
@@ -766,11 +769,36 @@ export function ComponentsPageCard({
 		[...columns].some((name) => isResultColumn(description.data, name));
 	const holdsListedInput = (columns: ReadonlySet<string>) =>
 		[...columns].some((name) => listedNames.has(name) && !identity.has(name));
+	const knownStatistics = {
+		measures:
+			measuresKnown && measuresOff === undefined && !measuresFailed
+				? new Set(
+						statisticFields
+							.filter((each) => statisticKind(each.name) === "measure")
+							.map((each) => each.name),
+					)
+				: undefined,
+		custom:
+			statisticSource === undefined
+				? undefined
+				: new Set(
+						(statisticSource.derived_values ?? []).map((each) =>
+							customColumn(each.name),
+						),
+					),
+	};
+	// As the built-in Statistics view is, where its own columns are all statistics.
+	const statisticsReason = () => {
+		if (measuresOff !== undefined) return measuresOff;
+		if (!solved) return solveFirst;
+		if (statisticsFailed) return t`Couldn't read the statistics.`;
+		return statisticsKnown ? undefined : t`Loading…`;
+	};
 	const saved = savedViews.flatMap(({ name, columns }): OfferedView[] => {
 		if (description.data === undefined) return [];
 		const view = savedViewId(name);
-		const kept = savedColumns(description.data, columns);
-		if (kept.size === 0)
+		const kept = savedColumns(description.data, columns, knownStatistics);
+		if (columns.length > 0 && kept.size === 0)
 			return [
 				{
 					view,
@@ -779,10 +807,17 @@ export function ComponentsPageCard({
 				},
 			];
 		const shows = new Set([...kept, ...pinned]);
-		// As a stored choice of results with no input is set aside before a solve.
-		if (!solved && holdsResults(shows) && !holdsListedInput(shows))
-			return [{ view, columns: undefined, reason: solveFirst }];
-		return [{ view, columns: shows, reason: undefined }];
+		const beyond = [...shows].filter((each) => !identity.has(each));
+		const reason =
+			beyond.length > 0 && beyond.every(isStatisticName)
+				? statisticsReason()
+				: // As a stored choice of results with no input is set aside before a solve.
+					!solved && holdsResults(shows) && !holdsListedInput(shows)
+					? solveFirst
+					: undefined;
+		return [
+			{ view, columns: reason === undefined ? shows : undefined, reason },
+		];
 	});
 	const builtIn = views.flatMap(([view, columns]): OfferedView[] => {
 		const statistics = view === "statistics";
@@ -844,12 +879,13 @@ export function ComponentsPageCard({
 	];
 	const pickView = (picked: PickedView) =>
 		choose(pickable.find(([each]) => each === picked)?.[1], true);
-	const saveShown = (named: string) =>
+	const saveShown = (named: string, replacing?: SavedView) =>
 		saveView(
 			framework,
 			type,
 			named,
 			[...visible].filter((each) => listedNames.has(each)),
+			replacing,
 		);
 	const networkRef = useMemo(() => ({ project, name }), [project, name]);
 	// A chosen statistic counts before it is listed, as only that read lists it.
@@ -1591,7 +1627,9 @@ export function ComponentsPageCard({
 									disabled={!showsGrid}
 									onPick={pickView}
 									onSave={saveShown}
-									onRename={(from, to) => renameView(framework, type, from, to)}
+									onRename={(from, to, replacing) =>
+										renameView(framework, type, from, to, replacing)
+									}
 									onDelete={(named) => deleteView(framework, type, named)}
 								/>
 								<ColumnChooser

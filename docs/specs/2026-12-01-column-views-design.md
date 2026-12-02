@@ -88,6 +88,48 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   waits for their read, and "CSV (shown columns)" waits only while mu is shown.
 - **Default columns** is `defaultColumns`: inputs only.
 
+## Saved views
+
+- **Menu.** The View menu lists the type's saved views in a "Saved views" group after the
+  built-in views and before Default columns, each with its column count. Below them,
+  "Save view…" opens a dialog that names the current set, and "Rename view" and
+  "Delete view" are submenus of the saved views. Ties go to the first in menu order, so a
+  saved view with Essential's columns is checked beside Essential and the trigger reads
+  Essential.
+- **Store.** One localStorage key, `conductor:column-views`, shaped
+  `{"<framework>:<type>": [{name, columns}]}`, through zustand `persist` with
+  `version: 1` (`use-saved-views.ts`). An entry of another shape, a blank name, or a name
+  used before it in any case is left out on read.
+- **Save** stores the columns the grid shows and lists, Name aside. It says
+  "Saved view <name>" in a polite toast, as the trigger may still name a built-in view.
+- **Names** are compared without case. A name already used asks before it replaces that
+  view: the dialog says so and its button reads Replace. Rename onto another view's name
+  asks the same.
+- **Every write decides on what storage holds now,** not on what the tab last rendered,
+  as another tab may have written since. Replace writes only where the view it would
+  replace is still the one the person was asked about; otherwise it asks again. A rename
+  whose view is gone, deleted or renamed in another tab (in case alone too), changes
+  nothing and says so. A write replaces only its own `<framework>:<type>` scope. A scope
+  the browser refused to store is kept in this tab over what storage holds until a write
+  succeeds; storage removed or cleared in another tab leaves no views here.
+- **Delete** has an Undo that puts the view back in its place, and refuses, saying so,
+  where a view has taken its name since. In Full view the toasts are drawn inside it, so
+  Undo is inside the modal.
+- **Dropped on read.** A saved column the type no longer has is left out of the view
+  without changing what is stored. A port family's member is judged by its family's
+  pattern, as a member is listed only while a row or series holds it. A measure is left
+  out once the framework's measures are read and the type is not offered it, and a
+  custom statistic once the network at the rows' version is read and has none of that
+  name.
+- **Gating.** A saved view none of whose saved columns is left cannot be picked, and says
+  "This type no longer has any of its columns." A view saved with Name only can be
+  picked. A saved view whose columns outside the identity columns are all statistics is
+  gated as Statistics is (the `run_measures` detail, the solve reason, the read failure,
+  "Loading…"). Any other that a version with no succeeded solve would set aside, as it
+  names results and no listed input outside the identity columns, says "Solve the
+  network to see results." Picking a saved view stores exactly its columns, as decision
+  8 says.
+
 ## Why this is not trivial
 
 - **The old app had presets; the current one does not.** At `v0.0.1-nightly.20261126` the

@@ -1103,6 +1103,10 @@ msgstr "{first} goes to {target} too. Each {one} takes one column."
 msgid "{framework} could not write this network to a file."
 msgstr "{framework} could not write this network to a file."
 
+#: src/features/components/use-saved-views.ts
+msgid "{from} no longer exists, so it was not renamed."
+msgstr "{from} no longer exists, so it was not renamed."
+
 #. placeholder {0}: distinct.size
 #: src/features/networks/utils.ts
 msgid "{from} to {to}, {0, plural, one {# value} other {# values}}"
@@ -2004,8 +2008,8 @@ msgid "A view named {name} exists now, so Undo was not applied."
 msgstr "A view named {name} exists now, so Undo was not applied."
 
 #: src/features/components/save-view-dialog.tsx
-msgid "A view named {replacing} already exists."
-msgstr "A view named {replacing} already exists."
+msgid "A view named {taken} already exists."
+msgstr "A view named {taken} already exists."
 
 #: src/features/forms/field-help.tsx
 msgid "About {label}"
@@ -6873,6 +6877,10 @@ msgstr "Saved v{0}"
 #: src/features/networks/export-menu-items.tsx
 msgid "Saved version"
 msgstr "Saved version"
+
+#: src/features/components/use-saved-views.ts
+msgid "Saved view {name}"
+msgstr "Saved view {name}"
 
 #: src/features/components/view-picker.tsx
 msgid "Saved views"

@@ -1,7 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
 import { useId, useState } from "react";
-import { sameName } from "@/features/components/use-saved-views";
+import type { SavedView } from "@/features/components/use-saved-views";
 import { Button } from "@/ui/button";
 import {
 	Dialog,
@@ -23,11 +23,15 @@ export interface SaveViewNaming {
 export interface SaveViewDialogProps {
 	open: boolean;
 	naming: SaveViewNaming;
-	// The type's saved views, which a name may replace once the person agrees.
-	names: readonly string[];
 	onOpenChange: (open: boolean) => void;
-	onSave: (name: string) => void;
-	onRename: (from: string, to: string) => void;
+	// Each writes once `replacing` is the view the name would replace, and otherwise
+	// answers that view, which the person is then asked about.
+	onSave: (name: string, replacing?: SavedView) => SavedView | undefined;
+	onRename: (
+		from: string,
+		to: string,
+		replacing?: SavedView,
+	) => SavedView | undefined;
 }
 
 export function SaveViewDialog({
@@ -52,33 +56,34 @@ export function SaveViewDialog({
 
 function SaveViewForm({
 	naming: { renaming },
-	names,
 	onSave,
 	onRename,
 	onDone,
-}: Pick<SaveViewDialogProps, "naming" | "names" | "onSave" | "onRename"> & {
+}: Pick<SaveViewDialogProps, "naming" | "onSave" | "onRename"> & {
 	onDone: () => void;
 }) {
 	const { t } = useLingui();
 	const id = useId();
-	// The view the typed name would replace, once the person has been told.
-	const [replacing, setReplacing] = useState<string>();
-	const taken = (name: string) =>
-		names.find((each) => each !== renaming && sameName(each, name));
+	// The view the typed name would replace, once the person has been told, and how many
+	// times they have been, so a question asked again is announced again.
+	const [replacing, setReplacing] = useState<SavedView>();
+	const [asked, setAsked] = useState(0);
+	const taken = replacing?.name;
 	const unchanged = (value: string) =>
 		value.trim() === "" || value.trim() === renaming;
 	const form = useForm({
 		defaultValues: { name: renaming ?? "" },
 		onSubmit: ({ value }) => {
 			const name = value.name.trim();
-			const other = taken(name);
-			if (other !== undefined && other !== replacing) {
+			const other =
+				renaming === undefined
+					? onSave(name, replacing)
+					: onRename(renaming, name, replacing);
+			if (other === undefined) onDone();
+			else {
 				setReplacing(other);
-				return;
+				setAsked(asked + 1);
 			}
-			if (renaming === undefined) onSave(name);
-			else onRename(renaming, name);
-			onDone();
 		},
 	});
 	const error = `${id}-error`;
@@ -113,8 +118,13 @@ function SaveViewForm({
 							}}
 						/>
 						{replacing !== undefined && (
-							<p id={error} role="alert" className="text-xs text-destructive">
-								{t`A view named ${replacing} already exists.`}
+							<p
+								key={asked}
+								id={error}
+								role="alert"
+								className="text-xs text-destructive"
+							>
+								{t`A view named ${taken} already exists.`}
 							</p>
 						)}
 					</div>
