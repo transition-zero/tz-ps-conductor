@@ -214,8 +214,8 @@ Feature: Describing the installed frameworks over HTTP
 
     Examples:
       | url_token  | inputs                                                                                                                                                                              |
-      | techs      | base_tech, carrier_in, carrier_out, link_from, link_to, flow_cap_max, storage_cap_max, lifetime, source_use_max, sink_use_equals, flow_out_eff, cost_flow_cap, cost_flow_out, cost_interest_rate |
-      | tech_nodes | tech, node, flow_cap_max, storage_cap_max, lifetime, source_use_max, sink_use_equals, cost_flow_cap, cost_interest_rate                                                             |
+      | techs      | base_tech, carrier_in, carrier_out, link_from, link_to, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate|
+      | tech_nodes | tech, node, flow_cap_max, storage_cap_max, lifetime, source_use_max, source_use_equals, sink_use_equals, flow_out_eff, cost_flow_cap, cost_storage_cap, cost_flow_out, cost_interest_rate      |
       | nodes      | latitude, longitude                                                                                                                                                                 |
       | globals    | mode, objective, ensure_feasibility                                                                                                                                                 |
 
