@@ -80,7 +80,7 @@ export function CommandPalette({
 	onOpenChange: (open: boolean) => void;
 	returnFocus: RefObject<HTMLElement | null>;
 }) {
-	const openedDialog = useRef(false);
+	const focusTaken = useRef(false);
 	// Base UI keeps the closing body when the palette reopens mid-exit; each open reads
 	// Recent afresh.
 	const [opens, setOpens] = useState(open ? 1 : 0);
@@ -94,15 +94,15 @@ export function CommandPalette({
 			open={open}
 			onOpenChange={onOpenChange}
 			finalFocus={() => {
-				const target = openedDialog.current ? false : returnFocus.current;
-				openedDialog.current = false;
+				const target = focusTaken.current ? false : returnFocus.current;
+				focusTaken.current = false;
 				return target;
 			}}
 		>
 			<CommandPaletteBody
 				key={opens}
-				onPick={(opensDialog) => {
-					openedDialog.current = opensDialog;
+				onPick={(takesFocus) => {
+					focusTaken.current = takesFocus;
 					onOpenChange(false);
 				}}
 			/>
@@ -114,7 +114,7 @@ type Row = {
 	value: string;
 	content: ReactNode;
 	run: () => void;
-	opensDialog?: boolean;
+	takesFocus?: boolean;
 };
 
 type Group = {
@@ -153,7 +153,7 @@ function NetworkRow({ network }: { network: Network | NetworkSummary }) {
 function CommandPaletteBody({
 	onPick,
 }: {
-	onPick: (opensDialog: boolean) => void;
+	onPick: (takesFocus: boolean) => void;
 }) {
 	const { t, i18n } = useLingui();
 	const navigate = useNavigate();
@@ -273,7 +273,7 @@ function CommandPaletteBody({
 			? declared.data.items
 					.filter(
 						({ url_token }) =>
-							network.data.component_counts?.[url_token] !== undefined,
+							(network.data.component_counts?.[url_token] ?? 0) > 0,
 					)
 					.sort(
 						(a, b) =>
@@ -339,6 +339,8 @@ function CommandPaletteBody({
 	});
 	const componentItem = (type: ComponentTypeSummary, component: string) => ({
 		value: JSON.stringify(["component", type.url_token, component]),
+		// The grid focuses the component's cell.
+		takesFocus: true,
 		content: (
 			<>
 				<ComponentGlyph glyph={type.display.glyph} />
@@ -389,14 +391,14 @@ function CommandPaletteBody({
 			label: t`New project`,
 			icon: FolderPlusIcon,
 			run: () => useNewProject.setState({ open: true }),
-			opensDialog: true,
+			takesFocus: true,
 		},
 		{
 			label:
 				project === undefined ? t`New network` : t`New network in ${project}`,
 			icon: PlusIcon,
 			run: () => useNewNetwork.getState().open("blank", project),
-			opensDialog: true,
+			takesFocus: true,
 		},
 	]
 		.filter(({ label }) => label.toLowerCase().includes(needle.toLowerCase()))
@@ -510,6 +512,12 @@ function CommandPaletteBody({
 			),
 		});
 	} else {
+		if (inNetwork)
+			groups.push({
+				heading: t`Components`,
+				placeholders: BEFORE_TYPING,
+				rows: network.isError || declared.isError ? [] : held?.map(typeItem),
+			});
 		groups.push({
 			heading: t`Recent`,
 			placeholders: recent.length,
@@ -671,12 +679,12 @@ function CommandPaletteBody({
 								/>
 							))
 						) : (
-							rows.map(({ value, content, run, opensDialog = false }) => (
+							rows.map(({ value, content, run, takesFocus = false }) => (
 								<CommandItem
 									key={value}
 									value={value}
 									onSelect={() => {
-										onPick(opensDialog);
+										onPick(takesFocus);
 										run();
 									}}
 								>

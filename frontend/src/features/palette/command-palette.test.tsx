@@ -2368,12 +2368,13 @@ test("in a network, a prefix alone searches every type it holds, and a type's na
 	expect(types.getByRole("option").textContent).toBe("Generators20");
 });
 
-test("picking a component opens its type's table with its name cell focused", async () => {
+test("picking a component opens its type's table with its name cell focused once the palette closes", async () => {
 	// Arrange
 	arrangeComponents();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("button", { name: "Search" });
-	const dialog = await openWithKeys();
+	// Opened from the pill, which a palette closing hands focus back to.
+	await userEvent.click(await screen.findByRole("button", { name: "Search" }));
+	const dialog = palette();
 	await userEvent.type(dialog.getByRole("combobox"), "Bus NI S");
 	const found = within(
 		await dialog.findByRole("group", { name: "Components" }),
@@ -2386,6 +2387,37 @@ test("picking a component opens its type's table with its name cell focused", as
 	await waitFor(() =>
 		expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`),
 	);
+	await waitFor(() => expect(queryPalette()).toBeNull());
 	const cell = await screen.findByTestId(gridTestId.cell("NI South", "name"));
 	await waitFor(() => expect(cell).toHaveFocus());
+	// The ring shows only for :focus-visible, which a click in the palette does not give.
+	expect(cell.closest("[data-grid]")).toHaveAttribute("data-revealed");
+});
+
+test("in a network, before typing, Components lists the types it holds above Recent", async () => {
+	// Arrange
+	arrangeComponents();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: "Search" });
+
+	// Act
+	const dialog = await openWithKeys();
+
+	// Assert
+	const types = within(
+		await dialog.findByRole("group", { name: "Components" }),
+	);
+	await waitFor(() =>
+		expect(
+			types.getAllByRole("option").map((option) => option.textContent),
+		).toEqual([
+			"Buses20",
+			"Links31",
+			"Transformers2",
+			"Generators20",
+			"Loads20",
+			"Carriers6",
+		]),
+	);
+	expect(groups()[0]).toBe("Components");
 });

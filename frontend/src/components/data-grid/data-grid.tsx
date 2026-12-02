@@ -527,6 +527,9 @@ export function DataGrid<TRow>({
 		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
+		// A target reached by a click elsewhere is not :focus-visible, which the theme
+		// needs to draw the ring; the next click in the grid takes this off.
+		if (outcome === "focused") root.current?.setAttribute("data-revealed", "");
 		focusUsed.current?.();
 	}, []);
 	useEffect(() => {
@@ -713,6 +716,9 @@ export function DataGrid<TRow>({
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
+			onPointerDownCapture={() =>
+				root.current?.removeAttribute("data-revealed")
+			}
 			onPaste={
 				paste &&
 				((event) => {
