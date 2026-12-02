@@ -405,17 +405,53 @@ def test_a_read_that_fails_with_the_mirror_in_place_raises(tmp_path: Path) -> No
         find_the_mirrors_answer(mirrored, _fail)
 
 
-def test_a_mirror_naming_a_partition_it_holds_no_file_for_is_read_from_git(tmp_path: Path) -> None:
-    """A save that keeps its parent's partitions writes the commit's document over them,
-    so a record migrated under another inline limit can name a partition that never
-    reached the mirror. Such a record answers a series of no values."""
-    # Arrange
-    written = JsonNetworkWarehouse(tmp_path, _INLINE_IN_THE_MIRROR + 1)
-    JsonProjectWarehouse(tmp_path, written).create(ProjectModel(name=KEY.project))
+def _build_warehouse_over_a_mirror_holding_the_series_inline(
+    root: Path,
+) -> GitJsonNetworkWarehouse:
+    """A record the JSON adapter wrote under a higher inline limit, so it holds the series
+    in its own document where a commit of the git adapter below holds it in parquet."""
+    written = JsonNetworkWarehouse(root, _INLINE_IN_THE_MIRROR + 1)
+    JsonProjectWarehouse(root, written).create(ProjectModel(name=KEY.project))
     written.add(_build_longer_network(_INLINE_IN_THE_MIRROR), "create network")
-    warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART)
+    return GitJsonNetworkWarehouse(root, _HELD_APART)
+
+
+def _list_the_mirrors_partitions(root: Path) -> list[str]:
+    path = build_network_record_path(root, KEY.project, KEY.name)
+    return sorted(file.name for file in path.parent.rglob("*.parquet"))
+
+
+def test_a_save_over_a_mirror_holding_the_series_inline_writes_the_partition(
+    tmp_path: Path,
+) -> None:
+    """A save that keeps its parent's partitions writes the commit's document over them, so
+    a record written under another inline limit would be left naming a partition it holds
+    no file for, and such a record reads as a series of no values. The save takes the whole
+    commit instead."""
+    # Arrange
+    warehouse = _build_warehouse_over_a_mirror_holding_the_series_inline(tmp_path)
+
+    # Act
+    info = warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
+
+    # Assert
+    project, name = _build_segments(KEY)
+    found = find_mirrored_series(
+        tmp_path, project, name, info.version_id, DuckdbLimits.build_default(tmp_path)
+    )
+    assert found is not None, "the mirror still names a partition it holds no file for"
+    assert _list_the_mirrors_partitions(tmp_path)
+
+
+@_NEEDS_THE_MIRROR
+def test_a_read_after_that_save_runs_no_git_extract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse = _build_warehouse_over_a_mirror_holding_the_series_inline(tmp_path)
     warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
     target = _build_target()
+    _refuse_every_extract(monkeypatch)
 
     # Act
     warehouse.write_input_series(KEY, target)
