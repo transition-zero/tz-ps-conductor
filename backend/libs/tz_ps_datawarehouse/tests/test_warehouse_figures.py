@@ -366,6 +366,27 @@ class TestTheWriteThatStoresAFigure:
             "rows": None,
         }
 
+    def test_a_component_the_framework_s_model_refuses_stores_no_figure_and_still_saves(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        """The warehouse stores a Load with no bus, which the pypsa model refuses, so the
+        parse the figure write runs raises for a document the write accepts. The version
+        is saved with no figure, and the filling job answers it later."""
+        # Arrange
+        projects.create(ProjectModel(name="other"))
+        key = NetworkKey(project="other", name="partial")
+        network = NetworkModel(project_name=key.project, name=key.name, framework_name="pypsa")
+        network.set_components([ComponentModel(component_type="Load", name="demand")])
+
+        # Act
+        info = networks.add(network, "create network")
+
+        # Assert
+        assert info.status is NetworkStatus.NOT_RUN
+        assert [
+            name for name in networks.get_record(key).metadata if name.startswith("figure:")
+        ] == []
+
     def test_a_run_publish_reads_the_series_and_the_measure_its_handover_carries(
         self,
         warehouse: NetworkWarehouse,

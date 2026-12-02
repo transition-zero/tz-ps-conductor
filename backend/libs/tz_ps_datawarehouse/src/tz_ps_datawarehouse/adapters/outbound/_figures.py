@@ -147,6 +147,31 @@ def build_document_with_figures(
     return built
 
 
+def _find_version_values(
+    document: Mapping[str, Any],
+    read_series: SeriesValuesReader | None,
+    read_run_values: RunValuesReader | None,
+    fills_results: bool,
+) -> VersionValues | None:
+    """None where no figure can be worked out from this document.
+
+    The warehouse stores a component the framework's own model refuses, such as a Load
+    with no bus, so the model this parse builds can be refused for a document the write
+    accepts. A figure is never worth failing a write for, so the version stores no figure
+    and the filling job answers it later.
+    """
+    try:
+        return build_version_values(
+            document,
+            read_series or _read_no_series,
+            read_run_values or _read_no_run_values,
+            is_solved=fills_results,
+        )
+    except _build_refusals() as refusal:
+        logger.warning("no figure is worked out for this version: %s", refusal)
+        return None
+
+
 def build_figure_metadata(
     document: Mapping[str, Any],
     *,
@@ -166,12 +191,7 @@ def build_figure_metadata(
     wanted = [figure for figure in list_framework_figures(framework) if not figure.is_grouped]
     if not wanted:
         return {}
-    values = build_version_values(
-        document,
-        read_series or _read_no_series,
-        read_run_values or _read_no_run_values,
-        is_solved=fills_results,
-    )
+    values = _find_version_values(document, read_series, read_run_values, fills_results)
     if values is None:
         return {}
     sources = _FigureSources(
