@@ -589,6 +589,7 @@ const DESCRIPTIONS: ComponentTypeDescription[] = [
 		display: getGetFrameworkComponentTypeResponseMock().display,
 		fields: [
 			field("country", { value_type: "string" }),
+			field("carrier", { value_type: "string" }),
 			field("v_nom", { unit: "kV" }),
 		],
 		port_families: [],
@@ -602,6 +603,7 @@ const WORDS = {
 		{ component_type: "Carrier", name: "onwind", nice_name: "Onshore wind" },
 		{ component_type: "Carrier", name: "solar", nice_name: "Solar" },
 	]),
+	framework: "pypsa",
 };
 
 function reference(type: string): FieldDescription["references"] {
@@ -871,7 +873,7 @@ test("a card sends the rows applied as its filter, for its own type", () => {
 	);
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter).toEqual({
@@ -886,7 +888,7 @@ test("a card sends the rows applied as its filter, for its own type", () => {
 
 test("a card with no row applied sends no filter", () => {
 	// Act
-	const query = valueQuery(filtered([["carrier", "in"]]));
+	const query = valueQuery(filtered([["carrier", "in"]]), "pypsa");
 
 	// Assert
 	expect(query).not.toHaveProperty("filter");
@@ -994,7 +996,7 @@ test("a card that is not one component type keeps its rows but applies none", ()
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 	const caption = filterCaption(i18n, settings, WORDS);
 
@@ -1009,7 +1011,7 @@ test("a row can keep the components with no value", () => {
 	const settings = filtered([["carrier", "in", null]]);
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 
 	// Assert
@@ -1024,7 +1026,7 @@ test.each([
 	["a comma that is not a thousands separator", "1,5"],
 ])("a number row is not applied with %s", (_, typed) => {
 	// Act
-	const query = valueQuery(filtered([["p_nom", ">", typed]]));
+	const query = valueQuery(filtered([["p_nom", ">", typed]]), "pypsa");
 
 	// Assert
 	expect(query).not.toHaveProperty("filter");
@@ -1032,7 +1034,7 @@ test.each([
 
 test("a number row sends thousands separators away and keeps its decimals", () => {
 	// Act
-	const query = valueQuery(filtered([["p_nom", ">", "1,000.5"]]));
+	const query = valueQuery(filtered([["p_nom", ">", "1,000.5"]]), "pypsa");
 
 	// Assert
 	expect(query.filter?.conditions?.[0]?.values).toEqual(["1000.5"]);
@@ -1056,7 +1058,7 @@ test("a measure of one type applies the card's rows", () => {
 	};
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter?.component_type).toBe("Generator");
@@ -1073,7 +1075,7 @@ test.each<[string, string]>([
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 	const written = title(settings);
 
 	// Assert
@@ -1089,7 +1091,7 @@ test("a formula that reads a named component beside the whole type applies its r
 	});
 
 	// Act
-	const query = valueQuery(settings);
+	const query = valueQuery(settings, "pypsa");
 
 	// Assert
 	expect(query.filter?.component_type).toBe("Generator");
@@ -1265,3 +1267,33 @@ test.each<[string, string, string]>([
 		expect(said).toEqual([written, caption]);
 	},
 );
+
+test("the caption says the end of a row whose noun another row shares", () => {
+	// Act
+	const caption = filterCaption(
+		i18n,
+		filtered([
+			["carrier", "in", "solar", "onwind"],
+			["bus.carrier", "in", "AC"],
+		]),
+		WORDS,
+	);
+
+	// Assert
+	expect(caption).toBe("Filtered to 2 carriers and 1 bus carrier");
+});
+
+test("the caption says the end of a row leaving out only no value when another row shares its noun", () => {
+	// Act
+	const caption = filterCaption(
+		i18n,
+		filtered([
+			["carrier", "in", "solar"],
+			["bus.carrier", "not in", null],
+		]),
+		WORDS,
+	);
+
+	// Assert
+	expect(caption).toBe("Filtered to 1 carrier and all with any bus carrier");
+});

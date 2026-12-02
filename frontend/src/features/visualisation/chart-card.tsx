@@ -146,8 +146,11 @@ export interface ChartCardProps {
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
-	/** The card's menu, given Reset to preset and the header's actions a narrow card moves into it. */
-	menu?: (onReset: () => void, moved: ReactNode) => ReactNode;
+	/**
+	 * The card's menu, given Reset to preset, undefined where the card cannot be reset,
+	 * and the header's actions a narrow card moves into it.
+	 */
+	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
@@ -173,8 +176,12 @@ export function ChartCard({
 	const dataId = useId();
 	const [showData, setShowData] = useState(false);
 	const words = useMemo(
-		() => ({ descriptions: catalogue.descriptions, carriers }),
-		[catalogue.descriptions, carriers],
+		() => ({
+			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
+			carriers,
+			framework: network.framework,
+		}),
+		[catalogue.descriptions, catalogue.referenced, carriers, network.framework],
 	);
 	const title = titleOf(i18n, settings, words);
 	const { id } = settings;
@@ -220,7 +227,9 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const shape = JSON.stringify(valueQuery(settings, undefined, panels));
+	const shape = JSON.stringify(
+		valueQuery(settings, network.framework, undefined, panels),
+	);
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
 	const firstWeek = useMemo(
@@ -270,6 +279,7 @@ export function ChartCard({
 	const request = (window: ChartWindow | null) =>
 		valueQuery(
 			settings,
+			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
@@ -326,10 +336,14 @@ export function ChartCard({
 		setResets((count) => count + 1);
 		onStartOver?.();
 	};
-	const onReset = () => {
-		startOver();
-		resetChart(network, id);
-	};
+	// An earlier version shows the saved rows but never changes them.
+	const onReset =
+		current || settings.filter.conditions.length === 0
+			? () => {
+					startOver();
+					resetChart(network, id, !current);
+				}
+			: undefined;
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
 		setShown(window);
 		clearTimeout(pause.current);
@@ -623,12 +637,13 @@ export function ChartCard({
 					<Customise
 						settings={settings}
 						catalogue={catalogue}
+						carriers={carriers}
 						network={network}
 						window={shownZoom ?? null}
 						answer={answered}
 						onChange={(change) => {
 							startOver();
-							updateChart(network, id, change);
+							updateChart(network, id, change, !current);
 						}}
 						onReset={onReset}
 						readOnly={!current}
@@ -836,8 +851,12 @@ function ChartCardFullView({
 		return () => observer.disconnect();
 	}, [area]);
 	const title = titleOf(i18n, props.settings, {
-		descriptions: props.catalogue.descriptions,
+		descriptions: [
+			...props.catalogue.descriptions,
+			...props.catalogue.referenced,
+		],
 		carriers: props.carriers,
+		framework: props.network.framework,
 	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

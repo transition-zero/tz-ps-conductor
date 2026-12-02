@@ -128,6 +128,9 @@ function field(name: string) {
 		...(template as NonNullable<typeof template>),
 		name,
 		display_name: name,
+		...(["carrier", "bus", "co2_emissions"].includes(name) && {
+			series_support: "none" as const,
+		}),
 		value_type:
 			name === "carrier" || name === "bus"
 				? ("string" as const)
@@ -731,6 +734,41 @@ test("a description that fails holds up no chart that does not read its type", a
 		name: "Installed capacity by carrier",
 	});
 	expect(screen.getByText("The store is down.")).toBeTruthy();
+	refuse = false;
+	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
+	await waitFor(() =>
+		expect(screen.queryByText("The store is down.")).toBeNull(),
+	);
+});
+
+test("a description that fails for a type the network only references says so, with Try again", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 1423 } };
+	let refuse = true;
+	server.use(
+		getGetFrameworkComponentTypeMockHandler(({ params }) => {
+			const token = String(params.type);
+			if (token === "carriers" && refuse)
+				throw problem(503, "/problems/store-unavailable", "The store is down.");
+			return {
+				component_type: TYPES[token] ?? token,
+				url_token: token,
+				display: display(),
+				fields: (fields[token] ?? []).map(field),
+				port_families: [],
+				referenced_by: [],
+			};
+		}),
+	);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await within(await card("Installed capacity by carrier")).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(await screen.findByText("The store is down.")).toBeTruthy();
 	refuse = false;
 	await userEvent.click(screen.getByRole("button", { name: "Try again" }));
 	await waitFor(() =>
@@ -3292,6 +3330,76 @@ test("a card 672px wide or more gives its labelled Customise no tooltip", async 
 	// Assert
 	await settle();
 	expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
+});
+
+function withCarrierFilter() {
+	useChartLists.setState({
+		lists: {
+			gb: {
+				zonal: [
+					{
+						...(DEFAULT_CHARTS.find(
+							({ id }) => id === "installed-capacity",
+						) as ChartSettings),
+						filter: {
+							match: "all",
+							conditions: [
+								{ id: "a", key: "carrier", operator: "in", values: ["x"] },
+							],
+						},
+					},
+				],
+			},
+		},
+	});
+}
+
+test("a full-width card's Customise says in its tooltip how many filters are on", async () => {
+	// Arrange
+	cardWidth = 900;
+	withCarrierFilter();
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const button = within(
+		await card("Installed capacity by carrier for x"),
+	).getByRole("button", { name: "Customise, 1 filter on" });
+
+	// Act
+	await user.hover(button);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			document.querySelector("[data-slot=tooltip-content]"),
+		).toHaveTextContent("Customise · 1 filter on"),
+	);
+});
+
+test("a network that holds no carriers still offers the fields through a generator's carrier", async () => {
+	// Arrange
+	current = { ...current, component_counts: { generators: 3 } };
+	withCarrierFilter();
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier for x")).getByRole(
+			"button",
+			{ name: /^Customise/ },
+		),
+	);
+	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	await userEvent.click(within(drawer).getByRole("tab", { name: /^Filters/ }));
+
+	// Act
+	await userEvent.click(
+		within(drawer).getByRole("combobox", { name: "Add filter" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("option", {
+			name: /^carrier co2_emissions carrier.co2_emissions/,
+		}),
+	).toBeTruthy();
 });
 
 test("Export offers a PNG, an SVG and a CSV", async () => {
