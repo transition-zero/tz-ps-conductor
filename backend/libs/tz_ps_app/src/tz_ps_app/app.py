@@ -83,8 +83,9 @@ def _build_frontend_endpoint(static: Path) -> _Endpoint:
 
 
 def _build_frontend_file_path(static: Path, path: str) -> Path:
-    """A file at the top of the build (the favicon and icons Vite copies from `public/`)
-    is served as itself; every other path is a route in the app and gets the index."""
+    """A file at the top of the build (the favicon and icons Vite copies from `public/`, and
+    THIRD_PARTY_NOTICES.txt) is served as itself; every other path is a route in the app
+    and gets the index."""
     candidate = static / path.removeprefix("/")
     if candidate.parent == static and candidate.is_file():
         return candidate

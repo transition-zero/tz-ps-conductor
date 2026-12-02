@@ -289,6 +289,8 @@ function directorySize(directory: string): number {
 		);
 }
 
+const STATIC = "libs/tz_ps_app/src/tz_ps_app/static";
+
 export interface PayloadOptions {
 	readonly version: string;
 	readonly backend: string;
@@ -308,11 +310,7 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	if (tzHighs === undefined) {
 		throw new Error(`No TZ-HiGHS is pinned for ${key}`);
 	}
-	if (
-		!existsSync(
-			path.join(backend, "libs/tz_ps_app/src/tz_ps_app/static/index.html"),
-		)
-	) {
+	if (!existsSync(path.join(backend, STATIC, "index.html"))) {
 		throw new Error(
 			"The frontend is not bundled into tz_ps_app; run the root `make bundle` first",
 		);
@@ -386,6 +384,16 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 			`duckdb.connect(config={"extension_directory": BUNDLED_EXTENSIONS.as_posix()}).execute("INSTALL postgres")`,
 	]);
 	run(python, ["-I", "-c", LOADS_OFFLINE]);
+
+	// 4b. The third-party notices, read from what is now installed
+	run(python, [
+		"-I",
+		path.join(backend, "ci_scripts", "write_third_party_notices.py"),
+		"--output",
+		path.join(output, "THIRD_PARTY_NOTICES.txt"),
+		"--include",
+		path.join(backend, STATIC, "THIRD_PARTY_NOTICES.txt"),
+	]);
 
 	// 5. Bytecode for the standard library and site-packages, checked by hash rather
 	// than by the source's mtime, which an installer need not keep. The Tcl data trees
