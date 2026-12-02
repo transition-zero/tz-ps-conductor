@@ -46,6 +46,18 @@ Feature: Listing which series a network holds
       | type=generators&attribute=p_max_pu&component=gas | generators.p_max_pu.gas                                        |
       | component=ghost                                  |                                                                |
 
+  Scenario: An index that names a version is cacheable for good
+    Given a running API against an empty unversioned warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the version the write answered is remembered
+    And the series index of the read network is read at the remembered version
+    Then the API answers 200
+    And the response is cacheable for good
+    When the series index of the read network is read
+    Then the API answers 200
+    And the response sets no cache policy
+
   Scenario: The index at an earlier version lists that version's series
     Given a running API against an empty versioned warehouse
     And project "acme" holds the read network over 3 timesteps

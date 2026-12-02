@@ -38,6 +38,9 @@ class ComponentSelection:
     name_prefix: str = ""
     limit: int | None = None
     offset: int = 0
+    names: frozenset[str] | None = None
+    """Only the components of the type named here, by exact name. A write reads the
+    components it is about to change, which no prefix names."""
 
     def __post_init__(self) -> None:
         if self.offset < 0:
@@ -56,6 +59,7 @@ class ComponentSelection:
             for key in keys
             if _normalise_type(key.component_type) == wanted_type
             and normalise_name_for_search(key.name).startswith(prefix)
+            and (self.names is None or key.name in self.names)
         )
         end = None if self.limit is None else self.offset + self.limit
         return ComponentKeyPage(tuple(matched[self.offset : end]), len(matched))

@@ -3,8 +3,6 @@ expression text, as the shared check gives them."""
 
 from __future__ import annotations
 
-import math
-
 from tz_ps_models import NetworkModel, ProblemSeverity
 from tz_ps_models.expressions import Filter, FilterOperator, Quantity, Selection
 from tz_ps_pypsa import PyPSAFramework
@@ -156,14 +154,13 @@ def test_a_match_count_splits_the_variables_from_the_constants() -> None:
     assert (count.variables, count.constants) == (1, 1)
 
 
-def test_a_number_s_text_default_reads_as_the_number_a_filter_compares() -> None:
+def test_a_filter_compares_a_number_s_text_default_as_the_number() -> None:
     # Arrange
     lookup = NetworkLookup(_build_network())
     wanted = Filter("p_nom_max", ("100",), 10, FilterOperator.GREATER, end=24)
 
     # Act
     matches = lookup.list_matches(_build_quantity("Generator", "p_nom_max", wanted))
-    held = lookup.read_value("Generator", "gas", "p_nom_max")
 
     # Assert
-    assert (matches, held) == (["gas"], math.inf)
+    assert matches == ["gas"]

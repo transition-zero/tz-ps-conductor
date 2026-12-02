@@ -30,7 +30,7 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { HOURS, setDate, stubPlotRect } from "@/components/chart/testing";
+import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
@@ -798,8 +798,7 @@ test("a zoom is not carried to the card on an earlier version", async () => {
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
-	setDate("To", "2011-01-01T11:00");
-	setDate("From", "2011-01-01T02:00");
+	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
 	await waitFor(() =>
 		expect(sent("Generator.p_max_pu")).toContainEqual(
 			expect.objectContaining({ time: expect.objectContaining({ offset: 2 }) }),
@@ -1498,6 +1497,33 @@ test("a time resolution the window rules out stays shown, disabled", async () =>
 		"aria-disabled",
 		"true",
 	);
+});
+
+test("a chart opened on its first week still offers every time resolution", async () => {
+	// Arrange
+	current = {
+		...current,
+		timesteps: Array.from({ length: 60 * 24 }, (_, hour) =>
+			new Date(Date.UTC(2011, 0, 1, hour)).toISOString().slice(0, 16),
+		),
+	};
+	await renderWithRouter({ initialLocation: PAGE });
+	await choose(
+		await customise("Availability over time by carrier"),
+		"Time resolution",
+		"As modelled",
+	);
+
+	// Act
+	const popover = await customise("p_max_pu over time, coloured by carrier");
+
+	// Assert
+	expect(await selectOptions(popover, "Time resolution")).toEqual([
+		"As modelled",
+		"Daily",
+		"Weekly",
+		"Monthly",
+	]);
 });
 
 test("the groupings follow the types the answer names", async () => {

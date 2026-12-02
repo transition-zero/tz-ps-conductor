@@ -126,6 +126,17 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
+    def holds_series(self) -> bool:
+        import duckdb
+        from tz_ps_duckdb_filesystem import SERIES_URL
+
+        with duckdb.connect() as connection:
+            _open_staged_series(connection, self)
+            found = connection.execute(
+                f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
+            ).fetchone()
+        return found is not None
+
     def read_means(self) -> dict[SeriesIdentity, float | None]:
         """The mean of each series over its whole length, whatever the window, and None
         for one whose mean is not a finite number."""
@@ -157,8 +168,11 @@ class NetworkSeriesRead:
 
 def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> DuckDBPyConnection:
     _open_staged_series(connection, read)
-    _create_type_lookup_table(connection, read.staging.spellings)
-    return connection.execute(_build_series_query(), [read.start, read.stop])
+    rows = _read_type_lookup_rows(connection, read.staging.spellings)
+    _create_type_lookup_table(connection, rows)
+    return connection.execute(
+        _build_series_query(_build_winner_clause(rows)), [read.start, read.stop]
+    )
 
 
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
@@ -203,35 +217,54 @@ def _encode(text: str) -> bytes:
     return json.dumps(text).encode("utf-8")
 
 
-def _create_type_lookup_table(
+def _read_type_lookup_rows(
     connection: DuckDBPyConnection, spellings: ComponentTypeSpellings
-) -> None:
-    """Each stored spelling of a declared type, matched in Python so the join normalises a
-    type as ``SeriesSelection`` does."""
+) -> list[tuple[str, str, bool]]:
+    """Each stored spelling of a declared type, as its url token, that spelling and
+    whether it is the declared one. Matched in Python so the join normalises a type as
+    ``SeriesSelection`` does."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
-    connection.execute(
-        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
-        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
-    )
     stored = connection.execute(
         f"SELECT DISTINCT component_type FROM read_parquet('{SERIES_URL}')"
     ).fetchall()
-    rows = [
+    return [
         (declared.url_token, name, name == declared.name)
         for (name,) in stored
         if name.strip() and (declared := spellings.find_declared_type(name)) is not None
     ]
+
+
+def _create_type_lookup_table(
+    connection: DuckDBPyConnection, rows: list[tuple[str, str, bool]]
+) -> None:
+    connection.execute(
+        f"CREATE TABLE {_TYPE_LOOKUP_TABLE} "
+        "(url_token VARCHAR, component_type VARCHAR, is_declared_spelling BOOLEAN)"
+    )
     if rows:
         connection.executemany(f"INSERT INTO {_TYPE_LOOKUP_TABLE} VALUES (?, ?, ?)", rows)
 
 
-def _build_series_query() -> str:
+def _build_winner_clause(rows: list[tuple[str, str, bool]]) -> str:
+    """Where two stored spellings of a type hold one series, the declared spelling wins,
+    then the first in code-point order, so their values are never merged. The clause is
+    empty where each url token has one stored spelling, because the window sorts every
+    staged row."""
+    if len({url_token for url_token, _, _ in rows}) == len(rows):
+        return ""
+    return """
+        QUALIFY dense_rank() OVER (
+            PARTITION BY lookup.url_token, held.attribute, held.component_name
+            ORDER BY lookup.is_declared_spelling DESC, held.component_type
+        ) = 1
+        """
+
+
+def _build_series_query(winner_clause: str) -> str:
     """One row per series, its values already JSON text. A series in the window's range
     holding no value there answers ``[]``. A component type the framework does not
-    declare has no url token to be keyed by, so it is left out. Where two stored spellings
-    of a type hold one series, the declared spelling wins, then the first in code-point
-    order, so their values are never merged."""
+    declare has no url token to be keyed by, so it is left out."""
     from tz_ps_duckdb_filesystem import SERIES_URL
 
     return f"""
@@ -245,10 +278,7 @@ def _build_series_query() -> str:
         SELECT lookup.url_token, held.*
         FROM read_parquet('{SERIES_URL}') AS held
         JOIN {_TYPE_LOOKUP_TABLE} AS lookup ON lookup.component_type = held.component_type
-        QUALIFY dense_rank() OVER (
-            PARTITION BY lookup.url_token, held.attribute, held.component_name
-            ORDER BY lookup.is_declared_spelling DESC, held.component_type
-        ) = 1
+        {winner_clause}
     ) AS series
     GROUP BY series.url_token, series.attribute, series.component_name
     ORDER BY series.url_token, series.attribute, series.component_name

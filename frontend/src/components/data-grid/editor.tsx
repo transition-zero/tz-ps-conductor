@@ -7,12 +7,14 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { nextInRange } from "@/components/data-grid/cell-range";
 import type { CellRange } from "@/components/data-grid/use-cell-range";
 
 // An editor hands its edit to the caller itself, then calls `close`; the grid never
 // writes a value into a row. `close` returns focus to the cell, even from a portal the
 // editor opened, or to the cell below or above it, as Enter and Shift+Enter do in a
-// spreadsheet (see `enterMove`); past the first or last row it stays. An editor that
+// spreadsheet (see `enterMove`); past the first or last row it stays. Inside a range of
+// more than one cell it moves within the range, wrapping on to the next column. An editor that
 // has just written an edit passes `kept`, so the focus follows a re-sort that edit
 // causes. It opens over its cell, whose size `cell` gives, so an editor that fills it
 // reads as the cell itself.
@@ -133,22 +135,34 @@ export function PopupEditor<TRow>({
 			close={(move, kept) => {
 				const at = node.rowIndex;
 				const before = node.data;
+				const range = context?.selected();
 				stopEditing();
 				if (at === null) return;
+				const inRange =
+					move === undefined || node.id === undefined || range === undefined
+						? undefined
+						: nextInRange(range, { rowId: node.id, colId }, move);
+				const toColumn =
+					(inRange === undefined ? null : api.getColumn(inRange.colId)) ??
+					column;
 				const step =
 					move === undefined || node.rowPinned ? 0 : move === "down" ? 1 : -1;
 				const to =
-					step === 0 ? node : (api.getDisplayedRowAtIndex(at + step) ?? node);
-				const stays = to === node;
+					inRange === undefined
+						? step === 0
+							? node
+							: (api.getDisplayedRowAtIndex(at + step) ?? node)
+						: (api.getRowNode(inRange.rowId) ?? node);
+				const stays = to === node && toColumn === column;
 				if (!stays || !eGridCell.contains(document.activeElement))
-					focusCell(api, to, column);
+					focusCell(api, to, toColumn);
 				if (kept !== undefined && before !== undefined && !kept.landed(before))
 					followKept(
 						api,
 						node,
 						kept,
 						stays ? undefined : to,
-						column,
+						toColumn,
 						eGridCell.closest(".ag-root-wrapper"),
 					);
 			}}
@@ -260,6 +274,7 @@ const focusCell = <TRow,>(
 ) => {
 	if (row.rowIndex === null) return;
 	api.ensureIndexVisible(row.rowIndex);
+	api.ensureColumnVisible(column);
 	api.setFocusedCell(row.rowIndex, column, row.rowPinned);
 };
 
@@ -299,7 +314,7 @@ function followKept<TRow>(
 				: landed(api.getRowNode(kept.rowId)));
 		if (at === undefined) return;
 		done();
-		const row = next ?? at;
+		const row = next?.rowIndex != null ? next : at;
 		const focused = api.getFocusedCell();
 		const active = document.activeElement;
 		if (

@@ -931,7 +931,7 @@ test("a field held as a series reads its step count, as on the Components page",
 
 	// Assert
 	expect(
-		within(await row("Generators", "wind")).getByText("Series · 8,760 steps"),
+		within(await row("Generators", "wind")).getByText("8,760 steps"),
 	).toBeInTheDocument();
 });
 
