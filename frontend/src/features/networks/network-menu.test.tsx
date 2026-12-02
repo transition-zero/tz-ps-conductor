@@ -267,6 +267,42 @@ test("deleting a network asks once, removes its row and says so", async () => {
 	expect(screen.getByText("Deleted base")).toBeVisible();
 });
 
+test("deleting a network forgets its cached reads, so a new one of that name starts clean", async () => {
+	// Arrange
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			networks = [];
+		}),
+	);
+	const { queryClient } = await renderWithRouter({ initialLocation: "/" });
+	queryClient.setQueryData(["/projects/gb/networks/base"], network("base"));
+	queryClient.setQueryData(["/projects/gb/networks/base/versions"], page([]));
+	const section = within(
+		await screen.findByRole("region", { name: "Networks" }),
+	);
+	await userEvent.click(
+		await section.findByRole("button", { name: "Actions for base" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete base?" }),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	await screen.findByText("Deleted base");
+	expect(
+		queryClient.getQueryCache().findAll({
+			predicate: ({ queryKey: [key] }) =>
+				String(key).startsWith("/projects/gb/networks/base"),
+		}),
+	).toEqual([]);
+});
+
 test("a refused delete shows the server's detail and keeps the dialog", async () => {
 	// Arrange
 	server.use(

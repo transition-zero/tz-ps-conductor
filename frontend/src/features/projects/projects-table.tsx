@@ -4,6 +4,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { ListProjectsSort } from "@tz-ps-conductor/sdk/generated/model/listProjectsSort";
 import type { Project } from "@tz-ps-conductor/sdk/generated/model/project";
 import {
+	getGetProjectQueryKey,
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
@@ -23,7 +24,7 @@ import { DeleteProjectsDialog } from "@/features/projects/delete-projects-dialog
 import { ProjectMenu } from "@/features/projects/project-menu";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
-import { removeListItems } from "@/lib/query-client";
+import { removeListItems, removePath } from "@/lib/query-client";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Trash2Icon } from "@/ui/icons";
 import { toast } from "@/ui/toast";
@@ -98,6 +99,8 @@ export function ProjectsTable({
 	}>({ open: false, projects: [] });
 	const deleteProject = useDeleteProject({
 		mutation: {
+			onSuccess: (_, { project }) =>
+				removePath(queryClient, getGetProjectQueryKey(project)[0]),
 			onError: (error, { project }) => {
 				const detail = problemOf(error)?.detail;
 				toast.add({

@@ -1,6 +1,8 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
+	getGetNetworkQueryKey,
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
@@ -15,6 +17,7 @@ import { useMakeCopy } from "@/features/networks/use-make-copy";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
+import { removePath } from "@/lib/query-client";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -59,6 +62,7 @@ export function NetworkMenu({
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
 	const deleteNetwork = useDeleteNetwork();
+	const queryClient = useQueryClient();
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 
@@ -90,6 +94,7 @@ export function NetworkMenu({
 		}
 		track("networks_deleted", { count: 1 });
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
+		removePath(queryClient, getGetNetworkQueryKey(project, name)[0]);
 		void refresh();
 	};
 
