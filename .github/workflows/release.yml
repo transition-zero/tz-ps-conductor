@@ -14,7 +14,7 @@ on:
         options: [none, rc, beta]
         default: none
       dry_run:
-        description: Build and smoke-test only, from any branch, with the macOS app unsigned; keep the wheel and the desktop installers as workflow artifacts, release nothing
+        description: Build and smoke-test only, from any branch, signing the macOS app only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
         default: false
 
@@ -79,7 +79,9 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
-      sign: ${{ !inputs.dry_run }}
+      # Follows the ref, not dry_run: a dry run from main signs and notarizes without
+      # publishing, so signing can be tested before a release.
+      sign: ${{ github.ref == 'refs/heads/main' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}

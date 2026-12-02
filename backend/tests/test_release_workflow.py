@@ -902,7 +902,7 @@ def test_a_release_builds_the_desktop_app_on_every_platform() -> None:
     assert {key: _compact(value) for key, value in call["with"].items()} == {
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
-        "sign": "${{!inputs.dry_run}}",
+        "sign": "${{github.ref=='refs/heads/main'}}",
     }
 
 
@@ -915,7 +915,7 @@ def test_a_nightly_builds_the_desktop_app_as_its_tag_and_macos_as_planned() -> N
         "version": f"${{{{needs.{plan}.outputs.app_version}}}}",
         "wheel_version": f"${{{{needs.{plan}.outputs.version}}}}",
         "macos": "${{needs.mac.outputs.online=='true'}}",
-        "sign": "${{!inputs.dry_run}}",
+        "sign": "${{github.ref=='refs/heads/main'}}",
     }
     assert f"needs.{plan}.outputs.skip!='true'" in _compact(call["if"])
     assert _compact(jobs[plan]["outputs"]["app_version"]) == "${{steps.plan.outputs.app_version}}"

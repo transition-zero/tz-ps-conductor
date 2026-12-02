@@ -466,8 +466,9 @@ gh workflow run release.yml --ref main -f bump=minor -f prerelease=rc
 
 **Signing.** Only the `sign-mac` job in `desktop.yml` signs and notarizes the macOS app,
 on the self-hosted Mac. It names the `release` environment, which holds the signing
-secrets and admits only `main`. A dry run, from any branch, builds the macOS app unsigned
-on GitHub's macOS runner.
+secrets and admits only `main`. A dry run from `main` signs and notarizes the
+macOS app but publishes nothing. A dry run from another branch builds it unsigned on
+GitHub's macOS runner.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
