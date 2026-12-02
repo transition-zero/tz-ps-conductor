@@ -24,7 +24,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
-    Measure,
     parse_derived_value,
 )
 from tz_ps_models import (
@@ -32,6 +31,7 @@ from tz_ps_models import (
     ComponentType,
     DivisionByZeroError,
     Framework,
+    Measure,
     NetworkKey,
     NetworkModel,
     Parameter,
@@ -43,6 +43,7 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
+from tz_ps_pypsa import PyPSAFramework
 
 FRAMEWORK = "expression_aggregate_fw"
 
@@ -116,6 +117,9 @@ class _AggregatingFramework(Framework):
         raise NotImplementedError
 
 
+_FRAMEWORK = PyPSAFramework()
+
+
 class _Facts:
     """What a plan reads of this version besides its stored values."""
 
@@ -126,6 +130,10 @@ class _Facts:
     @property
     def timestep_count(self) -> int:
         return self._length
+
+    @property
+    def framework(self) -> Framework:
+        return _FRAMEWORK
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         if component_type != "Load":

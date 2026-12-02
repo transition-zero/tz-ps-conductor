@@ -19,6 +19,8 @@ export const NARROW_CARD = 28;
 export const FOLDED_CARD = 42;
 export const APPLIED_TINT = 1200;
 export const RUNNING_CHARTS = 2;
+// How long the value picker and the number box wait after the last change before they save.
+export const FILTER_PAUSE = 300;
 export const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
 

@@ -19,8 +19,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggreg
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
-from tz_ps_expressions import Measure, parse_derived_value
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
+from tz_ps_pypsa import PyPSAFramework
 
 GENERATORS = ("g0", "g1", "g2", "g3")
 
@@ -30,10 +32,17 @@ READ = ("g0", "g2")
 TIMESTEPS = 3
 
 
+_FRAMEWORK = PyPSAFramework()
+
+
 class _Facts:
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
+
+    @property
+    def framework(self) -> Framework:
+        return _FRAMEWORK
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         if (component_type, attribute) == ("Generator", "p_max_pu"):

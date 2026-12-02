@@ -14,8 +14,8 @@ import numpy.typing as npt
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import _is_read_by
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expression_sql import build_series_components as build_components
-from tz_ps_expressions import Measure, parse_derived_value
-from tz_ps_models import SeriesIdentity
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import Framework, Measure, SeriesIdentity
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -23,16 +23,24 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_pypsa import PyPSAFramework
 
 GENERATORS = ("g0", "g1")
 
 TIMESTEPS = 2
 
 
+_FRAMEWORK = PyPSAFramework()
+
+
 class _Facts:
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
+
+    @property
+    def framework(self) -> Framework:
+        return _FRAMEWORK
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         if attribute == "p_max_pu":

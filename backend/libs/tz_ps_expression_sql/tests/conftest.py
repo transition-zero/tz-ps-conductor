@@ -19,12 +19,12 @@ from tz_ps_expression_sql import (
     build_aggregate_statement,
 )
 from tz_ps_expressions import (
-    Measure,
     calculate_derived_value,
     parse_derived_value,
 )
-from tz_ps_models import DivisionByZeroError
+from tz_ps_models import DivisionByZeroError, Framework, Measure
 from tz_ps_models.expressions import AttributeFacts, AttributeKind, Cells, Quantity, Selection
+from tz_ps_pypsa import PyPSAFramework
 
 if TYPE_CHECKING:
     import duckdb
@@ -151,6 +151,10 @@ class ConformanceSource:
         return list(GENERATORS)
 
     @property
+    def framework(self) -> Framework:
+        return FRAMEWORK
+
+    @property
     def objective(self) -> float | None:
         return OBJECTIVE
 
@@ -267,7 +271,7 @@ def _build_measure_rows() -> list[tuple[Any, ...]]:
     return rows
 
 
-FRAMEWORK = "pypsa"
+FRAMEWORK = PyPSAFramework()
 
 TOLERANCE = 1e-9
 

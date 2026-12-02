@@ -12,6 +12,9 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import ConstraintCheckError, DivisionByZeroError
+from tz_ps_pypsa import PyPSAFramework
+
+FRAMEWORK = PyPSAFramework()
 
 FORMULA_COUNT = 300
 
@@ -101,7 +104,7 @@ def _list_generated_formulas() -> list[str]:
     formulas: list[str] = []
     while len(formulas) < FORMULA_COUNT:
         text = _build_formula(choose)
-        if find_unsupported_part(parse_derived_value(text)) is None:
+        if find_unsupported_part(parse_derived_value(text), FRAMEWORK) is None:
             formulas.append(text)
     return formulas
 

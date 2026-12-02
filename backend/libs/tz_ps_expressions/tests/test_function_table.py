@@ -9,16 +9,12 @@ from tz_ps_expressions import (
     build_derived_shape,
     parse_derived_value,
 )
-from tz_ps_expressions.measures import (
-    BUILT_INS,
-    MEASURES,
-    RUN_LEVEL_BUILT_INS,
-)
 from tz_ps_models import ConstraintCheckError
 from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.paths import REPOSITORY
 
 TABLE = REPOSITORY / "contracts" / "grammar" / "functions.json"
@@ -48,7 +44,7 @@ class _Lookup:
 
 def _refusal_of(text: str) -> str:
     with pytest.raises(ConstraintCheckError) as raised:
-        build_derived_shape(parse_derived_value(text), _Lookup(), "pypsa")
+        build_derived_shape(parse_derived_value(text), _Lookup(), PyPSAFramework())
     return raised.value.message
 
 
@@ -60,16 +56,12 @@ def test_the_table_names_each_language_function_and_no_other() -> None:
     assert set(table["functions"]) == LANGUAGE_FUNCTIONS
 
 
-def test_the_table_lists_as_results_every_measure_and_built_in_but_total_timestep_weight() -> None:
-    # Arrange
-    named = [measure.name for measure in (*MEASURES, *BUILT_INS, *RUN_LEVEL_BUILT_INS)]
-    named.remove("total_timestep_weight")
-
+def test_the_table_names_no_measure() -> None:
     # Act
-    results = json.loads(TABLE.read_text(encoding="utf-8"))["results"]
+    table = json.loads(TABLE.read_text(encoding="utf-8"))
 
     # Assert
-    assert sorted(results) == sorted(named)
+    assert set(table) == {"functions", "aliases"}
 
 
 @pytest.mark.parametrize("name", sorted(LANGUAGE_FUNCTIONS))

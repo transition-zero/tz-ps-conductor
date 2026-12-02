@@ -6,8 +6,8 @@ import {
 	type Shape,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import {
-	isInGroup,
 	listLanguageFunctions,
+	OBJECTIVE,
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
@@ -92,6 +92,7 @@ export interface ChartSettings {
 
 export function valueQuery(
 	settings: ChartSettings,
+	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
 ): ValueQuery {
@@ -100,7 +101,7 @@ export function valueQuery(
 	if (x !== "time" && x !== "" && xLimit !== "all")
 		limits[x] = { count: X_LIMIT };
 	if (facet !== null) limits[facet] = { count: panels };
-	const filter = valueFilter(settings);
+	const filter = valueFilter(settings, framework);
 	return {
 		expression: value?.expression ?? "",
 		group_by: [x, colour, facet].filter(
@@ -743,6 +744,9 @@ function fieldIn(
 	);
 }
 
+// shapeOf keeps the shape alone, so a refusal's framework name is never read.
+const UNREAD_FRAMEWORK = "";
+
 /** Whether a formula reads what only a solve writes: an output attribute or a measure. */
 export function readsResults(
 	expression: string,
@@ -752,7 +756,7 @@ export function readsResults(
 	return (
 		calledFunctions(expression).some((name) => {
 			const resolved = resolveAlias(name);
-			return !language.has(resolved) || isInGroup("results", resolved);
+			return !language.has(resolved) || resolved === OBJECTIVE;
 		}) ||
 		namedReferences(expression).some(({ type, step, attribute }) =>
 			(step === undefined
@@ -787,6 +791,7 @@ export function shapeOf(
 	expression: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): Shape | undefined {
 	const checked = checkDerived(
 		expression,
@@ -807,17 +812,20 @@ export function shapeOf(
 				measure && {
 					overTime: measure.dimensions.includes("time"),
 					componentTypes: measure.component_types ?? undefined,
+					isBuiltIn: builtIns.has(name),
 				}
 			);
 		},
+		UNREAD_FRAMEWORK,
 	);
 	return "shape" in checked ? checked.shape : undefined;
 }
 
-// What a built-in reads of a component, as the backend's measures.py works it out.
-const BUILT_IN_READS: Readonly<Record<string, readonly string[]>> = {
-	curtailment: ["p_max_pu", "p_nom_opt", "p"],
-};
+// What a built-in's formula reads of a component, as tz_ps_pypsa declares it. A Map, so a
+// framework's measure named like an inherited property reads nothing.
+const BUILT_IN_READS: ReadonlyMap<string, readonly string[]> = new Map([
+	["curtailment", ["p_max_pu", "p_nom_opt", "p"]],
+]);
 
 /**
  * A formula as a Value list entry: the types it reads, whether it reads results, and its
@@ -827,8 +835,9 @@ export function formulaChoice(
 	formula: Formula,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 ): ValueChoice | undefined {
-	const shape = shapeOf(formula.expression, descriptions, measures);
+	const shape = shapeOf(formula.expression, descriptions, measures, builtIns);
 	return (
 		shape && {
 			label: formula.name,
@@ -851,6 +860,7 @@ export function valueChoices(
 	type: string,
 	descriptions: readonly ComponentTypeDescription[],
 	measures: readonly MeasureDescription[],
+	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
 ): ValueGroup[] {
@@ -892,7 +902,7 @@ export function valueChoices(
 					(measure) =>
 						measure.dimensions.includes("components") &&
 						isOffered(measure.name, type) &&
-						(BUILT_IN_READS[measure.name] ?? []).every((attribute) =>
+						(BUILT_IN_READS.get(measure.name) ?? []).every((attribute) =>
 							fields.some(({ name }) => name === attribute),
 						) &&
 						(measure.component_types === null ||
@@ -920,7 +930,7 @@ export function valueChoices(
 	const listed = new Set(offered.map(({ formula }) => formula.expression));
 	const names = measures.map(({ name }) => name);
 	const checked = (label: string, formula: Formula, result: boolean) => {
-		const choice = formulaChoice(formula, descriptions, measures);
+		const choice = formulaChoice(formula, descriptions, measures, builtIns);
 		return choice &&
 			(solved || !result) &&
 			readsKnown(formula.expression, descriptions, names)
@@ -954,10 +964,10 @@ export function valueChoices(
 }
 
 // The stored measures a built-in is worked out from, as the backend describes each.
-const BUILT_IN_MEASURES: Readonly<Record<string, readonly string[]>> = {
-	capacity_factor: ["supply"],
-	market_value: ["revenue", "supply"],
-};
+const BUILT_IN_MEASURES: ReadonlyMap<string, readonly string[]> = new Map([
+	["capacity_factor", ["supply"]],
+	["market_value", ["revenue", "supply"]],
+]);
 
 /** The measures the server can read: those it keeps, and each built-in whose measures it keeps. */
 export function readableMeasures(
@@ -968,7 +978,9 @@ export function readableMeasures(
 	return [
 		...kept,
 		...builtIns.filter(({ name }) =>
-			(BUILT_IN_MEASURES[name] ?? []).every((measure) => names.has(measure)),
+			(BUILT_IN_MEASURES.get(name) ?? []).every((measure) =>
+				names.has(measure),
+			),
 		),
 	];
 }

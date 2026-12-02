@@ -1,4 +1,4 @@
-import { msg, plural } from "@lingui/core/macro";
+import { plural } from "@lingui/core/macro";
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
@@ -8,37 +8,9 @@ import { useDuration } from "@/components/elapsed";
 import { FieldHelp } from "@/features/forms/field-help";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRunStatusLabels } from "@/features/runs/use-run-status-labels";
-import { EMISSIONS } from "@/features/visualisation/constants";
-import { answeredNumber } from "@/features/visualisation/utils";
-import { valuesQueryOptions } from "@/features/visualisation/values-query";
-import { problemOf } from "@/lib/errors";
 import { useRelativeTime } from "@/lib/relative-time";
 import { Badge } from "@/ui/badge";
 import { Skeleton } from "@/ui/skeleton";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
-
-const RUN_FIGURES = [
-	{
-		label: msg`CO₂`,
-		help: msg`Total CO₂ emissions`,
-		expression: `sum(${EMISSIONS})`,
-		unit: "t",
-		scale: 1,
-	},
-	{
-		label: msg`Total curtailment`,
-		expression: "sum(curtailment(Generator))",
-		unit: "MWh",
-		scale: 1,
-	},
-	{
-		label: msg`Peak line loading`,
-		help: msg`Highest power flow on a line in any snapshot, as a percentage of its optimised capacity.`,
-		expression: "max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
-		unit: "%",
-		scale: 100,
-	},
-] as const;
 
 export function RunSummary({
 	network,
@@ -76,42 +48,42 @@ export function RunSummary({
 			{read.isError && (
 				<ReadFailed error={read.error} onRetry={() => void read.refetch()} />
 			)}
-			<div className="flex flex-wrap gap-1.5">
-				{run && (
-					<>
-						<Badge
-							variant={run.status === "succeeded" ? "secondary" : "outline"}
-							className={
-								run.status === "succeeded"
-									? "bg-success/12 text-success"
-									: undefined
-							}
-						>
-							{statuses[run.status]}
-						</Badge>
-						{typeof solver === "string" && (
-							<Badge variant="outline">{solver}</Badge>
-						)}
-						{run.finished_at && (
-							<Badge variant="outline">
-								{t`Solved ${relative(run.finished_at)}`}
+			<div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+				<div className="flex flex-wrap gap-1.5">
+					{run && (
+						<>
+							<Badge
+								variant={run.status === "succeeded" ? "secondary" : "outline"}
+								className={
+									run.status === "succeeded"
+										? "bg-success/12 text-success"
+										: undefined
+								}
+							>
+								{statuses[run.status]}
 							</Badge>
-						)}
-						{seconds != null && (
+							{typeof solver === "string" && (
+								<Badge variant="outline">{solver}</Badge>
+							)}
+							{run.finished_at && (
+								<Badge variant="outline">
+									{t`Solved ${relative(run.finished_at)}`}
+								</Badge>
+							)}
+							{seconds != null && (
+								<Badge variant="outline">
+									{t`Solve time ${duration(seconds)}`}
+								</Badge>
+							)}
 							<Badge variant="outline">
-								{t`Solve time ${duration(seconds)}`}
+								{plural(snapshots, {
+									one: "# snapshot",
+									other: "# snapshots",
+								})}
 							</Badge>
-						)}
-						<Badge variant="outline">
-							{plural(snapshots, {
-								one: "# snapshot",
-								other: "# snapshots",
-							})}
-						</Badge>
-					</>
-				)}
-			</div>
-			<div className="flex flex-wrap gap-5 rounded-xl border bg-card p-5 *:min-w-40 *:flex-1">
+						</>
+					)}
+				</div>
 				<RunSummaryFigure
 					label={t`Objective`}
 					help={t`Total system cost`}
@@ -130,102 +102,35 @@ export function RunSummary({
 						</>
 					)}
 				</RunSummaryFigure>
-				{(network.framework.toLowerCase() === "pypsa" ? RUN_FIGURES : []).map(
-					(figure) => (
-						<RunSummaryFormula
-							key={figure.expression}
-							network={network}
-							figure={figure}
-						/>
-					),
-				)}
 			</div>
 		</section>
-	);
-}
-
-function RunSummaryFormula({
-	network,
-	figure,
-}: {
-	network: Network;
-	figure: (typeof RUN_FIGURES)[number];
-}) {
-	const { t, i18n } = useLingui();
-	const label = i18n._(figure.label);
-	const help = "help" in figure ? i18n._(figure.help) : undefined;
-	const answer = useQuery(
-		valuesQueryOptions(network.project, network.name, network, {
-			expression: figure.expression,
-			group_by: [],
-		}),
-	);
-	const value = answeredNumber(answer.data?.series[0]?.values[0] ?? null);
-	const reason =
-		problemOf(answer.error)?.detail ?? t`The figure could not be read.`;
-	if (answer.isError)
-		return (
-			<RunSummaryFigure label={label} help={help}>
-				<Tooltip>
-					<TooltipTrigger
-						render={
-							<button type="button" aria-label={t`${label}: ${reason}`} />
-						}
-					>
-						—
-					</TooltipTrigger>
-					<TooltipContent className="max-w-xs">{reason}</TooltipContent>
-				</Tooltip>
-			</RunSummaryFigure>
-		);
-	return (
-		<RunSummaryFigure
-			label={label}
-			help={help}
-			unit={figure.unit}
-			pending={answer.isPending}
-		>
-			{value == null
-				? undefined
-				: i18n.number(value * figure.scale, { maximumFractionDigits: 1 })}
-		</RunSummaryFigure>
 	);
 }
 
 function RunSummaryFigure({
 	label,
 	help,
-	unit,
 	pending = false,
 	children,
 }: {
 	label: string;
 	help?: string;
-	unit?: string;
 	pending?: boolean;
 	children: ReactNode;
 }) {
 	const id = useId();
 	return (
-		<figure aria-labelledby={id} className="flex flex-col gap-1">
+		<figure aria-labelledby={id} className="flex items-baseline gap-2">
 			<figcaption className="flex items-center gap-1 text-muted-foreground text-sm">
 				{/* The figure is named by the label alone, not the ⓘ's "About …". */}
 				<span id={id}>{label}</span>
 				<FieldHelp label={label}>{help}</FieldHelp>
 			</figcaption>
 			{pending ? (
-				<Skeleton className="h-7 w-24 bg-foreground/8" />
+				<Skeleton className="h-6 w-24 bg-foreground/8" />
 			) : (
-				<span className="font-semibold text-2xl tabular-nums">
+				<span className="font-semibold text-xl tabular-nums">
 					{children ?? "—"}
-					{children != null && unit && (
-						<>
-							{" "}
-							<span className="font-normal text-muted-foreground text-xs">
-								{unit}
-							</span>
-						</>
-					)}
 				</span>
 			)}
 		</figure>

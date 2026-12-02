@@ -3,6 +3,9 @@ from __future__ import annotations
 import pytest
 from tz_ps_expression_sql import find_unsupported_part
 from tz_ps_expressions import parse_derived_value
+from tz_ps_pypsa import PyPSAFramework
+
+FRAMEWORK = PyPSAFramework()
 
 COMPILED = [
     "sum(Generator.p)",
@@ -71,12 +74,12 @@ REFUSED = [
 
 @pytest.mark.parametrize("text", COMPILED)
 def test_a_scalar_reduction_of_references_and_measures_is_compiled(text: str) -> None:
-    assert find_unsupported_part(parse_derived_value(text)) is None
+    assert find_unsupported_part(parse_derived_value(text), FRAMEWORK) is None
 
 
 @pytest.mark.parametrize(("text", "reason"), REFUSED)
 def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str) -> None:
-    found = find_unsupported_part(parse_derived_value(text))
+    found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 
     assert found is not None
     assert reason in found.reason
@@ -85,7 +88,7 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
 def test_the_refused_part_is_located_in_the_formula() -> None:
     text = "sum(curtailment(Generator))"
 
-    found = find_unsupported_part(parse_derived_value(text))
+    found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 
     assert found is not None
     assert text[found.position : found.end] == "curtailment(Generator)"

@@ -220,7 +220,7 @@ This changes #1045's merged export.
 
 ### N. Smaller choices — **Decided**
 
-- **N1:** an import is allowed while the draft is STALE, as any edit is.
+- **N1:** an import is allowed while the draft is behind the latest version, as any edit is.
 - **N2:** one file per import; a drop of several files is refused with "Drop one file at a time".
 
 **Recommendation:** both.

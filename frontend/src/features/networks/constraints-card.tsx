@@ -270,6 +270,13 @@ export function ConstraintsCard({
 		version ?? null,
 		GLOBAL_CONSTRAINTS,
 	);
+	// Held back until the framework says whether it takes custom constraints, so the
+	// link does not first lead to the global table.
+	const tableLink = takesCustom
+		? componentTypeLink(project, name, version ?? null, CUSTOM_CONSTRAINTS)
+		: declared && (takesCustom === false || customFailed)
+			? link
+			: undefined;
 	const failed =
 		typesFailed ||
 		(declared === true && (globals.isError || description.isError));
@@ -353,10 +360,10 @@ export function ConstraintsCard({
 		<Card>
 			<CardHeader>
 				<CardTitle>{t`Constraints`}</CardTitle>
-				{declared && (
+				{tableLink !== undefined && (
 					<CardAction>
 						<Link
-							{...link}
+							{...tableLink}
 							className="inline-flex items-center gap-1 text-sm font-medium whitespace-nowrap text-brand underline-offset-4 hover:underline"
 						>
 							{t`Open table`}

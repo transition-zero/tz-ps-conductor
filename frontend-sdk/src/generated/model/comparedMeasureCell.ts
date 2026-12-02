@@ -56,6 +56,6 @@
 export interface ComparedMeasureCell {
   /** The sum over the group's components and the run's whole horizon. */
   total: number;
-  /** Per timestep, when `over_time` was asked, the measure varies over time and the runs share a time axis; otherwise null. */
+  /** Per timestep, when `over_time` was asked, the measure varies over time, the runs share a time axis, and every run that provides the measure gives it the same dimensions; otherwise null. */
   values: number[] | null;
 }

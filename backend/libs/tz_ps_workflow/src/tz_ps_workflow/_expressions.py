@@ -93,8 +93,8 @@ def _validate_parsed_expression(
     check = _find_framework_check(framework, None)
     if check is not None:
         _validate_names(expression, check, subject)
-        shape = build_derived_shape(expression, check.lookup, check.name)
-        _validate_one_number(shape, check.name, subject)
+        shape = build_derived_shape(expression, check.lookup, check.framework)
+        _validate_one_number(shape, check.framework.name, subject)
 
 
 def _parse(text: str, subject: str) -> Expression:
@@ -107,10 +107,10 @@ def _parse(text: str, subject: str) -> Expression:
 def _validate_names(expression: Expression, check: _FrameworkCheck, subject: str) -> None:
     """The framework refuses each name and filter key it does not hold. What the lookup
     decides depends on whether it was built with the network."""
-    problems = list_derived_form_problems(expression, check.lookup, check.name)
+    problems = list_derived_form_problems(expression, check.lookup, check.framework)
     errors = [problem for problem in problems if problem.severity is ProblemSeverity.ERROR]
     if errors:
-        raise _build_check_refusal(errors[0], check.name, subject)
+        raise _build_check_refusal(errors[0], check.framework.name, subject)
 
 
 def _calculate_cells(net: Network, text: str, subject: str) -> Cells:
@@ -167,10 +167,11 @@ def _get_one_number(cells: Cells, net: Network, subject: str) -> float:
 
 @dataclass(frozen=True)
 class _FrameworkCheck:
-    """``name`` is the framework as it registers itself, which every message carries (#1900)."""
+    """The framework's ``name`` is as it registers itself, which every message carries
+    (#1900)."""
 
     lookup: ValueLookup
-    name: str
+    framework: Framework
 
 
 def _find_framework_check(
@@ -182,7 +183,7 @@ def _find_framework_check(
         return None
     registered = Framework.get(framework)
     lookup = registered.find_value_lookup(net)
-    return None if lookup is None else _FrameworkCheck(lookup, registered.name)
+    return None if lookup is None else _FrameworkCheck(lookup, registered)
 
 
 def _read_framework_name(framework: str) -> str:

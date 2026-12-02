@@ -12,7 +12,6 @@ import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
-    Measure,
     Number,
     ParsedConstraint,
     Sense,
@@ -36,6 +35,8 @@ from tz_ps_models import (
     DivisionByZeroError,
     ExpressionMode,
     FloatArray,
+    Framework,
+    Measure,
     NetworkModel,
     RunValuesQuery,
     RunValueTable,
@@ -78,11 +79,13 @@ class VersionValues:
         read_series: SeriesReader,
         read_run_values: RunValuesReader,
         *,
+        framework: Framework,
         is_solved: bool = True,
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
     ) -> None:
+        self.framework = framework
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
         self._metadata = metadata or {}
@@ -242,6 +245,7 @@ def build_version_values(
         len(model.timesteps),
         read_series,
         read_run_values,
+        framework=framework,
         is_solved=is_solved,
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),
@@ -316,7 +320,9 @@ def _build_result(
         return DerivedValueResult(held, None, ConstraintProblem(index, held.name, message))
     try:
         expression = parse_derived_value(held.expression)
-        return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
+        return DerivedValueResult(
+            held, calculate_derived_value(expression, values, values.framework)
+        )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
             index, held.name, refusal.message, refusal.position, refusal.end
@@ -378,10 +384,12 @@ def build_reference_preview(
     try:
         expression = parse_derived_value(reference)
         if mode is ExpressionMode.DERIVED:
-            build_derived_shape(expression, values, framework_name)
+            build_derived_shape(expression, values, values.framework)
         else:
             build_constraint_shape(
-                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0), values
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0),
+                values,
+                values.framework,
             )
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         problem = ConstraintProblem(0, "", refusal.message, refusal.position, refusal.end)
@@ -393,7 +401,7 @@ def build_reference_preview(
     shown = tuple((first.component_type, name) for name in names[:limit])
     cells = None
     if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, framework_name, limit)
+        cells = _build_first_cells(first, names[:limit], values, limit)
     return len(names), shown, cells, None
 
 
@@ -411,7 +419,7 @@ def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) 
 
 
 def _build_first_cells(
-    quantity: Quantity, names: list[str], values: VersionValues, framework_name: str, limit: int
+    quantity: Quantity, names: list[str], values: VersionValues, limit: int
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -427,7 +435,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = calculate_derived_value(quantity, values, framework_name)
+    cells = calculate_derived_value(quantity, values, values.framework)
     weighting = cells.weighting
     return replace(
         cells,

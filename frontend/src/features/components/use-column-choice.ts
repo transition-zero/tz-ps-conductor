@@ -31,129 +31,151 @@ function writeChoice(
 	}
 }
 
-// Set beside the choice once it is made with the outputs in view; the choice itself
-// stays the plain list the old app read.
-const OUTPUTS_SUFFIX = "#outputs";
-
-function readAware(key: string): boolean {
-	try {
-		return localStorage.getItem(key + OUTPUTS_SUFFIX) !== null;
-	} catch {
-		return false;
-	}
-}
-
-function writeAware(key: string, aware: boolean) {
-	try {
-		if (aware) localStorage.setItem(key + OUTPUTS_SUFFIX, "true");
-		else localStorage.removeItem(key + OUTPUTS_SUFFIX);
-	} catch {
-		// As for the choice itself.
-	}
-}
-
 // The old app's solved grid once kept its own choice under this suffix. Its outputs join
 // the type's one choice, and its inputs only where the type had no choice of its own,
 // as the old app merged it.
 const LEGACY_SUFFIX = "#solved";
 
+// An earlier version kept a mark under this suffix beside the choice; nothing reads it.
+const MARK_SUFFIX = "#outputs";
+
 const NONE: ReadonlySet<string> = new Set();
 
-function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
-	let visible = readChoice(key);
+function merge(
+	key: string,
+	visible: ReadonlySet<string> | undefined,
+	outputs: ReadonlySet<string>,
+) {
 	const solved = readChoice(key + LEGACY_SUFFIX);
+	if (solved === undefined) return visible;
+	const merged =
+		visible === undefined
+			? solved
+			: new Set([
+					...visible,
+					...[...solved].filter((name) => outputs.has(name)),
+				]);
+	if (writeChoice(key, merged)) {
+		try {
+			localStorage.removeItem(key + LEGACY_SUFFIX);
+		} catch {
+			// The old key is merged again on the next read.
+		}
+	}
+	return merged;
+}
+
+function read(key: string, outputs: ReadonlySet<string>, known: boolean) {
+	try {
+		localStorage.removeItem(key + MARK_SUFFIX);
+	} catch {
+		// It is left for the next read.
+	}
+	const stored = readChoice(key);
 	// `outputs` holds an expanded member only once the version's output values are in,
 	// so merging earlier would drop one and delete the key. A version no solve wrote
 	// never brings them, and keeps the key.
-	const waiting = solved !== undefined && visible !== undefined && !known;
-	if (solved !== undefined && !waiting) {
-		visible =
-			visible === undefined
-				? solved
-				: new Set([
-						...visible,
-						...[...solved].filter((name) => outputs.has(name)),
-					]);
-		if (writeChoice(key, visible)) {
-			try {
-				localStorage.removeItem(key + LEGACY_SUFFIX);
-			} catch {
-				// The old key is merged again on the next read.
-			}
-		}
-	}
-	// The old app removed a choice and left its mark, so a mark alone counts for nothing.
-	return {
-		key,
-		visible,
-		waiting,
-		aware: visible !== undefined && readAware(key),
-		revealed: NONE,
-	};
+	const waiting =
+		stored !== undefined &&
+		!known &&
+		readChoice(key + LEGACY_SUFFIX) !== undefined;
+	const visible = waiting ? stored : merge(key, stored, outputs);
+	return { key, visible, waiting, revealed: NONE };
 }
 
 export interface OutputColumns {
 	names: ReadonlySet<string>;
 	known: boolean;
-	inView: boolean;
-	defaultsFor: (inputs: ReadonlySet<string>) => readonly string[];
+}
+
+export interface ListedColumns {
+	names: ReadonlySet<string>;
+	identity: ReadonlySet<string>;
+	isResult: (name: string) => boolean;
 }
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
-// always shows. A choice never made with the outputs in view leaves them to their
-// defaults beside the inputs it shows. Choosing undefined goes back to the defaults. A
-// revealed column shows beside the defaults without storing them as a choice the person
-// never made.
+// always shows. Choosing undefined goes back to the defaults. A revealed column shows
+// beside the defaults without storing them as a choice the person never made. The fourth
+// element is the choice as stored, undefined while there is none or it is set aside; the
+// fifth is the choice as stored, set aside or not.
+//
+// Given `listed`, a choice that names an output or statistic the table does not list,
+// and no listed input outside the identity columns, as Results and Statistics store, is
+// set aside for `defaults`. A choice made `exactly`, as a view's, is stored as given.
+// Otherwise one made while the choice is set aside keeps those outputs and statistics,
+// and one left with no listed input outside the identity columns drops them, so it is
+// not set aside again.
 export function useColumnChoice(
 	framework: string,
 	type: string,
 	defaults: ReadonlySet<string>,
 	pinned: ReadonlySet<string>,
 	outputs: OutputColumns,
+	listed?: ListedColumns,
 ) {
 	const key = storageKey(framework, type);
-	const { names, known, inView, defaultsFor } = outputs;
+	const { names, known } = outputs;
 	const [chosen, setChosen] = useState(() => read(key, names, known));
 	let current = chosen;
-	if (chosen.key !== key || (chosen.waiting && known)) {
+	if (chosen.key !== key) {
 		current = read(key, names, known);
+		setChosen(current);
+	} else if (chosen.waiting && known) {
+		// Into the choice held here, which storage may have refused.
+		current = {
+			...chosen,
+			visible: merge(key, chosen.visible, names),
+			waiting: false,
+		};
 		setChosen(current);
 	}
 	const { visible, revealed } = current;
-	// The old app wrote the same key and always listed outputs, so a choice naming one
-	// was made with them in view.
-	const aware =
-		current.aware ||
-		(visible !== undefined && [...visible].some((name) => names.has(name)));
-	const choose = (next: ReadonlySet<string> | undefined) => {
-		const nextAware =
-			next !== undefined && (aware || (inView && names.size > 0));
-		// The outputs in `next` were only added as defaults, and writing them would make
-		// the choice look made with them in view.
-		const kept =
-			next !== undefined && !inView && !aware
-				? new Set([...next].filter((name) => !names.has(name)))
-				: next;
-		writeChoice(key, kept);
-		writeAware(key, nextAware);
+	const unlisted = (columns: ReadonlySet<string> | undefined) =>
+		listed === undefined || columns === undefined
+			? []
+			: [...columns].filter(
+					(name) => !listed.names.has(name) && listed.isResult(name),
+				);
+	const holdsInput = (columns: ReadonlySet<string>) =>
+		listed === undefined ||
+		[...columns].some(
+			(name) => listed.names.has(name) && !listed.identity.has(name),
+		);
+	const setAside =
+		visible !== undefined &&
+		unlisted(visible).length > 0 &&
+		!holdsInput(visible);
+	const choose = (next: ReadonlySet<string> | undefined, exactly = false) => {
+		let kept = next;
+		if (next !== undefined && !exactly && listed !== undefined) {
+			const results = new Set(unlisted(next));
+			kept = !holdsInput(next)
+				? new Set([...next].filter((name) => !results.has(name)))
+				: setAside
+					? new Set([...next, ...unlisted(visible)])
+					: next;
+		}
+		// A waiting old key would add its outputs to the choice made here once they are
+		// known, or come back as the whole choice when none is stored. Where the choice
+		// could not be stored, the old key stays for the one that is.
+		if (writeChoice(key, kept)) writeChoice(key + LEGACY_SUFFIX, undefined);
 		setChosen({
 			key,
 			visible: kept && new Set(kept),
 			waiting: false,
-			aware: nextAware,
 			revealed: NONE,
 		});
 	};
 	const reveal = (column: string) => {
-		if (visible !== undefined) choose(new Set([...visible, column]));
+		if (visible !== undefined && !setAside)
+			choose(new Set([...visible, column]));
 		else setChosen({ ...current, revealed: new Set([...revealed, column]) });
 	};
-	const withPinned = useMemo(() => {
-		if (visible === undefined) {
-			return new Set([...defaults, ...revealed, ...pinned]);
-		}
-		const shown = new Set([...visible, ...revealed, ...pinned]);
-		return aware ? shown : new Set([...shown, ...defaultsFor(shown)]);
-	}, [visible, aware, defaults, revealed, pinned, defaultsFor]);
-	return [withPinned, choose, reveal] as const;
+	const shown = setAside ? undefined : visible;
+	const withPinned = useMemo(
+		() => new Set([...(shown ?? defaults), ...revealed, ...pinned]),
+		[shown, defaults, revealed, pinned],
+	);
+	return [withPinned, choose, reveal, shown, visible] as const;
 }

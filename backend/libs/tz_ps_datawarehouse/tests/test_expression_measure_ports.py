@@ -22,9 +22,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggreg
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
-from tz_ps_expressions import Measure, parse_derived_value
-from tz_ps_models import RUN_VALUES_COLUMNS
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import RUN_VALUES_COLUMNS, Framework, Measure
 from tz_ps_models.expressions import AttributeFacts, Cells, Quantity, Selection
+from tz_ps_pypsa import PyPSAFramework
 
 LINES = ("one", "two")
 
@@ -55,10 +56,17 @@ CAPACITIES = {"one": (10.0, 20.0), "two": (5.0, 5.0)}
 add up to 30 and 10."""
 
 
+_FRAMEWORK = PyPSAFramework()
+
+
 class _Facts:
     @property
     def timestep_count(self) -> int:
         return TIMESTEPS
+
+    @property
+    def framework(self) -> Framework:
+        return _FRAMEWORK
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return None

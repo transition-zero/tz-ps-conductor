@@ -14,10 +14,11 @@ from tz_ps_expressions import (
     Negation,
     Number,
     Operation,
-    find_built_in,
-    find_measure,
+    find_declared,
+    is_measure,
     is_one_name,
 )
+from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
 
 REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
@@ -52,7 +53,7 @@ class UnsupportedPart:
     end: int
 
 
-def find_unsupported_part(expression: Expression) -> UnsupportedPart | None:
+def find_unsupported_part(expression: Expression, framework: Framework) -> UnsupportedPart | None:
     """The first part of ``expression`` that one aggregate cannot answer, or None where it
     answers the whole formula as one number.
 
@@ -79,8 +80,8 @@ def find_unsupported_part(expression: Expression) -> UnsupportedPart | None:
     if expression.function == _MEAN and isinstance(
         held, Comparison | LogicalOperation | LogicalNot
     ):
-        return _find_unsupported_condition(held)
-    return _find_unsupported_operand(held)
+        return _find_unsupported_condition(held, framework)
+    return _find_unsupported_operand(held, framework)
 
 
 def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
@@ -118,18 +119,20 @@ def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
     return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
 
 
-def _find_unsupported_operand(node: Expression) -> UnsupportedPart | None:
+def _find_unsupported_operand(node: Expression, framework: Framework) -> UnsupportedPart | None:
     match node:
         case Number():
             return None
         case Quantity() | Selection():
             return _find_unsupported_reference(node)
         case Negation(operand=operand):
-            return _find_unsupported_operand(operand)
+            return _find_unsupported_operand(operand, framework)
         case Operation():
-            return _find_unsupported_operand(node.left) or _find_unsupported_operand(node.right)
+            return _find_unsupported_operand(node.left, framework) or _find_unsupported_operand(
+                node.right, framework
+            )
         case Call():
-            return _find_unsupported_call(node)
+            return _find_unsupported_call(node, framework)
         case Comparison() | LogicalOperation() | LogicalNot():
             return _build_part(
                 f"a condition counted as a value, as a mean counts one, {_NOT_YET}", node
@@ -164,55 +167,67 @@ def _find_unsupported_selection(node: Call) -> UnsupportedPart | None:
     return None
 
 
-def _find_unsupported_call(node: Call) -> UnsupportedPart | None:
-    if find_measure(node.function) is not None:
+def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart | None:
+    if is_measure(framework, node.function):
         return _find_unsupported_selection(node)
     if node.function == _WHERE:
-        return _find_unsupported_where(node)
+        return _find_unsupported_where(node, framework)
     if node.function in _NESTED_FUNCTIONS:
-        return _find_unsupported_argument(node)
-    return _build_part(_build_reason(node.function), node)
+        return _find_unsupported_argument(node, framework)
+    return _build_part(_build_reason(node.function, framework), node)
 
 
-def _find_unsupported_where(node: Call) -> UnsupportedPart | None:
+def _find_unsupported_where(node: Call, framework: Framework) -> UnsupportedPart | None:
     if len(node.arguments) > _WHERE_ARGUMENTS:
         return _build_part(f"a where with its own otherwise value, {_NOT_YET}", node)
     condition = node.arguments[0]
     if not isinstance(condition, Comparison | LogicalOperation | LogicalNot):
         return _build_part("the first value of a where must be a condition", condition)
-    return _find_unsupported_condition(condition) or _find_unsupported_operand(node.arguments[1])
+    return _find_unsupported_condition(condition, framework) or _find_unsupported_operand(
+        node.arguments[1], framework
+    )
 
 
-def _find_unsupported_condition(node: Condition) -> UnsupportedPart | None:
+def _find_unsupported_condition(node: Condition, framework: Framework) -> UnsupportedPart | None:
     if isinstance(node, Comparison):
-        return _find_unsupported_operand(node.left) or _find_unsupported_operand(node.right)
+        return _find_unsupported_operand(node.left, framework) or _find_unsupported_operand(
+            node.right, framework
+        )
     if isinstance(node, LogicalNot):
-        return _find_unsupported_joined(node.operand)
-    return _find_unsupported_joined(node.left) or _find_unsupported_joined(node.right)
+        return _find_unsupported_joined(node.operand, framework)
+    return _find_unsupported_joined(node.left, framework) or _find_unsupported_joined(
+        node.right, framework
+    )
 
 
-def _find_unsupported_joined(node: Expression) -> UnsupportedPart | None:
+def _find_unsupported_joined(node: Expression, framework: Framework) -> UnsupportedPart | None:
     """``and``, ``or`` and ``not`` join conditions here, never a bare number, so the SQL
     stays boolean and never has to read a number as true or false."""
     if not isinstance(node, Comparison | LogicalOperation | LogicalNot):
         return _build_part(f"and, or and not join conditions alone, {_NOT_YET}", node)
-    return _find_unsupported_condition(node)
+    return _find_unsupported_condition(node, framework)
 
 
-def _build_reason(function: str) -> str:
-    if find_built_in(function) is not None:
+def _build_reason(function: str, framework: Framework) -> str:
+    if _is_built_in(framework, function):
         return f"{function} is worked out from other values, {_NOT_YET}"
     if function in _INNER_REDUCTIONS:
         return f"a {function} inside a formula answers after its own reduction, {_NOT_YET}"
     return f"{function} is not compiled yet"
 
 
-def _find_unsupported_argument(node: Call) -> UnsupportedPart | None:
+def _is_built_in(framework: Framework, function: str) -> bool:
+    """A built-in is declared but is not a measure: the framework works it out from the
+    measures it reads."""
+    return find_declared(framework, function) is not None and not is_measure(framework, function)
+
+
+def _find_unsupported_argument(node: Call, framework: Framework) -> UnsupportedPart | None:
     return next(
         (
             found
             for argument in node.arguments
-            if (found := _find_unsupported_operand(argument)) is not None
+            if (found := _find_unsupported_operand(argument, framework)) is not None
         ),
         None,
     )

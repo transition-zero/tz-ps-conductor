@@ -26,11 +26,11 @@ from tz_ps_expressions import (
     Operator,
     ValueSource,
     calculate_hours,
-    find_measure,
+    find_declared,
     find_solved_attribute,
     iterate_references,
 )
-from tz_ps_expressions.measures import CURRENCY
+from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
 
 from tz_ps_expression_sql._subset import UnsupportedPart, find_unsupported_part
@@ -60,6 +60,11 @@ class AggregateFacts(ValueSource, Protocol):
 
     @property
     def timestep_count(self) -> int: ...
+
+    @property
+    def framework(self) -> Framework:
+        """Which measures and built-ins the formula's calls name."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -188,7 +193,7 @@ def build_aggregate_plan(
     The caller has already parsed and checked the formula, so a plan assumes the shapes
     the check allows and refuses only what it cannot run in storage.
     """
-    refusal = find_unsupported_part(expression)
+    refusal = find_unsupported_part(expression, facts.framework)
     if refusal is not None:
         return refusal
     assert isinstance(expression, Call)
@@ -385,7 +390,7 @@ class _Walk:
         )
 
     def _build_measure(self, node: Call) -> _Built:
-        measure = find_measure(node.function)
+        measure = find_declared(self.facts.framework, node.function)
         assert measure is not None, "the subset refuses every other function"
         selection = node.arguments[0]
         assert isinstance(selection, Selection), "the subset refuses a measure without one"
@@ -401,7 +406,7 @@ class _Walk:
         )
         if not measure.is_over_time:
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        name = OBJECTIVE_WEIGHTING if measure.unit == CURRENCY else self._read_energy_weighting()
+        name = OBJECTIVE_WEIGHTING if measure.is_money else self._read_energy_weighting()
         return _Built(alias, _ENERGY_HOURS, name, has_time=True, aliases=frozenset({alias}))
 
     def _build_quantity(self, node: Quantity) -> _Built:

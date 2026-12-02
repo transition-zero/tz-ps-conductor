@@ -165,8 +165,9 @@ def _copy_with_metadata(
 ) -> None:
     """A measure computed is no longer failed, so its failure is dropped."""
     columns = ", ".join(RUN_VALUES_COLUMNS)
+    # "application_version" names the retry key, so the entries already stored still read.
     failed = {
-        measure: {"reason": failure.reason, "application_version": failure.application_version}
+        measure: {"reason": failure.reason, "application_version": failure.retry_key}
         for measure, failure in sorted(failures.items())
         if measure not in computed
     }

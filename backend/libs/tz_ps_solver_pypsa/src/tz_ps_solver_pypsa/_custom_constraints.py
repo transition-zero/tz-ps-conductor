@@ -30,6 +30,7 @@ from tz_ps_models import (
     build_global_constraint_not_applied_key,
 )
 from tz_ps_ports import SolveError
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.network_lookup import NetworkLookup
 
 from tz_ps_solver_pypsa._constraint_cells import (
@@ -97,12 +98,16 @@ def compile_constraints(
 ) -> CompiledConstraints:
     """Raises ``SolveError`` (``INVALID``) for a constraint the check refuses on this
     network."""
+    framework = PyPSAFramework()
     return CompiledConstraints(
-        NetworkLookup(model), tuple(_compile(model, constraint) for constraint in constraints)
+        NetworkLookup(model),
+        tuple(_compile(model, constraint, framework) for constraint in constraints),
     )
 
 
-def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConstraint:
+def _compile(
+    model: NetworkModel, constraint: CustomConstraint, framework: PyPSAFramework
+) -> CompiledConstraint:
     try:
         parsed = parse_constraint(constraint.expression)
     except ConstraintSyntaxError as refusal:
@@ -112,7 +117,9 @@ def _compile(model: NetworkModel, constraint: CustomConstraint) -> CompiledConst
         ) from refusal
     errors = [
         problem.message
-        for problem in list_form_problems(parsed, NetworkLookup.build_without_series(model))
+        for problem in list_form_problems(
+            parsed, NetworkLookup.build_without_series(model), framework
+        )
         if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:

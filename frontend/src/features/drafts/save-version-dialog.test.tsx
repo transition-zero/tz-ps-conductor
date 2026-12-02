@@ -2426,7 +2426,7 @@ async function openSeriesSave() {
 // the accessibility tree until it closes.
 async function expectReapply() {
 	const reapply = await screen.findByRole("dialog", {
-		name: "Re-apply your changes on v4",
+		name: "Move your changes to v4",
 	});
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -2435,7 +2435,7 @@ async function expectReapply() {
 		within(reapply).getByRole("button", { name: "Cancel" }),
 	);
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
+		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -2700,7 +2700,7 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 		initialLocation: `${NETWORK}/components/generators`,
 	});
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
+		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Save version" })).toBeNull();
 
@@ -2709,7 +2709,7 @@ test("a draft whose parts rest on different versions shows stale, and ⌘S opens
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v3" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v3" }),
 	).toBeVisible();
 	expect(batches).toEqual([]);
 	expect(await stored()).toMatchObject({ seriesBaseVersion: "v6" });
@@ -3424,7 +3424,7 @@ test("a save refused as stale opens Re-apply while the network is still read aga
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),

@@ -1,37 +1,31 @@
 name: Backend
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - "backend/**"
-      - "!backend/**/*.md"
-      - "contracts/**"
-      # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
-      - "docs/examples/**"
-      - "!docs/examples/**/*.md"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/backend-tests.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review, labeled]
-    paths:
-      - "backend/**"
-      - "!backend/**/*.md"
-      - "contracts/**"
-      - "docs/examples/**"
-      - "!docs/examples/**/*.md"
-      - ".github/workflows/backend.yml"
-      - ".github/workflows/backend-tests.yml"
+  # backend-main.yml holds the push to main and its paths; ci.yml calls this for a PR.
+  workflow_call:
 
+# A PR reaches this through ci.yml, which calls it when the PR touches backend-main.yml's
+# paths; a push to main reaches it through backend-main.yml. Neither caller grants more
+# than `contents: read`, and a called workflow cannot ask for more than its caller grants,
+# so a job that needs more belongs in the caller.
+#
 # A PR runs the backend's tests on Linux with the floor Python alone; the nightly runs
 # them on Windows, macOS and every Python requires-python admits, before it releases.
 # A PR labelled `macos` or `windows`, from this repository and not a fork, also runs the
-# tests on GitHub's macOS runner or on Windows, but only if it touches the paths above: they
-# filter `labeled` too. `labeled` fires for every label, so each other job skips a
-# `labeled` run and only the leg the label names acts on it.
+# tests on GitHub's macOS runner or on Windows. ci.yml runs every needed suite again when
+# a label is added, so such a run here is a full run: one that ran only the label's job
+# would let `tests` pass on a commit whose full run failed.
+#
+# A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when it
+# changes what they test, or, for the first two, when it is labelled `postgresql` or
+# `calliope`; the `changes` job decides, through backend/ci_scripts/ci_areas.py. A push
+# to main runs everything.
+#
+# No concurrency group: in a called workflow, `github.workflow` and `github.event` are the
+# caller's, and each caller cancels its own superseded runs.
 
 # Every `run` step executes inside backend/. Note this does NOT affect `uses:`
-# actions (e.g. the sticky-comment step below), whose paths stay repo-relative.
+# actions, whose paths stay repo-relative.
 defaults:
   run:
     working-directory: backend
@@ -64,6 +58,46 @@ jobs:
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
+  # `tests` and `drift` need this job, so a draft onto a feature branch runs neither.
+  changes:
+    if: >-
+      github.event_name != 'pull_request'
+      || !github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      common: ${{ steps.choose.outputs.common }}
+      postgresql: ${{ steps.choose.outputs.postgresql }}
+      calliope: ${{ steps.choose.outputs.calliope }}
+      pypsa_drift: ${{ steps.choose.outputs.pypsa_drift }}
+      calliope_drift: ${{ steps.choose.outputs.calliope_drift }}
+      grammar_drift: ${{ steps.choose.outputs.grammar_drift }}
+    steps:
+      # A PR checks out the merge commit, whose first parent is the base, so the two
+      # commits are enough to diff the PR's changes. `--no-renames` lists a moved file's
+      # old path too, so a file moved out of an area still runs that area's jobs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # `shell: bash` adds pipefail, so a failed diff cannot select nothing and pass.
+      - name: Choose the jobs this run needs
+        id: choose
+        working-directory: .
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: |
+          if [[ $EVENT == pull_request ]]; then
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD
+          fi | python3 backend/ci_scripts/ci_areas.py --event "$EVENT" --labels "$LABELS" \
+            | tee -a "$GITHUB_OUTPUT"
+
   # Linux on the floor Python, the one leg that runs the Calliope tests too. Windows,
   # macOS and every newer Python run nightly, before the nightly release
   # (nightly-release.yml).
@@ -72,8 +106,10 @@ jobs:
       (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
-    needs: versions
+      && (needs.changes.outputs.common == 'true'
+      || needs.changes.outputs.postgresql == 'true'
+      || needs.changes.outputs.calliope == 'true')
+    needs: [versions, changes]
     permissions:
       contents: read
     uses: ./.github/workflows/backend-tests.yml
@@ -81,6 +117,9 @@ jobs:
       os: ubuntu-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
       calliope_python: ${{ needs.versions.outputs.version }}
+      common: ${{ needs.changes.outputs.common == 'true' }}
+      postgresql: ${{ needs.changes.outputs.postgresql == 'true' }}
+      calliope: ${{ needs.changes.outputs.calliope == 'true' }}
 
   # A PR labelled `windows` also runs the tests on Windows, on the floor Python and
   # without Calliope.
@@ -89,7 +128,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'windows')
-      && (github.event.action != 'labeled' || github.event.label.name == 'windows')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -107,7 +145,6 @@ jobs:
       github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && contains(github.event.pull_request.labels.*.name, 'macos')
-      && (github.event.action != 'labeled' || github.event.label.name == 'macos')
       && (!github.event.pull_request.draft || github.event.pull_request.base.ref == 'main')
     needs: versions
     permissions:
@@ -117,142 +154,30 @@ jobs:
       os: macos-15
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
-  # No `if` on this job, on `versions`, or on the registry-check step, including
-  # the draft guard the other jobs carry: tests/test_generate_registry.py pins all
-  # three, so this check cannot be switched off while still reading as declared.
-  # `versions` counts because a job whose `needs` is skipped is skipped with it.
-  pypsa-registry-drift:
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The narrowing check reads the previous registry artefact out of git, and a
-      # default checkout has no origin/main to read it from - so the check would
-      # skip on every run. Only main's tip is fetched: a shallow commit still
-      # carries its whole tree, and the cost does not grow with the history.
-      - name: Fetch the tip of main to compare against
-        run: git fetch --depth=1 origin main:refs/remotes/origin/main
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.version }}
-        run: uv python install ${{ needs.versions.outputs.version }}
-
-      # The generator reads the pinned version out of pyproject.toml and downloads
-      # PyPSA's component CSVs; it never imports PyPSA, so nothing here needs the
-      # `registry` dependency-group installed.
-      - name: Check the vendored PyPSA registry matches its pinned source
-        run: make registry-check
-
-      # tests/test_release_manifest.py pins this step, its job and `versions` free
-      # of an `if`, as the registry test does for the step above.
-      - name: Check the release manifest matches the workspace members
-        run: make release-manifest-check
-
-      # The narrowing check reads the registry vocabulary to tell a required
-      # attribute with no default from one with, so unlike the drift check above
-      # it needs the workspace member installed. The `registry` group stays out:
-      # that is the generator's download dependencies, which neither check imports.
-      - name: Sync the workspace the narrowing check reads
-        run: uv sync --locked --all-packages --no-group registry --no-group calliope-registry
-
-      # A registry bump that makes an attribute accept less than before leaves
-      # stored networks unreadable, so it stops here rather than being reviewed
-      # as a regenerated diff.
-      - name: Check no registry attribute narrowed
-        # --require-baseline so an unreachable base ref fails the step rather than
-        # skipping: a gate that switches itself off reads as a pass.
-        run: make registry-narrowing-check NARROWING_ARGS=--require-baseline
-
-  # No `if` on this job, on `versions`, or on either check step:
-  # tests/test_generate_calliope_registry.py pins all three, as the PyPSA job's are.
-  calliope-registry-drift:
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # The narrowing check reads the previous artefact out of git.
-      - name: Fetch the tip of main to compare against
-        run: git fetch --depth=1 origin main:refs/remotes/origin/main
-
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.version }}
-        run: uv python install ${{ needs.versions.outputs.version }}
-
-      # Unlike the PyPSA generator, both scripts import tz_ps_calliope: the generator
-      # parses the maths with its YAML loader and the narrowing check with its parser.
-      - name: Sync the workspace both checks read
-        run: uv sync --locked --all-packages --no-group registry --no-group calliope-registry
-
-      - name: Check the vendored Calliope registry matches its pinned source
-        run: make calliope-registry-check
-
-      - name: Check no Calliope parameter or lookup narrowed
-        run: make calliope-registry-narrowing-check NARROWING_ARGS=--require-baseline
-
-  # The Python parser is generated from contracts/grammar/Expression.g4 by the ANTLR tool,
-  # which needs Java. The make target fetches the tool jar and checks its checksum.
-  grammar-drift:
+  drift:
     if: >-
-      (github.event_name != 'pull_request'
+      github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
-    needs: versions
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+      || github.event.pull_request.base.ref == 'main'
+    needs: [versions, changes]
     permissions:
       contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+    uses: ./.github/workflows/backend-drift.yml
+    with:
+      python: ${{ needs.versions.outputs.version }}
+      pypsa: ${{ needs.changes.outputs.pypsa_drift == 'true' }}
+      calliope: ${{ needs.changes.outputs.calliope_drift == 'true' }}
+      grammar: ${{ needs.changes.outputs.grammar_drift == 'true' }}
 
-      - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
-        with:
-          enable-cache: true
-          cache-dependency-glob: backend/uv.lock
-
-      - name: Set up Python ${{ needs.versions.outputs.version }}
-        run: uv python install ${{ needs.versions.outputs.version }}
-
-      - name: Set up Java
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "21"
-
-      - name: Check the generated parser matches the grammar
-        run: make grammar-check
-
+  # A PR's report is built and posted by maintainability.yml: a called workflow cannot
+  # hold pull-requests: write when its caller does not.
   maintainability:
-    if: >-
-      (github.event_name != 'pull_request'
-      || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main')
-      && github.event.action != 'labeled'
+    if: github.event_name == 'push'
     needs: versions
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -270,11 +195,3 @@ jobs:
 
       - name: Build maintainability report
         run: make maintainability
-
-      - name: Post sticky PR comment
-        # Only on PRs — there is no PR to comment on for push-to-main runs.
-        if: always() && github.event_name == 'pull_request'
-        uses: marocchino/sticky-pull-request-comment@5770ad5eb8f42dd2c4f34da00c94c5381e49af88 # v2
-        with:
-          header: backend-maintainability-report
-          path: backend/maintainability_report.md

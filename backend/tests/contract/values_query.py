@@ -17,6 +17,7 @@ from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import calculate_derived_value
 from tz_ps_models import (
     Aggregate,
+    BuiltIn,
     FilterCondition,
     NetworkKey,
     ObjectKey,
@@ -28,6 +29,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells, FilterOperator
 from tz_ps_ports import NetworkHandover
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
@@ -676,6 +678,36 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 
 
 @pytest.mark.parametrize(
+    ("expression", "grids_over_time"),
+    [
+        pytest.param("curtailment(Generator)", 2, id="a-formula"),
+        pytest.param("capacity_factor(Generator)", 1, id="a-generic-built-in"),
+    ],
+)
+def test_a_built_in_is_counted_by_each_value_its_formula_reads(
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+    grids_over_time: int,
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    # Each reads one capacity besides its grids over time.
+    count = generators * (grids_over_time * snapshots + 1)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
+
+    # Act
+    held = _query(client, {"expression": expression})
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
+    refused = _query(client, {"expression": expression})
+
+    # Assert
+    assert held.status_code == 200, held.text
+    _assert_problem(refused, 422, "query-too-large")
+
+
+@pytest.mark.parametrize(
     ("built_in", "unit"),
     [("curtailment", "MWh"), ("capacity_factor", "p.u."), ("market_value", "currency/MWh")],
 )
@@ -754,6 +786,122 @@ def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
 
     # Act
     response = _query(client, {"expression": "mean(opex(Generator))"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def _declare_own(monkeypatch: pytest.MonkeyPatch, formula: str) -> None:
+    own = BuiltIn(
+        name="own",
+        description="A built-in of the test's own.",
+        unit="p.u.",
+        formula=formula,
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (own,)))
+
+
+def test_a_built_in_that_reads_only_inputs_answers_on_an_unsolved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.p_max_pu")
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.p_max_pu"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert _series(response.json()) == _series(inline.json())
+
+
+def test_what_the_network_shows_about_a_built_in_s_formula_is_refused_on_the_call(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.ramp_limit_up")
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.ramp_limit_up"})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    (written,) = _assert_problem(inline, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (written["message"], 4)
+
+
+def test_a_built_in_over_a_type_the_network_holds_none_of_reports_nothing(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": "curtailment()"}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["problems"] == []
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        pytest.param("supply({components})", id="a-measure"),
+        pytest.param("{components}.p_nom_opt", id="a-solved-attribute"),
+    ],
+)
+def test_a_built_in_that_reads_a_result_needs_a_solved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, formula: str
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, formula)
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+
+    # Assert
+    _assert_problem(response, 409, "network-not-solved")
+
+
+def test_a_misspelt_filter_in_a_built_in_s_formula_refuses_the_call_as_not_yet(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, '{components}[carier="gas"].p_max_pu')
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (
+        "`own` can't be used in a derived value yet.",
+        4,
+    )
+
+
+def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    operating_cost = BuiltIn(
+        name="operating_cost",
+        description="Each component's opex, under a name of its own.",
+        unit="currency",
+        formula="opex({components})",
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (operating_cost,)))
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+
+    # Act
+    response = _query(client, {"expression": "mean(operating_cost(Generator), over=time)"})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")

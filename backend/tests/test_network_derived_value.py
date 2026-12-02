@@ -5,10 +5,14 @@ from typing import Any, Final
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_expressions import (
-    parse_derived_value,
+from tz_ps_expressions import parse_derived_value
+from tz_ps_models import (
+    ConstraintCheckError,
+    ConstraintSyntaxError,
+    DerivedValue,
+    Framework,
+    NetworkModel,
 )
-from tz_ps_models import ConstraintCheckError, ConstraintSyntaxError, DerivedValue, Framework
 from tz_ps_models.expressions import Cells
 from tz_ps_testing.handover_keys import build_handover_keys, build_handover_keys_with_run_values
 
@@ -225,7 +229,9 @@ def test_an_unknown_attribute_is_not_read_as_a_result() -> None:
     assert values is not None
 
     # Act
-    is_result = has_result_reference(parse_derived_value("sum(Generator.p_nmo)"), values)
+    is_result = has_result_reference(
+        parse_derived_value("sum(Generator.p_nmo)"), values, values.framework
+    )
 
     # Assert
     assert is_result is False
@@ -276,3 +282,17 @@ def test_calculate_derived_value_refuses_a_filter_on_an_attribute_held_per_times
     # Act and assert
     with pytest.raises(ConstraintCheckError, match="`p_max_pu` can hold a value per timestep"):
         solved_wind_network.calculate_derived_value("sum(Generator[p_max_pu > 0.5].p_nom)")
+
+
+def test_a_network_on_a_framework_this_host_lacks_has_its_measures_left_unchecked(
+    unregister_framework: Callable[[str], None],
+) -> None:
+    # Arrange
+    unregister_framework("Calliope")
+    held = DerivedValue(name="generated", expression="sum(supply(TechNode))")
+    network = Network.parse_model(
+        NetworkModel(name="n", framework_name="Calliope", derived_values=(held,))
+    )
+
+    # Act
+    network.validate()
