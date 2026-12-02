@@ -70,7 +70,7 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
             return mcp_config
         raise AssertionError(config_type)
 
-    def capture(*, allowed_origins: object, serves_mcp: object) -> None:
+    def capture(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
         seen.append(serves_mcp)
         raise RuntimeError("stop")
 
@@ -495,6 +495,31 @@ def test_serve_allows_the_configured_origins(
     assert response.headers["access-control-allow-origin"] == origin
 
 
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_refuses_another_host_and_a_write_from_another_site(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    served: list[Any] = []
+
+    def _capture(server: uvicorn.Server) -> None:
+        served.append(server.config.app)
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", _capture)
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    client = TestClient(served[0], base_url="http://127.0.0.1:8080")
+    rebound = client.get("/api/projects", headers={"Host": "evil.example"})
+    cross_site = client.post(
+        "/api/projects", json={"name": "a"}, headers={"Origin": "https://evil.example"}
+    )
+    assert (rebound.status_code, cross_site.status_code) == (421, 403)
+
+
 class _Process(NamedTuple):
     process: subprocess.Popen[bytes]
     stdout: Path
@@ -821,7 +846,7 @@ def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    def _refuse(*, allowed_origins: object, serves_mcp: object) -> None:
+    def _refuse(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
         raise RuntimeError("no app today")
 
     monkeypatch.setattr(app_main, "build_app", _refuse)

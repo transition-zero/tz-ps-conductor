@@ -25,8 +25,9 @@ ENV UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never
 WORKDIR /src
 COPY backend backend
-# The staged release project takes a copy of each, so the wheel carries both.
+# The staged release project takes a copy of each, so the wheel carries them all.
 COPY LICENSE NOTICE ./
+COPY LICENSES/MIT.txt LICENSES/MIT.txt
 COPY --from=frontend /src/backend/libs/tz_ps_app/src/tz_ps_app/static backend/libs/tz_ps_app/src/tz_ps_app/static
 # `make release` reaches the backend through `uv run`, which would rewrite a stale lock
 # rather than fail on it.
@@ -70,6 +71,12 @@ RUN extra=""; \
     && rm -rf /tmp/dist
 COPY deploy /app/deploy
 COPY LICENSE NOTICE /app/
+# Read from the environment just installed, so it lists what this DATABASE variant holds.
+RUN --mount=type=bind,source=backend/ci_scripts,target=/tmp/ci_scripts \
+    --mount=type=bind,from=frontend,source=/src/frontend/dist,target=/tmp/frontend \
+    python -I /tmp/ci_scripts/write_third_party_notices.py \
+        --output /app/THIRD_PARTY_NOTICES.txt \
+        --include /tmp/frontend/THIRD_PARTY_NOTICES.txt
 ENV TZ_PS_CONDUCTOR_CONFIG=/app/deploy/config.${DATABASE}.json \
     PYTHONUNBUFFERED=1
 VOLUME ["/data"]

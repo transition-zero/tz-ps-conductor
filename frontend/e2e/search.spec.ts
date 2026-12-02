@@ -106,6 +106,32 @@ test("⌘K from a text field on a network's Map tab opens the palette, Esc retur
 	await expect(page).toHaveURL(new RegExp(`${other.path}$`));
 });
 
+test("clicking a component found from ⌘K opens its type's table with its name cell keeping focus after the palette closes", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { path } = await network(request, "High wind 2030");
+	// On the table already, the grid focuses the cell before the palette finishes closing.
+	await page.goto(`${path}/components/buses`);
+	await expect(page.getByRole("grid")).toBeVisible();
+	await bar(page).getByRole("button", { name: "Search" }).click();
+	await palette(page).getByRole("combobox", { name: "Search" }).fill("North");
+
+	// Act
+	await palette(page)
+		.getByRole("group", { name: "Components" })
+		.getByRole("option", { name: /North/ })
+		.click();
+
+	// Assert
+	await expect(palette(page)).toBeHidden();
+	await expect(page).toHaveURL(/\/components\/buses$/);
+	const focused = page.locator(":focus");
+	await expect(focused).toHaveAttribute("col-id", "name");
+	await expect(focused).toContainText("North");
+});
+
 test("the networks opened last show under Recent, newest first, and one deleted elsewhere drops out on the next open", async ({
 	page,
 	request,

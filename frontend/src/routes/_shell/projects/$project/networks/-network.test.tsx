@@ -171,21 +171,21 @@ afterEach(() => {
 
 test("under a base path, the current version's id redirects to the tab under the base path", async () => {
 	// Arrange
-	vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+	vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `/tz-ps-composer${NETWORK}/versions/v2/components/buses?x=1#rows`,
+		initialLocation: `/tz-ps-conductor${NETWORK}/versions/v2/components/buses?x=1#rows`,
 	});
 
 	// Assert
 	expect(await screen.findByRole("heading", { name: "Buses" })).toBeVisible();
 	expect(router.history.location.href).toBe(
-		`/tz-ps-composer${NETWORK}/components/buses?x=1#rows`,
+		`/tz-ps-conductor${NETWORK}/components/buses?x=1#rows`,
 	);
 	expect(tabs().getByRole("link", { name: "Map" })).toHaveAttribute(
 		"href",
-		`/tz-ps-composer${NETWORK}/map`,
+		`/tz-ps-conductor${NETWORK}/map`,
 	);
 });
 

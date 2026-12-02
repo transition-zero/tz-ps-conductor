@@ -1,8 +1,8 @@
 ## Conductor
 
-[![Backend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/backend.yml?query=branch%3Amain)
-[![Frontend](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/frontend.yml?query=branch%3Amain)
-[![Lint](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-composer/actions/workflows/lint.yml?query=branch%3Amain)
+[![Backend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/backend-main.yml?query=branch%3Amain)
+[![Frontend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml?query=branch%3Amain)
+[![Lint](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml?query=branch%3Amain)
 
 A data warehouse and orchestration platform for energy-modelling. It allows creating and editing
 networks as well as running the model optimisation and analysing the results. Networks and results
@@ -37,8 +37,8 @@ and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. In
 it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
 
 ```bash
-gh release list --repo transition-zero/tz-ps-composer          # the versions
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.whl'
+gh release list --repo transition-zero/tz-ps-conductor          # the versions
+gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.whl'
 uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
@@ -122,7 +122,7 @@ kept. A nightly is never the repository's latest release, and installs from its 
 example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
-gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-composer --pattern '*.whl'
+gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-conductor --pattern '*.whl'
 uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
@@ -172,13 +172,13 @@ data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
-Download one from the [Releases page](https://github.com/transition-zero/tz-ps-composer/releases)
+Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases)
 while signed in to GitHub, or with the GitHub CLI after `gh auth login`:
 
 ```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.exe'       # Windows
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.dmg'       # macOS
-gh release download vX.Y.Z --repo transition-zero/tz-ps-composer --pattern '*.AppImage'  # Linux
+gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.exe'       # Windows
+gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.dmg'       # macOS
+gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.AppImage'  # Linux
 ```
 
 - **Windows.** Run the `.exe`. It installs for your user only, with no administrator
@@ -276,8 +276,8 @@ TruffleHog, the HiGHS solver) is fetched by `make install` or on first use.
 ### Getting started
 
 ```bash
-git clone https://github.com/transition-zero/tz-ps-composer.git
-cd tz-ps-composer
+git clone https://github.com/transition-zero/tz-ps-conductor.git
+cd tz-ps-conductor
 
 make install    # set up both sides
 make dev        # both dev servers; open http://localhost:5173
@@ -433,6 +433,24 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
   report a problem.
 - [`SECURITY.md`](SECURITY.md) — how to report a vulnerability, and what is in scope.
 - [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE) — Apache 2.0, and the copyright notice.
+
+## Licence
+
+Conductor is licensed under Apache-2.0. Some examples, test data and generated files are
+adapted from other projects under their own licences:
+
+- the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
+- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
+  Renewables.ninja and Calliope. Two Renewables.ninja series there are for
+  non-commercial use only (CC-BY-NC-4.0);
+- the generated PyPSA registry and models in `backend/libs/tz_ps_pypsa/`, from PyPSA
+  under MIT, and the generated Calliope registry in `backend/libs/tz_ps_calliope/`, from
+  Calliope under Apache-2.0. [`NOTICE`](NOTICE) credits both.
+
+[`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
+know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
+settled have no entry in `REUSE.toml`; #2832 tracks them. The README in each of those
+folders names the source of each file and what we changed.
 
 ## Continuous integration
 

@@ -1242,10 +1242,9 @@ test("Copy is on offer over a constraint's cell", async () => {
 
 	// Assert
 	const menu = within(await screen.findByRole("menu"));
-	expect(menu.getByRole("menuitem", { name: /^Copy/ })).not.toHaveAttribute(
-		"aria-disabled",
-		"true",
-	);
+	expect(
+		menu.getByRole("menuitem", { name: /^Copy(?! with)/ }),
+	).not.toHaveAttribute("aria-disabled", "true");
 	expect(menu.getByRole("menuitem", { name: /^Paste/ })).toHaveAttribute(
 		"aria-disabled",
 		"true",

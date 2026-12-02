@@ -112,23 +112,35 @@ function write(
 	});
 }
 
+/**
+ * On an `earlier` version the change never writes the filter: it keeps the one saved,
+ * and a card with rows keeps its component type, as those rows cannot change.
+ */
 export function updateChart(
 	owner: Owner,
 	id: string,
 	change: Partial<ChartSettings>,
+	earlier = false,
 ) {
 	write(owner, (charts) =>
 		charts.map((chart) =>
 			chart.id !== id
 				? chart
-				: {
-						...chart,
-						...change,
-						...(change.componentType !== undefined &&
-							change.componentType !== chart.componentType && {
-								filter: NO_FILTER,
-							}),
-					},
+				: earlier
+					? chart.filter.conditions.length > 0 &&
+						change.componentType !== undefined &&
+						change.componentType !== chart.componentType
+						? chart
+						: { ...chart, ...change, filter: chart.filter }
+					: {
+							...chart,
+							...change,
+							...(change.filter === undefined &&
+								change.componentType !== undefined &&
+								change.componentType !== chart.componentType && {
+									filter: NO_FILTER,
+								}),
+						},
 		),
 	);
 }
@@ -138,7 +150,7 @@ const BLANK: Omit<ChartSettings, "id"> = {
 	result: false,
 	componentType: "",
 	value: null,
-	x: "component",
+	x: "",
 	colour: null,
 	facet: null,
 	aggregate: "sum",
@@ -203,12 +215,17 @@ export function restoreDefaultCharts(owner: Owner) {
 	]);
 }
 
-/** Puts a default chart's options and long x axis back; its width stays. */
-export function resetChart(owner: Owner, id: string) {
+/**
+ * Puts a default chart's options, long x axis and filter back; its width stays. On an
+ * `earlier` version a card with filter rows stays as it is, as those rows cannot change.
+ */
+export function resetChart(owner: Owner, id: string, earlier = false) {
 	write(owner, (charts) =>
 		charts.map((chart) => {
 			const preset = DEFAULT_CHARTS.find(({ id }) => id === chart.preset);
-			return chart.id === id && preset
+			return chart.id === id &&
+				preset &&
+				!(earlier && chart.filter.conditions.length > 0)
 				? { ...preset, id: chart.id, width: chart.width }
 				: chart;
 		}),
@@ -231,5 +248,22 @@ export function moveProjectChartLists(from: string, to: string) {
 		const networks = own(lists, from);
 		const { [from]: _, [to]: __, ...rest } = lists;
 		return networks ? { ...rest, [to]: networks } : rest;
+	});
+}
+
+export function forgetChartList(project: string, name: string) {
+	save((lists) => {
+		const networks = own(lists, project);
+		if (!networks || !own(networks, name)) return lists;
+		const { [name]: _, ...rest } = networks;
+		return { ...lists, [project]: rest };
+	});
+}
+
+export function forgetProjectChartLists(project: string) {
+	save((lists) => {
+		if (!own(lists, project)) return lists;
+		const { [project]: _, ...rest } = lists;
+		return rest;
 	});
 }

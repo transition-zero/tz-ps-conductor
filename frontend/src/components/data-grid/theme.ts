@@ -21,7 +21,7 @@ const overrides = createPart({
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-container { order: 4; }
 .ag-cell-label-container:has(.column-header-end) .ag-sort-indicator-icon:not(.ag-hidden) { margin-inline-start: 6px; }
 .ag-overlay-wrapper > .ag-react-container { width: 100%; }
-.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible) { border-color: transparent; }
+.ag-cell.ag-cell-focus:not(.ag-cell-range-selected):not(:focus-visible):not([data-revealed] *) { border-color: transparent; }
 :is(.ag-header-cell, .ag-header-group-cell):hover .ag-header-cell-resize::after, .ag-header-cell-resize:hover::after { background-color: var(--border-strong); }`,
 });
 
