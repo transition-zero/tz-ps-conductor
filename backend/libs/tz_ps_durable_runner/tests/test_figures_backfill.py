@@ -52,12 +52,12 @@ class BlockingFigures(RecordingFigures):
 
 
 class FailingFigures(RecordingFigures):
-    """The first network's step fails, as a network no read can reach does."""
+    """The first network's step raises, as one whose storage cannot be reached does."""
 
     def write_missing_figures(self, project: str, name: str) -> FiguresWritten:
         written = super().write_missing_figures(project, name)
         if name == "unreadable":
-            return FiguresWritten(project, name, 0, "CorruptRecordError: unreadable")
+            raise RuntimeError("this network cannot be read")
         return written
 
 
@@ -92,20 +92,24 @@ def test_the_backfill_writes_each_network_it_lists_once(
     assert [(held.project, held.name) for held in written] == figures.written
 
 
-def test_a_network_whose_step_fails_leaves_the_rest_of_the_pass(
+def test_a_network_whose_step_raises_stops_the_pass_at_that_network(
     start_backfill: Callable[[RecordingFigures], None],
 ) -> None:
-    """One network no read can reach must not cost the pass the others."""
+    """A step that raises is not caught by the workflow, so the pass ends there. The job
+    itself turns a network it cannot read into a failed result, which
+    `tests/test_figures_backfill.py` holds, and this names what the workflow does with a
+    step that gets past that."""
     # Arrange
     figures = FailingFigures([("acme", "unreadable"), ("acme", "baseline")])
     start_backfill(figures)
 
     # Act
-    written = _wait_for(submit_figures_backfill())
+    submitted = submit_figures_backfill()
 
     # Assert
-    assert figures.written == [("acme", "unreadable"), ("acme", "baseline")]
-    assert [held.failure is None for held in written] == [False, True]
+    with pytest.raises(Exception, match="this network cannot be read"):
+        _wait_for(submitted)
+    assert figures.written == [("acme", "unreadable")]
 
 
 def test_a_submission_joins_a_backfill_still_waiting_in_the_queue(

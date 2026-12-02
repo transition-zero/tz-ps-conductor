@@ -186,14 +186,16 @@ def build_figure_metadata(
         return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results)
     if values is None:
-        # The framework answers no value lookup for this document, so no figure can be
-        # worked out. Each is marked, or the caller would read this version again for ever.
+        # The framework answers no value lookup for this document, as a host without that
+        # framework installed does. A figure the document already answers is kept, as
+        # decision 24 asks; the rest are marked, or the caller reads this version for ever.
         return {
             build_figure_key(figure.name): StoredFigure(
                 None, 0, figure.hash_expression()
             ).serialize()
             for figure in wanted
             if fills_results or not figure.is_result_figure
+            if not _holds_figure(document, figure)
         }
     sources = _FigureSources(
         document,

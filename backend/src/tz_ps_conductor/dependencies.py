@@ -249,10 +249,10 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_measures_backfill=True)
+    return _start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_measures_backfill: bool) -> Runner:
+def _start_runner(*, submits_the_backfills: bool) -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -262,7 +262,7 @@ def _start_runner(*, submits_measures_backfill: bool) -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner(submits_measures_backfill=submits_measures_backfill)
+            _runner = build_runner(submits_the_backfills=submits_the_backfills)
         return _runner
 
 
@@ -271,7 +271,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_measures_backfill=False)
+    _start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 
@@ -416,11 +416,11 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner(*, submits_measures_backfill: bool = True) -> Runner:
+def build_runner(*, submits_the_backfills: bool = True) -> Runner:
     storage = get_config(StorageConfig)
     return start_durable_runner(
         _build_durable_runner_dependencies(storage, get_object_store()),
-        submits_measures_backfill=submits_measures_backfill,
+        submits_the_backfills=submits_the_backfills,
     )
 
 

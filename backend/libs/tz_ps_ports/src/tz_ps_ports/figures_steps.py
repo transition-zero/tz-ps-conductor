@@ -12,7 +12,7 @@ class FiguresWritten(NamedTuple):
     name: str
     figure_count: int
     """How many figures the network's versions gained; 0 when they lacked none, or on a
-    failure. A count, where ``MeasuresWritten.measures`` beside it holds the names."""
+    failure."""
     failure: str | None = None
 
 

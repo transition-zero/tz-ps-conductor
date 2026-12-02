@@ -5,8 +5,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
 
-from tz_ps_datawarehouse import Warehouse
+from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
 from tz_ps_expressions import (
     Figure,
     build_document_with_figures,
@@ -23,6 +24,21 @@ from tz_ps_conductor.derived_value_results import read_version_series
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _ComputedMeasures:
+    """Which measures a version's run values hold, and whether the read could say. A read
+    that failed knows nothing, so a figure over a measure is left for the next pass rather
+    than marked under its own hash, which no later pass would revisit."""
+
+    computed: frozenset[str]
+    are_known: bool
+
+
+def _holds_a_value(held: str) -> bool:
+    stored = find_stored_figure(held)
+    return stored is not None and stored.value is not None
 
 
 class FiguresBackfill:
@@ -43,16 +59,30 @@ class FiguresBackfill:
         key = NetworkKey(project=project, name=name)
         with set_log_context(job=f"figures:{project}/{name}"):
             try:
-                return FiguresWritten(project, name, self._write_missing_figures(key))
+                filled, failure = self._write_missing_figures(key)
+                return FiguresWritten(project, name, filled, failure)
             except Exception as failure:
                 logger.exception("could not fill the figures of network %r", name)
                 return FiguresWritten(project, name, 0, f"{type(failure).__name__}: {failure}")
 
-    def _write_missing_figures(self, key: NetworkKey) -> int:
+    def _write_missing_figures(self, key: NetworkKey) -> tuple[int, str | None]:
+        """What the network's versions gained, and the first version that could not be
+        filled. One version no read can reach must not cost the network its other
+        versions, and the next pass reaches that one again."""
         filled = 0
+        failure: str | None = None
         for version in self._list_versions(key):
-            filled += len(self._write_figures_of_version(key, version))
-        return filled
+            try:
+                filled += len(self._write_figures_of_version(key, version))
+            except Exception as held:
+                logger.warning(
+                    "could not fill the figures of version %s of network %r",
+                    version,
+                    key.name,
+                    exc_info=True,
+                )
+                failure = failure or f"{type(held).__name__}: {held}"
+        return filled, failure
 
     def _write_figures_of_version(self, key: NetworkKey, version: VersionId) -> Mapping[str, str]:
         """What this version gained. A figure the job cannot work out is stored as "not
@@ -62,6 +92,7 @@ class FiguresBackfill:
         if not wanted:
             return {}
         record = stored.record
+        measures = self._read_computed_measures(key, version)
         built = build_document_with_figures(
             stored.document,
             read_series=lambda selection: read_version_series(
@@ -71,7 +102,7 @@ class FiguresBackfill:
                 key, query, version_id=version
             ),
             fills_results=record.version.status is NetworkStatus.SUCCEEDED,
-            computed_measures=self._read_computed_measures(key, version),
+            computed_measures=measures.computed,
         )
         figures = {
             build_figure_key(figure.name): held
@@ -79,26 +110,32 @@ class FiguresBackfill:
             if isinstance(
                 held := (built.get("metadata") or {}).get(build_figure_key(figure.name)), str
             )
+            if measures.are_known or _holds_a_value(held)
         }
         self._networks.write_figures(key, figures, version_id=version)
         return figures
 
-    def _read_computed_measures(self, key: NetworkKey, version: VersionId) -> frozenset[str]:
+    def _read_computed_measures(self, key: NetworkKey, version: VersionId) -> _ComputedMeasures:
         """Each measure the version's run values hold. A figure over a measure outside this
         set reads nothing, and must store no number for it."""
         try:
             held = self._networks.list_run_value_names(key, version_id=version)
+        except RunValuesNotKeptError:
+            return _ComputedMeasures(frozenset(), are_known=True)
         except Exception:
-            # A figure over a measure is then not worked out, and one over the document
-            # alone still is: this read must not cost the version its other figures.
+            # The read failed, which says nothing about what the version holds: this must
+            # not cost the version its other figures, and must mark none of them either.
             logger.warning(
                 "could not read which measures version %s of network %r holds",
                 version,
                 key.name,
                 exc_info=True,
             )
-            return frozenset()
-        return frozenset(name.name for name in held if name.kind is RunValueKind.MEASURE)
+            return _ComputedMeasures(frozenset(), are_known=False)
+        return _ComputedMeasures(
+            frozenset(name.name for name in held if name.kind is RunValueKind.MEASURE),
+            are_known=True,
+        )
 
     def _iterate_networks(self) -> Iterator[NetworkKey]:
         for project in self._list_projects():

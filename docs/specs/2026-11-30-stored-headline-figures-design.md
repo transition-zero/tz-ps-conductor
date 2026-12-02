@@ -813,6 +813,15 @@ I made no change, because the shape is settled and the choice is the owner's.
   whether a figure reads a measure, and `_write_document` then copies the same object
   again. An `OSError` from either reaches the caller outside the figure refusal. Size: a
   predicate over the framework's figures, and the copy moved behind it: about 30 lines.
+- **The git compare-and-swap on a figure write has no test,** and no test writes a figure
+  onto a version that is not the current one, which is the path that publishes no mirror.
+  Size: two contract tests, about 40 lines.
+- **Every uncached git document read now starts one more `git rev-parse`,** and a
+  `cat-file` as well where a figures ref exists. Decision 26 settles that every read merges
+  the figures, and nobody measured what that costs. Size: a measurement, then a cache on
+  the document read if it earns one.
+- **One job goes by two words,** "backfill" in the code and "filling job" in the docstrings
+  and this document. Size: one word chosen and the other replaced, about 20 lines.
 - **An interrupted figure write can leave the git mirror without it.** The adapter writes
   the figures ref and then publishes the mirror. A stop between the two leaves the mirror
   marker naming the same current commit, so the start-up reconciliation sees nothing to
