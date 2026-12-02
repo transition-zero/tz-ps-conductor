@@ -56,7 +56,7 @@ def _areas(
         ),
         (["contracts/grammar/Expression.g4"], (), {"grammar_drift"}),
         (["backend/Makefile"], (), {"pypsa_drift", "calliope_drift", "grammar_drift"}),
-        (["docs/examples/calliope/a.ipynb"], (), {"calliope", "calliope_drift"}),
+        (["docs/examples/calliope/a.ipynb"], (), {"calliope"}),
         (
             ["backend/src/tz_ps_conductor/network.py"],
             ("calliope", "postgresql"),

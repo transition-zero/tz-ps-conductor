@@ -29,8 +29,8 @@ on:
 # them on Windows, macOS and every Python requires-python admits, before it releases.
 # A PR labelled `macos` or `windows`, from this repository and not a fork, also runs the
 # tests on GitHub's macOS runner or on Windows, but only if it touches the paths above: they
-# filter `labeled` too. `labeled` fires for every label, so each other job skips a
-# `labeled` run and only the leg the label names acts on it.
+# filter `labeled` too. `labeled` fires for every label, so a `labeled` run acts only for
+# a label that names a leg or an area below.
 #
 # A PR runs the PostgreSQL scenarios, the Calliope tests and each drift check only when it
 # changes what they test, or, for the first two, when it is labelled `postgresql` or
@@ -82,8 +82,8 @@ jobs:
         id: resolve
         run: uv run --script ci_scripts/python_versions.py >> "$GITHUB_OUTPUT"
 
-  # Every job but the `windows` and `macos` legs needs this one, so a draft onto a
-  # feature branch, or a label that opts into nothing, runs none of them.
+  # `tests` and `drift` need this job, so a draft onto a feature branch, or a label that
+  # opts into nothing, runs neither.
   changes:
     if: >-
       (github.event_name != 'pull_request'
@@ -123,7 +123,7 @@ jobs:
           LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
         run: |
           if [[ $EVENT == pull_request ]]; then
-            git diff --no-renames --name-only HEAD^1 HEAD
+            git -c core.quotePath=false diff --no-renames --name-only HEAD^1 HEAD
           fi | python3 backend/ci_scripts/ci_areas.py \
             --event "$EVENT" --action "$ACTION" --label "$LABEL" --labels "$LABELS" \
             | tee -a "$GITHUB_OUTPUT"

@@ -98,7 +98,12 @@ def choose_areas(
         "postgresql": touched(_under(_POSTGRESQL)),
         "calliope": touched(_is_calliope),
         "pypsa_drift": touched(_is_pypsa_drift),
-        "calliope_drift": touched(lambda path: _is_calliope(path) or path in _CALLIOPE_DRIFT_FILES),
+        "calliope_drift": touched(
+            lambda path: (
+                (_is_calliope(path) and path.startswith("backend/"))
+                or path in _CALLIOPE_DRIFT_FILES
+            )
+        ),
         "grammar_drift": touched(_under(_GRAMMAR_DRIFT)),
     }
     if action == "labeled":
