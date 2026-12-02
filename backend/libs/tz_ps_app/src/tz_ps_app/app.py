@@ -51,9 +51,15 @@ class _FrontendRoute(Route):
 
 
 def build_app(
-    *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
+    *,
+    static_dir: Path | None = None,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    mcp_own_address: tuple[str, int] | None = None,
 ) -> FastAPI:
-    app = build_api_app(allowed_origins=allowed_origins, serves_mcp=serves_mcp)
+    app = build_api_app(
+        allowed_origins=allowed_origins, serves_mcp=serves_mcp, mcp_own_address=mcp_own_address
+    )
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))

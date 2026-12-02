@@ -208,6 +208,33 @@ def test_main_bounds_shutdown_only_while_it_serves_mcp(
     assert run.call_args.kwargs["timeout_graceful_shutdown"] == GRACEFUL_SHUTDOWN_SECONDS
 
 
+def test_main_serves_mcp_on_its_own_port_when_the_config_asks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    run = MagicMock()
+    monkeypatch.setattr("uvicorn.run", run)
+    config_file = tmp_path / "config.json"
+    config_file.write_text(
+        json.dumps(
+            {"http_server": {"host": "0.0.0.0"}, "mcp": {"enabled": True, "own_port": True}}
+        ),
+        encoding="utf-8",
+    )
+    monkeypatch.setenv(ENV_VAR, str(config_file))
+    clear_dependencies()
+
+    # Act
+    entrypoint.main()
+
+    # Assert
+    app = run.call_args.args[0]
+    assert run.call_args.kwargs["timeout_graceful_shutdown"] is None
+    assert app.state.mcp_own_address == ("0.0.0.0", 8081)
+    assert app.state.serves_mcp is True
+    assert "/api/mcp" not in [getattr(route, "path", None) for route in app.routes]
+
+
 def test_main_ignores_bare_host_and_port_env_vars(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

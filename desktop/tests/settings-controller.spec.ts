@@ -94,6 +94,7 @@ function control({
 		isGitInstalled: () => gitInstalled,
 		onApplying: () => calls.push("applying"),
 		onPending: (shown, result) => pending.push([shown, result]),
+		backendOrigin: () => undefined,
 		pollMs: POLL_MS,
 	});
 	controllers.push(controller);

@@ -37,6 +37,8 @@ export interface SettingsView {
 	readonly storage: StorageView;
 	readonly fileManager: FileManager;
 	readonly pending?: Pending;
+	/** Unset while the backend is not running. */
+	readonly mcpUrl?: string;
 }
 
 export interface SettingsCheck {

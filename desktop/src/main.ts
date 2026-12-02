@@ -262,6 +262,7 @@ function run(): void {
 				? undefined
 				: await countRunsInProgress(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
+		backendOrigin: () => backendOrigin,
 		onApplying: () => {
 			backendOrigin = undefined;
 			void window?.loadURL(statusPage("Applying settings…"));

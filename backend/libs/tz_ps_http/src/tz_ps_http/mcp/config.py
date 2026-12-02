@@ -12,13 +12,21 @@ logger = logging.getLogger(__name__)
 
 _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 IMPORT_FOLDER_NAME = "mcp-imports"
+MCP_OWN_HOST = "0.0.0.0"
+MCP_OWN_PORT = 8081
 
 
 class McpConfig(Config):
     key: ClassVar[str] = "mcp"
 
     enabled: bool = False
-    """True mounts ``/api/mcp``, and only while the server listens on a loopback host."""
+    """True serves MCP: on the API when its host is loopback, or on ``MCP_OWN_PORT`` when
+    ``own_port`` is true."""
+
+    own_port: bool = False
+    """True listens on ``MCP_OWN_HOST:MCP_OWN_PORT`` instead of mounting on the API. Only
+    a container sets it: MCP has no sign-in, so this port must be published on the
+    host's loopback alone."""
 
     import_folder: str | None = None
     """The one folder the tools read a file from. None is the storage root's
@@ -47,11 +55,19 @@ def is_loopback_host(host: str) -> bool:
 
 
 def is_mcp_served(host: str) -> bool:
-    return get_config(McpConfig).enabled and is_loopback_host(host)
+    """True when ``/api/mcp`` is mounted on the API's own server."""
+    config = get_config(McpConfig)
+    return config.enabled and not config.own_port and is_loopback_host(host)
+
+
+def is_mcp_on_its_own_port() -> bool:
+    config = get_config(McpConfig)
+    return config.enabled and config.own_port
 
 
 def log_unserved_mcp(host: str) -> None:
-    if get_config(McpConfig).enabled and not is_loopback_host(host):
+    config = get_config(McpConfig)
+    if config.enabled and not config.own_port and not is_loopback_host(host):
         logger.warning(
             "mcp.enabled is true, but %s is not a loopback host, so /api/mcp is not served",
             host,

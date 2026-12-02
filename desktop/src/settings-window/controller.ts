@@ -57,6 +57,7 @@ const SHOWN_KEYS: readonly OwnedKey[] = [
 	"logging.file.level",
 	"telemetry.enabled",
 	"telemetry.endpoint",
+	"mcp.enabled",
 	"durable.max_attempts",
 	"durable.backoff_seconds",
 	"durable.backoff_rate",
@@ -75,6 +76,7 @@ const SETTING_NAMES: Record<OwnedKey, string> = {
 	"logging.file.level": "Log file detail",
 	"telemetry.enabled": "Send telemetry",
 	"telemetry.endpoint": "Telemetry endpoint",
+	"mcp.enabled": "Let AI clients connect",
 	"durable.max_attempts": "Tries",
 	"durable.backoff_seconds": "First wait",
 	"durable.backoff_rate": "Multiply each wait by",
@@ -93,6 +95,8 @@ export interface SettingsControllerOptions {
 	/** Called as an apply begins, before the backend stops. */
 	onApplying(): void;
 	onPending: PendingListener;
+	/** The running backend's origin; `undefined` while it is down. */
+	backendOrigin(): string | undefined;
 	/** How often a pending restart counts the runs; 10 s by default. */
 	readonly pollMs?: number;
 }
@@ -135,6 +139,7 @@ export class SettingsController {
 						: { kind: source.kind, error: source.error };
 		const document =
 			source.kind === "unreadable" ? {} : (source.document ?? {});
+		const origin = this.#options.backendOrigin();
 		return {
 			access,
 			settings: readOwnedSettings(document),
@@ -145,6 +150,7 @@ export class SettingsController {
 			},
 			fileManager: FILE_MANAGERS[platform] ?? "Files",
 			...(this.#pending === undefined ? {} : { pending: this.#pending.shown }),
+			...(origin === undefined ? {} : { mcpUrl: `${origin}/api/mcp` }),
 		};
 	}
 

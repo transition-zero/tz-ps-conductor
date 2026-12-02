@@ -32,6 +32,7 @@ const attempts = element<HTMLInputElement>("attempts");
 const backoff = element<HTMLInputElement>("backoff");
 const backoffRate = element<HTMLInputElement>("backoff-rate");
 const endpoint = element<HTMLInputElement>("endpoint");
+const aiClients = element<HTMLInputElement>("ai-clients");
 const save = element<HTMLButtonElement>("save");
 const warning = element("warning");
 const refusal = element("refusal");
@@ -51,6 +52,7 @@ const controls: readonly (HTMLInputElement | HTMLButtonElement)[] = [
 	element<HTMLButtonElement>("use-no-limit"),
 	element<HTMLButtonElement>("use-share-not-unlimited"),
 	logFile,
+	aiClients,
 	attempts,
 	backoff,
 	backoffRate,
@@ -73,6 +75,7 @@ let shownAttempts = "";
 let shownBackoff = "";
 let shownBackoffRate = "";
 let shownEndpoint = "";
+let shownAiClients = false;
 let checked: SettingsCheck | undefined;
 let checks = 0;
 let saving = false;
@@ -157,6 +160,9 @@ function changes(): Partial<OwnedSettings> {
 	if (backoffRate.value !== shownBackoffRate) {
 		changed["durable.backoff_rate"] = backoffRate.valueAsNumber;
 	}
+	if (aiClients.checked !== shownAiClients) {
+		changed["mcp.enabled"] = aiClients.checked;
+	}
 	return changed as Partial<OwnedSettings>;
 }
 
@@ -230,6 +236,7 @@ function render(): void {
 	}
 	renderStorage(readOnly);
 	renderDiagnostics(readOnly);
+	renderAiClients();
 	const errors = checked?.errors ?? {};
 	showMessage(
 		"solves-control",
@@ -328,6 +335,7 @@ function renderDiagnostics(readOnly: boolean): void {
 	showMessage("attempts-control", errors["durable.max_attempts"], "error");
 	showMessage("backoff-control", errors["durable.backoff_seconds"], "error");
 	showMessage("backoff-rate-control", errors["durable.backoff_rate"], "error");
+	showMessage("ai-clients-control", errors["mcp.enabled"], "error");
 	showMessage(
 		"endpoint-control",
 		errors["telemetry.endpoint"] ??
@@ -399,6 +407,33 @@ function showReadOnly(): void {
 				: "";
 }
 
+function renderAiClients(): void {
+	const url = view.mcpUrl;
+	element("mcp-connect").hidden = !aiClients.checked || url === undefined;
+	element("mcp-down").hidden = !aiClients.checked || url !== undefined;
+	element("mcp-unsaved").hidden = shownAiClients;
+	if (url === undefined) {
+		return;
+	}
+	element("mcp-url").textContent = url;
+	element("claude-code-snippet").textContent =
+		`claude mcp add --transport http conductor ${url}`;
+	element("cursor-snippet").textContent = JSON.stringify(
+		{ mcpServers: { conductor: { url } } },
+		null,
+		2,
+	);
+	element("claude-desktop-snippet").textContent = JSON.stringify(
+		{
+			mcpServers: {
+				conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
+			},
+		},
+		null,
+		2,
+	);
+}
+
 async function load(): Promise<void> {
 	view = await bridge.view();
 	const { settings, machine } = view;
@@ -447,6 +482,8 @@ async function load(): Promise<void> {
 	productTips.checked = shownProductTips;
 	shownEndpoint = settings["telemetry.endpoint"] ?? "";
 	endpoint.value = shownEndpoint;
+	shownAiClients = settings["mcp.enabled"] === true;
+	aiClients.checked = shownAiClients;
 	shownAttempts = String(settings["durable.max_attempts"]);
 	attempts.value = shownAttempts;
 	shownBackoff = String(settings["durable.backoff_seconds"]);
@@ -602,7 +639,7 @@ element("open-file").addEventListener("click", () => void bridge.openFile());
 element("open-logs").addEventListener("click", () => void bridge.openLogs());
 logLevel.addEventListener("change", () => void recheck());
 productTips.addEventListener("change", render);
-for (const box of [logFile, usage]) {
+for (const box of [logFile, usage, aiClients]) {
 	box.addEventListener("change", () => void recheck());
 }
 for (const field of [attempts, backoff, backoffRate, endpoint]) {

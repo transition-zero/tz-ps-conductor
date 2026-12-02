@@ -16,7 +16,7 @@ export const DEFAULT_ROOT = "~/tz-ps-conductor";
 /** The default before the rename, which `tz-ps-conductor migrate-root` moves. */
 export const FORMER_DEFAULT_ROOT = "~/tz-ps-composer";
 const DEFAULT_CONFIG_FILE = "config.json";
-const MAPPING_SECTIONS = ["storage", "http_server"];
+const MAPPING_SECTIONS = ["storage", "http_server", "mcp"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
 // MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
@@ -68,6 +68,7 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	readonly "mcp.enabled": boolean;
 }
 
 export type OwnedKey = keyof OwnedSettings;
@@ -87,6 +88,7 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"mcp.enabled": false,
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
@@ -426,6 +428,9 @@ export function validateSettings(
 	}
 	if (settings["telemetry.enabled"] === true && endpoint === undefined) {
 		errors["telemetry.enabled"] = "Set an endpoint under Advanced first";
+	}
+	if (typeof settings["mcp.enabled"] !== "boolean") {
+		errors["mcp.enabled"] = "Use true or false";
 	}
 	if (
 		settings["storage.warehouse_settings.git_path"] !== undefined &&

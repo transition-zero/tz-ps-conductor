@@ -1,0 +1,120 @@
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import override
+
+import uvicorn
+from starlette.applications import Starlette
+from tz_ps_datawarehouse import StorageConfig
+
+from tz_ps_conductor import get_config
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS
+from tz_ps_http.mcp.app import build_mcp_app
+from tz_ps_http.mcp.config import (
+    IMPORT_FOLDER_NAME,
+    MCP_OWN_HOST,
+    MCP_OWN_PORT,
+    McpConfig,
+    is_mcp_on_its_own_port,
+    validate_import_folder,
+)
+from tz_ps_http.mcp.server import McpSettings
+
+# A bind finishes at once. The polls only catch a listener that never reports it started.
+_LISTENER_START_POLLS = 1000
+_LISTENER_START_PAUSE_SECONDS = 0.01
+
+
+@dataclass
+class McpListener:
+    server: uvicorn.Server
+    task: asyncio.Task[None]
+    address: str
+
+
+class _ListenerServer(uvicorn.Server):
+    """Leaves the signals to the API server, whose handlers ``serve`` would replace."""
+
+    @override
+    @contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield
+
+
+def build_mcp_settings() -> McpSettings:
+    configured = get_config(McpConfig).import_folder
+    root = get_config(StorageConfig).resolved_root_path
+    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
+    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
+    if configured is None:
+        folder.mkdir(parents=True, exist_ok=True)
+    return McpSettings(import_folder=folder)
+
+
+def build_standalone_mcp_app(settings: McpSettings) -> Starlette:
+    mcp = build_mcp_app(settings)
+
+    @asynccontextmanager
+    async def run_lifespan(_app: Starlette) -> AsyncIterator[None]:
+        async with mcp.run():
+            yield
+
+    return Starlette(routes=mcp.routes, lifespan=run_lifespan)
+
+
+def mcp_own_address() -> tuple[str, int] | None:
+    return (MCP_OWN_HOST, MCP_OWN_PORT) if is_mcp_on_its_own_port() else None
+
+
+def build_mcp_listener(host: str, port: int) -> uvicorn.Server:
+    return _ListenerServer(
+        uvicorn.Config(
+            build_standalone_mcp_app(build_mcp_settings()),
+            host=host,
+            port=port,
+            log_config=None,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        )
+    )
+
+
+async def start_mcp_listener(host: str, port: int) -> McpListener:
+    server = build_mcp_listener(host, port)
+    address = f"{host}:{port}"
+    task = asyncio.create_task(server.serve())
+    try:
+        for _ in range(_LISTENER_START_POLLS):
+            if server.started:
+                return McpListener(server, task, address)
+            if task.done():
+                _raise_if_the_listener_stopped(task, address)
+            await asyncio.sleep(_LISTENER_START_PAUSE_SECONDS)
+        server.should_exit = True
+        await task
+    except Exception:
+        await _stop_task(server, task)
+        raise
+    raise RuntimeError(f"MCP did not listen on {address}")
+
+
+async def stop_mcp_listener(listener: McpListener) -> None:
+    await _stop_task(listener.server, listener.task)
+
+
+def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> None:
+    try:
+        task.result()
+    except SystemExit as exc:
+        raise RuntimeError(f"MCP could not listen on {address}") from exc
+    raise RuntimeError(f"MCP stopped before it listened on {address}")
+
+
+async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:
+    server.should_exit = True
+    if not task.done():
+        await task

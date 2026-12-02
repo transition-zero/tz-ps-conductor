@@ -79,4 +79,5 @@ RUN if [ "$DATABASE" = postgresql ]; then \
         python -c "import duckdb; duckdb.connect().execute('INSTALL postgres')"; \
     fi
 EXPOSE 8080
+EXPOSE 8081
 ENTRYPOINT ["/app/deploy/entrypoint.sh"]
