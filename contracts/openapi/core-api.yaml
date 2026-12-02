@@ -2942,8 +2942,9 @@ components:
             `other_rows` where a row cap dropped any. `rows` is null for a figure with no
             `group_by`, and otherwise one object of `key` and `value` for each key value
             the figure holds; `other_rows` holds the `count` the cap dropped and their
-            `value`. A `value` of null is a figure that was not worked out, and a
-            `held_cells` of 0 is a figure the network holds no values for. Read the
+            `value`. A `value` of null is a figure that was not worked out, whatever
+            `held_cells` says; a `value` with a `held_cells` of 0 is a figure the network
+            holds no values for, which is not a value of 0. Read the
             stored figure rather than sending the expression, and treat one whose `hash`
             is not this as absent: it was worked out from a definition this release has
             moved, and a background job fills it again.

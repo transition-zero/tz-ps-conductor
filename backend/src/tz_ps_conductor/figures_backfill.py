@@ -186,7 +186,7 @@ def _list_missing_figures(record: NetworkRecord) -> list[Figure]:
 def _is_missing(held: MetadataValue | None, figure: Figure) -> bool:
     if not isinstance(held, str):
         return True
-    stored = find_stored_figure(held)
+    stored = find_stored_figure(held, is_grouped=figure.is_grouped)
     return stored is None or stored.expression_hash != figure.hash_expression()
 
 

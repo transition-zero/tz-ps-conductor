@@ -158,7 +158,7 @@ export function RunSummary({
 
 /**
  * One stored figure, read from the version the body reports. The write that produced the
- * data worked it out, so this starts no calculation and waits for nothing.
+ * data worked it out.
  */
 function RunSummaryFormula({
 	network,

@@ -8,7 +8,8 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
-from typing import Any
+from math import isfinite
+from typing import Any, TypeIs
 
 import numpy as np
 from tz_ps_models import (
@@ -69,9 +70,14 @@ def build_figure_key(name: str) -> str:
     return f"{_FIGURE_PREFIX}{name}"
 
 
-def find_stored_figure(text: str) -> StoredFigure | None:
+def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure | None:
     """None for text no release of this code wrote, so a reader shows a dash rather than
-    failing on a value another version of the shape left behind."""
+    failing on a value another version of the shape left behind.
+
+    `frontend/src/features/visualisation/stored-figure.ts` reads the same text on the other
+    side of the wire, and the two must answer the same: a figure the filling job reads as
+    present is never worked out again, so one the page cannot draw would stay a dash.
+    """
     try:
         held = json.loads(text)
     except (TypeError, ValueError):
@@ -79,7 +85,7 @@ def find_stored_figure(text: str) -> StoredFigure | None:
     if not isinstance(held, Mapping) or not isinstance(held.get("hash"), str):
         return None
     value = held.get("value")
-    if value is not None and not isinstance(value, (int, float)):
+    if value is not None and not _is_number(value):
         return None
     count = held.get("held_cells")
     if not isinstance(count, int) or isinstance(count, bool):
@@ -88,8 +94,9 @@ def find_stored_figure(text: str) -> StoredFigure | None:
     if (rows is not None and _find_rows(rows) is None) or (
         other_rows is not None and _find_other_rows(other_rows) is None
     ):
-        # The reader on the other side of the wire reads this as absent, and the filling
-        # job must agree: a figure it reads as present is never worked out again.
+        return None
+    if is_grouped and value is not None and rows is None:
+        # A grouped figure that answers a number carries the rows behind it.
         return None
     return StoredFigure(
         None if value is None else float(value),
@@ -98,6 +105,12 @@ def find_stored_figure(text: str) -> StoredFigure | None:
         _find_rows(rows),
         _find_other_rows(other_rows),
     )
+
+
+def _is_number(held: object) -> TypeIs[float]:
+    """A number this release can store and show: JSON holds no infinity, and a bool is an
+    int to Python and not a number to the reader on the other side of the wire."""
+    return isinstance(held, (int, float)) and not isinstance(held, bool) and isfinite(held)
 
 
 @dataclass(frozen=True)
@@ -153,10 +166,12 @@ def _find_rows(held: object) -> tuple[FigureRow, ...] | None:
         return None
     rows = []
     for row in held:
-        if not isinstance(row, Mapping) or not isinstance(row.get("value"), (int, float)):
+        if not isinstance(row, Mapping) or not _is_number(row.get("value")):
             return None
         key = row.get("key")
-        rows.append(FigureRow(None if key is None else str(key), float(row["value"])))
+        if key is not None and not isinstance(key, str):
+            return None
+        rows.append(FigureRow(key, float(row["value"])))
     return tuple(rows)
 
 
@@ -164,7 +179,7 @@ def _find_other_rows(held: object) -> OtherRows | None:
     if not isinstance(held, Mapping):
         return None
     count, value = held.get("count"), held.get("value")
-    if not isinstance(count, int) or not isinstance(value, (int, float)):
+    if not isinstance(count, int) or isinstance(count, bool) or not _is_number(value):
         return None
     return OtherRows(count, float(value))
 
@@ -408,8 +423,8 @@ def _build_grouped_figure(
     rows = _build_rows_by_group(keys, cells, aggregate)
     if not rows:
         # No held cell, so the answer is the aggregate's own over nothing: a sum of nothing
-        # is zero, which decision 12 tells from a true zero by the held count, and no other
-        # aggregate answers at all. A null here would read as decision 10's refusal.
+        # is zero, which decision 12 tells from a true zero by the held count. Every other
+        # aggregate answers nothing, and a reader then reads decision 10's refusal.
         return StoredFigure(_calculate_empty_reduction(aggregate), held, digest, ())
     total = _calculate_reduction(cells.values[cells.is_held], aggregate)
     kept, dropped = _build_capped_rows(rows)

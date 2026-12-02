@@ -407,11 +407,12 @@ test("a row with no carrier is drawn apart from one whose carrier is named empty
 			metadata: {
 				[`figure:${FIGURE_BY_TYPE.generators}`]: JSON.stringify({
 					value: 1000,
-					held_cells: 2,
+					held_cells: 3,
 					hash: figureHash(FIGURE_BY_TYPE.generators),
 					rows: [
 						{ key: null, value: 250 },
-						{ key: "wind", value: 750 },
+						{ key: "", value: 150 },
+						{ key: "wind", value: 600 },
 					],
 				}),
 				[`figure:${FIGURE_BY_TYPE.storage_units}`]: JSON.stringify({
@@ -429,7 +430,7 @@ test("a row with no carrier is drawn apart from one whose carrier is named empty
 
 	// Assert
 	expect(await total()).toBe("1 GW");
-	expect(await rows()).toEqual(["wind750 MW75%", "—250 MW25%"]);
+	expect(await rows()).toEqual(["wind600 MW60%", "—250 MW25%", "—150 MW15%"]);
 });
 
 test("what the row cap dropped joins the total and the more row", async () => {

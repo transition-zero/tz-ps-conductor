@@ -49,8 +49,14 @@ test("a figure under this release's hash reads as the version's own", () => {
 });
 
 test("a figure under another hash reads as absent", () => {
+	// A payload this release reads in every other way, so only the hash can refuse it.
 	const held = buildNetwork(
-		JSON.stringify({ value: 7.5, held_cells: 3, hash: "another" }),
+		JSON.stringify({
+			value: 7.5,
+			held_cells: 3,
+			hash: "another",
+			rows: [{ key: "wind", value: 7.5 }],
+		}),
 	);
 
 	expect(findStoredFigure(held, FIGURE)).toBeNull();

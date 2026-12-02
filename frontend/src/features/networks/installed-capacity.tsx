@@ -50,7 +50,7 @@ function text(value: unknown) {
 
 /**
  * The two grouped figures the version holds, added by carrier. Each figure's rows were
- * worked out by the write that produced them (#2801), so this reads no component.
+ * worked out by the write that produced them.
  */
 function sumByCarrier(
 	stored: StoredFigure[],
@@ -76,7 +76,7 @@ function sumByCarrier(
 		.map(([carrier, mw]) => {
 			const known = carrier === null ? undefined : byName.get(carrier);
 			return {
-				key: `carrier:${carrier ?? ""}`,
+				key: carrier === null ? "carrier-none" : `carrier:${carrier}`,
 				label: text(known?.nice_name) ?? (carrier || "—"),
 				colour: colourOf(known?.color),
 				mw,
