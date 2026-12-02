@@ -35,8 +35,9 @@ with must still be the one it started from.
 The marker covers the record file alone, so the partitions beside it are pinned by their
 own mtimes: the publish writes every partition before the record, and a file newer than
 the record came from somewhere else. A publish that stops between the record and the
-marker leaves a record the marker does not name; the start-up scan settles that, and until
-it runs a read of the older commit can answer the newer record's numbers.
+marker leaves a record the marker does not name, and a read finds that by its mtime and
+takes the commit. Only a filesystem that stamps both records alike leaves that window
+open, and the start-up scan settles the record either way.
 """
 
 from __future__ import annotations
@@ -182,7 +183,11 @@ def _holds_every_partition_of(
     stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
 ) -> bool:
     """Whether the mirror holds a file for each partition its own document sends to
-    parquet, and wrote each file before the record that names it."""
+    parquet, and wrote each file before the record that names it.
+
+    A pair says it for every series in it: each series of a version is as long as that
+    version's timesteps, and the inline limit reads that one length, so one partition's
+    series are all inline or all in parquet."""
     files = stored.list_files()
     held = {parse_partition_pair(stored.build_relative_name(file)) for file in files}
     named = {

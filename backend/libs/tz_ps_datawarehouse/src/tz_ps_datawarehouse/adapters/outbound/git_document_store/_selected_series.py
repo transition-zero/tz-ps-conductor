@@ -71,8 +71,8 @@ def write_selected_series(
 
 
 def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:
-    """The partition files holding ``kept``, so a read opens no other partition of a
-    directory that holds every one of a version."""
+    """A read must open no other partition of a directory that holds every partition of a
+    version."""
     if not kept:
         return []
     return stored.list_partition_files(

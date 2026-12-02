@@ -1450,8 +1450,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         select: Callable[[dict[str, Any]], dict[str, Any]],
         aggregates: Sequence[SeriesAggregate],
     ) -> AggregatesBySeries | None:
-        """What the live mirror answers, and None where it holds another version.
-        ``select`` runs on the mirror's own document, never on the commit's."""
+        """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:
@@ -1485,8 +1484,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         target: StoredObject,
         select: Callable[[dict[str, Any]], dict[str, Any]],
     ) -> bool:
-        """Whether the live mirror answered. ``select`` runs on the mirror's own document,
-        never on the commit's."""
+        """``select`` runs on the mirror's own document, never on the commit's."""
         project, name = _build_segments(key)
         mirrored = find_mirrored_series(self._root, project, name, commit_sha, self._limits)
         if mirrored is None:

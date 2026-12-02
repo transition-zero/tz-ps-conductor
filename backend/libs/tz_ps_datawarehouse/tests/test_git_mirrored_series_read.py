@@ -81,8 +81,6 @@ _NEEDS_THE_MIRROR = pytest.mark.skipif(
 )
 
 _GAS: dict[str, Any] = {"name": "gas", "component_type": "Generator", "bus": "north"}
-"""The real PyPSA framework requires a generator's bus, and a module that registers it can
-run in this process, so the stored record must be valid under it."""
 
 _CAP = CustomConstraint(name="cap", expression="sum(Generator.p_nom) <= 1")
 
@@ -123,7 +121,6 @@ def _build_network() -> NetworkModel:
 
 
 def _get_the_mirrors_partition(root: Path) -> Path:
-    """The one parquet file the mirror's record names."""
     path = build_network_record_path(root, KEY.project, KEY.name)
     payload = StoredNetwork.payload_in(path)
     directory = build_series_directory(path, str(payload[SERIES_KEY]))
@@ -176,8 +173,6 @@ def _touch_the_partition(root: Path) -> None:
 
 
 class _ParseCountingWarehouse(GitJsonNetworkWarehouse):
-    """Counts the documents a read parses out of git."""
-
     def __init__(self, root: Path) -> None:
         self.parses = 0
         super().__init__(root, _HELD_APART)
@@ -280,7 +275,7 @@ _INLINE_IN_THE_MIRROR = 600
 commit holds this series in parquet where the mirror holds it in its document."""
 
 
-def test_a_series_the_mirror_holds_inline_is_find_the_mirrors_answers_own_document(
+def test_a_series_the_mirror_holds_inline_is_read_from_the_mirrors_own_document(
     tmp_path: Path,
 ) -> None:
     """The two split their series by the inline limit of the write that made each, so a
