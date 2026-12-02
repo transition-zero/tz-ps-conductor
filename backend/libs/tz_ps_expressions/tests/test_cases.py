@@ -9,6 +9,7 @@ from tz_ps_expressions import (
     ConstraintSyntaxError,
     build_constraint_shape,
     build_derived_shape,
+    list_built_ins,
     parse_constraint,
     parse_derived_value,
 )
@@ -182,7 +183,7 @@ def test_the_shared_measure_table_holds_the_facts_of_each_measure() -> None:
             if measure.component_types is None
             else {"component_types": sorted(measure.component_types)}
         )
-        for measure in (*_PYPSA.measures, *_PYPSA.built_ins)
+        for measure in (*_PYPSA.measures, *list_built_ins(_PYPSA))
         if measure.is_per_component
     }
 

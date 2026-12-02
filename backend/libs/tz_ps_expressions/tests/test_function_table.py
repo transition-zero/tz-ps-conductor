@@ -8,6 +8,7 @@ from tz_ps_calliope import CalliopeFramework
 from tz_ps_expressions import (
     ConstraintCheckError,
     build_derived_shape,
+    list_built_ins,
     parse_derived_value,
 )
 from tz_ps_expressions import _functions as functions
@@ -63,7 +64,7 @@ def test_the_table_lists_as_results_every_declared_measure_and_built_in_and_obje
     declared = {
         measure.name
         for framework in frameworks
-        for measure in (*framework.measures, *framework.built_ins)
+        for measure in (*framework.measures, *list_built_ins(framework))
     }
     named = [*declared, "objective"]
 

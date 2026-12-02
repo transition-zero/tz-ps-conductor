@@ -20,6 +20,7 @@ from tz_ps_expressions import (
     find_declared,
     iterate_calls,
     iterate_references,
+    list_built_in_expansions,
     list_derived_form_problems,
     parse_derived_value,
 )
@@ -404,7 +405,8 @@ def _calculate_cell_count(
     expression: Expression, values: VersionValues, record: NetworkRecord
 ) -> int:
     """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers."""
+    with no selection counts every component it covers, and a built-in what its formula
+    reads."""
     steps = len(record.timesteps)
     total = 0
     by_selection: dict[int, int] = {}
@@ -415,10 +417,16 @@ def _calculate_cell_count(
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):
+        expansions = list_built_in_expansions(values.framework, call)
+        if expansions:
+            total += sum(_calculate_cell_count(held, values, record) for held in expansions)
+            if call.arguments:
+                by_selection[id(call.arguments[0])] = 0
+            continue
         measure = find_declared(values.framework, call.function)
         if measure is None or not measure.is_per_component:
             continue
-        grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
+        grids = measure.grids_read_in_mean if id(call) in in_mean else None
         width = steps * grids if grids is not None else steps if measure.is_over_time else 1
         if call.arguments:
             by_selection[id(call.arguments[0])] = width

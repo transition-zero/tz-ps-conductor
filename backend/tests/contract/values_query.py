@@ -484,6 +484,36 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 
 
 @pytest.mark.parametrize(
+    ("expression", "grids_over_time"),
+    [
+        pytest.param("curtailment(Generator)", 2, id="a-formula"),
+        pytest.param("capacity_factor(Generator)", 1, id="a-generic-built-in"),
+    ],
+)
+def test_a_built_in_is_counted_by_each_value_its_formula_reads(
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+    grids_over_time: int,
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    # Each reads one capacity besides its grids over time.
+    count = generators * (grids_over_time * snapshots + 1)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
+
+    # Act
+    held = _query(client, {"expression": expression})
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
+    refused = _query(client, {"expression": expression})
+
+    # Assert
+    assert held.status_code == 200, held.text
+    _assert_problem(refused, 422, "query-too-large")
+
+
+@pytest.mark.parametrize(
     ("body", "entered"),
     [
         pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),

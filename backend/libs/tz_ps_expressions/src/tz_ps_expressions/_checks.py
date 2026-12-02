@@ -13,6 +13,13 @@ from tz_ps_models.expressions import (
     Selection,
 )
 
+from tz_ps_expressions._built_ins import (
+    Formula,
+    build_expansions,
+    find_formula,
+    list_formulas,
+    locate_in_call,
+)
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
 from tz_ps_expressions._functions import find_function, list_functions
 from tz_ps_expressions._messages import build_check_message
@@ -29,14 +36,13 @@ from tz_ps_expressions._tree import (
     Operator,
     ParsedConstraint,
     find_start,
+    iterate_calls,
 )
 from tz_ps_expressions.errors import ConstraintCheckError
 
 _NAME_KEY = "name"
 _WHERE = "where"
 _RESULT_SUFFIX = "_opt"
-WORKED_OUT_BUILT_INS = frozenset({"capacity_factor", "curtailment", "market_value"})
-"""The built-ins the evaluator works out; a framework that declares another cannot use it."""
 _WEIGHTED = frozenset({"sum", "mean", "count"})
 """The functions that count the hours each timestep stands for when they collapse time."""
 
@@ -209,7 +215,7 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
     collapsing = list_functions("collapsing")
     inputs_only = list_functions("inputs_only")
     is_result = function in list_functions("results") or (
-        rules.derived_on is not None and find_declared(rules.derived_on, function) is not None
+        rules.derived_on is not None and is_declared(rules.derived_on, function)
     )
     if is_result and rules.derived_on is None:
         raise _build_error("measure", node.position, node.end, function=function)
@@ -217,6 +223,9 @@ def _build_checked_call(node: Call, rules: _Rules) -> _Checked:
         return _build_checked_run_level(node)
     if is_result:
         assert rules.derived_on is not None
+        formula = find_formula(rules.derived_on, function)
+        if formula is not None:
+            return _build_checked_built_in(node, rules, formula)
         return _build_checked_measure(node, rules, rules.derived_on)
     if function == _WHERE:
         return _build_checked_where(node, rules)
@@ -292,27 +301,11 @@ def _build_checked_where(node: Call, rules: _Rules) -> _Checked:
 def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _Checked:
     """A measure is stored per component, so it takes a selection of components, or none
     for every component that holds it."""
-    function = node.function
     measure = _get_measure(node, framework)
-    if node.over is not None and node.over_position is not None:
-        raise _build_over_error("over_function", node, function=function)
-    if len(node.arguments) > 1:
-        raise _build_error("arguments", node.position, node.end, function=function)
+    selection = _get_selection(node, measure.component_types)
     hours = 1 if measure.is_over_time else None
-    if not node.arguments:
+    if selection is None:
         return _Checked(Shape(True, measure.is_over_time), None, None, hours)
-    selection = node.arguments[0]
-    if not isinstance(selection, Selection):
-        raise _build_error("measure_selection", node.position, node.end, function=function)
-    types = measure.component_types
-    if types is not None and selection.component_type not in types:
-        raise _build_error(
-            "measure_type",
-            node.position,
-            node.end,
-            function=function,
-            types=" or ".join(f"`{name}`" for name in sorted(types)),
-        )
     has_components = not is_one_name(selection.filters)
     lookup = rules.lookup
     names = (
@@ -323,20 +316,123 @@ def _build_checked_measure(node: Call, rules: _Rules, framework: Framework) -> _
     return _Checked(Shape(has_components, measure.is_over_time), None, names, hours)
 
 
+def _get_selection(node: Call, types: frozenset[str] | None) -> Selection | None:
+    function = node.function
+    if node.over is not None and node.over_position is not None:
+        raise _build_over_error("over_function", node, function=function)
+    if len(node.arguments) > 1:
+        raise _build_error("arguments", node.position, node.end, function=function)
+    if not node.arguments:
+        return None
+    selection = node.arguments[0]
+    if not isinstance(selection, Selection):
+        raise _build_error("measure_selection", node.position, node.end, function=function)
+    if types is not None and selection.component_type not in types:
+        raise _build_error(
+            "measure_type",
+            node.position,
+            node.end,
+            function=function,
+            types=" or ".join(f"`{name}`" for name in sorted(types)),
+        )
+    return selection
+
+
+def _build_checked_built_in(node: Call, rules: _Rules, formula: Formula) -> _Checked:
+    """Its formula's shape, with the call's selection in place, where a call with no
+    selection keeps the component dimension."""
+    selection = _get_selection(node, formula.component_types)
+    with locate_in_call(node):
+        checked = [
+            _build_checked_value(expansion, rules)
+            for expansion in build_expansions(formula, selection)
+        ]
+    first = checked[0]
+    hours = first.hours
+    if formula.is_energy and first.shape.has_time:
+        hours = (hours or 0) + 1
+    if selection is None:
+        return _Checked(Shape(True, first.shape.has_time), None, None, hours)
+    return _Checked(first.shape, None, first.names, hours)
+
+
+def is_declared(framework: Framework, function: str) -> bool:
+    """False for a function of the language, which a declaration of its name never hides."""
+    if find_function(function) is not None:
+        return False
+    return (
+        framework.find_measure(function) is not None
+        or find_formula(framework, function) is not None
+    )
+
+
 def find_declared(framework: Framework, function: str) -> Measure | None:
-    """None for a function of the language, which a declaration of its name never hides."""
+    """A measure, or a description of a built-in; None for a function of the language,
+    which a declaration of its name never hides."""
     if find_function(function) is not None:
         return None
-    return framework.find_measure(function) or framework.find_built_in(function)
+    measure = framework.find_measure(function)
+    if measure is not None:
+        return measure
+    formula = find_formula(framework, function)
+    return None if formula is None else _build_description(framework, formula)
+
+
+def list_built_ins(framework: Framework) -> list[Measure]:
+    """Each built-in a derived value on ``framework`` may call, described as a measure."""
+    return [_build_description(framework, formula) for formula in list_formulas(framework)]
+
+
+def list_built_in_expansions(framework: Framework, call: Call) -> list[Expression]:
+    """What ``call`` of a built-in reads, as one expression or one per type; empty for a
+    call of anything else."""
+    formula = find_formula(framework, call.function)
+    if formula is None:
+        return []
+    selection = next(iter(call.arguments), None)
+    return build_expansions(formula, selection if isinstance(selection, Selection) else None)
+
+
+def _build_description(framework: Framework, formula: Formula) -> Measure:
+    lookup = framework.find_value_lookup(None) or _NO_NETWORK
+    checked = _build_checked_built_in(
+        Call(formula.name, (), 0, end=0), _Rules(lookup, framework), formula
+    )
+    reads = {
+        call.function
+        for expansion in build_expansions(formula, None)
+        for call in iterate_calls(expansion)
+    }
+    return Measure(
+        name=formula.name,
+        description=formula.description,
+        unit=formula.unit,
+        is_over_time=checked.shape.has_time,
+        is_priced=any(
+            measure.is_priced
+            for name in reads
+            if (measure := framework.find_measure(name)) is not None
+        ),
+        component_types=formula.component_types,
+    )
+
+
+class _NoNetworkLookup:
+    def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
+        return None
+
+    def has_network(self) -> bool:
+        return False
+
+    def list_matches(self, reference: Quantity | Selection) -> list[str]:
+        return []
+
+
+_NO_NETWORK = _NoNetworkLookup()
 
 
 def _get_measure(node: Call, framework: Framework) -> Measure:
     measure = find_declared(framework, node.function)
-    is_worked_out = (
-        framework.find_measure(node.function) is not None or node.function in WORKED_OUT_BUILT_INS
-    )
-    if measure is not None and not is_worked_out:
-        raise _build_error("not_yet", node.position, node.end, function=node.function)
     if measure is not None:
         return measure
     elsewhere = [
@@ -369,7 +465,7 @@ def validate_derived_measures(expression: Expression, framework: Framework) -> N
             validate_derived_measures(left, framework)
             validate_derived_measures(right, framework)
         case Call(function=function, arguments=arguments):
-            is_result = function in list_functions("results") or find_declared(framework, function)
+            is_result = function in list_functions("results") or is_declared(framework, function)
             if is_result and function not in list_functions("run_level"):
                 _get_measure(expression, framework)
             for argument in arguments:

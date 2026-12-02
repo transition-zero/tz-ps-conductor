@@ -47,7 +47,7 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import WORKED_OUT_BUILT_INS, list_run_level_built_ins
+from tz_ps_expressions import list_built_ins, list_run_level_built_ins
 from tz_ps_models import (
     RESULTS_RUN_ID,
     UNASSIGNED_PROJECT_TOKEN,
@@ -3736,8 +3736,7 @@ def get_framework_measures(
 def _list_built_ins(framework: Framework) -> list[Measure]:
     money_unit = framework.money_unit
     run_level = () if money_unit is None else list_run_level_built_ins(money_unit)
-    worked_out = [held for held in framework.built_ins if held.name in WORKED_OUT_BUILT_INS]
-    return [*worked_out, *run_level]
+    return [*list_built_ins(framework), *run_level]
 
 
 def _build_measure_description(measure: Measure) -> schemas.MeasureDescription:

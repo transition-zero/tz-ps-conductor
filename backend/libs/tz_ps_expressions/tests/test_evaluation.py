@@ -4,6 +4,7 @@ wind, and a bus north that only wind's ``bus`` names."""
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 
 import numpy as np
 import numpy.typing as npt
@@ -13,7 +14,7 @@ from tz_ps_expressions import (
     calculate_derived_value,
     parse_derived_value,
 )
-from tz_ps_models import Measure
+from tz_ps_models import BuiltIn, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -183,6 +184,18 @@ class _ZeroGeneratorsWeightedSource(_Source):
         return np.zeros(2) if name == "generators" else np.ones(2)
 
 
+class _NoGasSupplySource(_Source):
+    """Gas supplies nothing; every other measure over time is as ``_Source`` holds it."""
+
+    def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
+        cells = super().read_measure(measure, selection)
+        if measure.name != "supply":
+            return cells
+        values = cells.values.copy()
+        values[0] = 0.0
+        return replace(cells, values=values)
+
+
 class _OtherEnergyWeightingSource(_GeneratorsWeightedSource):
     """A framework that counts energy by a weighting it names ``energy``, 2 and 5."""
 
@@ -200,6 +213,22 @@ class _NoEnergyWeightingSource(_GeneratorsWeightedSource):
     @property
     def energy_weighting_name(self) -> str | None:
         return None
+
+
+class _RatioFramework(PyPSAFramework):
+    """PyPSA with a built-in of its own that divides by each generator's dispatch."""
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        return (
+            BuiltIn(
+                name="capacity_per_dispatch",
+                description="Each generator's capacity over its dispatch.",
+                unit="h",
+                formula="{components}.p_nom_opt / {components}.p",
+                component_types=frozenset({"Generator"}),
+            ),
+        )
 
 
 def _calculate(
@@ -490,6 +519,14 @@ def test_a_capacity_factor_over_a_generators_weighting_of_zero_is_a_gap() -> Non
 
     # Assert
     assert found == (("gas", "wind"), [[None], [None]])
+
+
+def test_a_market_value_over_a_supply_of_zero_is_a_gap() -> None:
+    # Act
+    found = _calculate("market_value(Generator)", _NoGasSupplySource())
+
+    # Assert
+    assert found == (("gas", "wind"), [[None], [1.0]])
 
 
 def test_the_total_timestep_weight_sums_the_generators_weighting() -> None:
@@ -837,3 +874,15 @@ def test_a_row_holding_no_cell_has_no_total() -> None:
 
     # Assert
     assert found == [None, 16.0]
+
+
+def test_a_division_by_zero_inside_a_built_in_s_formula_is_marked_on_the_call() -> None:
+    # Arrange
+    text = "2 * capacity_per_dispatch(Generator)"
+
+    # Act
+    with pytest.raises(DivisionByZeroError) as raised:
+        calculate_derived_value(parse_derived_value(text), _Source(), _RatioFramework())
+
+    # Assert
+    assert (raised.value.position, raised.value.end) == (4, len(text))

@@ -17,6 +17,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
+    BuiltIn,
     Measure,
     NetworkKey,
     NetworkModel,
@@ -76,10 +77,23 @@ _TOTAL_TIMESTEP_WEIGHT = Measure(
     unit="h",
     is_over_time=False,
 )
-_PEAK_SHARE = Measure(
-    name="peak_share",
-    description="A built-in the core does not know how to work out.",
-    unit="p.u.",
+_SUNSHINE_DAYS = BuiltIn(
+    name="sunshine_days",
+    description="The days of sunshine each generator saw over the horizon.",
+    unit="d",
+    formula="sunshine_hours({components}) / 24",
+    component_types=frozenset({"Generator"}),
+)
+_SUPPLY = Measure(
+    name="supply",
+    description="The energy each component put into the system in each timestep.",
+    unit="GWh",
+    is_over_time=True,
+)
+_OPTIMAL_CAPACITY = Measure(
+    name="optimal_capacity",
+    description="The capacity the solve chose for each component.",
+    unit="GW",
     is_over_time=False,
 )
 
@@ -440,19 +454,65 @@ def test_a_language_function_wins_over_a_measure_of_the_same_name(
     assert [row["total"] for row in result["value"]["rows"]] == [7.5]
 
 
-def test_a_built_in_the_core_cannot_work_out_is_refused(
+def test_a_third_frameworks_own_formula_built_in_is_served_checked_and_calculated(
     client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (_PEAK_SHARE,)))
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (_SUNSHINE_DAYS,)))
+    body = {"derived_values": [{"name": "x", "expression": "2 * sunshine_days(Generator)"}]}
 
     # Act
-    problems = _check(client, "peak_share(Generator)")
     served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "sunshine_days(Generator)")
+    answer = _expect_ok(
+        post(client, f"/api/runs/{stand_in_run}/derived-values:calculate", body)
+    ).json()
 
     # Assert
-    assert problems == ["`peak_share` can't be used in a derived value yet."]
-    assert "peak_share" not in [held["name"] for held in served["built_ins"]]
+    described = _find(served["built_ins"], "sunshine_days")
+    assert (described["unit"], described["dimensions"]) == ("d", ["components"])
+    assert problems == []
+    (result,) = answer["derived_values"]
+    assert result["problem"] is None, result
+    assert [row["total"] for row in result["value"]["rows"]] == [0.625]
+
+
+def test_a_third_framework_has_capacity_factor_once_it_declares_supply_and_optimal_capacity(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = (_SUNSHINE, _WITHDRAWAL, _SUPPLY, _OPTIMAL_CAPACITY)
+    monkeypatch.setattr(_StandInFramework, "measures", property(lambda _: declared))
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "capacity_factor(Generator)")
+
+    # Assert
+    described = _find(served["built_ins"], "capacity_factor")
+    assert (described["unit"], described["dimensions"]) == ("p.u.", ["components"])
+    assert problems == []
+
+
+def test_a_third_framework_has_no_capacity_factor_before_it_declares_what_that_reads(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": "capacity_factor(Generator)"}]}
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "capacity_factor(Generator)")
+    answer = _expect_ok(
+        post(client, f"/api/runs/{stand_in_run}/derived-values:calculate", body)
+    ).json()
+
+    # Assert
+    assert "capacity_factor" not in [held["name"] for held in served["built_ins"]]
+    assert problems == [f"`capacity_factor` isn't available on {_STAND_IN}."]
+    (result,) = answer["derived_values"]
+    assert result["value"] is None
+    assert result["problem"] is not None
 
 
 def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name(

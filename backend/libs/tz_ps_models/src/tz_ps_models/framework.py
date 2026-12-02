@@ -18,7 +18,7 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
-from tz_ps_models.measures import Measure
+from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
@@ -303,9 +303,9 @@ class Framework(Protocol):
         return ()
 
     @property
-    def built_ins(self) -> tuple[Measure, ...]:
-        """What a derived value on this framework's networks may call besides its measures,
-        worked out from them on request."""
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        """The framework's own formulas a derived value on its networks may call, besides
+        its measures and the generic built-ins the expression language offers on them."""
         return ()
 
     @property
@@ -316,7 +316,7 @@ class Framework(Protocol):
     def find_measure(self, name: str) -> Measure | None:
         return next((measure for measure in self.measures if measure.name == name), None)
 
-    def find_built_in(self, name: str) -> Measure | None:
+    def find_built_in(self, name: str) -> BuiltIn | None:
         return next((built_in for built_in in self.built_ins if built_in.name == name), None)
 
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup | None:

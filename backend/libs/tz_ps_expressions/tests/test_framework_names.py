@@ -33,3 +33,18 @@ def test_the_expression_package_holds_no_framework_s_name_in_a_string(framework:
 
     # Assert
     assert found == []
+
+
+@pytest.mark.inspects_code
+@pytest.mark.parametrize("name", ["Generator", "Link", "Store", "p_max_pu", "p_nom_opt", "p"])
+def test_the_expression_package_holds_no_name_a_built_in_of_pypsa_reads(name: str) -> None:
+    # Act
+    found = [
+        f"{path.relative_to(_PACKAGE)}: {text!r}"
+        for path in sorted(_PACKAGE.rglob("*.py"))
+        for text in _list_strings(path)
+        if text == name
+    ]
+
+    # Assert
+    assert found == []

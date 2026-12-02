@@ -22,10 +22,20 @@ from tz_ps_models.expressions import (
     Weighting,
 )
 
+from tz_ps_expressions._built_ins import (
+    CAPACITY_FACTOR,
+    OPTIMAL_CAPACITY,
+    REVENUE,
+    SUPPLY,
+    Formula,
+    build_expansions,
+    find_formula,
+    locate_in_call,
+)
 from tz_ps_expressions._checks import (
     build_derived_shape,
     calculate_hours,
-    find_declared,
+    is_declared,
     is_one_name,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
@@ -48,15 +58,6 @@ from tz_ps_expressions.errors import DivisionByZeroError
 
 _SOLVED_SUFFIX = "_opt"
 
-_SUPPLY = "supply"
-_REVENUE = "revenue"
-_OPTIMAL_CAPACITY = "optimal_capacity"
-
-_GENERATOR = "Generator"
-_CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
-_PER_UNIT_LIMIT = "p_max_pu"
-_SOLVED_CAPACITY = "p_nom_opt"
-_DISPATCH = "p"
 _OBJECTIVE_WEIGHTING = "objective"
 _PRICE = ("Bus", "marginal_price")
 """A bus's price, like money, is averaged over time by the objective weighting, and every
@@ -66,9 +67,6 @@ _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
 """Each event and its cost. A start-up or a shut-down is charged once, however many hours
 its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and a mean
 of ``opex`` divides it by the number of snapshots."""
-_CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
-"""With no selection ``curtailment`` reads every component of each of ``_CURTAILED_TYPES``
-that declares all of these attributes, and a selection of a type that lacks one is a gap."""
 
 
 @dataclass(frozen=True)
@@ -245,7 +243,7 @@ class _Calculation:
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
             case "where":
                 return self._build_where(node.arguments)
-        if find_declared(self._framework, node.function) is not None:
+        if is_declared(self._framework, node.function):
             return self._build_measure(node)
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
@@ -385,57 +383,40 @@ class _Calculation:
         selection = node.arguments[0] if node.arguments else None
         assert selection is None or isinstance(selection, Selection)
         measure = self._framework.find_measure(node.function)
-        if measure is not None:
-            cells = self._read_measure(measure.name, selection)
-        else:
-            cells = self._build_built_in(node.function, selection, node)
+        if measure is None:
+            formula = find_formula(self._framework, node.function)
+            assert formula is not None, "the check passes no undeclared call"
+            return self._build_built_in(formula, selection, node)
+        cells = self._read_measure(measure.name, selection)
         if selection is not None and is_one_name(selection.filters):
             return _build_one_name(cells)
         return cells
 
-    def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
-        match function:
-            case "capacity_factor":
-                weight = float(self._build_energy_weighting().sum())
-                capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
-                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
-            case "market_value":
-                revenue = self._read_energy(_REVENUE, selection)
-                return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
-            case "curtailment":
-                return self._build_curtailment_of(selection, call)
-        raise AssertionError(f"the check passes no built-in {function!r}")
+    def _build_built_in(self, formula: Formula, selection: Selection | None, call: Call) -> Cells:
+        if formula.is_generic:
+            cells = self._build_generic(formula.name, selection)
+            if selection is not None and is_one_name(selection.filters):
+                return _build_one_name(cells)
+            return cells
+        with locate_in_call(call):
+            parts = [self.build(expansion) for expansion in build_expansions(formula, selection)]
+        cells = parts[0] if len(parts) == 1 else _build_stacked(parts)
+        if not formula.is_energy or not cells.has_time:
+            return cells
+        weighting = self._build_energy_weighting()
+        energy = cells.values * weighting[np.newaxis, :]
+        return self._build_energy(_build_with_values(cells, energy, cells.is_held))
 
-    def _build_curtailment_of(self, selection: Selection | None, call: Call) -> Cells:
-        if selection is not None:
-            return self._build_curtailment(selection)
-        types = [
-            component_type
-            for component_type in _CURTAILED_TYPES
-            if self._holds_curtailment_attributes(component_type)
-        ] or [_GENERATOR]
-        parts = [
-            self._build_curtailment(Selection(kind, (), call.position, end=call.end))
-            for kind in types
-        ]
-        return self._build_energy(
-            Cells(
-                np.vstack([part.values for part in parts]),
-                np.vstack([part.is_held for part in parts]),
-                tuple(name for part in parts for name in part.components or ()),
-                tuple(kind for part in parts for kind in part.component_types),
-                has_time=True,
-            )
-        )
+    def _build_generic(self, name: str, selection: Selection | None) -> Cells:
+        if name == CAPACITY_FACTOR:
+            weight = float(self._build_energy_weighting().sum())
+            capacity = self._read_measure(OPTIMAL_CAPACITY, selection)
+            return _build_ratio(self._read_energy(SUPPLY, selection), capacity, weight)
+        revenue = self._read_energy(REVENUE, selection)
+        return _build_ratio(revenue, self._read_energy(SUPPLY, selection), 1.0)
 
     def _build_energy_weighting(self) -> FloatGrid:
         return self._source.build_snapshot_weighting(self._source.energy_weighting_name)
-
-    def _holds_curtailment_attributes(self, component_type: str) -> bool:
-        return all(
-            self._source.find_attribute(component_type, attribute) is not None
-            for attribute in _CURTAILMENT_ATTRIBUTES
-        )
 
     def _read_measure(self, name: str, selection: Selection | None) -> Cells:
         measure = self._framework.find_measure(name)
@@ -483,40 +464,6 @@ class _Calculation:
         summed = self._build_collapsed("sum", cells, TIME)
         is_held = cells.is_held.any(axis=1, keepdims=True)
         return _build_with_values(summed, summed.values, is_held)
-
-    def _build_curtailment(self, selection: Selection) -> Cells:
-        def build_quantity(attribute: str) -> Cells:
-            return self._build_quantity(
-                Quantity(
-                    selection.component_type,
-                    selection.filters,
-                    attribute,
-                    selection.position,
-                    selection.position,
-                    selection.position,
-                    end=selection.end,
-                )
-            )
-
-        names = tuple(self._source.list_matches(selection))
-        energy = self._build_energy_weighting()
-        if not self._holds_curtailment_attributes(selection.component_type):
-            width = len(energy)
-            return self._build_energy(
-                Cells(
-                    np.zeros((len(names), width)),
-                    np.zeros((len(names), width), dtype=np.bool_),
-                    names,
-                    (selection.component_type,) * len(names),
-                    has_time=True,
-                )
-            )
-        available = build_quantity(_PER_UNIT_LIMIT)
-        capacity = build_quantity(_SOLVED_CAPACITY)
-        dispatch = build_quantity(_DISPATCH)
-        values = (available.values * capacity.values - dispatch.values) * energy[np.newaxis, :]
-        is_held = available.is_held & capacity.is_held & dispatch.is_held
-        return self._build_energy(_build_with_values(dispatch, values, is_held))
 
 
 def _find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
@@ -593,6 +540,19 @@ def _build_rows(cells: Cells, rows: list[int]) -> Cells:
         component_types=(
             tuple(cells.component_types[row] for row in rows) if cells.component_types else ()
         ),
+    )
+
+
+def _build_stacked(parts: list[Cells]) -> Cells:
+    """One built-in's rows of each type in turn, which share their dimensions."""
+    first = parts[0]
+    return replace(
+        first,
+        values=np.vstack([part.values for part in parts]),
+        is_held=np.vstack([part.is_held for part in parts]),
+        components=tuple(name for part in parts for name in part.components or ()),
+        component_types=tuple(kind for part in parts for kind in part.component_types),
+        once=None,
     )
 
 

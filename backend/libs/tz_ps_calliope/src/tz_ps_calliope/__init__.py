@@ -27,7 +27,7 @@ from tz_ps_calliope.constraints import (
 )
 from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
-from tz_ps_calliope.measures import BUILT_INS, MEASURES, MONEY_UNIT
+from tz_ps_calliope.measures import MEASURES, MONEY_UNIT
 from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
@@ -71,10 +71,6 @@ class CalliopeFramework(Framework):
     @property
     def measures(self) -> tuple[Measure, ...]:
         return MEASURES
-
-    @property
-    def built_ins(self) -> tuple[Measure, ...]:
-        return BUILT_INS
 
     @property
     def money_unit(self) -> str:
