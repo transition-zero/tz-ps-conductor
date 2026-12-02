@@ -7,8 +7,8 @@ name: Desktop
 # A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
 # admits only workflows running from main; a PR from this repository or an unsigned call
 # builds it on GitHub's macOS runner instead, and a fork PR gets none. Only sign-mac
-# and sign-windows name the release environment, which holds the signing secrets.
-# Path-filtered, so this job must not be marked required.
+# and sign-windows name the release environment, which holds the signing secrets. A PR
+# reaches this through ci.yml, whose `tests` is the required check.
 on:
   push:
     branches: [main]
@@ -16,12 +16,7 @@ on:
       - "desktop/**"
       - "!desktop/**/*.md"
       - ".github/workflows/desktop.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "desktop/**"
-      - "!desktop/**/*.md"
-      - ".github/workflows/desktop.yml"
+      - ".github/actions/desktop-build/**"
   workflow_call:
     inputs:
       version:
@@ -305,6 +300,9 @@ jobs:
           path: |
             desktop/release/*.exe
             desktop/release/*.exe.blockmap
+            desktop/release/*.dmg
+            desktop/release/*.dmg.blockmap
+            desktop/release/*.AppImage
             desktop/release/latest*.yml
             desktop/release/nightly*.yml
             desktop/release/rc*.yml

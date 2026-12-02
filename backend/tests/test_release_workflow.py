@@ -524,13 +524,17 @@ def _desktop_caller(jobs: dict[str, Any]) -> str:
 
 
 _DESKTOP_BUILD = "./.github/actions/desktop-build"
-_SIGNING_SECRETS = [
-    "CSC_LINK",
-    "CSC_KEY_PASSWORD",
-    "APPLE_ID",
-    "APPLE_APP_SPECIFIC_PASSWORD",
-    "APPLE_TEAM_ID",
-]
+_SIGNING_SECRETS_BY_JOB = {
+    "sign-mac": [
+        "CSC_LINK",
+        "CSC_KEY_PASSWORD",
+        "APPLE_ID",
+        "APPLE_APP_SPECIFIC_PASSWORD",
+        "APPLE_TEAM_ID",
+    ],
+    "sign-windows": ["AZURE_TENANT_ID", "AZURE_CLIENT_ID", "AZURE_CLIENT_SECRET"],
+}
+_SIGNING_SECRETS = [name for names in _SIGNING_SECRETS_BY_JOB.values() for name in names]
 
 
 def _package_job() -> dict[str, Any]:
@@ -540,6 +544,11 @@ def _package_job() -> dict[str, Any]:
 
 def _sign_mac_job() -> dict[str, Any]:
     job: dict[str, Any] = _load("desktop.yml")["jobs"]["sign-mac"]
+    return job
+
+
+def _sign_windows_job() -> dict[str, Any]:
+    job: dict[str, Any] = _load("desktop.yml")["jobs"]["sign-windows"]
     return job
 
 
@@ -594,7 +603,7 @@ def test_the_desktop_build_can_be_called_with_the_versions_it_stamps() -> None:
     assert inputs["sign"]["default"] is False
 
 
-@pytest.mark.parametrize("job", ["package", "sign-mac"])
+@pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
 def test_the_desktop_app_and_its_payload_carry_the_versions_the_caller_names(job: str) -> None:
     built = _load("desktop.yml")["jobs"][job]
     steps = _desktop_build_steps()
@@ -614,7 +623,7 @@ def test_every_step_of_the_shared_desktop_build_runs_in_bash_in_its_subproject()
             assert step["working-directory"] in {"desktop", "frontend"}, step["name"]
 
 
-@pytest.mark.parametrize("job", ["package", "sign-mac"])
+@pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
 def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> None:
     built = _load("desktop.yml")["jobs"][job]
     steps = _desktop_build_steps()
@@ -635,7 +644,7 @@ def test_only_a_release_gives_the_desktop_app_its_userpilot_token(job: str) -> N
     )
 
 
-@pytest.mark.parametrize("job", ["package", "sign-mac"])
+@pytest.mark.parametrize("job", ["package", "sign-mac", "sign-windows"])
 def test_every_desktop_build_reads_the_tz_highs_release_with_its_token(job: str) -> None:
     # Arrange
     declared = _triggers(_load("desktop.yml"))["workflow_call"]["secrets"]
@@ -654,7 +663,7 @@ def test_every_desktop_build_reads_the_tz_highs_release_with_its_token(job: str)
         assert _compact(secrets["TZ_HIGHS_TOKEN"]) == "${{secrets.TZ_HIGHS_TOKEN}}"
 
 
-def test_the_matrix_leaves_the_mac_to_the_signing_job_when_signing() -> None:
+def test_the_matrix_leaves_windows_and_the_mac_to_the_signing_jobs_when_signing() -> None:
     matrix = _compact(_package_job()["strategy"]["matrix"]["os"])
 
     assert matrix == _compact(
@@ -664,15 +673,18 @@ def test_the_matrix_leaves_the_mac_to_the_signing_job_when_signing() -> None:
         " && github.event.pull_request.head.repo.full_name == github.repository"
         " || github.event_name != 'pull_request' && inputs.macos && !inputs.sign)"
         ' && \'["windows-latest", "ubuntu-22.04", "macos-15"]\''
+        " || github.event_name != 'pull_request' && inputs.sign"
+        " && '[\"ubuntu-22.04\"]'"
         ' || \'["windows-latest", "ubuntu-22.04"]\') }}'
     )
 
 
-def test_only_the_signing_job_names_the_release_environment() -> None:
+def test_only_the_signing_jobs_name_the_release_environment() -> None:
     jobs = _load("desktop.yml")["jobs"]
 
     assert {name: job.get("environment") for name, job in jobs.items() if "environment" in job} == {
-        "sign-mac": "release"
+        "sign-mac": "release",
+        "sign-windows": "release",
     }
 
 
@@ -687,16 +699,25 @@ def test_the_signing_job_runs_only_when_a_caller_asks_to_sign_the_mac_app() -> N
     assert job["timeout-minutes"] == 240
 
 
-def test_only_the_signing_job_reads_the_signing_secrets() -> None:
+def test_the_windows_signing_job_runs_only_when_a_caller_asks_to_sign() -> None:
+    job = _sign_windows_job()
+
+    assert _compact(job["if"]) == "inputs.sign"
+    assert "needs" not in job
+    assert job["runs-on"] == "windows-latest"
+
+
+@pytest.mark.parametrize("signer", sorted(_SIGNING_SECRETS_BY_JOB))
+def test_only_each_signing_job_reads_its_own_signing_secrets(signer: str) -> None:
     jobs = _load("desktop.yml")["jobs"]
-    call = _build_call(jobs["sign-mac"])
+    call = _build_call(jobs[signer])
 
     assert call["with"]["sign"] is True
-    for name in _SIGNING_SECRETS:
+    for name in _SIGNING_SECRETS_BY_JOB[signer]:
         assert _compact(call["with"][name.lower()]) == f"${{{{secrets.{name}}}}}"
     for other, job in jobs.items():
-        if other != "sign-mac":
-            for name in _SIGNING_SECRETS:
+        if other != signer:
+            for name in _SIGNING_SECRETS_BY_JOB[signer]:
                 assert f"secrets.{name}" not in _compact(job), (other, name)
     assert _build_call(_package_job())["with"]["sign"] is False
 
@@ -734,17 +755,42 @@ def test_the_signing_job_checks_gatekeeper_and_always_removes_its_keychain() -> 
     gatekeeper = _step_named(steps, "Check Gatekeeper accepts the notarized app")
     keychain = _step_named(job, "Remove the intermediate keychain")
 
-    assert gatekeeper["if"] == "inputs.sign == 'true'"
+    assert gatekeeper["if"] == "inputs.sign == 'true' && runner.os == 'macOS'"
     assert keychain["if"] == "always()"
     assert job["steps"].index(keychain) > job["steps"].index(_build_call(job))
 
 
-def test_the_signing_job_uploads_the_signed_mac_app_under_the_name_the_release_takes() -> None:
-    upload = _desktop_upload(_sign_mac_job())
+@pytest.mark.parametrize(
+    ("signer", "artifact"),
+    [("sign-mac", "desktop-app-macOS"), ("sign-windows", "desktop-app-Windows")],
+)
+def test_each_signing_job_uploads_its_signed_app_under_the_name_the_release_takes(
+    signer: str, artifact: str
+) -> None:
+    upload = _desktop_upload(_load("desktop.yml")["jobs"][signer])
 
-    assert upload["with"]["name"] == "desktop-app-macOS"
+    assert upload["with"]["name"] == artifact
     assert upload["with"]["path"].split() == _DESKTOP_FILES
     assert upload["with"]["if-no-files-found"] == "error"
+
+
+def test_the_signed_windows_app_is_kept_only_once_it_passed_its_smoke_test() -> None:
+    job = _sign_windows_job()
+    smoke = _step_index(job, "--project app")
+
+    assert job["steps"].index(_desktop_upload(job)) > smoke
+    assert job["steps"].index(_build_call(job)) < smoke
+
+
+def test_a_signed_windows_build_checks_the_publisher_of_the_app_and_the_installer() -> None:
+    steps = _desktop_build_steps()
+    check = _step_named(steps, "Check the Windows app and installer are signed by the publisher")
+    install = _step_named(steps, "Build the installer")
+
+    assert check["if"] == "inputs.sign == 'true' && runner.os == 'Windows'"
+    assert check["env"]["WIN_PUBLISHER"] == install["env"]["WIN_PUBLISHER"]
+    assert '-c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"' in install["run"]
+    assert "-c.forceCodeSigning=true" in install["run"]
 
 
 def test_the_desktop_build_keeps_its_installers_blockmaps_and_update_metadata() -> None:
@@ -1032,7 +1078,7 @@ def test_a_labelled_pr_adds_its_platforms_leg_through_the_one_test_definition(
     condition = _compact(jobs[name]["if"])
 
     assert f"contains(github.event.pull_request.labels.*.name,'{label}')" in condition
-    assert f"(github.event.action!='labeled'||github.event.label.name=='{label}')" in condition
+    assert "labeled" not in condition
     assert "github.event.pull_request.head.repo.full_name==github.repository" in condition
     assert "(!github.event.pull_request.draft||github.event.pull_request.base.ref=='main')" in (
         condition

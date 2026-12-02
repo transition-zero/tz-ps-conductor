@@ -273,11 +273,12 @@ runs:
 
     - name: Check the Windows app and installer are signed by the publisher
       if: inputs.sign == 'true' && runner.os == 'Windows'
-      shell: pwsh
+      shell: bash
       working-directory: desktop
       env:
         WIN_PUBLISHER: TransitionZero
       run: |
+        pwsh -NoProfile -NonInteractive -Command - <<'PS'
         $ErrorActionPreference = "Stop"
         $files = @(Get-Item release/win-unpacked/Conductor.exe) + @(Get-ChildItem release/*.exe)
         foreach ($file in $files) {
@@ -288,6 +289,7 @@ runs:
           }
           Write-Output "$($file.Name): $($signature.SignerCertificate.Subject)"
         }
+        PS
 
     - name: Check Gatekeeper accepts the notarized app
       if: inputs.sign == 'true' && runner.os == 'macOS'
