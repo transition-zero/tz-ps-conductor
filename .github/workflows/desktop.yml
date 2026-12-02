@@ -307,7 +307,7 @@ jobs:
           resources=${APP%%-unpacked/*}-unpacked/resources
           [[ $RUNNER_OS == macOS ]] && resources=release/mac-arm64/Conductor.app/Contents/Resources
           for file in LICENSE NOTICE; do
-            if [[ ! -f $resources/$file ]]; then
+            if [[ ! -f "$resources/$file" ]]; then
               echo "::error::$resources/$file is missing. Apache-2.0 needs it with every copy of the app."
               exit 1
             fi
