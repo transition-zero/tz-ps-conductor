@@ -1,12 +1,11 @@
 from __future__ import annotations
 
-from tz_ps_models import Measure
+from tz_ps_models import BuiltIn, Measure
 
 _MEGAWATT = "MW"
 _MEGAWATT_HOUR = "MWh"
 MONEY_UNIT = "currency"
 _CURRENCY_PER_MEGAWATT_HOUR = f"{MONEY_UNIT}/MWh"
-_PER_UNIT = "p.u."
 
 _POWER_CAPACITY_TYPES = frozenset(
     {
@@ -105,7 +104,6 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        is_priced=True,
     ),
     Measure(
         name="congestion_rent",
@@ -115,7 +113,6 @@ MEASURES = (
         unit=MONEY_UNIT,
         is_over_time=True,
         is_money=True,
-        is_priced=True,
         component_types=frozenset({"Line"}),
     ),
     Measure(
@@ -126,38 +123,20 @@ MEASURES = (
         ),
         unit=_CURRENCY_PER_MEGAWATT_HOUR,
         is_over_time=False,
-        is_priced=True,
         component_types=frozenset({"Bus"}),
     ),
 )
 
 BUILT_INS = (
-    Measure(
-        name="capacity_factor",
-        description=(
-            "The supply over the horizon as a share of what the optimal capacity could supply."
-        ),
-        unit=_PER_UNIT,
-        is_over_time=False,
-        grids_read=1,
-    ),
-    Measure(
+    BuiltIn(
         name="curtailment",
         description=(
             "The energy each component could have supplied but did not, in each timestep."
         ),
         unit=_MEGAWATT_HOUR,
-        is_over_time=True,
-        grids_read=2,
-    ),
-    Measure(
-        name="market_value",
-        description=(
-            "The average price each component's supply earned, which is revenue over supply."
-        ),
-        unit=_CURRENCY_PER_MEGAWATT_HOUR,
-        is_over_time=False,
-        is_priced=True,
-        grids_read=2,
+        formula="{components}.p_max_pu * {components}.p_nom_opt - {components}.p",
+        # Of Generator, Link and Store, the types that hold all three attributes.
+        component_types=frozenset({"Generator", "Link"}),
+        is_energy=True,
     ),
 )

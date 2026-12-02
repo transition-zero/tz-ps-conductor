@@ -13,6 +13,8 @@ import {
 	carrierLooks,
 	chartView,
 	dataTable,
+	readsResults,
+	shapeOf,
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
 
@@ -533,4 +535,54 @@ test("a series the answer did not split by sign is split for the chart, keeping 
 		negative: [0, -7],
 	});
 	expect(south?.entries[0]).toMatchObject({ values: [3, 0], negative: [0, 0] });
+});
+
+test("a formula reads results when it calls objective, and not when it calls only total_timestep_weight", () => {
+	// Act
+	const objective = readsResults("objective() / total_timestep_weight()", []);
+	const weight = readsResults("2 * total_timestep_weight()", []);
+
+	// Assert
+	expect([objective, weight]).toEqual([true, false]);
+});
+
+test("a formula calling a measure only its framework declares has that measure's shape", () => {
+	// Arrange
+	const heat = {
+		name: "heat_output",
+		arguments: ["components?"],
+		description: "Heat put out.",
+		unit: "MWh",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	};
+
+	// Act
+	const shape = shapeOf("heat_output()", [], [heat], new Set());
+
+	// Assert
+	expect(shape).toEqual({ components: true, time: true });
+});
+
+test("a framework's power built-in times an energy measure has a shape, its hours left to the server", () => {
+	// Arrange
+	const described = (name: string) => ({
+		name,
+		arguments: ["components?"],
+		description: name,
+		unit: "MW",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	});
+
+	// Act
+	const shape = shapeOf(
+		"power_trace() * heat_output()",
+		[],
+		[described("power_trace"), described("heat_output")],
+		new Set(["power_trace"]),
+	);
+
+	// Assert
+	expect(shape).toEqual({ components: true, time: true });
 });

@@ -884,6 +884,7 @@
     }
   ],
   "checks": {
+    "framework": "PyPSA",
     "attributes": {
       "Generator.p": {
         "kind": "variable",
@@ -934,6 +935,18 @@
       },
       "Link.p_nom": {
         "kind": "variable",
+        "over_time": false
+      },
+      "Link.p": {
+        "kind": "result",
+        "over_time": true
+      },
+      "Link.p_max_pu": {
+        "kind": "input",
+        "over_time": true
+      },
+      "Link.p_nom_opt": {
+        "kind": "result",
         "over_time": false
       },
       "Link.p0": {
@@ -1167,6 +1180,14 @@
         }
       },
       {
+        "text": "curtailment(Generator) >= 1",
+        "refusal": {
+          "position": 0,
+          "end": 22,
+          "message": "`curtailment` is a result, which a constraint can't use."
+        }
+      },
+      {
         "text": "objective() >= 1",
         "refusal": {
           "position": 0,
@@ -1179,7 +1200,7 @@
         "refusal": {
           "position": 0,
           "end": 19,
-          "message": "There is no function `median`."
+          "message": "`median` is not a function or a measure of a PyPSA network."
         }
       },
       {
@@ -1387,7 +1408,11 @@
         "over_time": false
       },
       "curtailment": {
-        "over_time": true
+        "over_time": true,
+        "component_types": [
+          "Generator",
+          "Link"
+        ]
       },
       "market_value": {
         "over_time": false
@@ -1458,6 +1483,20 @@
         }
       },
       {
+        "text": "capacity_factor(Store)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
+        "text": "capacity_factor(Bus)",
+        "shape": {
+          "components": true,
+          "time": false
+        }
+      },
+      {
         "text": "market_value(Generator[\"wind\"])",
         "shape": {
           "components": false,
@@ -1508,6 +1547,21 @@
         "shape": {
           "components": true,
           "time": true
+        }
+      },
+      {
+        "text": "curtailment(Generator[carrier=\"gas\"])",
+        "shape": {
+          "components": true,
+          "time": true
+        }
+      },
+      {
+        "text": "curtailment(Load)",
+        "refusal": {
+          "position": 0,
+          "end": 17,
+          "message": "`curtailment` takes only components of `Generator` or `Link`."
         }
       },
       {
@@ -1771,7 +1825,7 @@
         "refusal": {
           "position": 0,
           "end": 15,
-          "message": "There is no function `cost`."
+          "message": "`cost` is not a function or a measure of a PyPSA network."
         }
       },
       {

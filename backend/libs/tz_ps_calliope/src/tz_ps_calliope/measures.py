@@ -6,7 +6,6 @@ from tz_ps_models import Measure
 _POWER = "power"
 _ENERGY = "energy"
 MONEY_UNIT = "cost"
-_UNITLESS = "unitless"
 
 MEASURES = (
     Measure(
@@ -42,17 +41,5 @@ MEASURES = (
         is_money=True,
         # A mean of opex also reads each start-up and shut-down, and its cost.
         grids_read_in_mean=5,
-    ),
-)
-
-BUILT_INS = (
-    Measure(
-        name="capacity_factor",
-        description=(
-            "The supply over the horizon as a share of what the optimal capacity could supply."
-        ),
-        unit=_UNITLESS,
-        is_over_time=False,
-        grids_read=1,
     ),
 )

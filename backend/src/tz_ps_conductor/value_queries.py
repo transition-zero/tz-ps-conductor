@@ -20,6 +20,7 @@ from tz_ps_expressions import (
     find_declared,
     iterate_calls,
     iterate_references,
+    list_built_in_expansions,
     list_derived_form_problems,
     parse_derived_value,
 )
@@ -64,6 +65,7 @@ from tz_ps_conductor.expression_checks import (
     find_attribute_facts,
     has_result_reference,
     is_result_function,
+    list_expanded_parts,
 )
 from tz_ps_conductor.grouped_values import (
     Groups,
@@ -167,11 +169,11 @@ def _parse_checked(text: str, values: VersionValues) -> tuple[Expression, Shape]
 def _has_result_read(expression: Expression, values: VersionValues, framework: str) -> bool:
     """Whether only a solve gives what the formula reads: a measure, or an attribute the
     solve writes. A capacity is a variable with an input, so it reads that input."""
-    if any(
-        is_result_function(call.function, values.framework) for call in iterate_calls(expression)
-    ):
+    parts = list_expanded_parts(expression, values.framework)
+    calls = (call for part in parts for call in iterate_calls(part))
+    if any(is_result_function(call.function, values.framework) for call in calls):
         return True
-    for reference in iterate_references(expression):
+    for reference in (held for part in parts for held in iterate_references(part)):
         if not isinstance(reference, Quantity):
             continue
         parameter = _find_parameter(_find_owner(reference, values), reference.attribute, framework)
@@ -401,10 +403,11 @@ def _read_key_or_default(
 
 
 def _calculate_cell_count(
-    expression: Expression, values: VersionValues, record: NetworkRecord
+    expression: Expression, values: VersionValues, record: NetworkRecord, is_in_mean: bool = False
 ) -> int:
     """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers."""
+    with no selection counts every component it covers, and a built-in what its formula
+    reads. ``is_in_mean`` counts every call as inside a mean over time."""
     steps = len(record.timesteps)
     total = 0
     by_selection: dict[int, int] = {}
@@ -415,10 +418,17 @@ def _calculate_cell_count(
         for inner in iterate_calls(call.arguments[0])
     }
     for call in iterate_calls(expression):
+        expansions = list_built_in_expansions(values.framework, call)
+        if expansions:
+            inside = is_in_mean or id(call) in in_mean
+            total += sum(_calculate_cell_count(held, values, record, inside) for held in expansions)
+            if call.arguments:
+                by_selection[id(call.arguments[0])] = 0
+            continue
         measure = find_declared(values.framework, call.function)
         if measure is None or not measure.is_per_component:
             continue
-        grids = (measure.grids_read_in_mean if id(call) in in_mean else None) or measure.grids_read
+        grids = measure.grids_read_in_mean if is_in_mean or id(call) in in_mean else None
         width = steps * grids if grids is not None else steps if measure.is_over_time else 1
         if call.arguments:
             by_selection[id(call.arguments[0])] = width

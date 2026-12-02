@@ -13,7 +13,6 @@ from tz_ps_calliope.registry import load_registry
         ("withdrawal", "flow_in"),
         ("capex", "cost"),
         ("opex", "cost"),
-        ("capacity_factor", "capacity_factor"),
     ],
 )
 def test_a_measure_on_calliope_is_in_the_unit_the_registry_gives_its_source(
@@ -21,7 +20,7 @@ def test_a_measure_on_calliope_is_in_the_unit_the_registry_gives_its_source(
 ) -> None:
     # Arrange
     framework = CalliopeFramework()
-    declared = framework.find_measure(measure) or framework.find_built_in(measure)
+    declared = framework.find_measure(measure)
     assert declared is not None
 
     # Act

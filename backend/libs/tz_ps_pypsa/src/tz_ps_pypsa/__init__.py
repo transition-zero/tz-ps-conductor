@@ -3,6 +3,7 @@ from functools import cache
 from typing import Any
 
 from tz_ps_models import (
+    BuiltIn,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
@@ -74,7 +75,7 @@ class PyPSAFramework(Framework):
         return MEASURES
 
     @property
-    def built_ins(self) -> tuple[Measure, ...]:
+    def built_ins(self) -> tuple[BuiltIn, ...]:
         return BUILT_INS
 
     @property

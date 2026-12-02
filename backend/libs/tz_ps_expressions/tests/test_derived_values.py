@@ -115,21 +115,27 @@ def test_a_reduction_over_time_refuses_what_is_neither_a_power_nor_an_energy(
 
 
 @pytest.mark.usefixtures("registered_frameworks")
-def test_a_built_in_its_framework_does_not_provide_is_refused() -> None:
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        (
+            "2 * curtailment(Generator)",
+            "4-26: `curtailment` is not a function or a measure of a calliope network.",
+        ),
+        (
+            "revenue(Generator) + market_value(Generator)",
+            "0-18: `revenue` is not a function or a measure of a calliope network.",
+        ),
+    ],
+)
+def test_a_name_another_framework_declares_is_refused_as_none_of_this_framework(
+    text: str, found: str
+) -> None:
     # Act
-    found = _refusal_of("2 * curtailment(Generator)", _CALLIOPE)
+    refused = _refusal_of(text, _CALLIOPE)
 
     # Assert
-    assert found == "4-26: `curtailment` isn't available on calliope."
-
-
-@pytest.mark.usefixtures("registered_frameworks")
-def test_a_priced_measure_on_a_framework_without_prices_is_refused_for_want_of_prices() -> None:
-    # Act
-    found = _refusal_of("revenue(Generator) + market_value(Generator)", _CALLIOPE)
-
-    # Assert
-    assert found == "0-18: calliope has no prices, so `revenue` isn't available."
+    assert refused == found
 
 
 def test_a_measure_aligns_by_component_with_the_other_side() -> None:
@@ -156,4 +162,6 @@ def test_a_function_neither_the_language_nor_the_framework_declares_is_refused_u
         validate_derived_measures(parse_derived_value("2 * sunshine_hours(Generator)"), _CALLIOPE)
 
     # Assert
-    assert raised.value.message == "There is no function `sunshine_hours`."
+    assert raised.value.message == (
+        "`sunshine_hours` is not a function or a measure of a calliope network."
+    )

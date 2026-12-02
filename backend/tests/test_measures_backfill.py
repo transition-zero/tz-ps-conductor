@@ -3,6 +3,7 @@ worked out in a solve process, and keeps the measures it held."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -32,7 +33,7 @@ from tz_ps_ports import NetworkHandover
 from tz_ps_runner import HandoverSpace, LocalProcessSolver, Runner, UnknownSolverError
 
 from tests.support.waits import wait_until
-from tz_ps_conductor import dependencies, measures_backfill
+from tz_ps_conductor import dependencies
 from tz_ps_conductor.dependencies import (
     get_config,
     get_evaluation_lock,
@@ -161,14 +162,29 @@ FAILURE = "RuntimeError: the solve process ran out of memory"
 def failed_run(backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch) -> str:
     """The old run once a backfill could not work out its measures."""
 
+    _fail_backfill(backfill, old_run, monkeypatch)
+    return old_run
+
+
+def _fail_backfill(
+    backfill: MeasuresBackfill, run_id: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     def fail(solver: LocalProcessSolver, request: object) -> None:
         raise RuntimeError("the solve process ran out of memory")
 
     with monkeypatch.context() as patched:
         patched.setattr(LocalProcessSolver, "write_measures", fail)
-        written = backfill.write_missing_measures(old_run)
-    assert written == (old_run, (), FAILURE)
-    return old_run
+        written = backfill.write_missing_measures(run_id)
+    assert written == (run_id, (), FAILURE)
+
+
+def _declare_with_one_reworded(monkeypatch: pytest.MonkeyPatch) -> None:
+    declared = tz_ps_pypsa.PyPSAFramework().measures
+    reworded = (
+        replace(declared[0], description=f"{declared[0].description} Reworded."),
+        *declared[1:],
+    )
+    monkeypatch.setattr(tz_ps_pypsa.PyPSAFramework, "measures", property(lambda _: reworded))
 
 
 def test_the_backfill_works_out_measures_in_a_solve_process(runner: Runner) -> None:
@@ -234,8 +250,8 @@ def test_a_run_whose_measures_could_not_be_worked_out_records_why_for_each(
 
     failed = list_failed_measures(runner.networks, key, version, runner.solvers)
 
-    assert failed == [
-        MeasureFailure(measure, FAILURE, APPLICATION_VERSION) for measure in sorted(EVERY_MEASURE)
+    assert [(failure.measure, failure.reason) for failure in failed] == [
+        (measure, FAILURE) for measure in sorted(EVERY_MEASURE)
     ]
 
 
@@ -250,11 +266,11 @@ def test_a_run_whose_failure_is_recorded_is_not_listed_again(
     assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
 
 
-def test_a_new_application_version_retries_a_recorded_failure(
+def test_a_new_measures_revision_of_the_solver_retries_a_recorded_failure(
     runner: Runner, backfill: MeasuresBackfill, failed_run: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(measures_backfill, "APPLICATION_VERSION", f"{APPLICATION_VERSION}-next")
+    monkeypatch.setattr(LocalProcessSolver, "measures_revision", property(lambda _: "next"))
     key, version = runner.get_authored_version(failed_run)
 
     # Act
@@ -265,6 +281,57 @@ def test_a_new_application_version_retries_a_recorded_failure(
     assert listed == [failed_run]
     assert (set(written.measures), written.failure) == (set(EVERY_MEASURE), None)
     assert list_failed_measures(runner.networks, key, version, runner.solvers) == []
+
+
+def test_a_change_to_the_declared_measures_retries_a_recorded_failure(
+    runner: Runner, backfill: MeasuresBackfill, failed_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_with_one_reworded(monkeypatch)
+    key, version = runner.get_authored_version(failed_run)
+
+    # Act
+    listed = backfill.list_runs_missing_measures()
+    failed = list_failed_measures(runner.networks, key, version, runner.solvers)
+
+    # Assert
+    assert listed == [failed_run]
+    assert failed == []
+
+
+def test_a_failure_recorded_under_the_application_version_is_retried_once(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    key, version = runner.get_authored_version(old_run)
+    runner.networks.record_measure_failures(
+        key,
+        [MeasureFailure(measure, FAILURE, APPLICATION_VERSION) for measure in EVERY_MEASURE],
+        version_id=version,
+    )
+    listed_before_the_retry = backfill.list_runs_missing_measures()
+
+    # Act
+    _fail_backfill(backfill, old_run, monkeypatch)
+
+    # Assert
+    assert listed_before_the_retry == [old_run]
+    assert backfill.list_runs_missing_measures() == []
+
+
+def test_a_solver_giving_no_measures_revision_leaves_every_run_out(
+    runner: Runner, backfill: MeasuresBackfill, old_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(LocalProcessSolver, "measures_revision", property(lambda _: ""))
+    key, version = runner.get_authored_version(old_run)
+
+    # Act
+    listed = backfill.list_runs_missing_measures()
+
+    # Assert
+    assert listed == []
+    assert list_missing_measures(runner.networks, key, version, runner.solvers) == []
 
 
 def test_starting_the_runner_queues_a_backfill_that_gives_an_old_run_its_measures(

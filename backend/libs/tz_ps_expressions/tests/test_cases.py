@@ -9,6 +9,7 @@ from tz_ps_expressions import (
     ConstraintSyntaxError,
     build_constraint_shape,
     build_derived_shape,
+    list_built_ins,
     parse_constraint,
     parse_derived_value,
 )
@@ -116,7 +117,7 @@ def test_each_shared_check_case_gets_its_shape_or_its_refusal(case: dict[str, An
     # Act
     outcome: dict[str, dict[str, Any]]
     try:
-        shape = build_constraint_shape(parsed, _CaseLookup())
+        shape = build_constraint_shape(parsed, _CaseLookup(), _PYPSA)
         outcome = {"shape": {"components": shape.has_components, "time": shape.has_time}}
     except ConstraintCheckError as raised:
         outcome = {
@@ -140,9 +141,9 @@ def test_a_lookup_without_a_network_skips_the_alignment_check() -> None:
     parsed = parse_constraint('Link[carrier="a"].p_nom == Link[carrier="b"].p_nom')
 
     # Act
-    shape = build_constraint_shape(parsed, _CaseLookup())
+    shape = build_constraint_shape(parsed, _CaseLookup(), _PYPSA)
     with pytest.raises(ConstraintCheckError) as raised:
-        build_constraint_shape(parsed, _NetworkCaseLookup())
+        build_constraint_shape(parsed, _NetworkCaseLookup(), _PYPSA)
 
     # Assert
     assert shape.has_components
@@ -170,6 +171,14 @@ def test_each_shared_derived_check_case_gets_its_shape_or_its_refusal(
     assert outcome == {key: case[key] for key in ("shape", "refusal") if key in case}
 
 
+def test_the_shared_checks_name_the_framework_whose_measures_they_hold() -> None:
+    # Act
+    named = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["framework"]
+
+    # Assert
+    assert named == _PYPSA.name
+
+
 def test_the_shared_measure_table_holds_the_facts_of_each_measure() -> None:
     # Arrange
     held = json.loads(CASES.read_text(encoding="utf-8"))["checks"]["measures"]
@@ -182,7 +191,7 @@ def test_the_shared_measure_table_holds_the_facts_of_each_measure() -> None:
             if measure.component_types is None
             else {"component_types": sorted(measure.component_types)}
         )
-        for measure in (*_PYPSA.measures, *_PYPSA.built_ins)
+        for measure in (*_PYPSA.measures, *list_built_ins(_PYPSA))
         if measure.is_per_component
     }
 

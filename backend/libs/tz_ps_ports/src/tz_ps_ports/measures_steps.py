@@ -16,11 +16,12 @@ class MeasuresWritten(NamedTuple):
 
 class MeasuresSteps(Protocol):
     """The steps of the measures backfill, which gives each run the measures its framework
-    declares and its version lacks."""
+    declares and its version lacks. A failure is retried once the solver's
+    ``measures_revision`` or the measures its framework declares change."""
 
     def list_runs_missing_measures(self) -> list[str]:
         """Each succeeded run whose version lacks a measure its framework declares that no
-        backfill under this application version failed to work out."""
+        backfill failed to work out since the last such change."""
         ...
 
     def write_missing_measures(self, run_id: str) -> MeasuresWritten:
@@ -28,8 +29,7 @@ class MeasuresSteps(Protocol):
 
         Report a failure in ``MeasuresWritten.failure`` rather than raising it, so one run
         does not stop the backfill of the next, and record it on the run's version for each
-        measure, so ``list_runs_missing_measures`` leaves the run out until the application
-        version changes. A repeat after it succeeded finds nothing missing and writes
-        nothing.
+        measure, so ``list_runs_missing_measures`` leaves the run out until the retry key
+        changes. A repeat after it succeeded finds nothing missing and writes nothing.
         """
         ...

@@ -52,7 +52,7 @@ Feature: Publishing the measures and built-ins a derived value may call
     And the framework's built-ins have rows for
       | name                  | component types |
       | capacity_factor       | any             |
-      | curtailment           | any             |
+      | curtailment           | Generator, Link |
       | market_value          | any             |
       | total_timestep_weight | any             |
       | objective             | any             |
@@ -70,7 +70,7 @@ Feature: Publishing the measures and built-ins a derived value may call
       | opex             | cost   | components, time |
     And the framework's built-ins are
       | name            | unit     | dimensions |
-      | capacity_factor | unitless | components |
+      | capacity_factor | p.u.     | components |
       | total_timestep_weight | unitless |            |
       | objective       | cost     |            |
 

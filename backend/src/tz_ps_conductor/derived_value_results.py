@@ -384,7 +384,9 @@ def build_reference_preview(
             build_derived_shape(expression, values, values.framework)
         else:
             build_constraint_shape(
-                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0), values
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0),
+                values,
+                values.framework,
             )
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         problem = ConstraintProblem(0, "", refusal.message, refusal.position, refusal.end)

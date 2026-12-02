@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import replace
 from typing import Any
 
 import pandas as pd
@@ -17,6 +18,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import (
     RUN_VALUES_COLUMNS,
+    BuiltIn,
     Measure,
     NetworkKey,
     NetworkModel,
@@ -24,7 +26,7 @@ from tz_ps_models import (
     RunTarget,
     RunValueKind,
 )
-from tz_ps_models.expressions import ExpressionProblem, Reference
+from tz_ps_models.expressions import AttributeFacts, AttributeKind, ExpressionProblem, Reference
 from tz_ps_ports import NetworkHandover, SolverDependencies, SolveRequest, SolveTask
 from tz_ps_runner import HandoverSpace, LocalSolveWorker, Runner, SolverRegistry
 from tz_ps_solver_support import write_run_values
@@ -76,10 +78,30 @@ _TOTAL_TIMESTEP_WEIGHT = Measure(
     unit="h",
     is_over_time=False,
 )
-_PEAK_SHARE = Measure(
-    name="peak_share",
-    description="A built-in the core does not know how to work out.",
+_SUNSHINE_DAYS = BuiltIn(
+    name="sunshine_days",
+    description="The days of sunshine each generator saw over the horizon.",
+    unit="d",
+    formula="sunshine_hours({components}) / 24",
+    component_types=frozenset({"Generator"}),
+)
+_DOUBLE_AVAILABILITY = BuiltIn(
+    name="double_availability",
+    description="Twice each generator's availability, which reads an attribute.",
     unit="p.u.",
+    formula="2 * {components}.p_max_pu",
+    component_types=frozenset({"Generator"}),
+)
+_SUPPLY = Measure(
+    name="supply",
+    description="The energy each component put into the system in each timestep.",
+    unit="GWh",
+    is_over_time=True,
+)
+_OPTIMAL_CAPACITY = Measure(
+    name="optimal_capacity",
+    description="The capacity the solve chose for each component.",
+    unit="GW",
     is_over_time=False,
 )
 
@@ -297,7 +319,7 @@ def test_a_derived_value_on_a_third_framework_refuses_a_measure_only_pypsa_decla
     problems = _check(client, "revenue(Generator)")
 
     # Assert
-    assert problems == [f"{_STAND_IN} has no prices, so `revenue` isn't available."]
+    assert problems == [f"`revenue` is not a function or a measure of a {_STAND_IN} network."]
 
 
 def test_a_derived_value_on_a_third_framework_calculates_its_own_measure(
@@ -440,19 +462,168 @@ def test_a_language_function_wins_over_a_measure_of_the_same_name(
     assert [row["total"] for row in result["value"]["rows"]] == [7.5]
 
 
-def test_a_built_in_the_core_cannot_work_out_is_refused(
+def test_a_third_frameworks_own_formula_built_in_is_served_checked_and_calculated(
     client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (_PEAK_SHARE,)))
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (_SUNSHINE_DAYS,)))
+    body = {"derived_values": [{"name": "x", "expression": "2 * sunshine_days(Generator)"}]}
 
     # Act
-    problems = _check(client, "peak_share(Generator)")
     served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "sunshine_days(Generator)")
+    answer = _expect_ok(
+        post(client, f"/api/runs/{stand_in_run}/derived-values:calculate", body)
+    ).json()
 
     # Assert
-    assert problems == ["`peak_share` can't be used in a derived value yet."]
-    assert "peak_share" not in [held["name"] for held in served["built_ins"]]
+    described = _find(served["built_ins"], "sunshine_days")
+    assert (described["unit"], described["dimensions"]) == ("d", ["components"])
+    assert problems == []
+    (result,) = answer["derived_values"]
+    assert result["problem"] is None, result
+    assert [row["total"] for row in result["value"]["rows"]] == [0.625]
+
+
+def test_a_third_framework_has_capacity_factor_once_it_declares_supply_and_optimal_capacity(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    declared = (_SUNSHINE, _WITHDRAWAL, _SUPPLY, _OPTIMAL_CAPACITY)
+    monkeypatch.setattr(_StandInFramework, "measures", property(lambda _: declared))
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "capacity_factor(Generator)")
+
+    # Assert
+    described = _find(served["built_ins"], "capacity_factor")
+    assert (described["unit"], described["dimensions"]) == ("p.u.", ["components"])
+    assert problems == []
+
+
+def test_a_third_framework_has_no_capacity_factor_before_it_declares_what_that_reads(
+    client: TestClient, stand_in_run: str
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": "capacity_factor(Generator)"}]}
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "capacity_factor(Generator)")
+    answer = _expect_ok(
+        post(client, f"/api/runs/{stand_in_run}/derived-values:calculate", body)
+    ).json()
+
+    # Assert
+    assert "capacity_factor" not in [held["name"] for held in served["built_ins"]]
+    assert problems == [
+        f"`capacity_factor` is not a function or a measure of a {_STAND_IN} network."
+    ]
+    (result,) = answer["derived_values"]
+    assert result["value"] is None
+    assert result["problem"] is not None
+
+
+def _build_own(name: str, formula: str, types: frozenset[str]) -> BuiltIn:
+    return BuiltIn(
+        name=name,
+        description="A built-in of the test's own.",
+        unit="h",
+        formula=formula,
+        component_types=types,
+    )
+
+
+_MALFORMED = (
+    _build_own("unclosed", "sunshine_hours({components}", frozenset({"Generator"})),
+    _build_own("loop_a", "loop_b({components})", frozenset({"Generator"})),
+    _build_own("loop_b", "loop_a({components})", frozenset({"Generator"})),
+    _build_own("of_nothing", "sunshine_hours({components})", frozenset()),
+)
+
+
+@pytest.mark.parametrize("call", ["unclosed()", "loop_a(Generator)", "of_nothing()"])
+def test_a_malformed_built_in_is_left_out_and_its_call_refused_as_not_yet(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch, call: str
+) -> None:
+    # Arrange
+    declared = (_SUNSHINE_DAYS, *_MALFORMED)
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: declared))
+    name = call.split("(")[0]
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, call)
+
+    # Assert
+    assert [held["name"] for held in served["built_ins"]] == [
+        "sunshine_days",
+        "total_timestep_weight",
+        "objective",
+    ]
+    assert problems == [f"`{name}` can't be used in a derived value yet."]
+
+
+def test_a_built_in_whose_types_read_a_value_over_time_and_a_fixed_one_is_refused(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    facts = {
+        "Generator": AttributeFacts(AttributeKind.INPUT, True),
+        "Bus": AttributeFacts(AttributeKind.INPUT, False),
+    }
+    monkeypatch.setattr(
+        _StandInLookup,
+        "find_attribute",
+        lambda self, component_type, attribute: facts.get(component_type),
+    )
+    mixed = _build_own("mixed", "{components}.p_max_pu", frozenset({"Generator", "Bus"}))
+    monkeypatch.setattr(_StandInFramework, "built_ins", property(lambda _: (mixed,)))
+
+    # Act
+    problems = _check(client, "mixed()")
+
+    # Assert
+    assert problems == ["`mixed` can't be used in a derived value yet."]
+
+
+def test_a_framework_with_no_value_lookup_serves_only_the_built_ins_it_can_describe(
+    client: TestClient, stand_in_run: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(_StandInFramework, "find_value_lookup", lambda self, network: None)
+    monkeypatch.setattr(
+        _StandInFramework, "built_ins", property(lambda _: (_SUNSHINE_DAYS, _DOUBLE_AVAILABILITY))
+    )
+
+    # Act
+    served = _expect_ok(get(client, f"/api/frameworks/{_STAND_IN}/measures")).json()
+    problems = _check(client, "double_availability(Generator)")
+
+    # Assert
+    assert _find(served["built_ins"], "sunshine_days")["dimensions"] == ["components"]
+    assert "double_availability" not in [held["name"] for held in served["built_ins"]]
+    assert problems == ["`double_availability` can't be used in a derived value yet."]
+
+
+def test_a_measure_on_an_unsolved_network_needs_a_solve_when_each_read_builds_it_anew(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(
+        _StandInFramework, "measures", property(lambda _: (replace(_SUNSHINE), _WITHDRAWAL))
+    )
+    network = "stand-in-unsolved"
+    _expect_ok(create_network(client, network=network, framework=_STAND_IN, timesteps=_TIMESTEPS))
+    url = f"{network_url(network=network)}/values:query"
+
+    # Act
+    response = post(client, url, {"expression": "sunshine_hours(Generator)"})
+
+    # Assert
+    assert response.status_code == 409, response.text
+    assert response.json()["type"] == "/problems/network-not-solved"
 
 
 def test_a_language_function_on_an_unsolved_network_reads_no_measure_of_its_name(

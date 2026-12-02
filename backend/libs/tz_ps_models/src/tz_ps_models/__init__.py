@@ -110,7 +110,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
-from tz_ps_models.measures import Measure
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -410,6 +410,8 @@ __all__ = [
     "MethodPrecondition",
     "MethodWrites",
     "RunMethod",
+    "BuiltIn",
+    "COMPONENTS_PLACEHOLDER",
     "Measure",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
