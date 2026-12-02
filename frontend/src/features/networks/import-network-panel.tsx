@@ -249,7 +249,7 @@ function TrackedImport({
 					names,
 				);
 				const shown = toast.add({
-					// Every problem and every warning sit in the Activity tray instead.
+					// Every problem and every warning sit in the Activity tray.
 					title: t`Couldn't import ${name}`,
 					type: "error",
 					actionProps: {

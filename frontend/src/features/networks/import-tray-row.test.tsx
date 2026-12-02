@@ -1,6 +1,5 @@
 import { File as NodeFile } from "node:buffer";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
-import { getGetImportQueryKey } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import {
 	getCancelImportMockHandler,
 	getGetImportMockHandler,
@@ -104,7 +103,7 @@ afterEach(() => {
 
 async function showTray(...imports: NetworkImport[]) {
 	for (const imported of imports) useImportTray.getState().track(imported);
-	return await renderWithRouter({ initialLocation: "/" });
+	await renderWithRouter({ initialLocation: "/" });
 }
 
 const trayPoll = () => act(() => vi.advanceTimersByTimeAsync(5_000));
@@ -195,8 +194,8 @@ test("a failed row lists every place the file was refused at, and never the serv
 	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
-	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
-	expect(tray.getByText(MISALIGNED_SERIES_LINE)).toBeVisible();
+	expect(await tray.findByText(MISALIGNED_SERIES_LINE)).toBeVisible();
+	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
 	expect(tray.queryByText("The import failed.")).toBeNull();
 });
@@ -235,11 +234,11 @@ test("a failed row keeps the import's warnings in a part that starts closed", as
 	await showTray(current);
 	const tray = await openTray("Activity: 1 failed");
 	const warning = () => tray.queryByText(`Carrier: ${SKIPPED_ROW.message}`);
-	await tray.findByText(REFUSED_LINK_BUS_LINE);
+	const fold = await tray.findByRole("button", { name: "1 warning" });
 	expect(warning()).toBeNull();
 
 	// Act
-	await userEvent.click(tray.getByRole("button", { name: "1 warning" }));
+	await userEvent.click(fold);
 
 	// Assert
 	expect(warning()).toBeVisible();
@@ -247,9 +246,16 @@ test("a failed row keeps the import's warnings in a part that starts closed", as
 
 test("a failed row another tab ended reads the import again, not the record this tab last held", async () => {
 	// Arrange
-	const running = anImport();
-	const { queryClient } = await showTray(running);
-	queryClient.setQueryData(getGetImportQueryKey(running.id), running);
+	let reads = 0;
+	server.use(
+		getGetImportMockHandler(() => {
+			reads += 1;
+			return current;
+		}),
+	);
+	await showTray(current);
+	// The record this tab holds is the import as it was still running.
+	await waitFor(() => expect(reads).toBe(1));
 	current = anImport({
 		status: "failed",
 		finished_at: new Date().toISOString(),
@@ -267,17 +273,18 @@ test("a failed row another tab ended reads the import again, not the record this
 	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(await tray.findByRole("button", { name: "1 warning" })).toBeVisible();
 	expect(tray.queryByText("The import failed.")).toBeNull();
+	expect(reads).toBe(2);
 });
 
 test("a failed row the server cannot answer for falls back to the stored problem", async () => {
 	// Arrange
+	let reads = 0;
 	server.use(
-		http.get("*/imports/:id", () =>
-			problem(503, "unavailable", "Try again later."),
-		),
+		http.get("*/imports/:id", () => {
+			reads += 1;
+			return problem(503, "unavailable", "Try again later.");
+		}),
 	);
-
-	// Act
 	await showTray(
 		anImport({
 			status: "failed",
@@ -287,9 +294,12 @@ test("a failed row the server cannot answer for falls back to the stored problem
 			problems: [REFUSED_LINK_BUS, MISALIGNED_SERIES],
 		}),
 	);
+
+	// Act
 	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
+	await waitFor(() => expect(reads).toBe(1));
 	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(tray.queryByText(MISALIGNED_SERIES_LINE)).toBeNull();
 	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();

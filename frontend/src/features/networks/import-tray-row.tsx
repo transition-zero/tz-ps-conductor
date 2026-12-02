@@ -178,7 +178,6 @@ function FailedRowReason({ entry }: { entry: TrayEntry }) {
 	const { data: imported } = useQuery(
 		getGetImportQueryOptions(entry.id, {
 			query: {
-				retry: false,
 				// Another tab can end an import this tab last read as running, so only a
 				// finished record stays fresh.
 				staleTime: (query) => {
