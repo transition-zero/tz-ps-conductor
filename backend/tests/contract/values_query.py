@@ -869,7 +869,9 @@ def test_a_built_in_answers_its_unit(
     [
         pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),
         pytest.param({"group_by": ["carrier"], "over_time": "mean"}, 1, id="by-step-in-storage"),
-        pytest.param({"group_by": ["component"], "over_time": "mean"}, 1, id="by-step-in-engine"),
+        pytest.param(
+            {"group_by": ["component"], "over_time": "mean"}, 0, id="by-step-by-component"
+        ),
     ],
 )
 def test_a_measure_read_over_time_is_worked_out_under_the_lock(
@@ -1380,7 +1382,13 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     body: dict[str, Any],
     status: int,
 ) -> None:
+    """Only the engine path builds a grid, so the formula is sent there."""
+
     # Arrange
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     held: list[weakref.ref[Cells]] = []
 
     def calculate(*arguments: Any, **options: Any) -> Cells:
