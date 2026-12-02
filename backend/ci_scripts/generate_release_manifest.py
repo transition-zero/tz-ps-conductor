@@ -30,8 +30,12 @@ REPOSITORY_DIR = BACKEND_DIR.parent
 MANIFEST = BACKEND_DIR / "release" / "pyproject.toml"
 
 LICENCE = "Apache-2.0"
-LICENCE_FILES = ("LICENSE", "NOTICE")
-"""Both sit at the repository root, so ``--stage`` copies each one beside the packages."""
+LICENCE_FILES = ("LICENSE", "NOTICE", "LICENSES/MIT.txt")
+"""Paths from the repository root, which ``--stage`` keeps beside the packages.
+
+``LICENSES/MIT.txt`` is PyPSA's licence, which must ship with the definitions copied from
+PyPSA. Calliope's credit is in ``NOTICE``, and its licence is ``LICENSE``.
+"""
 
 DISTRIBUTION = "tz-ps-conductor"
 DESCRIPTION = "Conductor: the app, its API, and the PyPSA framework and solver."
@@ -218,6 +222,7 @@ def stage(destination: Path, version: str) -> None:
     destination.mkdir(parents=True, exist_ok=True)
     (destination / "pyproject.toml").write_text(render(manifest), encoding="utf-8")
     for name in LICENCE_FILES:
+        (destination / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(REPOSITORY_DIR / name, destination / name)
     for package in manifest["tool"]["hatch"]["build"]["targets"]["wheel"]["packages"]:
         shutil.copytree(

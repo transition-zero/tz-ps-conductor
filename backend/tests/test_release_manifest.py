@@ -233,13 +233,29 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
-def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
+def test_the_manifest_declares_the_licence_and_its_files() -> None:
     # Act
     project = _committed()["project"]
 
     # Assert
     assert project["license"] == "Apache-2.0"
-    assert project["license-files"] == ["LICENSE", "NOTICE"]
+    assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    mit = (destination / "LICENSES" / "MIT.txt").read_text("utf-8")
+    assert "Copyright (c) 2015-2026 PyPSA contributors" in mit
+    assert "The above copyright notice and this permission notice shall be included" in mit
+    notice = (destination / "NOTICE").read_text("utf-8")
+    assert "PyPSA v1.4.0" in notice
+    assert "Copyright since 2013 Calliope contributors listed in AUTHORS" in notice
 
 
 def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:

@@ -436,13 +436,16 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 
 ## Licence
 
-Conductor is licensed under Apache-2.0. Some examples and test data are adapted from other
-projects under their own licences:
+Conductor is licensed under Apache-2.0. Some examples, test data and generated files are
+adapted from other projects under their own licences:
 
 - the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
 - some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
   Renewables.ninja and Calliope. Two Renewables.ninja series there are for
-  non-commercial use only (CC-BY-NC-4.0).
+  non-commercial use only (CC-BY-NC-4.0);
+- the generated PyPSA registry and models in `backend/libs/tz_ps_pypsa/`, from PyPSA
+  under MIT, and the generated Calliope registry in `backend/libs/tz_ps_calliope/`, from
+  Calliope under Apache-2.0. [`NOTICE`](NOTICE) credits both.
 
 [`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
 know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
