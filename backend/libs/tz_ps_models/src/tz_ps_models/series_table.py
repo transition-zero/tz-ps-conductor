@@ -87,10 +87,13 @@ class SeriesSelection:
         return (
             _is_kept(self.attributes, identity.attribute)
             and _is_kept(self.component_names, identity.component_name)
-            and _is_kept(
-                frozenset(_normalise_component_type(name) for name in self.component_types),
-                _normalise_component_type(identity.component_type),
-            )
+            and self.is_type_selected(identity.component_type)
+        )
+
+    def is_type_selected(self, component_type: str) -> bool:
+        return _is_kept(
+            frozenset(_normalise_component_type(name) for name in self.component_types),
+            _normalise_component_type(component_type),
         )
 
 

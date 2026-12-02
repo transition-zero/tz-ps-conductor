@@ -25,9 +25,9 @@ export interface Pin {
 
 const PYTHON_RELEASE =
 	"https://github.com/astral-sh/python-build-standalone/releases/download/20261003";
-const PYTHON_BUILD = "cpython-3.13.16%2B20261003";
+export const PYTHON_BUILD = "cpython-3.13.16%2B20261003";
 
-const PYTHONS: Record<string, Pin> = {
+export const PYTHONS: Record<string, Pin> = {
 	"darwin-arm64": {
 		url: `${PYTHON_RELEASE}/${PYTHON_BUILD}-aarch64-apple-darwin-install_only.tar.gz`,
 		sha256: "d8975d7df4f08f7b1c7aafcdfacbddcec3d366415f2c1a72b2466b6850815933",
