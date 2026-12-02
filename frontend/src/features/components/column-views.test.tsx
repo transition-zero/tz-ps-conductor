@@ -1174,7 +1174,7 @@ test("after a solve, the menu counts Results and Statistics with the columns eac
 		"Modified, 7 columns",
 		"Results, 4 columns",
 		"Statistics, 5 columns",
-		"Default columns, 8 columns",
+		"Default columns, 9 columns",
 	]);
 	expect(
 		menu.getByRole("menuitemcheckbox", { name: /^Results/ }),
@@ -1539,17 +1539,86 @@ test("the menu leaves Results out for a type with no output fields", async () =>
 	expect(menu.queryByRole("menuitemcheckbox", { name: /^Results/ })).toBeNull();
 });
 
-test("a solved grid has no Results switch, and Default columns shows its inputs only", async () => {
-	// Arrange
-	arrangeSolved();
+const SOLVED_DEFAULTS = [
+	"name",
+	"bus",
+	"carrier",
+	"p_nom",
+	"p_nom_opt",
+	"p_nom_extendable",
+	"marginal_cost",
+	"efficiency",
+	"p_max_pu",
+];
 
-	// Act
+test("a solved grid has no Results switch, and Default columns shows the ranked outputs beside the inputs and no statistic", async () => {
+	// Arrange
+	arrangeStatistics();
 	await open();
 
+	// Act
+	const menu = await openMenu();
+
 	// Assert
-	await waitFor(() => expect(leafColumns()).toEqual(DEFAULTS));
+	await waitFor(() =>
+		expect(
+			menu.getByRole("menuitemcheckbox", { name: /^Statistics/ }),
+		).not.toHaveAttribute("aria-disabled", "true"),
+	);
+	expect(leafColumns()).toEqual(SOLVED_DEFAULTS);
 	expect(viewButton()).toHaveAccessibleName("View: Default columns");
+	expect(
+		menu.getByRole("menuitemcheckbox", { name: /^Default columns/ }),
+	).toHaveAccessibleName("Default columns, 9 columns");
 	expect(screen.queryByRole("switch", { name: "Results" })).toBeNull();
+});
+
+test("Default columns picked on a solved version shows the ranked outputs again", async () => {
+	// Arrange
+	arrangeSolved();
+	await open();
+	await pick(/^Essential/);
+	await waitFor(() => expect(leafColumns()).toEqual(ESSENTIAL));
+
+	// Act
+	await pick(/^Default columns/);
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toEqual(SOLVED_DEFAULTS));
+	expect(viewButton()).toHaveAccessibleName("View: Default columns");
+	expect(localStorage.getItem(CHOICE)).toBeNull();
+});
+
+test("on a solved type that ranks no output, Default columns shows each output, port members among them, whose input it shows", async () => {
+	// Act
+	await openLinks([link({ bus2: "Z3" })], {
+		fields: [
+			...LINK_FIELDS,
+			field("p0", { group: "operation", pairedInput: "bus0" }),
+			field("p1", { group: "operation", pairedInput: "bus1" }),
+			field("mu_p_min_pu", { group: "operation", pairedInput: "p_min_pu" }),
+		],
+		families: LINK_OUTPUT_FAMILIES,
+		outputs: {
+			status: "succeeded",
+			values: { L1: { p0: 1, p1: -0.9, p2: -0.1, mu_p_min_pu: 3 } },
+			series: {},
+		},
+	});
+
+	// Assert
+	await waitFor(() => expect(leafColumns()).toContain("p2"));
+	expect(leafColumns()).toEqual([
+		"name",
+		"bus0",
+		"p0",
+		"bus1",
+		"p1",
+		"bus2",
+		"p2",
+		"efficiency",
+	]);
+	expect(viewButton()).toHaveAccessibleName("View: Default columns");
 });
 
 test("after a solve Columns lists the outputs, and one ticked beside the inputs reads Custom", async () => {
@@ -1562,12 +1631,10 @@ test("after a solve Columns lists the outputs, and one ticked beside the inputs 
 	);
 
 	// Act
-	await userEvent.click(
-		columns.getByRole("checkbox", { name: "Show P nom opt" }),
-	);
+	await userEvent.click(columns.getByRole("checkbox", { name: "Show P" }));
 
 	// Assert
-	await waitFor(() => expect(leafColumns()).toContain("p_nom_opt"));
+	await waitFor(() => expect(leafColumns()).toContain("p"));
 	expect(viewButton()).toHaveAccessibleName("View: Custom");
 });
 
@@ -1591,6 +1658,38 @@ test("before a solve Columns lists no output", async () => {
 	expect(
 		columns.queryByRole("checkbox", { name: "Show P nom opt" }),
 	).toBeNull();
+});
+
+test("a column hidden from Default columns before a solve leaves the outputs hidden once solved", async () => {
+	// Arrange
+	arrange({
+		fields: { generators: WITH_OUTPUT },
+		rows: { generators: ROWS },
+		series: SERIES,
+	});
+	await open();
+	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	const columns = within(
+		await screen.findByRole("dialog", { name: "Columns" }),
+	);
+	await userEvent.click(
+		columns.getByRole("checkbox", { name: "Show Efficiency" }),
+	);
+	await waitFor(() => expect(leafColumns()).not.toContain("efficiency"));
+	cleanup();
+	arrangeSolved();
+
+	// Act
+	await open();
+
+	// Assert
+	const menu = await openMenu();
+	expect(
+		await menu.findByRole("menuitemcheckbox", { name: "Results, 4 columns" }),
+	).toBeVisible();
+	expect(leafColumns()).toEqual(
+		DEFAULTS.filter((name) => name !== "efficiency"),
+	);
 });
 
 test("on a solved version Essential leaves out the outputs shown before it", async () => {

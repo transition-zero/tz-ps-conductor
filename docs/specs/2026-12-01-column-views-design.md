@@ -30,7 +30,7 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 3. A type with no unit-commitment fields: Unit Commitment is hidden in the menu.
 4. Modified: a field set on any row, or held as a series.
 5. Results and Statistics before a succeeded solve: shown disabled, with "Solve the network to see results."
-6. The Results view replaces the Results switch; after a solve, output columns are ordinary columns in the Columns popover, and ticking one beside inputs reads Custom. Default columns stays inputs only.
+6. The Results view replaces the Results switch; after a solve, output columns are ordinary columns in the Columns popover, and ticking one beside inputs reads Custom. After a solve Default columns adds the default outputs and no statistics (owner ruling, 2 December 2026); before one it is inputs only.
 7. Results and Statistics keep the identity columns only; Statistics includes custom statistics.
 8. A view writes the column set; any other set reads Custom.
 9. Default columns is kept.
@@ -86,7 +86,9 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
     coming back.
 - **Export.** The Global constraints' results sit beside mu, so "CSV (all columns)"
   waits for their read, and "CSV (shown columns)" waits only while mu is shown.
-- **Default columns** is `defaultColumns`: inputs only.
+- **Default columns** is `defaultColumns`, and after a solve also `defaultOutputs`: the
+  ranked outputs, or, where the type ranks none, each output, port-family members among
+  them, whose paired input is in the default inputs. It never holds a statistic.
 
 ## Why this is not trivial
 
@@ -133,7 +135,8 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   required, set on any row, series-held, and the UC group when any row is `committable`
   (in `frontend/src/features/components/utils.ts`). Before this epic the grid's defaults
   also added the ranked outputs and the storage types' energy-capacity statistics; with
-  decision 6 they are inputs only.
+  decision 6 a solved grid's defaults keep the default outputs and drop the statistics,
+  and an unsolved grid's are inputs only.
 - **"Modified" is cheap but not exact.** PyPSA import stores only non-default values
   (`_import_statics` in `tz_ps_pypsa/statics.py`), so `isSet` roughly means "differs
   from the default", but a typed value equal to the default is stored too
@@ -169,7 +172,7 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
 | Unit Commitment adds the UC group; absent on a type without one | vitest: PyPSA Generator vs Bus |
 | Modified shows fields set on any row or held as a series | vitest with rows and a series index |
 | Results / Statistics are disabled before a solve, and show outputs / measures after | vitest with and without a succeeded solve |
-| With no Results switch, Default columns shows inputs only after a solve | vitest with a succeeded solve |
+| With no Results switch, Default columns shows the default outputs and no statistics after a solve, and inputs only before one | vitest with and without a succeeded solve |
 | Toggling a column after a view reads Custom | vitest on the picker |
 | A column set stored before this epic still loads | vitest on `useColumnChoice` |
 | Calliope Essential is non-trivial | backend test on the Calliope description |
