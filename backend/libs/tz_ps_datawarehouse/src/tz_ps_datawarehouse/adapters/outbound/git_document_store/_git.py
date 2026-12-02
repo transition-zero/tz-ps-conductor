@@ -619,12 +619,32 @@ def write_network_tree(
         {f"{SERIES_DIRECTORY}/{name}": blob_sha for name, blob_sha in (carried_files or {}).items()}
     )
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    _validate_no_written_file_is_carried(names, carried_files or {})
     files = list(partitions)
     if run_values is not None:
         names.append(RUN_VALUES_FILE)
         files.append(run_values)
     entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
+
+
+def _validate_no_written_file_is_carried(
+    names: list[str], carried_files: Mapping[str, str]
+) -> None:
+    """A written file of a carried name would replace the carried entry, and the version
+    would hold the written rows alone where the document names both. The save fails here
+    rather than committing a version that is short of numbers."""
+    carried = {f"{SERIES_DIRECTORY}/{name}" for name in carried_files}
+    clashing = sorted(carried.intersection(names))
+    if clashing:
+        raise_logged(
+            logger,
+            GitCommandError(
+                ["write-tree"],
+                1,
+                f"{len(clashing)} carried files were written again: {clashing[0]}",
+            ),
+        )
 
 
 def write_network_tree_over_partitions(
@@ -1062,27 +1082,42 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     # A file for stderr, not a pipe: nothing drains it until the last blob is read, and a
     # git that traces would fill a pipe and stop before it answered.
     with TemporaryFile() as errors:
-        with subprocess.Popen(
-            command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
-        ) as process:
-            assert process.stdin is not None and process.stdout is not None
-            writer = threading.Thread(
-                target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
+        try:
+            with subprocess.Popen(
+                command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
+            ) as process:
+                assert process.stdin is not None and process.stdout is not None
+                writer = threading.Thread(
+                    target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
+                )
+                writer.start()
+                try:
+                    for name in names:
+                        _read_batch_blob(process.stdout, name, destinations[name])
+                except BaseException:
+                    # The writer blocks on a stdin git has stopped reading, because nothing
+                    # drains stdout any more. Killing git closes both pipes and frees it.
+                    process.kill()
+                    raise
+                finally:
+                    writer.join()
+        except GitCommandError as failure:
+            raise_logged(
+                logger,
+                GitCommandError(
+                    failure.command, failure.returncode, _add_git_errors(failure.stderr, errors)
+                ),
             )
-            writer.start()
-            try:
-                for name in names:
-                    _read_batch_blob(process.stdout, name, destinations[name])
-            except BaseException:
-                # The writer blocks on a stdin git has stopped reading, because nothing
-                # drains stdout any more. Killing git closes both pipes and frees it.
-                process.kill()
-                raise
-            finally:
-                writer.join()
         # Read once the process block has waited: git writes its last word as it stops.
         errors.seek(0)
         _raise_when_git_failed(["cat-file", "--batch"], process.returncode, errors.read())
+
+
+def _add_git_errors(message: str, errors: IO[bytes]) -> str:
+    """What git wrote to stderr, which the kill above would otherwise discard."""
+    errors.seek(0)
+    written = errors.read().decode("utf-8", errors="replace").strip()
+    return f"{message}: {written}" if written else message
 
 
 def _write_batch_request(stdin: IO[bytes], request: bytes) -> None:
@@ -1411,12 +1446,6 @@ def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> St
         ),
         created_at=reads.read_root_commit_date(commit_sha),
         updated_at=reads.read_commit_metadata(commit_sha).created_at,
-    )
-
-
-def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
-    write_git_output(
-        ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
     )
 
 

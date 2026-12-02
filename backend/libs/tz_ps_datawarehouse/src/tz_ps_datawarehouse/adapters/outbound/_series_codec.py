@@ -34,6 +34,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
 )
 from tz_ps_datawarehouse.adapters.outbound._series_files import (
     SERIES_GROUP_COLUMN,
+    GroupPlan,
     build_group_file_name,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
@@ -385,7 +386,7 @@ class StoredSeries:
         series_values: Mapping[SeriesIdentity, FloatArray],
         copy_from_update: SeriesToCopy[StoredObject] | None = None,
         copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None,
-        group_plan: Mapping[SeriesIdentity, int] | None = None,
+        group_plan: GroupPlan | None = None,
     ) -> None:
         """Replace whatever the location held with ``series_values`` and the two copies.
 
@@ -413,7 +414,7 @@ class StoredSeries:
             rows_to_write = _build_rows_to_write_query(copy_from_update, copy_from_previous_version)
             partition_by = list(_PARTITION_BY)
             if group_plan:
-                _create_group_plan_table(connection, group_plan)
+                _create_group_plan_table(connection, group_plan.groups)
                 rows_to_write = _build_grouped_rows_query(rows_to_write)
                 partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
@@ -424,7 +425,7 @@ class StoredSeries:
                 "OVERWRITE_OR_IGNORE)"
             )
             if group_plan:
-                _rename_the_group_files(self.location)
+                _rename_the_group_files(self.location, group_plan)
 
     def write_copy(self, location: Path) -> StoredSeries:
         """These files, byte for byte, at ``location``, which must not exist. Nothing is
@@ -543,13 +544,14 @@ def _build_grouped_rows_query(rows_to_write: str) -> str:
     )
 
 
-def _rename_the_group_files(location: Path) -> None:
+def _rename_the_group_files(location: Path, group_plan: GroupPlan) -> None:
     """DuckDB writes each group to a hive directory of its own, which no reader expects;
     the files move up beside the partition's other files, named for their group."""
     for folder in sorted(location.glob(f"*/*/{SERIES_GROUP_COLUMN}=*")):
         group = int(folder.name.split("=", 1)[1])
+        count = group_plan.find_count(parse_partition_pair(str(folder.relative_to(location))))
         for part, file in enumerate(sorted(folder.glob("*.parquet"))):
-            file.rename(folder.parent / build_group_file_name(group, part))
+            file.rename(folder.parent / build_group_file_name(group, count, part))
         rmtree(folder)
 
 

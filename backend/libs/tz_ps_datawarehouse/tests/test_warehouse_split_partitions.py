@@ -11,7 +11,12 @@ from typing import Any
 
 import numpy as np
 import pytest
-from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse, SeriesChange
+from tz_ps_datawarehouse import (
+    NetworkWarehouse,
+    ProjectWarehouse,
+    SeriesChange,
+    VersionNotFoundError,
+)
 from tz_ps_models import (
     ComponentModel,
     ComponentType,
@@ -216,8 +221,6 @@ def test_a_change_to_a_split_network_leaves_every_other_series_alone(
 def test_an_older_version_of_a_split_network_still_reads_its_own_series(
     one_file_for_each_generator: None, warehouse: NetworkWarehouse, keeps_every_version: bool
 ) -> None:
-    if not keeps_every_version:
-        pytest.skip("this backend keeps one version and no history")
     parent = warehouse.get_version(KEY).version.version_id
     before = _read_every_series(warehouse)
 
@@ -227,6 +230,10 @@ def test_an_older_version_of_a_split_network_still_reads_its_own_series(
         "change one series",
     )
 
+    if not keeps_every_version:
+        with pytest.raises(VersionNotFoundError):
+            warehouse.get_version(KEY, version_id=parent)
+        return
     network = warehouse.get_version(KEY, version_id=parent).network
     held = {
         component.name: tuple(component.parameters[0].values.tolist())

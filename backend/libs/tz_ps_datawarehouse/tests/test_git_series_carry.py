@@ -10,7 +10,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from tz_ps_datawarehouse import ComponentsChange, PutComponent, SeriesChange
+from tz_ps_datawarehouse import ComponentsChange, NetworkWarehouse, PutComponent, SeriesChange
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -158,7 +158,7 @@ def _build_change(series: dict[SeriesIdentity, Any]) -> SeriesChange:
     return SeriesChange(parquet)
 
 
-def _read_values(networks: GitJsonNetworkWarehouse, identity: SeriesIdentity) -> tuple[float, ...]:
+def _read_values(networks: NetworkWarehouse, identity: SeriesIdentity) -> tuple[float, ...]:
     network = networks.get_version(KEY).network
     component = network.find_component(
         ComponentModel(
@@ -249,9 +249,7 @@ class TestAPartitionSplitIntoFiles:
         _, _, version = _change_one_generator(networks)
 
         after = _list_blobs(tmp_path, version)
-        generators = [path for path in before if "component_type=Generator" in path]
-        rewritten = [path for path in generators if after.get(path) != before[path]]
-        assert len(rewritten) == 1
+        assert len(_list_rewritten_groups(before, after, "component_type=Generator")) == 1
 
     def test_every_series_of_the_partition_still_reads_back(self, networks: Any) -> None:
         before = {
@@ -277,8 +275,8 @@ class TestAPartitionSplitIntoFiles:
         _, _, version = _change_one_generator(networks, number=5)
 
         after = _list_blobs(tmp_path, version)
-        rewritten = [path for path in before if after.get(path) != before[path]]
-        assert len(rewritten) == 1
+        assert len(_list_rewritten_groups(before, after, "component_type=Generator")) == 1
+        assert not _list_rewritten_groups(before, after, "component_type=Load")
 
 
 @pytest.mark.usefixtures("one_file_for_each_generator")
@@ -328,11 +326,13 @@ class TestTheMirrorAfterACarryingSave:
         }
         assert mirrored == committed
 
-    def test_it_answers_the_series_the_save_wrote(self, networks: Any) -> None:
+    def test_it_answers_the_series_the_save_wrote(self, tmp_path: Path, networks: Any) -> None:
         identity, values, _ = _change_one_generator(networks)
 
-        assert networks.get_series_index(KEY).series
-        assert _read_values(networks, identity) == pytest.approx(tuple(values.tolist()))
+        mirrored = JsonNetworkWarehouse(tmp_path)
+
+        assert mirrored.get_series_index(KEY).series
+        assert _read_values(mirrored, identity) == pytest.approx(tuple(values.tolist()))
 
 
 @pytest.mark.usefixtures("one_file_for_each_generator")
@@ -349,18 +349,22 @@ class TestAMirrorRecordSplitAnotherWay:
         itself how many files a group takes."""
         import duckdb
 
+        connection = duckdb.connect()
         for directory in _list_mirror_directories(root):
-            for file in sorted(directory.rglob("component_type=Generator/**/group_*.parquet")):
-                connection = duckdb.connect()
-                source = file.with_name("whole.parquet")
+            files = sorted(directory.rglob("component_type=Generator/**/group_*.parquet"))
+            held = []
+            for number, file in enumerate(files):
+                source = file.with_name(f"source-{number}.tmp")
                 file.rename(source)
+                held.append((file, source))
+            for number, (file, source) in enumerate(held):
                 counted = connection.execute(
                     f"SELECT count(*) FROM read_parquet('{source}')"
                 ).fetchone()
                 assert counted is not None
                 rows = int(counted[0])
-                for part, (offset, limit) in enumerate([(0, rows // 2), (rows // 2, rows)]):
-                    name = file.name.replace("_0.parquet", f"_{part}.parquet")
+                for half, (offset, limit) in enumerate([(0, rows // 2), (rows // 2, rows)]):
+                    name = _build_part_name(file.name, number * 2 + half)
                     connection.execute(
                         f"COPY (SELECT * FROM read_parquet('{source}') "
                         f"LIMIT {limit - offset} OFFSET {offset}) "
@@ -423,6 +427,20 @@ def _build_mirror_ref() -> str:
     return _git.build_network_mirror_ref(
         encode_project_segment(KEY.project), encode_segment(KEY.name)
     )
+
+
+def _build_part_name(name: str, part: int) -> str:
+    return f"{name.rsplit('_', 1)[0]}_{part}.parquet"
+
+
+def _list_rewritten_groups(before: dict[str, str], after: dict[str, str], holds: str) -> set[str]:
+    """Each rewritten file of a partition by its group, so a group written as several
+    files counts once."""
+    return {
+        _build_part_name(Path(path).name, 0)
+        for path in before
+        if holds in path and after.get(path) != before[path]
+    }
 
 
 def _list_mirror_directories(root: Path) -> list[Path]:
