@@ -704,10 +704,11 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   and `string_agg(... ORDER BY)` hold every value of every group and do not spill, so a
   statement that groups a whole object must take it in batches sized from the memory limit,
   as `postgresql._crossings` does. The one that does not is
-  `series_read._build_series_query`, which the staged object bounds instead: the warehouse
-  narrows that object to the read's timestep window before the query runs. An
-  aggregate that spills, such as the `count(DISTINCT ...)` in
-  `ParquetSeriesReader.read_lengths`, is safe over a whole object.
+  `series_read._build_series_query`, which the read's own selection and timestep window
+  bound instead: the warehouse narrows the staged object to both before the query runs. A
+  read that names no series and no window is bounded by nothing. An aggregate that spills, such
+  as the `count(DISTINCT ...)` in `ParquetSeriesReader.read_lengths`, is safe over a whole
+  object.
 - **Do not cap `threads` to make a write fit its limit.** It works, and it is DuckDB's own
   first suggestion, but it leaves a grouped aggregate fewer partitions, each then too large
   for the limit, which fails the PostgreSQL staging write.

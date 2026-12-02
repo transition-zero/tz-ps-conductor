@@ -49,7 +49,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
-from tz_ps_models import WHOLE_AXIS, HeldSeries, TimestepWindow
+from tz_ps_models import HeldSeries, TimestepWindow
 from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -143,7 +143,7 @@ def write_mirrored_series(
     target: StoredObject,
     select: Callable[[dict[str, Any]], dict[str, Any]],
     limits: DuckdbLimits,
-    window: TimestepWindow = WHOLE_AXIS,
+    window: TimestepWindow,
 ) -> tuple[HeldSeries, ...] | None:
     """The series ``target`` holds from the mirror, and None where the mirror could not
     answer. ``select`` keeps the wanted series of the mirror's own document, and ``window``

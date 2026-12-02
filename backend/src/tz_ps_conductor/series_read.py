@@ -79,9 +79,7 @@ class NetworkSeriesRead:
 
     index: SeriesIndex
     staging: SeriesChangeStaging
-    start: int
-    stop: int | None
-    """The window of timestep indexes the read answers, as ``TimestepWindow`` holds it."""
+    window: TimestepWindow
 
     @property
     def record(self) -> NetworkRecord:
@@ -93,10 +91,10 @@ class NetworkSeriesRead:
 
     @property
     def timesteps(self) -> tuple[str, ...]:
-        return self.record.timesteps[self.start : self.stop]
+        return self.record.timesteps[self.window.start : self.window.stop]
 
     @property
-    def holds_series(self) -> bool:
+    def has_series(self) -> bool:
         """Whether the warehouse staged a series, whatever the window left of it."""
         return bool(self.index.series)
 
@@ -220,8 +218,10 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
     best: dict[tuple[str, str, str], tuple[bool, str]] = {}
     for held in index.series:
         identity = held.identity
+        if not identity.component_type.strip():
+            continue
         declared = spellings.find_declared_type(identity.component_type)
-        if declared is None or not identity.component_type.strip():
+        if declared is None:
             continue
         keyed = (declared.url_token, identity.attribute, identity.component_name)
         candidate = (identity.component_type != declared.name, identity.component_type)
@@ -233,11 +233,20 @@ def _build_staged_rows(index: SeriesIndex, spellings: ComponentTypeSpellings) ->
     )
 
 
+_STAGED_COLUMNS = ("url_token", "component_type", "component_name", "attribute")
+
+
 def _create_staged_series_table(connection: DuckDBPyConnection, rows: list[_StagedRow]) -> None:
-    columns = "url_token VARCHAR, component_type VARCHAR, component_name VARCHAR, attribute VARCHAR"
+    """One statement: ``executemany`` inserts a row at a time, and a wide network stages
+    thousands of series, which cost more to insert that way than the read they serve."""
+    columns = ", ".join(f"{name} VARCHAR" for name in _STAGED_COLUMNS)
     connection.execute(f"CREATE TABLE {_STAGED_SERIES_TABLE} ({columns})")
     if rows:
-        connection.executemany(f"INSERT INTO {_STAGED_SERIES_TABLE} VALUES (?, ?, ?, ?)", rows)
+        unnested = ", ".join("unnest(?::VARCHAR[])" for _ in _STAGED_COLUMNS)
+        connection.execute(
+            f"INSERT INTO {_STAGED_SERIES_TABLE} SELECT {unnested}",
+            [list(column) for column in zip(*rows, strict=True)],
+        )
 
 
 def _build_series_query() -> str:

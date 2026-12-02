@@ -106,6 +106,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    build_window,
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
@@ -153,7 +154,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate impo
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series import (
     build_selected_inputs,
     build_selected_outputs,
-    build_window,
     list_held_outputs,
     write_selected_series,
 )

@@ -7,6 +7,8 @@ from enum import StrEnum
 from pathlib import Path
 from typing import TYPE_CHECKING, NamedTuple
 
+from tz_ps_models.errors import InvalidTimestepWindowError
+
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkRecord
 
@@ -47,8 +49,8 @@ class HeldSeries(NamedTuple):
 
 @dataclass(frozen=True)
 class SeriesIndex:
-    """The input series, or the output series, one version holds, and that version's
-    record. Each length is the series' own, whatever window a read kept."""
+    """The series one read names, and the record of the version they came from. Each
+    length is the series' own, whatever window the read kept."""
 
     record: NetworkRecord
     series: tuple[HeldSeries, ...]
@@ -56,8 +58,7 @@ class SeriesIndex:
 
 class TimestepWindow(NamedTuple):
     """The timestep indexes a read keeps, half-open: ``stop`` is exclusive, and None
-    reaches the end of the axis. A caller resolves the pair, so ``start`` is not negative
-    and ``stop`` is not below it."""
+    reaches the end of the axis."""
 
     start: int = 0
     stop: int | None = None
@@ -66,9 +67,22 @@ class TimestepWindow(NamedTuple):
     def is_whole_axis(self) -> bool:
         return self.start == 0 and self.stop is None
 
+    def validate(self) -> None:
+        """Raises InvalidTimestepWindowError for a pair a caller has not resolved.
+
+        A negative start reads as an offset from the end in Python but not in SQL, and the
+        two storage backends answer different numbers for one, so it is refused here rather
+        than in each of them.
+        """
+        if self.start < 0 or (self.stop is not None and self.stop < self.start):
+            raise InvalidTimestepWindowError(
+                f"a timestep window runs from a start of 0 or more to a stop of at least "
+                f"the start; this one runs {self.start} to {self.stop}"
+            )
+
 
 WHOLE_AXIS = TimestepWindow()
-"""The window that keeps every timestep, the default of every read."""
+"""The default of every read."""
 
 
 class SeriesAggregate(StrEnum):
@@ -108,6 +122,9 @@ class SeriesSelection:
     @property
     def window(self) -> TimestepWindow:
         return TimestepWindow(self.start, self.stop)
+
+    def __post_init__(self) -> None:
+        self.window.validate()
 
     def is_selected(self, identity: SeriesIdentity) -> bool:
         return (

@@ -724,10 +724,9 @@ class NetworkWarehouse(Protocol):
         with no rows.
 
         The selection's timestep window narrows what reaches ``target``: an implementer
-        writes only the rows the window names, so a window of 168 timesteps out of 8,760
-        costs a fraction of the whole axis. The answered series are the ones the selection
-        keeps, each with its own length, so a series the window empties is named with no
-        row in ``target``.
+        writes only the rows the window names. The answered series are the ones the
+        selection keeps, sorted by identity whichever implementer answers them, each with
+        its own length, so a series the window empties is named with no row in ``target``.
 
         Raises NetworkNotFoundError if the network key does not exist, or
         VersionNotFoundError if ``version_id`` names no version of this network.

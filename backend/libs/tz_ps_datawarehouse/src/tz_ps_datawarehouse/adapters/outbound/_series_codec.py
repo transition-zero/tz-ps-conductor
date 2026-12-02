@@ -21,6 +21,7 @@ from tz_ps_models import (
     NetworkAwaitingSeries,
     NetworkModel,
     SeriesIdentity,
+    SeriesSelection,
     TimestepWindow,
     ValueKind,
     list_component_keys,
@@ -596,8 +597,9 @@ def _build_previous_version_rows_query(
     ``_create_kept_timesteps_table`` made, which drops every other timestep. ``files``
     names the partition files to read, where the directory holds partitions this query
     wants none of; without it the query reads every partition the directory holds.
-    ``window`` goes in the same query block as the scan, so DuckDB reads only the row
-    groups it names rather than filtering what it already read."""
+    ``window`` goes in the same query block as the scan, so DuckDB drops a row as it reads
+    it. It prunes no row group: a partition holds one series after another, so every row
+    group spans the whole axis."""
     partitions = _encode_partitions_to_read(parquet, files)
     held = (
         "SELECT stored.component_type, wanted.component_name, stored.attribute, "
@@ -617,12 +619,26 @@ def _build_previous_version_rows_query(
     )
 
 
+def build_window(selection: SeriesSelection | None) -> TimestepWindow:
+    return WHOLE_AXIS if selection is None else selection.window
+
+
+LARGEST_TIMESTEP_INDEX = 2**31 - 1
+"""A stored ``timestep_index`` is an INTEGER and a PostgreSQL array subscript is a signed
+32-bit integer, so no axis reaches this. A bound is clamped to it before it is written into
+SQL, because Python refuses to spell an integer of more than 4,300 digits at all."""
+
+
+def normalise_timestep_index(bound: int) -> int:
+    return min(max(int(bound), 0), LARGEST_TIMESTEP_INDEX)
+
+
 def build_window_clause(window: TimestepWindow, column: str) -> str:
     """The WHERE clause that keeps the rows ``window`` names, and the empty string for the
     whole axis. Each bound is an int, so it is safe inside the text."""
-    bounds = [f"{column} >= {int(window.start)}"] if window.start else []
+    bounds = [f"{column} >= {normalise_timestep_index(window.start)}"] if window.start else []
     if window.stop is not None:
-        bounds.append(f"{column} < {int(window.stop)}")
+        bounds.append(f"{column} < {normalise_timestep_index(window.stop)}")
     if not bounds:
         return ""
     return " WHERE " + " AND ".join(bounds)

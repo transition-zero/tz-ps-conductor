@@ -75,7 +75,7 @@ That index does three things in `series_read`:
    held only by a series the window empties keeps its token.
 2. The final query reads `FROM` the identities and `LEFT JOIN`s the staged rows onto them,
    so a series with no row in the window aggregates to `[]`.
-3. `NetworkSeriesRead.holds_series` answers from the index rather than from the parquet.
+3. `NetworkSeriesRead.has_series` answers from the index rather than from the parquet.
    That is what keeps `Project.read_series_item` answering 200 with `[]` for a real series
    whose window is empty, rather than raising `SeriesNotFoundError`.
 

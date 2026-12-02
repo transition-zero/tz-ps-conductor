@@ -169,8 +169,16 @@ def test_no_window_writes_every_timestep(warehouse: NetworkWarehouse, count: int
     # Act
     staged = _read_staged(warehouse, None)
 
-    # Assert
+    # Assert: each index once for each series, so a skipped one paired with a repeat shows.
     assert len(staged.rows) == 2 * count + SHORT
+    held: dict[SeriesIdentity, list[int]] = {}
+    for row in staged.rows:
+        held.setdefault(row.identity, []).append(row.timestep_index)
+    assert held == {
+        GAS_MAX: list(range(count)),
+        WIND_MAX: list(range(count)),
+        GAS_MIN: list(range(SHORT)),
+    }
 
 
 def test_a_window_writes_its_own_timesteps_at_their_own_positions(
@@ -245,3 +253,27 @@ def test_the_answer_names_every_series_the_selection_keeps_with_its_own_length(
         HeldSeries(GAS_MIN, SHORT),
         HeldSeries(WIND_MAX, count),
     )
+
+
+def test_a_window_past_every_array_subscript_writes_no_row(warehouse: NetworkWarehouse) -> None:
+    """A PostgreSQL array subscript is a signed 32-bit integer, and a bound above that one
+    fails the statement rather than answering an empty array."""
+    # Arrange
+    selection = SeriesSelection(start=2**31, stop=2**31 + 10)
+
+    # Act
+    staged = _read_staged(warehouse, selection)
+
+    # Assert
+    assert staged.rows == []
+    assert {held.identity for held in staged.series} == {GAS_MAX, GAS_MIN, WIND_MAX}
+
+
+def test_a_window_with_no_stop_past_every_array_subscript_writes_no_row(
+    warehouse: NetworkWarehouse,
+) -> None:
+    # Act
+    staged = _read_staged(warehouse, SeriesSelection(start=2**31))
+
+    # Assert
+    assert staged.rows == []

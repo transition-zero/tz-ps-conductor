@@ -1334,7 +1334,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series:
+            if not read.has_series:
                 self._validate_the_output_item_is_held(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1471,7 +1471,7 @@ class Project:
         self, read: NetworkSeriesRead, name: str, item: SeriesItem
     ) -> NetworkSeriesRead:
         try:
-            if not read.holds_series:
+            if not read.has_series:
                 self._get_item_index(name, item, read.version_id)
         except BaseException:
             read.discard()
@@ -1492,9 +1492,7 @@ class Project:
         staging_id: str | None,
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
-        """The window is resolved against the axis ``record`` holds, because the warehouse
-        narrows the staged copy to it and so must be told it before the write."""
-        window = _build_window(record, offset, limit)
+        window = _build_timestep_window(record, offset, limit)
         staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
@@ -1506,7 +1504,7 @@ class Project:
         except BaseException:
             staging.discard()
             raise
-        return NetworkSeriesRead(index, staging, window.start, window.stop)
+        return NetworkSeriesRead(index, staging, window)
 
     def delete_series_item(
         self,
@@ -2035,12 +2033,27 @@ def _build_narrowed_index(
     )
 
 
-def _build_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
-    """``offset`` and ``limit`` as a half-open pair of timestep indexes, cut to the axis the
-    version holds exactly as a slice of ``record.timesteps`` would be."""
+def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
+    """``offset`` and ``limit`` as a half-open pair of timestep indexes, as a slice of
+    ``timesteps`` takes them.
+
+    A pair that counts back from the end needs the axis to say where it starts, so it is
+    resolved against the axis ``record`` holds. A pair that counts forward is left uncut,
+    so a save that lengthens the axis before the copy runs cannot cut the answer short: the
+    values and the timesteps then both come from the version the copy read.
+    """
+    if offset < 0 or (limit is not None and limit < 0):
+        return _build_window_counting_back(record, offset, limit)
+    return TimestepWindow(offset, None if limit is None else offset + limit)
+
+
+def _build_window_counting_back(
+    record: NetworkRecord, offset: int, limit: int | None
+) -> TimestepWindow:
+    """What ``timesteps[offset : offset + limit]`` resolves to, which needs the axis."""
     stop = None if limit is None else offset + limit
-    start, stop, _ = slice(offset, stop).indices(len(record.timesteps))
-    return TimestepWindow(start, max(start, stop))
+    start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
+    return TimestepWindow(start, max(start, resolved))
 
 
 def _build_wide_series_csv(

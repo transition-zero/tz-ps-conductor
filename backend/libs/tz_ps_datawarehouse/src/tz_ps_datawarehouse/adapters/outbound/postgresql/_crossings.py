@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     ParquetSeriesReader,
     _create_wanted_table,
     _open_connection,
+    normalise_timestep_index,
 )
 from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension import load_postgres
@@ -205,8 +206,9 @@ def _build_sliced_values(window: TimestepWindow) -> str:
     half-open pair ``(start, stop)`` is the slice ``[start + 1:stop]``."""
     if window.is_whole_axis:
         return '"values"'
-    upper = "" if window.stop is None else str(int(window.stop))
-    return f'"values"[{int(window.start) + 1}:{upper}] AS "values"'
+    lower = normalise_timestep_index(int(window.start) + 1)
+    upper = "" if window.stop is None else str(normalise_timestep_index(window.stop))
+    return f'"values"[{lower}:{upper}] AS "values"'
 
 
 @contextmanager

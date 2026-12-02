@@ -27,6 +27,7 @@ from tz_ps_models import (
     ObjectKey,
     SeriesIdentity,
     SeriesIndex,
+    TimestepWindow,
     VersionId,
     VersionInfo,
 )
@@ -57,7 +58,7 @@ def _build_read(
         limits=DuckdbLimits.build_default(root),
     )
     index = _build_index(rows if staged is None else staged)
-    return NetworkSeriesRead(index=index, staging=staging, start=0, stop=2)
+    return NetworkSeriesRead(index=index, staging=staging, window=TimestepWindow(0, 2))
 
 
 def _build_index(rows: list[_Row]) -> SeriesIndex:
@@ -151,6 +152,20 @@ def test_a_staged_series_with_no_row_answers_an_empty_list(tmp_path: Path) -> No
     }
 
 
+def test_a_series_whose_component_type_is_blank_is_left_out(tmp_path: Path) -> None:
+    """A stored parameter naming no component type reads as one, and the lookup refuses a
+    blank name rather than answering None, so it is never asked."""
+    # Arrange
+    blank = [("", "north", "p_set", 0, 1.0), ("", "north", "p_set", 1, 2.0)]
+    read = _build_read([*blank, *_GENERATOR], tmp_path)
+
+    # Act
+    answered = _read_series(read)
+
+    # Assert
+    assert answered == {"generators": {"p_max_pu": {"gas": [0.5, 0.25]}}}
+
+
 def test_a_row_no_staged_series_names_is_left_out(tmp_path: Path) -> None:
     # Arrange
     read = _build_read([*_DECLARED, *_GENERATOR], tmp_path, staged=_DECLARED)
@@ -160,3 +175,14 @@ def test_a_row_no_staged_series_names_is_left_out(tmp_path: Path) -> None:
 
     # Assert
     assert answered == {"loads": {"p_set": {"north": [1.0, 2.0]}}}
+
+
+def test_the_declared_spelling_wins_even_when_the_window_empties_it(tmp_path: Path) -> None:
+    # Arrange: both spellings were staged, and the window left rows for the other one only.
+    read = _build_read(_OTHER_CASE, tmp_path, staged=[*_DECLARED, *_OTHER_CASE])
+
+    # Act
+    answered = _read_series(read)
+
+    # Assert: the losing spelling's values never stand in for the winner's.
+    assert answered == {"loads": {"p_set": {"north": []}}}

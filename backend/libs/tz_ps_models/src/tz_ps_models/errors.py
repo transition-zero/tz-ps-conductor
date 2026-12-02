@@ -97,6 +97,9 @@ class PartialNetworkError(ModelsError):
 class InvalidComponentSelectionError(ModelsError): ...
 
 
+class InvalidTimestepWindowError(ModelsError): ...
+
+
 class UnknownAttributeError(ModelsError): ...
 
 

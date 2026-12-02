@@ -9,7 +9,6 @@ from typing import Any
 
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
 from tz_ps_models import (
-    WHOLE_AXIS,
     HeldSeries,
     SeriesIdentity,
     SeriesSelection,
@@ -44,7 +43,7 @@ def write_selected_series(
     selected: dict[str, Any],
     stored: StoredSeries,
     limits: DuckdbLimits,
-    window: TimestepWindow = WHOLE_AXIS,
+    window: TimestepWindow,
 ) -> tuple[HeldSeries, ...]:
     """Copy the series ``selected`` keeps into ``target``, and answer each of them with its
     own length.
@@ -76,12 +75,7 @@ def write_selected_series(
     except Exception:
         target.discard()
         raise
-    return tuple(_list_held_series(selected.get("parameters") or []))
-
-
-def build_window(selection: SeriesSelection | None) -> TimestepWindow:
-    """No selection keeps the whole axis, as a selection of no window does."""
-    return WHOLE_AXIS if selection is None else selection.window
+    return tuple(sorted(_list_held_series(selected.get("parameters") or [])))
 
 
 def _list_the_files_holding(stored: StoredSeries, kept: Collection[SeriesIdentity]) -> list[Path]:
