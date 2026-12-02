@@ -1504,6 +1504,7 @@ class ValueQuery(BaseModel):
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
     filter: ValueFilter | None = None
+    page_conditions: list[FilterCondition] = []
 
 
 class ReducedTime(BaseModel):
@@ -1545,6 +1546,7 @@ class GroupedValues(BaseModel):
     time: ReducedTime | None
     keys: list[GroupKey]
     series: list[GroupedSeries]
+    ignored_page_keys: list[str]
 
 
 class PreviewedComponent(BaseModel):

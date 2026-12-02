@@ -1786,3 +1786,229 @@ def test_a_plain_measure_grouped_through_a_reference_reads_the_target_s_values(
     # Assert
     (key,) = answer["keys"]
     assert key["values"] == ["AC"]
+
+
+def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, Any]]:
+    return [
+        {"key": key, "operator": operator, "values": values} for key, operator, values in conditions
+    ]
+
+
+def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(
+    filtered_network: TestClient,
+) -> None:
+    """The card keeps gas or wind, g1 to g3, and the page keeps bus b1, g1 and g2. Folding
+    the page condition into a filter that matches any would keep all three."""
+    # Arrange
+    value_filter = _filter(("carrier", "in", ["gas"]), ("carrier", "in", ["wind"]), match="any")
+
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "filter": value_filter,
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g1", "g2"]
+    assert answer["ignored_page_keys"] == []
+
+
+def test_a_component_is_kept_only_if_it_meets_every_page_condition(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "page_conditions": _page(("bus", "in", ["b2"]), ("carrier", "not in", ["wind"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g4", "g5"]
+
+
+def test_a_page_condition_reads_a_key_one_step_through_a_reference(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "page_conditions": _page(("bus.location", "in", ["DE"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g1", "g2"]
+
+
+def test_a_page_condition_on_a_key_the_type_lacks_changes_nothing_and_is_named(
+    filtered_network: TestClient,
+) -> None:
+    # Arrange
+    body = {"expression": "Generator.p_nom", "group_by": ["carrier"]}
+    conditions = _page(
+        ("s_nom", ">", ["1"]),
+        ("x", ">", ["1"]),
+        ("max_hours", ">", ["1"]),
+        ("s_nom", "<", ["9"]),
+        ("r", ">", ["1"]),
+        ("bus0", "in", ["b1"]),
+    )
+
+    # Act
+    plain = _answer(filtered_network, body)
+    paged = _answer(filtered_network, {**body, "page_conditions": conditions})
+
+    # Assert
+    assert paged["ignored_page_keys"] == ["bus0", "max_hours", "r", "s_nom", "x"]
+    assert plain["ignored_page_keys"] == []
+    assert {**paged, "ignored_page_keys": []} == plain
+
+
+def test_a_page_condition_applies_to_each_type_that_holds_its_key_and_names_the_rest(
+    filtered_network: TestClient,
+) -> None:
+    """The generators on b1 hold 30 MW, and the two buses 600 kV between them: a Bus holds
+    no ``bus``, so every bus stays."""
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "sum(Bus.v_nom) + sum(Generator.p_nom)",
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert _series(answer) == [([], [630.0])]
+    assert answer["ignored_page_keys"] == ["bus"]
+
+
+def test_a_formula_that_reads_no_components_ignores_every_page_condition(
+    client: TestClient, solved: str
+) -> None:
+    # Arrange
+    conditions = _page(("carrier", "in", ["gas"]), ("bus", "in", ["SA"]))
+
+    # Act
+    plain = _answer(client, {"expression": "objective()"})
+    paged = _answer(client, {"expression": "objective()", "page_conditions": conditions})
+
+    # Assert
+    assert paged["ignored_page_keys"] == ["bus", "carrier"]
+    assert paged["series"] == plain["series"]
+
+
+def test_a_count_of_a_filter_honours_the_page_conditions(filtered_network: TestClient) -> None:
+    # Arrange
+    body = {"aggregate": "count", "filter": _filter(("carrier", "in", ["wind"]))}
+
+    # Act
+    counted = _answer(filtered_network, {**body, "page_conditions": _page(("bus", "in", ["b1"]))})
+    ignoring = _answer(
+        filtered_network, {**body, "page_conditions": _page(("max_hours", ">", ["1"]))}
+    )
+
+    # Assert
+    assert _series(counted) == [([], [1.0])]
+    assert (_series(ignoring), ignoring["ignored_page_keys"]) == ([([], [2.0])], ["max_hours"])
+
+
+def test_a_count_of_a_formula_honours_the_page_conditions(filtered_network: TestClient) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "aggregate": "count",
+            "group_by": ["carrier"],
+            "page_conditions": _page(("bus", "in", ["b1"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["gas", "wind"]
+    assert _series(answer) == [([], [1.0, 1.0])]
+
+
+def test_a_plain_measure_under_a_page_condition_is_grouped_in_storage_as_the_same_selection(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"group_by": ["carrier"]}
+
+    # Act
+    paged = _answer(
+        client,
+        {
+            "expression": "supply(Generator)",
+            "page_conditions": _page(("bus", "in", ["SA"])),
+            **body,
+        },
+    )
+    selected = _answer(client, {"expression": 'supply(Generator[bus in ("SA")])', **body})
+
+    # Assert
+    assert paged["keys"] == selected["keys"]
+    assert _series(paged) == [
+        (groups, pytest.approx(values)) for groups, values in _series(selected)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("condition", "location"),
+    [
+        pytest.param(("p_nom", "in", ["10"]), "operator", id="a-number-key-with-a-membership"),
+        pytest.param(("carrier", ">", ["1"]), "operator", id="a-text-key-with-a-comparison"),
+        pytest.param(("p_nom", ">", ["1", "2"]), "values", id="a-comparison-with-two-numbers"),
+    ],
+)
+def test_a_page_condition_its_key_s_type_refuses_answers_validation_failed_at_the_field(
+    filtered_network: TestClient, condition: tuple[str, str, list[str]], location: str
+) -> None:
+    # Act
+    response = _query(
+        filtered_network,
+        {
+            "expression": "Generator.p_nom",
+            "page_conditions": _page(("bus", "in", ["b1"]), condition),
+        },
+    )
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [
+        f"body.page_conditions.1.{location}"
+    ]
+
+
+def test_a_page_condition_that_leaves_two_sides_nothing_in_common_answers_no_rows(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": (
+                'Generator[carrier="gas"].p_nom + Generator[carrier in ("gas", "wind")].p_nom'
+            ),
+            "group_by": ["carrier"],
+            "page_conditions": _page(("carrier", "in", ["wind"])),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+    assert answer["component_types"] == []

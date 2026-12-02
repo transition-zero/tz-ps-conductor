@@ -2192,6 +2192,18 @@ components:
             reference the formula makes to that type reads only those, beside any
             selection it holds, but for a reference that names one component, such
             as `Generator["g1"]`, which stays a single value.
+        page_conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: >-
+            The conditions of the page the query is made for, which name no component
+            type. A component is kept only if it meets every one of them and passes
+            `filter`, whatever that filter's `match` is. Each applies to every
+            component type the formula reads that holds its key as one input value,
+            a key one step through a reference included. A key a type does not hold
+            is left out for that type and named in the answer's `ignored_page_keys`.
+            `aggregate: count` honours them too.
 
     ValueFilter:
       type: object
@@ -2292,6 +2304,7 @@ components:
         - time
         - keys
         - series
+        - ignored_page_keys
       properties:
         version_id: {type: string, description: The version read.}
         results_run_id:
@@ -2330,6 +2343,14 @@ components:
             along the first key: along `time.starts` when it is `time`, and along
             the first key's `values` otherwise. A combination no component holds is
             left out.
+        ignored_page_keys:
+          type: array
+          items: {type: string}
+          description: >-
+            The keys of `page_conditions` that were left out for at least one
+            component type the formula reads, because that type does not hold the
+            key, sorted. Every key, for a formula that reads no components. Empty
+            when every condition applied.
 
     ReducedTime:
       type: object
@@ -7270,7 +7291,7 @@ paths:
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
             components do not hold, `time` on a value that does not vary over time,
-            or a filter condition its key's type refuses,
+            or a filter or page condition its key's type refuses,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:

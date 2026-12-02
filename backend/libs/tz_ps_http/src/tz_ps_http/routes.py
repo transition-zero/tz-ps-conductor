@@ -1122,15 +1122,22 @@ def query_network_values(
         else ValueFilter(
             body.filter.component_type,
             body.filter.match,
-            tuple(
-                FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
-                for held in body.filter.conditions
-            ),
+            _build_filter_conditions(body.filter.conditions),
         ),
+        page_conditions=_build_filter_conditions(body.page_conditions),
     )
     grouped = projects.get(project).read_grouped_values(name, query, version_id=version)
     _set_etag(response, grouped.version_id)
     return schemas.GroupedValues.model_validate(asdict(grouped))
+
+
+def _build_filter_conditions(
+    sent: Sequence[schemas.FilterCondition],
+) -> tuple[FilterCondition, ...]:
+    return tuple(
+        FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
+        for held in sent
+    )
 
 
 @router.post(

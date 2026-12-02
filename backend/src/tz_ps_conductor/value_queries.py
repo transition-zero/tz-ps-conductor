@@ -127,11 +127,19 @@ def read_grouped_values(
     framework = record.framework_name
     if not query.expression and query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
-        return _build_filter_count(query.filter.component_type, kept, values, query, record)
+        component_type = query.filter.component_type
+        paged, ignored = _read_paged_names(component_type, query.page_conditions, values, framework)
+        counted = _build_filter_count(
+            component_type, kept if paged is None else kept & paged, values, query, record
+        )
+        return replace(counted, ignored_page_keys=tuple(sorted(ignored)))
     expression, shape = _parse_checked(query.expression, values)
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         expression = _build_filtered_expression(expression, query.filter.component_type, kept)
+    expression, ignored_page_keys = _build_paged_expression(
+        expression, query.page_conditions, values, framework
+    )
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -179,6 +187,7 @@ def read_grouped_values(
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
+        ignored_page_keys=ignored_page_keys,
     )
 
 
@@ -187,7 +196,8 @@ def _calculate_groups(
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The groups, the types and whether the formula varies over time. The grid goes when
     this returns, so a caller holding the evaluation lock holds one grid at most."""
-    cells = _calculate_cells(expression, values, query.filter is not None)
+    is_narrowed = query.filter is not None or bool(query.page_conditions)
+    cells = _calculate_cells(expression, values, is_narrowed)
     types = tuple(sorted(set(cells.component_types)))
     if query.aggregate is Aggregate.COUNT:
         if cells.components is None:
@@ -295,18 +305,14 @@ def _read_condition_matches(
     values: VersionValues,
     framework: str,
 ) -> frozenset[str]:
-    found = _find_key(component_type, condition.key, values, framework)
-    parameter = None if found is None else found.parameter
-    if (
-        found is None
-        or found.facts.is_over_time
-        or (parameter is not None and parameter.is_output_field)
-    ):
+    found = _find_condition_key(component_type, condition.key, values, framework)
+    if found is None:
         raise InvalidValueQueryError(
             f"{field}.key",
             f"{component_type} components hold no {condition.key!r} as one input value; a key "
             "is an attribute or one step through a reference",
         )
+    parameter = found.parameter
     is_number = parameter is not None and parameter.value_type in _NUMBERS
     if condition.operator not in (_COMPARISONS if is_number else _MEMBERSHIPS):
         raise InvalidValueQueryError(
@@ -330,6 +336,62 @@ def _read_condition_matches(
         unheld = read_matches(FilterOperator.NOT_IN, ()) - read_matches(FilterOperator.LIKE, ("*",))
         matched = matched | unheld if condition.operator is FilterOperator.IN else matched - unheld
     return matched
+
+
+def _find_condition_key(
+    component_type: str, key: str, values: VersionValues, framework: str
+) -> _Key | None:
+    """None unless the type holds the key as one input value."""
+    found = _find_key(component_type, key, values, framework)
+    if found is None or found.facts.is_over_time:
+        return None
+    if found.parameter is not None and found.parameter.is_output_field:
+        return None
+    return found
+
+
+def _read_paged_names(
+    component_type: str,
+    conditions: Sequence[FilterCondition],
+    values: VersionValues,
+    framework: str,
+) -> tuple[frozenset[str] | None, set[str]]:
+    """The components of one type that meet every page condition whose key the type holds,
+    or None where it holds none of the keys, and the keys it does not hold."""
+    matched = []
+    ignored = set()
+    for index, condition in enumerate(conditions):
+        if _find_condition_key(component_type, condition.key, values, framework) is None:
+            ignored.add(condition.key)
+            continue
+        matched.append(
+            _read_condition_matches(
+                component_type, condition, f"page_conditions.{index}", values, framework
+            )
+        )
+    return (frozenset[str].intersection(*matched) if matched else None), ignored
+
+
+def _build_paged_expression(
+    expression: Expression,
+    conditions: Sequence[FilterCondition],
+    values: VersionValues,
+    framework: str,
+) -> tuple[Expression, tuple[str, ...]]:
+    """The formula with each type it reads narrowed to what the page conditions keep, and
+    the keys left out for at least one of those types, sorted. A formula that reads no
+    component leaves out every key."""
+    read = tuple(
+        dict.fromkeys(reference.component_type for reference in iterate_references(expression))
+    )
+    ignored = set() if read else {condition.key for condition in conditions}
+    for component_type in read:
+        kept, left_out = _read_paged_names(component_type, conditions, values, framework)
+        ignored |= left_out
+        if kept is not None:
+            names = Filter(_NAME_KEY, tuple(sorted(kept)), 0, FilterOperator.IN, end=0)
+            expression = _build_with_filter(expression, component_type, names)
+    return expression, tuple(sorted(ignored))
 
 
 def _is_one_number(held: Sequence[str | None]) -> bool:
