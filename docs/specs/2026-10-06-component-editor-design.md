@@ -4,7 +4,7 @@ The design was settled on epic #563.
 
 ## Goal and scope
 
-The frontend for editing a network's components (Tom's spec §4.4, "the heart of the app"),
+The frontend for editing a network's components (the product spec §4.4, "the heart of the app"),
 over the component API that epic #479 built. A modeller browses each component type in a
 grid that tells set values from defaults, edits cells, adds, renames and deletes
 components, and saves the whole set of edits as **one titled version**.
