@@ -103,7 +103,7 @@ test("with a draft open, a new version shows its rows and the stale-draft band",
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
+		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
 	expect(
 		await screen.findByTestId(gridTestId.cell("Z9 solar", "name")),
