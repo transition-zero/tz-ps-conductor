@@ -26,6 +26,7 @@ import { useConstraintCheck } from "@/features/expressions/use-constraint-check"
 import { field, GRID, NODES, SUPPLY, type } from "@/test/components";
 import { queryObserversNotified } from "@/test/query";
 import {
+	act,
 	fireEvent,
 	renderWithQuery,
 	screen,
@@ -410,6 +411,29 @@ test("typing a closing bracket before its own closer steps over it", async () =>
 
 	// Assert
 	expect(box).toHaveValue("sum()");
+});
+
+test.each([
+	["a filter's in", "Bus[name in|", "Bus[name in (|)"],
+	["a filter's not in", "Bus[name not in|", "Bus[name not in (|)"],
+	["in starting a longer word", "Bus[name in|put", "Bus[name in |put"],
+	["in before its brackets", 'Bus[name in|("a")', 'Bus[name in |("a")'],
+	["in as a value", "Bus[name = in|", "Bus[name = in |"],
+	["in as an attribute", "Bus[name = a].in|", "Bus[name = a].in |"],
+	["in inside a quoted value", 'Bus[name = "in|', 'Bus[name = "in |'],
+])("a space typed after %s, at %j", async (_, before, after) => {
+	// Arrange
+	const at = before.indexOf("|");
+	const { box } = renderEditor({ initial: before.replace("|", "") });
+	await userEvent.click(box);
+	act(() => (box as HTMLTextAreaElement).setSelectionRange(at, at));
+
+	// Act
+	await userEvent.keyboard(" ");
+
+	// Assert
+	expect(box).toHaveValue(after.replace("|", ""));
+	expect((box as HTMLTextAreaElement).selectionStart).toBe(after.indexOf("|"));
 });
 
 test("the field shows no key, and its ⓘ says what an expression can hold", async () => {

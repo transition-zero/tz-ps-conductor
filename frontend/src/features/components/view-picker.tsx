@@ -56,7 +56,8 @@ export interface ViewPickerProps {
 	onSave: SaveViewDialogProps["onSave"];
 	onRename: SaveViewDialogProps["onRename"];
 	onDelete: (view: SavedView) => void;
-	// A toolbar that holds more drops the view's name and the chevron below 36rem.
+	// A toolbar that holds more and does not wrap drops the view's name and the chevron
+	// below 36rem.
 	crowded?: boolean;
 }
 
@@ -184,14 +185,19 @@ export function ViewPicker({
 			</DropdownMenuSubContent>
 		</DropdownMenuSub>
 	);
+	// Without `crowded` the toolbar wraps rather than shrinks, so the words go below
+	// 56rem, before they would push the row onto a second line.
+	const words = crowded
+		? "@max-3xl/toolbar:sr-only"
+		: "@max-4xl/toolbar:sr-only";
 	const face = (
 		<>
 			<LayersIcon />
 			{name === undefined ? (
-				<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
+				<span className={words}>{t`View`}</span>
 			) : (
 				<>
-					<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
+					<span className={cn("text-muted-foreground", words)}>
 						{t({
 							message: "View:",
 							context: "Followed by the name of the column view in use",
@@ -200,7 +206,7 @@ export function ViewPicker({
 					<span
 						className={cn(
 							"max-w-32 truncate",
-							crowded ? "@max-xl/toolbar:sr-only" : "@max-sm/toolbar:sr-only",
+							crowded ? "@max-xl/toolbar:sr-only" : words,
 						)}
 					>
 						{name}

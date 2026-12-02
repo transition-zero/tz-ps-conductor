@@ -22,6 +22,7 @@ import { TooltipButton } from "@/components/tooltip-button";
 import { AddRow } from "@/features/components/add-row";
 import { ColumnChooser } from "@/features/components/column-chooser";
 import { ComponentGrid } from "@/features/components/component-grid";
+import { ADD_OUTLINE } from "@/features/components/constants";
 import { DraftMark } from "@/features/components/draft-mark";
 import { useColumnViews } from "@/features/components/use-column-views";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
@@ -65,6 +66,7 @@ import {
 	ExternalLinkIcon,
 	PanelBottomCloseIcon,
 	PanelBottomOpenIcon,
+	PlusIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
@@ -351,6 +353,7 @@ export function MapTable({
 		const added = editing.addRow(t`New ${base}`);
 		if (added !== undefined) setAddedFocus({ rowId: added, colId: "name" });
 	};
+	const { one } = noun;
 	const clearAddedFocus = useCallback(() => setAddedFocus(undefined), []);
 	const addsRows = pinned === undefined && editing !== undefined;
 	const actions = { type, flies, onFly };
@@ -450,6 +453,18 @@ export function MapTable({
 							useMapTable.getState().grid?.resetColumnWidths()
 						}
 					/>
+				)}
+				{open && addsRows && (
+					<Button
+						variant="outline"
+						title={t`Add ${one}`}
+						disabled={loading || Boolean(error)}
+						className={cn(ADD_OUTLINE, "@max-3xl/toolbar:px-2")}
+						onClick={addRow}
+					>
+						<PlusIcon />
+						<span className="@max-3xl/toolbar:sr-only">{t`Add ${one}`}</span>
+					</Button>
 				)}
 				{chip && (
 					<div className="flex min-w-24 max-w-64 shrink-4 @max-xl/toolbar:min-w-9">

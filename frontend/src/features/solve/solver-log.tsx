@@ -79,7 +79,7 @@ const SolverLogLine = memo(function SolverLogLine({
 		<li
 			data-source={line.source}
 			className={cn(
-				"flex gap-3 px-3 py-0.75 text-xs leading-5",
+				"flex gap-3 px-3 py-0.75 font-mono text-xs leading-5",
 				LEVEL_TEXT[levelOf(line.text)],
 			)}
 		>
