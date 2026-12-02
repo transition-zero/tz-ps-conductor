@@ -31,6 +31,7 @@ from tz_ps_conductor import (
     VersionNotFoundError,
 )
 from tz_ps_conductor.dependencies import get_runner
+from tz_ps_http.mcp.errors import NoRoomForLogError
 from tz_ps_http.mcp.tool_support import (
     CREATES,
     MAX_FOLLOW_UP_SECONDS,
@@ -197,6 +198,9 @@ def add_run_tools(server: MCPServer) -> None:
             followed["log"] = _read_log_page(
                 runner, run_id, log_limit, log_after, log_attempt, min(MAX_LOG_BYTES, room)
             )
+            # A page always keeps one line, so it can be larger than the room it was given.
+            if followed["log"] is not None and len(json.dumps(followed)) > MAX_RESPONSE_BYTES:
+                raise NoRoomForLogError(run_id, MAX_RESPONSE_BYTES)
             return followed
 
         return await read_within(MAX_FOLLOW_UP_SECONDS, read_followed_run)

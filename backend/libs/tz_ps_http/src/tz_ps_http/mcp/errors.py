@@ -83,6 +83,14 @@ class ConstraintHasNoCellsError(McpError):
         )
 
 
+class NoRoomForLogError(McpError):
+    def __init__(self, run_id: str, cap: int) -> None:
+        super().__init__(
+            f"the state of run {run_id!r} leaves no room for a log line in the {cap} bytes "
+            "a response may hold; read the run with log_limit 0"
+        )
+
+
 class StorageTooSlowError(McpError):
     def __init__(self, seconds: float) -> None:
         super().__init__(f"the server's storage did not answer in {seconds:g} seconds; call again")

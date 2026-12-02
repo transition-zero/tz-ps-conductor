@@ -525,3 +525,25 @@ def test_a_run_and_its_log_page_together_fit_the_byte_cap(
     assert 0 < len(capped["log"]["lines"]) < len(whole["log"]["lines"])
     assert capped["log"]["is_cut_to_fit"] is True
     assert capped["log"]["next_after"] == capped["log"]["lines"][-1]["seq"]
+
+
+def test_get_run_refuses_a_log_page_the_run_s_own_state_leaves_no_room_for(
+    call_tool: CallTool,
+    three_node: str,
+    solve: Callable[..., Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    run_id = solve(three_node)["run_id"]
+    alone = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
+    monkeypatch.setattr(run_tools, "MAX_RESPONSE_BYTES", len(json.dumps(alone)) + 50)
+
+    # Act
+    refused = call_tool("get_run", {"run_id": run_id, "log_after": 0, "log_limit": 10})
+    without_its_log = _content(call_tool("get_run", {"run_id": run_id, "log_limit": 0}))
+
+    # Assert
+    assert refused.is_error
+    assert "log_limit 0" in _text(refused)
+    assert without_its_log["log"] is None
+    assert without_its_log["status"] == "succeeded"
