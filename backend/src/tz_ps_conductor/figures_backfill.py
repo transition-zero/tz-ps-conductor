@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator, Mapping
 
-from tz_ps_datawarehouse import RunValuesNotKeptError, Warehouse
+from tz_ps_datawarehouse import Warehouse
 from tz_ps_expressions import (
     Figure,
     build_document_with_figures,
@@ -51,12 +51,10 @@ class FiguresBackfill:
     def _write_missing_figures(self, key: NetworkKey) -> int:
         filled = 0
         for version in self._list_versions(key):
-            filled += len(self._write_the_version_s_figures(key, version))
+            filled += len(self._write_figures_of_version(key, version))
         return filled
 
-    def _write_the_version_s_figures(
-        self, key: NetworkKey, version: VersionId
-    ) -> Mapping[str, str]:
+    def _write_figures_of_version(self, key: NetworkKey, version: VersionId) -> Mapping[str, str]:
         """What this version gained. A figure the job cannot work out is stored as "not
         worked out" under its own hash, so the next pass leaves it alone."""
         stored = self._networks.get_document(key, version_id=version)
@@ -90,13 +88,28 @@ class FiguresBackfill:
         set reads nothing, and must store no number for it."""
         try:
             held = self._networks.list_run_value_names(key, version_id=version)
-        except RunValuesNotKeptError:
+        except Exception:
+            # A figure over a measure is then not worked out, and one over the document
+            # alone still is: this read must not cost the version its other figures.
+            logger.warning(
+                "could not read which measures version %s of network %r holds",
+                version,
+                key.name,
+                exc_info=True,
+            )
             return frozenset()
         return frozenset(name.name for name in held if name.kind is RunValueKind.MEASURE)
 
     def _iterate_networks(self) -> Iterator[NetworkKey]:
         for project in self._list_projects():
-            for summary in self._projects.list_network_records(project):
+            # A project the pass listed can be gone before it reads that project's
+            # networks, and one missing project must not cost the pass the rest.
+            try:
+                held = self._projects.list_network_records(project)
+            except Exception:
+                logger.warning("could not list the networks of project %r", project, exc_info=True)
+                continue
+            for summary in held:
                 yield summary.key
 
     def _list_projects(self) -> list[str]:

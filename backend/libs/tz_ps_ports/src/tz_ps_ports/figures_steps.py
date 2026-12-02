@@ -10,9 +10,9 @@ from typing import NamedTuple, Protocol
 class FiguresWritten(NamedTuple):
     project: str
     name: str
-    figures: int
+    figure_count: int
     """How many figures the network's versions gained; 0 when they lacked none, or on a
-    failure."""
+    failure. A count, where ``MeasuresWritten.measures`` beside it holds the names."""
     failure: str | None = None
 
 

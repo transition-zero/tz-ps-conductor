@@ -186,7 +186,15 @@ def build_figure_metadata(
         return {}
     values = _find_version_values(document, read_series, read_run_values, fills_results)
     if values is None:
-        return {}
+        # The framework answers no value lookup for this document, so no figure can be
+        # worked out. Each is marked, or the caller would read this version again for ever.
+        return {
+            build_figure_key(figure.name): StoredFigure(
+                None, 0, figure.hash_expression()
+            ).serialize()
+            for figure in wanted
+            if fills_results or not figure.is_result_figure
+        }
     sources = _FigureSources(
         document,
         values,

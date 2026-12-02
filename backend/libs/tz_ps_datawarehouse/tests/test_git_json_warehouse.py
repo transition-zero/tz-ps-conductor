@@ -780,6 +780,31 @@ class TestAFiguresRefAndItsVersion:
         # Assert
         assert self._list_figures_refs(tmp_path) == []
 
+    def test_renaming_the_network_keeps_the_figure_on_its_new_version(
+        self, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        """A rename writes a new commit from the stored document, and a filled figure lives
+        in a ref keyed by the old one."""
+        # Act
+        warehouse.rename(KEY, "renamed")
+
+        # Assert
+        renamed = NetworkKey(project=KEY.project, name="renamed")
+        assert warehouse.get_record(renamed).metadata.get("figure:capacity") == "{}"
+
+    def test_renaming_the_project_keeps_the_figure_on_its_new_version(
+        self,
+        project_warehouse: GitJsonProjectWarehouse,
+        warehouse: GitJsonNetworkWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Act
+        project_warehouse.rename("acme", "renamed")
+
+        # Assert
+        moved = NetworkKey(project="renamed", name=KEY.name)
+        assert warehouse.get_record(moved).metadata.get("figure:capacity") == "{}"
+
     def test_deleting_the_project_takes_its_figures_ref(
         self,
         tmp_path: Path,

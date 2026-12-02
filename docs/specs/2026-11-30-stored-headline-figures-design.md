@@ -813,6 +813,16 @@ I made no change, because the shape is settled and the choice is the owner's.
   whether a figure reads a measure, and `_write_document` then copies the same object
   again. An `OSError` from either reaches the caller outside the figure refusal. Size: a
   predicate over the framework's figures, and the copy moved behind it: about 30 lines.
+- **An interrupted figure write can leave the git mirror without it.** The adapter writes
+  the figures ref and then publishes the mirror. A stop between the two leaves the mirror
+  marker naming the same current commit, so the start-up reconciliation sees nothing to
+  repair, and the job's next pass reads the figure off the ref and stores nothing. Size:
+  the mirror publish takes a marker of its own for the figures, about 40 lines.
+- **A figure-only write gives the git JSON mirror a fresh version token.** The publish
+  rewrites the whole mirror payload, so a deployment that later reads the mirror as
+  `NON_VERSIONED` sees a new token for content that did not change. The git commit sha, which
+  every versioned read uses, does not move. Size: the publish writes the metadata in place
+  and keeps the token, about 35 lines.
 - **The filling job runs the engine in the API process.** The design says it "works each
   one out in a solve-sized process", and the measures backfill it copies does exactly that.
   The job also runs outside the evaluation lock that `get_evaluation_lock` holds for a

@@ -98,7 +98,7 @@ class TestTheFiguresFillingJob:
         written = backfill.write_missing_figures(KEY.project, KEY.name)
 
         # Assert
-        assert (written.figures, written.failure) == (1, None)
+        assert (written.figure_count, written.failure) == (1, None)
         assert _read_figure("capacity") == {
             "value": 70.0,
             "held_cells": 1,
@@ -119,7 +119,7 @@ class TestTheFiguresFillingJob:
         written = backfill.write_missing_figures(KEY.project, KEY.name)
 
         # Assert
-        assert (written.figures, written.failure) == (1, None)
+        assert (written.figure_count, written.failure) == (1, None)
         assert _read_figure("dispatched") is None
         assert list_missing_figure_names(get_warehouse().networks.get_record(KEY)) == []
         assert backfill.list_networks_missing_figures() == []
@@ -211,7 +211,7 @@ class TestTheFiguresFillingJob:
         written = _build_backfill().write_missing_figures(KEY.project, KEY.name)
 
         # Assert
-        assert written.figures == 1
+        assert written.figure_count == 1
         assert _read_figure("capacity") == {
             "value": 140.0,
             "held_cells": 1,
@@ -246,7 +246,7 @@ class TestTheFiguresFillingJob:
         written = _build_backfill().write_missing_figures(KEY.project, KEY.name)
 
         # Assert
-        assert written.figures == 0
+        assert written.figure_count == 0
         assert written.failure == "RuntimeError: this version cannot be read"
 
 

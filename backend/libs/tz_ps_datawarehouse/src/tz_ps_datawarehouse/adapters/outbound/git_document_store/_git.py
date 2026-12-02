@@ -992,7 +992,7 @@ def load_network_from_commit(
     reads: CachedReads, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
-    document = build_document_with_added_figures(
+    document = read_document_with_added_figures(
         reads.root,
         commit_sha,
         json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json")),
@@ -1077,7 +1077,7 @@ def read_added_figures(root: Path, commit_sha: str) -> dict[str, str]:
     return {str(key): str(value) for key, value in held.items()}
 
 
-def build_document_with_added_figures(
+def read_document_with_added_figures(
     root: Path, commit_sha: str, document: dict[str, Any]
 ) -> dict[str, Any]:
     """``document`` with the figures added to the version after its commit in its

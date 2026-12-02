@@ -10,7 +10,8 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, NamedTuple, NoReturn
 
-from sqlalchemy import Row, Select, insert, select, update
+from sqlalchemy import Row, Select, cast, insert, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
@@ -801,13 +802,15 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         async with self._engine.begin() as connection:
             network = await _lock_network(connection, key)
             found = await _get_version_at(connection, key, network, version_id)
+            # The merge is the statement's own, not a Python one over a row this read: the
+            # column keeps every key no caller named.
             await connection.execute(
                 update(VERSION)
                 .where(
                     VERSION.c.network_id == found.row.network_id,
                     VERSION.c.version_number == found.row.version_number,
                 )
-                .values(metadata={**found.row.metadata, **figures})
+                .values(metadata=VERSION.c.metadata.concat(cast(dict(figures), JSONB)))
             )
         logger.info(
             "stored %d figure(s) on version %s of network %r (project %r)",

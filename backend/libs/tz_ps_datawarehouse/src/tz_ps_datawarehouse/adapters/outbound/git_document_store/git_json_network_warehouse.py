@@ -1668,8 +1668,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def _read_document_at_commit(self, name_segment: str, commit_sha: str) -> dict[str, Any]:
         """The commit's stored network document, with no partition extracted, and the
-        figures added to the version after it (#2801). A commit is written once, so a
-        figure the filling job worked out lives in a ref beside it."""
+        figures added to the version after it (#2801)."""
         content = self._reads.read_blob_at_path(commit_sha, f"{name_segment}.json")
         try:
             document: dict[str, Any] = json.loads(content)
@@ -1679,7 +1678,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 CorruptRecordError(f"{self._root}@{commit_sha}:{name_segment}.json"),
                 unreadable,
             )
-        return _git.build_document_with_added_figures(self._root, commit_sha, document)
+        return _git.read_document_with_added_figures(self._root, commit_sha, document)
 
     def list_run_value_names(
         self, key: NetworkKey, *, version_id: VersionId | None = None
