@@ -147,12 +147,26 @@ failed. To switch the check off, see
 The first start on an empty storage root writes a project named `Demo`, holding two
 networks to solve:
 
-- `dispatch`, three timesteps, one bus, a load of 95 MW and two generators of 100 MW that
-  differ in cost. It solves at the first try.
-- `short-of-supply`, the 24 hours of 2030-01-01, one bus, a load of 60 MW in each hour and
-  100 MW at 18:00, and one gas generator of 30 MW. The solve is infeasible until a person
-  raises the gas; at 110 MW the objective is 74,000 EUR. It is the network of
+- `dispatch`, a wind farm of 100 MW at 10 EUR/MWh and a diesel unit of 100 MW at 100
+  EUR/MWh. An hourly availability gives the wind farm 71 per cent of its 100 MW before
+  dawn and 28 per cent in the early afternoon. The diesel unit alone meets the peak, so
+  the solve succeeds at the first try. The objective is 74,390 EUR.
+- `short-of-supply`, one gas generator of 30 MW at 50 EUR/MWh. 30 MW meets no hour of the
+  day, so the solve is infeasible until a person raises the gas; at 110 MW the objective
+  is 92,500 EUR. It is the network of
   `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
+
+Both networks run over the 24 hours of 2030-01-01 and carry the same demand: a night
+trough of 55 MW, a morning rise, a flat afternoon and an evening peak of 100 MW at 19:00,
+1,850 MWh in the day.
+
+Each network has four buses in a ring: `north` for the generators, `south` for the load,
+and `west` and `east` between them. Four lines of 200 MW make the ring. The four buses sit
+on Burke Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws
+each demo as four points and the lines that join them. OpenStreetMap draws Burke Island
+with open sea on every side. It joins the other islands of that coast to the ice sheet.
+The map page then shows a coast, not an island. A bus with no position reads as
+longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
 
 A start writes nothing when the root already holds a project, and nothing when the root
 records that the seed ran, so a person who deletes every project keeps an empty app. The
@@ -436,13 +450,16 @@ upload. The import fails, and `GET /api/imports/<id>` gives `failure_reason`
 
 ## Licence
 
-Conductor is licensed under Apache-2.0. Some examples and test data are adapted from other
-projects under their own licences:
+Conductor is licensed under Apache-2.0. Some examples, test data and generated files are
+adapted from other projects under their own licences:
 
 - the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
 - some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
   Renewables.ninja and Calliope. Two Renewables.ninja series there are for
-  non-commercial use only (CC-BY-NC-4.0).
+  non-commercial use only (CC-BY-NC-4.0);
+- the generated PyPSA registry and models in `backend/libs/tz_ps_pypsa/`, from PyPSA
+  under MIT, and the generated Calliope registry in `backend/libs/tz_ps_calliope/`, from
+  Calliope under Apache-2.0. [`NOTICE`](NOTICE) credits both.
 
 [`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
 know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet

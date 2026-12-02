@@ -18,7 +18,7 @@ from tz_ps_models import (
 )
 
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
     from duckdb import DuckDBPyConnection
@@ -92,10 +92,8 @@ class NetworkSeriesRead:
     def iterate_json(self) -> Iterator[bytes]:
         """The whole body, one series to a chunk. The query runs before the first chunk is
         yielded, so taking that chunk is what surfaces a failing query."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.staging.limits) as connection:
                 found = _query_series(connection, self)
                 yield (
                     b'{"version_id": '
@@ -129,10 +127,8 @@ class NetworkSeriesRead:
     def iterate_item_json(self) -> Iterator[bytes]:
         """The body of a read of one series: its values beside the timesteps, never keyed.
         A read that staged no series answers its values as ``[]``."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.staging.limits) as connection:
                 values = _read_first_values_json(connection, self)
             yield (
                 b'{"version_id": '
@@ -147,10 +143,9 @@ class NetworkSeriesRead:
             self.discard()
 
     def holds_series(self) -> bool:
-        import duckdb
         from tz_ps_duckdb_filesystem import SERIES_URL
 
-        with duckdb.connect() as connection:
+        with open_limited_connection(self.staging.limits) as connection:
             _open_staged_series(connection, self)
             found = connection.execute(
                 f"SELECT 1 FROM read_parquet('{SERIES_URL}') LIMIT 1"
@@ -160,11 +155,10 @@ class NetworkSeriesRead:
     def read_means(self) -> dict[SeriesIdentity, float | None]:
         """The mean of each series over its whole length, whatever the window, and None
         for one whose mean is not a finite number."""
-        import duckdb
         from tz_ps_duckdb_filesystem import SERIES_URL
 
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.staging.limits) as connection:
                 _open_staged_series(connection, self)
                 rows = connection.execute(
                     f"""
@@ -188,10 +182,8 @@ class NetworkSeriesRead:
         of its type both hold is summarised once, as ``_build_winner_clause`` picks it, and
         one of a type the framework does not declare is left out. No value becomes a Python
         float but the five each series on the page answers."""
-        import duckdb
-
         try:
-            with duckdb.connect() as connection:
+            with open_limited_connection(self.staging.limits) as connection:
                 _open_staged_series(connection, self)
                 rows = _read_type_lookup_rows(connection, self.staging.spellings)
                 _create_type_lookup_table(connection, rows)
@@ -249,7 +241,6 @@ def _query_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> Du
 def _open_staged_series(connection: DuckDBPyConnection, read: NetworkSeriesRead) -> None:
     from tz_ps_duckdb_filesystem import StoredObjectFileSystem
 
-    _apply_limits(connection, read.staging.limits)
     connection.register_filesystem(StoredObjectFileSystem(series=read.staging.staged_parquet))
 
 

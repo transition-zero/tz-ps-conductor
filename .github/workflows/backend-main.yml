@@ -16,6 +16,12 @@ on:
       # backend/tests/test_examples_notebooks.py runs every notebook under docs/examples.
       - "docs/examples/**"
       - "!docs/examples/**/*.md"
+      # backend/tests/test_install_git_hooks_script.py checks it.
+      - ".claude/settings.json"
+      # backend/tests/test_package_licences.py checks these against each other.
+      - "LICENSE"
+      - "NOTICE"
+      - "desktop/electron-builder.yml"
       - ".github/workflows/backend-main.yml"
       - ".github/workflows/backend.yml"
       - ".github/workflows/backend-tests.yml"

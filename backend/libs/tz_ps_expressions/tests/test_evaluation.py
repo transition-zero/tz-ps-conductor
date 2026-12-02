@@ -10,14 +10,12 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    DivisionByZeroError,
     build_derived_shape,
     calculate_derived_value,
     list_built_ins,
     parse_derived_value,
 )
-from tz_ps_models import BuiltIn, Measure
+from tz_ps_models import BuiltIn, ConstraintCheckError, DivisionByZeroError, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,

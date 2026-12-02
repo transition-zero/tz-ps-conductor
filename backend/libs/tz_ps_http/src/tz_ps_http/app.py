@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, cast, override
+from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -33,6 +34,9 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -125,7 +129,10 @@ from tz_ps_http.errors import (
     ComponentTypeMismatchError,
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
+    InvalidWorkflowError,
     PreconditionFailedError,
+    PreconditionRequiredError,
+    UnreadableWorkflowError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
@@ -147,6 +154,8 @@ from tz_ps_http.schemas import (
     build_problem_schemas,
     build_streamed_body_schemas,
 )
+from tz_ps_http.segments import ENTITY_TAG_PATTERN
+from tz_ps_http.workflow_routes import router as workflow_router
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -289,6 +298,21 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
         for failure in failures
     ]
     return {"errors": [error.model_dump() for error in errors]} if errors else {}
+
+
+def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
+    """One `LocatedError` naming the path in the document, under `body.workflow`, so a
+    client points at the node the builder refused. A location that already starts at the
+    body names a field of a request that carries no document, such as a copy's
+    destination name."""
+    refusal = cast(InvalidWorkflowError, exc)
+    held = (
+        (refusal.location,)
+        if refusal.location.startswith("body.")
+        else ("body", "workflow", refusal.location)
+    )
+    located = LocatedError(location=_build_location(held), message=str(refusal))
+    return {"errors": [located.model_dump()]}
 
 
 def _build_refused_series(exc: Exception) -> dict[str, Any]:
@@ -705,6 +729,22 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
+    WorkflowChangedError: Problem(
+        412, "precondition-failed", "Workflow changed since the version the If-Match names"
+    ),
+    PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
+    WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    UnreadableWorkflowError: Problem(
+        409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
+    ),
+    ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
+    InvalidWorkflowError: Problem(
+        422,
+        "invalid-workflow",
+        "Not a workflow the fluent API accepts",
+        members=_build_workflow_fault,
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
@@ -949,7 +989,8 @@ def build_app(
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.include_router(router, prefix=API_PREFIX)
+    for registered in _ROUTERS:
+        app.include_router(registered, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
     app.add_exception_handler(BatchRefusedError, _handle_refused_batch)
@@ -1003,17 +1044,64 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
+        _set_the_if_match_parameters(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
 
 
+_IF_MATCH_IS_REQUIRED: Final = frozenset({"save_workflow", "restore_workflow_version"})
+"""Each operation that answers 428 for a write with no ``If-Match``.
+
+FastAPI reads a parameter's ``required`` from its default, and a required header makes a
+request without it answer the framework's own 422. Decision 5 of #1438 asks for 428 with
+the remedy in it, so the route takes the header as optional and the document says what the
+route enforces.
+"""
+
+
+_IF_MATCH_SCHEMA: Final[dict[str, Any]] = {"type": "string", "pattern": ENTITY_TAG_PATTERN}
+"""The contract's own schema for the header: one strong entity-tag.
+
+``parse_if_match`` reads the field as a ``list[str]`` so a repeated one is refused rather
+than read, and FastAPI describes that as an array. The document must publish the shape a
+client sends, so it goes back to the contract's string here.
+"""
+
+
+def _set_the_if_match_parameters(document: dict[str, Any]) -> None:
+    """Sets the served ``If-Match`` back to the contract: one patterned string, and required
+    on each operation that answers 428 without it."""
+    for operation in _iterate_operations(document):
+        for parameter in operation.get("parameters", []):
+            if parameter.get("in") != "header" or parameter.get("name", "").lower() != "if-match":
+                continue
+            parameter["schema"] = dict(_IF_MATCH_SCHEMA)
+            if operation.get("operationId") in _IF_MATCH_IS_REQUIRED:
+                parameter["required"] = True
+
+
+def _iterate_operations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for methods in document.get("paths", {}).values():
+        for method, operation in methods.items():
+            if method in _METHODS:
+                yield operation
+
+
+_METHODS: Final = frozenset({"get", "put", "post", "patch", "delete", "head", "options"})
+
+
+_ROUTERS = (router, workflow_router)
+"""Every router the app registers, in order. A new routes module joins this tuple."""
+
+
 def _list_operations_without_a_validation_response() -> set[str]:
-    """Read off the router rather than `app.routes`, which holds the included router
+    """Read off each router rather than `app.routes`, which holds the included router
     itself rather than the routes in it."""
     return {
         route.operation_id
-        for route in router.routes
+        for registered in _ROUTERS
+        for route in registered.routes
         if isinstance(route, APIRoute) and route.operation_id and 422 not in route.responses
     }
 

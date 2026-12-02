@@ -5,7 +5,13 @@ from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from functools import cache
 
-from tz_ps_models import COMPONENTS_PLACEHOLDER, BuiltIn, Framework
+from tz_ps_models import (
+    COMPONENTS_PLACEHOLDER,
+    BuiltIn,
+    ConstraintCheckError,
+    DivisionByZeroError,
+    Framework,
+)
 from tz_ps_models.expressions import Quantity, Selection
 
 from tz_ps_expressions._functions import find_function
@@ -20,7 +26,6 @@ from tz_ps_expressions._tree import (
     Number,
     Operation,
 )
-from tz_ps_expressions.errors import ConstraintCheckError, DivisionByZeroError
 
 SUPPLY = "supply"
 REVENUE = "revenue"
