@@ -174,7 +174,7 @@ class ProjectWorkflows:
         # The name the record is stored under, not the one in the code: a rename writes no
         # version, so the code of the versions it took still holds the old name, and a save
         # of this builder would name the workflow that name instead.
-        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)))
+        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)), graph)
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The version facts alone, which read whether or not the code still parses."""
@@ -219,14 +219,23 @@ class ProjectWorkflows:
         back would answer a builder under the old name. The save that follows the move
         writes the code of ``to_name`` as a new version on top (#1438, decision 8).
 
-        Raises WorkflowAlreadyExistsError when the project holds ``to_name``, and
-        WorkflowChangedError when the workflow moved on, as ``save`` does.
+        Raises WorkflowAlreadyExistsError when the project holds ``to_name``,
+        WorkflowChangedError when the workflow moved on, as ``save`` does, and
+        ReservedNameError for a name the generated module already holds.
         """
-        return self.warehouse.rename(
-            self._build_key(name),
-            validate_stored_workflow_name(to_name),
-            expected_version_id=expected_version_id,
-        )
+        key = self._build_key(name)
+        moved = validate_stored_workflow_name(to_name)
+        self._validate_the_new_name_is_free_in_the_module(key, moved, expected_version_id)
+        return self.warehouse.rename(key, moved, expected_version_id=expected_version_id)
+
+    def _validate_the_new_name_is_free_in_the_module(
+        self, key: WorkflowKey, moved: str, expected_version_id: VersionId
+    ) -> None:
+        """A move writes no version, so the save that follows it is what would meet a name
+        the module already holds, by which time the workflow has moved. The check runs here
+        instead, on the version the caller read."""
+        graph = parse_generated_text(self.warehouse.read_code(key, version_id=expected_version_id))
+        validate_module_names(replace(graph, name=moved))
 
     def copy(
         self,
@@ -296,7 +305,16 @@ def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:
     build_required_steps(graph)
 
 
-def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:
+def _build_stored(
+    record: WorkflowRecord, workflow: Workflow, version_graph: WorkflowGraph | None = None
+) -> StoredWorkflow:
+    """``version_graph`` is the graph of the version's own code, which differs from
+    ``workflow``'s only after a rename: the builder carries the new name for the next save,
+    and a run of this version writes the code the version stores."""
     return StoredWorkflow(
-        record.key, workflow, record.version, record.version_count, workflow._graph
+        record.key,
+        workflow,
+        record.version,
+        record.version_count,
+        workflow._graph if version_graph is None else version_graph,
     )
