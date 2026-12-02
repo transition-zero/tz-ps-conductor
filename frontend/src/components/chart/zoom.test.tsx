@@ -265,6 +265,7 @@ test("the strip has nothing beside it, and Reset zoom shows on the caption row",
 	// Arrange
 	renderChart({ caption: "Sum of p_set" });
 	const row = screen.getByText("Sum of p_set").parentElement as HTMLElement;
+	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBeNull();
 
 	// Act
 	drag(2, 12);
@@ -273,6 +274,19 @@ test("the strip has nothing beside it, and Reset zoom shows on the caption row",
 	expect(document.querySelector('[data-slot="chart-reset-zoom"]')).toBeNull();
 	expect(screen.getByText("Sum of p_set").parentElement).toBe(row);
 	expect(row.className).toContain("h-6");
+	expect(within(row).getByRole("button", { name: "Reset zoom" })).toBeTruthy();
+});
+
+test("a time chart without a silhouette keeps its caption row in place when zoomed", () => {
+	// Arrange
+	renderChart({ caption: "Sum of p_set", silhouette: undefined });
+	const row = screen.getByText("Sum of p_set").parentElement as HTMLElement;
+
+	// Act
+	drag(2, 12);
+
+	// Assert
+	expect(screen.getByText("Sum of p_set").parentElement).toBe(row);
 	expect(within(row).getByRole("button", { name: "Reset zoom" })).toBeTruthy();
 });
 
