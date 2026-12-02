@@ -1264,22 +1264,21 @@ async function fitted() {
 const MOVED =
 	"The network moved to another version or time axis, so the file was cleared. Choose it again.";
 
-test("a file chosen before the network moves to another version is cleared, so it is not loaded unseen", async () => {
+const CLOSED =
+	"The network moved to another version, so Load CSV was closed. Open it again.";
+
+test("a move to another version closes Load CSV in the panel and says so, so the file is not loaded unseen", async () => {
 	// Arrange
-	const { dialog, queryClient } = await fitted();
+	const { queryClient } = await fitted();
 
 	// Act
 	await moveTo(queryClient, "v8", HOURLY);
 
 	// Assert
-	expect(await dialog.findByText(MOVED)).toBeVisible();
-	expect(dialog.queryByText("wind.csv")).toBeNull();
-	expect(
-		dialog.queryByRole("heading", { name: "Fit to the network's timesteps" }),
-	).toBeNull();
-	expect(
-		dialog.getByRole("button", { name: "Load into draft" }),
-	).toBeDisabled();
+	expect(await screen.findByText(CLOSED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
 });
 
 test("a file chosen before the time axis changes within the same version is cleared", async () => {
@@ -1314,7 +1313,7 @@ test("the same version read again keeps the file", async () => {
 	expect(dialog.getByRole("button", { name: "Load into draft" })).toBeEnabled();
 });
 
-test("a move to a version the panel has not read yet closes the dialog, so the file is not loaded", async () => {
+test("a move to a version the panel has not read yet closes Load CSV and says so", async () => {
 	// Arrange
 	const { queryClient } = await fitted();
 
@@ -1322,6 +1321,7 @@ test("a move to a version the panel has not read yet closes the dialog, so the f
 	await moveTo(queryClient, "v8", HOURLY, false);
 
 	// Assert
+	expect(await screen.findByText(CLOSED)).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
 	);

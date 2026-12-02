@@ -8317,6 +8317,10 @@ msgstr "The network moved to another version or time axis, so the file was clear
 msgid "The network moved to another version while the delete was read. Delete again."
 msgstr "The network moved to another version while the delete was read. Delete again."
 
+#: src/features/series/series-panel.tsx
+msgid "The network moved to another version, so Load CSV was closed. Open it again."
+msgstr "The network moved to another version, so Load CSV was closed. Open it again."
+
 #: src/features/series/import-sheet-dialog.tsx
 msgid "The network moved to another version. Check the columns, then import again."
 msgstr "The network moved to another version. Check the columns, then import again."

@@ -213,8 +213,16 @@ export function SeriesPanel({
 	// dialog goes when another tab replaces it.
 	const [loadBound, setLoadBound] = useState<{
 		createId: string | null | undefined;
+		version: string;
 	}>();
-	if (loadBound !== undefined && (!writable || loadBound.createId !== binding))
+	// A move to another version is left to the effect below, which says so; this close
+	// would swallow it silently.
+	const loadMoved = loadBound !== undefined && loadBound.version !== version;
+	if (
+		loadBound !== undefined &&
+		!loadMoved &&
+		(!writable || loadBound.createId !== binding)
+	)
 		setLoadBound(undefined);
 	const [copyBound, setCopyBound] = useState<{
 		createId: string | null | undefined;
@@ -272,14 +280,22 @@ export function SeriesPanel({
 							return;
 						}
 						setDropped(only);
-						setLoadBound({ createId: binding });
+						setLoadBound({ createId: binding, version });
 					},
 				},
 	);
 	const openLoad = () => {
 		setDropped(undefined);
-		setLoadBound({ createId: binding });
+		setLoadBound({ createId: binding, version });
 	};
+	useEffect(() => {
+		if (!loadMoved) return;
+		setLoadBound(undefined);
+		toast.add({
+			title: t`The network moved to another version, so Load CSV was closed. Open it again.`,
+			type: "warning",
+		});
+	}, [loadMoved, t]);
 	useEffect(() => {
 		if (
 			removeBound !== undefined &&
@@ -447,9 +463,9 @@ export function SeriesPanel({
 			</div>
 			{writable && labels !== undefined && (
 				<LoadSeriesDialog
-					open={loadBound !== undefined}
+					open={loadBound !== undefined && !loadMoved}
 					onOpenChange={(open) =>
-						setLoadBound(open ? { createId: binding } : undefined)
+						setLoadBound(open ? { createId: binding, version } : undefined)
 					}
 					project={project}
 					network={network}

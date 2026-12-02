@@ -98,6 +98,10 @@ Each is argued, with the options not taken, on epic #2644. All were decided by t
     - A failed read borrows the panel's "Could not read the series." alert with Retry; no match reads "No generators match."; a type with no series attribute reads "No attribute of these generators takes a series.".
     - Download's item is "CSV of the N matched"; "Clear filters" always shows, as drawn; filter labels are field names, as drawn.
     - A paste that takes no cell, because every pasted cell fell on a column with no series or past the grid's edge, shows only what it left out as the notice's title, such as "1 pasted cell on a column with no series left out.".
+27. **Load CSV when the network moves to another version** (2 Dec, #2701): a file is never loaded against a version or time axis it was not checked on. Reset, not refuse:
+    - In the dialog, a move clears the file and its fit, with "The network moved to another version or time axis, so the file was cleared. Choose it again." in the line under File, where States C draws a refused file.
+    - The series panel closes Load CSV with a warning toast: "The network moved to another version, so Load CSV was closed. Open it again."
+    - The full page puts a dropped column aside with a warning toast carrying the dialog's wording.
 
 ### Calls made in the mockups
 
