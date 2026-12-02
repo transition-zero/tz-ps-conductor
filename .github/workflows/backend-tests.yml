@@ -1,9 +1,13 @@
 name: Backend tests
 
 # The backend's tests on one platform, once per Python the caller names: the unit suites
-# in two parts of two shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
+# in two parts of six shards each, and the acceptance scenarios with git and SQLite and, on Linux, with
 # PostgreSQL and through the Python API. backend.yml calls it for a pull request and a push to main, and
 # nightly-release.yml for the nightly, so the two cannot drift apart.
+#
+# Every shard count below holds its Linux job under 10 minutes, measured from the check
+# runs of a pull request. A lower count puts that job back over, because the time a job
+# takes is its 1 minute of setup plus its share of the suite.
 #
 # The Calliope tests run in a shard of their own, `calliope`, and only on the
 # `calliope_python` leg (owner, 2026-10-26). Every other job installs no Calliope and
@@ -50,7 +54,7 @@ defaults:
 jobs:
   test:
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
-    # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
+    # A Linux leg runs its shard in about 6 minutes, so 45 leaves it much room. 60 leaves
     # each Windows shard room to slow down, and the Mac runs one job at a time, so its
     # shards queue behind each other; a hung run is still cancelled before it holds a PR
     # long.
@@ -63,16 +67,16 @@ jobs:
         python: ${{ fromJSON(inputs.pythons) }}
         # Each leg's suite is split in two, and bdd-git-sqlite runs test_features.py and
         # tests/acceptance, so the three run side by side and cost the same minutes as
-        # one: serially, Linux outgrew its 30 minutes and Windows runs four times as
-        # long. `tests` must
-        # --ignore every file another shard or job runs, or that file runs twice.
+        # one: serially, Linux outgrew its 30 minutes and Windows runs four times as long.
+        # `tests` must --ignore every file another shard or job runs, or that file runs
+        # twice.
         suite:
           - libs -m "not calliope and not memory and not mutation_kit"
           - tests --ignore=tests/test_features.py --ignore=tests/acceptance -m "not calliope and not memory and not mutation_kit"
         # A runner has two cores, so a suite splits across runners rather than workers.
         # The Mac runs one job at a time, where a split only queues. --shard is defined
-        # in tests/conftest.py.
-        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/2", "2/2"]') }}
+        # in conftest.py.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -114,10 +118,10 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
-        # Whole, the scenarios take about half an hour on Linux and most of an hour on
-        # Windows, where every git call the warehouse makes starts a process and a
-        # process start costs about 30 ms.
-        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/4", "2/4", "3/4", "4/4"]') }}
+        # Whole, the scenarios take over an hour on Linux and longer on Windows, where
+        # every git call the warehouse makes starts a process and a process start costs
+        # about 30 ms.
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/12", "2/12", "3/12", "4/12", "5/12", "6/12", "7/12", "8/12", "9/12", "10/12", "11/12", "12/12"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -188,7 +192,7 @@ jobs:
       fail-fast: false
       matrix:
         python: ${{ fromJSON(inputs.pythons) }}
-        shard: ["1/4", "2/4", "3/4", "4/4"]
+        shard: ["1/10", "2/10", "3/10", "4/10", "5/10", "6/10", "7/10", "8/10", "9/10", "10/10"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -220,6 +224,10 @@ jobs:
     timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
     env:
       UV_PYTHON: ${{ inputs.calliope_python }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(inputs.os == 'macos-self-hosted' && '[""]' || '["1/3", "2/3", "3/3"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -237,7 +245,10 @@ jobs:
 
       # The suite's whole testpaths, so a Calliope test anywhere in tests/ or libs/ runs.
       - name: Test
-        run: uv run pytest -m calliope -n logical --durations=30 ${{ runner.os == 'Linux' && '--cov' || '' }}
+        run: >-
+          uv run pytest -m calliope -n logical --durations=30
+          ${{ matrix.shard && format('--shard={0}', matrix.shard) || '' }}
+          ${{ runner.os == 'Linux' && '--cov' || '' }}
 
   # Every memory test but the Calliope ones, on the legs whose caller asks for them.
   memory:
