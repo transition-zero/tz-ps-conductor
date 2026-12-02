@@ -155,7 +155,9 @@ networks to solve:
   `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
 The bus of each network sits on Cruzen Island, off the coast of Marie Byrd Land in
-Antarctica, so the map shows the demo away from any real power system.
+Antarctica, so the map page draws each demo as one point. A bus with no position
+reads as longitude 0, latitude 0. The map page treats that pair as unset and draws
+no point.
 
 A start writes nothing when the root already holds a project, and nothing when the root
 records that the seed ran, so a person who deletes every project keeps an empty app. The
