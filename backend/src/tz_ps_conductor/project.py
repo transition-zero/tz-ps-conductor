@@ -1404,7 +1404,7 @@ class Project:
             staging_id=None,
             are_outputs=True,
         )
-        return _keep_single_value_series(read.read_finite_single_values(), wanted)
+        return _build_wanted_single_values(read.read_finite_single_values(), wanted)
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status
@@ -2039,7 +2039,7 @@ def _list_single_value_series(
     }
 
 
-def _keep_single_value_series(
+def _build_wanted_single_values(
     answered: dict[str, dict[str, dict[str, float]]], wanted: set[_SeriesKey]
 ) -> dict[str, dict[str, dict[str, float]]]:
     """One staging write names every url token, attribute and component name at once, so
