@@ -570,11 +570,12 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 
 
 SERIES_DIRECTORY = "series"
+"""Where a version's parquet partitions sit inside its commit tree."""
+
 AGGREGATES_FILE = "series-aggregates.parquet"
 """Each aggregate of each series the version's partitions hold, worked out by the write
-that wrote them (#2801, decision 32). A tree entry, so a rename and a migration carry it as
-they carry the document."""
-"""Where a version's parquet partitions sit inside its commit tree."""
+that wrote them (#2801, decision 32). A commit that writes no such file is read from its
+partitions, so a version an earlier release wrote still answers."""
 
 
 def write_network_tree(
@@ -1059,7 +1060,6 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
 
 
 def find_aggregates_sha(root: Path, commit_sha: str) -> str | None:
-    """The blob of the version's stored aggregates, or None where it holds none."""
     return next(
         (
             entry.sha

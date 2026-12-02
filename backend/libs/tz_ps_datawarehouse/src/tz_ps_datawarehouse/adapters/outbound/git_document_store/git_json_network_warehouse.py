@@ -165,7 +165,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
-    list_partition_pairs_still_to_read,
+    StoredAggregates,
     read_selected_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
@@ -1420,7 +1420,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         record = self._build_record_at_commit(name, commit_sha, document)
         selected = build_selected_inputs(document, selection)
         with TemporaryDirectory() as scratch:
-            held = _git.find_aggregates(self._root, commit_sha, Path(scratch))
+            stored_aggregates = StoredAggregates.read(
+                selected,
+                _git.find_aggregates(self._root, commit_sha, Path(scratch)),
+                aggregates,
+                self._limits,
+            )
             # Only the partitions the stored aggregates do not answer for, which is none
             # for a version the write stored them for.
             stored = _git.extract_series(
@@ -1428,9 +1433,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=list_partition_pairs_still_to_read(selected, held, aggregates, self._limits),
+                wanted=stored_aggregates.build_partitions_still_to_read(),
             )
-            found = read_selected_aggregates(selected, stored, aggregates, self._limits, held)
+            found = read_selected_aggregates(
+                selected, stored, aggregates, self._limits, stored_aggregates
+            )
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)

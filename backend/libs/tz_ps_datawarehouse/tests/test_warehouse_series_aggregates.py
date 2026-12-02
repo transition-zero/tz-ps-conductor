@@ -250,30 +250,28 @@ class TestTheAggregatesTheWriteStored:
     decision 32). A backend that stores none answers from its own query, so these tests
     assert the answer and the suite above holds the numbers."""
 
-    @pytest.mark.usefixtures("needs_series")
-    def test_a_read_answers_without_the_query_over_the_partitions(
-        self,
-        stored: NetworkWarehouse,
-        length: int,
-        monkeypatch: pytest.MonkeyPatch,
-        stores_series_aggregates: bool,
-    ) -> None:
-        # Arrange
-        if not stores_series_aggregates:
-            pytest.skip("this backend works each aggregate out where it keeps the values")
+    @pytest.fixture
+    def refuses_a_partition_read(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every read in this suite answers from the stored file alone. A backend that
+        keeps the values in its own store reads no parquet either, so this holds for both
+        rather than skipping the one that stores no aggregate."""
 
         def refuse(*args: object, **kwargs: object) -> dict[str, Any]:
             raise AssertionError("the read opened a partition")
 
         monkeypatch.setattr(_series_aggregates, "_read_parquet_aggregates", refuse)
 
+    @pytest.mark.usefixtures("needs_series", "refuses_a_partition_read")
+    def test_a_read_answers_without_the_query_over_the_partitions(
+        self, stored: NetworkWarehouse, length: int
+    ) -> None:
         # Act
         found = _read_means(stored)
 
         # Assert
         assert found[NORTH] == (length - 1) / 2
 
-    @pytest.mark.usefixtures("needs_series")
+    @pytest.mark.usefixtures("needs_series", "refuses_a_partition_read")
     def test_a_series_write_moves_the_stored_aggregate(
         self, stored: NetworkWarehouse, length: int
     ) -> None:

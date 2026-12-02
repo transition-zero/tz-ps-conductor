@@ -1035,3 +1035,13 @@ states.
   added today has no value on any version stored yesterday.
 - **Raising or removing the cell limit for the charts,** which #2800 would make possible for
   a small answer but does not do.
+- **A migration writes no stored aggregates file.** `_git._migrate_network_file` commits
+  through `_commit_network`, which calls `write_network_tree` with no `aggregates`
+  argument, so the version it writes carries the partitions but no sidecar. The read of
+  such a version opens its partitions, which is what every version did before this part,
+  so nothing is wrong; it only loses the saving until the next save. Size: about 15 lines
+  in `_git.py`, plus one test that reads a migrated version with the partition read
+  refused.
+- **The git mirror's republication works the aggregates out again** rather than carrying
+  the file the previous commit held. The numbers are the same either way. Size: about 20
+  lines in `_json_mirror.py` and its test.

@@ -18,7 +18,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
-    list_partition_pairs_still_to_read,
+    StoredAggregates,
     read_selected_aggregates,
     write_stored_aggregates,
 )
@@ -104,13 +104,17 @@ class TestAVersionThatStoredItsAggregates:
         number, and the damage is reported by the read that needs the values."""
         # Arrange
         stored = _write_sound_partition(tmp_path)
-        held = tmp_path / "aggregates.parquet"
-        assert write_stored_aggregates(stored, held, stored.limits)
+        aggregates_file = tmp_path / "aggregates.parquet"
+        assert write_stored_aggregates(stored, aggregates_file, stored.limits)
         _write_partition(tmp_path / "series", [(0, "1.0")])
 
         # Act
         found = read_selected_aggregates(
-            _build_selected(2), stored, [SeriesAggregate.MEAN], stored.limits, held
+            _build_selected(2),
+            stored,
+            [SeriesAggregate.MEAN],
+            stored.limits,
+            _hold(2, aggregates_file, stored),
         )
 
         # Assert
@@ -123,28 +127,86 @@ class TestAVersionThatStoredItsAggregates:
         runs and refuses the version as it does today."""
         # Arrange
         stored = _write_sound_partition(tmp_path)
-        held = tmp_path / "aggregates.parquet"
-        write_stored_aggregates(stored, held, stored.limits)
+        aggregates_file = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, aggregates_file, stored.limits)
 
         # Act and assert
         with pytest.raises(IncompleteSeriesError, match="north"):
             read_selected_aggregates(
-                _build_selected(3), stored, [SeriesAggregate.MEAN], stored.limits, held
+                _build_selected(3),
+                stored,
+                [SeriesAggregate.MEAN],
+                stored.limits,
+                _hold(3, aggregates_file, stored),
             )
+
+    def test_a_partition_damaged_before_the_write_stores_no_aggregate(self, tmp_path: Path) -> None:
+        """A save can copy damaged partitions forward, so the write tests the indexes as
+        the read does. The series gets no stored row, and the read refuses it."""
+        # Arrange
+        _write_partition(tmp_path / "series", [(0, "1.0"), (2, "3.0")])
+        stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
+        aggregates_file = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, aggregates_file, stored.limits)
+
+        # Act and assert
+        with pytest.raises(MisindexedSeriesError, match="north"):
+            read_selected_aggregates(
+                _build_selected(2),
+                stored,
+                [SeriesAggregate.MEAN],
+                stored.limits,
+                _hold(2, aggregates_file, stored),
+            )
+
+    def test_a_file_holding_no_column_for_an_aggregate_is_left_for_the_query(
+        self, tmp_path: Path
+    ) -> None:
+        """A release that adds a SeriesAggregate reads files an earlier one wrote. The
+        missing column leaves the file unread rather than refusing the version."""
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        aggregates_file = tmp_path / "aggregates.parquet"
+        connection = duckdb.connect()
+        connection.execute(
+            "CREATE TABLE a AS SELECT 'Load' AS component_type, 'north' AS component_name, "
+            "'p_set' AS attribute, 2.0 AS mean, 2 AS length"
+        )
+        connection.execute(f"COPY a TO '{aggregates_file.as_posix()}' (FORMAT parquet)")
+        connection.close()
+
+        # Act
+        wanted = [SeriesAggregate.MEAN, SeriesAggregate.MAX]
+        found = read_selected_aggregates(
+            _build_selected(2),
+            stored,
+            wanted,
+            stored.limits,
+            StoredAggregates.read(_build_selected(2), aggregates_file, wanted, stored.limits),
+        )
+
+        # Assert
+        assert [number[SeriesAggregate.MAX] for number in found.values()] == [3.0]
 
     def test_it_reads_no_partition(self, tmp_path: Path) -> None:
         # Arrange
         stored = _write_sound_partition(tmp_path)
-        held = tmp_path / "aggregates.parquet"
-        write_stored_aggregates(stored, held, stored.limits)
+        aggregates_file = tmp_path / "aggregates.parquet"
+        write_stored_aggregates(stored, aggregates_file, stored.limits)
 
         # Act
-        still_to_read = list_partition_pairs_still_to_read(
-            _build_selected(2), held, [SeriesAggregate.MEAN], stored.limits
-        )
+        still_to_read = StoredAggregates.read(
+            _build_selected(2), aggregates_file, [SeriesAggregate.MEAN], stored.limits
+        ).build_partitions_still_to_read()
 
         # Assert
         assert still_to_read == set()
+
+
+def _hold(length: int, aggregates_file: Path, stored: StoredSeries) -> StoredAggregates:
+    return StoredAggregates.read(
+        _build_selected(length), aggregates_file, [SeriesAggregate.MEAN], stored.limits
+    )
 
 
 def _write_sound_partition(tmp_path: Path) -> StoredSeries:

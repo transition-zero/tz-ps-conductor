@@ -159,6 +159,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._selected_series i
     write_selected_series,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    StoredAggregates,
     read_selected_aggregates,
     write_stored_aggregates,
 )
@@ -865,13 +866,16 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             if version_id is not None and version_id != record.version.version_id:
                 raise_logged(logger, VersionNotFoundError(key, version_id))
             payload = StoredNetwork.payload_in(path)
-            held = build_aggregates_path(path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY)))
+            aggregates_file = build_aggregates_path(
+                path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+            )
+            selected = build_selected_inputs(self._build_document(payload, path), selection)
             found = read_selected_aggregates(
-                build_selected_inputs(self._build_document(payload, path), selection),
+                selected,
                 self._build_stored_series(payload, path),
                 aggregates,
                 self._limits,
-                held if held.is_file() else None,
+                StoredAggregates.read(selected, aggregates_file, aggregates, self._limits),
             )
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
@@ -1114,6 +1118,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             self._validate_current_version(path, key, expected_version_id)
             path.unlink()
             discard_series_except(path, keep=None)
+            discard_aggregates_except(path, keep=None)
             discard_run_values_except(path, keep=None)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
