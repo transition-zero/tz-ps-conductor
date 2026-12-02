@@ -187,7 +187,7 @@ export function ChartPanel({
 	}, [cursor, axis, hovered]);
 
 	const columns = Math.round(scene?.chart.width ?? 0);
-	const chartWidth = Math.round(scene?.width ?? 0);
+	const chartWidth = scene?.width ?? 0;
 	const input = useMemo<PanelInput>(
 		() => ({
 			entries,
