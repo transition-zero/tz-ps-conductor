@@ -72,6 +72,7 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  CardPresetPage,
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
   ConstraintVocabulary,
@@ -1070,6 +1071,204 @@ export function useListFrameworkStandardTypesSuspense<TData = Awaited<ReturnType
  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getListFrameworkStandardTypesSuspenseQueryOptions(framework,type,options)
+
+  const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkCardPresetsUrl = (framework: string,) => {
+
+
+
+
+  return `/frameworks/${encodeURIComponent(String(framework))}/card-presets`
+}
+
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export const listFrameworkCardPresets = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<CardPresetPage> => {
+
+  return customFetch<CardPresetPage>(getListFrameworkCardPresetsUrl(framework),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListFrameworkCardPresetsQueryKey = (framework: string,) => {
+    return [
+    `/frameworks/${framework}/card-presets`
+    ] as const;
+    }
+
+
+export const getListFrameworkCardPresetsQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkCardPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkCardPresets>>> = ({ signal }) => listFrameworkCardPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: framework !== null && framework !== undefined,  staleTime: Infinity,  ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListFrameworkCardPresetsQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkCardPresets>>>
+export type ListFrameworkCardPresetsQueryError = ErrorType<void | Error>
+
+
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresets<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkCardPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkCardPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresets<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listFrameworkCardPresets>>,
+          TError,
+          Awaited<ReturnType<typeof listFrameworkCardPresets>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresets<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresets<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkCardPresetsQueryOptions(framework,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export const getListFrameworkCardPresetsSuspenseQueryOptions = <TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListFrameworkCardPresetsQueryKey(framework);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listFrameworkCardPresets>>> = ({ signal }) => listFrameworkCardPresets(framework, { signal, ...requestOptions });
+
+
+
+
+
+   return  queryOptionsBuilder({ queryKey,   staleTime: Infinity,  ...queryOptions, queryFn: queryOptions?.queryFn ?? queryFn}) as UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> } & { throwOnError?: ((this: never, error: TError) => boolean) & { readonly __inferenceOnly: never } }
+}
+
+export type ListFrameworkCardPresetsSuspenseQueryResult = NonNullable<Awaited<ReturnType<typeof listFrameworkCardPresets>>>
+export type ListFrameworkCardPresetsSuspenseQueryError = ErrorType<void | Error>
+
+
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+  ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * The cards a dashboard of one of the framework's networks may add ready-made,
+ * in the order the framework declares them. The framework's default dashboard
+ * is defined beside them.
+ * @summary List the ready-made cards a framework offers.
+ */
+export function useListFrameworkCardPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError = ErrorType<void | Error>>(
+ framework: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listFrameworkCardPresets>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient
+ ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListFrameworkCardPresetsSuspenseQueryOptions(framework,options)
 
   const query = useSuspenseQuery(queryOptions, queryClient) as  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
