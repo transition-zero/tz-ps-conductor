@@ -105,8 +105,10 @@ Two decisions always come before the code:
   option looks obviously better: the point is that the choice is recorded and owned.
 - **A design larger than one pull request.** Write it down as
   `docs/specs/YYYY-MM-DD-<topic>-design.md`, and commit that document with the work it
-  describes, so a reviewer reads the design and the code together. A feature larger than
-  one pull request is an epic: one issue holds the design, and a sub-issue holds each part.
+  describes, so a reviewer reads the design and the code together. A maintainer runs a
+  feature larger than one pull request as an epic: one issue holds the design, and a
+  sub-issue holds each part. If you are not a maintainer, describe such a feature in an
+  issue instead.
 
 ## Making the change
 
@@ -115,9 +117,10 @@ Two decisions always come before the code:
 Branch from `main`, and open a pull request back to `main`. Name a branch
 `issue-<number>-<short-slug>`, or a short slug alone when there is no issue.
 
-Keep a pull request to one subject. Work larger than one pull request becomes a stack:
-each rung is a pull request onto the rung below, and the bottom rung merges to `main`
-first. Merge a stack from the bottom up.
+Keep a pull request to one subject. If you are not a maintainer, send each change as a
+single pull request off `main`. A maintainer can split larger work into a stack: each rung
+is a pull request onto the rung below, and the bottom rung merges to `main` first. Merge a
+stack from the bottom up.
 
 **To bring new work from `main` into a pull request under review, merge `main` into it. Do
 not rebase it.** A rebase rewrites the commits a reviewer already read, and it detaches
@@ -281,18 +284,14 @@ Across every subproject:
 
 ### The files an agent reads
 
-Conductor is built with coding agents, and two kinds of file here are written for them
-rather than for you:
+Conductor is built with coding agents, and some files here are written for them rather
+than for you: the agent definitions in `.claude/agents/`, and the `CLAUDE.md` files.
+**A `CLAUDE.md`** holds the rules, traps and constraints of the
+directory it sits in, the ones that no code, test, docstring or config file states. There
+are 14 of them.
 
-- **A `CLAUDE.md`** holds the rules, traps and constraints of the directory it sits in,
-  the ones that no code, test, docstring or config file states. There are 18 of them.
-- **`.claude/skills/`** holds this repository's own procedures, each one a script and its
-  instructions: `stack` moves a stack's rungs, `epic` runs the epic process, `pr-steward`
-  takes a reviewed pull request to merge, and `nightly` triages issues. Each has tests,
-  which `make lint` runs.
-
-Neither is required reading to send a patch. Both are required reading before you change a
-convention, because the rule you are about to break is probably written in one of them.
+They are not required reading to send a patch. They are required reading before you change
+a convention, because the rule you are about to break is probably written in one of them.
 
 ### Comments and docstrings
 

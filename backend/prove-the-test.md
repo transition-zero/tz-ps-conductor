@@ -1,7 +1,7 @@
 # Proving a test
 
-Adapted from the team's `/prove-the-test` skill. A green test proves nothing on its own:
-it pins a behaviour only if it fails when that behaviour breaks.
+A green test proves nothing on its own: it pins a behaviour only if it fails when that
+behaviour breaks.
 
 > Name the single change to production code that makes this test fail. Then make it, and
 > watch it fail. If you cannot name one, the test does not pin what its name claims.

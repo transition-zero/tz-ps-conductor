@@ -599,10 +599,17 @@ class ThreadedWorkflowWarehouse:
         return await to_thread(self._workflows.add, workflow, copied_from=copied_from)
 
     async def save(
-        self, workflow: WorkflowSave, *, expected_version_id: VersionId
+        self,
+        workflow: WorkflowSave,
+        *,
+        expected_version_id: VersionId,
+        moved_from: str | None = None,
     ) -> WorkflowRecord:
         return await to_thread(
-            self._workflows.save, workflow, expected_version_id=expected_version_id
+            self._workflows.save,
+            workflow,
+            expected_version_id=expected_version_id,
+            moved_from=moved_from,
         )
 
     async def get(

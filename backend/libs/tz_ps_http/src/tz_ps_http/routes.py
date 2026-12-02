@@ -50,7 +50,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_expressions import list_built_ins, list_run_level_built_ins
 from tz_ps_models import (
     RESULTS_RUN_ID,
-    UNASSIGNED_PROJECT_TOKEN,
     AuthoringStep,
     ComponentSelection,
     ComponentType,
@@ -115,6 +114,7 @@ from tz_ps_models import (
     ValueQuery,
     VersionId,
     VersionInfo,
+    WorkflowRecord,
     WorkflowRunRecord,
     build_run_facts,
     list_incoming_references,
@@ -135,6 +135,7 @@ from tz_ps_runner import Runner
 from tz_ps_runner.fold import build_run_result
 from tz_ps_workflow import (
     NotGeneratedCodeError,
+    ProjectWorkflows,
     StepPackageBrokenError,
     StoredModuleChangedError,
     StoredModuleNotFoundError,
@@ -260,6 +261,12 @@ from tz_ps_http.results import (
     build_outputs,
     find_objective,
 )
+from tz_ps_http.segments import (
+    WorkflowNameSegment,
+    parse_if_match,
+    parse_project_segment,
+    parse_version_query,
+)
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
 
 
@@ -319,31 +326,6 @@ def read_check_releases() -> bool:
     return get_config(UpdatesConfig).check_releases
 
 
-def parse_version_query(version: str | None = Query(default=None)) -> VersionId | None:
-    return VersionId(version) if version else None
-
-
-# One strong entity-tag. A weak tag, a list and `*` are refused rather than read, and so
-# is a tag starting with `@`, which VersionId reserves and no stored version holds.
-ENTITY_TAG_PATTERN = r'^"[!#-?A-~][!#-~]*"$'
-
-
-def parse_if_match(
-    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
-) -> VersionId | None:
-    return None if if_match is None else VersionId(if_match[1:-1])
-
-
-def parse_revision_if_match(
-    if_match: Annotated[str | None, Header(pattern=ENTITY_TAG_PATTERN)] = None,
-) -> str | None:
-    return None if if_match is None else if_match[1:-1]
-
-
-def parse_project_segment(project: Annotated[str, Path(min_length=1)]) -> str:
-    return "" if project == UNASSIGNED_PROJECT_TOKEN else project
-
-
 RunnerDep = Annotated[Runner, Depends(get_runner_dependency)]
 WarehouseDep = Annotated[Warehouse, Depends(get_warehouse_dependency)]
 SeriesStagingSpaceDep = Annotated[SeriesStagingSpace, Depends(get_series_staging_space_dependency)]
@@ -388,6 +370,13 @@ LiveEvaluationLimitsDep = Annotated[LiveEvaluationLimits, Depends(read_live_eval
 CheckReleases = Annotated[bool, Depends(read_check_releases)]
 VersionQuery = Annotated[VersionId | None, Depends(parse_version_query)]
 IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
+
+
+def parse_revision_if_match(if_match: IfMatch = None) -> str | None:
+    """A dashboard's revision, read as ``parse_if_match`` reads a version's."""
+    return None if if_match is None else str(if_match)
+
+
 RevisionIfMatch = Annotated[str | None, Depends(parse_revision_if_match)]
 ProjectSegment = Annotated[str, Depends(parse_project_segment)]
 
@@ -415,7 +404,6 @@ ImportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 ExportIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 WorkflowRunIdSegment = Annotated[str, Path(alias="id", min_length=1)]
 StepKeyQuery = Annotated[schemas.StepKey, Query(alias="step")]
-WorkflowNameSegment = Annotated[str, Path(alias="name", min_length=1)]
 PageLimit = Annotated[int, Query(ge=1, le=200)]
 ComponentPageLimit = Annotated[int | None, Query(ge=1, le=200)]
 PageOffset = Annotated[int, Query(ge=0)]
@@ -4930,13 +4918,18 @@ def list_workflow_runs(
     response_model=schemas.WorkflowPage,
     tags=["workflow-runs"],
     description=(
-        "Each workflow that a run of the project names, with its newest run, newest first. "
-        "The server stores no workflow, so a workflow is the name that its runs give it."
+        "Each workflow of the project: the ones the server stores and the ones a run names. "
+        "A workflow that a run names comes first, newest run first, and the stored "
+        "workflows that no run names follow by name. `version` is the current stored "
+        "version and is null for a workflow the server stores nothing of; `latest_run` is "
+        "null for a stored workflow that no run has started."
     ),
 )
 def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schemas.WorkflowPage:
     latest_runs = store.list(WorkflowRunFilter(project=project, is_latest_of_each_workflow=True))
-    return schemas.WorkflowPage(items=[_build_workflow(record) for record in latest_runs])
+    return schemas.WorkflowPage(
+        items=_build_workflow_list(_read_stored_workflows(project), latest_runs)
+    )
 
 
 @router.get(
@@ -5265,10 +5258,44 @@ def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowR
     )
 
 
-def _build_workflow(latest_run: WorkflowRunRecord) -> schemas.Workflow:
+def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
+    """The stored workflows by name, or none at all for a project the warehouse does not
+    hold: a run keeps the project name it started with, so this listing answers the runs of
+    a project that is gone."""
+    try:
+        return {record.key.name: record for record in ProjectWorkflows.get(project).list()}
+    except ProjectNotFoundError:
+        return {}
+
+
+def _build_workflow_list(
+    stored: dict[str, WorkflowRecord], latest_runs: Sequence[WorkflowRunRecord]
+) -> list[schemas.Workflow]:
+    """The run order first, so a client reading this listing before the server stored any
+    workflow still sees its items where they were."""
+    run_by_name = {_read_run_workflow_name(run): run for run in latest_runs}
+    listed = [_build_workflow(name, stored.get(name), run) for name, run in run_by_name.items()]
+    return listed + [
+        _build_workflow(name, stored[name], None)
+        for name in sorted(stored)
+        if name not in run_by_name
+    ]
+
+
+def _read_run_workflow_name(latest_run: WorkflowRunRecord) -> str:
     name = latest_run.request.workflow_name
     assert name is not None  # the filter keeps no run that names no workflow
-    return schemas.Workflow(name=name, latest_run=_build_workflow_run_resource(latest_run))
+    return name
+
+
+def _build_workflow(
+    name: str, stored: WorkflowRecord | None, latest_run: WorkflowRunRecord | None
+) -> schemas.Workflow:
+    return schemas.Workflow(
+        name=name,
+        version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
+        latest_run=None if latest_run is None else _build_workflow_run_resource(latest_run),
+    )
 
 
 def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:

@@ -106,8 +106,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **A test must be shown to fail for the reason its name gives.** Name the one change to
   production code that should break it, make that change, watch that test fail, then
-  restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
-  fixture fails to tell two things apart.
+  restore. `prove-the-test.md` has the loop and the usual ways a fixture fails to tell
+  two things apart.
 - **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
   the only one that installs Calliope. `conftest.py` marks a test `calliope` when its
   file's path holds `calliope`; a test in another file takes `@pytest.mark.calliope`, and
@@ -362,6 +362,13 @@ section keeps only what none of them states.
   at once swap their warnings and can leave every later warning silenced. Never read the
   version back after the write either: a failed read answers an error for a version that
   was written.
+- **A stored workflow's write routes are the one exception to that read-back rule,** and
+  they take it because the body holds the module's text and its JSON form, which no write
+  result carries: `restore_version` answers the version facts alone, and a form that does
+  not read back is an answer (`unreadable_reason`), not a failure. The cost is real: a
+  project rename takes no `If-Match` and moves the project's workflows, so one that
+  commits between the write and the read answers 404 for a version that was written. A new
+  route does not join this exception without the same reason and the same cost.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** A component read takes `ComponentPageLimit` instead
   (`list_components`, `get_component_columns`). `RunLogLimit` is not `PageLimit`: its
@@ -853,8 +860,8 @@ test skips it (owner, 2026-10-23).
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
-of the domain, so it takes no row.
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
+action of the domain, so it takes no row.
 
 **Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
 of a function that has the `@step` decorator, and of no other function. A step that leads
