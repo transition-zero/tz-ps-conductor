@@ -657,20 +657,12 @@ msgid "{changes} on v{draftedOn}"
 msgstr "{changes} on v{draftedOn}"
 
 #: src/features/shell/crumbs.tsx
-msgid "{chip} draft, open versions"
-msgstr "{chip} draft, open versions"
-
-#: src/features/shell/crumbs.tsx
 msgid "{chip}, open versions"
 msgstr "{chip}, open versions"
 
 #: src/features/shell/crumbs.tsx
 msgid "{chip}, read-only, open versions"
 msgstr "{chip}, read-only, open versions"
-
-#: src/features/shell/crumbs.tsx
-msgid "{chip}, stale draft, open versions"
-msgstr "{chip}, stale draft, open versions"
 
 #: src/features/runs/solve-advanced.tsx
 msgid "{chosen, plural, one {# set} other {# set}}"
@@ -939,6 +931,10 @@ msgstr "{count, plural, one {week} other {weeks}}"
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 
+#: src/features/drafts/use-stale-words.ts
+msgid "{count, plural, one {Your # change is on {was}.} other {Your # changes are on {was}.}}"
+msgstr "{count, plural, one {Your # change is on {was}.} other {Your # changes are on {was}.}}"
+
 #: src/features/runs/solve-form.tsx
 msgid "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
 msgstr "{count, plural, one {Your # change is saved as a new version first, then that version is solved.} other {Your # changes are saved as a new version first, then that version is solved.}}"
@@ -946,10 +942,6 @@ msgstr "{count, plural, one {Your # change is saved as a new version first, then
 #: src/features/runs/solve-form.tsx
 msgid "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
 msgstr "{count, plural, one {Your # change is saved as v{next} first, then v{next} is solved.} other {Your # changes are saved as v{next} first, then v{next} is solved.}}"
-
-#: src/features/drafts/use-stale-words.ts
-msgid "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
-msgstr "{count, plural, one {Your # change sits on {was}.} other {Your # changes sit on {was}.}}"
 
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "{count, plural, one {Your # change to {name} is lost.} other {Your # changes to {name} are lost.}}"
@@ -1488,14 +1480,6 @@ msgstr "{name} changed since you opened this, and could not be read again."
 #: src/features/runs/solve-form.tsx
 msgid "{name} changed since you opened this, so nothing was solved."
 msgstr "{name} changed since you opened this, so nothing was solved."
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "{name} changed to a newer version while you were editing."
-msgstr "{name} changed to a newer version while you were editing."
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "{name} changed to v{now} while you were editing."
-msgstr "{name} changed to v{now} while you were editing."
 
 #: src/features/projects/new-project-dialog.tsx
 msgid "{name} created"
@@ -2092,6 +2076,10 @@ msgstr "A network named {name} already exists in this project."
 msgid "A network of that name is already in this project."
 msgstr "A network of that name is already in this project."
 
+#: src/features/drafts/stale-draft-band.tsx
+msgid "A newer version is the latest."
+msgstr "A newer version is the latest."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "A newer version was saved, so check your changes again."
 msgstr "A newer version was saved, so check your changes again."
@@ -2172,6 +2160,7 @@ msgid "Activity: {0}"
 msgstr "Activity: {0}"
 
 #: src/features/components/add-menu.tsx
+#: src/features/map/map-table.tsx
 msgid "Add {one}"
 msgstr "Add {one}"
 
@@ -2571,6 +2560,10 @@ msgstr "Before"
 msgid "Begins with"
 msgstr "Begins with"
 
+#: src/features/history/draft-row.tsx
+msgid "Behind latest"
+msgstr "Behind latest"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Between"
 msgstr "Between"
@@ -2807,8 +2800,8 @@ msgid "Changes to discard"
 msgstr "Changes to discard"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Changes to re-apply"
-msgstr "Changes to re-apply"
+msgid "Changes to move"
+msgstr "Changes to move"
 
 #: src/features/visualisation/customise.tsx
 msgid "Chart"
@@ -3250,6 +3243,10 @@ msgstr "Copy the log"
 #: src/features/solve/run-card.tsx
 msgid "Copy the run id"
 msgstr "Copy the run id"
+
+#: src/components/data-grid/range-menu.tsx
+msgid "Copy with headers"
+msgstr "Copy with headers"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -4003,6 +4000,15 @@ msgstr "Draft · saved value {savedName}"
 msgid "Draft · saved value {text}"
 msgstr "Draft · saved value {text}"
 
+#: src/features/drafts/stale-draft-band.tsx
+#: src/features/shell/crumbs.tsx
+msgid "Draft behind"
+msgstr "Draft behind"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Draft behind."
+msgstr "Draft behind."
+
 #: src/features/drafts/discard-draft-dialog.tsx
 msgid "Draft discarded"
 msgstr "Draft discarded"
@@ -4021,12 +4027,9 @@ msgstr "Drag {title}"
 
 #: src/features/components/grid-beside-panel.tsx
 #: src/features/map/map-pane.tsx
+#: src/features/solve/logs-sheet.tsx
 msgid "Drag to resize · double-click to reset"
 msgstr "Drag to resize · double-click to reset"
-
-#: src/features/solve/logs-sheet.tsx
-msgid "Drag to resize, double-click to reset"
-msgstr "Drag to resize, double-click to reset"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Drop"
@@ -5637,9 +5640,37 @@ msgstr "More ways to create a network"
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
 
+#: src/features/shell/crumbs.tsx
+msgid "Move changes to the latest version"
+msgstr "Move changes to the latest version"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Move changes to the latest version…"
+msgstr "Move changes to the latest version…"
+
+#: src/features/drafts/stale-draft-band.tsx
+msgid "Move changes to v{now}…"
+msgstr "Move changes to v{now}…"
+
+#: src/features/shell/crumbs.tsx
+msgid "Move changes to v{number}"
+msgstr "Move changes to v{number}"
+
+#: src/features/series/series-panel.tsx
+msgid "Move changes…"
+msgstr "Move changes…"
+
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Move down"
 msgstr "Move down"
+
+#: src/features/shell/crumbs.tsx
+msgid "Move them to the latest version, or discard them."
+msgstr "Move them to the latest version, or discard them."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Move to {on}"
+msgstr "Move to {on}"
 
 #: src/features/shell/network-menu.tsx
 msgid "Move to project…"
@@ -5648,6 +5679,22 @@ msgstr "Move to project…"
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Move up"
 msgstr "Move up"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Move your changes to {on}"
+msgstr "Move your changes to {on}"
+
+#: src/features/runs/solve-form.tsx
+msgid "Move your changes to the latest version, or discard them, before you solve."
+msgstr "Move your changes to the latest version, or discard them, before you solve."
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Moved to {on}"
+msgstr "Moved to {on}"
+
+#: src/features/drafts/reapply-draft-dialog.tsx
+msgid "Moving copies them onto {on}; where both changed the same field, yours wins."
+msgstr "Moving copies them onto {on}; where both changed the same field, yours wins."
 
 #: src/features/map/map-tooltip.tsx
 msgid "MW installed"
@@ -5715,10 +5762,6 @@ msgstr "Narrow it with a filter."
 #: src/features/palette/command-palette.tsx
 msgid "Navigate"
 msgstr "Navigate"
-
-#: src/features/history/draft-row.tsx
-msgid "Needs Re-apply"
-msgstr "Needs Re-apply"
 
 #: src/features/components/type-list.tsx
 #: src/features/networks/blank-network-panel.tsx
@@ -6695,50 +6738,6 @@ msgstr "Quick look at {0}"
 msgid "Rating"
 msgstr "Rating"
 
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-applied on {on}"
-msgstr "Re-applied on {on}"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-apply on {on}"
-msgstr "Re-apply on {on}"
-
-#: src/features/shell/crumbs.tsx
-msgid "Re-apply on the new version"
-msgstr "Re-apply on the new version"
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "Re-apply on the new version…"
-msgstr "Re-apply on the new version…"
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "Re-apply on v{now}…"
-msgstr "Re-apply on v{now}…"
-
-#: src/features/shell/crumbs.tsx
-msgid "Re-apply on v{number}"
-msgstr "Re-apply on v{number}"
-
-#: src/features/runs/solve-form.tsx
-msgid "Re-apply or discard the draft before you solve."
-msgstr "Re-apply or discard the draft before you solve."
-
-#: src/features/shell/crumbs.tsx
-msgid "Re-apply them on the newer version, or discard them."
-msgstr "Re-apply them on the newer version, or discard them."
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-apply your changes on {on}"
-msgstr "Re-apply your changes on {on}"
-
-#: src/features/series/series-panel.tsx
-msgid "Re-apply…"
-msgstr "Re-apply…"
-
-#: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Re-applying replays them on {on}; where both changed the same field, yours wins."
-msgstr "Re-applying replays them on {on}; where both changed the same field, yours wins."
-
 #: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
 msgid "Read-only"
@@ -7439,8 +7438,8 @@ msgid "Series to discard"
 msgstr "Series to discard"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "Series to re-apply"
-msgstr "Series to re-apply"
+msgid "Series to move"
+msgstr "Series to move"
 
 #: src/components/set-cells-dialog.tsx
 msgid "Set"
@@ -7848,18 +7847,6 @@ msgstr "Stacked column"
 msgid "Stacked line"
 msgstr "Stacked line"
 
-#: src/features/shell/crumbs.tsx
-msgid "Stale"
-msgstr "Stale"
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "Stale draft"
-msgstr "Stale draft"
-
-#: src/features/drafts/stale-draft-band.tsx
-msgid "Stale draft."
-msgstr "Stale draft."
-
 #: src/features/history/compare-table.tsx
 msgid "Start"
 msgstr "Start"
@@ -8239,10 +8226,6 @@ msgstr "The draft moved to another version, so the change was not made."
 #: src/features/series/import-sheet-guard.tsx
 msgid "The draft removes the {attribute} series of {names}. Writing a new version first would leave that out of date."
 msgstr "The draft removes the {attribute} series of {names}. Writing a new version first would leave that out of date."
-
-#: src/features/component-panel/form-panel.tsx
-msgid "The draft rests on an earlier version. Re-apply it before adding."
-msgstr "The draft rests on an earlier version. Re-apply it before adding."
 
 #: src/features/components/components-page.tsx
 msgid "The draft rests on another version or time axis. Save or discard it first."
@@ -8645,8 +8628,8 @@ msgid "This browser would not store the draft, so the series was left out."
 msgstr "This browser would not store the draft, so the series was left out."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
-msgid "This browser would not store the re-applied draft."
-msgstr "This browser would not store the re-applied draft."
+msgid "This browser would not store the moved changes."
+msgstr "This browser would not store the moved changes."
 
 #: src/features/drafts/store.ts
 msgid "This browser would not store your draft."
@@ -9135,6 +9118,10 @@ msgstr "v{from} is saved as a new version on top of v{0}. v{1} stays in History.
 msgid "v{now}"
 msgstr "v{now}"
 
+#: src/features/drafts/stale-draft-band.tsx
+msgid "v{now} is the latest."
+msgstr "v{now} is the latest."
+
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "v{now} was saved after your draft started."
 msgstr "v{now} was saved after your draft started."
@@ -9156,8 +9143,8 @@ msgid "V{shown} · Draft · {short}"
 msgstr "V{shown} · Draft · {short}"
 
 #: src/features/shell/crumbs.tsx
-msgid "V{staleOn} · Stale"
-msgstr "V{staleOn} · Stale"
+msgid "V{staleOn} · Draft behind"
+msgstr "V{staleOn} · Draft behind"
 
 #: src/components/set-cells-dialog.tsx
 #: src/features/constraints/custom-constraints.tsx
@@ -9493,25 +9480,29 @@ msgstr "You can close this. The import carries on and you will be told when it i
 msgid "You choose the project next"
 msgstr "You choose the project next"
 
-#: src/features/drafts/use-stale-words.ts
-msgid "Your component and constraint edits sit on {was}."
-msgstr "Your component and constraint edits sit on {was}."
+#: src/features/component-panel/form-panel.tsx
+msgid "Your changes are on an earlier version. Move them to the latest version before adding."
+msgstr "Your changes are on an earlier version. Move them to the latest version before adding."
 
 #: src/features/drafts/use-stale-words.ts
-msgid "Your component edits sit on {was}."
-msgstr "Your component edits sit on {was}."
+msgid "Your component and constraint edits are on {was}."
+msgstr "Your component and constraint edits are on {was}."
 
 #: src/features/drafts/use-stale-words.ts
-msgid "Your constraint edits sit on {was}."
-msgstr "Your constraint edits sit on {was}."
+msgid "Your component edits are on {was}."
+msgstr "Your component edits are on {was}."
+
+#: src/features/drafts/use-stale-words.ts
+msgid "Your constraint edits are on {was}."
+msgstr "Your constraint edits are on {was}."
 
 #: src/features/map/map-legend.tsx
 msgid "Your draft"
 msgstr "Your draft"
 
 #: src/features/constraints/constraint-draft.ts
-msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
-msgstr "Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft."
+msgid "Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version."
+msgstr "Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft changed in another tab, so check it again."
@@ -9519,13 +9510,13 @@ msgstr "Your draft changed in another tab, so check it again."
 
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
-msgid "Your draft holds this series on another time axis. Re-apply the draft to see it."
-msgstr "Your draft holds this series on another time axis. Re-apply the draft to see it."
+msgid "Your draft holds this series on another time axis. Move your changes to the latest version to see it."
+msgstr "Your draft holds this series on another time axis. Move your changes to the latest version to see it."
 
 #: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
-msgid "Your draft holds this series on another version. Re-apply the draft to see it."
-msgstr "Your draft holds this series on another version. Re-apply the draft to see it."
+msgid "Your draft holds this series on another version. Move your changes to the latest version to see it."
+msgstr "Your draft holds this series on another version. Move your changes to the latest version to see it."
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Your draft is as it was. Try again."
@@ -9540,8 +9531,8 @@ msgid "Your measures"
 msgstr "Your measures"
 
 #: src/features/drafts/use-stale-words.ts
-msgid "Your series edits sit on {seriesWere}."
-msgstr "Your series edits sit on {seriesWere}."
+msgid "Your series edits are on {seriesWere}."
+msgstr "Your series edits are on {seriesWere}."
 
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"

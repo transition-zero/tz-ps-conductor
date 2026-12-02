@@ -505,6 +505,23 @@ test("a generator's name flies the map to its bus", async () => {
 	);
 });
 
+test("a double-click on a placed row's name flies the map once and opens its editor", async () => {
+	// Arrange
+	await openSplit();
+	await userEvent.click(tab(/^Generators/));
+
+	// Act
+	await userEvent.dblClick(
+		within(await row("Generators", "wind")).getByRole("button", {
+			name: "wind",
+		}),
+	);
+
+	// Assert
+	expect(await screen.findByRole("textbox", { name: "Name" })).toHaveFocus();
+	expect(mapDouble.ref.fitBounds).toHaveBeenCalledOnce();
+});
+
 const rightClickName = async (rowElement: HTMLElement) => {
 	await userEvent.pointer({
 		keys: "[MouseRight]",
@@ -1842,7 +1859,7 @@ describe("the draft", () => {
 			series: {},
 		});
 		await openSplit();
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		await userEvent.click(tab(/^Lines/));
 		const power = await cell("n-c", "s_nom");
 
@@ -2063,11 +2080,11 @@ describe("the draft", () => {
 
 		// Assert
 		const band = await within(dialog).findByRole("region", {
-			name: "Stale draft",
+			name: "Draft behind",
 		});
 		expect(within(band).getByRole("button", { name: "Discard" })).toBeVisible();
 		expect(
-			within(band).getByRole("button", { name: /^Re-apply/ }),
+			within(band).getByRole("button", { name: /^Move changes to/ }),
 		).toBeVisible();
 	});
 
@@ -2393,6 +2410,35 @@ describe("the draft", () => {
 		await waitFor(async () =>
 			expect(await cell("New generator 1", "name")).toHaveFocus(),
 		);
+	});
+
+	test("the toolbar's Add adds a row, whose name the grid then renames", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+		await userEvent.click(
+			screen.getByRole("button", { name: "Add generator" }),
+		);
+		await userEvent.dblClick(await cell("New generator 1", "name"));
+		const editor = await screen.findByRole("textbox", { name: "Name" });
+
+		// Act
+		await userEvent.clear(editor);
+		await userEvent.type(editor, "Coast{Enter}");
+
+		// Assert
+		expect(await cell("Coast", "name")).toBeInTheDocument();
+		await act(() => draftsSettled());
+		expect(
+			JSON.stringify(
+				await storedInIndexedDb(
+					"conductor",
+					DRAFT_STORE,
+					draftKey("gb", "zonal"),
+				),
+			),
+		).toContain('"Coast"');
 	});
 
 	test("Add a row under a bus filter clears the filter so the new row shows", async () => {

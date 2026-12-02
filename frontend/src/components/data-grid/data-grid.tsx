@@ -1005,6 +1005,7 @@ export function DataGrid<TRow>({
 			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}
+			onCopyWithHeaders={() => range.copy(true)}
 			onPaste={paste}
 			onClear={onCellRangeClear}
 			onFillDown={onCellRangeFillDown}
