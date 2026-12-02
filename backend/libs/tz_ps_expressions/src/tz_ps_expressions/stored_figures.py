@@ -70,6 +70,12 @@ def build_figure_key(name: str) -> str:
     return f"{_FIGURE_PREFIX}{name}"
 
 
+def is_a_figure_key(name: str) -> bool:
+    """Whether a version's metadata holds this key because a write stored a figure under
+    it, rather than because a solve or a user put a value there."""
+    return name.startswith(_FIGURE_PREFIX)
+
+
 def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure | None:
     """None for text no release of this code wrote, so a reader shows a dash rather than
     failing on a value another version of the shape left behind.
