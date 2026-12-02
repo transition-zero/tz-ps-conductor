@@ -443,6 +443,15 @@ Calliope. Windows, macOS and the newer Python (3.14) run in the nightly, and gat
 nightly release. A PR from this repository labelled `windows` or `macos` also runs the
 backend's tests on Windows or on GitHub's macOS runner, with 3.13 and without Calliope.
 
+A pull request runs the PostgreSQL scenarios only when it changes the warehouse, the
+durable runner, the test fixtures or the lock file. It runs the Calliope tests only when it
+changes a Calliope file, the lock file or `backend/pyproject.toml`. Label the PR
+`postgresql` or `calliope` to run either anyway. The registry, release-manifest and
+grammar drift checks run on a PR only when it changes a file they read, and every night
+before the nightly release. A push to `main` runs everything. When a newer push arrives,
+the older run is cancelled. A failure on `main` opens an issue labelled `main-tests` and
+posts to Slack.
+
 ## Releases
 
 A release is one run of the **Release** workflow (`release.yml`) from `main`, started by

@@ -283,21 +283,18 @@ class TestTheDriftCheck:
     def test_the_drift_check_runs_in_ci(self) -> None:
         import yaml
 
-        workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend.yml"
+        workflow = Path(__file__).parents[2] / ".github" / "workflows" / "backend-drift.yml"
         jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
 
         job = jobs.get("pypsa-registry-drift")
-        assert job is not None, "no pypsa-registry-drift job in backend.yml"
-        versions = jobs.get("versions")
-        assert versions is not None, "no versions job in backend.yml"
+        assert job is not None, "no pypsa-registry-drift job in backend-drift.yml"
         check_steps = [
             step for step in job["steps"] if "registry-check" in str(step.get("run", ""))
         ]
         assert check_steps, "no step running registry-check in the drift job"
-        # Declared is not the same as reachable: an `if` on this job, on `versions`
-        # (which it needs), or on the check step switches it off while everything above stays true.
-        assert "if" not in job, "the drift job is declared but conditionally disabled"
-        assert "if" not in versions, "versions is declared but conditionally disabled"
+        # Declared is not the same as reachable: any `if` but the caller's input switches
+        # the check off while everything above stays true.
+        assert job["if"] == "inputs.pypsa", "the drift job is conditionally disabled"
         assert all("if" not in step for step in check_steps), (
             "the registry-check step is declared but conditionally disabled"
         )
