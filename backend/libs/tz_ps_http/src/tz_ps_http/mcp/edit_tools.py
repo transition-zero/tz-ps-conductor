@@ -9,14 +9,12 @@ from mcp.server.mcpserver import Context
 from tz_ps_models import ComponentModel, ComponentType, CustomConstraint, ValueKind, VersionId
 
 from tz_ps_conductor import Project
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_http.component_checks import (
     get_held_component,
-    list_held_series_named,
+    list_numbers_json_cannot_carry,
     validate_component_name,
-    validate_component_numbers,
-    validate_no_held_series_named,
     validate_no_series,
 )
 from tz_ps_http.mcp.errors import UncopiedValueError
@@ -51,6 +49,7 @@ class RemovedComponent(TypedDict):
 
 class RemovedComponents(SavedVersion):
     removed: list[RemovedComponent]
+    warnings: list[str]
 
 
 class NamedComponent(TypedDict):
@@ -59,6 +58,7 @@ class NamedComponent(TypedDict):
 
 
 SeriesValues = list[Any] | None
+SeriesPatch = dict[str, dict[str, dict[str, SeriesValues]]]
 _IDENTITY_FIELDS = frozenset({"name", "component_type"})
 
 
@@ -94,31 +94,10 @@ def add_edit_tools(server: MCPServer) -> None:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
-            held = owner.get_network_without_series_values(network, version_id=before)
-            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
-            for component in components:
-                declared = get_declared_type(spellings, component["type"])
-                attributes = component.get("attributes", {})
-                current = get_held_component(held, declared, component["name"])
-                if "name" in attributes:
-                    validate_component_name(attributes["name"])
-                validate_no_series(attributes, f"{declared.name} {current.name!r}")
-                validate_no_held_series_named(
-                    current.component_type,
-                    current.name,
-                    list_held_series_named(
-                        current, {**attributes, **dict.fromkeys(component.get("clear", []))}
-                    ),
-                    "change or remove it with write_series",
-                )
-                with validate_component_numbers(held, declared, current.name, attributes):
-                    held.update_component(
-                        current.component_type,
-                        current.name,
-                        set=attributes,
-                        clear=component.get("clear", []),
-                    )
-            saved = held.save(
+            spellings = _build_spellings(owner, network, before)
+            saved = owner.update_components_from_edits(
+                network,
+                [_build_update(spellings, component) for component in components],
                 title=f"update {len(components)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
@@ -139,42 +118,39 @@ def add_edit_tools(server: MCPServer) -> None:
         A component another one requires, such as the bus a load names, is refused unless
         the batch removes that one too, or ``cascade`` is true, which also removes every
         component that requires it. An entry an earlier entry's cascade already took out
-        is passed over; one the network did not hold is refused. ``removed`` lists every
-        component taken out, once.
+        is passed over; one the network did not hold, or one named twice without
+        ``cascade``, is refused. ``removed`` lists every component taken out, once, and
+        ``warnings`` each advisory reference the removal leaves naming nothing.
         """
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
-            held = owner.get_network_without_series_values(network, version_id=before)
-            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
-            removed: list[ComponentModel] = []
-            for component in components:
-                declared = get_declared_type(spellings, component["type"])
-                if _is_removed_by_cascade(removed, declared, component["name"]):
-                    continue
-                stored = get_held_component(held, declared, component["name"])
-                if cascade:
-                    removed.extend(
-                        held.remove_component_and_dependents(stored.component_type, stored.name)
+            spellings = _build_spellings(owner, network, before)
+            outcome = owner.update_components_from_edits(
+                network,
+                [
+                    ComponentEdit(
+                        kind=ComponentEditKind.DELETE,
+                        component_type=get_declared_type(spellings, component["type"]).name,
+                        name=component["name"],
+                        removes_dependents=cascade,
                     )
-                else:
-                    removed.append(held.remove_component(stored.component_type, stored.name))
-            for gone in removed:
-                held.validate_no_required_referrers(gone.component_type, gone.name)
-            saved = held.save(
-                title=f"remove {len(removed)} component(s)",
+                    for component in components
+                ],
+                title=f"remove {len(components)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
         return {
-            **build_saved_version(owner.name, network, saved.version_id, before),
+            **build_saved_version(owner.name, network, outcome.version_id, before),
             "removed": [
                 {
                     "type": spellings.get_declared_type(gone.component_type).url_token,
                     "name": gone.name,
                 }
-                for gone in removed
+                for gone in outcome.removed
             ],
+            "warnings": [f"{warning.location}: {warning.message}" for warning in outcome.warnings],
         }
 
     @server.tool(annotations=REPLACES)
@@ -256,35 +232,65 @@ def add_edit_tools(server: MCPServer) -> None:
                 held, get_declared_type(spellings, source["type"]), source["name"]
             )
             series = _read_held_series(owner, network, before, spellings, copied, attributes)
-            patch: dict[str, dict[str, dict[str, SeriesValues]]] = {}
-            for target in targets:
-                declared = get_declared_type(spellings, target["type"])
-                _copy_onto(held, declared, target["name"], copied, attributes, series, patch)
+            patch: SeriesPatch = {}
+            edits = [
+                _build_copy(
+                    get_held_component(
+                        held, get_declared_type(spellings, target["type"]), target["name"]
+                    ),
+                    get_declared_type(spellings, target["type"]),
+                    copied,
+                    attributes,
+                    series,
+                    patch,
+                )
+                for target in targets
+            ]
             title = f"copy {len(attributes)} value(s) from {copied.name}"
             if not patch:
-                saved = held.save(
-                    title=title, description=build_version_note(ctx), expected_version_id=before
+                saved = owner.update_components_from_edits(
+                    network,
+                    edits,
+                    title=title,
+                    description=build_version_note(ctx),
+                    expected_version_id=before,
                 ).version_id
             else:
+                applied = owner.build_components_change_from_edits(
+                    network, edits, defers_held_series=True
+                )
                 saved = owner.write_series(
                     network,
                     patch,
                     title=title,
                     description=build_version_note(ctx),
                     expected_version_id=before,
-                    base_version_id=before,
-                    components_change=held.build_components_change(),
+                    base_version_id=applied.read_version_id,
+                    components_change=applied.change,
+                    prepare_change=applied.prepare_series_change,
                 ).version.version_id
         return build_saved_version(owner.name, network, saved, before)
 
 
-def _is_removed_by_cascade(
-    removed: list[ComponentModel], declared: ComponentType, name: str
-) -> bool:
-    """A batch may name a component an earlier entry's cascade already took out."""
-    return any(
-        gone.name == name and gone.component_type.casefold() == declared.name.casefold()
-        for gone in removed
+def _build_spellings(owner: Project, network: str, version_id: VersionId) -> ComponentTypeSpellings:
+    record = owner.get_network_record(network, version_id=version_id)
+    return ComponentTypeSpellings.build_for_framework(record.framework_name)
+
+
+def _build_update(spellings: ComponentTypeSpellings, component: ComponentToUpdate) -> ComponentEdit:
+    declared = get_declared_type(spellings, component["type"])
+    attributes = dict(component.get("attributes", {}))
+    new_name = attributes.pop("name", None)
+    if new_name is not None:
+        validate_component_name(new_name)
+    validate_no_series(attributes, f"{declared.name} {component['name']!r}")
+    return ComponentEdit(
+        kind=ComponentEditKind.UPDATE,
+        component_type=declared.name,
+        name=component["name"],
+        attributes={**attributes, **dict.fromkeys(component.get("clear", []))},
+        new_name=new_name,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
     )
 
 
@@ -316,32 +322,47 @@ def _read_held_series(
     return {attribute: by_attribute[attribute][component.name] for attribute in held}
 
 
-def _copy_onto(
-    held: NetworkWithoutSeriesValues,
+def _build_copy(
+    target: ComponentModel,
     declared: ComponentType,
-    name: str,
     copied: ComponentModel,
     attributes: list[str],
     series: Mapping[str, SeriesValues],
-    patch: dict[str, dict[str, dict[str, SeriesValues]]],
-) -> None:
-    target = get_held_component(held, declared, name)
-    constants = copied.serialize_write_body()
-    changed: dict[str, Any] = {}
-    cleared: list[str] = []
+    patch: SeriesPatch,
+) -> ComponentEdit:
+    """The edit that copies ``attributes`` onto ``target``. A series goes into ``patch``,
+    as does the removal of a series ``target`` holds where the copy sets a static value."""
+    body = copied.serialize_write_body()
+    values: dict[str, Any] = {}
     for attribute in attributes:
         if attribute in _IDENTITY_FIELDS:
             raise UncopiedValueError(attribute, "it is the component's identity")
+        if declared.find_parameter_type(attribute) is None:
+            raise UncopiedValueError(attribute, f"{declared.name} declares no such attribute")
+        written = patch.setdefault(declared.url_token, {})
         if attribute in series:
-            patch.setdefault(declared.url_token, {}).setdefault(attribute, {})[target.name] = (
-                series[attribute]
-            )
+            written.setdefault(attribute, {})[target.name] = series[attribute]
             continue
-        if attribute not in constants:
-            cleared.append(attribute)
-        elif isinstance(constants[attribute], Mapping):
+        value = _find_static_value(copied, body, attribute)
+        if isinstance(value, Mapping):
             raise UncopiedValueError(attribute, "it holds a curve")
-        else:
-            changed[attribute] = constants[attribute]
-    with validate_component_numbers(held, declared, target.name, changed):
-        held.update_component(target.component_type, target.name, set=changed, clear=cleared)
+        values[attribute] = value
+        if _holds_series(target, attribute):
+            written.setdefault(attribute, {})[target.name] = None
+    if not patch.get(declared.url_token):
+        patch.pop(declared.url_token, None)
+    return ComponentEdit(
+        kind=ComponentEditKind.UPDATE,
+        component_type=declared.name,
+        name=target.name,
+        attributes=values,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(values)),
+    )
+
+
+def _find_static_value(copied: ComponentModel, body: Mapping[str, Any], attribute: str) -> Any:
+    """A constant held as a parameter is not in the write body."""
+    parameter = copied.find_parameter(attribute)
+    if parameter is not None and parameter.value_kind is ValueKind.CONSTANT:
+        return float(parameter.values[0])
+    return body.get(attribute)

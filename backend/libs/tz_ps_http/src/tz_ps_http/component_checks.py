@@ -8,15 +8,13 @@ transport.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Mapping
 from typing import Any
 
-from tz_ps_models import AttributeFailure, ComponentModel, ComponentType, NetworkNoSeries, ValueKind
+from tz_ps_models import AttributeFailure, ComponentModel, ComponentType, NetworkNoSeries
 
 from tz_ps_conductor import Network
 from tz_ps_conductor.errors import ComponentNotFoundError, InvalidComponentAttributesError
-from tz_ps_conductor.numeric_attributes import validate_component_numbers as validate_numbers
 from tz_ps_http.errors import ComponentNameReservedError
 
 _RESERVED_COMPONENT_NAMES = frozenset({".", ".."})
@@ -54,49 +52,6 @@ def get_held_component(
             return component
     raise ComponentNotFoundError(
         f"network {network.name!r} holds no {declared.name} {component_name!r}"
-    )
-
-
-def list_held_series_named(held: ComponentModel, attributes: Mapping[str, Any]) -> list[str]:
-    return [
-        attribute
-        for attribute in attributes
-        if (parameter := held.find_parameter(attribute)) is not None
-        and parameter.value_kind is ValueKind.SERIES
-    ]
-
-
-_HELD_SERIES_REMEDY = "change or remove it with PATCH on the network's series"
-
-
-def validate_no_held_series_named(
-    component_type: str,
-    component_name: str,
-    attributes: Sequence[str],
-    remedy: str = _HELD_SERIES_REMEDY,
-) -> None:
-    """``attributes`` are those a request names that hold a series. A component body never
-    shows a series, so a client naming one cannot know it would replace or clear it,
-    unless the same request removes that series."""
-    if not attributes:
-        return
-    raise InvalidComponentAttributesError(
-        f"invalid attributes for {component_type} {component_name!r}: "
-        + ", ".join(attributes)
-        + " hold a series",
-        tuple(AttributeFailure(attribute, f"holds a series; {remedy}") for attribute in attributes),
-    )
-
-
-def validate_component_numbers(
-    network: Network, declared: ComponentType, name: str, attributes: Mapping[str, Any]
-) -> AbstractContextManager[None]:
-    return validate_numbers(
-        network.model,
-        declared.name,
-        name,
-        attributes,
-        refused=list_numbers_json_cannot_carry(attributes),
     )
 
 
