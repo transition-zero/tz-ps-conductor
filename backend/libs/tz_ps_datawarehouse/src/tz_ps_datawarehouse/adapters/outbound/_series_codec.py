@@ -549,7 +549,8 @@ def _rename_the_group_files(location: Path, group_plan: GroupPlan) -> None:
     the files move up beside the partition's other files, named for their group."""
     for folder in sorted(location.glob(f"*/*/{SERIES_GROUP_COLUMN}=*")):
         group = int(folder.name.split("=", 1)[1])
-        count = group_plan.find_count(parse_partition_pair(str(folder.relative_to(location))))
+        relative = folder.relative_to(location).as_posix()
+        count = group_plan.find_count(parse_partition_pair(relative))
         for part, file in enumerate(sorted(folder.glob("*.parquet"))):
             file.rename(folder.parent / build_group_file_name(group, count, part))
         rmtree(folder)
