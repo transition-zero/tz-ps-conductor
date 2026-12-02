@@ -31,6 +31,7 @@ class McpContext:
     tools: dict[str, Any] = field(default_factory=dict)
     answer: dict[str, Any] = field(default_factory=dict)
     refusal: str = ""
+    read_version_id: str = ""
 
 
 @pytest.fixture
@@ -45,6 +46,8 @@ def _(project: str, network: str) -> None:
     built = Network(name=network, framework=tz_ps_pypsa.FRAMEWORK_NAME)
     built.timesteps = ["t1"]
     built.add_component("Bus", "north")
+    built.add_component("Bus", "south")
+    built.add_component("Generator", "wind", bus="north", p_nom=10.0)
     Project.create(project).save_network(built, title="create network")
 
 
@@ -64,6 +67,19 @@ def _(mcp_context: McpContext) -> None:
     outside = mcp_context.settings.import_folder.parent / "outside.nc"
     shutil.copyfile(_NETCDF, outside)
     outside.chmod(0)
+
+
+@given(parsers.parse('an MCP client has read network "{network}" of "{project}"'))
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    read = _call(mcp_context, "get_network", {"project": project, "network": network})
+    mcp_context.read_version_id = read["version_id"]
+
+
+@given(parsers.parse('network "{network}" of "{project}" is edited in the UI'))
+def _(network: str, project: str) -> None:
+    held = Project.get(project).get_network_without_series_values(network)
+    held.update_component("Generator", "wind", set={"p_nom": 20.0})
+    held.save(title="edit in the UI")
 
 
 @when("an MCP client lists the tools")
@@ -142,6 +158,35 @@ def _(mcp_context: McpContext, path: str, network: str, project: str) -> None:
     )
 
 
+@when(
+    parsers.parse(
+        'an MCP client changes {count:d} components of network "{network}" of "{project}" '
+        "in one call"
+    )
+)
+def _(mcp_context: McpContext, count: int, network: str, project: str) -> None:
+    arguments = _three_changes(project, network)
+    assert len(arguments["components"]) == count
+    mcp_context.answer = _call(mcp_context, "update_components", arguments)
+
+
+@when(
+    parsers.parse(
+        'an MCP client changes {count:d} components of network "{network}" of "{project}" '
+        "from the version it read"
+    )
+)
+def _(mcp_context: McpContext, count: int, network: str, project: str) -> None:
+    arguments = _three_changes(project, network)
+    assert len(arguments["components"]) == count
+    arguments["expected_version_id"] = mcp_context.read_version_id
+    result = _call_tool(mcp_context, "update_components", arguments)
+    assert result.is_error, result.structured_content
+    mcp_context.refusal = " ".join(
+        block.text for block in result.content if isinstance(block, TextContent)
+    )
+
+
 @then(parsers.parse('the MCP tools are "{names}"'))
 def _(mcp_context: McpContext, names: str) -> None:
     assert sorted(mcp_context.tools) == names.split(", ")
@@ -189,6 +234,21 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     assert finished.json()["status"] == "succeeded", finished.json()
 
 
+@then(parsers.parse("the MCP answer lists {count:d} versions"))
+def _(mcp_context: McpContext, count: int) -> None:
+    assert len(mcp_context.answer["versions"]) == count
+
+
+@then(
+    parsers.parse(
+        'the MCP call is refused naming the current version of network "{network}" of "{project}"'
+    )
+)
+def _(mcp_context: McpContext, network: str, project: str) -> None:
+    current = Project.get(project).get_network_record(network).version.version_id
+    assert str(current) in mcp_context.refusal
+
+
 @then("the MCP import has succeeded")
 def _(mcp_context: McpContext) -> None:
     assert mcp_context.answer["status"] == "succeeded", mcp_context.answer["detail"]
@@ -230,6 +290,18 @@ def _split_three_node() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     return components, series
 
 
+def _three_changes(project: str, network: str) -> dict[str, Any]:
+    return {
+        "project": project,
+        "network": network,
+        "components": [
+            {"type": "Bus", "name": "north", "attributes": {"v_nom": 400.0}},
+            {"type": "Bus", "name": "south", "attributes": {"v_nom": 220.0}},
+            {"type": "Generator", "name": "wind", "attributes": {"p_nom": 30.0}},
+        ],
+    }
+
+
 def _import_arguments(path: str, network: str, project: str) -> dict[str, str]:
     return {"project": project, "name": network, "path": path, "framework": "PyPSA"}
 
@@ -241,7 +313,15 @@ def _call(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> dict
     return answer
 
 
+_WRITES = frozenset({"add_components", "update_components", "remove_components", "write_series"})
+
+
 def _call_tool(mcp_context: McpContext, tool: str, arguments: dict[str, Any]) -> CallToolResult:
+    """A write is sent at the network's current version unless the step names one."""
+    if tool in _WRITES and "expected_version_id" not in arguments:
+        current = Project.get(arguments["project"]).get_network_record(arguments["network"])
+        arguments = {**arguments, "expected_version_id": str(current.version.version_id)}
+
     async def call() -> CallToolResult:
         async with Client(build_mcp_server(mcp_context.settings)) as client:
             return await client.call_tool(tool, arguments)

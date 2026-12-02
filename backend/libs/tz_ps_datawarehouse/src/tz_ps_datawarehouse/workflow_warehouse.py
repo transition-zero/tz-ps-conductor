@@ -97,6 +97,40 @@ class WorkflowWarehouse(Protocol):
         absent."""
         ...
 
+    def delete(self, key: WorkflowKey) -> None:
+        """Remove the workflow and every version of it.
+
+        Whether the code goes with it is each adapter's business. An adapter that keeps the
+        code in the workflow's own directory removes it, because that directory holds the
+        code of this workflow alone. One that keeps it in the object store leaves it there,
+        under the rule of #956, decision 11: the key is the content's hash, so the same
+        object can be the code of a finished run, which stays readable after its workflow
+        is gone.
+
+        Raises WorkflowNotFoundError if absent.
+        """
+        ...
+
+    def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord:
+        """Move the workflow and every version of it to ``new_name`` within its project,
+        answering the record at the current version.
+
+        Keeps ``created_at`` and every version id, and writes no version of its own, so
+        the version an editor read is still the current one and the save that follows the
+        move names it as ``expected_version_id``. The code of the versions the move took
+        still holds the old name; the caller writes the code of ``new_name`` in that next
+        save (#1438, decision 8). ``new_name == key.name`` writes nothing.
+
+        Raises WorkflowNotFoundError for an absent ``key`` before it checks ``new_name``,
+        WorkflowAlreadyExistsError when the project holds ``new_name``, and
+        WorkflowChangedError when the current version is not ``expected_version_id``. A
+        taken name is answered before a stale version, so every backend refuses a move
+        that breaks both guards the same way. A refused move writes nothing.
+        """
+        ...
+
     def restore_version(
         self,
         key: WorkflowKey,
@@ -143,6 +177,12 @@ class AsyncWorkflowWarehouse(Protocol):
     async def list(self, project: str | None = None) -> Sequence[WorkflowRecord]: ...
 
     async def list_versions(self, key: WorkflowKey) -> Sequence[WorkflowVersionInfo]: ...
+
+    async def delete(self, key: WorkflowKey) -> None: ...
+
+    async def rename(
+        self, key: WorkflowKey, new_name: str, *, expected_version_id: VersionId
+    ) -> WorkflowRecord: ...
 
     async def restore_version(
         self,

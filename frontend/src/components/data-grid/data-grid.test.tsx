@@ -1505,6 +1505,524 @@ test.each([true, false])(
 	},
 );
 
+test.each(["Meta", "Control"])(
+	"%s+Shift+Arrow extends the range to the last row and column",
+	async (command) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange
+			/>,
+		);
+		await userEvent.click(await screen.findByText("Alqueva"));
+
+		// Act
+		await userEvent.keyboard(
+			`{${command}>}{Shift>}{ArrowDown}{ArrowRight}{/Shift}{/${command}}`,
+		);
+
+		// Assert
+		await waitFor(() => expect(inRange("p3", "capacity")).toBe(true));
+		expect(inRange("p1", "name")).toBe(true);
+		expect(inRange("p2", "capacity")).toBe(true);
+	},
+);
+
+test.each([
+	["Shift", "p2", "name", "p1", "name"],
+	["Control", "p1", "capacity", "p2", "name"],
+])(
+	"%s+Space selects every cell of the focused cell's row or column",
+	async (modifier, inRow, inCol, outRow, outCol) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange
+			/>,
+		);
+		await userEvent.click(await screen.findByText("300"));
+
+		// Act
+		await userEvent.keyboard(`{${modifier}>}[Space]{/${modifier}}`);
+
+		// Assert
+		await waitFor(() => expect(inRange(inRow, inCol)).toBe(true));
+		expect(inRange(outRow, outCol)).toBe(false);
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus();
+	},
+);
+
+test.each([
+	["Alqueva", "{Shift>}{End}{/Shift}", "p1", "capacity"],
+	["90", "{Shift>}{Home}{/Shift}", "p3", "name"],
+	["90", "{Control>}{Shift>}{Home}{/Shift}{/Control}", "p1", "name"],
+	["Alqueva", "{Meta>}{Shift>}{End}{/Shift}{/Meta}", "p3", "capacity"],
+])(
+	"from %s, %s extends the range to %s %s",
+	async (from, keys, rowId, colId) => {
+		// Arrange
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={PLANTS}
+				cellRange
+			/>,
+		);
+		await userEvent.click(await screen.findByText(from));
+
+		// Act
+		await userEvent.keyboard(keys);
+
+		// Assert
+		await waitFor(() => expect(inRange(rowId, colId)).toBe(true));
+	},
+);
+
+test("Tab and Shift+Tab move the focus within a range, row by row, keeping it", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Alqueva"));
+	await userEvent.keyboard("{Shift>}{ArrowDown}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	const wrapped = screen.getByTestId(gridTestId.cell("p1", "name"));
+	await waitFor(() => expect(wrapped).toHaveFocus());
+	await userEvent.keyboard("{Tab}");
+	const next = screen.getByTestId(gridTestId.cell("p1", "capacity"));
+	await waitFor(() => expect(next).toHaveFocus());
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+	await waitFor(() => expect(wrapped).toHaveFocus());
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "capacity"))).toHaveFocus(),
+	);
+	expect(inRange("p2", "capacity")).toBe(true);
+	expect(inRange("p1", "name")).toBe(true);
+});
+
+test("Shift+Arrow after Ctrl+Space keeps the focus on its row, not the column's last", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("300"));
+	await userEvent.keyboard("{Control>}[Space]{/Control}");
+	await waitFor(() => expect(inRange("p3", "capacity")).toBe(true));
+
+	// Act
+	await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p1", "name")).toBe(true);
+	expect(inRange("p3", "name")).toBe(true);
+});
+
+test("Ctrl+Shift+Space selects every cell", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("300"));
+
+	// Act
+	await userEvent.keyboard("{Control>}{Shift>}[Space]{/Shift}{/Control}");
+
+	// Assert
+	await waitFor(() => expect(inRange("p1", "name")).toBe(true));
+	expect(inRange("p3", "capacity")).toBe(true);
+});
+
+const MANY_PLANTS: Plant[] = Array.from({ length: 6 }, (_, index) => ({
+	id: `m${index}`,
+	name: `Plant ${index}`,
+	technology: "solar",
+	capacity: index,
+}));
+
+// The grid measures a page from its viewport's offsetHeight, which jsdom leaves at 0; a
+// compact grid's rows are 34px.
+function viewportRows(rows: number) {
+	const own = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	);
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			if (!this.classList.contains("ag-grid-viewport"))
+				return own?.get?.call(this) ?? 0;
+			return 34 * rows;
+		},
+	});
+	onTestFinished(() => {
+		if (own !== undefined)
+			Object.defineProperty(HTMLElement.prototype, "offsetHeight", own);
+	});
+}
+
+test.each([
+	["Plant 0", "PageDown", "m2", "m5"],
+	["Plant 5", "PageUp", "m3", "m0"],
+])(
+	"from %s, Shift+%s extends the range by more than a row, short of the end",
+	async (from, key, reached, beyond) => {
+		// Arrange
+		viewportRows(4);
+		render(
+			<DataGrid
+				aria-label="Plants"
+				rowId={plantId}
+				columns={COLUMNS}
+				rows={MANY_PLANTS}
+				cellRange
+				compact
+			/>,
+		);
+		await userEvent.click(await screen.findByText(from));
+
+		// Act
+		await userEvent.keyboard(`{Shift>}{${key}}{/Shift}`);
+
+		// Assert
+		await waitFor(() => expect(inRange(reached, "name")).toBe(true));
+		expect(inRange(beyond, "name")).toBe(false);
+	},
+);
+
+function MovingEditor({ row, colId, close }: DataGridEditorProps<Plant>) {
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
+	return (
+		<input
+			ref={input}
+			aria-label={`${colId} of ${row.name}`}
+			onKeyDown={(event) => {
+				if (event.key === "Enter") close(event.shiftKey ? "up" : "down");
+			}}
+		/>
+	);
+}
+
+test("Enter that ends an edit moves down within the range, on to the next column", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS.map((column) => ({
+				...column,
+				editable: true,
+				editor: MovingEditor,
+			}))}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Cestas"));
+	await userEvent.keyboard("{Shift>}{ArrowDown}{/Shift}");
+	await waitFor(() => expect(inRange("p3", "name")).toBe(true));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}{Enter}");
+	await screen.findByRole("textbox", { name: "capacity of Tarifa" });
+
+	// Act
+	await userEvent.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p3", "capacity")).toBe(true);
+});
+
+test("Shift+Enter that ends an edit at the top of a range's column moves to the bottom of the one before", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS.map((column) => ({
+				...column,
+				editable: true,
+				editor: MovingEditor,
+			}))}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Tarifa"));
+	await userEvent.keyboard("{Shift>}{ArrowUp}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "capacity of Cestas" });
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Enter}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p3", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p2", "capacity")).toBe(true);
+});
+
+test("Shift+Tab from the first row with no range held goes to the header, as the grid's own Tab does", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Cestas"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(true));
+	await userEvent.click(screen.getByText("Alqueva"));
+	await waitFor(() => expect(inRange("p2", "capacity")).toBe(false));
+
+	// Act
+	await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+
+	// Assert
+	await waitFor(() =>
+		expect(document.activeElement).toHaveAttribute("role", "columnheader"),
+	);
+});
+
+test("a Tab pressed straight after a range is made moves within it", async () => {
+	// Arrange
+	const user = userEvent.setup({ delay: null });
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await user.click(await screen.findByText("Alqueva"));
+
+	// Act
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}{Tab}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p1", "name"))).toHaveFocus(),
+	);
+	expect(inRange("p1", "capacity")).toBe(true);
+});
+
+const Rename = createContext<(from: string, to: string) => void>(() => {});
+
+function RenamingEditor({ row, close }: DataGridEditorProps<Plant>) {
+	const rename = useContext(Rename);
+	const input = useRef<HTMLInputElement>(null);
+	useLayoutEffect(() => {
+		input.current?.focus();
+	}, []);
+	return (
+		<input
+			ref={input}
+			aria-label={`Name of ${row.name}`}
+			defaultValue={row.name}
+			onKeyDown={(event) => {
+				if (event.key !== "Enter") return;
+				const to = event.currentTarget.value;
+				rename(row.name, to);
+				close("down", { landed: (each) => each.name === to, rowId: to });
+			}}
+		/>
+	);
+}
+
+function RenamingGrid() {
+	const [rows, setRows] = useState(PLANTS);
+	return (
+		<Rename
+			value={(from, to) =>
+				setRows((all) =>
+					all.map((each) =>
+						each.name === from ? { ...each, name: to } : each,
+					),
+				)
+			}
+		>
+			<DataGrid
+				aria-label="Plants"
+				rowId={(plant) => plant.name}
+				columns={[
+					{
+						field: "name",
+						headerName: "Name",
+						editable: true,
+						editor: RenamingEditor,
+					},
+					{ field: "capacity", headerName: "Capacity" },
+				]}
+				rows={rows}
+				cellRange
+				sort={{ colId: "name", direction: "asc" }}
+				sortOnClient
+			/>
+		</Rename>
+	);
+}
+
+test("Enter after a rename that re-sorts within a range moves to the next column of the renamed row", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	render(<RenamingGrid />);
+	await user.click(await screen.findByText("520"));
+	await user.keyboard("{Shift>}{ArrowLeft}{/Shift}{Enter}");
+	const input = await screen.findByRole("textbox", { name: "Name of Alqueva" });
+	await user.clear(input);
+
+	// Act
+	await user.type(input, "Zeta{Enter}");
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.getByTestId(gridTestId.cell("Zeta", "capacity")),
+		).toHaveFocus(),
+	);
+});
+
+test("Tab after range selection is turned off moves as the grid's own Tab does", async () => {
+	// Arrange
+	const grid = (cellRange: boolean) => (
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange={cellRange}
+		/>
+	);
+	const { rerender } = render(grid(true));
+	await userEvent.click(await screen.findByText("Alqueva"));
+	await userEvent.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "capacity")).toBe(true));
+	rerender(grid(false));
+	await userEvent.click(await screen.findByText("520"));
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByTestId(gridTestId.cell("p2", "name"))).toHaveFocus(),
+	);
+});
+
+const READ_ONLY_MIDDLE: DataGridColumn<Plant>[] = [
+	{ field: "name", headerName: "Name", editable: true, editor: MovingEditor },
+	{ field: "capacity", headerName: "Capacity" },
+	{
+		field: "technology",
+		headerName: "Technology",
+		editable: true,
+		editor: MovingEditor,
+	},
+];
+
+test("Tab while editing a range moves to its next editable cell, passing a read-only one, and wraps", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={READ_ONLY_MIDDLE}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Alqueva"));
+	await userEvent.keyboard("{Shift>}{End}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "technology")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "technology of Alqueva" });
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+	await screen.findByRole("textbox", { name: "name of Alqueva" });
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "technology of Alqueva" }),
+	).toHaveFocus();
+	expect(inRange("p1", "name")).toBe(true);
+});
+
+test("Tab while editing a range's only editable cell goes on past the range", async () => {
+	// Arrange
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={READ_ONLY_MIDDLE}
+			rows={PLANTS}
+			cellRange
+		/>,
+	);
+	await userEvent.click(await screen.findByText("520"));
+	await userEvent.keyboard("{Shift>}{ArrowLeft}{/Shift}");
+	await waitFor(() => expect(inRange("p1", "name")).toBe(true));
+	await userEvent.keyboard("{Enter}");
+	await screen.findByRole("textbox", { name: "name of Alqueva" });
+
+	// Act
+	await userEvent.keyboard("{Tab}");
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "technology of Alqueva" }),
+	).toHaveFocus();
+});
+
 test("a drag across cells of one row selects them without opening the row", async () => {
 	// Arrange
 	const onRowOpen = vi.fn();
@@ -1653,6 +2171,32 @@ test("Shift+click selects down a column whose id holds an apostrophe", async () 
 			?.classList.contains("data-grid-range");
 	await waitFor(() => expect(tinted("Cestas")).toBe(true));
 	expect(tinted("Tarifa")).toBe(true);
+});
+
+test("Delete straight after a Tab clears the cell moved to, not the one left", async () => {
+	// Arrange
+	const onCellRangeClear = vi.fn();
+	render(
+		<DataGrid
+			aria-label="Plants"
+			rowId={plantId}
+			columns={COLUMNS}
+			rows={PLANTS}
+			cellRange
+			onCellRangeClear={onCellRangeClear}
+		/>,
+	);
+	await userEvent.click(await screen.findByText("Alqueva"));
+
+	// Act
+	fireEvent.keyDown(document.activeElement as Element, { key: "Tab" });
+	fireEvent.keyDown(document.activeElement as Element, { key: "Delete" });
+
+	// Assert
+	expect(onCellRangeClear).toHaveBeenCalledWith({
+		rowIds: ["p1"],
+		colIds: ["capacity"],
+	});
 });
 
 test("Delete in a column with no value is left alone by the range", async () => {

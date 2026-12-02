@@ -1,0 +1,422 @@
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from typing import Any, NotRequired, TypedDict
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+from tz_ps_models import ComponentModel, ComponentType, CustomConstraint, ValueKind, VersionId
+
+from tz_ps_conductor import Project
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_http.component_checks import (
+    get_held_component,
+    list_numbers_json_cannot_carry,
+    validate_component_name,
+    validate_no_series,
+)
+from tz_ps_http.mcp.errors import UncopiedValueError
+from tz_ps_http.mcp.tool_support import (
+    CREATES,
+    REMOVES,
+    REPLACES,
+    SavedVersion,
+    build_saved_version,
+    build_version_note,
+    get_declared_type,
+    raise_refusals_as_tool_errors,
+    validate_current_version,
+)
+
+
+class ComponentToAdd(TypedDict):
+    type: str
+    name: str
+    attributes: NotRequired[dict[str, Any]]
+
+
+class ComponentToUpdate(TypedDict):
+    type: str
+    name: str
+    attributes: NotRequired[dict[str, Any]]
+    clear: NotRequired[list[str]]
+
+
+class ComponentToRemove(TypedDict):
+    type: str
+    name: str
+
+
+class RemovedComponent(TypedDict):
+    type: str
+    name: str
+
+
+class RemovedComponents(SavedVersion):
+    removed: list[RemovedComponent]
+    warnings: list[str]
+
+
+class NamedComponent(TypedDict):
+    type: str
+    name: str
+
+
+SeriesValues = list[Any] | None
+SeriesPatch = dict[str, dict[str, dict[str, SeriesValues]]]
+_IDENTITY_FIELDS = frozenset({"name", "component_type"})
+
+
+class ConstraintToWrite(TypedDict):
+    name: str
+    expression: str
+    description: NotRequired[str]
+
+
+class SlicedVersion(SavedVersion):
+    warnings: list[str]
+
+
+def add_edit_tools(server: MCPServer) -> None:
+    @server.tool(annotations=CREATES)
+    def add_components(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        components: list[ComponentToAdd],
+    ) -> SavedVersion:
+        """Add a batch of components to a network, saved as one version.
+
+        Each component names its ``type`` (``Bus``, ``Generator``, or the plural URL
+        form such as ``generators``), a ``name`` free in that type, and the static
+        ``attributes`` to set. A series goes through write_series once the component
+        exists. A refusal of any component writes none of them. A type the UI keeps
+        under Advanced fields, such as LineType, is one to confirm with the user first
+        when they may have meant a field of a type it lists by default.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            record = owner.get_network_record(network, version_id=before)
+            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            edits = [_build_create(spellings, component) for component in components]
+            saved = owner.update_components_from_edits(
+                network,
+                edits,
+                title=f"add {len(components)} component(s)",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        return build_saved_version(owner.name, network, saved.version_id, before)
+
+    @server.tool(annotations=REPLACES)
+    def update_components(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        components: list[ComponentToUpdate],
+    ) -> SavedVersion:
+        """Change a batch of components a network holds, saved as one version.
+
+        Each entry names the component's ``type`` and ``name``, the static ``attributes``
+        to set, and the attributes to ``clear`` back to the framework's default. A
+        ``name`` among the attributes renames the component. A series goes through
+        write_series. A refusal of any entry writes none of them, and a batch that changes
+        nothing writes no version. When the user may mean a field of a type the UI lists
+        by default or one under Advanced fields, as list_components' ``advanced`` says,
+        ask which before writing.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            spellings = _build_spellings(owner, network, before)
+            saved = owner.update_components_from_edits(
+                network,
+                [_build_update(spellings, component) for component in components],
+                title=f"update {len(components)} component(s)",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        return build_saved_version(owner.name, network, saved.version_id, before)
+
+    @server.tool(annotations=REMOVES)
+    def remove_components(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        components: list[ComponentToRemove],
+        cascade: bool = False,
+    ) -> RemovedComponents:
+        """Remove a batch of components from a network, saved as one version.
+
+        A component another one requires, such as the bus a load names, is refused unless
+        the batch removes that one too, or ``cascade`` is true, which also removes every
+        component that requires it. An entry an earlier entry's cascade already took out
+        is passed over; one the network did not hold, or one named twice without
+        ``cascade``, is refused. ``removed`` lists every component taken out, once, and
+        ``warnings`` each advisory reference the removal leaves naming nothing.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            spellings = _build_spellings(owner, network, before)
+            outcome = owner.update_components_from_edits(
+                network,
+                [
+                    ComponentEdit(
+                        kind=ComponentEditKind.DELETE,
+                        component_type=get_declared_type(spellings, component["type"]).name,
+                        name=component["name"],
+                        removes_dependents=cascade,
+                    )
+                    for component in components
+                ],
+                title=f"remove {len(components)} component(s)",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        return {
+            **build_saved_version(owner.name, network, outcome.version_id, before),
+            "removed": [
+                {
+                    "type": spellings.get_declared_type(gone.component_type).url_token,
+                    "name": gone.name,
+                }
+                for gone in outcome.removed
+            ],
+            "warnings": [f"{warning.location}: {warning.message}" for warning in outcome.warnings],
+        }
+
+    @server.tool(annotations=REPLACES)
+    def slice_timesteps(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        keep: list[str],
+    ) -> SlicedVersion:
+        """Keep only the timesteps labelled ``keep``, in axis order, cutting every series
+        and snapshot weighting to them, as one new version with no results. Keeping every
+        label writes nothing. ``warnings`` says what the version holds that a solve may
+        not expect.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            sliced = owner.slice_timesteps(
+                network,
+                keep,
+                title="slice timesteps",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        found = sliced.part_year_investment
+        return {
+            **build_saved_version(owner.name, network, sliced.version.version_id, before),
+            "warnings": [] if found is None else [found.message],
+        }
+
+    @server.tool(annotations=REPLACES)
+    def update_constraints(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        constraints: list[ConstraintToWrite],
+    ) -> SavedVersion:
+        """Replace the network's whole list of custom constraints with ``constraints``, as
+        one new version with no results. Send the constraints to keep as well; an empty
+        list removes them all. The list the network already holds writes nothing.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            saved = owner.update_constraints(
+                network,
+                [CustomConstraint.model_validate(constraint) for constraint in constraints],
+                title="replace constraints",
+                description=build_version_note(ctx),
+                expected_version_id=before,
+            )
+        return build_saved_version(owner.name, network, saved.version_id, before)
+
+    @server.tool(annotations=REPLACES)
+    def copy_component_values(
+        ctx: Context,
+        project: str,
+        network: str,
+        expected_version_id: str,
+        source: NamedComponent,
+        targets: list[NamedComponent],
+        attributes: list[str],
+    ) -> SavedVersion:
+        """Copy the values ``attributes`` name from ``source`` onto each of ``targets``,
+        static values and series alike, as one new version. The server copies them, so
+        no value passes through the call. An attribute ``source`` leaves unset is cleared
+        on each target, and a target's series is replaced by the source's constant or
+        series. A curve, a ``name`` and an attribute a target's type does not declare are
+        refused, and a refusal writes nothing.
+        """
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            before = validate_current_version(owner, network, expected_version_id)
+            held = owner.get_network_without_series_values(network, version_id=before)
+            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
+            copied = get_held_component(
+                held, get_declared_type(spellings, source["type"]), source["name"]
+            )
+            series = _read_held_series(owner, network, before, spellings, copied, attributes)
+            patch: SeriesPatch = {}
+            edits = [
+                _build_copy(
+                    get_held_component(
+                        held, get_declared_type(spellings, target["type"]), target["name"]
+                    ),
+                    get_declared_type(spellings, target["type"]),
+                    copied,
+                    attributes,
+                    series,
+                    patch,
+                )
+                for target in targets
+            ]
+            title = f"copy {len(attributes)} value(s) from {copied.name}"
+            if not patch:
+                saved = owner.update_components_from_edits(
+                    network,
+                    edits,
+                    title=title,
+                    description=build_version_note(ctx),
+                    expected_version_id=before,
+                ).version_id
+            else:
+                applied = owner.build_components_change_from_edits(
+                    network, edits, defers_held_series=True
+                )
+                saved = owner.write_series(
+                    network,
+                    patch,
+                    title=title,
+                    description=build_version_note(ctx),
+                    expected_version_id=before,
+                    base_version_id=applied.read_version_id,
+                    components_change=applied.change,
+                    prepare_change=applied.prepare_series_change,
+                ).version.version_id
+        return build_saved_version(owner.name, network, saved, before)
+
+
+def _build_spellings(owner: Project, network: str, version_id: VersionId) -> ComponentTypeSpellings:
+    record = owner.get_network_record(network, version_id=version_id)
+    return ComponentTypeSpellings.build_for_framework(record.framework_name)
+
+
+def _build_create(spellings: ComponentTypeSpellings, component: ComponentToAdd) -> ComponentEdit:
+    declared = get_declared_type(spellings, component["type"])
+    name = component["name"]
+    attributes = component.get("attributes", {})
+    validate_component_name(name)
+    validate_no_series(attributes, f"{declared.name} {name!r}")
+    return ComponentEdit(
+        kind=ComponentEditKind.CREATE,
+        component_type=declared.name,
+        name=name,
+        attributes=attributes,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
+    )
+
+
+def _build_update(spellings: ComponentTypeSpellings, component: ComponentToUpdate) -> ComponentEdit:
+    declared = get_declared_type(spellings, component["type"])
+    attributes = dict(component.get("attributes", {}))
+    new_name = attributes.pop("name", None)
+    if new_name is not None:
+        validate_component_name(new_name)
+    validate_no_series(attributes, f"{declared.name} {component['name']!r}")
+    return ComponentEdit(
+        kind=ComponentEditKind.UPDATE,
+        component_type=declared.name,
+        name=component["name"],
+        attributes={**attributes, **dict.fromkeys(component.get("clear", []))},
+        new_name=new_name,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
+    )
+
+
+def _holds_series(component: ComponentModel, attribute: str) -> bool:
+    parameter = component.find_parameter(attribute)
+    return parameter is not None and parameter.value_kind is ValueKind.SERIES
+
+
+def _read_held_series(
+    owner: Project,
+    network: str,
+    version_id: VersionId,
+    spellings: ComponentTypeSpellings,
+    component: ComponentModel,
+    attributes: list[str],
+) -> dict[str, SeriesValues]:
+    held = [attribute for attribute in attributes if _holds_series(component, attribute)]
+    if not held:
+        return {}
+    token = spellings.get_declared_type(component.component_type).url_token
+    read = owner.read_series(
+        network,
+        version_id=version_id,
+        url_tokens=[token],
+        attributes=held,
+        component_names=[component.name],
+    )
+    by_attribute = json.loads(b"".join(read.iterate_json()))["series"][token]
+    return {attribute: by_attribute[attribute][component.name] for attribute in held}
+
+
+def _build_copy(
+    target: ComponentModel,
+    declared: ComponentType,
+    copied: ComponentModel,
+    attributes: list[str],
+    series: Mapping[str, SeriesValues],
+    patch: SeriesPatch,
+) -> ComponentEdit:
+    """The edit that copies ``attributes`` onto ``target``. A series goes into ``patch``,
+    as does the removal of a series ``target`` holds where the copy sets a static value."""
+    body = copied.serialize_write_body()
+    values: dict[str, Any] = {}
+    for attribute in attributes:
+        if attribute in _IDENTITY_FIELDS:
+            raise UncopiedValueError(attribute, "it is the component's identity")
+        if declared.find_parameter_type(attribute) is None:
+            raise UncopiedValueError(attribute, f"{declared.name} declares no such attribute")
+        written = patch.setdefault(declared.url_token, {})
+        if attribute in series:
+            written.setdefault(attribute, {})[target.name] = series[attribute]
+            continue
+        value = _find_static_value(copied, body, attribute)
+        if isinstance(value, Mapping):
+            raise UncopiedValueError(attribute, "it holds a curve")
+        values[attribute] = value
+        if _holds_series(target, attribute):
+            written.setdefault(attribute, {})[target.name] = None
+    if not patch.get(declared.url_token):
+        patch.pop(declared.url_token, None)
+    return ComponentEdit(
+        kind=ComponentEditKind.UPDATE,
+        component_type=declared.name,
+        name=target.name,
+        attributes=values,
+        refused_attributes=tuple(list_numbers_json_cannot_carry(values)),
+    )
+
+
+def _find_static_value(copied: ComponentModel, body: Mapping[str, Any], attribute: str) -> Any:
+    """A constant held as a parameter is not in the write body."""
+    parameter = copied.find_parameter(attribute)
+    if parameter is not None and parameter.value_kind is ValueKind.CONSTANT:
+        return float(parameter.values[0])
+    return body.get(attribute)

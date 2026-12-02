@@ -1,7 +1,10 @@
-"""Plan the change to the nightly backend tests' tracking issue, as files in a plan folder.
+"""Plan the change to a backend CI tracking issue, as files in a plan folder.
 
     python3 ci_scripts/nightly_tests_issue.py issues.json plan --sha "$GITHUB_SHA" \\
         --run-url "$RUN_URL" --mac online --leg Linux=success --leg Windows=failure
+
+`--kind main` plans the issue for a push to main instead of the nightly's, under its own
+marker, with jobs for legs and no Mac.
 
 ``issues.json`` is ``gh issue list --json number,body`` of the open issues under the
 label. The plan folder gets ``action`` (``none``, ``create``, ``edit`` or ``close``) and,
@@ -20,6 +23,7 @@ from pathlib import Path
 # The marker is how the workflow knows its own issue: a person's issue under the same
 # label never carries it, so it is never edited or closed.
 MARKER = "<!-- nightly-tests:tracking -->"
+MAIN_MARKER = "<!-- main-tests:tracking -->"
 
 _RESULTS = {
     "success": "passed",
@@ -47,7 +51,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("plan", type=Path)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--run-url", required=True)
-    parser.add_argument("--mac", required=True, choices=["online", *_MAC_REASONS])
+    parser.add_argument("--kind", default="nightly", choices=["nightly", "main"])
+    parser.add_argument("--mac", default="online", choices=["online", *_MAC_REASONS])
     parser.add_argument(
         "--leg", action="append", required=True, type=_parse_leg, help="PLATFORM=RESULT"
     )
@@ -58,6 +63,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.mac,
         sha=args.sha,
         run_url=args.run_url,
+        kind=args.kind,
     )
     _write_plan(plan, args.plan)
     return 0
@@ -70,22 +76,34 @@ def build_issue_plan(
     *,
     sha: str,
     run_url: str,
+    kind: str = "nightly",
 ) -> IssuePlan:
-    tracked = next((issue for issue in open_issues if MARKER in str(issue["body"])), None)
+    marker = MAIN_MARKER if kind == "main" else MARKER
+    tracked = next((issue for issue in open_issues if marker in str(issue["body"])), None)
     number = int(str(tracked["number"])) if tracked else None
     shown = {name: _describe(name, result, mac) for name, result in results.items()}
     failing = [name for name, text in shown.items() if text != "passed"]
     if not failing:
         if number is None:
             return IssuePlan("none")
-        comment = f"The nightly backend tests of {sha} pass on every platform: {run_url}"
-        return IssuePlan("close", number, comment=comment)
+        passed = (
+            f"The backend CI on main passes again at {sha}"
+            if kind == "main"
+            else f"The nightly backend tests of {sha} pass on every platform"
+        )
+        return IssuePlan("close", number, comment=f"{passed}: {run_url}")
 
     rows = "\n".join(f"| {name} | {text} |" for name, text in shown.items())
-    body = (
-        f"The nightly backend tests of {sha} did not pass on every platform, so no nightly "
-        f"was released: {run_url}\n\n| Platform | Result |\n| --- | --- |\n{rows}\n\n{MARKER}\n"
+    failed, column = (
+        (f"The backend CI on main did not pass at {sha}", "Job")
+        if kind == "main"
+        else (
+            f"The nightly backend tests of {sha} did not pass on every platform, so no "
+            "nightly was released",
+            "Platform",
+        )
     )
+    body = f"{failed}: {run_url}\n\n| {column} | Result |\n| --- | --- |\n{rows}\n\n{marker}\n"
     if number is None:
         return IssuePlan("create", body=body)
     comment = f"Still not passing on {', '.join(failing)} at {sha}: {run_url}"

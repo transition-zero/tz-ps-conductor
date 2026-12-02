@@ -7,7 +7,7 @@ const api = "http://127.0.0.1:8765";
 const url = "http://127.0.0.1:4173";
 // shortcut: the warehouse outlives the run and is wiped by the next one; clean it up
 // after the run if a leftover folder ever matters.
-const warehouse = join(tmpdir(), "tz-ps-composer-next-e2e");
+const warehouse = join(tmpdir(), "tz-ps-conductor-next-e2e");
 
 export default defineConfig({
 	testDir: "./e2e",

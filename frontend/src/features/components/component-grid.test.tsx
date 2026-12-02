@@ -1142,11 +1142,11 @@ describe("under a base path", () => {
 
 	test("two names still show those two rows", async () => {
 		// Arrange
-		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+		vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 
 		// Act
 		await renderWithRouter({
-			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
+			initialLocation: `/tz-ps-conductor${NETWORK}/components/generators?only=Z1%20gas&only=Z3%20wind`,
 		});
 
 		// Assert
@@ -1157,11 +1157,11 @@ describe("under a base path", () => {
 
 	test("a typed 1e3 is read back as the router rewrote it, 1000", async () => {
 		// Arrange
-		vi.stubEnv("BASE_URL", "/tz-ps-composer/");
+		vi.stubEnv("BASE_URL", "/tz-ps-conductor/");
 
 		// Act
 		const { router } = await renderWithRouter({
-			initialLocation: `/tz-ps-composer${NETWORK}/components/generators?only=1e3`,
+			initialLocation: `/tz-ps-conductor${NETWORK}/components/generators?only=1e3`,
 		});
 
 		// Assert

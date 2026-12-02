@@ -7,7 +7,7 @@ verified, fixed and answered.
 ## 1. Collect the findings
 
 ```bash
-R=repos/transition-zero/tz-ps-composer
+R=repos/transition-zero/tz-ps-conductor
 gh api "$R/pulls/<pr>" --jq '{number, head: .head.ref, base: .base.ref, sha: .head.sha}'
 gh api --paginate "$R/pulls/<pr>/comments"
 gh api --paginate "$R/pulls/<pr>/reviews"
