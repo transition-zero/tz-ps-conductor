@@ -171,7 +171,7 @@ def _discard_copied_tests(package: Package) -> None:
 
 def _discard_copied_data_files(package: Package) -> None:
     """mutmut copies a source file only when the copy is absent, and rewrites only the
-    Python files it mutates, so a restored folder would keep a months-old data file."""
+    Python files it mutates, so a restored folder would keep a stale data file."""
     for path in package.mutated_source.rglob("*"):
         if path.is_file() and not path.name.endswith(_RESULT_SUFFIXES):
             path.unlink(missing_ok=True)

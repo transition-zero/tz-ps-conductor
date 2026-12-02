@@ -23,8 +23,6 @@ class CoverageMap:
         return any(line in self._read_executed_lines(file) for line in lines)
 
     def _read_executed_lines(self, file: Path) -> frozenset[int]:
-        """Once for each file, not once for each mutant: the export asks this of every
-        mutant of the package."""
         if file not in self._executed_by_file:
             self._executed_by_file[file] = frozenset(self._data.lines(str(file)) or ())
         return self._executed_by_file[file]

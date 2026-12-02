@@ -399,6 +399,22 @@ def pytest_sessionfinish(session, exitstatus):
     assert "no test fails under mutmut" not in completed.stdout
 
 
+@_RUNS_MUTMUT
+def test_check_names_a_test_file_that_cannot_be_imported(tmp_path: Path) -> None:
+    # Arrange
+    settings = _write_project(tmp_path)
+    (tmp_path / "tests" / "test_broken.py").write_text("import calc.absent\n")
+
+    # Act
+    completed = _run_kit(settings, "check")
+
+    # Assert
+    assert completed.returncode == 1, completed.stdout + completed.stderr
+    assert "calc: 1 tests fail under mutmut" in completed.stdout
+    assert "tests/test_broken.py" in completed.stdout.rpartition("short test summary")[2]
+    assert "whose failure could be listed" not in completed.stderr
+
+
 _TABLE_READER = """
 from pathlib import Path
 
@@ -409,7 +425,6 @@ def read_table():
 
 
 def _write_table(root: Path, value: str) -> None:
-    """The data file under ``src/``, the module that reads it, and a test of its value."""
     (root / "src" / "calc" / "table.py").write_text(_TABLE_READER.lstrip())
     (root / "src" / "calc" / "table.json").write_text(value)
     (root / "tests" / "test_table.py").write_text(
