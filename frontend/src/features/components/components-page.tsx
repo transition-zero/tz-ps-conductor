@@ -81,6 +81,7 @@ import {
 	componentSeriesQueryOptions,
 	customColumn,
 	defaultColumns,
+	defaultOutputs,
 	deletedReferenceIn,
 	draftOnlySeries,
 	exportShown,
@@ -700,10 +701,15 @@ export function ComponentsPageCard({
 					],
 		[description.data, shownFields],
 	);
-	const defaults = useMemo(
-		() => defaultColumns(fields, bodies, series),
-		[fields, bodies, series],
-	);
+	const defaults = useMemo(() => {
+		const inputs = defaultColumns(fields, bodies, series);
+		return solved && description.data !== undefined
+			? new Set([
+					...inputs,
+					...defaultOutputs(description.data, withResults, inputs),
+				])
+			: inputs;
+	}, [fields, bodies, series, solved, description.data, withResults]);
 	const outputNames = useMemo(
 		() =>
 			new Set(
