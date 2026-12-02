@@ -1781,6 +1781,29 @@ function texts(elements: HTMLElement[]) {
 	return elements.map((element) => element.textContent);
 }
 
+// The grid's role is on the page before its rows and headers are drawn.
+async function findGrid(container: HTMLElement, name?: string) {
+	const grid = await within(container).findByRole(
+		"grid",
+		name === undefined ? undefined : { name },
+	);
+	await within(grid).findAllByRole("gridcell");
+	return grid;
+}
+
+function headers(grid: HTMLElement) {
+	return within(grid)
+		.getAllByRole("columnheader")
+		.map((header) => header.textContent?.trim());
+}
+
+function gridRows(grid: HTMLElement) {
+	return within(grid)
+		.getAllByRole("row")
+		.filter((row) => within(row).queryAllByRole("gridcell").length > 0)
+		.map((row) => texts(within(row).getAllByRole("gridcell")));
+}
+
 test("Show data lists every group, from its own request sent only when opened", async () => {
 	// Arrange
 	respond = byBus;
@@ -1797,9 +1820,7 @@ test("Show data lists every group, from its own request sent only when opened", 
 	);
 
 	// Assert
-	const table = await within(chart).findByRole("table", {
-		name: "Capacity by bus, coloured by carrier",
-	});
+	const table = await findGrid(chart, "Capacity by bus, coloured by carrier");
 	expect(tableRequests().map(({ body }) => body)).toEqual([
 		{
 			expression: "Generator.p_nom",
@@ -1809,23 +1830,33 @@ test("Show data lists every group, from its own request sent only when opened", 
 			split_by_sign: true,
 		},
 	]);
-	expect(texts(within(table).getAllByRole("columnheader"))).toEqual([
-		"bus",
-		"c0 MW",
-		"c1 MW",
-	]);
-	const rows = within(table).getAllByRole("row");
-	expect(rows).toHaveLength(22);
-	expect(texts(within(rows[21] as HTMLElement).getAllByRole("cell"))).toEqual([
-		"21",
-		"100",
-	]);
-	expect(rows[21]).toHaveTextContent("bus 20");
+	expect(headers(table)).toEqual(["bus", "c0 MW", "c1 MW"]);
+	const rows = gridRows(table);
+	expect(rows).toHaveLength(21);
+	expect(rows[20]).toEqual(["bus 20", "21", "100"]);
 	const button = within(chart).getByRole("button", { name: "Hide data" });
 	expect(button).toHaveAttribute("aria-expanded", "true");
 	expect(
 		document.getElementById(button.getAttribute("aria-controls") ?? ""),
 	).toContainElement(table);
+});
+
+test("Show data's label columns do not sort, as text would put bus 10 before bus 2", async () => {
+	// Arrange
+	respond = byBus;
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: "Show data" }),
+	);
+
+	// Assert
+	const table = await findGrid(chart);
+	const [bus, ...values] = within(table).getAllByRole("columnheader");
+	expect(bus).not.toHaveAttribute("aria-sort");
+	expect(values[0]).toHaveAttribute("aria-sort", "none");
 });
 
 test("a table refused as too large says so, and keeps the chart", async () => {
@@ -1895,15 +1926,11 @@ test("a faceted chart's table leads with the facet, lists the panels the chart l
 	);
 
 	// Assert
-	const table = await within(chart).findByRole("table");
-	expect(texts(within(table).getAllByRole("columnheader"))).toEqual([
-		"bus",
-		"carrier",
-		"Sum p_nom MW",
-	]);
-	const rows = within(table).getAllByRole("row");
-	expect(rows).toHaveLength(14);
-	expect(rows[13]).toHaveTextContent("bus 12carrier a13");
+	const table = await findGrid(chart);
+	expect(headers(table)).toEqual(["bus", "carrier", "Sum p_nom MW"]);
+	const rows = gridRows(table);
+	expect(rows).toHaveLength(13);
+	expect(rows[12]).toEqual(["bus 12", "carrier a", "13"]);
 	expect(
 		sent("Generator.p_nom")
 			.filter(({ body }) => body.group_by?.join() === "carrier,bus")
@@ -1926,11 +1953,9 @@ test("Show data on a chart over time lists its snapshots, and follows a zoom", a
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
-	const table = await within(chart).findByRole("table");
-	expect(within(table).getAllByRole("columnheader")[0]).toHaveTextContent(
-		"Time",
-	);
-	expect(texts(within(table).getAllByRole("rowheader"))).toEqual(LABELS);
+	const table = await findGrid(chart);
+	expect(headers(table)[0]).toBe("Time");
+	expect(gridRows(table).map(([time]) => time)).toEqual(LABELS);
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
@@ -1940,9 +1965,7 @@ test("Show data on a chart over time lists its snapshots, and follows a zoom", a
 
 	// Assert
 	await waitFor(() =>
-		expect(texts(within(table).getAllByRole("rowheader"))).toEqual(
-			LABELS.slice(2, 12),
-		),
+		expect(gridRows(table).map(([time]) => time)).toEqual(LABELS.slice(2, 12)),
 	);
 	expect(sent("Bus.marginal_price")).toHaveLength(1);
 });
@@ -2034,8 +2057,8 @@ test("the table prints a small value in full beside a measured 0, and others to 
 	);
 
 	// Assert
-	const table = await within(chart).findByRole("table");
-	expect(texts(within(table).getAllByRole("cell"))).toEqual([
+	const table = await findGrid(chart);
+	expect(gridRows(table).map((row) => row.at(-1))).toEqual([
 		"0.0004",
 		"0",
 		"3,166.98",
@@ -2193,7 +2216,7 @@ test("a Customise change in full view starts the card in the list over", async (
 	).not.toContain(2);
 });
 
-test("a long table shows 500 rows at a time, and Show more reaches the rest", async () => {
+test("a long table holds every row in the grid", async () => {
 	// Arrange
 	respond = (body) => {
 		if (body.group_by?.[0] !== "bus" || body.limits?.bus) return byBus(body);
@@ -2211,22 +2234,16 @@ test("a long table shows 500 rows at a time, and Show more reaches the rest", as
 	};
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	const table = await within(chart).findByRole("table");
-	expect(within(table).getAllByRole("row")).toHaveLength(501);
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show more" }),
+		within(chart).getByRole("button", { name: "Show data" }),
 	);
 
 	// Assert
-	const rows = within(table).getAllByRole("row");
-	expect(rows).toHaveLength(601);
-	expect(within(chart).queryByRole("button", { name: "Show more" })).toBeNull();
-	expect(rows[501]).toHaveFocus();
+	const table = await findGrid(chart);
+	// The header row and 600 rows; AG Grid draws at most 500 of them at once.
+	await waitFor(() => expect(table).toHaveAttribute("aria-rowcount", "601"));
 });
 
 test("a zoom the drawn answer covers keeps the table at the drawn resolution while the finer answer is asked for", async () => {
@@ -2253,7 +2270,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
-	await within(chart).findByRole("table");
+	await findGrid(chart);
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Time window/ }),
 	);
@@ -2266,7 +2283,7 @@ test("a zoom the drawn answer covers keeps the table at the drawn resolution whi
 
 	// Assert
 	expect(
-		texts(within(within(chart).getByRole("table")).getAllByRole("rowheader")),
+		gridRows(within(chart).getByRole("grid")).map(([time]) => time),
 	).toEqual(["2011-01-01 00:00"]);
 	await act(async () => release());
 });
@@ -2280,8 +2297,8 @@ test("a Customise change asks the table for the new chart, and shows none of the
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
-	const table = await within(chart).findByRole("table");
-	expect(texts(within(table).getAllByRole("cell"))).toEqual(["10"]);
+	const table = await findGrid(chart);
+	expect(gridRows(table).map((row) => row.at(-1))).toEqual(["10"]);
 	await userEvent.click(
 		within(chart).getByRole("button", { name: /^Customise/ }),
 	);
@@ -2304,7 +2321,9 @@ test("a Customise change asks the table for the new chart, and shows none of the
 			within(changed).queryByRole("status", { name: "Loading data" }),
 		).toBeNull(),
 	);
-	expect(within(changed).queryAllByRole("cell", { hidden: true })).toEqual([]);
+	expect(within(changed).queryAllByRole("gridcell", { hidden: true })).toEqual(
+		[],
+	);
 });
 
 // The table's own request for Installed capacity: no limit on the carriers.
@@ -2331,7 +2350,7 @@ test("a table with no values says there is nothing to chart", async () => {
 	// Assert
 	await within(chart).findByText("Nothing to chart");
 	expect(chart).toHaveTextContent("No component gives this formula a value.");
-	expect(within(chart).queryByRole("table")).toBeNull();
+	expect(within(chart).queryByRole("grid")).toBeNull();
 });
 
 test("a table the language refuses shows its message, with no Try again", async () => {
@@ -2395,7 +2414,7 @@ test("the table and full view have no accessibility violations", async () => {
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
-	await within(chart).findByRole("table");
+	await findGrid(chart);
 	expect((await axe.run(container)).violations).toEqual([]);
 
 	// Act
@@ -3163,7 +3182,7 @@ test("a card title the header cuts off shows in full on hover, and takes the key
 	);
 });
 
-test("in full view the page scrolls Show data's table, which has no height of its own", async () => {
+test("in full view Show data's grid is taller than in the card", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
@@ -3178,10 +3197,8 @@ test("in full view the page scrolls Show data's table, which has no height of it
 	);
 
 	// Assert
-	const table = await within(dialog).findByRole("table");
-	expect(table.closest('[data-slot="scroll-area-viewport"]')).not.toHaveClass(
-		"max-h-90",
-	);
+	const table = await findGrid(dialog);
+	expect(table.closest(".h-160")).not.toBeNull();
 });
 
 test("a card under 448px wide moves Show data and Full view into its menu, and its glyph names the type and count", async () => {
@@ -3200,7 +3217,7 @@ test("a card under 448px wide moves Show data and Full view into its menu, and i
 	);
 
 	// Assert
-	expect(await within(chart).findByRole("table")).toBeTruthy();
+	expect(await findGrid(chart)).toBeTruthy();
 	expect(
 		within(await cardMenu("Installed capacity by carrier")).getByRole(
 			"menuitem",
