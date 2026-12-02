@@ -369,6 +369,12 @@ msgstr "{0} avg"
 msgid "{0} changed"
 msgstr "{0} changed"
 
+#. placeholder {0}: buckets.count
+#. placeholder {1}: buckets.steps
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "{0} equal time buckets over {1} time steps"
+msgstr "{0} equal time buckets over {1} time steps"
+
 #. placeholder {0}: listed(unreached)
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{0} get no column and keep what they hold."
@@ -5688,6 +5694,10 @@ msgstr "No unit into {unit}"
 msgid "No value matches."
 msgstr "No value matches."
 
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "No values to draw."
+msgstr "No values to draw."
+
 #. placeholder {0}: query.trim()
 #: src/features/shell/crumbs.tsx
 msgid "No versions match “{0}”"
@@ -8066,6 +8076,10 @@ msgstr "The source network's first time, {start}, is matched to the network's fi
 msgid "The status could not be refreshed. It shows the last answer."
 msgstr "The status could not be refreshed. It shows the last answer."
 
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "The tool answered no chart data."
+msgstr "The tool answered no chart data."
+
 #: src/features/solve/run-outcome.tsx
 msgid "the version it wrote"
 msgstr "the version it wrote"
@@ -8712,6 +8726,10 @@ msgstr "Waiting"
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for output…"
 msgstr "Waiting for output…"
+
+#: src/features/mcp-chart/mcp-chart-view.tsx
+msgid "Waiting for the chart's data"
+msgstr "Waiting for the chart's data"
 
 #: src/features/solve/solver-log.tsx
 msgid "Waiting for the solver to start."

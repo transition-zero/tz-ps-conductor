@@ -1,0 +1,214 @@
+"""PROTOTYPE, not to merge: one tool that answers a chart's data, and the MCP Apps view
+that draws it in a client that shows views."""
+
+from __future__ import annotations
+
+from dataclasses import asdict
+from typing import Annotated, Any, Literal, TypedDict
+
+from mcp.server import MCPServer
+from mcp.server.apps import Apps
+from mcp.types import CallToolResult
+from pydantic import Field
+from tz_ps_models import (
+    TIME_KEY,
+    Aggregate,
+    ComponentSelection,
+    GroupedValues,
+    GroupLimit,
+    OverTime,
+    TimeWindow,
+    ValueQuery,
+)
+from tz_ps_models.values import normalise_extended_float
+
+from tz_ps_conductor import Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_http.mcp.errors import McpError
+from tz_ps_http.mcp.tool_support import (
+    MAX_RESPONSE_BYTES,
+    READ_ONLY,
+    as_expected_version,
+    build_result,
+    calculate_response_bytes,
+    raise_refusals_as_tool_errors,
+)
+
+CHART_VIEW_URI = "ui://conductor/chart.html"
+MAX_POINTS = 500
+# The frontend's own limits (features/visualisation/constants.ts).
+_X_LIMIT = 100
+_FACET_LIMIT = 12
+_STACKED = frozenset({"stacked-column", "stacked-area", "stacked-line"})
+_CARRIER = "Carrier"
+
+ChartType = Literal[
+    "column", "stacked-column", "bar", "line", "area", "stacked-area", "stacked-line", "pie"
+]
+
+
+class ChartCarrier(TypedDict):
+    name: str
+    color: str | None
+    nice_name: str | None
+
+
+class ChartData(TypedDict):
+    project: str
+    name: str
+    chart_type: str
+    group_by: list[str]
+    values: dict[str, Any]
+    timesteps: list[str] | None
+    carriers: list[ChartCarrier]
+
+
+def build_chart_apps(view_html: str) -> Apps:
+    """Holds the view alone. The tool is on the server, where ``add_chart_tools`` binds it
+    to ``CHART_VIEW_URI``."""
+    apps = Apps()
+    apps.add_html_resource(
+        CHART_VIEW_URI,
+        view_html,
+        name="Conductor chart",
+        description="Draws the answer of show_chart as Conductor's Visualisation tab does.",
+        prefers_border=True,
+    )
+    return apps
+
+
+def add_chart_tools(server: MCPServer, *, has_view: bool) -> None:
+    """``has_view`` False is a server that holds no view file: the same tool, with no view."""
+
+    @server.tool(
+        annotations=READ_ONLY,
+        meta={"ui": {"resourceUri": CHART_VIEW_URI}} if has_view else None,
+    )
+    def show_chart(
+        project: str,
+        network: str,
+        expression: str,
+        chart_type: ChartType,
+        group_by: Annotated[list[str], Field(max_length=3)] = [],  # noqa: B006
+        aggregate: Aggregate = Aggregate.SUM,
+        over_time: OverTime | None = None,
+        max_points: Annotated[int, Field(ge=1, le=MAX_POINTS)] = 120,
+        version_id: str | None = None,
+    ) -> Annotated[CallToolResult, ChartData]:
+        """Show the user a chart of one formula of a network, as Conductor's Visualisation
+        tab draws it, and answer the chart's numbers.
+
+        ``expression`` is a formula of Conductor's expression language. An input is
+        ``Type.attribute``, such as ``Generator.p_nom`` or ``Load.p_set``. A result of a
+        solved version is a measure of a component type, such as ``supply(Generator)``,
+        ``withdrawal(Load)``, ``optimal_capacity(Generator)``, ``capex(Generator)``,
+        ``opex(Generator)`` or ``curtailment(Generator)``. Arithmetic is allowed:
+        ``StorageUnit.p_nom * StorageUnit.max_hours``.
+
+        ``group_by`` holds up to three keys, and their order decides the chart: the first
+        is the x axis, the second the colour, the third one panel for each value. A key is
+        ``time`` (first only), ``component``, ``component_type``, or an attribute such as
+        ``carrier`` or ``bus``. Generation over the time horizon by carrier is
+        ``supply(Generator)`` with ``group_by`` ``["time", "carrier"]`` and ``chart_type``
+        ``stacked-area``; installed capacity by carrier is ``Generator.p_nom`` with
+        ``["carrier"]`` and ``column``.
+
+        With ``time`` first, the period is cut into at most ``max_points`` equal buckets,
+        each reduced by ``over_time`` (``sum`` or ``mean``). ``version_id`` omitted reads
+        the current version; a formula that reads a result needs a solved version, which
+        get_results_summary names. A client that shows no view still receives the numbers:
+        then write them as a table yourself, and say that Conductor's Visualisation tab
+        holds the chart.
+        """
+        held = as_expected_version(version_id)
+        with raise_refusals_as_tool_errors():
+            owner = Project.get(project)
+            record = owner.get_network_record(network, version_id=held)
+            by_time = bool(group_by) and group_by[0] == TIME_KEY
+            query = ValueQuery(
+                expression=expression,
+                group_by=tuple(group_by),
+                aggregate=aggregate,
+                over_time=over_time,
+                time=_build_window(len(record.timesteps), max_points) if by_time else TimeWindow(),
+                limits=_build_limits(group_by),
+                split_by_sign=chart_type in _STACKED and aggregate is Aggregate.SUM,
+            )
+            grouped = owner.read_grouped_values(
+                network, query, version_id=record.version.version_id
+            )
+            data: ChartData = {
+                "project": owner.name,
+                "name": network,
+                "chart_type": chart_type,
+                "group_by": list(group_by),
+                "values": _serialize_grouped_values(grouped),
+                "timesteps": _list_bucket_labels(grouped, record.timesteps),
+                "carriers": _list_carriers(owner, network, record.framework_name, grouped),
+            }
+            size = calculate_response_bytes(data)
+            if size > MAX_RESPONSE_BYTES:
+                raise McpError(
+                    f"the chart's numbers are {size} bytes, over the {MAX_RESPONSE_BYTES} a "
+                    "response may hold; send a smaller max_points or fewer group_by keys"
+                )
+        return build_result(data)
+
+
+def _build_window(timestep_count: int, max_points: int) -> TimeWindow:
+    if timestep_count <= max_points:
+        return TimeWindow()
+    starts = sorted({index * timestep_count // max_points for index in range(max_points)})
+    return TimeWindow(0, None, tuple(starts))
+
+
+def _build_limits(group_by: list[str]) -> dict[str, GroupLimit]:
+    limits: dict[str, GroupLimit] = {}
+    if group_by and group_by[0] != TIME_KEY:
+        limits[group_by[0]] = GroupLimit(_X_LIMIT)
+    if len(group_by) == 3:
+        limits[group_by[2]] = GroupLimit(_FACET_LIMIT)
+    return limits
+
+
+def _serialize_grouped_values(grouped: GroupedValues) -> dict[str, Any]:
+    body = asdict(grouped)
+    body["version_id"] = str(grouped.version_id)
+    for series in body["series"]:
+        series["values"] = [normalise_extended_float(value) for value in series["values"]]
+        if series["negative"] is not None:
+            series["negative"] = [normalise_extended_float(value) for value in series["negative"]]
+    return body
+
+
+def _list_bucket_labels(grouped: GroupedValues, timesteps: tuple[str, ...]) -> list[str] | None:
+    if grouped.time is None or grouped.time.starts is None:
+        return None
+    return [timesteps[index] for index in grouped.time.starts]
+
+
+def _list_carriers(
+    owner: Project, network: str, framework_name: str, grouped: GroupedValues
+) -> list[ChartCarrier]:
+    """Each carrier's own colour and display name, which the view cannot read itself."""
+    if not any(key.by == "carrier" for key in grouped.keys):
+        return []
+    spellings = ComponentTypeSpellings.build_for_framework(framework_name)
+    if spellings.find_declared_type(_CARRIER) is None:
+        return []
+    page = owner.get_network_no_series(
+        network, version_id=grouped.version_id, components=ComponentSelection(_CARRIER)
+    )
+    return [
+        {
+            "name": body["name"],
+            "color": _find_text(body, "color"),
+            "nice_name": _find_text(body, "nice_name"),
+        }
+        for body in page.bodies
+    ]
+
+
+def _find_text(body: dict[str, Any], attribute: str) -> str | None:
+    value = body.get(attribute)
+    return value if isinstance(value, str) and value else None

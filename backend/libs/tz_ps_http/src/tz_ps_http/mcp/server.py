@@ -52,6 +52,7 @@ from tz_ps_http.component_checks import (
     validate_component_numbers,
     validate_no_series,
 )
+from tz_ps_http.mcp.chart_tools import add_chart_tools, build_chart_apps
 from tz_ps_http.mcp.edit_tools import add_edit_tools
 from tz_ps_http.mcp.errors import (
     DuplicateSeriesError,
@@ -105,6 +106,8 @@ class McpSettings:
 
     import_folder: Path
     export_folder: Path
+    chart_view: str | None = None
+    """PROTOTYPE: the HTML of the view show_chart binds, or None for no view."""
 
 
 class ListedNetwork(TypedDict):
@@ -217,7 +220,12 @@ class ImportState(TypedDict):
 
 
 def build_mcp_server(settings: McpSettings) -> MCPServer:
-    server = MCPServer(SERVER_NAME, instructions=_build_instructions(settings))
+    server = MCPServer(
+        SERVER_NAME,
+        instructions=_build_instructions(settings),
+        extensions=[] if settings.chart_view is None else [build_chart_apps(settings.chart_view)],
+    )
+    add_chart_tools(server, has_view=settings.chart_view is not None)
     frameworks = cast(
         "type[StrEnum]",
         StrEnum("FrameworkName", {name: name for name in Framework.list_framework_names()}),

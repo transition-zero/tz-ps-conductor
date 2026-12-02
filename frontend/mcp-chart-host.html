@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en-GB">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Conductor chart: test host</title>
+    <style>
+      body { font-family: sans-serif; margin: 16px; }
+      iframe { width: 100%; height: 480px; border: 1px solid #ccc; }
+    </style>
+  </head>
+  <body>
+    <p id="status">Connecting to the view</p>
+    <iframe id="view" title="The chart view"></iframe>
+    <script type="module" src="/src/features/mcp-chart/host.ts"></script>
+  </body>
+</html>

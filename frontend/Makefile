@@ -1,4 +1,4 @@
-.PHONY: install dev build preview lint lint-fix typecheck extract test test-watch routes check mocks-check e2e a11y-audit
+.PHONY: install dev build mcp-view preview lint lint-fix typecheck extract test test-watch routes check mocks-check e2e a11y-audit
 
 install:
 	pnpm install
@@ -9,6 +9,11 @@ dev:
 
 build:
 	pnpm build
+
+# PROTOTYPE: the MCP Apps view of show_chart, as the one file dist-mcp-view/mcp-chart.html,
+# which the backend config key mcp.chart_view_file names.
+mcp-view:
+	pnpm exec vite build --config vite.mcp-view.config.ts
 
 preview:
 	pnpm preview

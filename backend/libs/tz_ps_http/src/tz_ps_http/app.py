@@ -968,7 +968,12 @@ def _build_mcp_settings() -> McpSettings:
         if configured is None:
             folder.mkdir(parents=True, exist_ok=True)
     discard_unfinished_export_files(export_folder)
-    return McpSettings(import_folder=import_folder, export_folder=export_folder)
+    view = config.chart_view_file
+    return McpSettings(
+        import_folder=import_folder,
+        export_folder=export_folder,
+        chart_view=None if view is None else Path(view).expanduser().read_text(encoding="utf-8"),
+    )
 
 
 def _build_mcp_folder(configured: str | None, default: Path) -> Path:

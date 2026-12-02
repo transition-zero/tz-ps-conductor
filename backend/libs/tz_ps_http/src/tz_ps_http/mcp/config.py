@@ -30,6 +30,10 @@ class McpConfig(Config):
     """The one folder the tools write an export to. None is the storage root's
     ``mcp-exports`` folder."""
 
+    chart_view_file: str | None = None
+    """PROTOTYPE: the one HTML file `make -C frontend mcp-view` builds. None gives
+    show_chart no view."""
+
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
     def __init__(self, folder: Path, staging: Path) -> None:
