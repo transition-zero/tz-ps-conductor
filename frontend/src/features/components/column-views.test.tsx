@@ -9,11 +9,13 @@ import type {
 	FrameworkMeasures,
 	MeasureDescription,
 	MeasureQuery,
+	Network,
 	PortFamily,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkDerivedValueResultsMockHandler,
+	getGetNetworkMockHandler,
 	getGetNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
@@ -21,7 +23,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
-import { delay, HttpResponse, http } from "msw";
+import { delay, HttpResponse } from "msw";
 import {
 	afterEach,
 	beforeEach,
@@ -1007,7 +1009,7 @@ function arrangeStatistics({
 	outputs?: ComponentOutputs;
 	computing?: string[];
 } = {}) {
-	arrange({
+	const network = arrange({
 		fields: { generators: WITH_OUTPUT },
 		rows: { generators: ROWS },
 		series: SERIES,
@@ -1026,8 +1028,18 @@ function arrangeStatistics({
 		}),
 		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
 	);
-	return answered;
+	return { answered, network };
 }
+
+// The network read at the rows' version answers once `answer` resolves; the read of the
+// current version answers at once.
+const networkAtRows = (network: Network, answer: () => Promise<void>) =>
+	getGetNetworkMockHandler(async ({ request }) => {
+		const asked = new URL(request.url).searchParams.get("version");
+		if (asked === null) return network;
+		await answer();
+		return { ...network, version_id: asked };
+	});
 
 const KEEPS_NO_MEASURES = getGetCapabilitiesMockHandler({
 	network_history: { is_available: true, reason: "configured", detail: "" },
@@ -1211,7 +1223,7 @@ test("Statistics can be picked while the run's measures are still worked out, an
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
 	const computing = ["curtailment", "optimal_capacity"];
-	const answered = arrangeStatistics({ computing });
+	const { answered } = arrangeStatistics({ computing });
 	await open();
 	const exportButton = () => screen.getByRole("button", { name: "Export" });
 
@@ -1281,13 +1293,9 @@ test("on a version no solve wrote, where the server keeps no run measures, Stati
 
 test("Statistics waits, saying it is loading, until the network at the rows' version is read", async () => {
 	// Arrange
-	arrangeStatistics();
+	const { network } = arrangeStatistics();
 	const { held, release } = hold();
-	server.use(
-		http.get("*/projects/:project/networks/:name", async ({ request }) => {
-			if (new URL(request.url).searchParams.has("version")) await held;
-		}),
-	);
+	server.use(networkAtRows(network, () => held));
 	await open();
 	const menu = await openMenu();
 	const statistics = menu.getByRole("menuitemcheckbox", { name: "Statistics" });
@@ -1316,13 +1324,11 @@ const failed = (detail: string) =>
 
 test("where the network at the rows' version cannot be read, Statistics says so and cannot be picked", async () => {
 	// Arrange
-	arrangeStatistics();
+	const { network } = arrangeStatistics();
 	server.use(
-		http.get("*/projects/:project/networks/:name", ({ request }) =>
-			new URL(request.url).searchParams.has("version")
-				? failed("The network can't be read.")
-				: undefined,
-		),
+		networkAtRows(network, async () => {
+			throw failed("The network can't be read.");
+		}),
 	);
 	await open();
 
@@ -1429,7 +1435,7 @@ test("on a version no solve wrote, a stored choice naming a port no row sets sho
 
 test("while Statistics is loading, a stored choice naming a statistic names no view", async () => {
 	// Arrange
-	arrangeStatistics();
+	const { network } = arrangeStatistics();
 	localStorage.setItem(
 		CHOICE,
 		JSON.stringify([
@@ -1439,11 +1445,7 @@ test("while Statistics is loading, a stored choice naming a statistic names no v
 		]),
 	);
 	const { held, release } = hold();
-	server.use(
-		http.get("*/projects/:project/networks/:name", async ({ request }) => {
-			if (new URL(request.url).searchParams.has("version")) await held;
-		}),
-	);
+	server.use(networkAtRows(network, () => held));
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/generators`,
 	});
