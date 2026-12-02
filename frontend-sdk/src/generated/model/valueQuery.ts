@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { TimeWindow } from './timeWindow.ts';
+import type { ValueFilter } from './valueFilter.ts';
 import type { ValueQueryAggregate } from './valueQueryAggregate.ts';
 import type { ValueQueryLimits } from './valueQueryLimits.ts';
 import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
@@ -62,22 +63,23 @@ import type { ValueQueryOverTime } from './valueQueryOverTime.ts';
  * step; time reduces second. A key in `group_by` is `time`, `component` (the
  * component's name), `component_type`, or an attribute every matched
  * component type holds as one text or yes/no value, such as `carrier` or
- * `bus`, read as text. A component that holds none groups under its default,
- * or under null where there is none.
+ * `bus`, or one step through a reference, such as `bus.country`, read as
+ * text. A component that holds none groups under its default, or under null
+ * where there is none.
  */
 export interface ValueQuery {
   /**
-     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`.
+     * A formula in the expression language, such as `Generator.p_nom` or `supply(Generator)`. Required, but for `aggregate: count` with a `filter`, which then counts the filter's components.
      * @minLength 1
      */
-  expression: string;
+  expression?: string;
   /**
      * Up to three different keys, in order. `time` may be the first only, and only on a formula that varies over time. Empty answers one number.
      * @maxItems 3
      * @items.minLength 1
      */
   group_by?: string[];
-  /** How the components of one group combine inside each time step. */
+  /** How the components of one group combine inside each time step. `count` instead answers one count per group over the whole horizon, with `unit` null: a component of the formula counts once if it holds a value in any time step. It takes no `time` key, window, `over_time` or `split_by_sign`. */
   aggregate?: ValueQueryAggregate;
   /** How time steps reduce, inside a bucket or over the whole window, weighted as the expression language weights a `sum` or a `mean` over time. Left out: `sum` for an energy and `mean` for anything else. */
   over_time?: ValueQueryOverTime;
@@ -87,4 +89,6 @@ export interface ValueQuery {
   limits?: ValueQueryLimits;
   /** With `aggregate: sum`, answer the positive and the negative contributions apart, summed inside each time step before time reduces. */
   split_by_sign?: boolean;
+  /** Keeps only the components of one type its conditions match. Every reference the formula makes to that type reads only those, beside any selection it holds, but for a reference that names one component, such as `Generator["g1"]`, which stays a single value. */
+  filter?: ValueFilter | null;
 }
