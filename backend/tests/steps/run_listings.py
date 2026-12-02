@@ -3,6 +3,7 @@ ids a scenario names in ``run_listings_context``."""
 
 from __future__ import annotations
 
+import time
 from dataclasses import dataclass, field
 
 import pytest
@@ -15,9 +16,11 @@ from tests.steps.api_client import (
     delete,
     get,
     network_url,
+    patch,
     post,
 )
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tests.support.waits import wait_until
 
 
 @dataclass
@@ -43,6 +46,18 @@ def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
 def _(lifecycle_context: LifecycleContext, network: str, project: str) -> None:
     response = delete(_client(lifecycle_context), network_url(project, network))
     assert response.status_code == 204, response.text
+
+
+@given("the clock has passed into a later second")
+def _() -> None:
+    started = int(time.time())
+    wait_until(lambda: int(time.time()) > started, "a later second")
+
+
+@given(parsers.parse('network "{network}" of project "{project}" is renamed to "{new}"'))
+def _(lifecycle_context: LifecycleContext, network: str, project: str, new: str) -> None:
+    response = patch(_client(lifecycle_context), network_url(project, network), {"name": new})
+    assert response.status_code == 200, response.text
 
 
 @given(parsers.parse('network "{network}" of the unassigned project holds the dispatch components'))
@@ -84,6 +99,11 @@ def _(
     listed = [names.get(run["id"], run["id"]) for run in _body(lifecycle_context)["items"]]
     expected = [label.strip().strip('"') for label in labels.split(",")]
     assert listed == expected, listed
+
+
+@then("the run listing is empty")
+def _(lifecycle_context: LifecycleContext) -> None:
+    assert _body(lifecycle_context)["items"] == []
 
 
 @then(

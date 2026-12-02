@@ -1,9 +1,11 @@
 import { useLingui } from "@lingui/react/macro";
+import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkSummary } from "@tz-ps-conductor/sdk/generated/model/networkSummary";
 import {
 	useDeleteNetwork,
 	useUpdateNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
@@ -58,7 +60,18 @@ export function NetworkMenu({
 	const { t } = useLingui();
 	const [sheet, setSheet] = useState<"rename" | "delete">();
 	const updateNetwork = useUpdateNetwork();
-	const deleteNetwork = useDeleteNetwork();
+	const queryClient = useQueryClient();
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, deleted) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({
+						project: deleted.project,
+						network: deleted.name,
+					}),
+				}),
+		},
+	});
 	const refresh = useRefreshLists();
 	const { project, name } = network;
 

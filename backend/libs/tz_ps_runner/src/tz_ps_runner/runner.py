@@ -193,8 +193,9 @@ class Runner:
     ) -> list[RunView]:
         """A filter naming a project, and a network beside it, also keeps the runs
         submitted under each earlier name a rename moved to it, and leaves out each run
-        submitted before that network was created, which belongs to a deleted network
-        that had its name."""
+        submitted before that network was created or renamed into its name, which belongs
+        to a deleted network that had the name. ``created_at`` bounds it only as finely as
+        the warehouse keeps it: git keeps whole seconds."""
         return self.runs.list(self._build_filter_across_renames(filter), offset=offset, limit=limit)
 
     def read_run_count(self, filter: RunFilter | None = None) -> int:
