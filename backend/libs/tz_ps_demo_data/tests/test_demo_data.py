@@ -4,12 +4,13 @@ import pytest
 from tz_ps_demo_data import (
     DEMO_PROJECT,
     DISPATCH_NETWORK,
+    GENERATION_BUS,
     SHORT_OF_SUPPLY_NETWORK,
     build_demo_project,
 )
 from tz_ps_models import OBJECTIVE, FailureReason
 from tz_ps_ports import SolverDependencies
-from tz_ps_pypsa.models import Bus
+from tz_ps_pypsa.models import Bus, Line
 from tz_ps_runner import JobStatus, SolverRegistry, SolveRun
 from tz_ps_testing.fixtures import BuildDurableRunner
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
@@ -28,6 +29,7 @@ _GAS_PRICE = 50.0
 _MARIE_BYRD_LAND_WEST = -158.0
 _MARIE_BYRD_LAND_EAST = -103.4
 _MARIE_BYRD_LAND_NORTH = -60.0
+_DEMO_BUS_COUNT = 2
 
 
 @pytest.fixture
@@ -51,12 +53,27 @@ def test_each_demo_network_validates(demo_project: Project, network: str) -> Non
 
 
 @pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
-def test_each_demo_bus_sits_in_marie_byrd_land(demo_project: Project, network: str) -> None:
-    bus = demo_project.get_network(network).find_component(Bus, "bus")
+def test_every_demo_bus_sits_in_marie_byrd_land(demo_project: Project, network: str) -> None:
+    buses = [
+        component
+        for component in demo_project.get_network(network).model.components
+        if isinstance(component, Bus)
+    ]
 
-    assert bus is not None
-    assert bus.x is not None and _MARIE_BYRD_LAND_WEST < bus.x < _MARIE_BYRD_LAND_EAST
-    assert bus.y is not None and bus.y < _MARIE_BYRD_LAND_NORTH
+    assert len(buses) == _DEMO_BUS_COUNT
+    for bus in buses:
+        assert bus.x is not None and _MARIE_BYRD_LAND_WEST < bus.x < _MARIE_BYRD_LAND_EAST
+        assert bus.y is not None and bus.y < _MARIE_BYRD_LAND_NORTH
+
+
+@pytest.mark.parametrize("network", [DISPATCH_NETWORK, SHORT_OF_SUPPLY_NETWORK])
+def test_each_demo_line_joins_the_two_buses(demo_project: Project, network: str) -> None:
+    components = demo_project.get_network(network).model.components
+    lines = [component for component in components if isinstance(component, Line)]
+    bus_names = {component.name for component in components if isinstance(component, Bus)}
+
+    assert len(lines) == 1
+    assert {lines[0].bus0, lines[0].bus1} == bus_names
 
 
 def _solve(network: Network, build_durable_runner: BuildDurableRunner) -> SolveRun:
@@ -96,7 +113,7 @@ def test_the_short_of_supply_network_solves_once_the_gas_is_raised(
 ) -> None:
     network = demo_project.get_network(SHORT_OF_SUPPLY_NETWORK)
     network.add_or_replace_component(
-        "Generator", "gas", bus="bus", p_nom=_FEASIBLE_GAS_MW, marginal_cost=_GAS_PRICE
+        "Generator", "gas", bus=GENERATION_BUS, p_nom=_FEASIBLE_GAS_MW, marginal_cost=_GAS_PRICE
     )
     network.save(title="raise the gas")
 

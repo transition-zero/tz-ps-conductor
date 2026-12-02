@@ -147,17 +147,18 @@ failed. To switch the check off, see
 The first start on an empty storage root writes a project named `Demo`, holding two
 networks to solve:
 
-- `dispatch`, three timesteps, one bus, a load of 95 MW and two generators of 100 MW that
-  differ in cost. It solves at the first try.
-- `short-of-supply`, the 24 hours of 2030-01-01, one bus, a load of 60 MW in each hour and
-  100 MW at 18:00, and one gas generator of 30 MW. The solve is infeasible until a person
-  raises the gas; at 110 MW the objective is 74,000 EUR. It is the network of
+- `dispatch`, three timesteps, a load of 95 MW and two generators of 100 MW that differ in
+  cost. It solves at the first try.
+- `short-of-supply`, the 24 hours of 2030-01-01, a load of 60 MW in each hour and 100 MW at
+  18:00, and one gas generator of 30 MW. The solve is infeasible until a person raises the
+  gas; at 110 MW the objective is 74,000 EUR. It is the network of
   `docs/examples/workflow/raise_the_gas_until_the_solve_is_feasible.ipynb`.
 
-The bus of each network sits on Cruzen Island, off the coast of Marie Byrd Land in
-Antarctica, so the map page draws each demo as one point. A bus with no position
-reads as longitude 0, latitude 0. The map page treats that pair as unset and draws
-no point.
+Each network has two buses, `north` for the generators and `south` for the load, and one
+line of 200 MW between them. Both buses sit on Dean Island, off the coast of Marie Byrd
+Land in Antarctica, so the map page draws each demo as two points and the line that joins
+them. A bus with no position reads as longitude 0, latitude 0. The map page treats that
+pair as unset and draws no point.
 
 A start writes nothing when the root already holds a project, and nothing when the root
 records that the seed ran, so a person who deletes every project keeps an empty app. The
