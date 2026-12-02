@@ -384,7 +384,9 @@ export function MapTable({
 				: overlaid.filter((each) => holdsRow(members, each)),
 		[overlaid, filter, members],
 	);
+	// A re-read keeps the rows it read; a version gone since is the page's to find.
 	if (
+		rows.data === undefined &&
 		isApiNotFound(rows.error) &&
 		!(
 			pinned === undefined &&
@@ -424,7 +426,7 @@ export function MapTable({
 						</ToggleGroupItem>
 					))}
 				</ToggleGroup>
-				<div className="min-w-2 flex-1 @max-sm/toolbar:min-w-0" />
+				<div className="min-w-2 flex-1 @max-xl/toolbar:min-w-0" />
 				{open && (
 					<ViewPicker
 						{...picker}
@@ -450,7 +452,7 @@ export function MapTable({
 					/>
 				)}
 				{chip && (
-					<div className="flex min-w-24 max-w-64 shrink-4 @max-sm/toolbar:min-w-14">
+					<div className="flex min-w-24 max-w-64 shrink-4 @max-xl/toolbar:min-w-9">
 						{chip}
 					</div>
 				)}

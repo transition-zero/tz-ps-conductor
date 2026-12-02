@@ -105,14 +105,16 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   read shows the table's read error, where before it showed the inputs.
 - **Reads.** The View picker waits for the framework's types on every version, as the
   views' identity columns and statistics need them. On an earlier version the rows show
-  without them, as before, so where that read fails the picker stays disabled and says
-  "Couldn't read the component types." A read that fails again after it once answered
-  keeps what it answered. While the table is closed, nothing is read for its statistics.
+  without them, as before, so where that read fails the picker stays disabled, but
+  focusable, and says "Couldn't read the component types." in its tooltip. A read that
+  fails again after it once answered keeps what it answered, a re-read not found among
+  them: a version gone since is the page's to find. While the table is closed, nothing
+  is read for its statistics.
 - **Toolbar.** "View:" is read only by a screen reader below 48rem, as on the grid. The
   Map table's toolbar also holds the type strip, the bus filter's chip and its actions,
-  so the view's name goes below 36rem and the picker's chevron below 24rem, and below
-  24rem the chip keeps only its Clear button (the map draws the bus's name in its own
-  chip). The type strip keeps about 80px at 320px wide and 140px or more from 384px.
+  so below 36rem the picker drops the view's name and its chevron, and the chip keeps
+  only its Clear button (the map draws the bus's name in its own chip). The type strip
+  keeps 140px or more from 360px wide, and 100px at 320px.
 - **Full view.** The Map's Full view is a modal, so the toasts (a saved view's, a delete's
   Undo) are drawn inside it, as in the grid's. Escape in the View menu or its dialogs
   closes only them.

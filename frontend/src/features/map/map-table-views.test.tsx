@@ -3,15 +3,24 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	ComponentBody,
 	ComponentOutputs,
+	DerivedValueResults,
 	FieldDescription,
 	FrameworkMeasures,
 	MeasureQuery,
 	RunMeasures,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkDerivedValueResultsMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getQueryRunMeasuresMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse } from "msw";
-import { beforeEach, expect, onTestFinished, test } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
 import { arrange, field, NETWORK, PYPSA } from "@/test/components";
@@ -97,11 +106,51 @@ const runMeasures = (names: readonly string[]): RunMeasures => ({
 				total: 5,
 				values: null,
 			},
+			{
+				group: { component_type: "Generator", component: "G2" },
+				total: 7,
+				values: null,
+			},
 		],
 	})),
 	measures_computing: [],
 	measures_unavailable: [],
 });
+
+const WIND_SHARE: DerivedValueResults = {
+	version_id: "v7",
+	authoring_run_id: "run-1",
+	timesteps: [],
+	derived_values: [
+		{
+			name: "wind_share",
+			expression: "x",
+			unit: "%",
+			description: "",
+			value: {
+				dimensions: ["components"],
+				rows: [
+					{
+						component_type: "Generator",
+						component: "G1",
+						total: 0.6,
+						values: null,
+					},
+					{
+						component_type: "Generator",
+						component: "G2",
+						total: 0.4,
+						values: null,
+					},
+				],
+			},
+			problem: null,
+		},
+	],
+	measures_computing: [],
+	measures_unavailable: [],
+	is_live: false,
+};
 
 function arrangeNetwork(outputs: ComponentOutputs) {
 	arrange({
@@ -109,6 +158,7 @@ function arrangeNetwork(outputs: ComponentOutputs) {
 		rows: { generators: ROWS },
 		outputs: { generators: outputs },
 		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
 		resultsRunId: "run-1",
 	});
 	server.use(
@@ -122,12 +172,17 @@ function arrangeNetwork(outputs: ComponentOutputs) {
 			}),
 			version_id: new URL(request.url).searchParams.get("version") ?? "v7",
 		})),
+		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
 		getQueryRunMeasuresMockHandler(async ({ request }) => {
 			const body = (await request.json()) as MeasureQuery;
 			return runMeasures(body.measures ?? []);
 		}),
 	);
 }
+
+afterEach(() => {
+	vi.useRealTimers();
+});
 
 beforeEach(() => {
 	localStorage.clear();
@@ -251,12 +306,10 @@ test("after a solve, Statistics in the Map table shows each row's measure", asyn
 	await pick(/^Statistics/, table());
 
 	// Assert
-	await waitFor(() =>
-		expect(
-			within(table()).getByTestId(gridTestId.cell("G1", "measure:curtailment")),
-		).toHaveTextContent("5"),
-	);
-	expect(leafColumns(table())).toContain("measure:curtailment");
+	const cell = (row: string) =>
+		within(table()).getByTestId(gridTestId.cell(row, "measure:curtailment"));
+	await waitFor(() => expect(cell("G1")).toHaveTextContent("5"));
+	expect(cell("G2")).toHaveTextContent("7");
 });
 
 test("a view picked on the Components grid is the Map table's view", async () => {
@@ -416,6 +469,12 @@ test.each([
 		const scope = inFull ? await openFullTable() : (await openTable(), table());
 		const deleted = await saveAndDelete(scope);
 		if (inFull) expect(scope).toContainElement(deleted);
+		const before = await openMenu(scope);
+		expect(
+			before.queryByRole("menuitemcheckbox", { name: /^Mine/ }),
+		).toBeNull();
+		await userEvent.keyboard("{Escape}");
+		await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
 		// Act
 		await userEvent.click(
@@ -517,13 +576,21 @@ test("on an earlier version, a failed read of the framework's types leaves the r
 
 	// Assert
 	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
-	const view = within(table()).getByRole("button", { name: /^View/ });
-	expect(view).toBeDisabled();
+	const view = await within(table()).findByRole("button", {
+		name: /^View/,
+		description: "Couldn't read the component types.",
+	});
+	expect(view).toHaveAttribute("aria-disabled", "true");
+	view.focus();
+	expect(view).toHaveFocus();
+	await userEvent.hover(view);
 	await waitFor(() =>
-		expect(view).toHaveAccessibleDescription(
-			"Couldn't read the component types.",
-		),
+		expect(
+			document.querySelector("[data-slot='tooltip-content']"),
+		).toHaveTextContent("Couldn't read the component types."),
 	);
+	await userEvent.keyboard("{Enter}");
+	expect(screen.queryByRole("menu")).toBeNull();
 });
 
 test("a failed re-read of the rows keeps the Map table's rows", async () => {
@@ -555,27 +622,71 @@ test("a failed re-read of the rows keeps the Map table's rows", async () => {
 
 test("with the Map table closed, nothing is read again for its statistics", async () => {
 	// Arrange
-	const { queryClient } = await openTable();
-	await userEvent.click(
-		within(table()).getByRole("button", { name: "Close table" }),
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const body = (await request.json()) as MeasureQuery;
+			return {
+				...runMeasures(body.measures ?? []),
+				measures_computing: ["curtailment"],
+			};
+		}),
 	);
 	const asked: string[] = [];
 	const listen = ({ request }: { request: Request }) => {
 		const url = new URL(request.url);
 		if (
 			url.pathname.endsWith("/frameworks/pypsa/measures") ||
+			url.pathname.endsWith("/measures:query") ||
+			url.pathname.endsWith("/results/derived-values") ||
 			(url.pathname.endsWith("/networks/zonal") &&
 				url.searchParams.has("version"))
 		)
-			asked.push(`${url.pathname}${url.search}`);
+			asked.push(`${request.method} ${url.pathname}${url.search}`);
 	};
 	server.events.on("request:start", listen);
 	onTestFinished(() => server.events.removeListener("request:start", listen));
+	const { queryClient } = await openTable();
+	await pick(/^Statistics/, table());
+	await waitFor(() =>
+		expect(asked.some((each) => each.endsWith("/measures:query"))).toBe(true),
+	);
+	await userEvent.click(
+		within(table()).getByRole("button", { name: "Close table" }),
+	);
+	await act(() => vi.advanceTimersByTimeAsync(10));
+	asked.length = 0;
 
 	// Act
 	await act(() => queryClient.invalidateQueries());
-	await act(() => new Promise((done) => setTimeout(done, 50)));
+	await act(() => vi.advanceTimersByTimeAsync(15_000));
 
 	// Assert
 	expect(asked).toEqual([]);
+});
+
+test("on an earlier version, a re-read of the rows that is not found keeps the Map table's rows", async () => {
+	// Arrange
+	const { queryClient } = await openTable(`${NETWORK}/versions/v6/map`);
+	server.use(
+		getListComponentsMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Not found", status: 404 },
+				{ status: 404 },
+			);
+		}),
+	);
+
+	// Act
+	await act(() =>
+		queryClient.refetchQueries({
+			queryKey: getListComponentsQueryKey("gb", "zonal", "generators"),
+		}),
+	);
+
+	// Assert
+	await act(() => new Promise((done) => setTimeout(done, 50)));
+	expect(
+		within(table()).getByTestId(gridTestId.cell("G1", "name")),
+	).toBeInTheDocument();
 });

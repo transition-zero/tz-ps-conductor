@@ -64,6 +64,8 @@ export function useStatisticFields(
 	custom: readonly DerivedValue[] | undefined,
 	// Whether the statistics are in view, so a failed read of the list is told.
 	inView: boolean,
+	// False while the table is not shown: nothing is read.
+	enabled = true,
 ): {
 	fields: FieldDescription[];
 	measuresKnown: boolean;
@@ -76,12 +78,15 @@ export function useStatisticFields(
 } {
 	const { t, i18n } = useLingui();
 	// Until the server says it keeps run measures, none is offered.
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
+	const capabilities = useQuery({
+		...getGetCapabilitiesQueryOptions(),
+		enabled,
+	});
 	const runMeasures = capabilities.data?.run_measures;
 	const keepsMeasures = runMeasures?.is_available === true;
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: framework !== "" && keepsMeasures,
+		enabled: enabled && framework !== "" && keepsMeasures,
 	});
 	const published = measures.data;
 	const measuresKnown =

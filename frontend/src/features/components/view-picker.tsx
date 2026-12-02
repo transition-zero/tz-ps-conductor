@@ -31,6 +31,7 @@ import {
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { ChevronDown, LayersIcon } from "@/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export type PickedView = ColumnView | "default" | SavedViewId;
 
@@ -49,14 +50,13 @@ export interface ViewPickerProps {
 	entries: readonly ViewPickerEntry[];
 	saved: readonly SavedView[];
 	disabled: boolean;
-	// Why it is disabled, where a failed read is the cause.
+	// Why it cannot be opened, where a failed read is the cause; shown in a tooltip.
 	disabledReason?: string;
 	onPick: (view: PickedView) => void;
 	onSave: SaveViewDialogProps["onSave"];
 	onRename: SaveViewDialogProps["onRename"];
 	onDelete: (view: SavedView) => void;
-	// A toolbar that holds more drops the view's name below 36rem, not 24rem, and the
-	// chevron below 24rem.
+	// A toolbar that holds more drops the view's name and the chevron below 36rem.
 	crowded?: boolean;
 }
 
@@ -184,13 +184,69 @@ export function ViewPicker({
 			</DropdownMenuSubContent>
 		</DropdownMenuSub>
 	);
-	return (
+	const face = (
 		<>
-			{disabledReason !== undefined && (
+			<LayersIcon />
+			{name === undefined ? (
+				<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
+			) : (
+				<>
+					<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
+						{t({
+							message: "View:",
+							context: "Followed by the name of the column view in use",
+						})}
+					</span>
+					<span
+						className={cn(
+							"max-w-32 truncate",
+							crowded ? "@max-xl/toolbar:sr-only" : "@max-sm/toolbar:sr-only",
+						)}
+					>
+						{name}
+					</span>
+				</>
+			)}
+			<ChevronDown
+				className={cn(
+					"size-3.5 text-muted-foreground",
+					crowded && "@max-xl/toolbar:hidden",
+				)}
+			/>
+		</>
+	);
+	// A native disabled button takes no focus or pointer, so the reason could not be
+	// reached; this one stays focusable and names it in a tooltip.
+	if (disabledReason !== undefined)
+		return (
+			<>
 				<span id={`${id}-reason`} hidden>
 					{disabledReason}
 				</span>
-			)}
+				<Tooltip>
+					<TooltipTrigger
+						render={
+							<Button
+								variant="ghost"
+								size="default"
+								disabled
+								focusableWhenDisabled
+								aria-label={title}
+								aria-describedby={`${id}-reason`}
+								className="aria-disabled:opacity-50 @max-sm/toolbar:px-1.5"
+							/>
+						}
+					>
+						{face}
+					</TooltipTrigger>
+					<TooltipContent container={container}>
+						{disabledReason}
+					</TooltipContent>
+				</Tooltip>
+			</>
+		);
+	return (
+		<>
 			<DropdownMenu>
 				<DropdownMenuTrigger
 					disabled={disabled}
@@ -199,43 +255,12 @@ export function ViewPicker({
 							variant="ghost"
 							size="default"
 							aria-label={title}
-							aria-describedby={
-								disabledReason === undefined ? undefined : `${id}-reason`
-							}
-							title={disabledReason ?? title}
+							title={title}
 							className="@max-sm/toolbar:px-1.5"
 						/>
 					}
 				>
-					<LayersIcon />
-					{name === undefined ? (
-						<span className="@max-3xl/toolbar:sr-only">{t`View`}</span>
-					) : (
-						<>
-							<span className="text-muted-foreground @max-3xl/toolbar:sr-only">
-								{t({
-									message: "View:",
-									context: "Followed by the name of the column view in use",
-								})}
-							</span>
-							<span
-								className={cn(
-									"max-w-32 truncate",
-									crowded
-										? "@max-xl/toolbar:sr-only"
-										: "@max-sm/toolbar:sr-only",
-								)}
-							>
-								{name}
-							</span>
-						</>
-					)}
-					<ChevronDown
-						className={cn(
-							"size-3.5 text-muted-foreground",
-							crowded && "@max-sm/toolbar:hidden",
-						)}
-					/>
+					{face}
 				</DropdownMenuTrigger>
 				<DropdownMenuContent container={container} align="end" className="w-60">
 					<DropdownMenuGroup>

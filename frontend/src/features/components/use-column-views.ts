@@ -150,10 +150,11 @@ export function useColumnViews({
 		measuresFailed,
 		probe,
 	} = useStatisticFields(
-		enabled ? framework : "",
+		framework,
 		componentType,
 		listedFrom?.derived_values,
 		solved,
+		enabled,
 	);
 	const withResults = useMemo(
 		() =>
@@ -422,9 +423,10 @@ export function useColumnViews({
 		!measuresKnown &&
 		[...visible].some((each) => statisticKind(each) === "measure");
 	const networkFailure = atRows.error;
+	const read = enabled && solved;
 	const statistics = useStatisticValues({
-		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
-		solved: solved && statisticSource !== undefined,
+		runId: read ? (statisticSource?.results_run_id ?? undefined) : undefined,
+		solved: read && statisticSource !== undefined,
 		sourceErrors: [waitingOnNetwork ? networkFailure : null],
 		versionId,
 		network: networkRef,
@@ -432,7 +434,7 @@ export function useColumnViews({
 		fields: statisticFields,
 		measuresKnown,
 		probe,
-		shown: solved ? visible : NO_COLUMNS,
+		shown: read ? visible : NO_COLUMNS,
 	});
 	const statisticsWait =
 		statistics.loading ||
