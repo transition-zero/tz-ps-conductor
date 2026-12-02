@@ -156,8 +156,10 @@ networks to solve:
 
 Each network has four buses in a ring: `north` for the generators, `south` for the load,
 and `west` and `east` between them. Four lines of 200 MW make the ring. The four buses sit
-on Dean Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws each
-demo as four points and the lines that join them. A bus with no position reads as
+on Burke Island, off the coast of Marie Byrd Land in Antarctica, so the map page draws
+each demo as four points and the lines that join them. OpenStreetMap draws Burke Island
+with open sea on every side. It joins the other islands of that coast to the ice sheet.
+The map page then shows a coast, not an island. A bus with no position reads as
 longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
 
 A start writes nothing when the root already holds a project, and nothing when the root

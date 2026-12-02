@@ -29,20 +29,22 @@ GENERATION_BUS = "north"
 DEMAND_BUS = "south"
 _WEST_BUS = "west"
 _EAST_BUS = "east"
-# Four points on Dean Island, off the Marie Byrd Land coast of Antarctica, each at least
-# 5 km inside the coastline that OpenStreetMap draws, which is the map page's basemap.
+# Four points on Burke Island, off the Marie Byrd Land coast of Antarctica, each at least
+# 2 km inside the coastline that OpenStreetMap draws, which is the map page's basemap.
+# OpenStreetMap draws Burke Island with open sea on every side, so the map page shows a
+# whole island. It draws the other islands of that coast joined to the ice sheet.
 _POSITION_BY_BUS = {
-    GENERATION_BUS: (-127.988, -74.360),
-    _WEST_BUS: (-127.823, -74.485),
-    DEMAND_BUS: (-127.481, -74.583),
-    _EAST_BUS: (-127.363, -74.458),
+    GENERATION_BUS: (-105.025, -72.973),
+    _EAST_BUS: (-104.739, -73.108),
+    DEMAND_BUS: (-104.801, -73.193),
+    _WEST_BUS: (-105.056, -73.061),
 }
 
 _LINE_ENDS = (
-    (GENERATION_BUS, _WEST_BUS),
-    (_WEST_BUS, DEMAND_BUS),
-    (DEMAND_BUS, _EAST_BUS),
-    (_EAST_BUS, GENERATION_BUS),
+    (GENERATION_BUS, _EAST_BUS),
+    (_EAST_BUS, DEMAND_BUS),
+    (DEMAND_BUS, _WEST_BUS),
+    (_WEST_BUS, GENERATION_BUS),
 )
 # The ring gives the generators two paths to the load, so no line carries more than half
 # the load and no line binds.
