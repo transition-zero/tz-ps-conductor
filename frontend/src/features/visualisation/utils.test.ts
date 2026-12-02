@@ -5,6 +5,7 @@ import type {
 	GroupedSeries,
 	GroupedValues,
 	GroupKey,
+	MeasureDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { expect, test } from "vitest";
@@ -18,7 +19,11 @@ import {
 	chartView,
 	dataTable,
 	isCustomised,
+	readableMeasures,
+	readsResults,
+	shapeOf,
 	titleOf,
+	valueChoices,
 	valueQuery,
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
@@ -541,6 +546,56 @@ test("a series the answer did not split by sign is split for the chart, keeping 
 		negative: [0, -7],
 	});
 	expect(south?.entries[0]).toMatchObject({ values: [3, 0], negative: [0, 0] });
+});
+
+test("a formula reads results when it calls objective, and not when it calls only total_timestep_weight", () => {
+	// Act
+	const objective = readsResults("objective() / total_timestep_weight()", []);
+	const weight = readsResults("2 * total_timestep_weight()", []);
+
+	// Assert
+	expect([objective, weight]).toEqual([true, false]);
+});
+
+test("a formula calling a measure only its framework declares has that measure's shape", () => {
+	// Arrange
+	const heat = {
+		name: "heat_output",
+		arguments: ["components?"],
+		description: "Heat put out.",
+		unit: "MWh",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	};
+
+	// Act
+	const shape = shapeOf("heat_output()", [], [heat], new Set());
+
+	// Assert
+	expect(shape).toEqual({ components: true, time: true });
+});
+
+test("a framework's power built-in times an energy measure has a shape, its hours left to the server", () => {
+	// Arrange
+	const described = (name: string) => ({
+		name,
+		arguments: ["components?"],
+		description: name,
+		unit: "MW",
+		dimensions: ["components" as const, "time" as const],
+		component_types: null,
+	});
+
+	// Act
+	const shape = shapeOf(
+		"power_trace() * heat_output()",
+		[],
+		[described("power_trace"), described("heat_output")],
+		new Set(["power_trace"]),
+	);
+
+	// Assert
+	expect(shape).toEqual({ components: true, time: true });
 });
 
 const DESCRIPTIONS: ComponentTypeDescription[] = [
@@ -1296,4 +1351,43 @@ test("the caption says the end of a row leaving out only no value when another r
 
 	// Assert
 	expect(caption).toBe("Filtered to 1 carrier and all with any bus carrier");
+});
+
+const CONSTRUCTOR: MeasureDescription = {
+	name: "constructor",
+	arguments: ["components?"],
+	description: "A measure named like a property every object inherits.",
+	unit: "MWh",
+	dimensions: ["components"],
+	component_types: null,
+};
+
+test("a built-in named like an inherited property is readable and offered", () => {
+	// Arrange
+	const generator: ComponentTypeDescription = {
+		...getGetFrameworkComponentTypeResponseMock(),
+		component_type: "Generator",
+		fields: [],
+	};
+
+	// Act
+	const readable = readableMeasures([], [CONSTRUCTOR]);
+	const groups = valueChoices(
+		i18n,
+		{},
+		"Generator",
+		[generator],
+		readable,
+		new Set(["constructor"]),
+		[],
+		true,
+	);
+
+	// Assert
+	expect(readable).toEqual([CONSTRUCTOR]);
+	expect(
+		groups.flatMap(({ items }) =>
+			items.map(({ formula }) => formula.expression),
+		),
+	).toEqual(["constructor(Generator)"]);
 });

@@ -560,14 +560,14 @@ class Network:
         # Before the result check, so that a misspelt attribute is refused as a name.
         validate_expression_names(parsed, self._model)
         self._validate_results_are_held(parsed, values, expression)
-        return calculate_derived_value(parsed, values, self.framework_name)
+        return calculate_derived_value(parsed, values, self._model.framework)
 
     def _validate_results_are_held(
         self, parsed: Expression, values: ValueSource, expression: str
     ) -> None:
         if self._model.status is NetworkStatus.SUCCEEDED:
             return
-        if not has_result_reference(parsed, values):
+        if not has_result_reference(parsed, values, self._model.framework):
             return
         raise NetworkNotSolvedError(
             self.project_name,

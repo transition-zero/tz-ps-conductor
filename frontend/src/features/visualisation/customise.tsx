@@ -129,6 +129,7 @@ export interface CustomiseCatalogue {
 	referenced: readonly ComponentTypeDescription[];
 	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
+	builtIns: ReadonlySet<string>;
 }
 
 export interface CustomiseProps {
@@ -220,6 +221,7 @@ export function Customise(props: CustomiseProps) {
 			formula,
 			catalogue.descriptions,
 			catalogue.measures,
+			catalogue.builtIns,
 		) ?? {
 			label: formula.name,
 			formula,
@@ -457,6 +459,7 @@ function CustomiseOptions({
 		settings.componentType,
 		catalogue.descriptions,
 		catalogue.measures,
+		catalogue.builtIns,
 		network.derived_values ?? [],
 		solved,
 	);
@@ -493,6 +496,7 @@ function CustomiseOptions({
 					value.expression,
 					catalogue.descriptions,
 					catalogue.measures,
+					catalogue.builtIns,
 				)) ?? {
 				components: true,
 				time: answer?.varies_over_time ?? x === "time",

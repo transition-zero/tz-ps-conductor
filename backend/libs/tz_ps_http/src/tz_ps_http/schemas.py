@@ -19,7 +19,6 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -1555,14 +1554,6 @@ class MeasureQuery(BaseModel):
     group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
     filters: dict[str, list[str]] = {}
     over_time: bool = False
-
-    @field_validator("measures")
-    @classmethod
-    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
-        unknown = [name for name in measures if find_measure(name) is None]
-        if unknown:
-            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
-        return measures
 
 
 class MeasureRow(BaseModel):
