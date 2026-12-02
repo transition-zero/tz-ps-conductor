@@ -199,7 +199,7 @@ class NetworkSeriesRead:
                 found = connection.execute(
                     _build_summary_query(winner) + " LIMIT ? OFFSET ?", [limit, offset]
                 ).fetchall()
-                total = found[0][-1] if found else _count_summaries(connection, winner)
+                total = found[0][-1] if found else _read_summary_count(connection, winner)
         finally:
             self.discard()
         return SeriesSummaryPage(
@@ -379,7 +379,7 @@ def _build_summary_query(winner_clause: str) -> str:
     """
 
 
-def _count_summaries(connection: DuckDBPyConnection, winner_clause: str) -> int:
+def _read_summary_count(connection: DuckDBPyConnection, winner_clause: str) -> int:
     """For a page past the last series, which carries no row to read the count from."""
     counted = connection.execute(
         f"SELECT count(*) FROM ({_build_summary_query(winner_clause)})"
