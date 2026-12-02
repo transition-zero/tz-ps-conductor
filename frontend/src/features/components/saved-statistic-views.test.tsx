@@ -20,7 +20,7 @@ import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
-import { arrange, field, NETWORK } from "@/test/components";
+import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import {
 	renderWithRouter,
 	screen,
@@ -338,4 +338,137 @@ test("Save leaves out a chosen custom statistic the network, once read, does not
 			]?.[0]?.columns,
 		).toEqual(["bus"]),
 	);
+});
+
+const TECH_FIELDS: FieldDescription[] = [
+	field("base_tech", { value_type: "string", required: true, rank: 1 }),
+	field("flow_cap_max", { group: "capacity", rank: 2 }),
+	field("flow_cap", { group: "capacity", pairedInput: "flow_cap_max" }),
+];
+
+function arrangeTechs(outputs: ComponentOutputs) {
+	const network = arrange({
+		framework: "calliope",
+		types: CALLIOPE,
+		counts: { techs: 1 },
+		fields: { techs: TECH_FIELDS },
+		rows: {
+			techs: [
+				{
+					component_type: "Tech",
+					name: "T1",
+					base_tech: "supply",
+					flow_cap_max: 10,
+				} as ComponentBody,
+			],
+		},
+		outputs: { techs: outputs },
+		measures: { measures: [measure("curtailment", ["Tech"])], built_ins: [] },
+		resultsRunId: "run-1",
+	});
+	server.use(
+		getQueryRunMeasuresMockHandler(async ({ request }) => {
+			const body = (await request.json()) as MeasureQuery;
+			return runMeasures(body.measures ?? []);
+		}),
+		getGetNetworkDerivedValueResultsMockHandler(WIND_SHARE),
+	);
+	return network;
+}
+
+async function openTechs(columns: string[]) {
+	localStorage.setItem(
+		STORE,
+		JSON.stringify({
+			state: { views: { "calliope:techs": [{ name: "Mine", columns }] } },
+			version: 1,
+		}),
+	);
+	await useSavedViews.persist.rehydrate();
+	await renderWithRouter({ initialLocation: `${NETWORK}/components/techs` });
+	await screen.findByTestId(gridTestId.cell("T1", "name"));
+	return (await openMenu()).getByRole("menuitemcheckbox", { name: /^Mine/ });
+}
+
+const TECH_SOLVED: ComponentOutputs = {
+	status: "succeeded",
+	values: { T1: { flow_cap: 12 } },
+	series: {},
+};
+
+test("on a Calliope tech before a solve, a saved view of outputs cannot be picked, and says a solve shows them", async () => {
+	// Arrange
+	arrangeTechs({ status: "not_run", values: {}, series: {} });
+
+	// Act
+	const item = await openTechs(["base_tech", "flow_cap"]);
+
+	// Assert
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item).toHaveAccessibleDescription("Solve the network to see results.");
+});
+
+test("on a Calliope tech where the server keeps no run measures, a saved view of statistics says why", async () => {
+	// Arrange
+	arrangeTechs(TECH_SOLVED);
+	server.use(
+		getGetCapabilitiesMockHandler({
+			network_history: { is_available: true, reason: "configured", detail: "" },
+			run_measures: {
+				is_available: false,
+				reason: "storage-keeps-no-measures",
+				detail: "This storage keeps no run measures.",
+			},
+			network_files: {
+				is_available: true,
+				reason: "configured",
+				detail: "",
+				formats: [],
+			},
+			mcp_server: { is_available: false, reason: "configured", detail: "" },
+		}),
+	);
+
+	// Act
+	const item = await openTechs(["base_tech", "measure:curtailment"]);
+
+	// Assert
+	await waitFor(() =>
+		expect(item).toHaveAccessibleDescription(
+			"This storage keeps no run measures.",
+		),
+	);
+	expect(item).toHaveAttribute("aria-disabled", "true");
+});
+
+test("on a Calliope tech where the measures cannot be listed, a saved view of statistics says so", async () => {
+	// Arrange
+	arrangeTechs(TECH_SOLVED);
+	server.use(
+		getGetFrameworkMeasuresMockHandler(() => {
+			throw failed("The measures can't be listed.");
+		}),
+	);
+
+	// Act
+	const item = await openTechs(["base_tech", "measure:curtailment"]);
+
+	// Assert
+	await waitFor(() =>
+		expect(item).toHaveAccessibleDescription("Couldn't read the statistics."),
+	);
+	expect(item).toHaveAttribute("aria-disabled", "true");
+});
+
+test("on a Calliope tech a saved view of statistics says it is loading until the network at the rows' version is read", async () => {
+	// Arrange
+	const network = arrangeTechs(TECH_SOLVED);
+	server.use(networkAtRows(network, () => new Promise(() => {})));
+
+	// Act
+	const item = await openTechs(["base_tech", "measure:curtailment"]);
+
+	// Assert
+	expect(item).toHaveAttribute("aria-disabled", "true");
+	expect(item).toHaveAccessibleDescription("Loading…");
 });

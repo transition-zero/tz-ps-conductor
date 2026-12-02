@@ -148,7 +148,6 @@ export interface KnownStatistics {
 	custom: ReadonlySet<string> | undefined;
 }
 
-/** Whether statistic column `name` may still be offered, as `known` does not rule it out. */
 export const mayOffer = (name: string, known: KnownStatistics) =>
 	(statisticKind(name) === "measure" ? known.measures : known.custom)?.has(
 		name,

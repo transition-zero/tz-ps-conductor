@@ -96,8 +96,9 @@ export interface ListedColumns {
 
 // The columns a person chose for a type in this browser, else `defaults`; `pinned`
 // always shows. Choosing undefined goes back to the defaults. A revealed column shows
-// beside the defaults without storing them as a choice the person never made. The last
-// element is the choice as stored, undefined while there is none or it is set aside.
+// beside the defaults without storing them as a choice the person never made. The fourth
+// element is the choice as stored, undefined while there is none or it is set aside; the
+// fifth is the choice as stored, set aside or not.
 //
 // Given `listed`, a choice that names an output or statistic the table does not list,
 // and no listed input outside the identity columns, as Results and Statistics store, is
@@ -176,5 +177,5 @@ export function useColumnChoice(
 		() => new Set([...(shown ?? defaults), ...revealed, ...pinned]),
 		[shown, defaults, revealed, pinned],
 	);
-	return [withPinned, choose, reveal, shown] as const;
+	return [withPinned, choose, reveal, shown, visible] as const;
 }

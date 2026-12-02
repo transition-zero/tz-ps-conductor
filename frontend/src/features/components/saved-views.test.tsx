@@ -8,6 +8,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import {
+	act,
 	cleanup,
 	renderWithRouter,
 	screen,
@@ -1192,4 +1193,77 @@ test("a long saved name can be read in full where the menu cuts it short", async
 	expect(
 		within(renames).getByRole("menuitem", { name: `Rename ${name}` }),
 	).toHaveAttribute("title", name);
+});
+
+test("Delete from a submenu opened before another tab replaced that view deletes nothing, and says so", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Costs", columns: ["bus"] }] });
+	await open();
+	const menu = await openMenu();
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete view" }));
+	const views = await screen.findByRole("menu", { name: "Delete view" });
+	otherTab({
+		"pypsa:generators": [{ name: "Costs", columns: ["bus", "carrier"] }],
+	});
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
+
+	// Act
+	await userEvent.click(
+		within(views).getByRole("menuitem", { name: "Delete Costs" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("Costs no longer exists, so it was not deleted."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Costs", columns: ["bus", "carrier"] },
+	]);
+});
+
+test("Save on a version no solve wrote keeps the outputs of a Results choice the grid sets aside", async () => {
+	// Arrange
+	arrange({
+		fields: {
+			generators: [
+				...FIELDS,
+				field("p_nom_opt", { group: "capacity", pairedInput: "p_nom" }),
+			],
+		},
+		rows: { generators: ROWS },
+		outputs: { generators: NOT_SOLVED },
+	});
+	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom_opt"]));
+	await open();
+
+	// Act
+	await saveAs("Mine");
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]?.[0]?.columns).toContain("p_nom_opt"),
+	);
+});
+
+test("a long name of a saved view that cannot be picked can still be read in full", async () => {
+	// Arrange
+	const name = "Every retired column from the offshore wind review last year";
+	await store({ "pypsa:generators": [{ name, columns: ["retired_field"] }] });
+	await open();
+
+	// Act
+	const menu = await openMenu();
+
+	// Assert
+	const label = within(menu.getByRole("menuitemcheckbox", { name })).getByTitle(
+		name,
+	);
+	expect(label).toHaveClass("pointer-events-auto");
 });

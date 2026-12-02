@@ -182,6 +182,8 @@ const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
 const NO_COLUMNS: ReadonlySet<string> = new Set();
 
+const NO_VIEWS: readonly SavedView[] = [];
+
 interface OfferedView {
 	view: PickedView;
 	columns: ReadonlySet<string> | undefined;
@@ -724,7 +726,7 @@ export function ComponentsPageCard({
 		() => new Set(shownFields.map((each) => each.name)),
 		[shownFields],
 	);
-	const [visible, choose, reveal, chosen] = useColumnChoice(
+	const [visible, choose, reveal, chosen, storedChoice] = useColumnChoice(
 		framework,
 		type,
 		defaults,
@@ -893,8 +895,8 @@ export function ComponentsPageCard({
 			type,
 			named,
 			// A result is listed only on a solved version, and a statistic only once the
-			// statistics are read.
-			[...visible].filter((each) =>
+			// statistics are read; a choice set aside, as Results before a solve, is kept.
+			[...new Set([...(storedChoice ?? []), ...visible])].filter((each) =>
 				listedNames.has(each)
 					? true
 					: isStatisticName(each)
@@ -1641,7 +1643,7 @@ export function ComponentsPageCard({
 								<ViewPicker
 									matched={matchedViews}
 									entries={viewEntries}
-									saved={savedViews}
+									saved={description.data === undefined ? NO_VIEWS : savedViews}
 									disabled={!showsGrid}
 									onPick={pickView}
 									onSave={saveShown}

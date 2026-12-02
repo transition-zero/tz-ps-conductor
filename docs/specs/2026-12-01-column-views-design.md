@@ -103,7 +103,9 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   write in that `<framework>:<type>` scope stores what was read. Views a newer version of the app stored
   are read as none and never written over: a save warns that it was not saved. Storage
   the browser blocks refuses each write the same way.
-- **Save** stores the columns the grid shows and lists, Name aside; each output or other
+- **Save** stores the stored choice with the columns the grid shows, so a Results choice
+  set aside before a solve keeps its outputs, keeping those the grid lists, Name aside;
+  each output or other
   result column chosen though this version does not list it, as before a solve; and each
   statistic chosen, unless the statistics read says the type or network has none of
   that name. It says
@@ -112,8 +114,10 @@ columns" shows. It no longer shows outputs or statistics (decision 6).
   menu gives a built-in view, or "Custom", is refused. A name already used asks before
   it replaces that view: the dialog says so and its button reads Replace. Rename onto
   another view's name asks the same. A name the menu cuts short shows in full on hover,
-  and the Rename view and Delete view items are named "Rename <name>" and
-  "Delete <name>".
+  on a view that cannot be picked too, and the Rename view and Delete view items are
+  named "Rename <name>" and "Delete <name>". An open Rename view or Delete view submenu
+  keeps the views as it listed them on opening, so a view another tab changes meanwhile
+  is refused, not acted on in its new form.
 - **Every write decides on what storage holds now,** not on what the tab last rendered,
   as another tab may have written since. Replace writes only where the view it would
   replace is still the one the person was asked about; otherwise it asks again. A rename

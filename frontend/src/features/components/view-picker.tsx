@@ -72,6 +72,9 @@ export function ViewPicker({
 		serial: 0,
 	});
 	const [dialogOpen, setDialogOpen] = useState(false);
+	// The saved views as an open submenu lists them, so a view another tab changes
+	// meanwhile is refused rather than acted on in its new form.
+	const [listed, setListed] = useState(saved);
 	const openDialog = (renaming: SavedView | undefined) => {
 		setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
 		setDialogOpen(true);
@@ -104,7 +107,10 @@ export function ViewPicker({
 					aria-describedby={reason === undefined ? undefined : described}
 					className="flex-col items-start gap-0 data-disabled:opacity-100"
 				>
-					<span className="max-w-full truncate opacity-50" title={label}>
+					<span
+						className="pointer-events-auto max-w-full truncate opacity-50"
+						title={label}
+					>
 						{label}
 					</span>
 					{reason !== undefined && (
@@ -147,10 +153,14 @@ export function ViewPicker({
 		itemLabel: (name: string) => string,
 		act: (view: SavedView) => void,
 	) => (
-		<DropdownMenuSub>
+		<DropdownMenuSub
+			onOpenChange={(open) => {
+				if (open) setListed(saved);
+			}}
+		>
 			<DropdownMenuSubTrigger>{label}</DropdownMenuSubTrigger>
 			<DropdownMenuSubContent>
-				{saved.map((each) => (
+				{listed.map((each) => (
 					<DropdownMenuItem
 						key={each.name}
 						aria-label={itemLabel(each.name)}

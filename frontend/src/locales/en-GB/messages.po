@@ -484,11 +484,6 @@ msgstr "{0} MWh"
 msgid "{0} new"
 msgstr "{0} new"
 
-#. placeholder {0}: from.name
-#: src/features/components/use-saved-views.ts
-msgid "{0} no longer exists, so it was not renamed."
-msgstr "{0} no longer exists, so it was not renamed."
-
 #. placeholder {0}: field.name
 #. placeholder {1}: one.body.name
 #. placeholder {1}: row.body.name
@@ -1485,6 +1480,10 @@ msgstr "{name} isn't a .nc file. Drop only .nc files."
 #: src/features/components/use-saved-views.ts
 msgid "{name} no longer exists, so it was not deleted."
 msgstr "{name} no longer exists, so it was not deleted."
+
+#: src/features/components/use-saved-views.ts
+msgid "{name} no longer exists, so it was not renamed."
+msgstr "{name} no longer exists, so it was not renamed."
 
 #: src/features/runs/solve-form.tsx
 msgid "{name} now has a newer version, so nothing was solved."

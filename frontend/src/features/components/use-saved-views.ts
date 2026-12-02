@@ -221,8 +221,9 @@ export function renameView(
 	const views = fresh(key);
 	const source = views.find((each) => sameView(each, from));
 	if (source === undefined) {
+		const { name } = from;
 		toast.add({
-			title: t`${from.name} no longer exists, so it was not renamed.`,
+			title: t`${name} no longer exists, so it was not renamed.`,
 			type: "warning",
 		});
 		return undefined;
