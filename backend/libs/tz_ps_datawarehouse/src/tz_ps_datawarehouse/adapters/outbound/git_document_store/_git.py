@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
+from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
 
 from pydantic import ValidationError
@@ -1046,7 +1047,7 @@ def extract_series(
 def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
     """Every named entry of the commit, written to its destination by one git process.
 
-    One process for every entry, not one for them all: starting git costs about 14 ms
+    One process for them all, not one for every entry: starting git costs about 14 ms
     (#2625), and a split partition would pay that once for each of its files. The bytes
     go straight from the pipe to the file, so no blob is held in this process.
     """
@@ -1058,9 +1059,14 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
     listing = "".join(f"{commit_sha}:{name}\n" for name in names)
     command = _build_git_command(["cat-file", "--batch"])
     logger.debug("running git cat-file --batch for %d entries (cwd=%s)", len(names), root)
-    with subprocess.Popen(
-        command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE
-    ) as process:
+    # A file for stderr, not a pipe: nothing drains it until the last blob is read, and a
+    # git that traces would fill a pipe and stop before it answered.
+    with (
+        TemporaryFile() as errors,
+        subprocess.Popen(
+            command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
+        ) as process,
+    ):
         assert process.stdin is not None and process.stdout is not None
         writer = threading.Thread(
             target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
@@ -1076,7 +1082,8 @@ def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path])
             raise
         finally:
             writer.join()
-        stderr = process.stderr.read() if process.stderr is not None else b""
+        errors.seek(0)
+        stderr = errors.read()
     _raise_when_git_failed(["cat-file", "--batch"], process.returncode, stderr)
 
 

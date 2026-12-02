@@ -180,6 +180,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_carry impo
     SeriesCarryPlan,
     build_carry_plan,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    ParentSeriesLayout,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     PARSED_DOCUMENT_CACHE_BYTES,
 )
@@ -312,10 +315,9 @@ class _Save:
     path below the series directory. A series save carries every file that holds no
     changed series; every other save carries none and writes the lot."""
 
-    parent_files: frozenset[str] = frozenset()
-    """Every file below the parent commit's series directory. The mirror carries files by
-    name, so it must first prove it holds this exact set: a record the JSON adapter split
-    its own way can name a file that holds another group's rows."""
+    parent_layout: ParentSeriesLayout | None = None
+    """What the parent commit holds under its series directory. The mirror carries files
+    by name, so it must first prove it holds the same layout."""
 
     series_to_write: frozenset[SeriesIdentity] | None = None
     """Of the series this version keeps from its parent, the ones it writes again. None
@@ -648,16 +650,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _publish_version(self, key: NetworkKey, project: str, name: str, commit_sha: str) -> None:
         """Call under ``self._mirror.hold(key)``. The commit's own document and its own
         parquet, copied across. Reading the version instead would put every stored number
-        into Python to write a document the commit already holds."""
+        into Python to write a document the commit already holds.
+
+        The files are copied, never written again: a second write splits a group into a
+        different number of files, and a later save could then carry none of them.
+        """
         metadata = self._reads.read_commit_metadata(commit_sha)
         with TemporaryDirectory() as scratch:
-            mtime_ns = self._mirror.save_network(
+            mtime_ns = self._mirror.save_network_over_partitions(
                 key,
                 self._read_document_at_commit(name, commit_sha),
+                _git.extract_series(self._root, commit_sha, Path(scratch), self._limits),
                 created_at=self._reads.read_root_commit_date(commit_sha),
-                carried_from=_git.extract_series(
-                    self._root, commit_sha, Path(scratch), self._limits
-                ),
                 authoring_import_id=metadata.authoring_import_id,
                 run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
@@ -788,7 +792,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 committed.document,
                 committed.partitions,
                 save.carried_files,
-                save.parent_files,
+                save.parent_layout,
             )
             if self._holds_the_parent_of(key, save)
             else None
@@ -1204,10 +1208,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
                 carried_files=plan.build_carried_files(comparison.changed),
-                parent_files=frozenset(plan.blobs_by_file),
+                parent_layout=ParentSeriesLayout(
+                    frozenset(plan.blobs_by_file), plan.parent_lengths
+                ),
                 series_to_write=None
                 if plan.has_no_carried_file
-                else plan.build_series_to_write(plan.groups, comparison.changed),
+                else plan.build_series_to_write(comparison.changed),
             )
             written = self._write_version(key, save)
         _log_the_person_write(key, written)

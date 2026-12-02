@@ -112,7 +112,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
-from tz_ps_datawarehouse.adapters.outbound._series_files import build_document_group_plan
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    build_document_group_plan,
+    read_parquet_series_lengths,
+)
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -293,6 +296,24 @@ def _copy_run_values(path: Path, run_values: StoredObject | Path | None) -> str 
     return name
 
 
+@dataclass(frozen=True)
+class ParentSeriesLayout:
+    """What a commit holds under its series directory: every file name, and every parquet
+    series by the number of values it holds."""
+
+    files: frozenset[str]
+    series_lengths: Mapping[SeriesIdentity, int]
+
+    def is_held_by(self, document: Mapping[str, Any], file_names: AbstractSet[str]) -> bool:
+        """Whether a record holds this layout, so each file of a name holds the rows the
+        commit's file of that name holds. The series are compared as well as the names: a
+        record written under another inline limit holds a series in its document instead,
+        and its file of that name then has no row for it."""
+        return file_names == self.files and read_parquet_series_lengths(document) == (
+            self.series_lengths
+        )
+
+
 class JsonNetworkWarehouse(NetworkWarehouse):
     @property
     def keeps_history(self) -> bool:
@@ -460,19 +481,18 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         payload: dict[str, Any],
         partitions: StoredSeries,
         carried: Collection[str],
-        parent_files: AbstractSet[str],
+        parent_layout: ParentSeriesLayout | None,
     ) -> bool:
         """``document`` over ``partitions``, with ``carried`` taken from the files the
         record already holds. ``partitions`` holds every file the document names but
         those, so the two together are the whole version.
 
-        Answers False, having written nothing, when the record does not hold exactly the
-        files of ``parent_files``: the caller then publishes the whole version instead. A
-        name alone does not prove the rows, because a record this adapter wrote splits a
-        partition its own way, so a same-named file can hold another group's rows.
+        Answers False, having written nothing, when the record does not hold
+        ``parent_layout``: the caller then publishes the whole version instead.
         """
         held = self._build_stored_series(payload, path)
-        if {held.build_relative_name(file) for file in held.list_files()} != parent_files:
+        names = {held.build_relative_name(file) for file in held.list_files()}
+        if parent_layout is None or not parent_layout.is_held_by(payload.get("network", {}), names):
             return False
         created_at = StoredNetwork.parse_created_at(payload, path)
         fresh = build_fresh_series_name()

@@ -79,13 +79,6 @@ storage rules other packages can break.
   again** (`StoredNetwork.parse_created_at`, `_write_document_onto_held_partitions`). The
   mirror and the non-versioned replacement path each paid a second parse of the whole
   record for a creation date and a directory name.
-- **A series save carries each parent partition file that holds no changed series**
-  (`_series_carry.py`). `_Save.carried_files` and `_Save.series_to_write` must stay in
-  step: a file is carried by its blob sha, or the series in it are written again. Narrow
-  one without the other and the version names numbers that nothing holds.
-- **A write that carries part of a parent's files gives the mirror the same split**
-  (`save_network_over_carried_partitions`), which hard-links the carried files. Publishing
-  the commit's own files alone would leave the mirror holding only what the save wrote.
 - **A `delete()` that raises `NetworkNotFoundError` or `ProjectNotFoundError` deletes
   nothing,** not even a mirror file that git holds no ref for. The mirror itself is
   documented where it runs: `_json_mirror.py`, `_mirrored_series.py`,

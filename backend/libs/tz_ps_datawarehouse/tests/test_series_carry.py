@@ -71,7 +71,7 @@ class TestAPartitionTheChangeLeavesAlone:
         assert _file(LOAD) not in plan.build_files_to_extract({GAS})
 
     def test_its_series_are_not_written_again(self, plan: Any) -> None:
-        assert LOAD not in plan.build_series_to_write({GAS, WIND, LOAD}, {GAS})
+        assert LOAD not in plan.build_series_to_write({GAS})
 
     def test_the_partition_holding_the_change_is_written_again(self, plan: Any) -> None:
         assert _file(GAS) not in plan.build_carried_files({GAS})
@@ -98,7 +98,7 @@ class TestAPartitionSplitIntoFiles:
     def test_the_series_sharing_a_file_with_the_change_are_written_again(self, plan: Any) -> None:
         """A rewritten file must hold every series of its group, not only the changed
         one."""
-        written = plan.build_series_to_write({GAS, WIND}, {GAS})
+        written = plan.build_series_to_write({GAS})
 
         assert GAS in written
         assert (WIND in written) == (plan.groups[WIND] == plan.groups[GAS])

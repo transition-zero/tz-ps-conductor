@@ -509,17 +509,12 @@ class TestExtractingManyBlobsAtOnce:
         with pytest.raises(GitCommandError):
             _git.extract_blobs(repo, commit_sha, {"ghost.bin": tmp_path / "ghost.bin"})
 
-    def test_a_missing_entry_among_many_is_reported_rather_than_blocking(
-        self, repo: Path, tmp_path: Path
-    ) -> None:
-        """The request is larger than the pipe buffer, so git stops reading it while this
-        process reads the answers. A failed read must kill git, or the writer thread waits
-        for ever on a pipe that nothing drains."""
-        blob_sha = _git.write_object(repo, b"x" * 100)
-        entries = {f"part-{number}.bin": blob_sha for number in range(6_000)}
-        commit_sha = _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
-        destinations = {"ghost.bin": tmp_path / "ghost.bin"}
-        destinations.update({name: tmp_path / name for name in entries})
+    @staticmethod
+    def _extract_in_a_thread(
+        repo: Path, commit_sha: str, destinations: dict[str, Path]
+    ) -> list[BaseException]:
+        """``extract_blobs`` on a worker, so a test fails rather than hangs. It answers
+        what the call raised, which is empty when the call returned."""
         raised: list[BaseException] = []
 
         def _extract() -> None:
@@ -531,6 +526,21 @@ class TestExtractingManyBlobsAtOnce:
         worker = Thread(target=_extract, daemon=True)
         worker.start()
         worker.join(60)
-
         assert not worker.is_alive(), "extract_blobs did not return"
+        return raised
+
+    def test_a_missing_entry_among_many_is_reported_rather_than_blocking(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """The request is larger than the pipe buffer, so git stops reading it while this
+        process reads the answers. A failed read must kill git, or the writer thread waits
+        for ever on a pipe that nothing drains."""
+        blob_sha = _git.write_object(repo, b"x" * 100)
+        entries = {f"part-{number}.bin": blob_sha for number in range(6_000)}
+        commit_sha = _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
+        destinations = {"ghost.bin": tmp_path / "ghost.bin"}
+        destinations.update({name: tmp_path / name for name in entries})
+
+        raised = self._extract_in_a_thread(repo, commit_sha, destinations)
+
         assert isinstance(raised[0], GitCommandError)

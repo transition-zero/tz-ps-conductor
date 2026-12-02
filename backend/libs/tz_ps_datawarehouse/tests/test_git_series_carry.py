@@ -12,11 +12,18 @@ import numpy as np
 import pytest
 from tz_ps_datawarehouse import ComponentsChange, PutComponent, SeriesChange
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    encode_project_segment,
+    encode_segment,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
 )
 from tz_ps_models import (
     ComponentModel,
@@ -127,6 +134,13 @@ def networks(tmp_path: Path) -> GitJsonNetworkWarehouse:
     GitJsonProjectWarehouse(tmp_path, warehouse).create(ProjectModel(name=KEY.project))
     warehouse.add(_build_network(), "import")
     return warehouse
+
+
+@pytest.fixture()
+def several_parts_for_each_group(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The import writes a long group as several files; the real threshold is far above a
+    test network."""
+    monkeypatch.setattr("tz_ps_datawarehouse.adapters.outbound._series_view.PART_VALUE_COUNT", 200)
 
 
 @pytest.fixture()
@@ -322,6 +336,96 @@ class TestTheMirrorAfterACarryingSave:
 
         assert networks.get_series_index(KEY).series
         assert _read_values(networks, identity) == pytest.approx(tuple(values.tolist()))
+
+
+@pytest.mark.usefixtures("one_file_for_each_generator")
+class TestAMirrorRecordSplitAnotherWay:
+    """The mirror is where NON_VERSIONED reads, and a save carries files into it by name.
+    A record whose files are not the parent commit's holds other rows under those names,
+    so the save must write the whole version there instead.
+    """
+
+    @staticmethod
+    def _split_every_generator_file(root: Path) -> None:
+        """Each generator file of the record, as two files of half the rows. This is what
+        a second write of the same rows can leave behind, because DuckDB chooses for
+        itself how many files a group takes."""
+        import duckdb
+
+        for directory in _list_mirror_directories(root):
+            for file in sorted(directory.rglob("component_type=Generator/**/group_*.parquet")):
+                connection = duckdb.connect()
+                source = file.with_name("whole.parquet")
+                file.rename(source)
+                counted = connection.execute(
+                    f"SELECT count(*) FROM read_parquet('{source}')"
+                ).fetchone()
+                assert counted is not None
+                rows = int(counted[0])
+                for part, (offset, limit) in enumerate([(0, rows // 2), (rows // 2, rows)]):
+                    name = file.name.replace("_0.parquet", f"_{part}.parquet")
+                    connection.execute(
+                        f"COPY (SELECT * FROM read_parquet('{source}') "
+                        f"LIMIT {limit - offset} OFFSET {offset}) "
+                        f"TO '{file.with_name(name)}' (FORMAT PARQUET)"
+                    )
+                source.unlink()
+
+    def test_the_whole_version_reaches_the_record(self, tmp_path: Path, networks: Any) -> None:
+        before = {
+            SeriesIdentity("Generator", f"Generator-{number}", "p_max_pu"): _read_values(
+                networks, SeriesIdentity("Generator", f"Generator-{number}", "p_max_pu")
+            )
+            for number in range(1, GENERATOR_COUNT)
+        }
+        self._split_every_generator_file(tmp_path)
+
+        _change_one_generator(networks)
+
+        read_where_non_versioned_reads = JsonNetworkWarehouse(tmp_path).get_version(KEY).network
+        for identity, numbers in before.items():
+            component = read_where_non_versioned_reads.find_component(
+                ComponentModel(
+                    name=identity.component_name, component_type=identity.component_type
+                ).component_key
+            )
+            assert component is not None
+            assert tuple(component.parameters[0].values.tolist()) == pytest.approx(numbers)
+
+
+@pytest.mark.usefixtures("one_file_for_each_generator", "several_parts_for_each_group")
+class TestTheMirrorAfterAWholeRepublish:
+    """A republish copies the commit's files. Writing the rows again would split a group
+    into a different number of files, and no later save could carry any of them."""
+
+    def test_it_holds_every_file_the_commit_names(self, tmp_path: Path, networks: Any) -> None:
+        stale = networks.get_version(KEY).version.version_id
+        _, _, version = _change_one_generator(networks)
+        committed = set(_list_blobs(tmp_path, version))
+        assert [name for name in committed if name.endswith("_1.parquet")]
+        _mark_the_mirror_as_published_at(tmp_path, stale)
+
+        GitJsonNetworkWarehouse(tmp_path)
+
+        mirrored = {
+            f"{_git.SERIES_DIRECTORY}/{path.relative_to(directory).as_posix()}"
+            for directory in _list_mirror_directories(tmp_path)
+            for path in directory.rglob("*.parquet")
+        }
+        assert mirrored == committed
+
+
+def _mark_the_mirror_as_published_at(root: Path, version: VersionId) -> None:
+    """The marker a publish of ``version`` would leave, so the next warehouse finds the
+    record one version behind and publishes the current version whole."""
+    record = next(root.rglob("network.json"))
+    _git.record_mirror_publish(root, _build_mirror_ref(), record.stat().st_mtime_ns, str(version))
+
+
+def _build_mirror_ref() -> str:
+    return _git.build_network_mirror_ref(
+        encode_project_segment(KEY.project), encode_segment(KEY.name)
+    )
 
 
 def _list_mirror_directories(root: Path) -> list[Path]:

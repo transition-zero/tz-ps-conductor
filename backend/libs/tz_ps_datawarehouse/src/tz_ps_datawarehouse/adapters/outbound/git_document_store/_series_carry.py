@@ -6,7 +6,7 @@ The design is ``docs/specs/2026-12-02-series-save-writes-one-file-design.md``.
 from __future__ import annotations
 
 from collections.abc import Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from tz_ps_models import SeriesIdentity
@@ -34,6 +34,11 @@ class SeriesCarryPlan:
     groups: Mapping[SeriesIdentity, int]
     files_by_group: Mapping[_Pair, Mapping[int, tuple[str, ...]]]
     blobs_by_file: Mapping[str, str]
+    parent_lengths: Mapping[SeriesIdentity, int] = field(default_factory=dict)
+    """Each parquet series of the parent commit, by the number of values it holds. The
+    mirror must hold the same ones before it carries a file by name: a record written
+    under another inline limit holds one of them in its document instead, and its file of
+    that name then has no row for it."""
 
     @property
     def has_no_carried_file(self) -> bool:
@@ -55,13 +60,15 @@ class SeriesCarryPlan:
         return frozenset(wanted)
 
     def build_series_to_write(
-        self, held: Collection[SeriesIdentity], changed: Collection[SeriesIdentity]
+        self, changed: Collection[SeriesIdentity]
     ) -> frozenset[SeriesIdentity]:
         """Of the series the version keeps from its parent, those the save writes again:
         every series of a partition it writes whole, and every series sharing a file with
         a changed series."""
         rewritten = self._build_rewritten_groups(changed)
-        return frozenset(identity for identity in held if self._is_written(identity, rewritten))
+        return frozenset(
+            identity for identity in self.groups if self._is_written(identity, rewritten)
+        )
 
     def build_carried_files(self, changed: Collection[SeriesIdentity]) -> dict[str, str]:
         """The parent files the save keeps, each by its blob sha."""
@@ -116,7 +123,8 @@ def build_carry_plan(
     the partition to another file.
     """
     held = read_parquet_series_lengths(document)
-    parent_held = _build_lengths_by_partition(read_parquet_series_lengths(parent_document))
+    parent_lengths = read_parquet_series_lengths(parent_document)
+    parent_held = _build_lengths_by_partition(parent_lengths)
     files = _build_files_by_partition(parent_blobs)
     groups = build_group_plan(held)
     carryable = {}
@@ -131,7 +139,7 @@ def build_carry_plan(
         if not is_laid_out_in_groups(names, {groups[identity] for identity in kept}):
             continue
         carryable[pair] = _build_files_by_group(names)
-    return SeriesCarryPlan(groups, carryable, dict(parent_blobs))
+    return SeriesCarryPlan(groups, carryable, dict(parent_blobs), parent_lengths)
 
 
 def _has_a_change_to_the_series_set(
