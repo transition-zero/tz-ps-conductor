@@ -39,6 +39,7 @@ from tz_ps_conductor import (
     ProjectNotFoundError,
     VersionNotFoundError,
 )
+from tz_ps_conductor.component_edits import ComponentEdit, ComponentEditKind
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     get_import_executor,
@@ -49,8 +50,8 @@ from tz_ps_conductor.dependencies import (
 from tz_ps_conductor.network_file_formats import can_import_over_http
 from tz_ps_conductor.network_imports import NetworkImports
 from tz_ps_http.component_checks import (
+    list_numbers_json_cannot_carry,
     validate_component_name,
-    validate_component_numbers,
     validate_no_series,
 )
 from tz_ps_http.mcp.edit_tools import add_edit_tools
@@ -495,22 +496,33 @@ def build_mcp_server(settings: McpSettings) -> MCPServer:
         with raise_refusals_as_tool_errors():
             owner = Project.get(project)
             before = validate_current_version(owner, network, expected_version_id)
-            held = owner.get_network_without_series_values(network, version_id=before)
-            spellings = ComponentTypeSpellings.build_for_framework(held.framework_name)
-            for component in components:
-                declared = get_declared_type(spellings, component["type"])
-                name = component["name"]
-                attributes = component.get("attributes", {})
-                validate_component_name(name)
-                validate_no_series(attributes, f"{declared.name} {name!r}")
-                with validate_component_numbers(held, declared, name, attributes):
-                    held.add_component(declared.name, name, **attributes)
-            saved = held.save(
+            record = owner.get_network_record(network, version_id=before)
+            spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
+            edits = [_build_create(spellings, component) for component in components]
+            saved = owner.update_components_from_edits(
+                network,
+                edits,
                 title=f"add {len(components)} component(s)",
                 description=build_version_note(ctx),
                 expected_version_id=before,
             )
         return build_saved_version(owner.name, network, saved.version_id, before)
+
+    def _build_create(
+        spellings: ComponentTypeSpellings, component: ComponentToAdd
+    ) -> ComponentEdit:
+        declared = get_declared_type(spellings, component["type"])
+        name = component["name"]
+        attributes = component.get("attributes", {})
+        validate_component_name(name)
+        validate_no_series(attributes, f"{declared.name} {name!r}")
+        return ComponentEdit(
+            kind=ComponentEditKind.CREATE,
+            component_type=declared.name,
+            name=name,
+            attributes=attributes,
+            refused_attributes=tuple(list_numbers_json_cannot_carry(attributes)),
+        )
 
     @server.tool(annotations=REPLACES)
     def write_series(

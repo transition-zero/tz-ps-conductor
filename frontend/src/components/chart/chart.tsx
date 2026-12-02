@@ -47,8 +47,12 @@ import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
 /** Shares the store of a `ChartStoreContext` above it, so controls placed outside it drive it. */
-export function Chart({ onWindowChange, ...props }: ChartProps) {
-	const [own] = useState(createChartStore);
+export function Chart({
+	onWindowChange,
+	initialWindow = null,
+	...props
+}: ChartProps) {
+	const [own] = useState(() => createChartStore(initialWindow));
 	const store = useContext(ChartStoreContext) ?? own;
 	useEffect(
 		() =>
@@ -99,6 +103,7 @@ function ChartLayout({
 	onHover,
 	timeWindowControl = true,
 	zeroRows = false,
+	caption,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -113,6 +118,7 @@ function ChartLayout({
 	const pie = type === "pie";
 	const ownTimeWindow = timeWindowControl && positions.kind === "time";
 	const snapshots = positions.kind === "time" ? positions.snapshots : undefined;
+	const stripRow = snapshots && (silhouette || caption || timeWindow);
 	// Without the period, a snapshot no position starts is labelled "".
 	const labels = useMemo(() => {
 		if (period || !snapshots) return period ?? [];
@@ -430,7 +436,12 @@ function ChartLayout({
 								<OverflowTooltip
 									text={facet.title}
 									focusable
-									render={<span className="truncate font-medium text-sm" />}
+									render={
+										<span
+											data-export-text
+											className="truncate font-medium text-sm"
+										/>
+									}
 								/>
 								{draw(facet, index)}
 							</div>
@@ -459,29 +470,34 @@ function ChartLayout({
 				drawn[0] && draw(drawn[0], 0)
 			)}
 			{facets && facets.total > facets.panels.length && (
-				<span className="text-muted-foreground text-xs">
+				<span data-export-text className="text-muted-foreground text-xs">
 					{t`Showing ${shown} of ${of} · open full view for all`}
 				</span>
 			)}
-			{snapshots && (silhouette || timeWindow) && (
-				<div className="flex items-center gap-3">
-					{silhouette && (
-						<ChartOverviewStrip labels={labels} silhouette={silhouette} />
+			{snapshots && silhouette && (
+				<div className="flex">
+					<ChartOverviewStrip labels={labels} silhouette={silhouette} />
+				</div>
+			)}
+			{stripRow && (
+				// Fixed height, so Reset zoom appearing mid-drag cannot move the strip.
+				<div className="flex h-6 min-w-0 items-center gap-3 text-muted-foreground text-xs">
+					<p className="min-w-0 flex-1 truncate" title={caption}>
+						{caption}
+					</p>
+					{timeWindow && (
+						<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
+							{t`Reset zoom`}
+						</Button>
 					)}
-					{/* A fixed slot, so Reset zoom appearing mid-drag cannot narrow the strip. */}
-					<div
-						data-slot="chart-reset-zoom"
-						className="ms-auto flex w-22 shrink-0 justify-end"
-					>
-						{timeWindow && (
-							<Button variant="ghost" size="xs" onClick={() => zoom(null)}>
-								{t`Reset zoom`}
-							</Button>
-						)}
-					</div>
 				</div>
 			)}
 			{(facets || !pie) && legend}
+			{caption && !stripRow && (
+				<p className="truncate text-muted-foreground text-xs" title={caption}>
+					{caption}
+				</p>
+			)}
 		</div>
 	);
 }

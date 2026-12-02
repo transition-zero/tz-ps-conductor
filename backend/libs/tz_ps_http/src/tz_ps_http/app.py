@@ -44,6 +44,7 @@ from tz_ps_models import (
     InvalidSnapshotWeightingsError,
     InvalidSolveParamsError,
     MethodNotApplicableError,
+    UnknownAttributeError,
     UnknownComponentTypeError,
     UnknownFrameworkError,
     UnknownMethodError,
@@ -77,7 +78,6 @@ from tz_ps_conductor import (
     InvalidComponentAttributesError,
     LastVersionError,
     MalformedSeriesChangeError,
-    MapNotSupportedError,
     NetworkNotFoundError,
     ProjectMismatchError,
     ProjectNotFoundError,
@@ -118,6 +118,7 @@ from tz_ps_conductor.telemetry import (
 )
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
+from tz_ps_http.cross_site import CrossSiteMiddleware, CrossSitePolicy, Refusal, RefusalKind
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
@@ -620,7 +621,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     MalformedSeriesChangeError: Problem(422, "malformed-series-change", "Malformed series change"),
     UnknownComponentTypeError: Problem(422, "unknown-component-type", "Unknown component type"),
-    MapNotSupportedError: Problem(422, "map-not-supported", "Network has no map"),
+    UnknownAttributeError: Problem(422, "unknown-attribute", "Unknown attribute"),
     # The body was well formed and the network it would make is not: a value whose
     # kind or length the framework refuses, a curve it cannot build a model from, or a
     # required reference naming nothing. Reported per value, so all share one type.
@@ -730,6 +731,15 @@ _PROBLEM_BY_STATUS = {
     404: Problem(404, "not-found", "Not found"),
     405: Problem(405, "method-not-allowed", "Method not allowed"),
 }
+
+_PROBLEM_BY_REFUSAL = {
+    RefusalKind.MISDIRECTED: Problem(421, "misdirected-request", "Misdirected request"),
+    RefusalKind.CROSS_SITE: Problem(403, "cross-site-request", "Cross-site request"),
+}
+
+
+def _build_refusal_response(request: Request, refusal: Refusal) -> JSONResponse:
+    return _PROBLEM_BY_REFUSAL[refusal.kind].respond(request, refusal.detail)
 
 
 def _find_problem(error: Exception) -> Problem | None:
@@ -908,11 +918,12 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-conductor serve`` has put its flags in place.
-    ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds them from the
-    config when ``mcp`` is absent."""
+    """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
+    module-level ``app`` is built at import, before ``tz-ps-conductor serve`` has put its
+    flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
+    them from the config when ``mcp`` is absent."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -926,6 +937,10 @@ def build_app(
         telemetry={"auto_configure": False},
     )
     app.add_middleware(GZipMiddleware, compresslevel=_GZIP_LEVEL)
+    # Added before CorrelationIdMiddleware so it runs inside it: a refusal is a problem
+    # document, whose instance is the request's id.
+    if cross_site is not None:
+        app.add_middleware(CrossSiteMiddleware, policy=cross_site, refuse=_build_refusal_response)
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
         app.add_middleware(

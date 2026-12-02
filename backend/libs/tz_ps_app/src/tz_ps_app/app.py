@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Sequence
 from importlib.resources import files
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import override
 
 from fastapi import FastAPI
@@ -12,6 +12,7 @@ from starlette.routing import Match, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
+from tz_ps_http.cross_site import CrossSitePolicy
 from tz_ps_http.routes import API_PREFIX
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
@@ -19,11 +20,22 @@ _NO_CACHE = {"Cache-Control": "no-cache"}
 
 _Endpoint = Callable[[Request], Awaitable[Response]]
 
+# On Windows, Python guesses a type from the registry, which can map these to text/plain;
+# a browser then refuses a module script or a stylesheet.
+_MEDIA_TYPE_BY_SUFFIX = {
+    ".js": "text/javascript; charset=utf-8",
+    ".mjs": "text/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+}
+
 
 class _ImmutableStaticFiles(StaticFiles):
     async def get_response(self, path: str, scope: Scope) -> Response:
         response = await super().get_response(path, scope)
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        media_type = _MEDIA_TYPE_BY_SUFFIX.get(PurePosixPath(path).suffix)
+        if media_type is not None and response.status_code == 200:
+            response.headers["Content-Type"] = media_type
         return response
 
 
@@ -40,9 +52,15 @@ class _FrontendRoute(Route):
 
 
 def build_app(
-    *, static_dir: Path | None = None, allowed_origins: Sequence[str] = (), serves_mcp: bool = False
+    *,
+    static_dir: Path | None = None,
+    allowed_origins: Sequence[str] = (),
+    serves_mcp: bool = False,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    app = build_api_app(allowed_origins=allowed_origins, serves_mcp=serves_mcp)
+    app = build_api_app(
+        allowed_origins=allowed_origins, serves_mcp=serves_mcp, cross_site=cross_site
+    )
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))

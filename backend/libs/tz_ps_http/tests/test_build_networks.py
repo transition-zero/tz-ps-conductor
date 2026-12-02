@@ -502,3 +502,42 @@ class _HeldImports:
     def submit_import(self, import_id: str) -> None: ...
 
     def cancel_import(self, import_id: str) -> None: ...
+
+
+def test_add_components_answers_the_first_component_it_cannot_add(
+    call_tool: CallTool, mcp_settings: McpSettings
+) -> None:
+    """A number JSON cannot carry rides on its own component's edit, so an earlier
+    component's refusal reaches the caller first."""
+    # Arrange
+    _create_network(call_tool)
+    _edit(
+        call_tool,
+        "add_components",
+        {
+            "project": "iberia",
+            "network": "zonal",
+            "components": [{"type": "Bus", "name": "madrid", "attributes": {"v_nom": 220.0}}],
+        },
+    )
+
+    current = Project.get("iberia").get_network_record("zonal").version.version_id
+
+    # Act
+    refusal = _call_without_json(
+        mcp_settings,
+        "add_components",
+        {
+            "project": "iberia",
+            "network": "zonal",
+            "components": [
+                {"type": "Bus", "name": "madrid", "attributes": {"v_nom": 400.0}},
+                {"type": "Bus", "name": "bilbao", "attributes": {"v_nom": math.inf}},
+            ],
+            "expected_version_id": str(current),
+        },
+    )
+
+    # Assert
+    assert "madrid" in refusal
+    assert "finite" not in refusal

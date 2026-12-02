@@ -7,7 +7,6 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
-	getGetNetworkMapMockHandler,
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getGetNetworkSeriesIndexMockHandler,
@@ -44,7 +43,9 @@ import {
 	rightClick,
 } from "@/test/maplibre";
 import {
+	buildColumnsBody,
 	field,
+	mapHandlers,
 	NETWORK,
 	networkMap,
 	openMap,
@@ -175,7 +176,7 @@ let listed: URL[] = [];
 beforeEach(() => {
 	listed = serveNetwork({ fields: FIELDS, rows: ROWS, ports: PORTS });
 	server.use(
-		getGetNetworkMapMockHandler(({ request }) => ({
+		...mapHandlers(({ request }) => ({
 			...MAP,
 			version_id: new URL(request.url).searchParams.get("version") ?? "v2",
 		})),
@@ -872,7 +873,7 @@ test("a tab chosen after a selection stays until the selection changes", async (
 
 test("Select bus on one of the buses at a spot in Split selects it in the table, not the inspector", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	const { router } = await openSplit();
 	await screen.findByRole("grid", { name: "Buses" });
 	click("buses", named("buses", "Twin A"));
@@ -896,7 +897,7 @@ test("Select bus on one of the buses at a spot in Split selects it in the table,
 
 test("the name of a line between buses at one spot flies the map to that spot", async () => {
 	// Arrange
-	server.use(getGetNetworkMapMockHandler(TWINS));
+	server.use(...mapHandlers(TWINS));
 	await openSplit();
 	await userEvent.click(tab(/^Lines/));
 
@@ -930,7 +931,7 @@ test("a field held as a series reads its step count, as on the Components page",
 
 	// Assert
 	expect(
-		within(await row("Generators", "wind")).getByText("Series · 8,760 steps"),
+		within(await row("Generators", "wind")).getByText("8,760 steps"),
 	).toBeInTheDocument();
 });
 
@@ -1306,7 +1307,7 @@ test("a filter on a bus the next version drops is gone", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1351,7 +1352,7 @@ test("the chip holds a long bus name in full for assistive technology", async ()
 	expect(chipOf().getByTitle("North bus")).toBeInTheDocument();
 });
 
-test("an empty tab under the filter names the bus", async () => {
+test("an empty tab under the filter keeps its headers with Add a row under them", async () => {
 	// Arrange
 	await openMap();
 	await showNorthInTable();
@@ -1360,7 +1361,28 @@ test("an empty tab under the filter names the bus", async () => {
 	await userEvent.click(tab(/^Loads/));
 
 	// Assert
-	expect(await screen.findByText("No loads at North bus.")).toBeInTheDocument();
+	const table = within(screen.getByRole("region", { name: "Component table" }));
+	expect(
+		await table.findByRole("columnheader", { name: /^name/ }),
+	).toBeVisible();
+	expect(await table.findByRole("button", { name: "Add a row" })).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
+});
+
+test("an empty tab on an earlier version shows no empty message", async () => {
+	// Arrange
+	await openMap(`${NETWORK}/versions/v1/map`);
+	await showNorthInTable();
+
+	// Act
+	await userEvent.click(tab(/^Loads/));
+
+	// Assert
+	const table = within(screen.getByRole("region", { name: "Component table" }));
+	expect(
+		await table.findByRole("columnheader", { name: /^name/ }),
+	).toBeVisible();
+	expect(table.queryByText(/^No /)).toBeNull();
 });
 
 test("Select bus outside the filter clears it", async () => {
@@ -1419,7 +1441,7 @@ test("a filter dropped with its bus does not come back with it", async () => {
 				framework: "pypsa",
 			}),
 		),
-		getGetNetworkMapMockHandler(({ request }) => {
+		...mapHandlers(({ request }) => {
 			const version = new URL(request.url).searchParams.get("version");
 			return version === "v3"
 				? {
@@ -1656,6 +1678,7 @@ describe("the draft", () => {
 
 		// Assert
 		expect(screen.queryByRole("textbox")).toBeNull();
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
 	});
 
 	test("a value edited in Full view is saved from its bar", async () => {
@@ -1736,11 +1759,18 @@ describe("the draft", () => {
 					framework: "pypsa",
 				}),
 			),
-			getGetNetworkMapMockHandler(async ({ request }) => {
-				const version = new URL(request.url).searchParams.get("version");
-				if (version === "v3") await held;
-				return { ...MAP, version_id: version ?? "v2" };
-			}),
+			http.get(
+				"*/projects/:project/networks/:name/components\\:columns",
+				async ({ request }) => {
+					const url = new URL(request.url);
+					const version = url.searchParams.get("version");
+					if (version === "v3") await held;
+					return HttpResponse.json({
+						...buildColumnsBody(MAP, url),
+						version_id: version ?? "v2",
+					});
+				},
+			),
 		);
 		const { queryClient } = await openSplit();
 		await userEvent.click(tab(/^Lines/));
@@ -2167,6 +2197,67 @@ describe("the draft", () => {
 		expect(power.querySelector("[data-drafted]")).toBeNull();
 	});
 
+	test("the Split table ends in Add a row, which adds a row to the draft and focuses its name", async () => {
+		// Arrange
+		await openSplit();
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		await act(() => draftsSettled());
+		expect(
+			await storedInIndexedDb(
+				"conductor",
+				DRAFT_STORE,
+				draftKey("gb", "zonal"),
+			),
+		).toMatchObject({
+			entries: [{ op: "create", type: "generators", name: "New generator 1" }],
+		});
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
+	});
+
+	test("Add a row under a bus filter clears the filter so the new row shows", async () => {
+		// Arrange
+		await openMap();
+		rightClick("buses", named("buses", "North"));
+		await userEvent.click(
+			within(await screen.findByRole("menu")).getByRole("menuitem", {
+				name: "Show in table",
+			}),
+		);
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+		expect(chipOf().getByText("North bus")).toBeInTheDocument();
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Add a row" }));
+
+		// Assert
+		expect(await cell("New generator 1", "name")).toBeInTheDocument();
+		expect(screen.queryByText("North bus")).toBeNull();
+		await waitFor(async () =>
+			expect(await cell("New generator 1", "name")).toHaveFocus(),
+		);
+	});
+
+	test("an earlier version's table has no Add a row", async () => {
+		// Arrange
+		await openSplit(`${NETWORK}/versions/v1/map`);
+
+		// Act
+		await userEvent.click(tab(/^Generators/));
+		await cell("wind", "name");
+
+		// Assert
+		expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+	});
+
 	test("an earlier version's table edits nothing", async () => {
 		// Arrange
 		await openSplit(`${NETWORK}/versions/v1/map`);
@@ -2192,7 +2283,7 @@ describe("the draft", () => {
 			},
 		]);
 		server.use(
-			getGetNetworkMapMockHandler(
+			...mapHandlers(
 				networkMap({
 					buses: [
 						{ name: "North", x: 10, y: 54 },

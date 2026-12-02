@@ -28,6 +28,7 @@ from tz_ps_conductor import (
     VersionNotFoundError,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_conductor.errors import ComponentEditRefusedError
 from tz_ps_http.correlation import build_request_note
 from tz_ps_http.errors import HttpError
 from tz_ps_http.mcp.errors import McpError, StaleVersionError
@@ -82,7 +83,11 @@ def build_saved_version(
 
 
 def build_version_note(ctx: Context) -> str:
-    request = ctx.request_context.request
+    try:
+        request = ctx.request_context.request
+    except ValueError:
+        # A tool called outside a request, which FastMCP allows, carries no note either.
+        return ""
     # An in-memory client sends no HTTP request, so its versions carry no note.
     return build_request_note(request) if isinstance(request, Request) else ""
 
@@ -118,6 +123,8 @@ def raise_refusals_as_tool_errors() -> Iterator[None]:
 
 
 def _raise_tool_error(failure: Exception) -> NoReturn:
+    if isinstance(failure, ComponentEditRefusedError):
+        _raise_tool_error(failure.cause)
     if isinstance(failure, VersionConflictError) and failure.expected_import_id is None:
         raise ToolError(
             str(StaleVersionError(failure.key.name, str(failure.expected), str(failure.found)))

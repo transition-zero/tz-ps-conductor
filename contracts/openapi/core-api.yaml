@@ -1509,21 +1509,22 @@ components:
     ValueQuery:
       type: object
       additionalProperties: false
-      required: [expression]
       description: |
         A formula, and how to group it. Components combine first, inside each time
         step; time reduces second. A key in `group_by` is `time`, `component` (the
         component's name), `component_type`, or an attribute every matched
         component type holds as one text or yes/no value, such as `carrier` or
-        `bus`, read as text. A component that holds none groups under its default,
-        or under null where there is none.
+        `bus`, or one step through a reference, such as `bus.country`, read as
+        text. A component that holds none groups under its default, or under null
+        where there is none.
       properties:
         expression:
           type: string
           minLength: 1
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
-            `supply(Generator)`.
+            `supply(Generator)`. Required, but for `aggregate: count` with a
+            `filter`, which then counts the filter's components.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -1534,9 +1535,13 @@ components:
             only on a formula that varies over time. Empty answers one number.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
           default: sum
-          description: How the components of one group combine inside each time step.
+          description: >-
+            How the components of one group combine inside each time step. `count`
+            instead answers one count per group over the whole horizon, with `unit`
+            null: a component of the formula counts once if it holds a value in any
+            time step. It takes no `time` key, window, `over_time` or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}
@@ -1567,6 +1572,64 @@ components:
           description: >-
             With `aggregate: sum`, answer the positive and the negative
             contributions apart, summed inside each time step before time reduces.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          default: null
+          description: >-
+            Keeps only the components of one type its conditions match. Every
+            reference the formula makes to that type reads only those, beside any
+            selection it holds, but for a reference that names one component, such
+            as `Generator["g1"]`, which stays a single value.
+
+    ValueFilter:
+      type: object
+      additionalProperties: false
+      required: [component_type]
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: The type the conditions describe, which the formula must read.
+        match:
+          type: string
+          enum: [all, any]
+          default: all
+          description: >-
+            `all` keeps a component that meets every condition, `any` one that meets
+            at least one.
+        conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: Empty keeps every component of the type.
+
+    FilterCondition:
+      type: object
+      additionalProperties: false
+      required: [key, operator, values]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: >-
+            An input attribute that holds one value, or one step through a
+            reference, such as `bus.country`.
+        operator:
+          type: string
+          enum: [in, not in, '>', '>=', '<', '<=', '=', '!=']
+          description: >-
+            `in` or `not in` for a text or yes/no key; `not in` also keeps a component
+            that holds no value. A comparison for a number key, which keeps only
+            components that hold a value.
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: >-
+            Spelt as a group key's `values` are, so null is the group of components
+            that hold no value: `in` keeps them and `not in` drops them. A comparison
+            holds exactly one number, written as text (`"100"`).
 
     TimeWindow:
       type: object
@@ -1639,7 +1702,7 @@ components:
           description: The component types the formula's components are of, sorted.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
         time:
           oneOf:
             - $ref: '#/components/schemas/ReducedTime'
@@ -1840,6 +1903,90 @@ components:
           description: >-
             The version to read, so the file holds what a page showing that version
             shows, whatever was saved since.
+    SeriesAggregate:
+      type: string
+      enum: [mean, min, max]
+      description: One number worked out from every value of one series.
+    ColumnValue:
+      description: >-
+        One entry of a column, for the component at the same position in `name`.
+
+
+        A number, a string or a boolean is the component's own stored value, read as that
+        attribute's own value type. The strings `Series` and `Curve` say that the component
+        holds the attribute as a series or as a curve, which a column carries neither of:
+        `aggregate` answers a number worked out from a series, and
+        `GET /projects/{project}/networks/{name}/components` answers a curve's own
+        breakpoints. The strings `Infinity`, `-Infinity` and `NaN` spell a number JSON
+        cannot carry, as `ExtendedFloat` does.
+
+
+        A null says that the component holds no value of the attribute, or holds one whose
+        type is not the attribute's.
+      oneOf:
+        - {type: number}
+        - {type: string}
+        - {type: boolean}
+        - {type: 'null'}
+
+    ComponentTypeColumns:
+      type: object
+      required: [name, columns, total]
+      properties:
+        name:
+          type: array
+          items: {type: string}
+          description: >-
+            The name of each component of this type's page, in code-point order. Every
+            column of the section holds one entry for each of these, in this order.
+        columns:
+          type: object
+          description: >-
+            One column for each attribute asked for of this type, and one for each used
+            port of a port family asked for, keyed by the attribute's own name.
+          additionalProperties:
+            type: array
+            items: {$ref: '#/components/schemas/ColumnValue'}
+        total:
+          type: integer
+          minimum: 0
+          description: How many components the type holds, before `offset` and `limit`.
+    ComponentColumns:
+      type: object
+      required: [version_id, types, limit, offset]
+      properties:
+        version_id:
+          type: string
+          description: The version the columns were read at, as the `ETag` digests it.
+        types:
+          type: object
+          description: One section for each url token the request named.
+          additionalProperties: {$ref: '#/components/schemas/ComponentTypeColumns'}
+        limit:
+          oneOf:
+            - type: integer
+            - type: 'null'
+          description: The limit the request named, or null for no limit.
+        offset:
+          type: integer
+          minimum: 0
+          description: The offset the request named.
+        aggregates:
+          type: object
+          description: >-
+            Keyed aggregate, then url token, then attribute, then component name. A value
+            that is not a finite number is null, and a series the version does not hold is
+            absent. Left out where the request asked for no aggregate.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: object
+              additionalProperties:
+                type: object
+                additionalProperties:
+                  oneOf:
+                    - type: number
+                    - type: 'null'
     NetworkSeriesIndex:
       type: object
       required: [version_id, series]
@@ -2405,137 +2552,6 @@ components:
           type: string
           minLength: 1
           description: A name other than the component's own renames it. A `null` is refused.
-
-    MapNumbers:
-      type: array
-      items: {type: [number, 'null']}
-      description: >-
-        One number per component; null where the value is unset or not a finite
-        number.
-
-    MapTexts:
-      type: array
-      items: {type: [string, 'null']}
-      description: >-
-        One text per component; null where the value is not a string. An unconnected
-        `bus0` or `bus1` is `""`.
-
-    MapNames:
-      type: array
-      items: {type: string}
-
-    MapBuses:
-      type: object
-      required: [name, x, y, carrier, v_nom]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        x:
-          $ref: '#/components/schemas/MapNumbers'
-          description: Longitude.
-        y:
-          $ref: '#/components/schemas/MapNumbers'
-          description: Latitude.
-        carrier: {$ref: '#/components/schemas/MapTexts'}
-        v_nom: {$ref: '#/components/schemas/MapNumbers'}
-
-    MapLines:
-      type: object
-      required: [name, bus0, bus1, s_nom, length]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus0: {$ref: '#/components/schemas/MapTexts'}
-        bus1: {$ref: '#/components/schemas/MapTexts'}
-        s_nom: {$ref: '#/components/schemas/MapNumbers'}
-        length: {$ref: '#/components/schemas/MapNumbers'}
-
-    MapTransformers:
-      type: object
-      required: [name, bus0, bus1, s_nom]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus0: {$ref: '#/components/schemas/MapTexts'}
-        bus1: {$ref: '#/components/schemas/MapTexts'}
-        s_nom: {$ref: '#/components/schemas/MapNumbers'}
-
-    MapLinks:
-      type: object
-      required: [name, bus0, bus1, carrier, p_nom, ports]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus0: {$ref: '#/components/schemas/MapTexts'}
-        bus1: {$ref: '#/components/schemas/MapTexts'}
-        carrier: {$ref: '#/components/schemas/MapTexts'}
-        p_nom: {$ref: '#/components/schemas/MapNumbers'}
-        ports:
-          type: object
-          description: >-
-            A column for each port beyond `bus1` that any link connects, keyed `bus2`
-            and on, null for a link that does not connect it.
-          additionalProperties: {$ref: '#/components/schemas/MapTexts'}
-
-    MapUnits:
-      type: object
-      description: Generators or storage units.
-      required: [name, bus, carrier, p_nom]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus: {$ref: '#/components/schemas/MapTexts'}
-        carrier: {$ref: '#/components/schemas/MapTexts'}
-        p_nom: {$ref: '#/components/schemas/MapNumbers'}
-
-    MapLoads:
-      type: object
-      required: [name, bus, p_set]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus: {$ref: '#/components/schemas/MapTexts'}
-        p_set:
-          $ref: '#/components/schemas/MapNumbers'
-          description: The mean of the load's `p_set` series, or its static value.
-
-    MapStores:
-      type: object
-      required: [name, bus, carrier, e_nom]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        bus: {$ref: '#/components/schemas/MapTexts'}
-        carrier: {$ref: '#/components/schemas/MapTexts'}
-        e_nom: {$ref: '#/components/schemas/MapNumbers'}
-
-    MapCarriers:
-      type: object
-      required: [name, color, nice_name]
-      properties:
-        name: {$ref: '#/components/schemas/MapNames'}
-        color: {$ref: '#/components/schemas/MapTexts'}
-        nice_name: {$ref: '#/components/schemas/MapTexts'}
-
-    NetworkMap:
-      type: object
-      required:
-        - version_id
-        - buses
-        - lines
-        - transformers
-        - links
-        - generators
-        - loads
-        - storage_units
-        - stores
-        - carriers
-      properties:
-        version_id:
-          type: string
-          description: The version the map was read from.
-        buses: {$ref: '#/components/schemas/MapBuses'}
-        lines: {$ref: '#/components/schemas/MapLines'}
-        transformers: {$ref: '#/components/schemas/MapTransformers'}
-        links: {$ref: '#/components/schemas/MapLinks'}
-        generators: {$ref: '#/components/schemas/MapUnits'}
-        loads: {$ref: '#/components/schemas/MapLoads'}
-        storage_units: {$ref: '#/components/schemas/MapUnits'}
-        stores: {$ref: '#/components/schemas/MapStores'}
-        carriers: {$ref: '#/components/schemas/MapCarriers'}
 
     ComponentPage:
       type: object
@@ -6283,7 +6299,8 @@ paths:
             The expression language refuses the formula
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
-            components do not hold or `time` on a value that does not vary over time,
+            components do not hold, `time` on a value that does not vary over time,
+            or a filter condition its key's type refuses,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:
@@ -6451,6 +6468,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -6641,6 +6666,14 @@ paths:
           description: The series held, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -6790,6 +6823,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
@@ -7909,59 +7950,147 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
-  /projects/{project}/networks/{name}/map:
+  /projects/{project}/networks/{name}/components:columns:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
       - $ref: '#/components/parameters/NetworkName'
     get:
-      tags: [networks]
-      operationId: get_network_map
-      summary: Read what a geographic map of the network draws.
+      tags: [components]
+      operationId: get_component_columns
+      summary: Read chosen attributes of chosen component types as columns.
       description: |
-        Every bus, line, transformer, link, generator, load, storage unit, store and
-        carrier, with the attributes a map draws and hovers, in one read. Each section
-        is keyed by url token, as in `Network.component_counts`, and holds one column
-        per attribute, named as the attributes of
-        `GET /frameworks/{framework}/component-types/{type}`, with one entry per
-        component, by name in code-point order. A number column answers null for a
-        value that is not a finite number, and a text column for one that is not a
-        string. A type the network holds none of has empty columns.
+        The attributes `attribute` names, of each component type `type` names, each as a
+        column holding one entry per component, in the order of that type's `name`, which
+        is code-point order. One read answers every type a caller draws, so the stored
+        document is parsed once for all of them, and `aggregate` reads the version once
+        more.
 
-        An attribute held as a series answers the series' mean over every
-        timestep. A network whose framework has no map answers 422
-        `map-not-supported`; only PyPSA networks have one.
+        `attribute` and `port_family` each name their type, as `buses.x` and `links.bus`
+        do, and the type must be one `type` names. An attribute is named as the attributes
+        of `GET /frameworks/{framework}/component-types/{type}` are, and each column's
+        values are read as that attribute's own value type, as `ColumnValue` describes. A
+        `port_family` adds each member a component of the page holds as a column of its
+        own, named as the member is.
+
+        An attribute held as a series answers `Series`, because a column reads no series
+        value, and one held as a curve answers `Curve`. `aggregate` answers a number worked
+        out from every value of each series among the attributes read, beside the columns,
+        over the series' whole length; without it the body carries no `aggregates`. An
+        attribute held as a constant answers that one number.
+        `GET /projects/{project}/networks/{name}/series:index` says which series the
+        version holds.
+
+        An attribute a solve writes reads as any other: its column answers `Series` once a
+        solve has written one, and `aggregate` answers that series' number.
+        `GET /projects/{project}/networks/{name}/results/series:index` says which of them the
+        version holds. Before a solve writes one, the column answers null, as it does for
+        any attribute the component holds no value of.
+
+        A type the network holds none of answers empty columns and a `total` of 0.
       parameters:
+        - name: type
+          in: query
+          required: true
+          schema:
+            type: array
+            minItems: 1
+            items: {type: string, minLength: 1}
+          style: form
+          explode: true
+          description: >-
+            The url token of a component type to read. Repeatable. A token the framework
+            does not declare is refused with 422 `unknown-component-type`.
+        - name: attribute
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            An attribute to answer as a column, named `<url token>.<attribute>`.
+            Repeatable. A name that names no type this read answers is refused with 422
+            `unknown-component-type`, and an attribute the type neither declares nor grows
+            as a port with 422 `unknown-attribute`.
+        - name: port_family
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {type: string}
+          style: form
+          explode: true
+          description: >-
+            A port family whose members each become a column, named as the member is.
+            A member is an attribute the family's `pattern` matches, as
+            `GET /frameworks/{framework}/component-types/{type}` publishes that pattern,
+            so a member carries a port number or a dimension as its framework declares.
+            Repeatable. A name that names no type this read answers is refused with
+            422 `unknown-component-type`, and a family the type does not declare with
+            422 `unknown-attribute`.
+        - name: aggregate
+          in: query
+          required: false
+          schema:
+            type: array
+            items: {$ref: '#/components/schemas/SeriesAggregate'}
+          style: form
+          explode: true
+          description: >-
+            Which aggregate to answer over each series among the attributes read.
+            Repeatable. Without it the body carries no `aggregates`.
         - name: version
           in: query
           required: false
           schema: {type: string}
           description: Read this version rather than the latest.
+        - name: limit
+          in: query
+          required: false
+          schema: {type: integer, minimum: 1, maximum: 200}
+          description: >-
+            At most this many components of each type. Without it, every component.
+        - name: offset
+          in: query
+          required: false
+          schema: {type: integer, minimum: 0, default: 0}
+          description: Skip this many components of each type before the page.
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The map's columns. The ETag is the version id.
+          description: |
+            A section for each type, and the aggregates asked for. The `ETag` digests the
+            version, the framework revision and the whole selection, so a read of another
+            selection carries another tag. `Cache-Control` is `no-cache` for every read,
+            because the framework can move the body while the stored version stays, so no
+            read of this route may be kept without revalidation.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/NetworkMap'}
+              schema: {$ref: '#/components/schemas/ComponentColumns'}
         '304':
-          description: The map named by If-None-Match is still current.
+          description: The columns named by If-None-Match are still current.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Cache-Control:
               schema: {type: string, const: no-cache}
         '404':
-          description: Project, network or version not found.
+          description: |
+            Project, network or version not found (`project-not-found`,
+            `network-not-found`, `version-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
-            The network's framework has no map (`map-not-supported`), or is not
-            registered in this deployment (`unknown-framework`).
+            `type` names no component type the framework declares, or a qualified name
+            names no type this read answers (`unknown-component-type`); an `attribute`
+            names nothing its type has (`unknown-attribute`); or the network's framework is
+            not registered in this deployment (`unknown-framework`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

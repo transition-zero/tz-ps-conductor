@@ -186,7 +186,7 @@ export function readStorageRoot(
 }
 
 /** The layout `scripts/payload.ts` builds. */
-function findPython(
+export function findPython(
 	resourcesPath: string,
 	platform: NodeJS.Platform,
 ): string | undefined {
