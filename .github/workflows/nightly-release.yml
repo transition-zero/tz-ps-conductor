@@ -32,9 +32,9 @@ defaults:
 #
 # A scheduled run has no inputs, so `!inputs.dry_run` holds and it publishes.
 #
-# Nothing is built unless the backend's tests pass first on every platform: Linux on every
-# Python requires-python admits, with the Calliope tests on the floor Python, and Windows
-# and the self-hosted Mac on the floor (owner, 2026-10-26). A Mac offline as the nightly
+# Nothing is built unless the backend's drift checks pass and its tests pass first on
+# every platform: Linux on every Python requires-python admits, with the Calliope tests on
+# the floor Python, and Windows and the self-hosted Mac on the floor (owner, 2026-10-26). A Mac offline as the nightly
 # starts counts as a failure. A failure opens or updates the tracking issue, labelled
 # nightly-tests and carrying a hidden marker, and comments on it each night it still fails;
 # backend/ci_scripts/nightly_tests_issue.py plans the change. A passing night closes it.
@@ -165,10 +165,19 @@ jobs:
       os: macos-self-hosted
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
+  # Every drift check; a pull request runs only those its change could break.
+  drift:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-drift.yml
+    with:
+      python: ${{ needs.versions.outputs.version }}
+
   # A job runs only when every job it needs succeeded, so a failed or skipped leg, an
   # offline Mac's included, stops the release here.
   build:
-    needs: [plan, tests-linux, tests-windows, tests-macos]
+    needs: [plan, drift, tests-linux, tests-windows, tests-macos]
     if: ${{ needs.plan.outputs.skip != 'true' }}
     uses: ./.github/workflows/build-wheel.yml
     with:
@@ -287,7 +296,7 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, tests-linux, tests-windows, tests-macos]
+    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -309,6 +318,7 @@ jobs:
           LINUX: ${{ needs.tests-linux.result }}
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
+          DRIFT: ${{ needs.drift.result }}
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly backend tests, which holds back the nightly release"
@@ -316,7 +326,8 @@ jobs:
           plan="$RUNNER_TEMP/plan"
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
-            --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS"
+            --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
+            --leg "Drift checks=$DRIFT"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
@@ -333,7 +344,7 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, tests-linux, tests-windows, tests-macos, build, desktop, publish, tracking-issue]
+    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

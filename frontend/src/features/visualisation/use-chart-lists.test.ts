@@ -157,6 +157,52 @@ test("a blank card's filter cannot be changed in place", async () => {
 	expect(change).toThrow(TypeError);
 });
 
+test("Reset to preset on an earlier version leaves a card with rows as it is", async () => {
+	// Arrange
+	const { resetChart, card } = await filteredCard();
+	const before = card(0);
+
+	// Act
+	resetChart(OWNER, "installed-capacity", true);
+
+	// Assert
+	expect(card(0)).toEqual(before);
+});
+
+test("a change from an earlier version leaves the saved filter and clears none", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+
+	// Act
+	updateChart(
+		OWNER,
+		"installed-capacity",
+		{ type: "bar", filter: { match: "all", conditions: [] } },
+		true,
+	);
+
+	// Assert
+	expect(card(0)?.type).toBe("bar");
+	expect(card(0)?.filter).toEqual(SOLAR);
+});
+
+test("a change of component type from an earlier version leaves a card with rows as it is", async () => {
+	// Arrange
+	const { updateChart, card } = await filteredCard();
+	const before = card(0);
+
+	// Act
+	updateChart(
+		OWNER,
+		"installed-capacity",
+		{ componentType: "StorageUnit", type: "bar" },
+		true,
+	);
+
+	// Assert
+	expect(card(0)).toEqual(before);
+});
+
 test("a save leaves another card's settings as they were", async () => {
 	// Arrange
 	const { updateChart, useChartLists } = await filteredCard();
