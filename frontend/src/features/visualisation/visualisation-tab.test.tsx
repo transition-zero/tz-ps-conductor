@@ -77,6 +77,22 @@ import { startUserpilot } from "@/test/usage-events";
 
 const downloads = captureDownloads();
 
+const chartRenders = vi.hoisted(() => new Map<string, number>());
+vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@/features/visualisation/chart-card")
+		>();
+	return {
+		...actual,
+		ChartCard(props: Parameters<typeof actual.ChartCard>[0]) {
+			const { id } = props.settings;
+			chartRenders.set(id, (chartRenders.get(id) ?? 0) + 1);
+			return <actual.ChartCard {...props} />;
+		},
+	};
+});
+
 // The most positions over time the server answers; only its refusal steps a
 // chart's resolution down.
 let answerCap = Number.POSITIVE_INFINITY;
@@ -3197,6 +3213,44 @@ test("dragging a card's left edge draws it growing leftwards from its right edge
 	expect(floating.style.right).toBe("0px");
 	expect(floating.style.left).toBe("");
 	expect(floating.style.width).toBe("812px");
+});
+
+test("while a card is resized no card draws again, its own chart included, until release", async () => {
+	// Arrange
+	stubResizable(628);
+	serve([
+		presetCard("installed-capacity", { cols: 6, rows: 7 }),
+		presetCard("marginal-cost", { cols: 6, rows: 7 }),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(
+		await card("Installed capacity by carrier"),
+	) as HTMLElement;
+	await card("Marginal cost by carrier");
+	await settle();
+	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
+	const floating = slot.firstElementChild as HTMLElement;
+	const content = floating.firstElementChild?.firstElementChild as HTMLElement;
+	chartRenders.clear();
+
+	// Act
+	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
+	for (let move = 1; move <= 10; move++)
+		fireEvent.pointerMove(handle, {
+			clientX: 1240 - move * 20,
+			clientY: 404 + move * 10,
+		});
+
+	// Assert
+	expect(screen.getByText("1/3 wide · 9 rows")).toBeVisible();
+	expect(Object.fromEntries(chartRenders)).toEqual({});
+	expect(floating.style.width).toBe("412px");
+	expect(content.style.width).toBe("612px");
+	expect(content.style.height).toBe("404px");
+	fireEvent.pointerUp(handle, { clientX: 1040, clientY: 504 });
+	await settle();
+	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
+	expect(content.style.width).toBe("");
 });
 
 test("dragging a card's left edge stops at the grid's left edge", async () => {

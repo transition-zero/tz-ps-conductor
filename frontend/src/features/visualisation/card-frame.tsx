@@ -1,7 +1,7 @@
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useRef } from "react";
+import { type ReactNode, type Ref, useCallback, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
 import { CARD_GAP, CARD_ROW } from "@/features/visualisation/constants";
 import {
@@ -102,12 +102,19 @@ export function CardFrame({
 		...(resize.edge.includes("w") ? { right: 0 } : { left: 0 }),
 		...(resize.edge.startsWith("n") ? { bottom: 0 } : { top: 0 }),
 	};
+	const setElement = useCallback(
+		(node: HTMLDivElement | null) => {
+			element.current = node;
+			ref(node);
+		},
+		[ref],
+	);
+	// Drawn once per change of the card, not per pointer move: its content keeps the size
+	// it had until the resize ends.
+	const content = useMemo(() => children(handleRef), [children, handleRef]);
 	return (
 		<div
-			ref={(node) => {
-				element.current = node;
-				ref(node);
-			}}
+			ref={setElement}
 			data-chart-id={id}
 			data-cols={cols}
 			data-rows={rows}
@@ -125,10 +132,22 @@ export function CardFrame({
 					className={cn(
 						"size-full",
 						isDragging && "invisible",
-						resize && "pointer-events-none select-none",
+						resize &&
+							"pointer-events-none absolute inset-0 select-none overflow-hidden rounded-lg bg-card",
 					)}
 				>
-					{children(handleRef)}
+					<div
+						className={resize ? "absolute" : "size-full"}
+						style={
+							resize && {
+								...anchor,
+								width: resize.from.width,
+								height: resize.from.height,
+							}
+						}
+					>
+						{content}
+					</div>
 				</div>
 				{isDragging && (
 					<div className="absolute inset-0 rounded-lg border-2 border-brand border-dashed bg-brand/6" />
