@@ -144,6 +144,8 @@ function run(): void {
 	let readOnly: boolean | undefined;
 	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
 	let movedPages: { page: BrowserWindow; url: URL }[] = [];
+	// Pages a called-off quit puts back once the backend is ready again.
+	let pendingPages: { page: BrowserWindow; url: URL }[] = [];
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
@@ -252,7 +254,10 @@ function run(): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
 		backendUrl = url;
-		void window?.loadURL(url);
+		if (!pendingPages.some(({ page }) => page === window)) {
+			void window?.loadURL(url);
+		}
+		loadPendingPages(backendOrigin);
 		void showProductTipsNotice();
 	}
 
@@ -480,7 +485,7 @@ function run(): void {
 			if (offered.size === offeredBefore) {
 				await offerDownload(version);
 			}
-		} else if (status === "ready" && readOnlyCopy()) {
+		} else if (updates.needsMove) {
 			await offerMove();
 		} else if (
 			status === "error" &&
@@ -700,6 +705,7 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
+		pendingPages = [];
 		const pages = BrowserWindow.getAllWindows().filter(
 			(shown) => !shown.isDestroyed() && isBackend(shown.webContents.getURL()),
 		);
@@ -738,14 +744,11 @@ function run(): void {
 
 	function restorePages(): void {
 		// Not goBack(): a backend crash or restart during the quit navigates the pages too.
-		for (const { page, url } of movedPages) {
-			if (!page.isDestroyed() && backendOrigin !== undefined) {
-				void page
-					.loadURL(`${backendOrigin}${url.pathname}${url.search}${url.hash}`)
-					.catch(() => {});
-			}
-		}
+		pendingPages = movedPages;
 		movedPages = [];
+		if (backendOrigin !== undefined) {
+			loadPendingPages(backendOrigin);
+		}
 		if (window === undefined) {
 			showWindow();
 		}
@@ -765,6 +768,17 @@ function run(): void {
 		}
 		window.show();
 		window.focus();
+	}
+
+	function loadPendingPages(origin: string): void {
+		for (const { page, url } of pendingPages) {
+			if (!page.isDestroyed()) {
+				void page
+					.loadURL(`${origin}${url.pathname}${url.search}${url.hash}`)
+					.catch(() => {});
+			}
+		}
+		pendingPages = [];
 	}
 
 	function isBackend(url: string): boolean {

@@ -1,7 +1,12 @@
 // Stands in for `tz-ps-conductor serve`, keeping to the supervisor contract.
 // FAKE_BACKEND_MODE picks a behaviour; FAKE_BACKEND_STATE is a directory that keeps
 // a start count across restarts and records how each run stopped.
-import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import {
+	appendFileSync,
+	existsSync,
+	readFileSync,
+	writeFileSync,
+} from "node:fs";
 import { createServer } from "node:http";
 import path from "node:path";
 
@@ -222,7 +227,20 @@ server.on("error", (error) => {
 	process.exit(3);
 });
 
-server.listen(port, "127.0.0.1", () => {
+// A restart waits to listen while a `hold-restart` file is in FAKE_BACKEND_STATE.
+function listen(callback) {
+	if (
+		start > 1 &&
+		state !== undefined &&
+		existsSync(path.join(state, "hold-restart"))
+	) {
+		setTimeout(() => listen(callback), 50);
+		return;
+	}
+	server.listen(port, "127.0.0.1", callback);
+}
+
+listen(() => {
 	if (mode === "never-listen") {
 		return;
 	}

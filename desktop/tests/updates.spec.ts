@@ -913,6 +913,38 @@ test("runs that cannot be counted are not taken for none", async () => {
 	});
 });
 
+test("a copy that cannot install in place needs moving while an update is available, downloading or ready, and one that can does not", async () => {
+	// Arrange
+	const answers: Record<string, boolean[]> = { readOnly: [], writable: [] };
+	for (const [name, canInstall] of [
+		["readOnly", false],
+		["writable", true],
+	] as const) {
+		const updater = new FakeUpdater((it) => {
+			it.emit("update-available", { version: "1.3.0" });
+			answers[name]?.push(updates.needsMove);
+			it.emit("download-progress", { percent: 50 });
+			answers[name]?.push(updates.needsMove);
+			it.emit("update-downloaded", { version: "1.3.0" });
+		});
+		const { updates } = controller({
+			platform: "darwin",
+			updater,
+			canInstall: () => canInstall,
+		});
+
+		// Act
+		await updates.check();
+		answers[name]?.push(updates.needsMove);
+	}
+
+	// Assert
+	expect(answers).toEqual({
+		readOnly: [true, true, true],
+		writable: [false, false, false],
+	});
+});
+
 test("a copy that cannot install in place, as after Not Now on screen A, quits without installing", async () => {
 	// Arrange
 	const updater = macUpdater();

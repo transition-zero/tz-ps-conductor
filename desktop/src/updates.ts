@@ -217,6 +217,14 @@ export class UpdateController {
 		return this.#state;
 	}
 
+	/** An update is on its way or ready, but this copy cannot install it. */
+	get needsMove(): boolean {
+		return (
+			["available", "downloading", "ready"].includes(this.#state.status) &&
+			!(this.#options.canInstall?.() ?? true)
+		);
+	}
+
 	get #releasesUrl(): string {
 		return `${this.#options.github ?? "https://github.com"}/${OWNER}/${REPO}/releases`;
 	}

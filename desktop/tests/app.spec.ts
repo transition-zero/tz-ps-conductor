@@ -408,6 +408,67 @@ test("a quit called off after the backend's page moved again puts that page back
 	expect(restored).toBe(true);
 });
 
+test("a quit called off while the backend restarts puts each page back on its own address once the backend is ready", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
+	await page.goto(route);
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keeper.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => {
+			const until = Date.now() + 3_000;
+			while (Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
+	writeFileSync(hold, "");
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	process.kill(backendPids()[0] ?? 0);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const whileRestarting = moved.url().startsWith("data:");
+	rmSync(hold);
+	const restored = await expect
+		.poll(() => moved.url())
+		.toBe(route)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect({ whileRestarting, restored }).toEqual({
+		whileRestarting: true,
+		restored: true,
+	});
+});
+
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
 	// Arrange
 	const first = await launch();
