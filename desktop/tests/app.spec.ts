@@ -153,20 +153,25 @@ function environment(
 	return { ...env, ...extra };
 }
 
-/** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
- * given a `preferences.json` there that dismisses its first-run notice. */
+/** `userData: null` leaves the app to pin its own folder. Otherwise the app is given a
+ * `preferences.json` there that dismisses the welcome dialog, unless `welcomeShown` is
+ * false, and, when packaged, its first-run notice. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
 		userData = path.join(scratch, "user-data"),
-	}: { userData?: string | null } = {},
+		welcomeShown = true,
+	}: { userData?: string | null; welcomeShown?: boolean } = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	if (packaged !== undefined && userData !== null) {
+	if (userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
-			JSON.stringify({ productTipsNoticeShown: true }),
+			JSON.stringify({
+				...(welcomeShown ? { welcomeShown } : {}),
+				...(packaged === undefined ? {} : { productTipsNoticeShown: true }),
+			}),
 		);
 	}
 	const { executablePath, args } = commandLine(userData ?? undefined);
@@ -392,6 +397,24 @@ test("a packaged app keeps its projects in the PostgreSQL database its config na
 		)
 		.toBe("succeeded");
 	expect(existsSync(path.join(home, ".duckdb"))).toBe(false);
+	await app.close();
+});
+
+test("a first launch shows the welcome over Home, and Skip setup keeps it closed", async () => {
+	// Arrange
+	const { app, page, userData } = await launch({}, { welcomeShown: false });
+	const welcome = page.getByRole("dialog", { name: "Welcome to Conductor" });
+
+	// Act
+	await welcome.getByRole("button", { name: "Skip setup" }).click();
+
+	// Assert
+	await expect(welcome).toBeHidden();
+	await expect
+		.poll(() =>
+			JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
+		)
+		.toMatchObject({ welcomeShown: true });
 	await app.close();
 });
 
@@ -877,7 +900,7 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		});
 	expect(
 		JSON.parse(readFileSync(path.join(userData, "preferences.json"), "utf8")),
-	).toEqual({ updateChannel: "nightly" });
+	).toEqual({ updateChannel: "nightly", welcomeShown: true });
 	await app.close();
 });
 

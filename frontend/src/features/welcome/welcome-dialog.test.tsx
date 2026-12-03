@@ -1,0 +1,548 @@
+import { act } from "react";
+import { afterEach, expect, test, vi } from "vitest";
+import {
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { WELCOME_SEEN_KEY } from "./constants";
+import type {
+	DesktopWelcome,
+	GurobiInstall,
+	GurobiProgress,
+	WelcomeApply,
+	WelcomeView,
+} from "./desktop-bridge";
+
+vi.unmock("@/features/welcome/welcome-dialog");
+
+const SAVED: WelcomeView = {
+	shown: false,
+	folder: "~/tz-ps-conductor",
+	defaultFolder: "~/tz-ps-conductor",
+	history: true,
+	gitFound: true,
+	gurobi: "available",
+	aiClients: false,
+	aiClientsSaved: false,
+	mcpUrl: "http://127.0.0.1:8080/api/mcp",
+	changes: [],
+};
+
+afterEach(() => {
+	delete window.desktop;
+});
+
+function inDesktopApp(
+	over: Partial<WelcomeView> = {},
+	{
+		folder = "~/Documents/Conductor",
+		gurobi = () => Promise.resolve({ outcome: "installed" }),
+		apply = { outcome: "applied" },
+	}: {
+		folder?: string;
+		gurobi?: () => Promise<GurobiInstall>;
+		apply?: WelcomeApply;
+	} = {},
+) {
+	let view: WelcomeView = { ...SAVED, ...over };
+	let progress: (progress: GurobiProgress, licenceFile?: string) => void =
+		() => {};
+	const change = (next: Partial<WelcomeView>, label: string) => {
+		view = { ...view, ...next, changes: [...view.changes, label] };
+	};
+	const welcome: DesktopWelcome = {
+		view: vi.fn(() => Promise.resolve(view)),
+		chooseFolder: vi.fn(async () => {
+			change({ folder }, `Data folder: ${folder}`);
+			return folder;
+		}),
+		chooseDefaultFolder: vi.fn(async () => {
+			view = { ...view, folder: view.defaultFolder, changes: [] };
+		}),
+		addGurobi: vi.fn(async () => {
+			const result = await gurobi();
+			if (result.outcome === "installed") {
+				change({ gurobi: "ready" }, "Gurobi: added");
+			}
+			return result;
+		}),
+		cancelGurobi: vi.fn(() => Promise.resolve()),
+		onGurobiProgress: (listener) => {
+			progress = listener;
+			return () => {};
+		},
+		setHistory: vi.fn(async (on) => {
+			change({ history: on }, `Version history: ${on ? "on" : "off"}`);
+		}),
+		setAiClients: vi.fn(async (on) => {
+			change({ aiClients: on }, `AI clients: ${on ? "on" : "off"}`);
+		}),
+		apply: vi.fn(() => Promise.resolve(apply)),
+		dismiss: vi.fn(() => Promise.resolve()),
+	};
+	window.desktop = { welcome };
+	return {
+		welcome,
+		progress: (shown: GurobiProgress, licenceFile?: string) =>
+			act(() => progress(shown, licenceFile)),
+	};
+}
+
+async function openWelcome(initialLocation = "/") {
+	const rendered = await renderWithRouter({ initialLocation });
+	const dialog = await screen.findByRole("dialog", {
+		name: "Welcome to Conductor",
+	});
+	return { ...rendered, dialog };
+}
+
+async function goToStep(
+	name: string,
+	user: ReturnType<typeof userEvent.setup> = userEvent.setup(),
+) {
+	while (screen.queryByRole("heading", { name }) === null) {
+		await user.click(
+			screen.queryByRole("button", { name: "Get started" }) ??
+				screen.getByRole("button", { name: "Continue" }),
+		);
+	}
+	return user;
+}
+
+test("in the browser, shows one Welcome step whose Go to Home closes it for good", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { router, dialog, unmount } = await openWelcome("/projects");
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: "Go to Home" }));
+
+	// Assert
+	expect(within(dialog).queryByText("Solver")).toBeNull();
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(router.state.location.pathname).toBe("/");
+	expect(localStorage.getItem(WELCOME_SEEN_KEY)).toBe("true");
+	unmount();
+	await renderWithRouter({ initialLocation: "/" });
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("in the browser, Escape closes it and marks it seen", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await openWelcome();
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(localStorage.getItem(WELCOME_SEEN_KEY)).toBe("true");
+});
+
+test("in the browser, the close control closes it and marks it seen", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	const { dialog } = await openWelcome();
+
+	// Act
+	await user.click(within(dialog).getByRole("button", { name: "Close" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(localStorage.getItem(WELCOME_SEEN_KEY)).toBe("true");
+});
+
+test("holds Continue until a choice has been staged, so the summary is never stale", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	let release: () => void = () => {};
+	const staged = welcome.setAiClients;
+	welcome.setAiClients = vi.fn(
+		(on: boolean) =>
+			new Promise<void>((resolve) => {
+				release = () => void staged(on).then(resolve);
+			}),
+	);
+	await openWelcome();
+	const user = await goToStep("Connect an AI client");
+
+	// Act
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+	const held = screen.getByRole("button", { name: "Continue" });
+	const heldWhileStaging = held.hasAttribute("disabled");
+	await act(async () => release());
+
+	// Assert
+	expect(heldWhileStaging).toBe(true);
+	await waitFor(() => expect(held).toBeEnabled());
+});
+
+test("in the desktop app, shows nothing once the welcome has been shown", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({ shown: true });
+
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	await waitFor(() => expect(welcome.view).toHaveBeenCalled());
+	expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+test("Skip setup closes the desktop dialog and marks it seen in the app", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	const user = userEvent.setup();
+	await openWelcome();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Skip setup" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(welcome.dismiss).toHaveBeenCalled();
+	expect(welcome.apply).not.toHaveBeenCalled();
+});
+
+test("walks the five steps, back and forward, and with nothing changed Go to Home closes without a restart", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Back" }));
+	await screen.findByRole("heading", { name: "Solvers" });
+	await goToStep("You're set up", user);
+	await user.click(screen.getByRole("button", { name: "Go to Home" }));
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(welcome.dismiss).toHaveBeenCalled();
+	expect(welcome.apply).not.toHaveBeenCalled();
+});
+
+test("the summary shows each choice, and Change goes back to its step", async () => {
+	// Arrange
+	inDesktopApp({ gurobi: "ready" });
+	await openWelcome();
+	const user = await goToStep("You're set up");
+
+	// Act
+	const rows = screen.getAllByRole("row").map((row) => row.textContent);
+	await user.click(
+		within(screen.getByRole("row", { name: /AI clients/ })).getByRole(
+			"button",
+			{ name: "Change" },
+		),
+	);
+
+	// Assert
+	expect(rows).toEqual([
+		"SolversHiGHS, GurobiChange",
+		"Data folder~/tz-ps-conductorChange",
+		"Version historyOnChange",
+		"AI clientsOffChange",
+	]);
+	await screen.findByRole("heading", { name: "Connect an AI client" });
+});
+
+test("with a change, asks the app to restart, and stays on the summary when the restart is cancelled", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp({}, { apply: { outcome: "cancelled" } });
+	await openWelcome();
+	const user = await goToStep("Connect an AI client");
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+	await goToStep("You're set up", user);
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
+
+	// Assert
+	expect(welcome.apply).toHaveBeenCalled();
+	expect(screen.getByRole("heading", { name: "You're set up" })).toBeVisible();
+	expect(welcome.dismiss).not.toHaveBeenCalled();
+});
+
+test("closes once the restart is applied", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	await openWelcome();
+	const user = await goToStep("Connect an AI client");
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+	await goToStep("You're set up", user);
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	expect(welcome.apply).toHaveBeenCalled();
+});
+
+test("cannot be closed while the restart is being applied", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	let settle: (result: WelcomeApply) => void = () => {};
+	welcome.apply = vi.fn(
+		() => new Promise<WelcomeApply>((resolve) => (settle = resolve)),
+	);
+	await openWelcome();
+	const user = await goToStep("Connect an AI client");
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+	await goToStep("You're set up", user);
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
+
+	// Act
+	await user.keyboard("{Escape}");
+
+	// Assert
+	expect(screen.getByRole("dialog")).toBeVisible();
+	expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
+	expect(welcome.dismiss).not.toHaveBeenCalled();
+	await act(async () => settle({ outcome: "cancelled" }));
+});
+
+test("shows history as set in the config file when it sets another storage", async () => {
+	// Arrange
+	inDesktopApp({ history: undefined });
+	await openWelcome();
+
+	// Act
+	const user = await goToStep("Where Conductor keeps your work");
+	const checkbox = screen.getByRole("checkbox", {
+		name: "Keep version history with Git",
+	});
+	await goToStep("You're set up", user);
+
+	// Assert
+	expect(checkbox).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByRole("row", { name: "Version history" }),
+	).toHaveTextContent("Set in the config file");
+});
+
+test("shows why the app could not apply the settings", async () => {
+	// Arrange
+	inDesktopApp(
+		{},
+		{
+			apply: {
+				outcome: "invalid",
+				errors: { "storage.root_path": "The folder cannot be written to" },
+			},
+		},
+	);
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	await user.click(screen.getByRole("button", { name: "Change…" }));
+	await goToStep("You're set up", user);
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText("The folder cannot be written to"),
+	).toBeVisible();
+	expect(screen.getByRole("dialog")).toBeVisible();
+});
+
+test("turning AI clients on shows the address and the Settings window's snippet for each client", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	await openWelcome();
+	const user = await goToStep("Connect an AI client");
+
+	// Act
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+	const claudeCode = (
+		await screen.findByRole("tabpanel", { name: "Claude Code" })
+	).querySelector("pre")?.textContent;
+	await user.click(screen.getByRole("tab", { name: "Claude Desktop" }));
+	const claudeDesktop = (
+		await screen.findByRole("tabpanel", { name: "Claude Desktop" })
+	).querySelector("pre")?.textContent;
+
+	// Assert
+	expect(welcome.setAiClients).toHaveBeenCalledWith(true);
+	expect(claudeCode).toBe(
+		"claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp",
+	);
+	expect(
+		screen.getByText(
+			"Clients can connect once Conductor restarts its server, when you finish setup.",
+		),
+	).toBeVisible();
+	expect(claudeDesktop).toBe(
+		JSON.stringify(
+			{
+				mcpServers: {
+					conductor: {
+						command: "npx",
+						args: ["-y", "mcp-remote", "http://127.0.0.1:8080/api/mcp"],
+					},
+				},
+			},
+			null,
+			2,
+		),
+	);
+});
+
+test("has no restart note for AI clients that were already on", async () => {
+	// Arrange
+	inDesktopApp({ aiClients: true, aiClientsSaved: true });
+	await openWelcome();
+
+	// Act
+	await goToStep("Connect an AI client");
+
+	// Assert
+	expect(screen.getByText("http://127.0.0.1:8080/api/mcp")).toBeVisible();
+	expect(screen.queryByText(/Clients can connect once/)).toBeNull();
+});
+
+test("a changed folder offers the default back and says the server restarts at the end", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Change…" }));
+	await screen.findByText("~/Documents/Conductor");
+	const noted =
+		screen.queryByText(/restarts its server to use a new folder/) !== null;
+	await user.click(screen.getByRole("button", { name: "Use the default" }));
+
+	// Assert
+	expect(noted).toBe(true);
+	expect(welcome.chooseDefaultFolder).toHaveBeenCalled();
+	expect(await screen.findByText("~/tz-ps-conductor")).toBeVisible();
+	expect(
+		screen.queryByText(/restarts its server to use a new folder/),
+	).toBeNull();
+});
+
+test("version history is staged from its checkbox, and disabled with the reason when Git is missing", async () => {
+	// Arrange
+	const { welcome } = inDesktopApp();
+	const { unmount } = await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+
+	// Act
+	await user.click(
+		screen.getByRole("checkbox", { name: "Keep version history with Git" }),
+	);
+	unmount();
+	inDesktopApp({ gitFound: false, history: false });
+	await openWelcome();
+	await goToStep("Where Conductor keeps your work");
+
+	// Assert
+	expect(welcome.setHistory).toHaveBeenCalledWith(false);
+	expect(
+		screen.getByRole("checkbox", { name: "Keep version history with Git" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByText("Git is not installed on this computer."),
+	).toBeVisible();
+});
+
+test("adding Gurobi shows the download, holds Continue until it ends, and Cancel stops it", async () => {
+	// Arrange
+	let finish: (result: GurobiInstall) => void = () => {};
+	const { welcome, progress } = inDesktopApp(
+		{},
+		{ gurobi: () => new Promise((resolve) => (finish = resolve)) },
+	);
+	await openWelcome();
+	const user = await goToStep("Solvers");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add licence…" }));
+	progress(
+		{ receivedBytes: 182_400_000, totalBytes: 412_000_000 },
+		"~/gurobi.lic",
+	);
+	await screen.findByText("Downloading… 182.4 of 412.0 MB");
+	const licenceShown = screen.queryByText("~/gurobi.lic") !== null;
+	const continueDisabled = screen
+		.getByRole("button", { name: "Continue" })
+		.hasAttribute("disabled");
+	const backDisabled = screen
+		.getByRole("button", { name: "Back" })
+		.hasAttribute("disabled");
+	await user.click(screen.getByRole("button", { name: "Cancel" }));
+	await act(async () => finish({ outcome: "cancelled" }));
+
+	// Assert
+	expect(licenceShown).toBe(true);
+	expect(screen.queryByText(/Downloading/)).toBeNull();
+	expect([continueDisabled, backDisabled]).toEqual([true, true]);
+	expect(welcome.cancelGurobi).toHaveBeenCalled();
+	expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+	expect(screen.getByRole("button", { name: "Add licence…" })).toBeVisible();
+});
+
+test("shows Gurobi as ready once added, and a refusal under its row", async () => {
+	// Arrange
+	inDesktopApp(
+		{},
+		{
+			gurobi: () =>
+				Promise.resolve({
+					outcome: "refused",
+					message: "Keep the licence file outside Conductor's Gurobi folder",
+				}),
+		},
+	);
+	await openWelcome();
+	const user = await goToStep("Solvers");
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Add licence…" }));
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Keep the licence file outside Conductor's Gurobi folder",
+		),
+	).toBeVisible();
+});
+
+test("shows Gurobi as not available, with no button, on a computer that cannot add it", async () => {
+	// Arrange
+	inDesktopApp({ gurobi: "unavailable" });
+	await openWelcome();
+
+	// Act
+	await goToStep("Solvers");
+
+	// Assert
+	expect(screen.getByText("Not available on this computer")).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Add licence…" })).toBeNull();
+});

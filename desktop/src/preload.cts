@@ -1,6 +1,8 @@
 import type { IpcRendererEvent } from "electron";
+import type { InstallProgress } from "./gurobi.ts";
 import type { DesktopProductTips } from "./product-tips.ts";
 import type { DesktopUpdates, UpdateState } from "./updates.ts";
+import type { DesktopWelcome } from "./welcome.ts";
 
 // Sandboxed, so CommonJS: a sandboxed preload cannot be an ES module.
 const { contextBridge, ipcRenderer } =
@@ -35,5 +37,29 @@ const productTips: DesktopProductTips = {
 	stop: () => ipcRenderer.invoke("product-tips:stop"),
 };
 
+const welcome: DesktopWelcome = {
+	view: () => ipcRenderer.invoke("welcome:view"),
+	chooseFolder: () => ipcRenderer.invoke("welcome:choose-folder"),
+	chooseDefaultFolder: () =>
+		ipcRenderer.invoke("welcome:choose-default-folder"),
+	addGurobi: () => ipcRenderer.invoke("welcome:add-gurobi"),
+	cancelGurobi: () => ipcRenderer.invoke("welcome:cancel-gurobi"),
+	onGurobiProgress: (listener) => {
+		const forward = (
+			_event: IpcRendererEvent,
+			progress: InstallProgress,
+			licenceFile?: string,
+		) => listener(progress, licenceFile);
+		ipcRenderer.on("welcome:gurobi-progress", forward);
+		return () => {
+			ipcRenderer.removeListener("welcome:gurobi-progress", forward);
+		};
+	},
+	setHistory: (on) => ipcRenderer.invoke("welcome:set-history", on),
+	setAiClients: (on) => ipcRenderer.invoke("welcome:set-ai-clients", on),
+	apply: () => ipcRenderer.invoke("welcome:apply"),
+	dismiss: () => ipcRenderer.invoke("welcome:dismiss"),
+};
+
 // Its presence alone tells the web app it runs in the desktop app.
-contextBridge.exposeInMainWorld("desktop", { updates, productTips });
+contextBridge.exposeInMainWorld("desktop", { updates, productTips, welcome });

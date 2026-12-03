@@ -147,3 +147,18 @@ test("keeps every choice when one changes", () => {
 		productTipsNoticeShown: true,
 	});
 });
+
+test("has not shown the welcome until it is marked shown, and remembers it", () => {
+	// Arrange
+	const first = new Preferences(file, "1.2.0");
+	const before = first.welcomeShown;
+
+	// Act
+	first.welcomeShown = true;
+
+	// Assert
+	expect([before, new Preferences(file, "1.2.0").welcomeShown]).toEqual([
+		false,
+		true,
+	]);
+});

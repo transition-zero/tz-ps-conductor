@@ -33,6 +33,12 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
+// Many tests clear localStorage, and with it the flag that keeps the welcome dialog
+// from opening over the page they render. Its own test unmocks it.
+vi.mock("@/features/welcome/welcome-dialog", () => ({
+	WelcomeDialog: () => null,
+}));
+
 // Taken before any test can fake timers, or a fake one would hold this hook.
 const { setImmediate: nextTurn } = globalThis;
 

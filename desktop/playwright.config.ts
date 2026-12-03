@@ -27,6 +27,7 @@ export default defineConfig({
 				"product-tips.spec.ts",
 				"nsis-guid.spec.ts",
 				"gurobi.spec.ts",
+				"welcome.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

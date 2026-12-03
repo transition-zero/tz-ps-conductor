@@ -1,0 +1,861 @@
+import { Trans, useLingui } from "@lingui/react/macro";
+import { useNavigate } from "@tanstack/react-router";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
+import conductorIcon from "@/features/shell/conductor-icon.svg";
+import { cn } from "@/lib/utils";
+import { Badge } from "@/ui/badge";
+import { Button } from "@/ui/button";
+import { Checkbox } from "@/ui/checkbox";
+import {
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogTitle,
+} from "@/ui/dialog";
+import {
+	BotIcon,
+	CheckIcon,
+	CopyIcon,
+	FolderIcon,
+	MapIcon,
+	PlayIcon,
+	PlusIcon,
+	RotateCwIcon,
+} from "@/ui/icons";
+import { Switch } from "@/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
+import { WELCOME_SEEN_KEY } from "./constants";
+import type {
+	DesktopWelcome,
+	GurobiInstall,
+	GurobiProgress,
+	WelcomeApply,
+	WelcomeView,
+} from "./desktop-bridge";
+
+const SOLVER = 1;
+const DATA = 2;
+const AI_CLIENTS = 3;
+const START = 4;
+const CLOSING = new Set(["applied", "stopped", "waiting"]);
+
+function isSeen(): boolean {
+	try {
+		return localStorage.getItem(WELCOME_SEEN_KEY) !== null;
+	} catch {
+		return true;
+	}
+}
+
+/** Shown once: in the desktop app until its `welcomeShown` preference is set, and in a
+ * browser until this browser's storage says it was seen. */
+export function WelcomeDialog() {
+	const bridge = window.desktop?.welcome;
+	const { t } = useLingui();
+	const navigate = useNavigate();
+	const [open, setOpen] = useState(() => bridge === undefined && !isSeen());
+	const [view, setView] = useState<WelcomeView>();
+	const [step, setStep] = useState(0);
+	const [refusal, setRefusal] = useState<string>();
+	const [applying, setApplying] = useState(false);
+	const [downloading, setDownloading] = useState(false);
+	const [changing, setChanging] = useState(0);
+	const busy = downloading || changing > 0 || applying;
+
+	useEffect(() => {
+		let live = true;
+		void bridge?.view().then((shown) => {
+			if (live) {
+				setView(shown);
+				setOpen(!shown.shown);
+			}
+		});
+		return () => {
+			live = false;
+		};
+	}, [bridge]);
+
+	const close = () => {
+		setOpen(false);
+		if (bridge !== undefined) {
+			void bridge.dismiss().catch(() => {});
+			return;
+		}
+		try {
+			localStorage.setItem(WELCOME_SEEN_KEY, "true");
+		} catch {}
+	};
+
+	const goHome = () => {
+		close();
+		void navigate({ to: "/" });
+	};
+
+	const restart = async (welcome: DesktopWelcome) => {
+		setApplying(true);
+		setRefusal(undefined);
+		const result = await welcome
+			.apply()
+			.catch((): WelcomeApply => ({ outcome: "failed" }))
+			.finally(() => setApplying(false));
+		if (CLOSING.has(result.outcome)) {
+			setOpen(false);
+			void navigate({ to: "/" });
+		} else if (result.outcome !== "cancelled") {
+			setRefusal(
+				result.message ??
+					Object.values(result.errors ?? {})[0] ??
+					(result.outcome === "read-only"
+						? t`The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file.`
+						: result.outcome === "installing"
+							? t`Gurobi is still downloading in Settings. Wait for it, then try again.`
+							: t`Conductor could not apply these settings.`),
+			);
+		}
+	};
+
+	const change =
+		(welcome: DesktopWelcome) => async (action: Promise<unknown>) => {
+			setChanging((count) => count + 1);
+			try {
+				await action.catch(() => {});
+				setView(await welcome.view());
+			} finally {
+				setChanging((count) => count - 1);
+			}
+		};
+
+	return (
+		<Dialog open={open} onOpenChange={(next) => !next && !applying && close()}>
+			<DialogContent className="gap-6 p-8 sm:max-w-2xl">
+				{bridge === undefined || view === undefined ? (
+					<WelcomeStep onClose={goHome} />
+				) : (
+					<>
+						{step > 0 && <Steps step={step} />}
+						{step === 0 && (
+							<WelcomeStep
+								steps={<Steps step={0} />}
+								onSkip={close}
+								onNext={() => setStep(SOLVER)}
+							/>
+						)}
+						{step === SOLVER && (
+							<SolverStep
+								welcome={bridge}
+								view={view}
+								onChange={change(bridge)}
+								onDownloading={setDownloading}
+							/>
+						)}
+						{step === DATA && (
+							<DataStep
+								view={view}
+								welcome={bridge}
+								onChange={change(bridge)}
+							/>
+						)}
+						{step === AI_CLIENTS && (
+							<AiClientsStep
+								view={view}
+								welcome={bridge}
+								onChange={change(bridge)}
+							/>
+						)}
+						{step === START && (
+							<StartStep
+								view={view}
+								refusal={refusal}
+								disabled={busy}
+								onEdit={setStep}
+							/>
+						)}
+						{step > 0 && (
+							<StepFooter
+								hint={
+									[
+										"",
+										t`Settings › Solving`,
+										t`Settings › Storage`,
+										t`Settings › AI clients`,
+										t`Change any of these later in Settings.`,
+									][step]
+								}
+							>
+								<Button
+									variant="ghost"
+									size="lg"
+									disabled={busy}
+									onClick={() => setStep(step - 1)}
+								>
+									{t`Back`}
+								</Button>
+								{step < START ? (
+									<Button
+										size="lg"
+										disabled={busy}
+										onClick={() => setStep(step + 1)}
+									>
+										{t`Continue`}
+									</Button>
+								) : view.changes.length === 0 ? (
+									<Button size="lg" disabled={busy} onClick={goHome}>
+										{t`Go to Home`}
+									</Button>
+								) : (
+									<Button
+										size="lg"
+										disabled={busy}
+										onClick={() => void restart(bridge)}
+									>
+										{t`Restart and go to Home`}
+									</Button>
+								)}
+							</StepFooter>
+						)}
+					</>
+				)}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function Steps({ step }: { step: number }) {
+	const { t } = useLingui();
+	const names = [t`Welcome`, t`Solver`, t`Data`, t`AI clients`, t`Start`];
+	return (
+		<ol className="flex items-center gap-2 text-sm text-muted-foreground">
+			{names.map((name, index) => (
+				<Fragment key={name}>
+					{index > 0 && (
+						<li aria-hidden className="h-px w-3 bg-border-strong" />
+					)}
+					<li
+						aria-current={index === step ? "step" : undefined}
+						className={cn(
+							"flex items-center gap-1.5",
+							index === step && "font-medium text-foreground",
+						)}
+					>
+						<span
+							className={cn(
+								"grid size-5 place-items-center rounded-full border text-xs",
+								index === step &&
+									"border-primary bg-primary text-primary-foreground",
+								index < step && "border-info/50 text-info",
+							)}
+						>
+							{index < step ? <CheckIcon className="size-3" /> : index + 1}
+						</span>
+						{name}
+					</li>
+				</Fragment>
+			))}
+		</ol>
+	);
+}
+
+function StepHeading({
+	title,
+	children,
+}: {
+	title: string;
+	children?: ReactNode;
+}) {
+	return (
+		<div className="flex flex-col gap-2">
+			<DialogTitle className="text-xl font-semibold">{title}</DialogTitle>
+			{children && (
+				<DialogDescription className="text-base">{children}</DialogDescription>
+			)}
+		</div>
+	);
+}
+
+function StepFooter({
+	hint,
+	children,
+}: {
+	hint: string | undefined;
+	children: ReactNode;
+}) {
+	return (
+		<DialogFooter className="-mx-8 -mb-8 items-center bg-muted/50 px-8 py-4">
+			<p className="me-auto text-sm text-muted-foreground">{hint}</p>
+			{children}
+		</DialogFooter>
+	);
+}
+
+function Note({ children }: { children: ReactNode }) {
+	return (
+		<p className="flex gap-2 rounded-lg border border-info/40 bg-info/10 px-4 py-3 text-sm">
+			<RotateCwIcon className="mt-0.5 size-4 shrink-0 text-info" />
+			{children}
+		</p>
+	);
+}
+
+/** `steps` is the desktop app's step bar; without it this is the browser's one step. */
+function WelcomeStep({
+	steps,
+	onSkip,
+	onNext,
+	onClose,
+}: {
+	steps?: ReactNode;
+	onSkip?: () => void;
+	onNext?: () => void;
+	onClose?: () => void;
+}) {
+	const { t } = useLingui();
+	const desktop = steps !== undefined;
+	const features = [
+		{
+			icon: <MapIcon />,
+			title: t`Model on a map or in a table`,
+			text: t`PyPSA and Calliope networks, with every version kept.`,
+		},
+		desktop
+			? {
+					icon: <PlayIcon />,
+					title: t`Solve here, no cloud account`,
+					text: t`HiGHS comes with Conductor. Use Gurobi if you have a licence.`,
+				}
+			: {
+					icon: <PlayIcon />,
+					title: t`Solve with HiGHS or Gurobi`,
+					text: t`Whichever solvers your Conductor server offers.`,
+				},
+		{
+			icon: <BotIcon />,
+			title: t`Work with an AI client`,
+			text: t`Let Claude Code, Cursor or Claude Desktop read networks, solve them and read results over MCP.`,
+		},
+	];
+	return (
+		<>
+			<div className="flex items-start justify-between gap-4">
+				<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
+				{steps}
+			</div>
+			<StepHeading title={t`Welcome to Conductor`}>
+				{desktop
+					? t`Build energy-system models, solve them on this computer and compare the results. A few quick choices, and you can change any of them later.`
+					: t`Build energy-system models, solve them and compare the results.`}
+			</StepHeading>
+			<ul className="divide-y border-t">
+				{features.map(({ icon, title, text }) => (
+					<li key={title} className="flex gap-4 py-4 last:pb-0">
+						<span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted [&_svg]:size-4.5">
+							{icon}
+						</span>
+						<span className="flex flex-col gap-0.5">
+							<span className="font-medium">{title}</span>
+							<span className="text-muted-foreground">{text}</span>
+						</span>
+					</li>
+				))}
+			</ul>
+			{desktop ? (
+				<StepFooter hint={t`Change any of this later in Settings.`}>
+					<Button variant="ghost" size="lg" onClick={onSkip}>
+						{t`Skip setup`}
+					</Button>
+					<Button size="lg" onClick={onNext}>
+						{t`Get started`}
+					</Button>
+				</StepFooter>
+			) : (
+				<StepFooter hint={undefined}>
+					<Button size="lg" onClick={onClose}>
+						{t`Go to Home`}
+					</Button>
+				</StepFooter>
+			)}
+		</>
+	);
+}
+
+function SolverRow({
+	icon,
+	name,
+	badge,
+	text,
+	status,
+	children,
+}: {
+	icon: ReactNode;
+	name: string;
+	badge: string;
+	text: string;
+	status: ReactNode;
+	children?: ReactNode;
+}) {
+	return (
+		<div className="flex gap-3 rounded-lg border p-4">
+			{icon}
+			<div className="flex min-w-0 flex-1 flex-col gap-1">
+				<p className="flex items-center gap-2">
+					<span className="font-semibold">{name}</span>
+					<Badge variant="outline">{badge}</Badge>
+				</p>
+				<p className="text-muted-foreground">{text}</p>
+				{children}
+			</div>
+			<div className="shrink-0">{status}</div>
+		</div>
+	);
+}
+
+function SolverStep({
+	welcome,
+	view,
+	onChange,
+	onDownloading,
+}: {
+	welcome: DesktopWelcome;
+	view: WelcomeView;
+	onChange: (action: Promise<unknown>) => Promise<void>;
+	onDownloading: (downloading: boolean) => void;
+}) {
+	const { t, i18n } = useLingui();
+	const [progress, setProgress] = useState<{
+		shown: GurobiProgress;
+		licenceFile?: string;
+	}>();
+	const [adding, setAdding] = useState(false);
+	const [refusal, setRefusal] = useState<string>();
+
+	useEffect(
+		() =>
+			welcome.onGurobiProgress((shown, licenceFile) =>
+				setProgress({ shown, licenceFile }),
+			),
+		[welcome],
+	);
+
+	const add = async () => {
+		setAdding(true);
+		setRefusal(undefined);
+		onDownloading(true);
+		try {
+			const result = await welcome.addGurobi().catch(
+				(): GurobiInstall => ({
+					outcome: "refused",
+					message: t`Conductor could not add Gurobi.`,
+				}),
+			);
+			if (result.outcome === "refused") {
+				setRefusal(result.message);
+			}
+			await onChange(Promise.resolve());
+		} finally {
+			setAdding(false);
+			setProgress(undefined);
+			onDownloading(false);
+		}
+	};
+
+	const megabytes = (bytes: number) =>
+		i18n.number(bytes / 1e6, {
+			minimumFractionDigits: 1,
+			maximumFractionDigits: 1,
+		});
+	const ready = (
+		<span className="text-sm font-medium text-success">{t`Ready`}</span>
+	);
+
+	return (
+		<>
+			<StepHeading title={t`Solvers`}>
+				{t`Conductor comes with a solver, so you can solve straight away. If you have a Gurobi licence, add it here and you can pick Gurobi for any solve.`}
+			</StepHeading>
+			<div className="flex flex-col gap-3">
+				<SolverRow
+					icon={
+						<span className="grid size-9 shrink-0 place-items-center rounded-md bg-success/12 text-success">
+							<CheckIcon className="size-4.5" />
+						</span>
+					}
+					name="HiGHS"
+					badge={t`Included`}
+					text={t`Open source and ready now. Fast enough for most models.`}
+					status={ready}
+				/>
+				<SolverRow
+					icon={
+						<span className="grid size-9 shrink-0 place-items-center rounded-md bg-muted">
+							{view.gurobi === "ready" ? (
+								<CheckIcon className="size-4.5 text-success" />
+							) : (
+								<PlusIcon className="size-4.5" />
+							)}
+						</span>
+					}
+					name="Gurobi"
+					badge={t`Optional`}
+					text={t`Faster on large models. Needs your own Gurobi licence.`}
+					status={
+						view.gurobi === "ready" ? (
+							ready
+						) : view.gurobi === "unavailable" ? (
+							<span className="text-sm text-muted-foreground">
+								{t`Not available on this computer`}
+							</span>
+						) : adding ? (
+							<Button
+								variant="outline"
+								onClick={() => void welcome.cancelGurobi()}
+							>
+								{t`Cancel`}
+							</Button>
+						) : (
+							<Button variant="outline" onClick={() => void add()}>
+								{t`Add licence…`}
+							</Button>
+						)
+					}
+				>
+					{progress === undefined ? (
+						view.gurobi === "available" && (
+							<p className="mt-2 text-sm text-muted-foreground">
+								<Trans>
+									{/* biome-ignore lint/style/noJsxLiterals: the message holds markup */}
+									Conductor also finds <code>gurobi.lic</code>
+									{" on its own in your home folder or in "}
+									{/* biome-ignore lint/style/noJsxLiterals: the message holds markup */}
+									<code>GRB_LICENSE_FILE</code>
+									{/* biome-ignore lint/style/noJsxLiterals: the message holds markup */}
+									.
+								</Trans>
+							</p>
+						)
+					) : (
+						<div className="mt-2 flex flex-col gap-2 text-sm text-muted-foreground">
+							{progress.licenceFile !== undefined && (
+								<p>
+									{t`Licence`} <code>{progress.licenceFile}</code>
+								</p>
+							)}
+							<div className="h-1.5 overflow-hidden rounded-full bg-muted">
+								<div
+									className="h-full bg-info"
+									style={{
+										width: `${(100 * progress.shown.receivedBytes) / progress.shown.totalBytes}%`,
+									}}
+								/>
+							</div>
+							<p>
+								{t`Downloading… ${megabytes(progress.shown.receivedBytes)} of ${megabytes(progress.shown.totalBytes)} MB`}
+							</p>
+						</div>
+					)}
+					{refusal !== undefined && (
+						<p role="alert" className="mt-2 text-sm text-destructive">
+							{refusal}
+						</p>
+					)}
+				</SolverRow>
+			</div>
+		</>
+	);
+}
+
+function DataStep({
+	welcome,
+	view,
+	onChange,
+}: {
+	welcome: DesktopWelcome;
+	view: WelcomeView;
+	onChange: (action: Promise<unknown>) => Promise<void>;
+}) {
+	const { t } = useLingui();
+	const changed = view.folder !== view.defaultFolder;
+	const kinds = [
+		[t`Projects`, t`and their networks`],
+		[t`Versions`, t`every save you make`],
+		[t`Runs`, t`solver logs and results`],
+		[t`Imports`, t`.nc files you bring in`],
+	];
+	return (
+		<>
+			<StepHeading title={t`Where Conductor keeps your work`}>
+				{t`Everything stays on this computer, in one folder you can back up or move later.`}
+			</StepHeading>
+			<ul className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+				{kinds.map(([name, text]) => (
+					<li key={name} className="rounded-lg border bg-muted/50 px-4 py-3">
+						<p className="font-semibold">{name}</p>
+						<p className="text-sm text-muted-foreground">{text}</p>
+					</li>
+				))}
+			</ul>
+			<div className="flex flex-col gap-2">
+				<p className="font-medium">{t`Data folder`}</p>
+				<div className="flex gap-3">
+					<p className="flex h-10 min-w-0 flex-1 items-center gap-2 rounded-md border px-3">
+						<FolderIcon className="size-4 shrink-0 text-muted-foreground" />
+						<code className="truncate">{view.folder}</code>
+					</p>
+					<Button
+						variant="outline"
+						size="lg"
+						onClick={() => void onChange(welcome.chooseFolder())}
+					>
+						{t`Change…`}
+					</Button>
+				</div>
+				{changed ? (
+					<p className="text-sm text-muted-foreground">
+						{t`Default:`} <code>{view.defaultFolder}</code> ·{" "}
+						<Button
+							variant="link"
+							className="h-auto p-0 text-info underline"
+							onClick={() => void onChange(welcome.chooseDefaultFolder())}
+						>
+							{t`Use the default`}
+						</Button>
+					</p>
+				) : (
+					<p className="text-sm text-muted-foreground">
+						{t`The default. Change it to keep your work somewhere else, such as a synced or backed-up folder.`}
+					</p>
+				)}
+			</div>
+			{changed && (
+				<Note>
+					{t`Conductor restarts its server to use a new folder. It does this once, when you finish setup, and takes a few seconds. You don't need to quit the app.`}
+				</Note>
+			)}
+			<div className="flex gap-3">
+				<Checkbox
+					id="welcome-history"
+					checked={view.history ?? false}
+					disabled={view.history === undefined || !view.gitFound}
+					onCheckedChange={(on) => void onChange(welcome.setHistory(on))}
+					className="mt-0.5"
+				/>
+				<div className="flex flex-col gap-0.5">
+					<label htmlFor="welcome-history" className="font-medium">
+						{t`Keep version history with Git`}
+					</label>
+					<p className="text-sm text-muted-foreground">
+						{view.history === undefined
+							? t`The config file sets how Conductor stores your work. Change it there.`
+							: view.gitFound
+								? t`Lets you see and restore earlier versions. Uses the Git already on this computer.`
+								: t`Git is not installed on this computer.`}
+					</p>
+				</div>
+			</div>
+		</>
+	);
+}
+
+function AiClientsStep({
+	welcome,
+	view,
+	onChange,
+}: {
+	welcome: DesktopWelcome;
+	view: WelcomeView;
+	onChange: (action: Promise<unknown>) => Promise<void>;
+}) {
+	const { t } = useLingui();
+	const url = view.mcpUrl;
+	return (
+		<>
+			<StepHeading title={t`Connect an AI client`}>
+				{t`An AI client on this computer can list your networks, change them, solve them and read the results, through MCP. It's off unless you turn it on.`}
+			</StepHeading>
+			<div className="flex gap-4 rounded-lg border p-4">
+				<Switch
+					id="welcome-ai-clients"
+					checked={view.aiClients}
+					onCheckedChange={(on) => void onChange(welcome.setAiClients(on))}
+					className="mt-1"
+				/>
+				<div className="flex flex-col gap-0.5">
+					<label htmlFor="welcome-ai-clients" className="font-medium">
+						{t`Let AI clients connect`}
+					</label>
+					<p className="text-sm text-muted-foreground">
+						{t`Only apps on this computer can connect.`}
+					</p>
+				</div>
+			</div>
+			{!view.aiClients ? (
+				<p className="text-sm text-muted-foreground">
+					{t`Turn it on to see the address and how to connect Claude Code, Cursor or Claude Desktop.`}
+				</p>
+			) : (
+				<>
+					{!view.aiClientsSaved && (
+						<Note>
+							{t`Clients can connect once Conductor restarts its server, when you finish setup.`}
+						</Note>
+					)}
+					{url !== undefined && <McpConnect url={url} />}
+				</>
+			)}
+		</>
+	);
+}
+
+function McpConnect({ url }: { url: string }) {
+	const { t } = useLingui();
+	const clients = [
+		{
+			name: "Claude Code",
+			caption: t`Run in a terminal:`,
+			snippet: `claude mcp add --scope user --transport http conductor ${url}`,
+			after: t`Then ask Claude Code to list your Conductor networks.`,
+		},
+		{
+			name: "Cursor",
+			caption: t`Add to ~/.cursor/mcp.json:`,
+			snippet: JSON.stringify({ mcpServers: { conductor: { url } } }, null, 2),
+		},
+		{
+			name: "Claude Desktop",
+			caption: t`Add to claude_desktop_config.json (Settings → Developer → Edit Config). It needs Node.js for npx:`,
+			snippet: JSON.stringify(
+				{
+					mcpServers: {
+						conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
+					},
+				},
+				null,
+				2,
+			),
+		},
+	];
+	const copy = (text: string) => void navigator.clipboard.writeText(text);
+	return (
+		<>
+			<div className="flex flex-col gap-2">
+				<p className="font-medium">{t`Address`}</p>
+				<div className="flex gap-3">
+					<code className="flex h-10 min-w-0 flex-1 items-center truncate rounded-md border bg-muted/50 px-3">
+						{url}
+					</code>
+					<Button variant="outline" size="lg" onClick={() => copy(url)}>
+						<CopyIcon />
+						{t`Copy`}
+					</Button>
+				</div>
+			</div>
+			<Tabs defaultValue="Claude Code" className="gap-3">
+				<TabsList>
+					{clients.map(({ name }) => (
+						<TabsTrigger key={name} value={name}>
+							{name}
+						</TabsTrigger>
+					))}
+				</TabsList>
+				{clients.map(({ name, caption, snippet, after }) => (
+					<TabsContent key={name} value={name} className="flex flex-col gap-2">
+						<p className="text-sm text-muted-foreground">{caption}</p>
+						<div className="relative rounded-lg border bg-muted/50 p-4 pe-12">
+							<pre className="font-mono text-sm break-all whitespace-pre-wrap">
+								{snippet}
+							</pre>
+							<Button
+								variant="ghost"
+								size="icon-sm"
+								className="absolute top-3 end-3"
+								aria-label={t`Copy`}
+								onClick={() => copy(snippet)}
+							>
+								<CopyIcon />
+							</Button>
+						</div>
+						{after && <p className="text-sm text-muted-foreground">{after}</p>}
+					</TabsContent>
+				))}
+			</Tabs>
+		</>
+	);
+}
+
+function StartStep({
+	view,
+	refusal,
+	disabled,
+	onEdit,
+}: {
+	view: WelcomeView;
+	refusal: string | undefined;
+	disabled: boolean;
+	onEdit: (step: number) => void;
+}) {
+	const { t } = useLingui();
+	const rows = [
+		{
+			name: t`Solvers`,
+			value: view.gurobi === "ready" ? "HiGHS, Gurobi" : "HiGHS",
+			step: SOLVER,
+		},
+		{ name: t`Data folder`, value: <code>{view.folder}</code>, step: DATA },
+		{
+			name: t`Version history`,
+			value:
+				view.history === undefined
+					? t`Set in the config file`
+					: view.history
+						? t`On`
+						: t`Off`,
+			step: DATA,
+		},
+		{
+			name: t`AI clients`,
+			value: view.aiClients ? t`On` : t`Off`,
+			step: AI_CLIENTS,
+		},
+	];
+	return (
+		<>
+			<StepHeading title={t`You're set up`} />
+			<div className="overflow-hidden rounded-lg border">
+				<table className="w-full">
+					<tbody className="divide-y">
+						{rows.map(({ name, value, step }) => (
+							<tr key={name} aria-label={name}>
+								<th
+									scope="row"
+									className="w-48 px-5 py-3 text-start font-normal text-muted-foreground"
+								>
+									{name}
+								</th>
+								<td className="py-3">{value}</td>
+								<td className="px-5 py-3 text-end">
+									<Button
+										variant="link"
+										className="h-auto p-0 text-info underline"
+										disabled={disabled}
+										onClick={() => onEdit(step)}
+									>
+										{t`Change`}
+									</Button>
+								</td>
+							</tr>
+						))}
+					</tbody>
+				</table>
+			</div>
+			{view.changes.length > 0 && (
+				<Note>
+					{t`Conductor restarts its server to use these settings. It takes a few seconds, and you don't need to quit the app.`}
+				</Note>
+			)}
+			{refusal !== undefined && (
+				<p role="alert" className="text-sm text-destructive">
+					{refusal}
+				</p>
+			)}
+		</>
+	);
+}

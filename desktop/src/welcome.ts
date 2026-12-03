@@ -1,0 +1,331 @@
+import path from "node:path";
+import type { IpcMain, IpcMainInvokeEvent, MessageBoxOptions } from "electron";
+import type { OwnedSettings } from "./config-document.ts";
+import type { InstallProgress } from "./gurobi.ts";
+import type { GurobiAdder } from "./gurobi-adder.ts";
+import type { Preferences } from "./preferences.ts";
+import type {
+	GurobiInstall,
+	SaveResult,
+	SettingsView,
+} from "./settings-window/bridge.ts";
+import type { SettingsController } from "./settings-window/controller.ts";
+
+/** Folders start `~` when they are in the home folder; they are for display only. */
+export interface WelcomeView {
+	readonly shown: boolean;
+	readonly folder: string;
+	readonly defaultFolder: string;
+	/** Unset when the config file sets another storage, such as POSTGRESQL. */
+	readonly history?: boolean;
+	readonly gitFound: boolean;
+	readonly gurobi: "ready" | "available" | "unavailable";
+	readonly aiClients: boolean;
+	readonly aiClientsSaved: boolean;
+	/** Unset while the server is down. */
+	readonly mcpUrl?: string;
+	/** What `apply` would restart for, as its confirmation lists them. */
+	readonly changes: readonly string[];
+}
+
+export type WelcomeApply = SaveResult | { readonly outcome: "cancelled" };
+
+/** Without the paths, which stay in the desktop process. */
+export type WelcomeGurobiInstall =
+	| { readonly outcome: "installed" }
+	| Exclude<GurobiInstall, { readonly outcome: "installed" }>;
+
+/** `window.desktop.welcome` in the main window, which the web app's
+ * `features/welcome` reads. The page never passes a path or a setting: the desktop
+ * process stages each choice, and `apply` saves them once the user confirms. */
+export interface DesktopWelcome {
+	view(): Promise<WelcomeView>;
+	/** The folder chosen, for display; `undefined` when cancelled. */
+	chooseFolder(): Promise<string | undefined>;
+	chooseDefaultFolder(): Promise<void>;
+	addGurobi(): Promise<WelcomeGurobiInstall>;
+	cancelGurobi(): Promise<void>;
+	onGurobiProgress(
+		listener: (progress: InstallProgress, licence?: string) => void,
+	): () => void;
+	setHistory(on: boolean): Promise<void>;
+	setAiClients(on: boolean): Promise<void>;
+	apply(): Promise<WelcomeApply>;
+	/** Marks the welcome shown, stops its download and drops what was staged. */
+	dismiss(): Promise<void>;
+}
+
+export interface WelcomeOptions {
+	readonly ipc: Pick<IpcMain, "handle">;
+	isMainWindow(event: IpcMainInvokeEvent): boolean;
+	readonly controller: Pick<
+		SettingsController,
+		"view" | "save" | "saveNow" | "saveWhenFinished"
+	>;
+	readonly gurobi: GurobiAdder;
+	readonly preferences: Pick<Preferences, "welcomeShown">;
+	readonly home: string;
+	/** A native message box; resolves the index of the button pressed. */
+	ask(options: MessageBoxOptions): Promise<number>;
+	chooseFolder(current: string): Promise<string | undefined>;
+	chooseLicence(): Promise<string | undefined>;
+	/** `licence` is the licence file, for display. */
+	sendProgress(progress: InstallProgress, licence?: string): void;
+}
+
+interface Staged {
+	folder?: string;
+	history?: boolean;
+	aiClients?: boolean;
+	gurobi?: { readonly folder: string; readonly licenceFile?: string };
+}
+
+/** The main window's IPC for the welcome dialog. Once the welcome has been shown it
+ * answers only `view`, so a script in the page cannot use it later. */
+export class Welcome {
+	readonly #options: WelcomeOptions;
+	#staged: Staged = {};
+
+	constructor(options: WelcomeOptions) {
+		this.#options = options;
+		const handle = (
+			channel: string,
+			handler: (...args: unknown[]) => unknown,
+		) =>
+			options.ipc.handle(`welcome:${channel}`, (event, ...args) => {
+				if (!options.isMainWindow(event)) {
+					throw new Error("Only Conductor's main window may use the welcome");
+				}
+				if (channel !== "view" && options.preferences.welcomeShown) {
+					throw new Error("The welcome has been shown");
+				}
+				return handler(...args);
+			});
+		handle("view", () => this.#view());
+		handle("choose-folder", () => this.#chooseFolder());
+		handle("choose-default-folder", async () => {
+			const { storage } = await options.controller.view();
+			if (!options.preferences.welcomeShown) {
+				this.#staged.folder = storage.defaultFolder;
+			}
+		});
+		handle("add-gurobi", () => this.#addGurobi());
+		handle("cancel-gurobi", () => options.gurobi.cancel(this));
+		handle("set-history", (on) => {
+			if (typeof on === "boolean") {
+				this.#staged.history = on;
+			}
+		});
+		handle("set-ai-clients", (on) => {
+			if (typeof on === "boolean") {
+				this.#staged.aiClients = on;
+			}
+		});
+		handle("apply", () => this.#apply());
+		handle("dismiss", () => {
+			options.gurobi.cancel(this);
+			options.preferences.welcomeShown = true;
+			this.#staged = {};
+		});
+	}
+
+	async #view(): Promise<WelcomeView> {
+		const view = await this.#options.controller.view();
+		const { storage, settings, gurobi } = view;
+		const gitFound =
+			storage.gitFound ||
+			settings["storage.warehouse_settings.git_path"] !== undefined;
+		return {
+			shown: this.#options.preferences.welcomeShown,
+			folder: this.#display(this.#staged.folder ?? storage.folder),
+			defaultFolder: this.#display(storage.defaultFolder),
+			...(isHistoryKind(settings["storage.warehouse_kind"])
+				? {
+						history:
+							this.#staged.history ??
+							(settings["storage.warehouse_kind"] === "GIT" && gitFound),
+					}
+				: {}),
+			gitFound,
+			gurobi:
+				this.#staged.gurobi !== undefined ||
+				(gurobi.kind !== "unavailable" &&
+					(gurobi.offered === "yes" || gurobi.offered === "pending"))
+					? "ready"
+					: gurobi.kind === "unavailable"
+						? "unavailable"
+						: "available",
+			aiClients: this.#staged.aiClients ?? settings["mcp.enabled"],
+			aiClientsSaved: settings["mcp.enabled"],
+			...(view.mcpUrl === undefined ? {} : { mcpUrl: view.mcpUrl }),
+			changes: this.#changes(view).labels,
+		};
+	}
+
+	async #chooseFolder(): Promise<string | undefined> {
+		const { storage } = await this.#options.controller.view();
+		const chosen = await this.#options.chooseFolder(
+			this.#staged.folder ?? storage.folder,
+		);
+		if (chosen === undefined || this.#options.preferences.welcomeShown) {
+			return undefined;
+		}
+		this.#staged.folder = path.resolve(chosen);
+		return this.#display(chosen);
+	}
+
+	async #addGurobi(): Promise<WelcomeGurobiInstall> {
+		const result = await this.#options.gurobi.add(this, {
+			ask: this.#options.ask,
+			chooseLicence: () => this.#options.chooseLicence(),
+			onProgress: (progress, licenceFile) =>
+				this.#options.sendProgress(
+					progress,
+					licenceFile === undefined
+						? undefined
+						: this.#displayFile(licenceFile),
+				),
+		});
+		if (result.outcome !== "installed") {
+			return result;
+		}
+		if (this.#options.preferences.welcomeShown) {
+			return { outcome: "cancelled" };
+		}
+		this.#staged.gurobi = {
+			folder: result.folder,
+			...(result.licenceFile === undefined
+				? {}
+				: { licenceFile: result.licenceFile }),
+		};
+		return { outcome: "installed" };
+	}
+
+	async #apply(): Promise<WelcomeApply> {
+		const { controller, ask, preferences } = this.#options;
+		const { settings, labels } = this.#changes(await controller.view());
+		if (labels.length === 0) {
+			return { outcome: "cancelled" };
+		}
+		const restart = await ask({
+			type: "question",
+			message: "Restart Conductor to use these settings?",
+			detail: labels.join("\n"),
+			buttons: ["Cancel", "Restart"],
+			defaultId: 1,
+			cancelId: 0,
+		});
+		if (restart !== 1) {
+			return { outcome: "cancelled" };
+		}
+		preferences.welcomeShown = true;
+		let result: WelcomeApply;
+		try {
+			result = await this.#save(settings);
+		} catch (error) {
+			preferences.welcomeShown = false;
+			throw error;
+		}
+		if (
+			result.outcome === "applied" ||
+			result.outcome === "waiting" ||
+			result.outcome === "stopped"
+		) {
+			this.#staged = {};
+		} else {
+			preferences.welcomeShown = false;
+		}
+		// The page is usually replaced by "Applying settings…" by now, so it cannot show it.
+		if ("message" in result) {
+			await ask({
+				type: "warning",
+				message: "Conductor could not apply the settings",
+				detail: result.message,
+			});
+		}
+		return result;
+	}
+
+	async #save(settings: Partial<OwnedSettings>): Promise<WelcomeApply> {
+		const { controller, ask } = this.#options;
+		const result = await controller.save(settings);
+		if (
+			result.outcome === "runs in progress" ||
+			result.outcome === "runs unknown"
+		) {
+			const when = await ask({
+				type: "warning",
+				message:
+					result.outcome === "runs unknown"
+						? "Conductor cannot tell whether solves are running"
+						: result.count === 1
+							? "1 solve is running"
+							: `${result.count} solves are running`,
+				detail:
+					"If you restart now, they start again from their last checkpoint.",
+				buttons: ["Cancel", "Apply when they finish", "Restart now"],
+				defaultId: 1,
+				cancelId: 0,
+			});
+			return when === 2
+				? controller.saveNow(settings)
+				: when === 1
+					? controller.saveWhenFinished(settings)
+					: { outcome: "cancelled" };
+		}
+		return result;
+	}
+
+	#changes({ settings, storage }: SettingsView): {
+		settings: Partial<OwnedSettings>;
+		labels: string[];
+	} {
+		const changed: Partial<Record<keyof OwnedSettings, unknown>> = {};
+		const labels: string[] = [];
+		const { folder, history, gurobi, aiClients } = this.#staged;
+		if (folder !== undefined && folder !== storage.folder) {
+			changed["storage.root_path"] = folder;
+			labels.push(`Data folder: ${this.#display(folder)}`);
+		}
+		const kind =
+			history === undefined ? undefined : history ? "GIT" : "NON_VERSIONED";
+		if (
+			kind !== undefined &&
+			isHistoryKind(settings["storage.warehouse_kind"]) &&
+			kind !== settings["storage.warehouse_kind"]
+		) {
+			changed["storage.warehouse_kind"] = kind;
+			labels.push(`Version history: ${history ? "on" : "off"}`);
+		}
+		if (gurobi !== undefined) {
+			changed["gurobi.package_path"] = gurobi.folder;
+			changed["gurobi.licence_file"] = gurobi.licenceFile;
+			labels.push("Gurobi: added");
+		}
+		if (aiClients !== undefined && aiClients !== settings["mcp.enabled"]) {
+			changed["mcp.enabled"] = aiClients;
+			labels.push(`AI clients: ${aiClients ? "on" : "off"}`);
+		}
+		return { settings: changed as Partial<OwnedSettings>, labels };
+	}
+
+	/** Its name alone when it is outside the home folder. */
+	#displayFile(file: string): string {
+		const shown = this.#display(file);
+		return path.isAbsolute(shown) ? path.basename(file) : shown;
+	}
+
+	#display(folder: string): string {
+		const relative = path.relative(this.#options.home, folder);
+		return relative === "" ||
+			relative.startsWith("..") ||
+			path.isAbsolute(relative)
+			? folder
+			: path.join("~", relative);
+	}
+}
+
+/** Another kind, such as POSTGRESQL, can be set only in the config file. */
+function isHistoryKind(kind: unknown): boolean {
+	return kind === "GIT" || kind === "NON_VERSIONED";
+}

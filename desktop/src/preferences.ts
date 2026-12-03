@@ -10,6 +10,7 @@ interface Stored {
 	updateChannel?: UpdateChannel;
 	productTips?: boolean;
 	productTipsNoticeShown?: boolean;
+	welcomeShown?: boolean;
 }
 
 /** What the user chose in the app, in a JSON file under Electron's `userData`. A file
@@ -60,6 +61,14 @@ export class Preferences {
 		this.#write({ productTipsNoticeShown });
 	}
 
+	get welcomeShown(): boolean {
+		return this.#stored.welcomeShown ?? false;
+	}
+
+	set welcomeShown(welcomeShown: boolean) {
+		this.#write({ welcomeShown });
+	}
+
 	#write(change: Stored): void {
 		this.#stored = { ...this.#stored, ...change };
 		mkdirSync(path.dirname(this.#file), { recursive: true });
@@ -83,6 +92,9 @@ function read(file: string): Stored {
 	}
 	if (typeof value.productTipsNoticeShown === "boolean") {
 		stored.productTipsNoticeShown = value.productTipsNoticeShown;
+	}
+	if (typeof value.welcomeShown === "boolean") {
+		stored.welcomeShown = value.welcomeShown;
 	}
 	return stored;
 }
