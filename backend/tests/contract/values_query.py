@@ -375,6 +375,11 @@ def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
     ]
 
 
+def _refuse_every_plan(*_: object) -> UnsupportedPart:
+    """No plan answers the formula, which is how a test reaches the engine's path."""
+    return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+
 def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -382,12 +387,9 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {"group_by": ["carrier"]}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     measure = _query(client, {"expression": "supply(Generator)", **body})
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
     engine = _query(client, {"expression": "supply(Generator) * 1", **body})
 
     # Assert
@@ -398,18 +400,15 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
 def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A formula that states its own reduction answers however many values it reads, and
-    the same formula under a sign split, which keeps the engine, still meets the limit."""
+    """A formula that states its own reduction answers however many values it reads."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
     # Act
     compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
-    engine = _query(inputs, {"expression": _AVAILABLE, "split_by_sign": True})
 
     # Assert
     assert compiled.status_code == 200, compiled.text
-    _assert_problem(engine, 422, "query-too-large")
 
 
 GROUPED_BODIES = [
@@ -489,8 +488,7 @@ def test_a_grouped_formula_answers_what_the_engine_answers(
 def test_a_grouped_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A chart of one figure per carrier reads however many values it needs, where the
-    same request under a sign split, which keeps the engine, still meets the cell limit.
+    """A chart of one figure per carrier reads however many values it needs.
 
     The three carriers answer 238, 40 and 35, largest first: the two wind generators
     together put out 130 and 108 over the weighted hours, solar 40 and gas 35.
@@ -501,12 +499,81 @@ def test_a_grouped_formula_is_worked_out_in_storage_and_not_counted_as_cells(
 
     # Act
     compiled = _query(inputs, body)
-    engine = _query(inputs, {**body, "split_by_sign": True})
 
     # Assert
     assert compiled.status_code == 200, compiled.text
     assert _series(compiled.json()) == [([], [238.0, 40.0, 35.0])]
-    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_count_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage counts the components of each group that hold a cell. One cell is over the
+    limit the engine's path meets, so an answer proves that storage counted them."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": _AVAILABLE, "aggregate": "count", "group_by": ["carrier"]}
+
+    # Act
+    answer = _answer(inputs, body)
+
+    # Assert
+    assert [key["values"] for key in answer["keys"]] == [["wind", "gas", "solar"]]
+    assert _series(answer) == [([], [2.0, 1.0, 1.0])]
+
+
+def test_a_sign_split_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage answers each group's whole figure and the part of it below zero beside it,
+    and the caller takes the part above zero as the difference. Over the four snapshots
+    the cells above zero add up to 0, 0, 12 and 30, and those below to -15, -14, -10 and
+    -15; the mean over snapshots that weigh 1, 2, 3 and 2 reduces each part.
+    """
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": f"{_AVAILABLE} - 10", "split_by_sign": True}
+
+    # Act
+    answer = _answer(inputs, body)
+
+    # Assert
+    assert answer["series"] == [
+        {"groups": [], "values": [pytest.approx(12.0)], "negative": [pytest.approx(-12.875)]}
+    ]
+
+
+def test_a_mean_over_two_keys_is_worked_out_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage answers each group's sum and the cells behind it, so a mean of groups the
+    query folds together divides by their cells and not by their groups."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": _AVAILABLE, "aggregate": "mean", "group_by": ["carrier", "bus"]}
+
+    # Act
+    response = _query(inputs, body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+
+
+def test_a_formula_naming_one_component_in_every_reference_is_worked_out_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Such a formula answers one value the whole network shares, so it is one group with
+    no component axis. g1 is 10, 5, 5 and 0 over snapshots that weigh 1, 2, 3 and 2, whose
+    mean is 4.375."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": "Generator['g1'].marginal_cost * Generator['g1'].p_max_pu"}
+
+    # Act
+    answer = _answer(inputs, body)
+
+    # Assert
+    assert _series(answer) == [([], [pytest.approx(4.375)])]
 
 
 def test_a_grouped_formula_reads_no_series_into_memory(
@@ -528,14 +595,14 @@ def test_a_grouped_formula_reads_no_series_into_memory(
     assert response.status_code == 200, response.text
 
 
-def test_an_answer_of_more_groups_than_the_limit_keeps_the_engine(
+def test_a_limit_narrows_the_groups_storage_answered(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Storage holds one row for each number the answer carries, so a request whose groups
-    and snapshots are more than one query may answer keeps the engine, which can still
-    narrow it with a limit after it has built the grid."""
+    """A limit names the groups the answer keeps, and storage answers every group before
+    it. One cell is over the limit the engine's path meets, so an answer proves that
+    storage read it and counted no cell."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 4)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {
         "expression": _AVAILABLE,
         "group_by": ["time", "carrier"],
@@ -698,10 +765,10 @@ def test_a_scalar_formula_reads_no_series_into_memory(
 def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A sign split keeps the engine, because storage adds a group's components together
-    before it could split them, so the cell limit still guards this request."""
+    """The cell limit guards the engine's path, so it is counted before a value is read."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
 
     def read_nothing(*_: object) -> None:
         raise AssertionError("a series was read")
@@ -709,7 +776,7 @@ def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     monkeypatch.setattr(Project, "_read_result_series", read_nothing)
 
     # Act
-    response = _query(inputs, {"expression": _AVAILABLE, "split_by_sign": True})
+    response = _query(inputs, {"expression": _AVAILABLE})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
@@ -1078,9 +1145,12 @@ def test_a_measure_of_one_named_component_has_no_component_key(
     assert [error["location"] for error in problem["errors"]] == ["body.group_by"]
 
 
-def test_split_by_sign_on_a_measure_is_worked_out_component_by_component(
+def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Storage answers each group's whole figure and the part of it below zero beside it,
+    so one statement splits by sign. One cell is over the limit the engine's path meets,
+    so an answer proves that storage read it and counted no cell."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
@@ -1088,7 +1158,7 @@ def test_split_by_sign_on_a_measure_is_worked_out_component_by_component(
     response = _query(client, {"expression": "supply(Generator)", "split_by_sign": True})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    assert response.status_code == 200, response.text
 
 
 def test_a_yes_no_key_on_a_measure_reads_as_the_engine_reads_it(
@@ -1599,9 +1669,9 @@ def test_a_filter_brings_a_formula_under_the_cell_limit(
 ) -> None:
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
     value_filter = _filter(("carrier", "in", ["wind"]))
-    # A sign split keeps the engine, so the cell limit decides this request.
-    split = {"expression": _AVAILABLE, "split_by_sign": True}
+    split = {"expression": _AVAILABLE}
 
     # Act
     unfiltered = _query(inputs, split)

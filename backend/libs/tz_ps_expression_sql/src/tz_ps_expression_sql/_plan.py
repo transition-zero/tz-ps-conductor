@@ -198,9 +198,17 @@ class AggregateGrouping:
     """
 
     aggregate: str
-    """``sum``, ``mean``, ``max`` or ``min``, over the components of one group alone."""
+    """``sum``, ``max``, ``min`` or ``count``, over the components of one group alone.
+
+    A mean asks for ``sum`` and divides by the cells each number counts, which the
+    statement answers beside it: a caller that folds several of these numbers together
+    then takes the mean of their cells, and not the mean of their means.
+    """
     codes: tuple[int, ...]
     count: int
+    is_split_by_sign: bool = False
+    """Whether each number also carries the part its cells below zero make, which the
+    caller shows apart from the rest."""
 
 
 @dataclass(frozen=True)
@@ -238,14 +246,29 @@ class AggregatePlan:
         return bool(self.by_timestep) or any(leaf.is_over_time for leaf in self.stored)
 
 
+GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
+"""What a grouped plan combines the components of one group with. A mean takes ``sum``
+and divides by the cells the statement counted."""
+
+
 def build_grouped_plan(
-    plan: AggregatePlan, aggregate: str, codes: Sequence[int], count: int
+    plan: AggregatePlan,
+    aggregate: str,
+    codes: Sequence[int],
+    count: int,
+    *,
+    is_split_by_sign: bool = False,
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
-    for the whole formula. ``codes`` holds one group for each component of ``plan``."""
+    for the whole formula. ``codes`` holds one group for each component of ``plan``, or no
+    group at all where the formula reads no component axis and answers one group."""
     assert plan.reduction is None, "a formula that states its own reduction answers one number"
+    assert aggregate in GROUPED_AGGREGATES, "a mean takes sum and divides by the cell count"
     assert len(codes) == len(plan.components), "one group for each component"
-    return replace(plan, grouping=AggregateGrouping(aggregate, tuple(codes), count))
+    assert plan.has_components or count == 1, "a formula with no component axis is one group"
+    return replace(
+        plan, grouping=AggregateGrouping(aggregate, tuple(codes), count, is_split_by_sign)
+    )
 
 
 @dataclass(frozen=True)

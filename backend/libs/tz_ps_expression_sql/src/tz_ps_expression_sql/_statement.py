@@ -69,11 +69,17 @@ ANSWER_COLUMN = "answer"
 
 HELD_COLUMN = "is_held"
 
+COUNT_COLUMN = "cell_count"
+
+NEGATIVE_COLUMN = "negative"
+
 GROUP_COLUMN = "group_index"
 
 TIMESTEP_COLUMN = _TIMESTEP
 
 _GROUP = "group_index"
+
+_COUNT = "count"
 
 
 @dataclass(frozen=True)
@@ -87,6 +93,10 @@ class AggregateStatement:
     holds a cell, and for each timestep where the formula varies over time; ``is_held`` is
     null on the one row such a plan answers when it holds no cell at all, which is what
     tells that apart from a group whose answer is null.
+
+    ``cell_count`` is how many held cells each number combines, which a caller that folds
+    several of these numbers into one divides a mean by. ``negative`` is the part of the
+    number its cells below zero make, and is null where the plan does not split by sign.
     """
 
     sql: str
@@ -146,10 +156,12 @@ def _build_components(
     so the whole column is small.
 
     None is the formula whose every reference names one component: it answers one value
-    the components share, so it carries one anonymous row and no leaf joins on it.
+    the components share, so it carries one anonymous row and no leaf joins on it. The
+    caller still groups such a formula, into the one group that row belongs to.
     """
     if components is None:
-        return f"{alias} AS (SELECT NULL::VARCHAR AS {_COMPONENT})"
+        group = "" if grouping is None else f", 0::INTEGER AS {_GROUP}"
+        return f"{alias} AS (SELECT NULL::VARCHAR AS {_COMPONENT}{group})"
     parameters.append(list(components))
     if grouping is None:
         return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
@@ -240,6 +252,9 @@ def _build_cells(plan: AggregatePlan) -> str:
         columns.insert(0, _GROUP)
         if plan.has_time:
             columns.insert(1, _TIMESTEP)
+        if plan.grouping.aggregate == _COUNT:
+            # A count answers how many components a group holds, so the cell names its own.
+            columns.append(_COMPONENT)
     sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time, plan.by_timestep)
     return (
         f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(plan.conditions)})"
@@ -405,6 +420,8 @@ def _build_answer(plan: AggregatePlan) -> str:
         f"answered.{_TIMESTEP}",
         f"answered.{ANSWER_COLUMN}",
         f"answered.{HELD_COLUMN}",
+        f"answered.{COUNT_COLUMN}",
+        f"answered.{NEGATIVE_COLUMN}",
         *(f"flags.{divisor.alias}" for divisor in plan.divisors),
     ]
     return (
@@ -428,28 +445,41 @@ def _build_answered(plan: AggregatePlan) -> str:
     if plan.grouping is None:
         return (
             f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
-            f"{_build_reduction(plan)} AS {ANSWER_COLUMN}, {_build_held(plan)} AS {HELD_COLUMN} "
-            f"FROM {_CELLS}"
+            f"{_build_reduction(plan)} AS {ANSWER_COLUMN}, {_build_held(plan)} AS {HELD_COLUMN}, "
+            f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
-    step = _TIMESTEP if plan.has_time else f"NULL::INTEGER AS {_TIMESTEP}"
-    grouped = _GROUP if not plan.has_time else f"{_GROUP}, {_TIMESTEP}"
+    grouping = plan.grouping
+    is_by_step = plan.has_time and grouping.aggregate != _COUNT
+    step = _TIMESTEP if is_by_step else f"NULL::INTEGER AS {_TIMESTEP}"
+    grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
     return (
         f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
-        f"{_build_combined(plan.grouping.aggregate)} AS {ANSWER_COLUMN}, "
-        f"true AS {HELD_COLUMN} FROM {_CELLS} GROUP BY {grouped}"
+        f"{_build_combined(grouping.aggregate)} AS {ANSWER_COLUMN}, "
+        f"true AS {HELD_COLUMN}, count(*) AS {COUNT_COLUMN}, "
+        f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
+        f"FROM {_CELLS} GROUP BY {grouped}"
     )
+
+
+def _build_negative(grouping: AggregateGrouping) -> str:
+    """The part of a group's number its cells below zero make, which a caller shows apart
+    from the rest. The whole number stays in ``answer``, so the two fold together however
+    many groups the caller puts into one."""
+    if not grouping.is_split_by_sign:
+        return "NULL::DOUBLE"
+    return f"sum(CASE WHEN {_VALUE} < 0 THEN {_VALUE} ELSE 0 END)"
 
 
 def _build_combined(aggregate: str) -> str:
     """What the caller's own aggregate makes of the components of one group, at one
-    timestep. Only held cells reach here, so a count of the rows is the count the engine
-    divides a mean by, and nothing scales by the weighting: the caller reduces over time
-    itself."""
+    timestep. Only held cells reach here, so nothing scales by the weighting: the caller
+    reduces over time itself."""
     match aggregate:
         case "sum":
             return f"sum({_VALUE})"
-        case "mean":
-            return f"sum({_VALUE}) / count(*)"
+        case "count":
+            # A component counts once however many of its timesteps hold a cell.
+            return f"count(DISTINCT {_COMPONENT})::DOUBLE"
         case "min":
             # numpy answers a NaN wherever it reads one; DuckDB orders a NaN above every
             # number, so its own min skips it and its max already answers it.

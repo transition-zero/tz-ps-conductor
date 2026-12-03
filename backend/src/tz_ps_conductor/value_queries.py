@@ -68,6 +68,8 @@ from tz_ps_models.expressions import (
     Cells,
     Filter,
     FilterOperator,
+    FloatGrid,
+    HeldGrid,
     ProblemSeverity,
     Quantity,
     Selection,
@@ -92,14 +94,16 @@ from tz_ps_conductor.expression_checks import (
     list_expanded_parts,
 )
 from tz_ps_conductor.grouped_values import (
-    MAX_ANSWER_NUMBERS,
     Groups,
+    PreCombined,
     build_grouped_values,
     validate_cell_count,
     validate_value_query,
 )
 
 _BUS_KEY = "bus"
+
+_COUNT = "count"
 
 _NAME_KEY = "name"
 
@@ -283,47 +287,37 @@ def _find_grouped_plan(
     expression: Expression, values: VersionValues, query: ValueQuery, framework: str
 ) -> _GroupedRead | None:
     """The plan that answers this request in storage as one figure for each group, or None
-    where the engine answers it.
+    where no plan answers the formula.
 
     The formula states no reduction of its own here: the query reduces it, over the
     components of each group and then over time. Storage adds the components of a group
     together and answers one row for each group and timestep, so the answer's own size
     bounds the read, and nothing grows with the network.
 
-    What keeps the engine: a count, which reads the components a group holds; a split by
-    sign, which storage adds together before it could split; a formula whose every
-    reference names one component, which answers no component axis to group by; a mean
-    that storage cannot work out exactly, see ``_is_mean_exact``; and a statement that
-    would answer more numbers than one query may hold.
-
-    That last count is one number for each group and each timestep, which is what the
-    statement answers and what this path holds in memory. A query that reduces over time
-    gives the caller fewer numbers than that, so a request whose own answer is small
-    enough still takes the engine while the statement reduces over the components alone.
+    Each row also carries how many cells it counts and the part of it below zero, so a
+    caller that folds several rows into one group still answers the mean of their cells
+    and the sign split of their values.
     """
-    if query.aggregate is Aggregate.COUNT or query.split_by_sign:
-        return None
     plan = build_aggregate_plan(expression, values)
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
         return None
-    if not plan.has_components:
-        return None
     keys = _list_keys(query)
-    if query.aggregate is Aggregate.MEAN and not _is_mean_exact(keys, query):
-        return None
+    if not plan.has_components:
+        return _build_shared_read(plan, query, keys)
     names = plan.components
     component_types = (plan.component_type,) * len(names)
     if not names:
         _validate_keys_of_references(expression, values, query, framework)
     rows = _build_key_rows(keys, names, component_types, values, framework)
     combinations = list(dict.fromkeys(rows))
-    width = plan.timestep_count if plan.has_time else 1
-    if len(combinations) * width > MAX_ANSWER_NUMBERS:
-        return None
     index = {combination: position for position, combination in enumerate(combinations)}
     return _GroupedRead(
         build_grouped_plan(
-            plan, query.aggregate.value, [index[row] for row in rows], len(combinations)
+            plan,
+            _build_grouped_aggregate(query),
+            [index[row] for row in rows],
+            len(combinations),
+            is_split_by_sign=query.split_by_sign,
         ),
         {
             key: tuple(combination[position] for combination in combinations)
@@ -333,15 +327,30 @@ def _find_grouped_plan(
     )
 
 
-def _is_mean_exact(keys: Sequence[str], query: ValueQuery) -> bool:
-    """Whether a mean of the groups storage answers is the mean of their components.
+def _build_grouped_aggregate(query: ValueQuery) -> str:
+    """What storage combines the components of one group with. A mean takes the sum and
+    the cells it counted, because a caller that folds several groups into one divides by
+    the cells and not by the groups."""
+    if query.aggregate is Aggregate.MEAN:
+        return Aggregate.SUM.value
+    return query.aggregate.value
 
-    Storage answers one number for each group, so anything that folds several of those
-    numbers together afterwards takes the mean of means, which is not the mean. Two things
-    do: an ``other`` group, which holds every group a limit leaves out, and the ranking of
-    a second key, which reads each key's groups across the combinations of the rest.
-    """
-    return len(keys) <= 1 and not any(limit.other for limit in query.limits.values())
+
+def _build_shared_read(plan: AggregatePlan, query: ValueQuery, keys: Sequence[str]) -> _GroupedRead:
+    """A formula whose every reference names one component answers one value the whole
+    network shares, so it is one group with no component axis. There is nothing to group
+    by and nothing to count."""
+    if query.aggregate is Aggregate.COUNT:
+        raise InvalidValueQueryError("aggregate", "the formula has no components to count")
+    if keys:
+        raise InvalidValueQueryError("group_by", "the formula has no components to group")
+    return _GroupedRead(
+        build_grouped_plan(
+            plan, _build_grouped_aggregate(query), (), 1, is_split_by_sign=query.split_by_sign
+        ),
+        {},
+        (),
+    )
 
 
 def _build_key_rows(
@@ -368,22 +377,18 @@ def _build_key_rows(
 def _read_grouped_plan(
     found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
 ) -> tuple[Groups, tuple[str, ...], bool]:
-    """The figures storage worked out for each group, grouped by the same code the engine's
-    cells go through, so the two paths cannot answer different shapes."""
+    """The figures storage worked out for each group, reduced over time and narrowed by the
+    query's limits here, where the answer's own size bounds the work."""
     plan = found.plan
     grouping = plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
+    if grouping.aggregate == _COUNT:
+        return _read_counted_plan(found, query, read_aggregate)
     width = plan.timestep_count if plan.has_time else 1
-    numbers = np.zeros((grouping.count, width))
-    is_held = np.zeros((grouping.count, width), dtype=np.bool_)
-    for cell in _read_aggregate(plan, read_aggregate).cells:
-        assert cell.group is not None, "a grouped plan names the group of each number"
-        column = 0 if cell.timestep is None else cell.timestep
-        numbers[cell.group, column] = 0.0 if cell.value is None else cell.value
-        is_held[cell.group, column] = cell.is_held
+    answered = _read_answered(found, read_aggregate, width)
     cells = Cells(
-        numbers,
-        is_held,
+        answered.numbers,
+        answered.is_held,
         None,
         (),
         plan.has_time,
@@ -393,10 +398,57 @@ def _read_grouped_plan(
         else None,
     )
     return (
-        build_grouped_values(cells, found.key_values, query),
+        build_grouped_values(cells, found.key_values, query, answered.build_pre_combined(query)),
         found.component_types,
         cells.has_time,
     )
+
+
+class _Answered(NamedTuple):
+    """The grid of one number for each group and timestep that storage answered, with the
+    cells behind each number and the part of it below zero."""
+
+    numbers: FloatGrid
+    is_held: HeldGrid
+    counts: FloatGrid
+    negative: FloatGrid
+
+    def build_pre_combined(self, query: ValueQuery) -> PreCombined:
+        return PreCombined(self.counts, self.negative if query.split_by_sign else None)
+
+
+def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: int) -> _Answered:
+    plan = found.plan
+    grouping = plan.grouping
+    assert grouping is not None, "a grouped read carries its grouping"
+    shape = (grouping.count, width)
+    answered = _Answered(
+        np.zeros(shape), np.zeros(shape, dtype=np.bool_), np.zeros(shape), np.zeros(shape)
+    )
+    for cell in _read_aggregate(plan, read_aggregate).cells:
+        assert cell.group is not None, "a grouped plan names the group of each number"
+        at = cell.group, (0 if cell.timestep is None else cell.timestep)
+        answered.numbers[at] = 0.0 if cell.value is None else cell.value
+        answered.is_held[at] = cell.is_held
+        answered.counts[at] = cell.cell_count
+        answered.negative[at] = 0.0 if cell.negative is None else cell.negative
+    return answered
+
+
+def _read_counted_plan(
+    found: _GroupedRead, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """How many components each group holds. Storage counts the components of each group
+    that hold a cell, and the groups fold into the query's own by adding those counts up:
+    a component holds one combination of the keys, so no component is counted twice.
+    """
+    answered = _read_answered(found, read_aggregate, 1)
+    cells = Cells(answered.numbers, answered.is_held, None, ())
+    groups = build_grouped_values(cells, found.key_values, replace(query, aggregate=Aggregate.SUM))
+    types = found.component_types if answered.numbers.any() else ()
+    if found.plan.components or found.key_values:
+        return groups, types, False
+    return groups._replace(series=(GroupedSeries((), (0.0,)),)), types, False
 
 
 def _calculate_groups(

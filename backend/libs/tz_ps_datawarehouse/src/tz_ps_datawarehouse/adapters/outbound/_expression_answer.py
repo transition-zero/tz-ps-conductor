@@ -15,9 +15,9 @@ from tz_ps_datawarehouse.warehouse import AggregateCell
 if TYPE_CHECKING:
     import duckdb
 
-_FIXED_COLUMNS = 4
-"""``group_index``, ``timestep_index``, ``answer`` and ``is_held`` lead every row, and the
-divisor flags follow them."""
+_FIXED_COLUMNS = 6
+"""``group_index``, ``timestep_index``, ``answer``, ``is_held``, ``cell_count`` and
+``negative`` lead every row, and the divisor flags follow them."""
 
 
 @dataclass(frozen=True)
@@ -60,12 +60,14 @@ def build_aggregate_answer(
 
 
 def _build_cell(row: Sequence[Any]) -> AggregateCell:
-    group, timestep, value, is_held = row[:_FIXED_COLUMNS]
+    group, timestep, value, is_held, cell_count, negative = row[:_FIXED_COLUMNS]
     return AggregateCell(
         None if group is None else int(group),
         None if timestep is None else int(timestep),
         float(value) if bool(is_held) and value is not None else None,
         bool(is_held),
+        int(cell_count),
+        None if negative is None else float(negative),
     )
 
 

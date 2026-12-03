@@ -103,6 +103,13 @@ class AggregateCell:
     timestep: int | None
     value: float | None
     is_held: bool
+    cell_count: int = 0
+    """How many held cells ``value`` combines, which a caller that folds several of these
+    numbers into one divides a mean by. 0 on the one number a plan with its own reduction
+    answers, which no caller folds."""
+    negative: float | None = None
+    """The part of ``value`` its cells below zero make, where the plan splits by sign, and
+    None where it does not."""
 
 
 @dataclass(frozen=True)

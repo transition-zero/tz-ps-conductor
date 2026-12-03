@@ -18,7 +18,11 @@ from tz_ps_models.expressions import Cells, Weighting
 
 from tz_ps_conductor import grouped_values
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
-from tz_ps_conductor.grouped_values import build_grouped_values, validate_value_query
+from tz_ps_conductor.grouped_values import (
+    PreCombined,
+    build_grouped_values,
+    validate_value_query,
+)
 
 _NAMES = ("a", "b", "c")
 
@@ -281,3 +285,45 @@ def test_a_window_the_schema_would_refuse_is_refused_to_a_python_caller(
     with pytest.raises(InvalidValueQueryError) as refused:
         validate_value_query(ValueQuery("x", group_by=("time",), time=window))
     assert refused.value.field == field
+
+
+def _build_pre_combined(
+    counts: Sequence[Sequence[float]], negative: Sequence[Sequence[float]] | None = None
+) -> PreCombined:
+    return PreCombined(
+        np.asarray(counts, dtype=np.float64),
+        None if negative is None else np.asarray(negative, dtype=np.float64),
+    )
+
+
+def test_a_mean_of_rows_storage_combined_divides_by_their_cells_not_by_their_rows() -> None:
+    """Storage answers one row per group, each the sum of its components. Two such rows
+    fold into the mean of every component they hold, and not into the mean of two means:
+    four cells worth 12 and one worth 3 average 3, where the two sums average 7.5."""
+    # Arrange
+    cells = _build_cells([[12.0], [3.0]])
+    query = ValueQuery("x", group_by=("carrier",), aggregate=Aggregate.MEAN)
+    carriers = {"carrier": ("wind", "wind")}
+
+    # Act
+    grouped = build_grouped_values(cells, carriers, query, _build_pre_combined([[4.0], [1.0]]))
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (3.0,)),)
+
+
+def test_a_sign_split_of_rows_storage_combined_adds_the_parts_it_answered() -> None:
+    """Each row carries its whole figure and the part of it below zero, so folding two
+    rows adds each part: 10 and -4 make 6 above zero and -4 below."""
+    # Arrange
+    cells = _build_cells([[6.0], [-1.0]])
+    query = ValueQuery("x", group_by=("carrier",), split_by_sign=True)
+    carriers = {"carrier": ("wind", "wind")}
+
+    # Act
+    grouped = build_grouped_values(
+        cells, carriers, query, _build_pre_combined([[2.0], [2.0]], [[-4.0], [-3.0]])
+    )
+
+    # Assert
+    assert grouped.series == (GroupedSeries((), (12.0,), (-7.0,)),)

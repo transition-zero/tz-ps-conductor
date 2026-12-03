@@ -12,8 +12,10 @@ import numpy as np
 import pytest
 from tz_ps_expression_sql import (
     ANSWER_COLUMN,
+    COUNT_COLUMN,
     GROUP_COLUMN,
     HELD_COLUMN,
+    NEGATIVE_COLUMN,
     TIMESTEP_COLUMN,
     AggregatePlan,
     UnsupportedPart,
@@ -341,7 +343,7 @@ class BothPaths:
 
         plan = build_aggregate_plan(parse_derived_value(text), self.source)
         assert not isinstance(plan, UnsupportedPart), plan
-        ((_, _, value, is_held),) = self.read_rows(plan)
+        ((_, _, value, is_held, _, _),) = self.read_rows(plan)
         return (float(value) if is_held and value is not None else None), bool(is_held)
 
     def read_rows(self, plan: AggregatePlan) -> list[tuple[Any, ...]]:
@@ -350,7 +352,14 @@ class BothPaths:
         engine does, so the two refusals compare."""
         statement = build_aggregate_statement(plan)
         found = self.connection.execute(statement.sql, list(statement.parameters)).fetchall()
-        columns = [GROUP_COLUMN, TIMESTEP_COLUMN, ANSWER_COLUMN, HELD_COLUMN]
+        columns = [
+            GROUP_COLUMN,
+            TIMESTEP_COLUMN,
+            ANSWER_COLUMN,
+            HELD_COLUMN,
+            COUNT_COLUMN,
+            NEGATIVE_COLUMN,
+        ]
         for position, alias in enumerate(statement.divisor_columns, start=len(columns)):
             if any(bool(row[position]) for row in found):
                 divisor = next(held for held in plan.divisors if held.alias == alias)

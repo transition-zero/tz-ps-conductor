@@ -46,6 +46,32 @@ class Groups(NamedTuple):
     series: tuple[GroupedSeries, ...]
 
 
+class PreCombined(NamedTuple):
+    """What a storage statement already combined for each row of ``cells``, where a row is
+    a group of components and not one component.
+
+    ``counts`` is how many held cells each value adds up, so a mean of several rows
+    divides by the cells they counted and not by the rows. ``negative`` is the part of
+    each value its cells below zero make, which ``split_by_sign`` shows apart from the
+    rest; None where the query does not split.
+    """
+
+    counts: FloatGrid
+    negative: FloatGrid | None
+
+    def build_window(self, start: int, stop: int) -> PreCombined:
+        return PreCombined(
+            self.counts[:, start:stop],
+            None if self.negative is None else self.negative[:, start:stop],
+        )
+
+    def build_rows(self, kept: npt.NDArray[np.bool_] | npt.NDArray[np.int64]) -> PreCombined:
+        """The rows ``kept`` names, as a mask or as an order."""
+        return PreCombined(
+            self.counts[kept], None if self.negative is None else self.negative[kept]
+        )
+
+
 def validate_value_query(query: ValueQuery) -> None:
     keys = query.group_by
     if len(keys) > _MAX_KEYS or len(set(keys)) != len(keys):
@@ -90,11 +116,16 @@ def validate_cell_count(count: int) -> None:
 
 
 def build_grouped_values(
-    cells: Cells, key_values: Mapping[str, Sequence[str | None]], query: ValueQuery
+    cells: Cells,
+    key_values: Mapping[str, Sequence[str | None]],
+    query: ValueQuery,
+    pre: PreCombined | None = None,
 ) -> Groups:
     """``key_values`` holds, for each key of ``query.group_by`` but ``TIME_KEY``, each row's
-    value. Raises InvalidValueQueryError for a window or a time key the cells refuse, and
-    QueryTooLargeError for an answer of more than ``MAX_ANSWER_NUMBERS`` numbers."""
+    value. ``pre`` is what a storage statement already combined for each row, and None
+    where each row is one component. Raises InvalidValueQueryError for a window or a time
+    key the cells refuse, and QueryTooLargeError for an answer of more than
+    ``MAX_ANSWER_NUMBERS`` numbers."""
     by_time = TIME_KEY in query.group_by
     if by_time and not cells.has_time:
         raise InvalidValueQueryError(
@@ -107,6 +138,7 @@ def build_grouped_values(
     if cells.has_time:
         start, stop, starts = _build_window(query.time, values.shape[1], by_time)
         values, is_held = values[:, start:stop], is_held[:, start:stop]
+        pre = None if pre is None else pre.build_window(start, stop)
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
         time = ReducedTime(start, stop - start, reduced_by, starts if by_time else None)
     keys = [key for key in query.group_by if key != TIME_KEY]
@@ -116,7 +148,7 @@ def build_grouped_values(
         uniques = list(dict.fromkeys(key_values[key]))
         index = {label: position for position, label in enumerate(uniques)}
         rows = np.asarray([index[label] for label in key_values[key]], dtype=np.int64)
-        weight = _calculate_weights(values, is_held, rows, cells, time, query)
+        weight = _calculate_weights(values, is_held, rows, cells, time, query, pre)
         codes[:, column], group_key = _build_codes(
             key, uniques, rows, weight, query.limits.get(key)
         )
@@ -124,7 +156,15 @@ def build_grouped_values(
     kept = (codes >= 0).all(axis=1)
     combinations, inverse = np.unique(codes[kept], axis=0, return_inverse=True)
     combined, held, negative = _build_over_time(
-        *_build_combined(values[kept], is_held[kept], inverse, query), cells, time
+        *_build_combined(
+            values[kept],
+            is_held[kept],
+            inverse,
+            query,
+            None if pre is None else pre.build_rows(kept),
+        ),
+        cells,
+        time,
     )
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
@@ -163,10 +203,11 @@ def _calculate_weights(
     cells: Cells,
     time: ReducedTime | None,
     query: ValueQuery,
+    pre: PreCombined | None,
 ) -> FloatGrid:
     """Each group's sum of absolute values, combined and reduced as the answer is."""
     reduced, held, negative = _build_over_time(
-        *_build_combined(values, is_held, rows, query), cells, time
+        *_build_combined(values, is_held, rows, query, pre), cells, time
     )
     weight = np.where(held, np.abs(reduced), 0.0).sum(axis=1)
     if negative is not None:
@@ -201,7 +242,11 @@ def _build_codes(
 
 
 def _build_combined(
-    values: FloatGrid, is_held: HeldGrid, inverse: npt.NDArray[np.int64], query: ValueQuery
+    values: FloatGrid,
+    is_held: HeldGrid,
+    inverse: npt.NDArray[np.int64],
+    query: ValueQuery,
+    pre: PreCombined | None,
 ) -> tuple[FloatGrid, HeldGrid, FloatGrid | None]:
     """Each group's value at each time step, whether any row holds it, and with
     ``split_by_sign`` the negative part apart from the positive."""
@@ -211,23 +256,43 @@ def _build_combined(
     order = np.argsort(inverse, kind="stable")
     starts = np.searchsorted(inverse[order], np.arange(inverse.max() + 1))
     values, is_held = values[order], is_held[order]
+    counts, parts = _build_parts(values, is_held, order, query, pre)
     held = np.logical_or.reduceat(is_held, starts, axis=0)
     negative = None
     with np.errstate(all="ignore"):
         match query.aggregate:
             case Aggregate.SUM if query.split_by_sign:
-                combined = np.add.reduceat(np.where(is_held & (values > 0), values, 0.0), starts)
-                negative = np.add.reduceat(np.where(is_held & (values < 0), values, 0.0), starts)
+                assert parts is not None, "a split answers its negative part"
+                negative = np.add.reduceat(parts, starts)
+                combined = np.add.reduceat(np.where(is_held, values, 0.0), starts) - negative
             case Aggregate.SUM:
                 combined = np.add.reduceat(np.where(is_held, values, 0.0), starts)
             case Aggregate.MEAN:
                 summed = np.add.reduceat(np.where(is_held, values, 0.0), starts)
-                combined = summed / np.add.reduceat(is_held.astype(np.float64), starts)
+                combined = summed / np.add.reduceat(counts, starts)
             case Aggregate.MAX:
                 combined = np.maximum.reduceat(np.where(is_held, values, -np.inf), starts)
             case Aggregate.MIN:
                 combined = np.minimum.reduceat(np.where(is_held, values, np.inf), starts)
     return combined, held, negative
+
+
+def _build_parts(
+    values: FloatGrid,
+    is_held: HeldGrid,
+    order: npt.NDArray[np.int64],
+    query: ValueQuery,
+    pre: PreCombined | None,
+) -> tuple[FloatGrid, FloatGrid | None]:
+    """How many cells each row counts, and the part of it below zero. A row that is one
+    component counts one cell and carries its own value below zero; one that storage
+    already combined carries both."""
+    if pre is None:
+        counts = is_held.astype(np.float64)
+        negative = np.where(is_held & (values < 0), values, 0.0) if query.split_by_sign else None
+        return counts, negative
+    windowed = pre.build_rows(order)
+    return windowed.counts, windowed.negative
 
 
 def _build_over_time(
