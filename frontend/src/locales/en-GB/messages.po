@@ -3934,9 +3934,13 @@ msgstr "Dispatch error"
 msgid "Dispatch over time by carrier"
 msgstr "Dispatch over time by carrier"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/top-bar.tsx
 msgid "Documentation"
 msgstr "Documentation"
+
+#: src/features/shell/top-bar.tsx
+msgid "Documentation (opens in a new tab)"
+msgstr "Documentation (opens in a new tab)"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Does not contain"
@@ -4523,6 +4527,10 @@ msgstr "false"
 msgid "False"
 msgstr "False"
 
+#: src/features/shell/help-menu.tsx
+msgid "Feedback"
+msgstr "Feedback"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
@@ -4847,10 +4855,6 @@ msgstr "Headed {headed}; {attribute} is unitless."
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
-
-#: src/features/shell/help-menu.tsx
-msgid "Help and feedback"
-msgstr "Help and feedback"
 
 #: src/features/components/type-list.tsx
 msgid "Hide advanced fields"
