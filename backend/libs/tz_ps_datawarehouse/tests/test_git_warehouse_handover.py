@@ -25,6 +25,7 @@ from tz_ps_datawarehouse.adapters.outbound._handover_codec import read_topology
 from tz_ps_datawarehouse.adapters.outbound._series_codec import ParquetSeriesReader
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _mirrored_series,
     _selected_series,
     git_json_network_warehouse,
 )
@@ -165,6 +166,19 @@ def _handover(
     )
 
 
+def _fail_once_the_topology_is_written(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Both places the handover is written from call ``write_both_objects`` under their
+    own module's name, so a patch of one of the two reaches only one of them."""
+
+    def _fail(written: NetworkHandover, *args: Any, **kwargs: Any) -> None:
+        with written.open_topology_for_write() as stream:
+            stream.write(b'{"half": "a document"}')
+        raise RuntimeError("the disk went away")
+
+    for module in (git_json_network_warehouse, _mirrored_series):
+        monkeypatch.setattr(module, "write_both_objects", _fail)
+
+
 def _handover_values(handover: NetworkHandover) -> list[float]:
     import duckdb
 
@@ -288,20 +302,29 @@ class TestWritingTheInputHandover:
         """A write through the handover commits when its stream closes, so the object
         this leaves behind would otherwise read as a whole one."""
         store = InMemoryObjectStore()
-
-        def _fail_once_the_topology_is_written(
-            written: NetworkHandover, *args: Any, **kwargs: Any
-        ) -> None:
-            with written.open_topology_for_write() as stream:
-                stream.write(b'{"half": "a document"}')
-            raise RuntimeError("the disk went away")
-
-        monkeypatch.setattr(
-            git_json_network_warehouse, "write_both_objects", _fail_once_the_topology_is_written
-        )
+        _fail_once_the_topology_is_written(monkeypatch)
 
         with pytest.raises(RuntimeError):
             stored.write_handover(KEY, _handover(store), VersionId.LATEST)
+
+        assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
+        assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
+
+    def test_a_write_of_an_earlier_version_that_raises_leaves_no_object_behind(
+        self,
+        stored: GitJsonNetworkWarehouse,
+        framework: Framework,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """An earlier version is extracted out of git, which is the other of the two
+        places this handover is written from."""
+        first = stored.get_record(KEY).version.version_id
+        stored.update(KEY, _input_network((0.3, 0.4)), "an edit of its own")
+        store = InMemoryObjectStore()
+        _fail_once_the_topology_is_written(monkeypatch)
+
+        with pytest.raises(RuntimeError):
+            stored.write_handover(KEY, _handover(store), first)
 
         assert not store.exists(ObjectKey("handover/job-1/0/input/topology.json"))
         assert not store.exists(ObjectKey("handover/job-1/0/input/series.parquet"))
