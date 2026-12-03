@@ -92,6 +92,12 @@ class WorkflowRunStore(Protocol):
         a run that has ended."""
         ...
 
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        """The run a key already holds, or None when the key is unseen. A caller checks this
+        before it resolves a request, because resolution can change between a start and its
+        retry: a ``NetworkRef`` with no version pins whatever is current at that moment."""
+        ...
+
     def get(self, run_id: str) -> WorkflowRunRecord: ...
 
     def list_steps(self, run_id: str) -> list[StepRecord]:
@@ -199,6 +205,8 @@ class AsyncWorkflowRunStore(Protocol):
         executor_id: str,
         idempotency_key: str | None = None,
     ) -> WorkflowRunRecord: ...
+
+    async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None: ...
 
     async def get(self, run_id: str) -> WorkflowRunRecord: ...
 
