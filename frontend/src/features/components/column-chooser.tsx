@@ -12,8 +12,8 @@ import { useGroupLabels } from "@/features/components/use-group-labels";
 import { useViewLabels } from "@/features/components/use-view-labels";
 import { isStatisticName, statisticKind } from "@/features/components/utils";
 import {
+	type ColumnViewsProps,
 	ViewPicker,
-	type ViewPickerProps,
 } from "@/features/components/view-picker";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -36,7 +36,7 @@ export interface ColumnChooserProps {
 	onChange: (visible: ReadonlySet<string>) => void;
 	onResetWidths: () => void;
 	container?: ComponentProps<typeof PopoverContent>["container"];
-	views: ViewPickerProps;
+	views: ColumnViewsProps;
 	// A toolbar that holds more and does not wrap drops the view's name and the chevron
 	// below 36rem.
 	crowded?: boolean;
@@ -313,7 +313,7 @@ export function ColumnChooser({
 							<MoveHorizontalIcon className="text-muted-foreground" />
 							{t`Reset column widths`}
 						</Button>
-						{views.disabledReason !== undefined && (
+						{views.disabled && (
 							<Button
 								variant="ghost"
 								size="default"

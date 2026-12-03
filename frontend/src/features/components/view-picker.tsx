@@ -36,7 +36,7 @@ export interface ViewPickerEntry {
 	reason?: string;
 }
 
-export interface ViewPickerProps {
+export interface ColumnViewsProps {
 	// Every view whose columns are those shown, the field naming the first; none
 	// reads Custom. Undefined until the grid's columns are known, naming no view.
 	matched: readonly PickedView[] | undefined;
@@ -60,7 +60,7 @@ export function ViewPicker({
 	onPick,
 	onDelete,
 	onName,
-}: Omit<ViewPickerProps, "onSave" | "onRename"> & {
+}: Omit<ColumnViewsProps, "onSave" | "onRename"> & {
 	// Asks for a name: a new view's where `renaming` is undefined.
 	onName: (renaming: SavedView | undefined) => void;
 }) {
