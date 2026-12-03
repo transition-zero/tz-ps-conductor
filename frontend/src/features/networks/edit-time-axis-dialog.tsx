@@ -25,15 +25,21 @@ import {
 	useWriteNetworkTimesteps,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChartOverviewStrip } from "@/components/chart/overview-strip";
 import { ChartStoreContext, createChartStore } from "@/components/chart/store";
-import { parseLabels, spanWindow, windowBounds } from "@/components/chart/time";
+import {
+	instantOf,
+	parseLabels,
+	spanWindow,
+	windowBounds,
+} from "@/components/chart/time";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import {
 	endFor,
 	lengthFor,
+	monthIndex,
 	type SliceUnit,
 	sliceUnits,
 } from "@/features/networks/slice-range";
@@ -522,16 +528,24 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const [{ labels, indices, at, shown, times, units, flat }] = useState(() => {
-		const lookup = axisLookup(timesteps);
-		const parsed = parseLabels(lookup.labels);
-		return {
-			...lookup,
-			times: parsed,
-			units: sliceUnits(parsed),
-			flat: lookup.labels.map(() => 0),
-		};
-	});
+	const [{ labels, indices, at, shown, times, axis, units, flat }] = useState(
+		() => {
+			const lookup = axisLookup(timesteps);
+			const parsed = parseLabels(lookup.labels);
+			return {
+				...lookup,
+				times: parsed,
+				axis: parsed && {
+					times: parsed,
+					instants: lookup.labels.map((label, index) =>
+						instantOf(label, parsed[index] ?? 0),
+					),
+				},
+				units: sliceUnits(parsed),
+				flat: lookup.labels.map(() => 0),
+			};
+		},
+	);
 	const count = labels.length;
 	const offAxis = t`Not a snapshot on this axis.`;
 	const wholeLength = (length: string) =>
@@ -543,9 +557,9 @@ function SliceForm({
 		return {
 			from,
 			to:
-				from === undefined || length === undefined || times === undefined
+				from === undefined || length === undefined || axis === undefined
 					? undefined
-					: endFor(times, from, length, value.unit),
+					: endFor(axis, from, length, value.unit),
 		};
 	};
 
@@ -649,8 +663,8 @@ function SliceForm({
 	);
 
 	const changeConnector = (next: Connector) => {
-		if (next === "for" && times !== undefined && kept !== undefined) {
-			const fit = lengthFor(times, from ?? 0, to ?? 0, units);
+		if (next === "for" && axis !== undefined && kept !== undefined) {
+			const fit = lengthFor(axis, from ?? 0, to ?? 0, units);
 			form.setFieldValue("length", String(fit.length));
 			form.setFieldValue("unit", fit.unit);
 		}
@@ -844,30 +858,28 @@ function SliceStrip({
 	flat: readonly number[];
 }) {
 	const { t, i18n } = useLingui();
-	const monthOf = (time: number) =>
-		new Date(time).getUTCFullYear() * 12 + new Date(time).getUTCMonth();
-	const starts =
-		times?.flatMap((time, index) => {
-			const previous = times[index - 1];
-			return previous === undefined || monthOf(previous) !== monthOf(time)
-				? [index]
-				: [];
-		}) ?? [];
-	// At most twelve labels, so a multi-year axis does not crowd them.
-	const every = Math.ceil(starts.length / 12);
-	const spaced =
-		starts.length > 1 ? starts.filter((_, at) => at % every === 0) : [];
-	// A month the axis barely touches gives way to the next label, and one too near
-	// the end would hang past the strip.
-	const months: number[] = [];
-	for (const index of spaced) {
-		const at = index / labels.length;
-		if (at > 0.95) continue;
-		const previous = months.at(-1);
-		if (previous !== undefined && at - previous / labels.length < 0.05)
-			months.pop();
-		months.push(index);
-	}
+	const months = useMemo(() => {
+		const indices = (times ?? []).map(monthIndex);
+		const starts = indices.flatMap((month, index) =>
+			index === 0 || indices[index - 1] !== month ? [index] : [],
+		);
+		// At most twelve labels, so a multi-year axis does not crowd them.
+		const every = Math.ceil(starts.length / 12);
+		const spaced =
+			starts.length > 1 ? starts.filter((_, at) => at % every === 0) : [];
+		// A month the axis barely touches gives way to the next label, and one too near
+		// the end would hang past the strip.
+		const kept: number[] = [];
+		for (const index of spaced) {
+			const at = index / labels.length;
+			if (at > 0.95) continue;
+			const previous = kept.at(-1);
+			if (previous !== undefined && at - previous / labels.length < 0.05)
+				kept.pop();
+			kept.push(index);
+		}
+		return kept;
+	}, [times, labels.length]);
 	return (
 		<div className="grid gap-1">
 			<div className="rounded-sm border bg-muted">

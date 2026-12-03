@@ -2033,3 +2033,51 @@ test("an irregular axis whose ends fall whole months apart is not read as monthl
 		dialog.getByRole("combobox", { name: "Length unit" }),
 	).toHaveTextContent(/^days/);
 });
+
+test("an hour length counts real hours across a clock change", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: [
+			"2026-10-25T01:00:00+01:00",
+			"2026-10-25T01:00:00+00:00",
+			"2026-10-25T02:00:00+00:00",
+			"2026-10-25T03:00:00+00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+
+	// Act
+	await sliceFor(user, dialog, "1", /^hours?$/);
+
+	// Assert
+	expect(dialog.getByText("1 of 4 snapshots")).toBeInTheDocument();
+});
+
+test("an axis with any step under a day offers hours, so for keeps the range", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: [
+			"2019-01-01T00:00:00",
+			"2019-01-02T00:00:00",
+			"2019-01-02T12:00:00",
+			"2019-01-03T00:00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+	await typeLabel(user, dialog.getByLabelText("From"), "2019-01-02 00:00");
+	await typeLabel(user, dialog.getByLabelText("Until"), "2019-01-02 00:00");
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("12");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^hours/);
+	expect(dialog.getByText("1 of 4 snapshots")).toBeInTheDocument();
+});
