@@ -75,7 +75,7 @@ export function AddCardMenu({
 				{kinds.map((kind) => (
 					<DropdownMenuItem
 						key={kind}
-						className="items-start gap-2.5 p-2 [&_svg]:mt-0.5"
+						className="h-auto items-start gap-2.5 p-2 [&_svg]:mt-0.5"
 						onClick={() => onPick(kind)}
 					>
 						{items[kind].icon}
