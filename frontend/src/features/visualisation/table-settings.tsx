@@ -26,9 +26,9 @@ import {
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
 import {
+	authored,
 	groupingsOf,
 	nameOf,
-	plainAttribute,
 	readsResults,
 	valueChoices,
 	writtenFormula,
@@ -393,7 +393,7 @@ function TableSettingsColumn({
 			>
 				<GripVerticalIcon />
 			</Button>
-			{plainAttribute(formula.expression) === undefined && (
+			{authored(formula) && (
 				<span aria-hidden className="text-primary italic">
 					{FORMULA}
 				</span>

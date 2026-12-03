@@ -401,10 +401,11 @@ export function tableTitle(
 	if (card.title) return card.title;
 	const [first, ...more] = card.columns;
 	if (!first) return i18n._(msg`New table`);
-	const rows =
+	const rows = (
 		groupingsOf(i18n, [card.component_type], descriptions, true).find(
 			({ key }) => key === card.group_by,
-		)?.label ?? card.group_by;
+		)?.label ?? card.group_by
+	).toLocaleLowerCase();
 	const name = nameOf(i18n, first);
 	const count = more.length;
 	return count === 0

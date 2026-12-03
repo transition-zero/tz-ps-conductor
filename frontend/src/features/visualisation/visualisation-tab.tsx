@@ -18,6 +18,7 @@ import type {
 	ChartCardCols,
 	Dashboard,
 	Network,
+	TextCard as TextCardContent,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
@@ -706,7 +707,7 @@ function VisualisationTabCharts({
 	const sized = (card: Card, content: ReactNode) => (
 		<div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto rounded-lg border border-border-strong border-dashed p-4">
 			<div
-				className="group/frame shrink-0"
+				className="group/frame max-w-full shrink-0"
 				style={{
 					width: area ? cardWidth(drawnCols(card.cols, area), area) : undefined,
 					height: cardHeight(card.rows),
@@ -811,7 +812,10 @@ function VisualisationTabCharts({
 			/>
 		);
 	} else if (editing && target?.kind === "text") {
-		editorCard = sized(target, <TextCard card={target} />);
+		editorCard = sized(
+			adding === undefined ? target : textAdded(target),
+			<TextCard card={target} />,
+		);
 		editorPanel = (
 			<TextSettings
 				key={target.id}
@@ -838,11 +842,7 @@ function VisualisationTabCharts({
 			draft.kind === "metric"
 				? { ...draft, label: draft.label || metricLabel(i18n, draft, facts) }
 				: draft.kind === "text"
-					? {
-							...draft,
-							heading: draft.heading.trim(),
-							rows: draft.note ? 2 : 1,
-						}
+					? textAdded(draft)
 					: draft;
 		if (card.kind === "chart") unfitted.add(card.id);
 		onChange((held) => [...held, card]);
@@ -1154,6 +1154,13 @@ function VisualisationTabCharts({
 
 const NEW_CARD = "new";
 const KINDS: readonly Card["kind"][] = ["chart", "table", "metric", "text"];
+
+// A text card starts a row tall with a heading alone, and two with a note.
+const textAdded = (card: TextCardContent): TextCardContent => ({
+	...card,
+	heading: card.heading.trim(),
+	rows: card.note ? 2 : 1,
+});
 
 // The fewest rows each kind of card takes; a chart's is SMALLEST_CHART's.
 const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {

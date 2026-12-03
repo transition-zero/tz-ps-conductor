@@ -4975,3 +4975,30 @@ test("a table is at least half the grid wide: the Width menu offers nothing narr
 		["Full", false],
 	]);
 });
+
+test("a chart over time whose page window holds no values says so, and keeps the window", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	respond = (body) => ({
+		...answer(body),
+		series: answer(body).series.map((series) => ({
+			...series,
+			values: series.values.map(() => null),
+		})),
+	});
+
+	// Act
+	await renderWithRouter({
+		initialLocation: filtered([], { offset: 6, length: 12 }),
+	});
+
+	// Assert
+	const chart = await card("Demand over time");
+	expect(await within(chart).findByText("Nothing to chart")).toBeVisible();
+	expect(
+		windowsSent("Load.p_set").every(
+			({ body }) => body.time?.offset === 6 && body.time.limit === 12,
+		),
+	).toBe(true);
+});

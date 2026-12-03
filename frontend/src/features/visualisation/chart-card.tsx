@@ -445,10 +445,13 @@ export function ChartCard({
 	);
 	const refreshing = useRefreshRetired(project, name, current, query.error);
 	const error = refreshing ? null : query.error;
+	// A page's window is kept even where it holds no values: the card says so.
 	if (
 		askedZoom === undefined &&
 		shownZoom === undefined &&
 		opening !== null &&
+		opening !== pageWindow &&
+		emptyWeek !== shape &&
 		!query.isPlaceholderData &&
 		view?.empty &&
 		error === null

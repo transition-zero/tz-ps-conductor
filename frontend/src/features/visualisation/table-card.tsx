@@ -321,7 +321,7 @@ export function TableCard({
 				rows={shown}
 				rowId={({ id }) => id}
 				sortOnClient
-				rowClasses={{ "font-semibold": ({ id }) => id === TOTAL }}
+				rowClasses={{ "**:font-semibold": ({ id }) => id === TOTAL }}
 				uncounted={({ id }) => id === TOTAL}
 				sort={
 					card.sort && {
