@@ -10,6 +10,7 @@ import tz_ps_pypsa  # noqa: F401 -- registers the PyPSA framework so model_valid
 from tz_ps_files_pypsa import PyPSANetCDF
 from tz_ps_models import ComponentKey, Framework, NetworkFileWarning, NetworkModel
 from tz_ps_pypsa import FRAMEWORK_NAME
+from tz_ps_reader_support import open_dataset
 
 _HOURS = ("2024-01-01 00:00:00", "2024-01-01 01:00:00", "2024-01-01 02:00:00")
 _CONSTRAINT = {
@@ -152,6 +153,18 @@ def test_the_written_file_holds_the_constraints_where_an_import_reads_them(
     opened = _write(_build_document(), tmp_path / "island.nc")
 
     assert opened.meta == {"conductor": {"constraints": [_CONSTRAINT]}}
+
+
+def test_the_written_file_holds_every_variable_uncompressed(tmp_path: Path) -> None:
+    # pypsa compresses with zlib level 4 when the caller names no compression, and that
+    # cost 17 s of the 18 s write of a 110 million value network.
+    path = tmp_path / "island.nc"
+    PyPSANetCDF().write(NetworkModel.model_validate(_build_document()), path)
+
+    with open_dataset(path) as dataset:
+        compressed = [name for name in dataset.variables if dataset[name].encoding.get("zlib")]
+
+    assert compressed == []
 
 
 def test_a_solved_versions_file_holds_its_outputs_and_objective(tmp_path: Path) -> None:

@@ -49,8 +49,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, TypeVar
 
-from tz_ps_ports import StoredObject
+from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     StoredSeries,
     list_parquet_series,
@@ -139,6 +140,26 @@ def find_the_mirrors_answer(
     return answer if mirrored.is_still_published() else None
 
 
+def run_the_mirrors_write(
+    mirrored: MirroredSeries, write: Callable[[StoredSeries], None], discard: Callable[[], None]
+) -> bool:
+    """Whether ``write`` wrote the mirror's rows. ``discard`` removes what an attempt the
+    mirror could not answer left behind, so the caller writes again from the commit."""
+
+    def _write(stored: StoredSeries) -> bool:
+        write(stored)
+        return True
+
+    try:
+        if find_the_mirrors_answer(mirrored, _write) is not None:
+            return True
+    except Exception:
+        discard()
+        raise
+    discard()
+    return False
+
+
 def write_mirrored_series(
     mirrored: MirroredSeries,
     target: StoredObject,
@@ -146,21 +167,23 @@ def write_mirrored_series(
     limits: DuckdbLimits,
 ) -> bool:
     """Whether ``target`` holds the mirror's rows. ``select`` keeps the wanted series of
-    the mirror's own document. The target is discarded where the mirror could not answer,
-    so the caller writes it again from the commit."""
+    the mirror's own document."""
+    return run_the_mirrors_write(
+        mirrored,
+        lambda stored: write_selected_series(target, select(mirrored.document), stored, limits),
+        target.discard,
+    )
 
-    def _write(stored: StoredSeries) -> bool:
-        write_selected_series(target, select(mirrored.document), stored, limits)
-        return True
 
-    try:
-        if find_the_mirrors_answer(mirrored, _write) is not None:
-            return True
-    except Exception:
-        target.discard()
-        raise
-    target.discard()
-    return False
+def write_mirrored_handover(
+    mirrored: MirroredSeries, handover: NetworkHandover, limits: DuckdbLimits
+) -> bool:
+    """Whether ``handover`` holds the mirror's own document and its rows."""
+    return run_the_mirrors_write(
+        mirrored,
+        lambda stored: write_both_objects(handover, mirrored.document, stored, limits),
+        handover.discard,
+    )
 
 
 def _build_mirrored_series(

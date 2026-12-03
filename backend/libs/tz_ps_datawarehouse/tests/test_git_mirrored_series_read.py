@@ -19,12 +19,14 @@ from typing import Any, NoReturn, override
 
 import duckdb
 import pytest
+from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
 from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
     find_mirrored_series,
     find_the_mirrors_answer,
+    run_the_mirrors_write,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -48,6 +50,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network imp
     StoredNetwork,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+from tz_ps_datawarehouse.solved_network import read_network_handover
 from tz_ps_datawarehouse.warehouse import ConstraintsChange
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -60,9 +63,10 @@ from tz_ps_models import (
     ProjectModel,
     SeriesAggregate,
     SeriesIdentity,
+    VersionId,
     VersionInfo,
 )
-from tz_ps_ports import StoredObject
+from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -544,3 +548,107 @@ def test_a_failure_after_the_read_leaves_no_staged_object(
 
     # Assert
     assert not target.is_stored()
+
+
+def _build_handover() -> NetworkHandover:
+    return NetworkHandover(
+        InMemoryObjectStore(),
+        topology=ObjectKey("export/topology.json"),
+        series=ObjectKey("export/series.parquet"),
+    )
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_of_the_current_version_runs_no_git_extract(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_taken_from_the_mirror_reads_back_as_the_stored_network(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    expected = warehouse.get_version(KEY).network
+    handover = _build_handover()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert read_network_handover(handover, DuckdbLimits.build_default(tmp_path)) == expected
+
+
+def test_a_handover_of_an_earlier_version_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, first = _build_warehouse_holding_a_series(tmp_path)
+    warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), first.version_id)
+
+
+def test_a_handover_of_an_earlier_version_holds_that_versions_values(tmp_path: Path) -> None:
+    # Arrange
+    warehouse, first = _build_warehouse_holding_a_series(tmp_path)
+    warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+    handover = _build_handover()
+
+    # Act
+    warehouse.write_handover(KEY, handover, first.version_id)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+def test_a_handover_whose_mirror_was_edited_still_holds_the_commits_series(tmp_path: Path) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _touch_the_mirror(tmp_path)
+    handover = _build_handover()
+
+    # Act
+    warehouse.write_handover(KEY, handover, VersionId.LATEST)
+
+    # Assert
+    assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
+
+
+def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
+    tmp_path: Path,
+) -> None:
+    """The write commits as its stream closes, so the git attempt must find no object of
+    the attempt the mirror abandoned."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    mirrored = _find_the_mirror(warehouse, tmp_path)
+    handover = _build_handover()
+
+    # Act
+    def _publish_then_write(stored: StoredSeries) -> None:
+        warehouse.update(KEY, _build_network_of((0.6, 0.7, 0.8)), "replace the values")
+        write_both_objects(
+            handover, mirrored.document, stored, DuckdbLimits.build_default(tmp_path)
+        )
+
+    held = run_the_mirrors_write(mirrored, _publish_then_write, handover.discard)
+
+    # Assert
+    assert held is False
+    assert not handover.series.is_stored()

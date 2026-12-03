@@ -33,10 +33,12 @@ class _Store:
 
     def __init__(self) -> None:
         self.objects: dict[ObjectKey, bytes] = {}
+        self.reads = 0
 
     def open_for_read_seekable(self, key: ObjectKey) -> SeekableBinaryStream:
         if key not in self.objects:
             raise ObjectNotFoundError(key)
+        self.reads += 1
         return io.BytesIO(self.objects[key])
 
     @contextmanager
@@ -126,6 +128,48 @@ def test_it_reports_the_size_it_wrote(handover: NetworkHandover, store: _Store) 
         stream.write(b"PAR1PAR1")
 
     assert StoredObjectFileSystem.build_for_handover(handover).info(SERIES_URL)["size"] == 8
+
+
+def test_it_measures_the_object_once_however_often_its_size_is_asked_for(
+    handover: NetworkHandover, store: _Store
+) -> None:
+    # DuckDB asked for the size of one series object 111,401 times in one export.
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    opened_before = store.reads
+
+    for _ in range(3):
+        assert filesystem.info(SERIES_URL)["size"] == 8
+
+    assert store.reads - opened_before == 1
+
+
+def test_a_write_through_it_makes_the_next_read_answer_the_new_size(
+    handover: NetworkHandover,
+) -> None:
+    # A COPY can write an object and then read it back through the same filesystem.
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    assert filesystem.info(SERIES_URL)["size"] == 8
+
+    with filesystem._open(SERIES_URL, mode="wb") as stream:
+        stream.write(b"PAR1")
+
+    assert filesystem.info(SERIES_URL)["size"] == 4
+
+
+def test_a_size_asked_for_while_a_write_is_open_is_not_kept(handover: NetworkHandover) -> None:
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+
+    with filesystem._open(SERIES_URL, mode="wb") as writing:
+        writing.write(b"PAR1")
+        assert filesystem.info(SERIES_URL)["size"] == 8
+
+    assert filesystem.info(SERIES_URL)["size"] == 4
 
 
 def test_two_handovers_read_their_own_objects(store: _Store) -> None:
