@@ -29,7 +29,7 @@ def upgrade() -> None:
             ),
             primary_key=True,
         ),
-        sa.Column("revision", sa.Integer, nullable=False),
+        sa.Column("write_count", sa.Integer, nullable=False),
         sa.Column("document", JSONB, nullable=False),
     )
 

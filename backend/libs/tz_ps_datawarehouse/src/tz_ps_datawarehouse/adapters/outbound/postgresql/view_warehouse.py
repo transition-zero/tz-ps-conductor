@@ -2,7 +2,7 @@
 has saved any, holding the whole list as one document.
 
 A save reads the row, applies the change, and writes with one statement that holds only
-while the row's ``revision`` is the one read. A save that lost the race changes no row and
+while the row's ``write_count`` is the one read. A save that lost the race changes no row and
 starts again from what the winner stored, so no lock is held and none waits behind a save
 of the network itself.
 
@@ -47,7 +47,7 @@ from tz_ps_datawarehouse.view_warehouse import (
 logger = logging.getLogger(__name__)
 
 _NO_ROW = 0
-"""The revision a first save is guarded on: a row another first save wrote holds 1."""
+"""The write count a first save is guarded on: a row another first save wrote holds 1."""
 
 
 class PostgresqlViewWarehouse(AsyncViewWarehouse):
@@ -104,21 +104,21 @@ class PostgresqlViewWarehouse(AsyncViewWarehouse):
             if held is None or network_id not in (None, held.network_id):
                 raise_logged(logger, NetworkNotFoundError(key))
             views = build_views_to_store(key, _parse(key, held.document), change, seed, guard)
-            read = _NO_ROW if held.revision is None else held.revision
+            read = _NO_ROW if held.write_count is None else held.write_count
             write = insert(NETWORK_VIEWS).values(
                 network_id=held.network_id,
-                revision=read + 1,
+                write_count=read + 1,
                 document=serialize_views(views),
             )
             written = await connection.execute(
                 write.on_conflict_do_update(
                     index_elements=[NETWORK_VIEWS.c.network_id],
                     set_={
-                        "revision": write.excluded.revision,
+                        "write_count": write.excluded.write_count,
                         "document": write.excluded.document,
                     },
-                    where=NETWORK_VIEWS.c.revision == read,
-                ).returning(NETWORK_VIEWS.c.revision)
+                    where=NETWORK_VIEWS.c.write_count == read,
+                ).returning(NETWORK_VIEWS.c.write_count)
             )
             return held.network_id, None if written.scalar() is None else views
 
@@ -127,7 +127,7 @@ def _build_held_query(key: NetworkKey) -> Select[Any]:
     """One row for a network that exists, its views' columns null while it has saved
     none."""
     return (
-        select(NETWORK.c.network_id, NETWORK_VIEWS.c.revision, NETWORK_VIEWS.c.document)
+        select(NETWORK.c.network_id, NETWORK_VIEWS.c.write_count, NETWORK_VIEWS.c.document)
         .join(PROJECT, PROJECT.c.project_id == NETWORK.c.project_id)
         .outerjoin(NETWORK_VIEWS, NETWORK_VIEWS.c.network_id == NETWORK.c.network_id)
         .where(PROJECT.c.name == key.project, NETWORK.c.name == key.name)

@@ -198,7 +198,7 @@ NETWORK_VIEWS = Table(
         primary_key=True,
     ),
     # Counts the saves. A save is guarded on the count it read.
-    Column("revision", Integer, nullable=False),
+    Column("write_count", Integer, nullable=False),
     Column("document", JSONB, nullable=False),
 )
 
