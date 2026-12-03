@@ -6,9 +6,11 @@ name: Desktop
 # this workflow and attach those artifacts to the release they create.
 # A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
 # admits only workflows running from main; a PR from this repository or an unsigned call
-# builds it on GitHub's macOS runner instead, and a fork PR gets none. Only sign-mac
-# and sign-windows name the release environment, which holds the signing secrets. A PR
-# reaches this through ci.yml, whose `tests` is the required check.
+# builds it on GitHub's macOS runner instead. Only sign-mac and sign-windows name the
+# release environment, which holds the signing secrets. A PR reaches this through
+# ci.yml, whose `tests` is the required check. A fork PR runs fork-checks in place of
+# package: until TZ-HiGHS is public, its payload needs TZ_HIGHS_TOKEN, which GitHub
+# gives no fork's run, and the push to main packages the merged change (#2986).
 on:
   push:
     branches: [main]
@@ -110,9 +112,11 @@ jobs:
 
   package:
     if: >-
-      github.event_name != 'pull_request'
+      (github.event_name != 'pull_request'
       || !github.event.pull_request.draft
-      || github.event.pull_request.base.ref == 'main'
+      || github.event.pull_request.base.ref == 'main')
+      && (github.event_name != 'pull_request'
+      || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     # A Windows leg runs two update tests of about 19 min each after a 20 min build.
     timeout-minutes: 90
@@ -247,6 +251,53 @@ jobs:
             desktop/playwright-report/
             desktop/test-results/
           retention-days: 14
+
+  # Remove with the TZ-HiGHS token, once its release is public (#2839).
+  fork-checks:
+    if: >-
+      github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name != github.repository
+      && (!github.event.pull_request.draft
+      || github.event.pull_request.base.ref == 'main')
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 12
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: desktop/pnpm-lock.yaml
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Type-check the app and its tests
+        run: pnpm exec tsc --noEmit
+
+      # One test starts Electron to hold a single-instance lock, which needs a display on
+      # Linux.
+      - name: Run the Node tests
+        env:
+          DISPLAY_WRAPPER: ${{ runner.os == 'Linux' && 'xvfb-run -a' || '' }}
+        run: $DISPLAY_WRAPPER pnpm exec playwright test --project node
+
+      - name: Say what a fork PR does not run
+        run: |
+          message="A fork PR does not build the payload, package the app or run the app and update tests: the payload needs TZ-HiGHS, whose release is private. A maintainer can push these commits to a branch here to run them; the push to main runs them after the merge."
+          echo "::notice title=Desktop packaging skipped::$message"
+          echo "$message" >> "$GITHUB_STEP_SUMMARY"
 
   # The signing secrets are the release environment's, which admits only main, so only
   # the signing jobs name it and the matrix above never signs.
