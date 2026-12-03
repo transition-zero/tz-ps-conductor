@@ -19,8 +19,9 @@ from typing import Any, Final
 import httpx
 import pytest
 import tz_ps_pypsa
-from tz_ps_datawarehouse import StorageConfig, build_workflow_run_store
+from tz_ps_datawarehouse import StorageConfig, WarehouseDependencies, build_persistence
 from tz_ps_http.workflow_forms import build_workflow_form
+from tz_ps_models import StepStatus, WorkflowRunStatus
 from tz_ps_testing.workflow_runs import (
     PROVING_BASE_MW,
     PROVING_FIRST_GAS_MW,
@@ -37,6 +38,7 @@ from tests.acceptance.support.server import (
     start_server,
 )
 from tests.support.waits import wait_until
+from tz_ps_conductor.dependencies import build_object_store
 
 pytestmark = pytest.mark.slow
 
@@ -146,6 +148,23 @@ def _count_versions(client: httpx.Client) -> int:
     return len(answered.json()["items"])
 
 
+def _read_the_stopped_run(
+    storage: Mapping[str, object], run_id: str
+) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
+    """Reads the storage with no server running. The connections close again, because a
+    PostgreSQL warehouse opens a pool and a loop thread that nothing else here ends."""
+    settings = StorageConfig.model_validate(dict(storage))
+    persistence = build_persistence(
+        WarehouseDependencies(storage=settings, object_store=build_object_store(settings))
+    )
+    try:
+        store = persistence.workflow_run_store
+        steps = {step.step_key: step.status for step in store.list_steps(run_id)}
+        return store.get(run_id).status, steps
+    finally:
+        persistence.stop()
+
+
 def _count_runs(client: httpx.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
@@ -172,10 +191,12 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
         assert before[_build_solve_key(_PASS_THAT_IS_STOPPED)]["status"] == "running", before
         assert _read_status(client, run_id) == "running"
 
-    # The first server is gone, so this state cannot change. A run that ended in it would
-    # make every assertion below pass with no restart behind them.
-    stopped = build_workflow_run_store(StorageConfig.model_validate(dict(storage))).get(run_id)
-    assert not stopped.status.is_terminal, stopped.status
+    # The first server is gone, so this state cannot change. A run that ended in it, or a
+    # pass that ended, would make every assertion below pass with no restart behind them.
+    status, step_statuses = _read_the_stopped_run(storage, run_id)
+    assert not status.is_terminal, status
+    stopped_key = _build_solve_key(_PASS_THAT_IS_STOPPED)
+    assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:

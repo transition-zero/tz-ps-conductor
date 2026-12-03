@@ -176,7 +176,7 @@ def _register_installed_frameworks() -> None:
         )
 
 
-def get_workflow_engine() -> WorkflowRuns | None:
+def find_workflow_engine() -> WorkflowRuns | None:
     """The one engine of this process, so the runner and the capability cannot answer
     differently, and a package that fails to load is reported once rather than on each read.
     ``None`` when no package announces one."""
@@ -510,7 +510,7 @@ def _build_durable_runner_dependencies(
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
         export_store=get_export_store(),
         export_space=get_export_space(),
-        workflow_runs=get_workflow_engine(),
+        workflow_runs=find_workflow_engine(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
@@ -618,7 +618,7 @@ def build_capabilities(
 
 
 def _has_a_workflow_engine() -> bool:
-    return get_workflow_engine() is not None
+    return find_workflow_engine() is not None
 
 
 def _read_raw_sections() -> dict[str, object]:

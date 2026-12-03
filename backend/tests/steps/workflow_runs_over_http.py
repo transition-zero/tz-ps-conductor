@@ -84,6 +84,7 @@ def _wait_for_the_end(lifecycle_context: LifecycleContext, run_id: str) -> dict[
 
 @given(parsers.parse('the proving networks "{first}" and "{second}" in project "{project}"'))
 def _(first: str, second: str, project: str) -> None:
+    assert project == _PROJECT, "the step module runs in this one project"
     Project.create(project)
     for name in (first, second):
         save_proving_network(name, tz_ps_pypsa.FRAMEWORK_NAME)

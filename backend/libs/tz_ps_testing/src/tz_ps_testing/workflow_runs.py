@@ -158,7 +158,7 @@ def list_step_keys_and_statuses(run: WorkflowRun) -> list[tuple[str, StepStatus]
     return [(record.step_key, record.status) for record in run.list_step_statuses()]
 
 
-def build_raise_gas_workflow() -> Workflow:
+def build_raise_gas_workflow(name: str = "raise-gas") -> Workflow:
     """The workflow of milestone 1, with its calls in the form of the design's sample."""
     body = (
         LoopBody()
@@ -169,7 +169,7 @@ def build_raise_gas_workflow() -> Workflow:
         )
     )
     return (
-        Workflow("raise-gas")
+        Workflow(name)
         .add_network_variable("base", framework="pypsa")
         .add_variable("step_mw", float, default=20.0)
         .add_variable("max_passes", int, default=10)
