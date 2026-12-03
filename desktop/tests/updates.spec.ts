@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { expect, test } from "@playwright/test";
 import electronUpdater from "electron-updater";
+import { QuitSequence } from "../src/quitting.ts";
 import { PublicChannelProvider } from "../src/update-providers.ts";
 import {
 	type CheckResult,
@@ -615,7 +616,7 @@ function macUpdater(): FakeUpdater {
 	});
 }
 
-test("on a Mac, Restart to Install has MacUpdater relaunch the app, and a quit has it not", async () => {
+test("on a Mac, a restart sets the updater's autoRunAppAfterInstall, and a quit clears it", async () => {
 	// Arrange
 	const restarting = macUpdater();
 	const quitting = macUpdater();
@@ -676,7 +677,7 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 	});
 });
 
-test("on a Mac, an install that neither quits nor fails in time is refused", async () => {
+test("on a Mac, an install that neither quits nor fails in time rejects without recording the version, and a late error keeps its release page", async () => {
 	// Arrange
 	const updater = macUpdater();
 	const refused: string[] = [];
@@ -694,12 +695,54 @@ test("on a Mac, an install that neither quits nor fails in time is refused", asy
 		() => "installed",
 		(error: Error) => error.message,
 	);
+	updater.emit("error", new Error("Code signature did not pass"));
 
 	// Assert
-	expect({ refusal, refused, logged }).toEqual({
+	expect({ refusal, refused, state: updates.state, logged }).toMatchObject({
 		refusal: "macOS did not install 1.3.0 within 0.02 s",
-		refused: ["1.3.0"],
-		logged: ["macOS did not install 1.3.0 within 0.02 s"],
+		refused: [],
+		state: {
+			status: "error",
+			downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`,
+		},
+		logged: [
+			"macOS did not install 1.3.0 within 0.02 s",
+			"After the install had ended, the updater failed: Code signature did not pass",
+		],
+	});
+});
+
+test("on a Mac, a refusal that cannot be saved still rejects", async () => {
+	// Arrange
+	const updater = macUpdater();
+	updater.onInstall = () =>
+		setImmediate(() =>
+			updater.emit("error", new Error("Code signature did not pass")),
+		);
+	const { updates, logged } = controller({
+		platform: "darwin",
+		updater,
+		onRefused: () => {
+			throw new Error("ENOSPC: no space left on device");
+		},
+	});
+	await updates.check();
+	updates.hold();
+
+	// Act
+	const refusal = await updates.install(false).then(
+		() => "installed",
+		(error: Error) => error.message,
+	);
+
+	// Assert
+	expect({ refusal, status: updates.state.status, logged }).toEqual({
+		refusal: "Code signature did not pass",
+		status: "error",
+		logged: [
+			"macOS refused the update to 1.3.0: Code signature did not pass",
+			"The refusal of 1.3.0 was not saved: ENOSPC: no space left on device",
+		],
 	});
 });
 
@@ -713,7 +756,8 @@ test("while an update is held, checks and channel switches change nothing, even 
 	// Act
 	await updates.setChannel("nightly");
 	const held = updates.state;
-	updater.emit("error", new Error("GitHub answered 503"));
+	updater.onInstall = () => updater.emit("error", new Error("refused"));
+	await updates.install(false).catch(() => {});
 	await updates.check();
 
 	// Assert
@@ -725,6 +769,68 @@ test("while an update is held, checks and channel switches change nothing, even 
 		checks: 1,
 		held: { status: "ready", version: "1.3.0" },
 		channel: "stable",
+	});
+});
+
+test("a channel switch under way when the update is held keeps the channel", async () => {
+	// Arrange
+	let finish = () => {};
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-downloaded", { version: "1.3.0" });
+		return {
+			cancellationToken: { cancel: () => {} },
+			downloadPromise: new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+		};
+	});
+	const { updates } = controller({ platform: "darwin", updater });
+	await updates.check();
+
+	// Act
+	const switching = updates.setChannel("nightly");
+	const held = updates.hold();
+	finish();
+	await switching;
+
+	// Assert
+	expect({ held: held?.version, state: updates.state }).toMatchObject({
+		held: "1.3.0",
+		state: { status: "ready", channel: "stable" },
+	});
+});
+
+test("a copy that cannot install in place, as after Not Now on screen A, quits without installing", async () => {
+	// Arrange
+	const updater = macUpdater();
+	const { updates } = controller({
+		platform: "darwin",
+		updater,
+		canInstall: () => false,
+	});
+	await updates.check();
+	const quitting = new QuitSequence({
+		hold: () => updates.hold(),
+		shouldInstall: () => updates.shouldInstallOnQuit(),
+		release: () => updates.release(),
+		leavePages: async () => true,
+		restorePages: () => {},
+		stopBackend: async () => {},
+		install: (restart) => updates.install(restart),
+		offerRefusedDownload: async () => {},
+		showRunInProgress: async () => {},
+		exit: () => {},
+		log: () => {},
+	});
+
+	// Act
+	quitting.beforeQuit();
+	await new Promise((resolve) => setImmediate(resolve));
+
+	// Assert
+	expect({ ready: updates.state.status, installs: updater.installs }).toEqual({
+		ready: "ready",
+		installs: [],
 	});
 });
 

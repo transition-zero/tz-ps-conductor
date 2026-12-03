@@ -114,6 +114,8 @@ export interface UpdateOptions {
 	/** A version macOS refused to install, which is not offered again. */
 	readonly refusedVersion?: string;
 	readonly installTimeoutMs?: number;
+	/** False where Squirrel.Mac cannot replace the app, so nothing installs. */
+	canInstall?(): boolean;
 	runInProgress(): Promise<boolean>;
 	openExternal(url: string): Promise<void>;
 	onState(state: UpdateState): void;
@@ -121,7 +123,7 @@ export interface UpdateOptions {
 	log(message: string): void;
 }
 
-interface Held {
+export interface HeldUpdate {
 	readonly version: string;
 	readonly downloadUrl: string;
 }
@@ -133,7 +135,7 @@ export class UpdateController {
 	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
 	#lastError: unknown;
-	#held: Held | undefined;
+	#held: HeldUpdate | undefined;
 	#refused: ((error: Error) => void) | undefined;
 	#warnedUnavailable = false;
 	readonly #options: UpdateOptions;
@@ -185,10 +187,14 @@ export class UpdateController {
 			this.#setState({ status: "ready", version: info.version });
 		});
 		updater.on("error", (error: Error) => {
-			if (this.#refused === undefined) {
-				this.#fail(error);
-			} else {
+			if (this.#refused !== undefined) {
 				this.#refused(error);
+			} else if (this.#held !== undefined) {
+				this.#options.log(
+					`After the install had ended, the updater failed: ${error.message}`,
+				);
+			} else {
+				this.#fail(error);
 			}
 		});
 	}
@@ -221,14 +227,14 @@ export class UpdateController {
 	}
 
 	async setChannel(channel: UpdateChannel): Promise<void> {
-		if (this.#held !== undefined) {
-			return;
-		}
 		await this.#checking;
 		const download = this.#download;
 		this.#download = undefined;
 		download?.cancellationToken?.cancel();
 		await download?.downloadPromise?.catch(() => {});
+		if (this.#held !== undefined) {
+			return;
+		}
 		this.#channel = channel;
 		this.#setState({ status: "idle" });
 		await this.check();
@@ -236,7 +242,7 @@ export class UpdateController {
 
 	/** Asks the backend about runs, so call it while the backend still runs. */
 	async shouldInstallOnQuit(): Promise<boolean> {
-		if (this.#state.status !== "ready") {
+		if (!this.#installable()) {
 			return false;
 		}
 		const version = this.#state.version;
@@ -257,13 +263,13 @@ export class UpdateController {
 
 	/** Holds the ready update for `install`: until `release`, the controller checks
 	 * nothing and keeps its channel. */
-	hold(): string | undefined {
+	hold(): HeldUpdate | undefined {
 		const version = this.#state.version;
-		if (this.#state.status !== "ready" || version === undefined) {
+		if (!this.#installable() || version === undefined) {
 			return undefined;
 		}
 		this.#held = { version, downloadUrl: this.#releasePage(version) };
-		return version;
+		return this.#held;
 	}
 
 	release(): void {
@@ -271,8 +277,8 @@ export class UpdateController {
 	}
 
 	/** Installs the held update. On macOS, Squirrel.Mac checks the update only now and
-	 * quits the app itself once it has, so the promise settles only when it refuses the
-	 * update or takes too long, by rejecting. */
+	 * quits the app itself, so the promise only rejects: on the updater's `error`, or
+	 * after a timeout. */
 	install(restart: boolean): Promise<void> {
 		const updater = this.#options.updater;
 		const held = this.#held;
@@ -291,7 +297,6 @@ export class UpdateController {
 				clearTimeout(timer);
 				this.#refused = undefined;
 				this.#options.log(message);
-				this.#options.onRefused?.(held.version);
 				this.#setState({ status: "error", ...held });
 				reject(error);
 			};
@@ -302,11 +307,19 @@ export class UpdateController {
 				refuse(error, error.message);
 			}, timeoutMs);
 			timer.unref();
-			this.#refused = (error) =>
+			this.#refused = (error) => {
 				refuse(
 					error,
 					`macOS refused the update to ${held.version}: ${error.message}`,
 				);
+				try {
+					this.#options.onRefused?.(held.version);
+				} catch (failure) {
+					this.#options.log(
+						`The refusal of ${held.version} was not saved: ${(failure as Error).message}`,
+					);
+				}
+			};
 			updater.quitAndInstall(true, restart);
 		});
 	}
@@ -466,6 +479,12 @@ export class UpdateController {
 		}
 		this.#options.log(`The update failed: ${message}`);
 		this.#setState({ status: "error" });
+	}
+
+	#installable(): boolean {
+		return (
+			this.#state.status === "ready" && (this.#options.canInstall?.() ?? true)
+		);
 	}
 
 	#releasePage(version: string): string {

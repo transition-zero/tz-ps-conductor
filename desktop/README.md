@@ -121,8 +121,10 @@ a writable folder:
   offers its page. Replace the app by hand once with a signed release, and later versions
   install themselves.
 - If macOS refuses an update as it installs, or has not installed it after 5 minutes, the
-  app offers the release's page and the log folder instead, and does not install that
-  version again.
+  app offers the release's page and the log folder instead. A version macOS refused is not
+  installed again, and **Check for Updates…** offers its page.
+- A copy that cannot be replaced where it is installs nothing, and **Restart to Install**
+  does not appear.
 
 The feed is the GitHub Releases of this repository, read without a token. A check that
 fails does not stop the app: **Check for Updates…** says so and offers the releases page,

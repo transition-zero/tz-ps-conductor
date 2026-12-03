@@ -1,26 +1,34 @@
 import { expect, test } from "@playwright/test";
 import { QuitSequence } from "../src/quitting.ts";
 
+const HELD = {
+	version: "1.3.0",
+	downloadUrl: "https://github.com/o/r/releases/tag/v1.3.0",
+};
+
 function sequence(options: {
 	ready?: boolean;
-	keepsPage?: boolean;
+	running?: boolean;
+	leavePages?: () => Promise<boolean>;
 	install?: (restart: boolean) => Promise<void>;
+	offerRefusedDownload?: () => Promise<void>;
 }) {
 	const steps: string[] = [];
 	const quitting = new QuitSequence({
-		shouldInstall: async () => {
-			steps.push("check runs");
-			return options.ready ?? false;
-		},
 		hold: () => {
 			steps.push("hold");
-			return "1.3.0";
+			return options.ready ? HELD : undefined;
+		},
+		shouldInstall: async () => {
+			steps.push("check runs");
+			return !options.running;
 		},
 		release: () => steps.push("release"),
 		leavePages: async (message) => {
 			steps.push(`show ${message}`);
-			return !options.keepsPage;
+			return options.leavePages?.() ?? true;
 		},
+		restorePages: () => steps.push("restore pages"),
 		stopBackend: async () => {
 			steps.push("stop backend");
 		},
@@ -28,8 +36,12 @@ function sequence(options: {
 			steps.push(`install, restart ${restart}`);
 			return options.install?.(restart) ?? Promise.resolve();
 		},
-		offerRefusedDownload: async (version) => {
-			steps.push(`offer ${version}`);
+		offerRefusedDownload: async (update) => {
+			steps.push(`offer ${update.downloadUrl}`);
+			await options.offerRefusedDownload?.();
+		},
+		showRunInProgress: async (version) => {
+			steps.push(`run in progress, ${version}`);
 		},
 		exit: () => steps.push("exit"),
 		log: () => {},
@@ -54,11 +66,11 @@ test("a quit with nothing to install stops the backend, then lets Electron quit"
 	expect({ first, last, steps }).toEqual({
 		first: false,
 		last: true,
-		steps: ["check runs", "show Quitting Conductor…", "stop backend", "exit"],
+		steps: ["hold", "show Quitting Conductor…", "stop backend", "exit"],
 	});
 });
 
-test("a quit with an update ready installs it without a restart once the backend has stopped", async () => {
+test("a quit with an update ready counts the runs after the pages leave, and installs without a restart once the backend has stopped", async () => {
 	// Arrange
 	const { quitting, steps } = sequence({ ready: true });
 
@@ -68,9 +80,9 @@ test("a quit with an update ready installs it without a restart once the backend
 
 	// Assert
 	expect(steps).toEqual([
-		"check runs",
 		"hold",
 		"show Installing Conductor 1.3.0…",
+		"check runs",
 		"stop backend",
 		"install, restart false",
 		"exit",
@@ -90,7 +102,7 @@ test("Restart to Install installs with a restart", async () => {
 	expect(steps).toContain("install, restart true");
 });
 
-test("an install macOS refuses offers the held version's download, then quits", async () => {
+test("an install macOS refuses offers the held release page, then quits", async () => {
 	// Arrange
 	const { quitting, steps } = sequence({
 		ready: true,
@@ -104,14 +116,14 @@ test("an install macOS refuses offers the held version's download, then quits", 
 	// Assert
 	expect(steps.slice(-3)).toEqual([
 		"install, restart false",
-		"offer 1.3.0",
+		`offer ${HELD.downloadUrl}`,
 		"exit",
 	]);
 });
 
 test("while Squirrel.Mac installs, another quit and the last window wait, and its own quit goes through", async () => {
 	// Arrange
-	const { quitting, steps } = sequence({
+	const { quitting } = sequence({
 		ready: true,
 		install: () => new Promise(() => {}),
 	});
@@ -125,23 +137,51 @@ test("while Squirrel.Mac installs, another quit and the last window wait, and it
 	const squirrelQuit = quitting.beforeQuit();
 
 	// Assert
-	expect({ userQuit, lastWindowWaits, squirrelQuit, steps }).toEqual({
+	expect({ userQuit, lastWindowWaits, squirrelQuit }).toEqual({
 		userQuit: false,
 		lastWindowWaits: true,
 		squirrelQuit: true,
-		steps: [
-			"check runs",
-			"hold",
-			"show Installing Conductor 1.3.0…",
-			"stop backend",
-			"install, restart false",
-		],
+	});
+});
+
+test("after a refusal, Squirrel.Mac finishing late does not quit the app under screen C", async () => {
+	// Arrange
+	let close = () => {};
+	const { quitting, steps } = sequence({
+		ready: true,
+		install: () => Promise.reject(new Error("timed out")),
+		offerRefusedDownload: () =>
+			new Promise<void>((resolve) => {
+				close = resolve;
+			}),
+	});
+	quitting.beforeQuit();
+	await settle();
+
+	// Act
+	quitting.handOver();
+	const lateQuit = quitting.beforeQuit();
+	close();
+	await settle();
+
+	// Assert
+	expect({
+		lateQuit,
+		last: steps.at(-1),
+		after: quitting.beforeQuit(),
+	}).toEqual({
+		lateQuit: false,
+		last: "exit",
+		after: true,
 	});
 });
 
 test("a page that keeps itself open cancels the quit before the backend stops, and the next quit tries again", async () => {
 	// Arrange
-	const { quitting, steps } = sequence({ ready: true, keepsPage: true });
+	const { quitting, steps } = sequence({
+		ready: true,
+		leavePages: async () => false,
+	});
 
 	// Act
 	quitting.beforeQuit();
@@ -151,20 +191,93 @@ test("a page that keeps itself open cancels the quit before the backend stops, a
 	await settle();
 
 	// Assert
-	expect({ quittingAfter, steps: steps.slice(0, 4) }).toEqual({
+	expect({ quittingAfter, steps }).toEqual({
 		quittingAfter: false,
 		steps: [
-			"check runs",
+			"hold",
+			"show Installing Conductor 1.3.0…",
+			"release",
 			"hold",
 			"show Installing Conductor 1.3.0…",
 			"release",
 		],
 	});
-	expect(steps.filter((step) => step === "check runs")).toHaveLength(2);
-	expect(steps).not.toContain("stop backend");
 });
 
-test("moving to Applications stops the backend and installs nothing", async () => {
+test("a step that fails while the quit is prepared calls it off, and the next quit tries again", async () => {
+	// Arrange
+	let fail = true;
+	const { quitting, steps } = sequence({
+		ready: true,
+		leavePages: async () => {
+			if (fail) {
+				throw new Error("Object has been destroyed");
+			}
+			return true;
+		},
+	});
+
+	// Act
+	quitting.beforeQuit();
+	await settle();
+	const quittingAfter = quitting.quitting;
+	fail = false;
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect({
+		quittingAfter,
+		steps: steps.slice(0, 4),
+		last: steps.at(-1),
+	}).toEqual({
+		quittingAfter: false,
+		steps: [
+			"hold",
+			"show Installing Conductor 1.3.0…",
+			"restore pages",
+			"release",
+		],
+		last: "exit",
+	});
+});
+
+test("a Restart to Install that finds a run queued since the menu's check keeps the app and its backend running", async () => {
+	// Arrange
+	const { quitting, steps } = sequence({ ready: true, running: true });
+
+	// Act
+	quitting.quitFor("restart");
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect({ quitting: quitting.quitting, steps }).toEqual({
+		quitting: false,
+		steps: [
+			"hold",
+			"show Installing Conductor 1.3.0…",
+			"check runs",
+			"restore pages",
+			"release",
+			"run in progress, 1.3.0",
+		],
+	});
+});
+
+test("a quit that finds a run queued since stops the backend and installs nothing", async () => {
+	// Arrange
+	const { quitting, steps } = sequence({ ready: true, running: true });
+
+	// Act
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect(steps.slice(3)).toEqual(["release", "stop backend", "exit"]);
+});
+
+test("a quit marked as a move stops the backend and installs nothing", async () => {
 	// Arrange
 	const { quitting, steps } = sequence({ ready: true });
 

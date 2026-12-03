@@ -50,6 +50,7 @@ import {
 	cannotInstallInPlace,
 	countRunsInProgress,
 	GITHUB_VARIABLE,
+	type HeldUpdate,
 	isRunInProgress,
 	type UpdateChannel,
 	UpdateController,
@@ -139,6 +140,9 @@ function run(): void {
 	const downloadsByHand =
 		process.platform === "darwin" && updater === undefined;
 	let askedToMove = false;
+	let readOnly: boolean | undefined;
+	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
+	let movedPages: BrowserWindow[] = [];
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
@@ -146,6 +150,7 @@ function run(): void {
 		updater,
 		github,
 		refusedVersion: preferences.refusedUpdate,
+		canInstall: () => !readOnlyCopy(),
 		runInProgress,
 		openExternal: (url) => shell.openExternal(url),
 		onState: (state) => void showUpdateState(state),
@@ -159,6 +164,7 @@ function run(): void {
 		hold: () => updates.hold(),
 		release: () => updates.release(),
 		leavePages,
+		restorePages,
 		stopBackend: async () => {
 			backendOrigin = undefined;
 			settingsController.dropPending();
@@ -167,6 +173,7 @@ function run(): void {
 		},
 		install: (restart) => updates.install(restart),
 		offerRefusedDownload,
+		showRunInProgress,
 		exit: () => app.quit(),
 		log: (message) => console.log(message),
 	});
@@ -319,7 +326,7 @@ function run(): void {
 			state.status === "available" &&
 			!downloadsByHand &&
 			!askedToMove &&
-			runsFromReadOnlyCopy()
+			readOnlyCopy()
 		) {
 			askedToMove = true;
 			await offerMove();
@@ -327,7 +334,7 @@ function run(): void {
 		}
 		const offer = downloadsByHand
 			? state.status === "available"
-			: state.status === "ready";
+			: state.status === "ready" && !readOnlyCopy();
 		if (!offer || version === undefined || offered.has(version)) {
 			return;
 		}
@@ -400,7 +407,10 @@ function run(): void {
 		);
 	}
 
-	async function offerRefusedDownload(version: string): Promise<void> {
+	async function offerRefusedDownload({
+		version,
+		downloadUrl,
+	}: HeldUpdate): Promise<void> {
 		const response = await showMessage({
 			type: "warning",
 			message: `Conductor ${version} did not install`,
@@ -411,10 +421,19 @@ function run(): void {
 			cancelId: 2,
 		});
 		if (response === 0) {
-			await updates.openDownload();
+			await shell.openExternal(downloadUrl);
 		} else if (response === 1) {
 			await shell.openPath(settings.logDirectory);
 		}
+	}
+
+	async function showRunInProgress(version: string): Promise<void> {
+		await showMessage({
+			type: "info",
+			message: "A run is in progress",
+			detail: `Conductor ${version} installs when you quit with no run in progress.`,
+			buttons: ["Close"],
+		});
 	}
 
 	async function showMessage(
@@ -431,7 +450,7 @@ function run(): void {
 		const offeredBefore = offered.size;
 		const askedToMoveBefore = askedToMove;
 		await updates.check();
-		const { status, version, releasesUrl } = updates.state;
+		const { status, version, downloadUrl, releasesUrl } = updates.state;
 		// The check itself asked to move the app, which says why it cannot install.
 		if (askedToMove !== askedToMoveBefore) {
 			return;
@@ -441,6 +460,16 @@ function run(): void {
 			if (offered.size === offeredBefore) {
 				await offerDownload(version);
 			}
+		} else if (status === "ready" && readOnlyCopy()) {
+			await offerMove();
+		} else if (
+			status === "error" &&
+			!downloadsByHand &&
+			version !== undefined &&
+			downloadUrl !== undefined
+		) {
+			// Only a version macOS refused leaves an error with its release page.
+			await offerRefusedDownload({ version, downloadUrl });
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
@@ -490,16 +519,12 @@ function run(): void {
 	}
 
 	async function restartToInstall(): Promise<void> {
-		if (updates.state.status !== "ready") {
+		const { status, version } = updates.state;
+		if (status !== "ready" || version === undefined || readOnlyCopy()) {
 			return;
 		}
 		if (!(await updates.shouldInstallOnQuit())) {
-			await showMessage({
-				type: "info",
-				message: "A run is in progress",
-				detail: `Conductor ${updates.state.version} installs when you quit with no run in progress.`,
-				buttons: ["Close"],
-			});
+			await showRunInProgress(version);
 			return;
 		}
 		quitting.quitFor("restart");
@@ -520,7 +545,7 @@ function run(): void {
 				click: () => void checkFromMenu(),
 			},
 		];
-		if (status === "ready") {
+		if (status === "ready" && !readOnlyCopy()) {
 			updateItems.push({
 				label: `Restart to Install ${version}`,
 				click: () => void restartToInstall(),
@@ -648,28 +673,41 @@ function run(): void {
 	}
 
 	async function leavePages(message: string): Promise<boolean> {
-		const pages = BrowserWindow.getAllWindows().filter((shown) =>
-			isBackend(shown.webContents.getURL()),
+		movedPages = [];
+		const pages = BrowserWindow.getAllWindows().filter(
+			(shown) => !shown.isDestroyed() && isBackend(shown.webContents.getURL()),
 		);
-		const left: BrowserWindow[] = [];
 		for (const page of pages) {
+			if (page.isDestroyed()) {
+				continue;
+			}
+			const contents = page.webContents;
 			let kept = false;
 			const keep = () => {
 				kept = true;
 			};
-			page.webContents.once("will-prevent-unload", keep);
+			contents.once("will-prevent-unload", keep);
 			// A page that keeps itself rejects this with ERR_ABORTED.
 			await page.loadURL(statusPage(message)).catch(() => {});
-			page.webContents.off("will-prevent-unload", keep);
+			if (!contents.isDestroyed()) {
+				contents.off("will-prevent-unload", keep);
+			}
 			if (kept) {
-				for (const moved of left) {
-					moved.webContents.navigationHistory.goBack();
-				}
+				restorePages();
 				return false;
 			}
-			left.push(page);
+			movedPages.push(page);
 		}
 		return true;
+	}
+
+	function restorePages(): void {
+		for (const moved of movedPages) {
+			if (!moved.isDestroyed()) {
+				moved.webContents.navigationHistory.goBack();
+			}
+		}
+		movedPages = [];
 	}
 
 	function isBackend(url: string): boolean {
