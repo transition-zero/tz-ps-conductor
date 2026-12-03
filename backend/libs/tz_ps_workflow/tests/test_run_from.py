@@ -8,14 +8,22 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models import (
+    ObjectKey,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     Branch,
     EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -28,9 +36,9 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    build_run_handle,
     get_workflow_run,
 )
-from tz_ps_workflow._launch import build_run_handle
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
@@ -619,6 +627,31 @@ def test_run_from_refuses_an_earlier_run_that_has_not_ended(
     assert _count_runs() == runs
     steps.released.set()
     get_finished_run(earlier)
+
+
+def test_run_from_refuses_an_earlier_run_that_names_no_project(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """A run that the store held before it recorded its project names none, and a run from a
+    step runs in the project of the run that it continues."""
+    # Arrange
+    store = get_workflow_run_store()
+    run_id = uuid4().hex
+    store.create(
+        run_id,
+        WorkflowRunRequest(code_hash="0" * 64, values={"start": 10.0, "path": str(calls)}),
+        executor_id="this-test",
+    )
+    store.record_outcome(run_id, "this-test", WorkflowRunStatus.SUCCEEDED)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierRunNotStoredError) as refusal:
+        _build_workflow(steps).run_from(get_workflow_run(run_id), "first")
+
+    # Assert
+    assert run_id in str(refusal.value)
+    assert _count_runs() == runs
 
 
 def _stop_after_pass_1(steps: types.ModuleType, calls: Path) -> tuple[WorkflowRun, Workflow]:

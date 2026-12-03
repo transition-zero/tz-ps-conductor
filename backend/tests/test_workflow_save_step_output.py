@@ -7,10 +7,18 @@ from typing import Final
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import NetworkAlreadyExistsError, SavedStepOutputFilter
-from tz_ps_models import AuthoringStep, NetworkRef, ObjectKey, SavedStepOutput
+from tz_ps_models import AuthoringStep, ComponentKey, NetworkRef, ObjectKey, SavedStepOutput
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
-from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
+from tz_ps_workflow import (
+    LoopBody,
+    LoopInput,
+    OnLimit,
+    Output,
+    Var,
+    Workflow,
+    WorkflowRun,
+)
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow.errors import (
     NetworkNotInOutputError,
@@ -18,7 +26,7 @@ from tz_ps_workflow.errors import (
     StepOutputExpiredError,
     StepOutputNotKeptError,
 )
-from tz_ps_workflow.steps import load, save, solve
+from tz_ps_workflow.steps import Add, load, save, solve, update_component
 
 from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import get_object_store
@@ -31,6 +39,12 @@ _SAVED: Final = "data-centre-160"
 _ONE_SECOND: Final = timedelta(seconds=1)
 
 _HOURS: Final = 24
+
+_GAS: Final = ComponentKey(component_type="Generator", name="gas")
+
+_UNREACHABLE_MW: Final = 1_000_000.0
+
+_RAISED_MW: Final = 10.0
 
 
 def _save_one_bus() -> NetworkRef:
@@ -220,3 +234,39 @@ def test_a_save_by_the_save_step_is_recorded_in_the_workflow_run_store(tmp_path:
     assert recorded.step_key == "keep"
     assert recorded.network.name == _SAVED
     assert recorded.workflow_name == "save-the-solve"
+
+
+def _run_a_loop_that_continues_at_its_limit() -> WorkflowRun:
+    """Each pass raises the capacity of the gas generator, and the stop condition never
+    holds, so the loop reaches its limit and answers a ``LoopResult`` that holds the
+    network of its last pass."""
+    body = (
+        LoopBody()
+        .add_step("raise", update_component, LoopInput(), "Generator", "gas", p_nom=Add(_RAISED_MW))
+        .set_finished_when(Var("stop_mw") > _UNREACHABLE_MW, value=Output("raise"))
+    )
+    workflow = (
+        Workflow("raise-the-gas")
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("stop_mw", float, default=0.0)
+        .add_step("load", load, Var("base"))
+        .add_loop_until("raise-loop", body=body, max_passes=2, on_limit=OnLimit.CONTINUE)
+    )
+    return get_finished_run(
+        workflow.run(project=RUN_PROJECT, base=NetworkRef(project="Demo", name="one-bus")),
+        seconds=TIMEOUT_SECONDS,
+    )
+
+
+def test_a_save_of_a_loop_that_continues_at_its_limit_takes_the_network_of_its_result() -> None:
+    # Arrange
+    _save_one_bus()
+    run = _run_a_loop_that_continues_at_its_limit()
+
+    # Act
+    saved = run.save_step_output("raise-loop", as_new_network=_new_network())
+
+    # Assert
+    assert saved.name == _SAVED
+    network = Project.get("Demo").get_network(_SAVED)
+    assert network.model.find_value(_GAS, "p_nom") == 220.0

@@ -205,6 +205,7 @@ WORKFLOW_RUNS = Table(
     # marks the deletion with a write guarded on the use it read.
     Column("outputs_used_at", String, nullable=True),
     Column("outputs_deleted_at", String, nullable=True),
+    Index("ix_workflow_runs_from_run", "from_run_id"),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",

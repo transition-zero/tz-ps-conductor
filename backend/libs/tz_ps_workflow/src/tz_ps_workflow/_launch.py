@@ -33,6 +33,7 @@ from tz_ps_workflow._run_ends import build_run_end, find_run_end, set_run_end
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework, build_run_solve_params
 from tz_ps_workflow._run_starts import RunStart, load_run_start
 from tz_ps_workflow._run_values import (
+    build_continued_run_values,
     build_run_from_values,
     build_run_values,
     build_stored_run_values,
@@ -338,6 +339,8 @@ def _find_run_already_held(idempotency_key: str | None) -> WorkflowRunRecord | N
 def _build_values(graph: WorkflowGraph, arguments: RunArguments) -> dict[str, object]:
     if arguments.workflow_version_id is None:
         return build_run_values(graph, arguments.values)
+    if arguments.start.step_key is not None:
+        return build_continued_run_values(graph, arguments.values)
     return build_stored_run_values(graph, arguments.values)
 
 

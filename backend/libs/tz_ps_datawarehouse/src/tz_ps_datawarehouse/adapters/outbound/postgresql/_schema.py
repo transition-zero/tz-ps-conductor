@@ -555,6 +555,8 @@ WORKFLOW_STEPS = Table(
     Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )
 
+Index("ix_workflow_runs_from_run", WORKFLOW_RUNS.c.from_run_id)
+
 EXECUTOR_HEARTBEATS = Table(
     "executor_heartbeats",
     METADATA,

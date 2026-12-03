@@ -280,17 +280,28 @@ class WorkflowRunStatements:
         )
 
     def _build_reader_exists(self, run_id: ColumnElement[Any]) -> ColumnElement[bool]:
-        """Whether another run still reads the outputs of this one. A reused row names the run
-        that recorded the output, and the reader keeps its own outputs, so each run of a chain
-        of reuses holds the run below it until its own outputs go."""
+        """Whether another run still reads the outputs of this one, by either of the two rows
+        that name it. ``from_run_id`` is written when the run is created, so a run from a step
+        holds this one from its start, through the time it waits in the queue.
+        ``reused_from_run_id`` is written when a step reuses an output, and it names the run
+        that recorded that output, which is not always the run the reader started from. Each
+        reader holds what it names until its own outputs go, so a chain of reuses goes from
+        its newest run down."""
         readers = self._runs.alias("readers")
-        return exists(
-            select(literal(1))
-            .select_from(self._steps.join(readers, readers.c.run_id == self._steps.c.run_id))
-            .where(
-                self._steps.c.reused_from_run_id == run_id,
-                readers.c.outputs_deleted_at.is_(None),
-            )
+        return or_(
+            exists(
+                select(literal(1)).where(
+                    readers.c.from_run_id == run_id, readers.c.outputs_deleted_at.is_(None)
+                )
+            ),
+            exists(
+                select(literal(1))
+                .select_from(self._steps.join(readers, readers.c.run_id == self._steps.c.run_id))
+                .where(
+                    self._steps.c.reused_from_run_id == run_id,
+                    readers.c.outputs_deleted_at.is_(None),
+                )
+            ),
         )
 
     def build_step_upsert(self, run_id: str, steps: Sequence[StepRecord]) -> Insert:
