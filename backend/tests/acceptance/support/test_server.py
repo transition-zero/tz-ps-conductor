@@ -5,7 +5,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from tz_ps_testing.paths import BACKEND
 
@@ -99,7 +99,7 @@ def test_an_own_server_scenario_reaches_only_the_server_it_starts(
     # Assert
     url = dsl.drivers.network.base_url  # type: ignore[attr-defined]
     with build_server_client(url) as client:
-        assert client.get("api/projects").status_code == httpx.codes.OK
+        assert client.get("api/projects").status_code == httpx2.codes.OK
     assert "conductor_server" not in request.fixturenames
 
 

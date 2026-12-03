@@ -6,7 +6,7 @@ import logging
 import socket
 from pathlib import Path
 
-import httpx
+import httpx2
 import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
@@ -116,7 +116,7 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     with TestClient(app, base_url="http://127.0.0.1:8080") as client:
         on_the_api = client.post("/api/mcp", json=_INITIALIZE, headers=_ACCEPT)
         capabilities = client.get("/api/capabilities")
-        on_its_own_port = httpx.post(
+        on_its_own_port = httpx2.post(
             f"http://127.0.0.1:{port}/api/mcp",
             json=_INITIALIZE,
             headers=_ACCEPT,
