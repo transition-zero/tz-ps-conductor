@@ -112,6 +112,12 @@ export function SeriesHoverCard({
 		};
 		const onBlur = (event: FocusEvent) => {
 			if (event.target !== cell) return;
+			// A press on the card's title takes the focus there; a closing card drops its click.
+			if (
+				event.relatedTarget instanceof Element &&
+				event.relatedTarget.closest("[data-slot=series-card]") !== null
+			)
+				return;
 			stop();
 			setOpen(false);
 		};
@@ -254,6 +260,8 @@ function SeriesCard({
 						<dd className="m-0 tabular-nums">
 							{loading ? (
 								<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
+							) : statistics?.min === undefined ? (
+								"—"
 							) : (
 								t`${low} – ${high}`
 							)}
@@ -272,7 +280,7 @@ function SeriesCard({
 						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 				</p>
 			) : loading ? (
-				<Skeleton shimmer className="mt-2 h-24 w-64 bg-foreground/10" />
+				<Skeleton shimmer className="mt-2 h-24 w-63.5 bg-foreground/10" />
 			) : (
 				shown !== undefined &&
 				labels !== undefined && (
@@ -282,7 +290,7 @@ function SeriesCard({
 							unit={null}
 							labels={labels}
 							series={chartSeries}
-							width={256}
+							width={254}
 							height={96}
 							compact
 						/>

@@ -587,6 +587,30 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 	await expectStored(page, DRAFT_OF_ONE);
 });
 
+test("a preview arrowed onto opens its panel from its title", async ({
+	page,
+	request,
+}) => {
+	// Arrange
+	const { base } = await networkWithSeries(request);
+	await page.goto(`${base}/components/generators`);
+	await expect(chipOf(page, "Z2 wind")).toBeVisible();
+	await cellOf(page, "Z2 wind", "name").click();
+	await pressUntilFocused(
+		page,
+		"ArrowRight",
+		cellOf(page, "Z2 wind", "p_max_pu"),
+	);
+	const card = hoverCard(page);
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
+
+	// Act
+	await card.getByRole("button", { name: "Z2 wind" }).click();
+
+	// Assert
+	await expect(panelOf(page, "Z2 wind")).toBeVisible();
+});
+
 test("Load CSV by its button fits a file into the draft, which is saved and reads back after a reload", async ({
 	page,
 	request,
