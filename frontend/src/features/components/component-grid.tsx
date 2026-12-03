@@ -42,8 +42,11 @@ import {
 } from "@/features/components/use-range-writes";
 import {
 	canStartSeries,
+	columnWidth,
 	deletedMessage,
+	HELP_ROOM,
 	hasNoValue,
+	headerWidth,
 	isSet,
 	isStatisticName,
 	isTrueFalse,
@@ -443,21 +446,9 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
-// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
-function columnWidth(field: FieldDescription, counted: boolean): number {
-	return Math.max(headerWidth(field, counted), 136);
-}
-
-// Fitting a column to its content measures the cells, as the header renders after it.
-function headerWidth(field: FieldDescription, counted = false): number {
-	return (
-		headerOf(field).length * 6.5 +
-		90 +
-		(hasFieldHelp(field) ? 20 : 0) +
-		(counted ? 36 : 0)
-	);
-}
+// The ⓘ and the series badge beside a field's name.
+const besideName = (field: FieldDescription, counted: boolean) =>
+	(hasFieldHelp(field) ? HELP_ROOM : 0) + (counted ? 36 : 0);
 
 function DraftedCell({
 	row,
@@ -1040,8 +1031,11 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, counted > 0),
-				minWidth: headerWidth(field, counted > 0),
+				initialWidth: columnWidth(
+					headerOf(field),
+					besideName(field, counted > 0),
+				),
+				minWidth: headerWidth(headerOf(field), besideName(field, counted > 0)),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: (row: DraftRow) =>

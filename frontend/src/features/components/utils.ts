@@ -1690,3 +1690,18 @@ export function canStartSeries(field: FieldDescription, row: DraftRow) {
 
 export const tableOf = (componentType: string) =>
 	componentType === "" ? undefined : componentType.toLowerCase();
+
+/** The room the help ⓘ takes beside a column's name, in pixels. */
+export const HELP_ROOM = 20;
+
+/**
+ * The width a column's header needs: about 6.5px a character of its 12.5px type, plus
+ * its padding, menu button and sort arrow, and `beside` for what sits by the name.
+ * Fitting a column to its content measures the cells, as the header renders after it.
+ */
+export const headerWidth = (header: string, beside = 0) =>
+	header.length * 6.5 + 90 + beside;
+
+/** A column's starting width: its header's, and at least 136, which holds a pill of "105,120 steps". */
+export const columnWidth = (header: string, beside = 0) =>
+	Math.max(headerWidth(header, beside), 136);

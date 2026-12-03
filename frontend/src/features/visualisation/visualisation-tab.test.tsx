@@ -4644,6 +4644,14 @@ async function findGrid(container: HTMLElement, name?: string) {
 		name === undefined ? undefined : { name },
 	);
 	await within(grid).findAllByRole("gridcell");
+	// A header with help draws its name a render after the grid draws the header.
+	await waitFor(() =>
+		expect(
+			grid.querySelectorAll(
+				".ag-header-cell[col-id]:not(:has(.ag-header-cell-text, .column-header-name))",
+			),
+		).toHaveLength(0),
+	);
 	return grid;
 }
 
@@ -4930,6 +4938,33 @@ test("a table's column filter narrows its rows and its CSV, and is not saved", a
 	]);
 	await pastSavePause();
 	expect(puts()).toEqual([]);
+});
+
+test("a table heads its value columns as the Components grid does: name first, its filter and sort arrow after it", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Assert
+	const header = grid.querySelector<HTMLElement>(
+		'.ag-header-cell[col-id="attribute:Generator.p_nom"]',
+	);
+	expect(header).toHaveClass("ag-left-aligned-header");
+	expect(header).not.toHaveClass("ag-right-aligned-header");
+	const name = header?.querySelector(".ag-header-cell-text");
+	const arrow = header?.querySelector(".ag-sort-indicator-container");
+	expect(
+		name &&
+			arrow &&
+			name.compareDocumentPosition(arrow) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(grid.querySelector('.ag-header-cell[col-id="group"]')).not.toHaveClass(
+		"ag-right-aligned-header",
+	);
 });
 
 async function tableEditor() {

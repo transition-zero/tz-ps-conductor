@@ -2,11 +2,19 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type {
+	Formula,
 	GroupedValues,
 	Network,
 	TableCard as TableCardContent,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	useCallback,
+	useId,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createChartStore } from "@/components/chart";
 import {
 	DataGrid,
@@ -14,6 +22,13 @@ import {
 	type DataGridHandle,
 } from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import {
+	columnWidth,
+	HELP_ROOM,
+	headerWidth,
+} from "@/features/components/utils";
+import { FieldHelp } from "@/features/forms/field-help";
+import { hasFieldHelp } from "@/features/forms/utils";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { typeLabel, typePlural } from "@/features/networks/utils";
@@ -40,6 +55,7 @@ import {
 	groupingsOf,
 	groupLabels,
 	nameOf,
+	plainAttribute,
 } from "@/features/visualisation/utils";
 import { valuesQueryOptions } from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
@@ -48,8 +64,6 @@ import { Maximize2Icon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
-// A value column keeps this many pixels at least; the rest overflow to the right.
-const COLUMN_WIDTH = 120;
 const TOTAL = "\u0000total";
 
 interface TableRow {
@@ -131,6 +145,16 @@ export function TableCard({
 		groupingsOf(i18n, [card.component_type], catalogue.descriptions, true).find(
 			({ key }) => key === card.group_by,
 		)?.label ?? card.group_by;
+	// A column of one attribute is headed as the Components grid heads that attribute.
+	const fieldOf = useCallback(
+		(formula: Formula | undefined) => {
+			const attribute = formula && plainAttribute(formula.expression);
+			return catalogue.descriptions
+				.find(({ component_type }) => component_type === card.component_type)
+				?.fields.find(({ name }) => name === attribute);
+		},
+		[catalogue.descriptions, card.component_type],
+	);
 	const headers = useMemo(
 		() =>
 			card.columns.map((formula, index) => {
@@ -212,6 +236,7 @@ export function TableCard({
 				lockPosition: "left",
 				suppressMovable: true,
 				filter: "text",
+				cellClass: "font-medium",
 				sortingOrder: ["asc", "desc"],
 				comparator: (_a, _b, rowA, rowB, descending) =>
 					named(rowA.data, rowB.data, descending),
@@ -229,12 +254,28 @@ export function TableCard({
 					</span>
 				),
 			},
-			...headers.map(
-				(headerName, index): DataGridColumn<TableRow> => ({
+			...headers.map((headerName, index): DataGridColumn<TableRow> => {
+				const field = fieldOf(card.columns[index]);
+				const help = field !== undefined && hasFieldHelp(field);
+				const beside = help ? HELP_ROOM : 0;
+				return {
 					colId: card.columns[index]?.id,
 					headerName,
+					headerHint: field?.display_name,
+					...(help && {
+						headerEnd: (
+							<FieldHelp
+								label={field.display_name}
+								attribute={field.name}
+								unit={field.unit}
+								description={field.description}
+							/>
+						),
+					}),
 					numeric: true,
-					minWidth: COLUMN_WIDTH,
+					nameAtStart: true,
+					initialWidth: columnWidth(headerName, beside),
+					minWidth: headerWidth(headerName, beside),
 					lockPinned: true,
 					filter: "number",
 					sortingOrder: ["desc", "asc"],
@@ -252,10 +293,10 @@ export function TableCard({
 										? { maximumSignificantDigits: 6 }
 										: { maximumFractionDigits: 3 },
 								),
-				}),
-			),
+				};
+			}),
 		],
-		[headers, rowsName, card.columns, i18n],
+		[headers, rowsName, card.columns, i18n, fieldOf],
 	);
 	const grid = useRef<DataGridHandle>(null);
 	const [store] = useState(() => createChartStore());
@@ -342,6 +383,7 @@ export function TableCard({
 				look="sheet"
 				framed={false}
 				fitContent
+				cellRange
 				columns={columns}
 				rows={rows}
 				pinnedBottomRows={total}
