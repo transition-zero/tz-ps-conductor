@@ -505,6 +505,21 @@ BRANCH_ONLY_FORMULAS = [
     "mean(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
     "mean(Generator.p_nom * where(Generator.p > 0, Generator.p_max_pu, Generator.p_nom))",
     "min(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
+    "sum(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))",
+    "mean(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, curtailment(Generator)))",
+    "max(where(Generator.p > 0, curtailment(Generator), 0))",
+    "sum(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))",
+    "mean(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, supply(Generator['g2'])))",
+    "sum(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))",
+    "sum(where(Generator.p > 0, max(Generator.p, over=components), Generator.p_nom))",
+    "mean(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, sum(Generator.p, over=components)))",
+    "sum(where(Generator.p > 0, mean(Generator.p, over=time), Generator.p_nom))",
+    "sum(where(Generator.p > 0, Generator.p_nom, mean(Generator.p, over=time)))",
+    "sum(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))",
+    "mean(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))",
 ]
 """Each branch of the ``where`` reads a value the other does not. The cell stands wherever
 the branch the condition picks holds its own value, so a gap in the branch the condition
@@ -512,8 +527,13 @@ does not pick takes nothing away.
 
 Several read ``Generator.p_nom``, which only two components hold, and pick a branch that
 g1 has no value for. The cell is then a gap, and a mean must neither count it nor weigh
-it. The last four also read outside the ``where`` the value one branch reads, so the cell
-is a gap wherever the formula around the ``where`` needs that value and finds none."""
+it. Four of them also read outside the ``where`` the value one branch reads, so the cell
+is a gap wherever the formula around the ``where`` needs that value and finds none.
+
+The last seven read in one branch a value every component shares: ``curtailment`` counts
+the hours of its timestep, and a measure of one named component answers one number for
+each timestep. g2 holds no supply at the third timestep, so that timestep must keep its
+cell for every other component."""
 
 
 @pytest.mark.parametrize("text", BRANCH_ONLY_FORMULAS)

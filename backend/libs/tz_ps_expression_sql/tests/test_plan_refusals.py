@@ -11,11 +11,6 @@ BuildPlan = Callable[[str], "AggregatePlan | UnsupportedPart"]
 
 REFUSED = [
     pytest.param(
-        "sum(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))",
-        "reads a value every component shares",
-        id="a-branch-reads-a-shared-value",
-    ),
-    pytest.param(
         "mean(sum(opex(Generator), over=components))",
         "a sum over the components of opex",
         id="once-charged-sum-over-components",
