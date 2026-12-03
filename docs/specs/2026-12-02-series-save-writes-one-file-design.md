@@ -122,7 +122,8 @@ and one a components change rewrote.
 
 ## Which files a read opens
 
-Issue #3001. A read that names its series opens only the files of their groups. Each
+Issue #3001. A read that names its series opens only the files of their groups: a series
+read, a series aggregate, and a formula aggregate over the components its plan names. Each
 file's name gives the count its partition was split into, so the read hashes the wanted
 component names under that count and needs nothing more from the document. A partition
 holding a file not named `group_{group}_of_{count}_{part}.parquet`, or files of two

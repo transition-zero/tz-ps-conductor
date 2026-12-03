@@ -8,7 +8,9 @@ over one version; here each backend is held to the same numbers.
 from __future__ import annotations
 
 import math
+import os
 from collections.abc import Sequence
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -21,6 +23,8 @@ from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -393,3 +397,79 @@ def test_a_version_the_network_has_not_got_is_refused(
         stored.read_expression_aggregate(
             KEY, _build_plan("sum(Load.p_nom)", length), version_id=VersionId("no-such-version")
         )
+
+
+@pytest.fixture()
+def split_stored(
+    networks: NetworkWarehouse, projects: ProjectWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> NetworkWarehouse:
+    """north's and west's p_set series each fill a file, so their partition is split in
+    two, and the two names hash to different files."""
+    monkeypatch.setattr(
+        "tz_ps_datawarehouse.adapters.outbound._series_files.TARGET_FILE_BYTES", LONG * 8
+    )
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(_build_network(LONG), "create network")
+    return networks
+
+
+def _is_in_the_group_of(file: str, component_name: str) -> bool:
+    found = find_group_file(file)
+    return found is not None and found.group == calculate_group(component_name, found.count)
+
+
+def _corrupt_every_file_of_another_group(root: Path, component_name: str) -> int:
+    """Keeps each file's mtime, so the git mirror still holds the version it published."""
+    corrupted = 0
+    for file in root.rglob("attribute=p_set/*.parquet"):
+        if ".git" in file.parts or _is_in_the_group_of(file.name, component_name):
+            continue
+        held = file.stat()
+        file.write_bytes(b"not a parquet file")
+        os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
+        corrupted += 1
+    return corrupted
+
+
+def test_a_formula_over_one_component_opens_no_file_of_another_group(
+    split_stored: NetworkWarehouse,
+    tmp_path: Path,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+) -> None:
+    if not writes_json_records or keeps_every_version:
+        pytest.skip("only NON_VERSIONED reads a formula from files on disk")
+    corrupted = _corrupt_every_file_of_another_group(tmp_path, "north")
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    assert corrupted
+    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+
+
+def test_a_formula_over_one_component_extracts_the_files_of_its_group(
+    split_stored: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    if not (writes_json_records and keeps_every_version):
+        pytest.skip("only the git backend extracts a version's files")
+    extracted: list[str] = []
+    extract = _git.extract_blobs
+
+    def _record(root: Path, commit_sha: str, destinations: dict[str, Path]) -> None:
+        extracted.extend(destinations)
+        extract(root, commit_sha, destinations)
+
+    monkeypatch.setattr(_git, "extract_blobs", _record)
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    assert extracted
+    assert all(_is_in_the_group_of(name, "north") for name in extracted)
