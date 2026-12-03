@@ -485,14 +485,19 @@ BRANCH_ONLY_FORMULAS = [
     "mean(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu))",
     "mean(where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
     "mean(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu) * 2)",
+    "sum(Generator.p_nom + where(Generator.p > 0, Generator.p, Generator.p_nom))",
+    "mean(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
+    "mean(Generator.p_nom * where(Generator.p > 0, Generator.p_max_pu, Generator.p_nom))",
+    "min(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))",
 ]
 """Each branch of the ``where`` reads a value the other does not. The cell stands wherever
 the branch the condition picks holds its own value, so a gap in the branch the condition
 does not pick takes nothing away.
 
-The last four read ``Generator.p_nom``, which only two components hold, and pick a branch
-that g1 has no value for. The cell is then a gap, and a mean must neither count it nor
-weigh it."""
+Several read ``Generator.p_nom``, which only two components hold, and pick a branch that
+g1 has no value for. The cell is then a gap, and a mean must neither count it nor weigh
+it. The last four also read outside the ``where`` the value one branch reads, so the cell
+is a gap wherever the formula around the ``where`` needs that value and finds none."""
 
 
 @pytest.mark.parametrize("text", BRANCH_ONLY_FORMULAS)

@@ -382,11 +382,9 @@ class _Reduction:
 
 @dataclass(frozen=True)
 class _BranchOnly:
-    """The leaves one branch of a ``where`` reads and the other does not, and the branch
-    itself, so the end of the walk can tell a read outside it from one inside."""
+    """The leaves one branch of a ``where`` reads and the other does not."""
 
     aliases: frozenset[str]
-    branch: int
     node: Call
 
 
@@ -642,17 +640,6 @@ def _build_shared_branch_part(node: Call) -> UnsupportedPart:
     )
 
 
-def _build_read_outside_part(node: Call) -> UnsupportedPart:
-    """Read on the left, the value keeps a cell the formula outside the branch needs it
-    for, and that cell would then read a gap as though it held a number."""
-    return UnsupportedPart(
-        "a where one value of which reads a value the formula reads outside that value "
-        "too, which one aggregate does not do yet",
-        node.position,
-        node.end,
-    )
-
-
 def _add_once(held: list[_Leaf], leaf: _Leaf) -> str:
     """The alias of ``leaf``, or of the one already there that reads the same thing. A
     formula names the same value in a condition and in the value it keeps, and two leaves
@@ -733,9 +720,9 @@ class _Walk:
     divisors: list[DivisorCheck] = field(default_factory=list)
     conditions: list[str] = field(default_factory=list)
     in_force: list[_InForce] = field(default_factory=list)
-    reads: dict[str, list[frozenset[int]]] = field(default_factory=dict)
-    """Each read of a leaf, as the branches of ``where`` in force when it was read. A leaf
-    every read of which sits inside one branch may be read on the left."""
+    reads: set[str] = field(default_factory=set)
+    """Every leaf the statement joins one value per component from, which is every leaf
+    that may be read on the left."""
     branch_only: list[_BranchOnly] = field(default_factory=list)
 
     def build(self, node: Expression) -> _Built:
@@ -1067,15 +1054,15 @@ class _Walk:
         held = _build_joined_conditions((condition.sql,), condition.conditions)
         if len(node.arguments) == _WHERE_ARGUMENTS:
             self._add_condition(condition.sql)
-            chosen, _ = self._build_branch(node.arguments[1], condition.aliases, held)
+            chosen = self._build_branch(node.arguments[1], condition.aliases, held)
             return _build_chosen_where(condition, chosen, held)
-        chosen, kept = self._build_branch(node.arguments[1], condition.aliases, held)
-        otherwise, dropped = self._build_branch(
+        chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+        otherwise = self._build_branch(
             node.arguments[2],
             condition.aliases,
             _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions),
         )
-        self._record_branch_only(condition, (chosen, kept), (otherwise, dropped), node)
+        self._record_branch_only(condition, chosen, otherwise, node)
         return _build_either_where(condition, chosen, otherwise)
 
     def _add_condition(self, sql: str) -> None:
@@ -1090,38 +1077,27 @@ class _Walk:
 
     def _build_branch(
         self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
-    ) -> tuple[_Built, int]:
-        """The value of one branch, and the branch itself, which names every read made
-        inside it."""
-        force = _InForce(aliases, held)
-        self.in_force.append(force)
+    ) -> _Built:
+        self.in_force.append(_InForce(aliases, held))
         try:
-            return self.build(node), id(force)
+            return self.build(node)
         finally:
             self.in_force.pop()
 
     def _record_branch_only(
-        self,
-        condition: _Built,
-        chosen: tuple[_Built, int],
-        otherwise: tuple[_Built, int],
-        node: Call,
+        self, condition: _Built, chosen: _Built, otherwise: _Built, node: Call
     ) -> None:
         """One aggregate reads a cell only where every value the cell names is held, so a
         value one branch alone reads would take the cell away from the other branch too.
         The leaf is read on the left instead, which leaves the cell standing, and the
-        branch that reads it holds no value there.
-
-        The walk is not over, so a later part of the formula can still read that leaf
-        outside the branch. ``_build_optional_aliases`` decides at the end of the walk.
-        """
+        branch that reads it holds no value there."""
         joined = condition.aliases | self._list_fallback_aliases()
-        kept, outside = chosen[0].aliases - joined, otherwise[0].aliases - joined
+        kept, outside = chosen.aliases - joined, otherwise.aliases - joined
         if kept == outside:
             return
-        for aliases, branch in ((kept - outside, chosen[1]), (outside - kept, otherwise[1])):
+        for aliases in (kept - outside, outside - kept):
             if aliases:
-                self.branch_only.append(_BranchOnly(aliases, branch, node))
+                self.branch_only.append(_BranchOnly(aliases, node))
 
     def _list_fallback_aliases(self) -> frozenset[str]:
         """A fallback is read inside its own leaf's rows, not joined beside them, so it
@@ -1134,17 +1110,12 @@ class _Walk:
         self.given[:] = [_build_optional(leaf, optional) for leaf in self.given]
 
     def _build_optional_aliases(self) -> frozenset[str]:
-        """Every leaf a ``where`` reads in one branch alone and the formula reads nowhere
-        else. Raises where a leaf is read outside its branch too, because the cell it
-        takes away there is a cell the other branch would keep."""
+        """Every leaf a ``where`` reads in one branch alone."""
         optional = set()
         for held in self.branch_only:
             for alias in held.aliases:
-                reads = self.reads.get(alias)
-                if reads is None:
+                if alias not in self.reads:
                     raise _RefusedError(_build_shared_branch_part(held.node))
-                if any(held.branch not in force for force in reads):
-                    raise _RefusedError(_build_read_outside_part(held.node))
                 optional.add(alias)
         return frozenset(optional)
 
@@ -1327,7 +1298,7 @@ class _Walk:
         return self._record_read(_add_once(self.stored, leaf))
 
     def _record_read(self, alias: str) -> str:
-        self.reads.setdefault(alias, []).append(frozenset(id(force) for force in self.in_force))
+        self.reads.add(alias)
         return alias
 
     def _add_given(
