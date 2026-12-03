@@ -18,7 +18,8 @@ from uuid import uuid4
 
 import pytest
 from starlette.testclient import TestClient
-from tz_ps_models import WorkflowRunRequest
+from tz_ps_durable_runner.takeover import TakeOver
+from tz_ps_models import WorkflowRunRequest, WorkflowRunStatus
 from tz_ps_workflow import ProjectWorkflows, Var, Workflow, _registry
 from tz_ps_workflow.steps import load
 
@@ -322,6 +323,13 @@ def _cancel(client: TestClient, run_id: str) -> Any:
     return client.post(f"/api/workflow-runs/{run_id}/cancel")
 
 
+@pytest.fixture
+def no_take_over(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The API's own take-over loop takes a run that no live beat holds, which would make
+    the cancel read a held run and leave it running."""
+    monkeypatch.setattr(TakeOver, "run_cycle", lambda self: None)
+
+
 def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
     live = _write_a_live_run(_store_workflow(client))
 
@@ -333,7 +341,7 @@ def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
 
 
 def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(
-    client: TestClient,
+    client: TestClient, no_take_over: None
 ) -> None:
     live = _write_a_live_run(_store_workflow(client), is_held=False)
 
@@ -344,13 +352,15 @@ def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(
 
 
 def test_a_cancel_of_a_run_that_has_ended_changes_nothing(client: TestClient) -> None:
-    live = _write_a_live_run(_store_workflow(client), is_held=False)
-    _cancel(client, live)
+    """The run ends as succeeded, so a cancel that wrote anything would read as cancelled."""
+    live = _write_a_live_run(_store_workflow(client))
+    get_workflow_run_store().record_outcome(live, _EXECUTOR, WorkflowRunStatus.SUCCEEDED)
 
     answered = _cancel(client, live)
 
     assert answered.status_code == 202, answered.text
-    assert answered.json()["status"] == "cancelled"
+    body = answered.json()
+    assert (body["status"], body["is_cancel_requested"]) == ("succeeded", False)
 
 
 def test_a_cancel_of_an_unknown_run_answers_404_workflow_run_not_found(
