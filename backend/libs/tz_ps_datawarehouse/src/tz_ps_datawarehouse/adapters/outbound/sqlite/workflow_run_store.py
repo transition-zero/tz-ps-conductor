@@ -127,8 +127,6 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         idempotency_key: str | None,
         cause: IntegrityError,
     ) -> WorkflowRunRecord:
-        """The run that won a claim this call lost. Raises the refusal that the violated
-        constraint names when no key was claimed, as ``get_`` does for an absent thing."""
         claimed = self._find_claimed(request, idempotency_key)
         if claimed is not None:
             return claimed

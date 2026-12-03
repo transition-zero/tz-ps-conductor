@@ -35,7 +35,7 @@ class ServerStartError(Exception):
 class ConductorServer:
     url: str
     pid: int
-    storage: Mapping[str, str]
+    storage: Mapping[str, object]
 
 
 class _Output:
@@ -71,7 +71,7 @@ def _parse_listening_url(line: str) -> str | None:
 
 
 @contextmanager
-def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
+def start_server(storage: Mapping[str, object]) -> Iterator[ConductorServer]:
     """Starts `tz-ps-conductor serve` on the warehouse `storage` names, on a free port, and
     stops it by closing its standard input, so it exits as the desktop app stops it."""
     process = subprocess.Popen(
@@ -138,7 +138,7 @@ def _find_executable() -> str:
     return found
 
 
-def _build_environment(storage: Mapping[str, str]) -> dict[str, str]:
+def _build_environment(storage: Mapping[str, object]) -> dict[str, str]:
     environment = {
         name: value
         for name, value in os.environ.items()
@@ -185,5 +185,5 @@ class OwnServers:
     def __init__(self, stack: ExitStack) -> None:
         self._stack = stack
 
-    def start(self, storage: Mapping[str, str]) -> ConductorServer:
+    def start(self, storage: Mapping[str, object]) -> ConductorServer:
         return self._stack.enter_context(start_server(storage))

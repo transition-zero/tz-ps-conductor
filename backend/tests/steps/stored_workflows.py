@@ -9,17 +9,8 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_workflow import LoopBody, LoopInput, Output, Var, Workflow
-from tz_ps_workflow.steps import (
-    Add,
-    ComponentId,
-    OnInfeasible,
-    check_predicate,
-    load,
-    save,
-    solve,
-    update_component,
-)
+from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+from tz_ps_workflow import Workflow
 
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 
@@ -43,36 +34,7 @@ def stored_workflow_context() -> StoredWorkflowContext:
 def build_raise_gas(*, name: str = "raise-gas", with_a_note: bool = False) -> Workflow:
     """``with_a_note`` adds the variable the notebook's second save adds, so a scenario can
     store a workflow that differs from the first version by more than its title."""
-    built = (
-        Workflow(name)
-        .add_network_variable("base", framework="pypsa")
-        .add_variable("step_mw", float, default=20.0)
-        .add_variable("max_passes", int, default=10)
-        .add_step("load", load, Var("base"))
-        .add_step(
-            "check-gas",
-            check_predicate,
-            has_component=ComponentId(component_type="Generator", name="gas"),
-        )
-        .add_loop_until(
-            "raise-loop",
-            max_passes=Var("max_passes"),
-            body=(
-                LoopBody()
-                .add_step("solve", solve, on_infeasible=OnInfeasible.CONTINUE)
-                .set_finished_when(Output("solve").is_feasible, value=Output("solve").network)
-                .add_step(
-                    "raise",
-                    update_component,
-                    LoopInput(),
-                    "Generator",
-                    "gas",
-                    p_nom=Add(Var("step_mw")),
-                )
-            ),
-        )
-        .add_step("save", save, as_new_version_of=Var("base"))
-    )
+    built = build_raise_gas_workflow(name)
     if with_a_note:
         built.add_variable("note", str, default="")
     return built

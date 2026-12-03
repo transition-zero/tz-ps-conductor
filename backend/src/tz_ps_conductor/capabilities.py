@@ -138,8 +138,7 @@ def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFil
 
 
 def build_workflow_runs(has_an_engine: bool) -> Capability:
-    """One capability for the read and the start: both need the engine, so no server can
-    show a run and not start one (decision 8 of #1439)."""
+    """One capability covers the read and the start (decision 8 of #1439)."""
     if has_an_engine:
         return Capability(
             True,
@@ -149,6 +148,6 @@ def build_workflow_runs(has_an_engine: bool) -> Capability:
     return Capability(
         False,
         CapabilityReason.WORKFLOW_ENGINE_NOT_INSTALLED,
-        "This server installs no workflow engine, so it neither shows nor starts workflow "
-        "runs. Install the 'tz-ps-workflow' package.",
+        "This server installs no workflow engine, so a run that starts here fails. Install "
+        "the 'tz-ps-workflow' package.",
     )

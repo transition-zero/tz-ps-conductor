@@ -249,7 +249,7 @@ def test_a_run_of_a_cleanly_stopped_child_continues_on_the_default_take_over_lim
     workflow_package_child.write_step_package(site)
     environment = _build_environment_with(site)
     stop = [sys.executable, str(_PACKAGE_CHILD), "stop-cleanly", str(state_dir)]
-    subprocess.run(stop, env=environment, check=True, timeout=_TIMEOUT_SECONDS)
+    subprocess.run(stop, env=environment, check=True, timeout=TIMEOUT_SECONDS)
     run_id = (state_dir / workflow_package_child.RUN_ID).read_text(encoding="utf-8")
     store = get_workflow_run_store()
     stopped = store.get(run_id)
@@ -258,7 +258,7 @@ def test_a_run_of_a_cleanly_stopped_child_continues_on_the_default_take_over_lim
     # Act
     resume = [sys.executable, str(_PACKAGE_CHILD), "continue", str(state_dir), run_id]
     with _run_child(resume, environment):
-        _wait_until(lambda: store.get(run_id).status.is_terminal)
+        wait_until(lambda: store.get(run_id).status.is_terminal)
 
     # Assert
     ended = store.get(run_id)
