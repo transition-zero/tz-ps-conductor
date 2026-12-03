@@ -66,6 +66,7 @@ function setUp({
 	folder,
 	stop,
 	chooseFolder,
+	answer,
 	config = {},
 	gitInstalled = true,
 	offered = false,
@@ -88,6 +89,7 @@ function setUp({
 	install?: GurobiOptions["install"];
 	stop?: () => Promise<void>;
 	chooseFolder?: () => Promise<string | undefined>;
+	answer?: () => Promise<number>;
 } = {}) {
 	writeFileSync(path.join(home, ".keep"), "");
 	mkdirSync(path.dirname(configFile()), { recursive: true });
@@ -149,7 +151,7 @@ function setUp({
 		home,
 		ask: async (options) => {
 			asked.push(options);
-			return answers.shift() ?? CANCEL;
+			return answer?.() ?? answers.shift() ?? CANCEL;
 		},
 		chooseFolder:
 			chooseFolder ??
@@ -319,7 +321,7 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 		mcp: { enabled: true },
 	});
 	expect(restarts).toContain("start trial");
-	expect(await call("view")).toMatchObject({ changes: [] });
+	expect(await call("view")).toEqual({ shown: true });
 });
 
 test("asks again while solves run, and with Apply when they finish writes the file without restarting", async () => {
@@ -397,7 +399,29 @@ test("answers only view once the welcome has been shown", async () => {
 	// Assert
 	expect(new Set(refusals)).toEqual(new Set(["The welcome has been shown"]));
 	expect(asked).toEqual([]);
-	expect(await call("view")).toMatchObject({ shown: true });
+	expect(await call("view")).toEqual({ shown: true });
+});
+
+test("saves nothing when the welcome is dismissed while its Restart question is open, and runs one apply at a time", async () => {
+	// Arrange
+	let restart: ((answer: number) => void) | undefined;
+	const { call, restarts } = setUp({
+		answer: () => new Promise((resolve) => (restart = resolve)),
+	});
+	await call("set", { aiClients: true });
+	const applying = call("apply");
+	await expect.poll(() => restart).toBeDefined();
+
+	// Act
+	const second = await call("apply");
+	await call("dismiss");
+	restart?.(RESTART);
+
+	// Assert
+	expect(second).toEqual({ outcome: "cancelled" });
+	expect(await applying).toEqual({ outcome: "cancelled" });
+	expect(readConfig()).toEqual({});
+	expect(restarts).toEqual([]);
 });
 
 test("adds Gurobi through the terms and the licence picker, stages it, and shows progress with the licence", async () => {
@@ -565,7 +589,7 @@ test("lets the welcome show again when the save throws", async () => {
 test("stages nothing from a picker that closes after the welcome was dismissed", async () => {
 	// Arrange
 	let pick: ((folder: string) => void) | undefined;
-	const { call } = setUp({
+	const { call, preferences } = setUp({
 		chooseFolder: () => new Promise((resolve) => (pick = resolve)),
 	});
 	const choosing = call("choose-folder");
@@ -577,6 +601,7 @@ test("stages nothing from a picker that closes after the welcome was dismissed",
 
 	// Assert
 	expect(await choosing).toBeUndefined();
+	preferences.welcomeShown = false;
 	expect(await call("view")).toMatchObject({ changes: [] });
 });
 
@@ -643,7 +668,9 @@ test("dismissing marks the welcome shown and drops what was staged", async () =>
 
 	// Assert
 	expect(preferences.welcomeShown).toBe(true);
-	expect(await call("view")).toMatchObject({ shown: true, changes: [] });
+	expect(await call("view")).toEqual({ shown: true });
+	preferences.welcomeShown = false;
+	expect(await call("view")).toMatchObject({ changes: [] });
 	expect(existsSync(configFile())).toBe(true);
 	expect(readConfig()).toEqual({});
 });

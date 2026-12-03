@@ -1,6 +1,8 @@
 /** The desktop app's `WelcomeView` (`desktop/src/welcome.ts`). */
-export interface WelcomeView {
-	readonly shown: boolean;
+export type WelcomeView = { readonly shown: true } | WelcomeChoices;
+
+export interface WelcomeChoices {
+	readonly shown: false;
 	readonly folder: string;
 	readonly defaultFolder: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */

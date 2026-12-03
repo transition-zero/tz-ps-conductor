@@ -11,8 +11,11 @@ import type {
 import type { SettingsController } from "./settings-window/controller.ts";
 
 /** Folders start `~` when they are in the home folder; they are for display only. */
-export interface WelcomeView {
-	readonly shown: boolean;
+/** Only `shown` once the welcome has been shown, so the page learns nothing more. */
+export type WelcomeView = { readonly shown: true } | WelcomeChoices;
+
+export interface WelcomeChoices {
+	readonly shown: false;
 	readonly folder: string;
 	readonly defaultFolder: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
@@ -83,6 +86,7 @@ export class Welcome {
 	#staged: Staged = {};
 	/** Replaced on Cancel, so it stops only the welcome's download. */
 	#abort = new AbortController();
+	#applying = false;
 
 	constructor(options: WelcomeOptions) {
 		this.#options = options;
@@ -99,7 +103,9 @@ export class Welcome {
 				}
 				return handler(...args);
 			});
-		handle("view", () => this.#view());
+		handle("view", () =>
+			options.preferences.welcomeShown ? { shown: true } : this.#view(),
+		);
 		handle("choose-folder", (useDefault) => this.#chooseFolder(useDefault));
 		handle("add-gurobi", () => this.#addGurobi());
 		handle("cancel-gurobi", () => this.#cancelGurobi());
@@ -120,7 +126,7 @@ export class Welcome {
 		});
 	}
 
-	async #view(): Promise<WelcomeView> {
+	async #view(): Promise<WelcomeChoices> {
 		const view = await this.#options.controller.view();
 		const { storage, settings, gurobi } = view;
 		const gitFound =
@@ -128,7 +134,7 @@ export class Welcome {
 			settings["storage.warehouse_settings.git_path"] !== undefined;
 		const changes = this.#changes(view);
 		return {
-			shown: this.#options.preferences.welcomeShown,
+			shown: false,
 			folder: this.#display(this.#staged.folder ?? storage.folder),
 			defaultFolder: this.#display(storage.defaultFolder),
 			...(isHistoryKind(settings["storage.warehouse_kind"])
@@ -206,6 +212,18 @@ export class Welcome {
 	}
 
 	async #apply(): Promise<WelcomeApply> {
+		if (this.#applying) {
+			return { outcome: "cancelled" };
+		}
+		this.#applying = true;
+		try {
+			return await this.#confirmAndSave();
+		} finally {
+			this.#applying = false;
+		}
+	}
+
+	async #confirmAndSave(): Promise<WelcomeApply> {
 		const { controller, ask, preferences } = this.#options;
 		const { settings, labels } = this.#changes(await controller.view());
 		if (labels.length === 0) {
@@ -219,7 +237,7 @@ export class Welcome {
 			defaultId: 1,
 			cancelId: 0,
 		});
-		if (restart !== 1) {
+		if (restart !== 1 || preferences.welcomeShown) {
 			return { outcome: "cancelled" };
 		}
 		let result: WelcomeApply;

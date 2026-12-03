@@ -1,5 +1,6 @@
+import { onlineManager } from "@tanstack/react-query";
 import { act } from "react";
-import { afterEach, expect, test, vi } from "vitest";
+import { afterEach, expect, onTestFinished, test, vi } from "vitest";
 import {
 	renderWithRouter,
 	screen,
@@ -13,12 +14,12 @@ import type {
 	GurobiInstall,
 	GurobiProgress,
 	WelcomeApply,
-	WelcomeView,
+	WelcomeChoices,
 } from "./desktop-bridge";
 
 vi.unmock("@/features/welcome/welcome-dialog");
 
-const SAVED: WelcomeView = {
+const SAVED: WelcomeChoices = {
 	shown: false,
 	folder: "~/tz-ps-conductor",
 	defaultFolder: "~/tz-ps-conductor",
@@ -37,25 +38,27 @@ afterEach(() => {
 });
 
 function inDesktopApp(
-	over: Partial<WelcomeView> = {},
+	over: Partial<Omit<WelcomeChoices, "shown">> = {},
 	{
 		folder = "~/Documents/Conductor",
 		gurobi = () => Promise.resolve({ outcome: "installed" }),
 		apply = { outcome: "applied" },
+		shown = false,
 	}: {
 		folder?: string;
 		gurobi?: () => Promise<GurobiInstall>;
 		apply?: WelcomeApply;
+		shown?: boolean;
 	} = {},
 ) {
-	let view: WelcomeView = { ...SAVED, ...over };
+	let view: WelcomeChoices = { ...SAVED, ...over };
 	let progress: (progress: GurobiProgress, licenceFile?: string) => void =
 		() => {};
-	const change = (next: Partial<WelcomeView>, label: string) => {
+	const change = (next: Partial<WelcomeChoices>, label: string) => {
 		view = { ...view, ...next, changes: [...view.changes, label] };
 	};
 	const welcome: DesktopWelcome = {
-		view: vi.fn(() => Promise.resolve(view)),
+		view: vi.fn(() => Promise.resolve(shown ? { shown: true as const } : view)),
 		chooseFolder: vi.fn(async (useDefault?: boolean) => {
 			const next = useDefault ? view.defaultFolder : folder;
 			const folderChanged = next !== (over.folder ?? SAVED.folder);
@@ -181,7 +184,11 @@ test("holds Continue until a choice has been staged, so the summary is never sta
 		screen.getByRole("switch", { name: /Let AI clients connect/ }),
 	);
 	const held = screen.getByRole("button", { name: "Continue" });
-	const heldWhileStaging = held.hasAttribute("disabled");
+	const heldWhileStaging =
+		held.hasAttribute("disabled") &&
+		screen
+			.getByRole("switch", { name: /Let AI clients connect/ })
+			.hasAttribute("data-disabled");
 	await act(async () => release());
 
 	// Assert
@@ -191,7 +198,7 @@ test("holds Continue until a choice has been staged, so the summary is never sta
 
 test("in the desktop app, shows nothing once the welcome has been shown", async () => {
 	// Arrange
-	const { welcome } = inDesktopApp({ shown: true });
+	const { welcome } = inDesktopApp({}, { shown: true });
 
 	// Act
 	await renderWithRouter({ initialLocation: "/" });
@@ -214,6 +221,41 @@ test("Skip setup closes the desktop dialog and marks it seen in the app", async 
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(welcome.dismiss).toHaveBeenCalled();
 	expect(welcome.apply).not.toHaveBeenCalled();
+});
+
+test("once closed, remembers it was shown, so a remounted shell does not open it again", async () => {
+	// Arrange
+	inDesktopApp();
+	const user = userEvent.setup();
+	const { queryClient } = await openWelcome();
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Skip setup" }));
+
+	// Assert
+	expect(queryClient.getQueryData(["desktop", "welcome", "view"])).toEqual({
+		shown: true,
+	});
+});
+
+test("stages choices while the computer is offline", async () => {
+	// Arrange
+	inDesktopApp();
+	await openWelcome();
+	onlineManager.setOnline(false);
+	onTestFinished(() => onlineManager.setOnline(true));
+	const user = await goToStep("Connect an AI client");
+
+	// Act
+	await user.click(
+		screen.getByRole("switch", { name: /Let AI clients connect/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled(),
+	);
+	expect(screen.getByText("Address")).toBeVisible();
 });
 
 test("walks the five steps, back and forward, and with nothing changed Go to Home closes without a restart", async () => {

@@ -38,7 +38,7 @@ import type {
 	GurobiInstall,
 	GurobiProgress,
 	WelcomeApply,
-	WelcomeView,
+	WelcomeChoices,
 } from "./desktop-bridge";
 
 const SOLVER = 1;
@@ -49,6 +49,8 @@ const CLOSING = new Set(["applied", "stopped", "waiting"]);
 const WELCOME = ["desktop", "welcome"] as const;
 const WELCOME_VIEW = [...WELCOME, "view"] as const;
 const WELCOME_APPLY = [...WELCOME, "apply"] as const;
+// The bridge is local IPC, which TanStack Query would otherwise pause while offline.
+const LOCAL = "always";
 
 type Stage = (action: () => Promise<unknown>) => void;
 
@@ -66,16 +68,23 @@ export function WelcomeDialog() {
 	const bridge = window.desktop?.welcome;
 	const { t } = useLingui();
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const [closed, setClosed] = useState(() => bridge === undefined && isSeen());
 	const { data: view } = useQuery({
 		queryKey: WELCOME_VIEW,
 		queryFn: bridge === undefined ? skipToken : () => bridge.view(),
+		networkMode: LOCAL,
 	});
 	const applying = useIsMutating({ mutationKey: WELCOME_APPLY }) > 0;
 	const open = !closed && (bridge === undefined || view?.shown === false);
 
-	const close = () => {
+	const hide = () => {
 		setClosed(true);
+		queryClient.setQueryData(WELCOME_VIEW, { shown: true });
+	};
+
+	const close = () => {
+		hide();
 		if (bridge !== undefined) {
 			void bridge.dismiss().catch(() => {});
 			return;
@@ -93,7 +102,7 @@ export function WelcomeDialog() {
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && !applying && close()}>
 			<DialogContent className="gap-6 p-8 sm:max-w-2xl">
-				{bridge === undefined || view === undefined ? (
+				{bridge === undefined || view === undefined || view.shown ? (
 					<WelcomeStep desktop={false}>
 						<Button size="lg" onClick={goHome}>
 							{t`Go to Home`}
@@ -106,7 +115,7 @@ export function WelcomeDialog() {
 						onSkip={close}
 						onHome={goHome}
 						onApplied={() => {
-							setClosed(true);
+							hide();
 							void navigate({ to: "/" });
 						}}
 					/>
@@ -124,7 +133,7 @@ function DesktopSteps({
 	onApplied,
 }: {
 	welcome: DesktopWelcome;
-	view: WelcomeView;
+	view: WelcomeChoices;
 	onSkip: () => void;
 	onHome: () => void;
 	onApplied: () => void;
@@ -136,6 +145,7 @@ function DesktopSteps({
 	const stage = useMutation({
 		mutationKey: WELCOME,
 		mutationFn: (action: () => Promise<unknown>) => action().catch(() => {}),
+		networkMode: LOCAL,
 		// Returned, so it stays pending until the re-read view lands.
 		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
@@ -143,11 +153,13 @@ function DesktopSteps({
 		mutationKey: WELCOME_APPLY,
 		mutationFn: () =>
 			welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" })),
+		networkMode: LOCAL,
 		onSuccess: (result) => {
 			if (CLOSING.has(result.outcome)) {
 				onApplied();
 			}
 		},
+		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
 	});
 	const onChange: Stage = (action) => stage.mutate(action);
 	const result = apply.data;
@@ -415,7 +427,7 @@ function SolverStep({
 	view,
 }: {
 	welcome: DesktopWelcome;
-	view: WelcomeView;
+	view: WelcomeChoices;
 }) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
@@ -425,6 +437,7 @@ function SolverStep({
 	}>();
 	const add = useMutation({
 		mutationKey: WELCOME,
+		networkMode: LOCAL,
 		mutationFn: async () => {
 			const stop = welcome.onGurobiProgress((shown, licenceFile) =>
 				setProgress({ shown, licenceFile }),
@@ -557,10 +570,11 @@ function DataStep({
 	onChange,
 }: {
 	welcome: DesktopWelcome;
-	view: WelcomeView;
+	view: WelcomeChoices;
 	onChange: Stage;
 }) {
 	const { t } = useLingui();
+	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
 	const kinds = [
 		[t`Projects`, t`and their networks`],
 		[t`Versions`, t`every save you make`],
@@ -590,6 +604,7 @@ function DataStep({
 					<Button
 						variant="outline"
 						size="lg"
+						disabled={busy}
 						onClick={() => onChange(() => welcome.chooseFolder())}
 					>
 						{t`Change…`}
@@ -601,6 +616,7 @@ function DataStep({
 						<Button
 							variant="link"
 							className="h-auto p-0 text-info underline"
+							disabled={busy}
 							onClick={() => onChange(() => welcome.chooseFolder(true))}
 						>
 							{t`Use the default`}
@@ -621,7 +637,7 @@ function DataStep({
 				<Checkbox
 					id="welcome-history"
 					checked={view.history ?? false}
-					disabled={view.history === undefined || !view.gitFound}
+					disabled={busy || view.history === undefined || !view.gitFound}
 					onCheckedChange={(on) => onChange(() => welcome.set({ history: on }))}
 					className="mt-0.5"
 				/>
@@ -648,10 +664,11 @@ function AiClientsStep({
 	onChange,
 }: {
 	welcome: DesktopWelcome;
-	view: WelcomeView;
+	view: WelcomeChoices;
 	onChange: Stage;
 }) {
 	const { t } = useLingui();
+	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
 	const url = view.mcpUrl;
 	return (
 		<>
@@ -662,6 +679,7 @@ function AiClientsStep({
 				<Switch
 					id="welcome-ai-clients"
 					checked={view.aiClients}
+					disabled={busy}
 					onCheckedChange={(on) =>
 						onChange(() => welcome.set({ aiClients: on }))
 					}
@@ -776,7 +794,7 @@ function StartStep({
 	disabled,
 	onEdit,
 }: {
-	view: WelcomeView;
+	view: WelcomeChoices;
 	refusal: string | undefined;
 	disabled: boolean;
 	onEdit: (step: number) => void;
