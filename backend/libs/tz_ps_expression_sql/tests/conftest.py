@@ -69,6 +69,8 @@ FACTS = {
     "Generator.shut_down_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
     "Link.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
+    "Link.start_up": AttributeFacts(AttributeKind.RESULT, True),
+    "Link.start_up_cost": AttributeFacts(AttributeKind.INPUT, False),
 }
 
 # g1 holds no p series, g3 holds no efficiency and no p_nom_opt: each is a gap.
@@ -88,6 +90,10 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g0", "start_up"): [1.0, 0.0, 0.0, 1.0],
     ("Generator", "g2", "start_up"): [0.0, 1.0, math.nan, 0.0],
     ("Generator", "g0", "shut_down"): [0.0, 1.0, 0.0, 0.0],
+    # A link declares a start-up too, so the link named g0 and the generator named g0 each
+    # charge their own: a part read under one type must not reach the other type's row.
+    ("Link", "g0", "start_up"): [0.0, 0.0, 1.0, 1.0],
+    ("Link", "line", "start_up"): [1.0, 0.0, 0.0, 0.0],
 }
 """Two components stand for the two ways a value that can vary over time is absent.
 
@@ -125,7 +131,12 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Generator", "g3", "marginal_cost"): 10.0,
     ("Generator", "g0", "start_up_cost"): 10.0,
     ("Generator", "g1", "start_up_cost"): 5.0,
+    # g1 stores no start_up series, so it takes this one number at every timestep. The
+    # link named g1 stores neither, and must take neither of the generator's two numbers.
+    ("Generator", "g1", "start_up"): 1.0,
     ("Generator", "g0", "shut_down_cost"): 3.0,
+    ("Link", "g0", "start_up_cost"): 7.0,
+    ("Link", "line", "start_up_cost"): 2.0,
     ("Carrier", "gas", "co2_emissions"): 0.4,
     ("Carrier", "coal", "co2_emissions"): 0.9,
     ("Carrier", "wind", "co2_emissions"): 0.0,
@@ -142,6 +153,8 @@ MEASURES_OVER_TIME: dict[tuple[str, str, str], list[float]] = {
     ("opex", "Generator", "g0"): [600.0, 1800.0, 0.0, 300.0],
     ("opex", "Generator", "g1"): [25.0, 50.0, 75.0, 100.0],
     ("opex", "Link", "line"): [7.0, 8.0, 9.0, 10.0],
+    ("opex", "Link", "g0"): [11.0, 12.0, 13.0, 14.0],
+    ("opex", "Link", "g1"): [3.0, 4.0, 5.0, 6.0],
     ("revenue", "Generator", "g0"): [120.0, 360.0, 0.0, 60.0],
     ("revenue", "Generator", "g2"): [0.0, 240.0, 90.0, 12.0],
 }
@@ -149,7 +162,9 @@ MEASURES_OVER_TIME: dict[tuple[str, str, str], list[float]] = {
 not by the one that counts energy.
 
 A link holds ``supply`` too, and one link carries a generator's name, so a measure with no
-selection reads two types and must keep the two ``g0`` rows apart."""
+selection reads two types and must keep the two ``g0`` rows apart. The link named ``g0``
+holds an ``opex`` as well, and a link declares no start-up: a mean of ``opex`` with no
+selection must not charge that row the generator ``g0``'s start-up."""
 
 MEASURE_TOTALS: dict[tuple[str, str, str], float] = {
     ("optimal_capacity", "Generator", "g0"): 80.0,

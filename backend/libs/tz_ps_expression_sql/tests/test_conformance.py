@@ -454,10 +454,21 @@ ONCE_CHARGED_FORMULAS = [
     "mean(opex(Generator[carrier = 'gas']))",
     "sum(mean(opex(Generator), over=time))",
     "mean(opex(Generator) > 0)",
+    "mean(opex())",
+    "mean(opex() * 2)",
+    "mean(opex() - opex())",
+    "mean(where(Generator.p > 0, opex()))",
+    "mean(opex(Generator['g0']))",
+    "mean(opex(Generator['g1']))",
+    "mean(opex(Link['g0']))",
+    "mean(opex(Generator['nothing']))",
+    "mean(opex(Generator['g0']) * 2)",
+    "mean(opex(Generator['g0']) + Generator.marginal_cost)",
 ]
 """``opex`` charges each start-up and each shut-down once, whatever its timestep stands
 for, so a mean of it divides that part by the number of cells and the rest by the
-weighting."""
+weighting. With no selection it reads each type that holds it, and a type that declares no
+start-up charges 0: the fixture's Link holds an ``opex`` and declares none."""
 
 
 @pytest.mark.parametrize("text", ONCE_CHARGED_FORMULAS)
