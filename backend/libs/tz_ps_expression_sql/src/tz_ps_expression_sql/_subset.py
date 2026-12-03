@@ -16,7 +16,6 @@ from tz_ps_expressions import (
     Operation,
     find_declared,
     is_measure,
-    is_one_name,
 )
 from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
@@ -164,10 +163,8 @@ def _find_unsupported_operand(node: Expression, framework: Framework) -> Unsuppo
 
 
 def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart | None:
-    if is_one_name(node.filters):
-        return _build_part(
-            f"a reference naming one component answers without that component, {_NOT_YET}", node
-        )
+    """A reference naming one component is compiled: the plan reads its value and every
+    component of the answer shares that one value, as the engine does."""
     if isinstance(node, Selection):
         return _build_part("a selection answers a value only inside a measure", node)
     return None
@@ -175,19 +172,13 @@ def _find_unsupported_reference(node: Quantity | Selection) -> UnsupportedPart |
 
 def _find_unsupported_selection(node: Call) -> UnsupportedPart | None:
     """A measure's one argument is a selection, which answers a value there and nowhere
-    else."""
+    else. A measure with no selection reads every component that holds it, which the plan
+    asks the version for."""
     selection = next(iter(node.arguments), None)
     if selection is None:
-        return _build_part(
-            f"a measure with no selection reads every component that holds it, {_NOT_YET}",
-            node,
-        )
+        return None
     if not isinstance(selection, Selection):
         return _build_part("a measure reads a selection of components", selection)
-    if is_one_name(selection.filters):
-        return _build_part(
-            f"a measure naming one component answers without that component, {_NOT_YET}", selection
-        )
     return None
 
 

@@ -13,6 +13,7 @@ from tz_ps_expression_sql._plan import (
     DivisorCheck,
     GivenLeaf,
     StoredLeaf,
+    TimestepLeaf,
 )
 
 SERIES_TABLE = "expression_series"
@@ -94,9 +95,15 @@ class AggregateStatement:
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
     parts = [
-        _build_components(_COMPONENTS, plan.components, parameters, plan.grouping),
+        _build_components(
+            _COMPONENTS,
+            plan.components if plan.has_components else None,
+            parameters,
+            plan.grouping,
+        ),
         *(_build_given(leaf, parameters) for leaf in plan.given),
         *(_build_stored(leaf, parameters) for leaf in plan.stored),
+        *(_build_by_timestep(leaf, plan.timestep_count, parameters) for leaf in plan.by_timestep),
         _build_weights(plan, parameters),
         _build_cells(plan),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
@@ -128,13 +135,19 @@ def _build_empty_select(names: Sequence[str]) -> str:
 
 def _build_components(
     alias: str,
-    components: Sequence[str],
+    components: Sequence[str] | None,
     parameters: list[object],
     grouping: AggregateGrouping | None = None,
 ) -> str:
     """The components the answer covers, with the group each one belongs to where the
     caller reduces the formula itself. There is one row per component, not one per cell,
-    so the whole column is small."""
+    so the whole column is small.
+
+    None is the formula whose every reference names one component: it answers one value
+    the components share, so it carries one anonymous row and no leaf joins on it.
+    """
+    if components is None:
+        return f"{alias} AS (SELECT NULL::VARCHAR AS {_COMPONENT})"
     parameters.append(list(components))
     if grouping is None:
         return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
@@ -175,6 +188,16 @@ def _build_names(leaf: StoredLeaf) -> str:
     return f"{leaf.alias}_names"
 
 
+def _build_by_timestep(leaf: TimestepLeaf, timestep_count: int, parameters: list[object]) -> str:
+    """One value per timestep that every component shares. The list arrives whole and is
+    indexed from one, as the weighting is."""
+    parameters.extend([list(leaf.numbers), timestep_count])
+    return (
+        f"{leaf.alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS value "
+        f"FROM (SELECT ?::DOUBLE[] AS held), range(?) AS axis({_TIMESTEP}))"
+    )
+
+
 def _build_weights(plan: AggregatePlan, parameters: list[object]) -> str:
     """The weighting as one row per timestep. The list arrives whole and is indexed from
     one."""
@@ -193,7 +216,7 @@ def _build_cells(plan: AggregatePlan) -> str:
         columns.insert(0, _GROUP)
         if plan.has_time:
             columns.insert(1, _TIMESTEP)
-    sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time)
+    sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time, plan.by_timestep)
     return (
         f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(plan.conditions)})"
     )
@@ -206,11 +229,14 @@ def _build_divisor_cells(
     lines the division's two sides up with each other alone, and refuses from those cells
     and the conditions that leave one out."""
     leaves = [leaf for leaf in _list_leaves(plan) if leaf.alias in divisor.aliases]
-    if not leaves:
+    shared = [leaf for leaf in plan.by_timestep if leaf.alias in divisor.aliases]
+    if not leaves and not shared:
         return _build_scalar_divisor_cells(divisor)
     components = f"{divisor.alias}_components"
     held = _build_components(components, divisor.components, parameters)
-    sources = _build_sources(leaves, components, has_time=_has_time(leaves))
+    sources = _build_sources(
+        leaves, components, has_time=_has_time(leaves) or bool(shared), by_timestep=shared
+    )
     return (
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
         f"FROM {sources}{_build_where(divisor.conditions)})"
@@ -241,19 +267,47 @@ def _list_leaves(plan: AggregatePlan) -> list[StoredLeaf | GivenLeaf]:
 
 
 def _build_sources(
-    leaves: Sequence[StoredLeaf | GivenLeaf], components: str, has_time: bool
+    leaves: Sequence[StoredLeaf | GivenLeaf],
+    components: str,
+    has_time: bool,
+    by_timestep: Sequence[TimestepLeaf] = (),
 ) -> str:
     """The widest leaf leads, so the statement never crosses every component with every
-    timestep: an inner join to the rows that exist does that work instead."""
+    timestep: an inner join to the rows that exist does that work instead. A value every
+    component shares leads only where no other leaf can, because it holds one row per
+    timestep and crossing it with the components is the widest join there is."""
     ordered = _list_leaves_widest_first(leaves)
-    if not ordered:
-        return components
-    sources = [f"{_build_leaf_subquery(ordered[0])} AS {ordered[0].alias}_held"]
-    sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
-    sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    shared = list(by_timestep)
+    leads_with_time = _has_time(ordered) or (not ordered and bool(shared))
+    if ordered:
+        sources = [f"{_build_leaf_subquery(ordered[0])} AS {ordered[0].alias}_held"]
+        sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
+        sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    elif shared:
+        sources = [f"{_build_shared_subquery(shared[0])} AS {shared[0].alias}_held"]
+        shared = shared[1:]
+        sources.append(f"CROSS JOIN {components}")
+    else:
+        sources = [components]
     if has_time:
-        sources.append(f"JOIN {_WEIGHTS} USING ({_TIMESTEP})")
+        sources.append(_build_weights_join(leading=leads_with_time))
+    sources.extend(
+        f"JOIN {_build_shared_subquery(leaf)} AS {leaf.alias}_held USING ({_TIMESTEP})"
+        for leaf in shared
+    )
     return " ".join(sources)
+
+
+def _build_weights_join(*, leading: bool) -> str:
+    """The timestep axis comes from the leading leaf where it has one, and from the
+    weighting itself where no leaf carries it."""
+    if leading:
+        return f"JOIN {_WEIGHTS} USING ({_TIMESTEP})"
+    return f"CROSS JOIN {_WEIGHTS}"
+
+
+def _build_shared_subquery(leaf: TimestepLeaf) -> str:
+    return f"(SELECT {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
 
 
 def _list_leaves_widest_first(

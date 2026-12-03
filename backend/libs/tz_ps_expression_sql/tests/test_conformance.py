@@ -123,6 +123,7 @@ REFUSED_BY_BOTH = [
     "/ Generator.efficiency)",
     "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)",
+    "sum(supply(Generator) / supply(Generator['g0']))",
 ]
 """A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
 one of these: the generator whose efficiency is zero holds no dispatch, so neither path
@@ -159,6 +160,64 @@ and each row is named for the first reference written."""
 
 @pytest.mark.parametrize("text", TWO_TYPE_FORMULAS)
 def test_a_formula_over_two_component_types_pairs_its_rows_by_name(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+ONE_NAME_FORMULAS = [
+    "sum(Generator['g0'].p)",
+    "mean(Generator['g0'].p)",
+    "max(Generator['g0'].p)",
+    "min(Generator['g0'].p)",
+    "sum(Generator['g0'].p_nom)",
+    "sum(Generator['g1'].p)",
+    "sum(Generator['nowhere'].p)",
+    "sum(Generator['nowhere'].p_nom)",
+    "sum(Generator.p / Generator['g0'].p_nom)",
+    "sum(Generator.p_nom * Generator['g0'].p)",
+    "mean(Generator.p > Generator['g0'].p)",
+    "sum(where(Generator['g0'].p > 5, Generator.p))",
+    "sum(supply(Generator['g0']))",
+    "sum(supply(Generator) / optimal_capacity(Generator['g0']))",
+    "sum(optimal_capacity(Generator['g2']))",
+    "sum(Generator['g0'].p / Generator['g1'].p_nom)",
+    "sum(Generator['g3'].p_nom)",
+]
+"""A reference naming one component drops the component dimension, so every component of
+the answer reads the same value.
+
+``g1`` holds no ``p`` series at all, and ``nowhere`` is no component, so both answer a gap
+at every timestep. ``g3``'s solved capacity is an infinity, which crosses the statement
+whole. The last pair reads two named components and no component axis at all, so the
+answer is one row of one value for each timestep.
+"""
+
+
+@pytest.mark.parametrize("text", ONE_NAME_FORMULAS)
+def test_a_reference_naming_one_component_answers_without_that_component(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+NO_SELECTION_FORMULAS = [
+    "sum(supply())",
+    "mean(supply())",
+    "max(supply())",
+    "sum(optimal_capacity())",
+    "mean(supply() * 2)",
+    "sum(supply() * Generator.marginal_cost)",
+    "sum(where(Generator.efficiency > 0, supply()))",
+    "sum(supply() / optimal_capacity())",
+]
+"""A measure with no selection reads every component the version holds it for, which is
+fewer components than the type holds: ``supply`` has no row for g3, and
+``optimal_capacity`` none for g3 either."""
+
+
+@pytest.mark.parametrize("text", NO_SELECTION_FORMULAS)
+def test_a_measure_with_no_selection_reads_every_component_that_holds_it(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)

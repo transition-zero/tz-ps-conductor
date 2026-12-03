@@ -36,6 +36,11 @@ COMPILED = [
     "sum(Generator.p / total_timestep_weight())",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
+    "sum(Generator['g0'].p)",
+    "sum(Generator.p / Generator['g0'].p_nom)",
+    "sum(supply(Generator['g0']))",
+    "sum(supply())",
+    "mean(supply() * 2)",
 ]
 
 REFUSED = [
@@ -61,14 +66,11 @@ REFUSED = [
         "a mean of opex, which charges a start-up once",
     ),
     ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
-    ("sum(Generator['g0'].p)", "a reference naming one component"),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
     ),
     ("sum(supply(Generator) + Generator.p > 0)", "a condition counted as a value"),
-    ("sum(supply())", "a measure with no selection"),
-    ("mean(supply() * 2)", "a measure with no selection"),
 ]
 
 

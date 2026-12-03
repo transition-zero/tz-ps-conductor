@@ -211,8 +211,19 @@ class ConformanceSource:
     ) -> list[str | None]:
         return [CARRIER_BY_GENERATOR.get(name) for name in names]
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        return [("Generator", name) for name in self._list_holders(measure)]
+
+    def _list_holders(self, measure: Measure) -> list[str]:
+        """Only a component the version holds a row of the measure for, as a run values
+        read with no selection answers."""
+        held = MEASURES_OVER_TIME if measure.is_over_time else MEASURE_TOTALS
+        return [name for measure_name, name in held if measure_name == measure.name]
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        names = self.list_matches(selection) if selection is not None else list(GENERATORS)
+        names = (
+            self.list_matches(selection) if selection is not None else self._list_holders(measure)
+        )
         width = TIMESTEPS if measure.is_over_time else 1
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)

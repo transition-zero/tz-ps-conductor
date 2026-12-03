@@ -189,6 +189,18 @@ class VersionValues:
     def read_run_values(self, query: RunValuesQuery) -> RunValueTable:
         return self._read_run_values(query)
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        """The read asks for no value over time, because only the group of each row is
+        wanted and a measure's rows group the same way either way."""
+        table = self._read_run_values(
+            RunValuesQuery(
+                names=frozenset({measure.name}),
+                group_by=(COMPONENT_TYPE_KEY, COMPONENT_KEY),
+                is_over_time=False,
+            )
+        )
+        return [(str(group.group[0]), str(group.group[1])) for group in table.groups]
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         filters: dict[str, frozenset[str]] = {}
         names: list[str] | None = None

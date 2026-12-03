@@ -94,6 +94,9 @@ class _Facts:
     ) -> list[str | None]:
         return [None for _ in names]
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("this document holds no measure")
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("this document holds no measure")
 

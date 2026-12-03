@@ -184,6 +184,9 @@ class _Facts:
     ) -> list[str | None]:
         return [None for _ in names]
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("a plan reads a measure from storage, never from here")
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("a plan reads a measure from storage, never from here")
 

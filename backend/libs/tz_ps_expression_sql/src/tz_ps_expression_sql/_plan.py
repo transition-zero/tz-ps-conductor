@@ -4,10 +4,9 @@ SQL expression. A plan names no framework, so it crosses the storage port."""
 
 from __future__ import annotations
 
-import math
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from tz_ps_expressions import (
     OBJECTIVE_WEIGHTING,
@@ -28,10 +27,15 @@ from tz_ps_expressions import (
     calculate_hours,
     find_declared,
     find_solved_attribute,
-    iterate_references,
+    is_measure,
+    is_one_name,
 )
-from tz_ps_models import Framework
+from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import Quantity, Selection
+
+if TYPE_CHECKING:
+    import numpy as np
+    import numpy.typing as npt
 
 from tz_ps_expression_sql._subset import (
     REDUCTIONS,
@@ -80,6 +84,12 @@ class AggregateFacts(ValueSource, Protocol):
         """Which measures and built-ins the formula's calls name."""
         ...
 
+    def list_measure_components(self, measure: Measure) -> Sequence[tuple[str, str]]:
+        """The component type and the name of each component the version holds ``measure``
+        for, in the order a read of it with no selection gives them. A call with no
+        selection reads these components, so a plan must know them before it runs."""
+        ...
+
 
 @dataclass(frozen=True)
 class StoredLeaf:
@@ -118,6 +128,17 @@ class GivenLeaf:
 
 
 @dataclass(frozen=True)
+class TimestepLeaf:
+    """One value per timestep that every component of the answer shares, which a reference
+    naming one component gives. There is one number per timestep, not one per cell, so the
+    whole column travels with the statement."""
+
+    alias: str
+    numbers: tuple[float | None, ...]
+    """One per timestep, None where that timestep holds no number."""
+
+
+@dataclass(frozen=True)
 class DivisorCheck:
     """A division the plan makes. A warehouse that finds a zero divisor among the cells
     this check covers refuses the whole formula, as the engine does.
@@ -138,7 +159,9 @@ class DivisorCheck:
     alias: str
     sql: str
     aliases: frozenset[str]
-    components: tuple[str, ...]
+    components: tuple[str, ...] | None
+    """None where the division reads no component dimension at all, so it is one cell
+    whatever the network holds."""
     conditions: tuple[str, ...]
     position: int
     end: int
@@ -170,6 +193,9 @@ class AggregatePlan:
     components: tuple[str, ...]
     """What every reference of the formula matches, which is the axis the engine's
     alignment leaves after it has lined every operand up."""
+    has_components: bool
+    """False where every reference names one component, so the formula answers one value
+    the components share and the answer carries no component axis."""
     component_type: str
     timestep_count: int
     sql: str
@@ -178,6 +204,7 @@ class AggregatePlan:
     """What each ``where`` of the formula keeps, as SQL over the leaf aliases."""
     stored: tuple[StoredLeaf, ...]
     given: tuple[GivenLeaf, ...]
+    by_timestep: tuple[TimestepLeaf, ...]
     divisors: tuple[DivisorCheck, ...]
     weighting: tuple[float, ...]
     """What a reduction over time counts, one number per timestep."""
@@ -189,7 +216,7 @@ class AggregatePlan:
 
     @property
     def has_time(self) -> bool:
-        return any(leaf.is_over_time for leaf in self.stored)
+        return bool(self.by_timestep) or any(leaf.is_over_time for leaf in self.stored)
 
 
 def build_grouped_plan(
@@ -260,7 +287,9 @@ def build_aggregate_plan(
 def _build_plan(
     reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
 ) -> AggregatePlan:
-    walk = _Walk(facts, *_build_alignment(root, facts))
+    axes = _MeasureAxes(facts)
+    found = _build_alignment(root, facts, axes)
+    walk = _Walk(facts, axes, found.component_type, list(found.components), found.has_components)
     built = walk.build(value)
     if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
@@ -275,12 +304,14 @@ def _build_plan(
         reduction=reduction,
         grouping=None,
         components=tuple(walk.components),
+        has_components=walk.has_components,
         component_type=walk.component_type,
         timestep_count=facts.timestep_count,
         sql=_build_counted(value, built.sql),
         conditions=tuple(walk.conditions),
         stored=tuple(walk.stored),
         given=tuple(walk.given),
+        by_timestep=tuple(walk.by_timestep),
         divisors=tuple(walk.divisors),
         weighting=tuple(
             float(number) for number in facts.build_snapshot_weighting(built.weighting)
@@ -290,7 +321,44 @@ def _build_plan(
     )
 
 
-def _build_alignment(root: Expression, facts: AggregateFacts) -> tuple[str, list[str]]:
+@dataclass(frozen=True)
+class _Alignment:
+    component_type: str
+    components: list[str]
+    has_components: bool
+
+
+@dataclass
+class _MeasureAxes:
+    """The components each measure read with no selection covers, read once for a formula
+    that names the same measure twice."""
+
+    facts: AggregateFacts
+    held: dict[str, tuple[str, tuple[str, ...]]] = field(default_factory=dict)
+
+    def read(self, measure: Measure, node: Expression) -> tuple[str, tuple[str, ...]]:
+        """The one component type the version holds ``measure`` for, and the components
+        under it. A measure several types hold has no single component axis, which the
+        statement's rows carry, so one aggregate refuses it."""
+        if measure.name in self.held:
+            return self.held[measure.name]
+        covered = list(self.facts.list_measure_components(measure))
+        types = list(dict.fromkeys(component_type for component_type, _ in covered))
+        if len(types) > 1:
+            raise _RefusedError(
+                UnsupportedPart(
+                    f"a measure with no selection that {len(types)} component types hold, "
+                    "which one aggregate does not do yet",
+                    node.position,
+                    node.end,
+                )
+            )
+        found = (types[0] if types else "", tuple(name for _, name in covered))
+        self.held[measure.name] = found
+        return found
+
+
+def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
     """The component type the answer's rows carry, and the components every reference
     matches, which is the axis the engine's alignment leaves: it keeps each operation to
     the components both its sides hold.
@@ -299,9 +367,15 @@ def _build_alignment(root: Expression, facts: AggregateFacts) -> tuple[str, list
     long as no single operand holds rows of several types, which nothing in this subset
     does; and it names each row for the first reference written, whatever type the other
     reads. Both are what this answers.
+
+    A reference naming one component is left out, because the engine drops the component
+    dimension there and every component of the answer reads the same value.
     """
-    references = list(iterate_references(root))
-    if not references:
+    axis = _list_component_axes(root, facts, axes)
+    if axis:
+        return _Alignment(axis[0][0], _build_shared([names for _, names in axis]), True)
+    named = next(_iterate_one_name_types(root, facts), None)
+    if named is None:
         raise _RefusedError(
             UnsupportedPart(
                 "a formula that reads no component answers without reading storage",
@@ -309,8 +383,56 @@ def _build_alignment(root: Expression, facts: AggregateFacts) -> tuple[str, list
                 root.end,
             )
         )
-    matched = [facts.list_matches(reference) for reference in references]
-    return references[0].component_type, _build_shared(matched)
+    return _Alignment(named, [], False)
+
+
+def _list_component_axes(
+    root: Expression, facts: AggregateFacts, axes: _MeasureAxes
+) -> list[tuple[str, Sequence[str]]]:
+    """One type and component list for each part of ``root`` that keeps the component
+    dimension, in the order written."""
+    found: list[tuple[str, Sequence[str]]] = []
+    for node in _iterate_nodes(root):
+        if isinstance(node, Quantity | Selection) and not is_one_name(node.filters):
+            found.append((node.component_type, facts.list_matches(node)))
+        elif (
+            isinstance(node, Call)
+            and not node.arguments
+            and is_measure(facts.framework, node.function)
+        ):
+            measure = facts.framework.find_measure(node.function)
+            assert measure is not None, "is_measure answered for this name"
+            found.append(axes.read(measure, node))
+    return found
+
+
+def _iterate_one_name_types(root: Expression, facts: AggregateFacts) -> Iterator[str]:
+    for node in _iterate_nodes(root):
+        if isinstance(node, Quantity | Selection) and is_one_name(node.filters):
+            yield node.component_type
+
+
+def _iterate_nodes(node: Expression) -> Iterator[Expression]:
+    """Every node of the tree, each parent before its children."""
+    yield node
+    match node:
+        case Negation(operand=operand) | LogicalNot(operand=operand):
+            yield from _iterate_nodes(operand)
+        case Operation() | Comparison() | LogicalOperation():
+            yield from _iterate_nodes(node.left)
+            yield from _iterate_nodes(node.right)
+        case Call(arguments=arguments):
+            for argument in arguments:
+                yield from _iterate_nodes(argument)
+
+
+def _build_row(
+    values: npt.NDArray[np.float64], is_held: npt.NDArray[np.bool_]
+) -> tuple[float | None, ...]:
+    """One row of a grid as plain numbers, None where the cell holds none."""
+    return tuple(
+        float(value) if held else None for value, held in zip(values, is_held, strict=True)
+    )
 
 
 def _build_shared(matched: Sequence[Sequence[str]]) -> list[str]:
@@ -322,10 +444,13 @@ def _build_shared(matched: Sequence[Sequence[str]]) -> list[str]:
 @dataclass
 class _Walk:
     facts: AggregateFacts
+    axes: _MeasureAxes
     component_type: str
     components: list[str]
+    has_components: bool
     stored: list[StoredLeaf] = field(default_factory=list)
     given: list[GivenLeaf] = field(default_factory=list)
+    by_timestep: list[TimestepLeaf] = field(default_factory=list)
     divisors: list[DivisorCheck] = field(default_factory=list)
     conditions: list[str] = field(default_factory=list)
     in_force: list[_InForce] = field(default_factory=list)
@@ -333,7 +458,7 @@ class _Walk:
     def build(self, node: Expression) -> _Built:
         match node:
             case Number(value=value):
-                return _Built(self._encode_finite(value, node), None, None, has_time=False)
+                return _Built(self._encode_number(value), None, None, has_time=False)
             case Negation(operand=operand):
                 built = self.build(operand)
                 return _build_with_sql(built, f"-({built.sql})")
@@ -387,9 +512,11 @@ class _Walk:
             )
         )
 
-    def _build_covered_components(self, aliases: frozenset[str]) -> tuple[str, ...]:
+    def _build_covered_components(self, aliases: frozenset[str]) -> tuple[str, ...] | None:
         """A leaf matching no component keeps its empty list here, so the division covers
         nothing and its check reads nothing, as the engine's alignment leaves it."""
+        if not self.has_components:
+            return None
         leaves: list[StoredLeaf | GivenLeaf] = [*self.stored, *self.given]
         matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
         if not matched:
@@ -432,7 +559,7 @@ class _Walk:
         name = self.facts.energy_weighting_name
         return float(self.facts.build_snapshot_weighting(name).sum())
 
-    def _build_given_number(self, value: float | None, node: Call) -> _Built:
+    def _build_given_number(self, value: float | None, node: Expression) -> _Built:
         """One number of the whole version, read before the statement runs. A version that
         holds none makes every cell of the formula a gap, which the never-held condition
         says; the number still stands in the SQL, because a division by it is refused over
@@ -442,7 +569,7 @@ class _Walk:
             return _Built(
                 "(CAST('0.0' AS DOUBLE))", None, None, has_time=False, conditions=(_NEVER,)
             )
-        return _Built(self._encode_finite(value, node), None, None, has_time=False)
+        return _Built(self._encode_number(value), None, None, has_time=False)
 
     def _build_where(self, node: Call) -> _Built:
         condition = self.build(node.arguments[0])
@@ -468,24 +595,51 @@ class _Walk:
     def _build_measure(self, node: Call) -> _Built:
         measure = find_declared(self.facts.framework, node.function)
         assert measure is not None, "the subset refuses every other function"
-        selection = node.arguments[0]
-        assert isinstance(selection, Selection), "the subset refuses a measure without one"
+        selection = node.arguments[0] if node.arguments else None
+        assert selection is None or isinstance(selection, Selection)
+        if selection is not None and is_one_name(selection.filters):
+            return self._build_one_name_measure(measure, selection, node)
+        component_type, names = self._read_measure_axis(measure, selection, node)
         alias = self._add_stored(
             StoredLeaf(
                 self._build_stored_alias(),
-                selection.component_type,
+                component_type,
                 measure.name,
-                tuple(self.facts.list_matches(selection)),
+                names,
                 is_measure=True,
                 is_over_time=measure.is_over_time,
             )
         )
+        return self._build_measure_cell(measure, alias)
+
+    def _read_measure_axis(
+        self, measure: Measure, selection: Selection | None, node: Call
+    ) -> tuple[str, tuple[str, ...]]:
+        if selection is None:
+            return self.axes.read(measure, node)
+        return selection.component_type, tuple(self.facts.list_matches(selection))
+
+    def _build_measure_cell(self, measure: Measure, alias: str) -> _Built:
         if not measure.is_over_time:
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
         name = OBJECTIVE_WEIGHTING if measure.is_money else self._read_energy_weighting()
         return _Built(alias, _ENERGY_HOURS, name, has_time=True, aliases=frozenset({alias}))
 
+    def _build_one_name_measure(self, measure: Measure, selection: Selection, node: Call) -> _Built:
+        """A measure of one named component answers without the component dimension, so
+        every component of the answer reads the same number. A name no component holds
+        makes every cell a gap."""
+        cells = self.facts.read_measure(measure, selection)
+        if len(cells.values) != 1:
+            return self._build_given_number(None, node)
+        numbers = _build_row(cells.values[0], cells.is_held[0])
+        if not measure.is_over_time:
+            return self._build_given_number(numbers[0], node)
+        return self._build_measure_cell(measure, self._add_by_timestep(numbers))
+
     def _build_quantity(self, node: Quantity) -> _Built:
+        if is_one_name(node.filters):
+            return self._build_one_name_quantity(node)
         names = tuple(self.facts.list_matches(node))
         owner, targets = self._read_targets(node, names)
         attribute = find_solved_attribute(self.facts, owner, node.attribute)
@@ -494,15 +648,7 @@ class _Walk:
         if not facts.is_over_time:
             alias = self._add_given(owner, attribute, targets, names)
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        if node.step is not None:
-            raise _RefusedError(
-                UnsupportedPart(
-                    "a step through a reference to a value that varies over time, which "
-                    "one aggregate does not do yet",
-                    node.position,
-                    node.end,
-                )
-            )
+        self._validate_no_step_over_time(node)
         fallback = self._add_given(owner, attribute, targets, names)
         alias = self._add_stored(
             StoredLeaf(
@@ -519,6 +665,43 @@ class _Walk:
         return _Built(
             alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback})
         )
+
+    def _build_one_name_quantity(self, node: Quantity) -> _Built:
+        """A reference naming one component answers without the component dimension, so
+        every component of the answer reads the same value. A name no component holds
+        makes every cell a gap, as it does for the engine."""
+        names = tuple(self.facts.list_matches(node))
+        if len(names) != 1:
+            return self._build_given_number(None, node)
+        owner, targets = self._read_targets(node, names)
+        attribute = find_solved_attribute(self.facts, owner, node.attribute)
+        facts = self.facts.find_attribute(owner, attribute)
+        assert facts is not None, "the check refuses an attribute the type does not declare"
+        if not facts.is_over_time:
+            values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
+            return self._build_given_number(_build_row(values[0], is_held[0])[0], node)
+        self._validate_no_step_over_time(node)
+        values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
+        alias = self._add_by_timestep(_build_row(values[0], is_held[0]))
+        name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
+        return _Built(alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
+
+    def _validate_no_step_over_time(self, node: Quantity) -> None:
+        if node.step is None:
+            return
+        raise _RefusedError(
+            UnsupportedPart(
+                "a step through a reference to a value that varies over time, which one "
+                "aggregate does not do yet",
+                node.position,
+                node.end,
+            )
+        )
+
+    def _add_by_timestep(self, numbers: tuple[float | None, ...]) -> str:
+        leaf = TimestepLeaf(f"by_timestep_{len(self.by_timestep)}", numbers)
+        self.by_timestep.append(leaf)
+        return leaf.alias
 
     def _read_targets(self, node: Quantity, names: Sequence[str]) -> tuple[str, list[str | None]]:
         if node.step is None:
@@ -557,16 +740,11 @@ class _Walk:
     def _read_energy_weighting(self) -> str | None:
         return self.facts.energy_weighting_name
 
-    def _encode_finite(self, value: float, node: Expression) -> str:
-        if not math.isfinite(value):
-            raise _RefusedError(
-                UnsupportedPart(
-                    "a formula holding a number that is not finite", node.position, node.end
-                )
-            )
+    def _encode_number(self, value: float) -> str:
         # DuckDB reads a decimal literal as DECIMAL and casts that to DOUBLE, which moves
         # the last bit: 0.9279221811391891 reads back as 0.9279221811391892. A cast from a
-        # string reads it as the float the parser gave.
+        # string reads it as the float the parser gave, and reads 'inf' and 'nan' as
+        # numpy reads them, so a stored infinity crosses whole.
         return f"(CAST('{value!r}' AS DOUBLE))"
 
 

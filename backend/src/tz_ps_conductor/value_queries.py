@@ -279,14 +279,18 @@ def _find_grouped_plan(
     bounds the read, and nothing grows with the network.
 
     What keeps the engine: a count, which reads the components a group holds; a split by
-    sign, which storage adds together before it could split; a mean that storage cannot
-    work out exactly, see ``_is_mean_exact``; and an answer of more numbers than one query
-    may hold, which the engine can still narrow with a limit after it has built the grid.
+    sign, which storage adds together before it could split; a formula whose every
+    reference names one component, which answers no component axis to group by; a mean
+    that storage cannot work out exactly, see ``_is_mean_exact``; and an answer of more
+    numbers than one query may hold, which the engine can still narrow with a limit after
+    it has built the grid.
     """
     if query.aggregate is Aggregate.COUNT or query.split_by_sign:
         return None
     plan = build_aggregate_plan(expression, values)
     if isinstance(plan, UnsupportedPart) or plan.reduction is not None:
+        return None
+    if not plan.has_components:
         return None
     keys = _list_keys(query)
     if query.aggregate is Aggregate.MEAN and not _is_mean_exact(keys, query):
