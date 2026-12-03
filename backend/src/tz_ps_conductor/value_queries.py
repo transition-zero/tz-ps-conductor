@@ -4,19 +4,22 @@ key values of their rows, and the plain-measure path that leaves the grouping to
 from __future__ import annotations
 
 import math
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import replace
 from typing import NamedTuple
 
 import numpy as np
+from tz_ps_datawarehouse import ExpressionAggregate
+from tz_ps_expression_sql import (
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+)
 from tz_ps_expressions import (
     COMPONENTS,
     Call,
     Comparison,
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
     Expression,
     LogicalNot,
     LogicalOperation,
@@ -39,7 +42,10 @@ from tz_ps_models import (
     RESULTS_RUN_ID,
     TIME_KEY,
     Aggregate,
+    ConstraintCheckError,
     ConstraintProblem,
+    ConstraintSyntaxError,
+    DivisionByZeroError,
     FilterCondition,
     FilterMatch,
     Framework,
@@ -118,17 +124,21 @@ _INHERITING_FRAMEWORKS = frozenset({"calliope"})
 reads its Tech's, which storage does not."""
 
 
+ReadAggregate = Callable[[AggregatePlan], ExpressionAggregate]
+
+
 def read_grouped_values(
     stored: NetworkDocument,
     values: VersionValues,
     query: ValueQuery,
     evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
 ) -> GroupedValues:
     validate_value_query(query)
     if not query.expressions:
-        return _read_one_formula(stored, values, query, evaluation_lock)
+        return _read_one_formula(stored, values, query, evaluation_lock, read_aggregate)
     answers = [
-        _read_one_of_several(stored, values, query, position, evaluation_lock)
+        _read_one_of_several(stored, values, query, position, evaluation_lock, read_aggregate)
         for position in range(len(query.expressions))
     ]
     keys, laid_out = build_shared_groups(
@@ -160,11 +170,14 @@ def _read_one_of_several(
     query: ValueQuery,
     position: int,
     evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
 ) -> GroupedValues:
     """One after another, so the evaluation lock holds one formula's grid at a time."""
     alone = replace(query, expression=query.expressions[position], expressions=())
     try:
-        return _read_one_formula(stored, values, alone, evaluation_lock, is_one_of_several=True)
+        return _read_one_formula(
+            stored, values, alone, evaluation_lock, read_aggregate, is_one_of_several=True
+        )
     except InvalidFormulaError as refusal:
         raise InvalidFormulaError(refusal.problems, f"expressions.{position}") from refusal
 
@@ -174,6 +187,7 @@ def _read_one_formula(
     values: VersionValues,
     query: ValueQuery,
     evaluation_lock: AbstractContextManager[object],
+    read_aggregate: ReadAggregate,
     *,
     is_one_of_several: bool = False,
 ) -> GroupedValues:
@@ -210,15 +224,24 @@ def _read_one_formula(
         values = values.build_without_results()
     if query.page_conditions:
         values = values.build_narrowed(page.read_kept_names)
+    compiled = _find_aggregate_plan(expression, values, query)
     selection = _find_selection(expression)
-    measure = _find_plain_measure(expression, query, selection, record, shape, values.framework)
-    if measure is None:
+    measure = (
+        None
+        if compiled is not None
+        else _find_plain_measure(expression, query, selection, record, shape, values.framework)
+    )
+    if measure is None and compiled is None:
         validate_cell_count(_calculate_cell_count(expression, values, record))
     # A read by time step builds a component × time grid wherever it is grouped.
-    is_gridded = measure is None or _is_read_by_step(measure, query)
+    is_gridded = compiled is None and (measure is None or _is_read_by_step(measure, query))
     with evaluation_lock if is_gridded else nullcontext():
         try:
-            if measure is not None:
+            if compiled is not None:
+                groups, component_types, varies_over_time = _read_aggregate_groups(
+                    compiled, query, read_aggregate
+                )
+            elif measure is not None:
                 groups, component_types = _read_measure_groups(
                     measure, selection, values, query, record
                 )
@@ -249,6 +272,45 @@ def _read_one_formula(
         series=groups.series,
         ignored_page_keys=page.list_ignored_keys(),
     )
+
+
+def _find_aggregate_plan(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> AggregatePlan | None:
+    """The plan that answers this request in storage, or None where the engine answers it.
+
+    Only a request for one number takes the compiled path: the formula states its own
+    reduction, nothing is grouped, no window narrows the time axis and the query counts
+    nothing. Anything else needs the grid, so it keeps the cell limit and the one-at-a-time
+    lock. A count reads the components the grid holds, which one number does not carry.
+    """
+    if query.group_by or query.time != TimeWindow() or query.aggregate is Aggregate.COUNT:
+        return None
+    plan = build_aggregate_plan(expression, values)
+    return None if isinstance(plan, UnsupportedPart) else plan
+
+
+def _read_aggregate_groups(
+    plan: AggregatePlan, query: ValueQuery, read_aggregate: ReadAggregate
+) -> tuple[Groups, tuple[str, ...], bool]:
+    """The one number storage worked out, grouped by the same code the engine's cells go
+    through."""
+    answer = _read_aggregate(plan, read_aggregate)
+    cells = Cells(
+        np.full((1, 1), 0.0 if answer.value is None else answer.value),
+        np.full((1, 1), answer.is_held),
+        None,
+    )
+    return build_grouped_values(cells, {}, query), (), False
+
+
+def _read_aggregate(plan: AggregatePlan, read_aggregate: ReadAggregate) -> ExpressionAggregate:
+    """Storage raises a zero divisor as the engine does, so the refusal reaches the caller
+    in the one form a transport maps."""
+    try:
+        return read_aggregate(plan)
+    except DivisionByZeroError as refusal:
+        raise _build_refusal(refusal) from refusal
 
 
 def _calculate_groups(

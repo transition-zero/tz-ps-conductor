@@ -24,6 +24,7 @@ class WorkflowRunFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
+    workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
 
 
@@ -60,7 +61,15 @@ class WorkflowRunStore(Protocol):
     ) -> WorkflowRunRecord:
         """Records the run as queued, run by ``executor_id``. Raises
         WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
-        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character.
+
+        A request that names a workflow version is a run of a stored workflow, and one stored
+        workflow has one live run: a second one raises WorkflowRunInProgressError, naming the
+        live run, and writes nothing. A request that names no version takes no guard.
+
+        The live run can end between a refused write and the read of what refused it, which
+        leaves the workflow free. The run is then written, rather than refused for a run that
+        has ended."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...

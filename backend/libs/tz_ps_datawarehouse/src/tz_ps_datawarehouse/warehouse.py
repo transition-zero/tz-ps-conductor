@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -84,6 +85,20 @@ def as_finite_aggregate(value: float | None) -> float | None:
     if value is None or not math.isfinite(value):
         return None
     return float(value)
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
+    ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
+    ``0.0``. ``is_held`` says which of the two happened.
+    """
+
+    record: NetworkRecord
+    value: float | None
+    is_held: bool
 
 
 def _stop_nothing() -> None:
@@ -774,6 +789,39 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """``plan`` worked out over one stored version's values, and that version's record,
+        read in one step.
+
+        An implementer runs the plan where the values sit, so a series held apart makes no
+        Python object of a stored number, and the cost grows far more slowly than the
+        network. A series the document holds inline is already Python objects by the time
+        this call sees it. The read covers every series the version holds, inline or apart,
+        and the measures a run wrote.
+
+        The answer must equal what ``tz_ps_expressions`` would work out from the same values,
+        gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite
+        is what holds the two together, to a relative tolerance and not bit for bit: the two
+        add a sum up in a different order, so a formula whose terms cancel each other out can
+        answer a different number here, and neither answer is the more correct one.
+
+        Two shapes of stored rows are refused rather than answered, because a statement
+        reads each as cells where a read of the values would keep one of two rows: a
+        measure's rows that repeat a timestep of one component and bus, and a series whose
+        rows hold one timestep twice. The engine's own read of a value query refuses
+        neither, so it answers a number for such a file.
+
+        Raises NetworkNotFoundError if the network key does not exist,
+        VersionNotFoundError if ``version_id`` names no version of this network,
+        DivisionByZeroError where a division met a zero divisor among the cells it covered,
+        RunValuesNotKeptError where the plan names a measure and ``keeps_run_values`` is
+        False, MisindexedMeasureError for the first of those shapes and
+        MisindexedSeriesError for the second.
+        """
+        ...
+
     def write_output_series(
         self,
         key: NetworkKey,
@@ -1206,6 +1254,10 @@ class AsyncNetworkWarehouse(Protocol):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates: ...
+
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate: ...
 
     async def write_output_series(
         self,

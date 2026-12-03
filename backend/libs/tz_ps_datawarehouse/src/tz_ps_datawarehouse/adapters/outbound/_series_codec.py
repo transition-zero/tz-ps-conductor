@@ -27,17 +27,22 @@ from tz_ps_models.float_array import build_float_array, serialize_json_numbers
 from tz_ps_models.snapshot_weightings import build_kept_snapshot_weightings
 from tz_ps_ports import StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
     MisindexedSeries,
     MisindexedSeriesError,
     read_series_arrays,
+)
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    SERIES_GROUP_COLUMN,
+    GroupPlan,
+    build_group_file_name,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
     SERIES_VIEW,
     create_series_view,
     write_partitions,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -381,12 +386,19 @@ class StoredSeries:
         series_values: Mapping[SeriesIdentity, FloatArray],
         copy_from_update: SeriesToCopy[StoredObject] | None = None,
         copy_from_previous_version: SeriesToCopy[StoredSeries] | None = None,
+        group_plan: GroupPlan | None = None,
     ) -> None:
         """Replace whatever the location held with ``series_values`` and the two copies.
 
         A version's partitions are written together, so a stale one left behind would be
         read as part of this version. Neither copy makes a Python object of a number:
         each goes from its parquet to this version's in the one statement below.
+
+        ``group_plan`` says which file of its partition each series goes in, over every
+        series the version holds and not only the ones written here; without it every
+        series of a partition goes in one file. A caller that writes part of a version
+        narrows the values and the copies to the series it writes, and the plan then puts
+        each one in the file it belongs to.
         """
         self.discard()
         copied = [*_list_series(copy_from_update), *_list_series(copy_from_previous_version)]
@@ -394,19 +406,26 @@ class StoredSeries:
             return
         if not copied:
             with _open_connection(self.limits) as connection:
-                write_partitions(connection, series_values, self.location)
+                write_partitions(connection, series_values, self.location, group_plan)
             return
         update_parquet = copy_from_update.parquet if copy_from_update else None
         with open_series_connection(self.limits, series_values, update_parquet) as connection:
             _create_wanted_tables(connection, copy_from_update, copy_from_previous_version)
             rows_to_write = _build_rows_to_write_query(copy_from_update, copy_from_previous_version)
+            partition_by = list(_PARTITION_BY)
+            if group_plan:
+                _create_group_plan_table(connection, group_plan.groups)
+                rows_to_write = _build_grouped_rows_query(rows_to_write)
+                partition_by.append(SERIES_GROUP_COLUMN)
             connection.execute(f"SET partitioned_write_flush_threshold = {_PARTITION_FLUSH_ROWS}")
             connection.execute(
                 f"COPY ({rows_to_write}) "
                 f"TO {encode_sql_literal(self.location.as_posix())} "
-                f"(FORMAT PARQUET, PARTITION_BY ({', '.join(_PARTITION_BY)}), "
+                f"(FORMAT PARQUET, PARTITION_BY ({', '.join(partition_by)}), "
                 "OVERWRITE_OR_IGNORE)"
             )
+            if group_plan:
+                _rename_the_group_files(self.location, group_plan)
 
     def write_copy(self, location: Path) -> StoredSeries:
         """These files, byte for byte, at ``location``, which must not exist. Nothing is
@@ -474,22 +493,78 @@ def open_series_connection(
         yield connection
 
 
+@contextmanager
 def _open_connection(
     limits: DuckdbLimits,
     parquet: StoredObject | None = None,
     named: Mapping[str, StoredObject] | None = None,
-) -> duckdb.DuckDBPyConnection:
+) -> Iterator[duckdb.DuckDBPyConnection]:
     """``parquet`` registers the filesystem that resolves ``SERIES_URL``, and each of
-    ``named`` beside it, so a statement can name an object without holding its key."""
+    ``named`` beside it, so a statement can name an object without holding its key.
+
+    The connection spills into a folder of its own, removed after it closes, because two
+    connections that share one corrupt each other's blocks. Nothing serialises these
+    reads: a compiled aggregate takes no lock, and a second process on the same storage
+    root spills under it too.
+    """
     import duckdb
 
     limits.temp_directory.mkdir(parents=True, exist_ok=True)
-    connection = duckdb.connect()
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}={encode_sql_literal(value)}")
-    if parquet is not None:
-        connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
-    return connection
+    with TemporaryDirectory(dir=limits.temp_directory) as spilling:
+        connection = duckdb.connect()
+        try:
+            for statement in limits.build_statements_in(Path(spilling)):
+                connection.execute(statement)
+            if parquet is not None:
+                connection.register_filesystem(StoredObjectFileSystem(series=parquet, named=named))
+            yield connection
+        finally:
+            connection.close()
+
+
+_GROUP_PLAN = "series_group_plan"
+
+
+def _create_group_plan_table(
+    connection: duckdb.DuckDBPyConnection, group_plan: Mapping[SeriesIdentity, int]
+) -> None:
+    """One row for each series the version holds, which is about 12,500 for a year of
+    hourly results.
+
+    One statement over four column arrays, not ``executemany`` over the rows: 50,000
+    series take 0.08 s this way and 5.6 s the other way.
+    """
+    columns = ", ".join(f"{name} VARCHAR" for name in _IDENTITY_COLUMNS)
+    connection.execute(f"CREATE TABLE {_GROUP_PLAN} ({columns}, {SERIES_GROUP_COLUMN} INTEGER)")
+    rows = [[*identity, group] for identity, group in group_plan.items()]
+    types = ["VARCHAR"] * len(_IDENTITY_COLUMNS) + ["INTEGER"]
+    unnested = ", ".join(f"unnest(?::{name}[])" for name in types)
+    connection.execute(
+        f"INSERT INTO {_GROUP_PLAN} SELECT {unnested}",
+        [list(column) for column in zip(*rows, strict=True)],
+    )
+
+
+def _build_grouped_rows_query(rows_to_write: str) -> str:
+    """The rows with the file each one goes in. A series the plan does not name goes in
+    file 0, which is where a single-file partition puts every series."""
+    return (
+        f"SELECT rows.*, coalesce(plan.{SERIES_GROUP_COLUMN}, 0) AS {SERIES_GROUP_COLUMN} "
+        f"FROM ({rows_to_write}) AS rows "
+        f"LEFT JOIN {_GROUP_PLAN} AS plan USING ({', '.join(_IDENTITY_COLUMNS)})"
+    )
+
+
+def _rename_the_group_files(location: Path, group_plan: GroupPlan) -> None:
+    """DuckDB writes each group to a hive directory of its own, which no reader expects;
+    the files move up beside the partition's other files, named for their group."""
+    for folder in sorted(location.glob(f"*/*/{SERIES_GROUP_COLUMN}=*")):
+        group = int(folder.name.split("=", 1)[1])
+        relative = folder.relative_to(location).as_posix()
+        count = group_plan.find_count(parse_partition_pair(relative))
+        for part, file in enumerate(sorted(folder.glob("*.parquet"))):
+            file.rename(folder.parent / build_group_file_name(group, count, part))
+        rmtree(folder)
 
 
 def _list_series(
@@ -793,6 +868,26 @@ def build_version_without_removed_series(
             identity
             for identity in version_to_write.series_to_copy_from_previous_version
             if identity not in removed_series
+        ],
+    )
+
+
+def build_version_copying_only(
+    version_to_write: VersionToWrite, wanted: AbstractSet[SeriesIdentity] | None
+) -> VersionToWrite:
+    """The version copying only ``wanted`` of the series it keeps from the previous
+    version, for a caller writing part of a version and carrying the rest. ``None`` copies
+    every one of them."""
+    if wanted is None:
+        return version_to_write
+    return VersionToWrite(
+        version_to_write.document,
+        version_to_write.series_values,
+        version_to_write.series_to_copy_from_update,
+        [
+            identity
+            for identity in version_to_write.series_to_copy_from_previous_version
+            if identity in wanted
         ],
     )
 

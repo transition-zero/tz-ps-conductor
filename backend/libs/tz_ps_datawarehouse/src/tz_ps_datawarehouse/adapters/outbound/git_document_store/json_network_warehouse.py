@@ -28,14 +28,18 @@ from __future__ import annotations
 import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
+from os import link
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from uuid import uuid4
 
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -87,6 +91,9 @@ from tz_ps_datawarehouse.adapters.outbound._components_change import (
     validate_components_change,
 )
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import (
     read_topology,
     write_both_objects,
@@ -109,6 +116,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_files import (
+    build_document_group_plan,
+    read_parquet_series_lengths,
+)
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -125,6 +136,9 @@ from tz_ps_datawarehouse.adapters.outbound._summaries import (
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
     _json_rename,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
+    read_expression_aggregate,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_network_rename import (
     NetworkRenameIntent,
@@ -195,6 +209,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     NetworkWarehouse,
     SeriesChange,
@@ -267,12 +282,45 @@ class _NewVersion:
         return None
 
 
+def _write_carried_files(held: StoredSeries, destination: Path, carried: Collection[str]) -> None:
+    """A hard link, so a partition file the save did not change is not copied. No write
+    ever changes a stored file in place, so two records may share one inode; a filesystem
+    that refuses the link gets a copy."""
+    for name in carried:
+        target = destination / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            link(held.build_path(name), target)
+        except FileExistsError:
+            raise
+        except OSError:
+            copyfile(held.build_path(name), target)
+
+
 def _copy_run_values(path: Path, run_values: StoredObject | Path | None) -> str | None:
     """The fresh name the record's run values were copied to, or None when it has none."""
     name = build_fresh_run_values_name()
     if not copy_run_values(run_values, build_run_values_path(path, name)):
         return None
     return name
+
+
+@dataclass(frozen=True)
+class ParentSeriesLayout:
+    """What a commit holds under its series directory: every file name, and every parquet
+    series by the number of values it holds."""
+
+    files: frozenset[str]
+    series_lengths: Mapping[SeriesIdentity, int]
+
+    def is_held_by(self, document: Mapping[str, Any], file_names: AbstractSet[str]) -> bool:
+        """Whether a record holds this layout, so each file of a name holds the rows the
+        commit's file of that name holds. The series are compared as well as the names: a
+        record written under another inline limit holds a series in its document instead,
+        and its file of that name then has no row for it."""
+        return file_names == self.files and read_parquet_series_lengths(document) == (
+            self.series_lengths
+        )
 
 
 class JsonNetworkWarehouse(NetworkWarehouse):
@@ -451,6 +499,34 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         discard_series_except(path, keep=held.location.name)
         discard_run_values_except(path, keep=run_values)
 
+    def _write_document_over_carried_partitions(
+        self,
+        path: Path,
+        document: dict[str, Any],
+        payload: dict[str, Any],
+        partitions: StoredSeries,
+        carried: Collection[str],
+        parent_layout: ParentSeriesLayout | None,
+    ) -> bool:
+        """``document`` over ``partitions``, with ``carried`` taken from the files the
+        record already holds. ``partitions`` holds every file the document names but
+        those, so the two together are the whole version.
+
+        Answers False, having written nothing, when the record does not hold
+        ``parent_layout``: the caller then publishes the whole version instead.
+        """
+        held = self._build_stored_series(payload, path)
+        names = {held.build_relative_name(file) for file in held.list_files()}
+        if parent_layout is None or not parent_layout.is_held_by(payload.get("network", {}), names):
+            return False
+        created_at = StoredNetwork.parse_created_at(payload, path)
+        fresh = build_fresh_series_name()
+        destination = build_series_directory(path, fresh)
+        partitions.write_copy(destination)
+        _write_carried_files(held, destination, carried)
+        self._publish_series(path, build_unsplit_record(document, created_at), fresh)
+        return True
+
     def _write_document_over_partitions(
         self,
         path: Path,
@@ -477,6 +553,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             record.series_values,
             record.series_to_copy_from_update,
             record.series_to_copy_from_previous_version,
+            build_document_group_plan(record.payload.get("network") or {}),
         )
         self._publish_series(path, record, fresh, _copy_run_values(path, run_values))
 
@@ -843,6 +920,29 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         logger.debug("read the series aggregates of network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
         return SeriesAggregates(at_key, found)
+
+    def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """The record lock covers the query, because a save of this one version replaces
+        the partitions and the run values the query reads."""
+        with self._hold_existing_record(key) as path:
+            record = self._read_record(path)
+            if version_id is not None and version_id != record.version.version_id:
+                raise_logged(logger, VersionNotFoundError(key, version_id))
+            payload = StoredNetwork.payload_in(path)
+            name = find_run_values_name(payload)
+            answer = read_expression_aggregate(
+                plan,
+                self._build_document(payload, path),
+                self._build_stored_series(payload, path),
+                None if name is None else build_run_values_path(path, name),
+                self._limits,
+            )
+        validate_no_zero_divisor(plan, answer)
+        logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
+        at_key = record if record.key == key else record.model_copy(update={"key": key})
+        return ExpressionAggregate(at_key, answer.value, answer.is_held)
 
     def write_output_series(
         self,

@@ -29,6 +29,17 @@ class NetworkRenameNotSupportedError(RuntimeError):
         self.key = key
 
 
+class MisindexedMeasureError(ValueError):
+    """Stored measure rows of a shape the engine reads another way: a component that holds
+    a measure's total over the horizon and none of its rows over time, or two rows of one
+    component, bus and timestep that nothing adds up.
+
+    The engine's own read adds a component's rows up and pads the timesteps it holds none
+    at, so rows of either shape answer one number there and another through one aggregate.
+    A read refuses them rather than answering either.
+    """
+
+
 class RunValuesNotKeptError(RuntimeError):
     """The warehouse keeps no run values, so a solve's measures and per-cell duals cannot
     be read from it."""
@@ -325,6 +336,21 @@ class WorkflowRunNotFoundError(KeyError):
 class WorkflowRunAlreadyExistsError(KeyError):
     def __init__(self, run_id: str) -> None:
         super().__init__(f"a workflow run with id {run_id!r} exists")
+        self.run_id = run_id
+
+
+class WorkflowRunInProgressError(RuntimeError):
+    """Raised when a stored workflow already has a queued or running run. Not a KeyError, as
+    ``WorkflowChangedError`` is not: the write is refused by a precondition, and both the
+    workflow and the live run exist. The detail ends with the remedy, as decision 3 of #1439
+    asks."""
+
+    def __init__(self, key: WorkflowKey, run_id: str) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} has the run "
+            f"{run_id!r} in progress. Wait for it to end, or cancel it."
+        )
+        self.key = key
         self.run_id = run_id
 
 

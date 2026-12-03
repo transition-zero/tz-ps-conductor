@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
 
 import pytest
+from pydantic import ValidationError
 from tz_ps_datawarehouse import (
     SavedProjectSpan,
     SavedStepOutputFilter,
     WorkflowRunAlreadyExistsError,
     WorkflowRunFilter,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
     WorkflowRunStore,
 )
@@ -21,6 +25,7 @@ from tz_ps_models import (
     StepRecord,
     StepStatus,
     VersionId,
+    WorkflowKey,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
@@ -572,6 +577,225 @@ def test_of_two_runs_of_a_workflow_created_at_one_time_the_one_listed_first_is_i
 
     # Assert
     assert [run.run_id for run in listed] == [store.list(_DEMO)[0].run_id] == ["b"]
+
+
+_STORED = _REQUEST.model_copy(
+    update={"project": "Demo", "workflow_name": "raise-gas", "workflow_version_id": "c41d07"}
+)
+
+
+def _create_stored(store: WorkflowRunStore, run_id: str, **fields: object) -> None:
+    store.create(run_id, _STORED.model_copy(update=fields), executor_id="executor-1")
+
+
+def test_a_created_run_reads_back_the_workflow_version_it_runs(store: WorkflowRunStore) -> None:
+    # Act
+    _create_stored(store, _RUN)
+
+    # Assert
+    assert store.get(_RUN).request.workflow_version_id == "c41d07"
+
+
+def test_a_second_live_run_of_one_stored_workflow_is_refused(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError) as refused:
+        _create_stored(store, "second")
+
+    # Assert
+    assert refused.value.run_id == "first"
+    assert refused.value.key == WorkflowKey("Demo", "raise-gas")
+
+
+def test_a_second_live_run_of_one_stored_workflow_writes_nothing(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+    # Assert
+    with pytest.raises(WorkflowRunNotFoundError):
+        store.get("second")
+
+
+def test_a_run_of_a_stored_workflow_is_refused_while_the_first_one_runs(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.mark_running("first")
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunInProgressError):
+        _create_stored(store, "second")
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        WorkflowRunStatus.SUCCEEDED,
+        WorkflowRunStatus.FAILED,
+        WorkflowRunStatus.CANCELLED,
+        WorkflowRunStatus.NOT_CONVERGED,
+    ],
+)
+def test_a_run_frees_its_workflow_in_the_write_that_ends_it(
+    store: WorkflowRunStore, status: WorkflowRunStatus
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+    store.record_outcome("first", "executor-1", status)
+
+    # Act
+    _create_stored(store, "second")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_another_workflow_of_the_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", workflow_name="price-check")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_live_run_of_the_same_workflow_name_in_another_project_is_not_refused(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    _create_stored(store, "first")
+
+    # Act
+    _create_stored(store, "second", project="Other")
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_a_run_that_names_no_workflow_version_takes_no_guard(store: WorkflowRunStore) -> None:
+    # Arrange
+    _create_stored(store, "first", workflow_version_id=None)
+
+    # Act
+    _create_stored(store, "second", workflow_version_id=None)
+
+    # Assert
+    assert store.get("second").status is WorkflowRunStatus.QUEUED
+
+
+def test_two_creates_at_one_time_for_one_stored_workflow_make_one_run(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    started = threading.Barrier(2)
+
+    def create(run_id: str) -> str | None:
+        started.wait()
+        try:
+            _create_stored(store, run_id)
+        except WorkflowRunInProgressError:
+            return None
+        return run_id
+
+    # Act
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        created = [answer for answer in pool.map(create, ("first", "second")) if answer]
+
+    # Assert
+    assert len(created) == 1
+    assert [run.run_id for run in store.list(_DEMO)] == created
+
+
+_RAISE_GAS_IN_DEMO = WorkflowRunFilter(project="Demo", workflow_name="raise-gas")
+
+
+def test_the_runs_of_one_workflow_are_listed_newest_first_and_no_run_of_another(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row({**_build_workflow_row("elsewhere", "raise-gas", 1), "project": "Other"})
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 3))
+    write_workflow_run_row(_build_workflow_row("unnamed", None, 4))
+
+    # Act
+    listed = store.list(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert [run.run_id for run in listed] == ["raise-2", "raise-1"]
+
+
+def test_the_count_of_the_runs_of_one_workflow_holds_every_window(
+    store: WorkflowRunStore, write_workflow_run_row: Callable[[dict[str, Any]], None]
+) -> None:
+    # Arrange
+    write_workflow_run_row(_build_workflow_row("raise-1", "raise-gas", 0))
+    write_workflow_run_row(_build_workflow_row("raise-2", "raise-gas", 1))
+    write_workflow_run_row(_build_workflow_row("price-1", "price-check", 2))
+
+    # Act
+    count = store.read_count(_RAISE_GAS_IN_DEMO)
+
+    # Assert
+    assert count == 2
+    assert [run.run_id for run in store.list(_RAISE_GAS_IN_DEMO, offset=1, limit=1)] == ["raise-1"]
+
+
+def test_a_second_run_with_one_id_is_refused_though_the_workflow_has_a_live_run(
+    store: WorkflowRunStore,
+) -> None:
+    """The run id is the first thing checked: the store's contract names that refusal, and
+    the live-run guard must not take it over."""
+    # Arrange
+    _create_stored(store, _RUN)
+
+    # Act, Assert
+    with pytest.raises(WorkflowRunAlreadyExistsError):
+        _create_stored(store, _RUN)
+
+
+def test_a_run_that_names_a_version_without_a_project_is_refused(store: WorkflowRunStore) -> None:
+    """The guard's index is on (project, workflow_name), and a unique index treats a NULL as
+    distinct, so such a row could never be guarded."""
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(workflow_version_id="c41d07", code_hash=_REQUEST.code_hash, values={})
+
+
+def test_a_run_that_names_a_version_without_a_workflow_name_is_refused(
+    store: WorkflowRunStore,
+) -> None:
+    with pytest.raises(ValidationError):
+        WorkflowRunRequest(
+            project="Demo",
+            workflow_version_id="c41d07",
+            code_hash=_REQUEST.code_hash,
+            values={},
+        )
+
+
+def test_a_run_that_names_no_version_needs_neither_a_project_nor_a_workflow_name() -> None:
+    """A notebook's ``Workflow.run`` of a builder no project stores names neither."""
+    request = WorkflowRunRequest(code_hash=_REQUEST.code_hash, values={})
+
+    assert (request.project, request.workflow_name, request.workflow_version_id) == (
+        None,
+        None,
+        None,
+    )
 
 
 def _end_run(store: WorkflowRunStore, run_id: str = _RUN) -> None:
