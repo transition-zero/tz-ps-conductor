@@ -2268,3 +2268,92 @@ def test_an_empty_formula_among_several_is_refused(inputs: TestClient) -> None:
 
     # Assert
     assert refused.value.field == "expressions"
+
+
+_EVERY_SUPPLIER_BUT_SA_GAS = [
+    "sa_load",
+    "sa_solar",
+    "vic_battery",
+    "vic_charger",
+    "vic_discharger",
+    "vic_gas",
+    "vic_load",
+    "vic_sa",
+    "vic_wind",
+]
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"aggregate": "max"}], ids=["grouped-in-storage", "worked-out-by-the-engine"]
+)
+def test_a_page_condition_narrows_a_measure_called_with_no_selection(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    """``supply()`` reads generators, links, loads and a store, and each type holds a
+    carrier. Only the solar generator's is solar."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "supply()",
+            "group_by": ["component"],
+            "page_conditions": _page(("carrier", "in", ["solar"])),
+            **body,
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["sa_solar"]
+    assert answer["component_types"] == ["Generator"]
+    assert answer["ignored_page_keys"] == []
+
+
+@pytest.mark.parametrize(
+    "body", [{}, {"aggregate": "max"}], ids=["grouped-in-storage", "worked-out-by-the-engine"]
+)
+def test_a_measure_with_no_selection_keeps_whole_each_type_that_lacks_the_page_key(
+    client: TestClient, solved: str, body: dict[str, Any]
+) -> None:
+    """Generators and links hold ``p_nom_extendable``, and sa_gas alone is not extendable. A
+    load and a store hold no such key, so they stay and the key is named."""
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "supply()",
+            "group_by": ["component"],
+            "page_conditions": _page(("p_nom_extendable", "in", ["True"])),
+            **body,
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == _EVERY_SUPPLIER_BUT_SA_GAS
+    assert answer["component_types"] == ["Generator", "Link", "Load", "Store"]
+    assert answer["ignored_page_keys"] == ["p_nom_extendable"]
+
+
+def test_a_measure_with_no_selection_is_read_whole_without_a_page_condition(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply()", "group_by": ["component"]})
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == sorted([*_EVERY_SUPPLIER_BUT_SA_GAS, "sa_gas"])
+
+
+def test_several_formulas_whose_rows_are_all_filtered_away_answer_no_series(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    body = {"group_by": ["carrier"], "filter": _filter(("carrier", "in", ["coal"]))}
+
+    # Act
+    alone = _answer(inputs, {"expression": _EVERY_CAPITAL_COST, **body})
+    together = _answer(inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.p_nom"], **body})
+
+    # Assert
+    assert alone["series"] == []
+    assert together["series"] == []
+    assert [column["series"] for column in together["columns"]] == [[], []]

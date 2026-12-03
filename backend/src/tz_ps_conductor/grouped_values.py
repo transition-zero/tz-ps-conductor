@@ -182,7 +182,10 @@ def build_shared_groups(
 def _build_series_over(
     labels: Sequence[Sequence[str | None]], rests: Sequence[tuple[int, ...]], answer: Groups
 ) -> tuple[GroupedSeries, ...]:
-    """One formula's values by the labels of their groups, read back in the shared order."""
+    """One formula's values by the labels of their groups, read back in the shared order.
+    No series where no formula holds a group, as one formula alone answers."""
+    if not labels[0]:
+        return ()
     values = {
         (answer.keys[0].values[along], *(answer.keys[1].values[code] for code in series.groups)): (
             value

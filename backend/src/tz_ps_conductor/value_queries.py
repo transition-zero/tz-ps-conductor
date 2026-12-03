@@ -194,9 +194,8 @@ def _read_one_formula(
     if query.filter is not None:
         kept = _read_kept_names(query.filter, values, framework)
         expression = _build_filtered_expression(expression, query.filter.component_type, kept)
-    expression, ignored_page_keys = _build_paged_expression(
-        expression, query.page_conditions, values, framework
-    )
+    page = _Page(query.page_conditions, values, framework)
+    expression = _build_paged_expression(expression, page)
     is_solved = values.is_solved
     if not is_solved and _has_result_read(expression, values, framework):
         raise NetworkNotSolvedError(
@@ -207,6 +206,8 @@ def _read_one_formula(
         )
     if not is_solved:
         values = values.build_without_results()
+    if query.page_conditions:
+        values = values.build_narrowed(page.read_kept_names)
     selection = _find_selection(expression)
     measure = _find_plain_measure(expression, query, selection, record, shape, values.framework)
     if measure is None:
@@ -244,7 +245,7 @@ def _read_one_formula(
         time=groups.time,
         keys=groups.keys,
         series=groups.series,
-        ignored_page_keys=ignored_page_keys,
+        ignored_page_keys=page.list_ignored_keys(),
     )
 
 
@@ -429,25 +430,43 @@ def _read_names_the_page_keeps(
     return (frozenset[str].intersection(*matched) if matched else None), ignored
 
 
-def _build_paged_expression(
-    expression: Expression,
-    conditions: Sequence[FilterCondition],
-    values: VersionValues,
-    framework: str,
-) -> tuple[Expression, tuple[str, ...]]:
-    """The formula with each type it reads narrowed to what the page conditions keep, and
-    the keys left out for at least one of those types, sorted. A formula that reads no
-    component leaves out every key."""
-    read = tuple(
-        dict.fromkeys(reference.component_type for reference in iterate_references(expression))
-    )
-    ignored = set() if read else {condition.key for condition in conditions}
+class _Page:
+    """A query's page conditions, read for each component type as the formula reaches it:
+    a type a reference names, and a type a measure called with no selection holds a value
+    for, which only its read can say."""
+
+    def __init__(
+        self, conditions: Sequence[FilterCondition], values: VersionValues, framework: str
+    ) -> None:
+        self._conditions = conditions
+        self._values = values
+        self._framework = framework
+        self._kept: dict[str, frozenset[str] | None] = {}
+        self._ignored: set[str] = set()
+
+    def read_kept_names(self, component_type: str) -> frozenset[str] | None:
+        """None keeps the type whole: it holds none of the keys."""
+        if component_type not in self._kept:
+            kept, left_out = _read_names_the_page_keeps(
+                component_type, self._conditions, self._values, self._framework
+            )
+            self._kept[component_type] = kept
+            self._ignored |= left_out
+        return self._kept[component_type]
+
+    def list_ignored_keys(self) -> tuple[str, ...]:
+        """Call once the formula is worked out. Every key, where it read no component."""
+        ignored = self._ignored if self._kept else {held.key for held in self._conditions}
+        return tuple(sorted(ignored))
+
+
+def _build_paged_expression(expression: Expression, page: _Page) -> Expression:
+    read = dict.fromkeys(reference.component_type for reference in iterate_references(expression))
     for component_type in read:
-        kept, left_out = _read_names_the_page_keeps(component_type, conditions, values, framework)
-        ignored |= left_out
+        kept = page.read_kept_names(component_type)
         if kept is not None:
             expression = _build_with_filter(expression, component_type, _build_name_filter(kept))
-    return expression, tuple(sorted(ignored))
+    return expression
 
 
 def _is_one_number(held: Sequence[str | None]) -> bool:

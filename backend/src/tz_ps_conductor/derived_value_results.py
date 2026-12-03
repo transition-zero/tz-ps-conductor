@@ -116,6 +116,37 @@ class VersionValues:
         hidden._hides_results = True
         return hidden
 
+    def build_narrowed(
+        self, read_kept_names: Callable[[str], frozenset[str] | None]
+    ) -> VersionValues:
+        """These values with a measure that names no component narrowed type by type.
+
+        ``read_kept_names`` answers the components of one type to keep, or None to keep the
+        type whole, and is asked only for a type that holds a value of the measure. A read
+        that names its components is left as it is: its selection already says which.
+        """
+        narrowed = copy(self)
+        read = self._read_run_values
+
+        def read_narrowed(query: RunValuesQuery) -> RunValueTable:
+            if COMPONENT_KEY in query.filters:
+                return read(query)
+            by_type = replace(query, group_by=(COMPONENT_TYPE_KEY,), is_over_time=False)
+            held = [str(group.group[0]) for group in read(by_type).groups]
+            tables = [
+                read(
+                    replace(query, filters=_build_type_filters(query, kind, read_kept_names(kind)))
+                )
+                for kind in dict.fromkeys(held)
+            ]
+            if not tables:
+                return read(query)
+            groups = tuple(group for table in tables for group in table.groups)
+            return replace(tables[0], groups=groups)
+
+        narrowed._read_run_values = read_narrowed
+        return narrowed
+
     def has_network(self) -> bool:
         return self._lookup.has_network()
 
@@ -219,6 +250,13 @@ class VersionValues:
             values[row] = group.total if group.values is None else group.values
             is_held[row] = True
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
+
+
+def _build_type_filters(
+    query: RunValuesQuery, component_type: str, kept: frozenset[str] | None
+) -> dict[str, frozenset[str]]:
+    filters = {**query.filters, COMPONENT_TYPE_KEY: frozenset({component_type})}
+    return filters if kept is None else {**filters, COMPONENT_KEY: kept}
 
 
 def build_version_values(
