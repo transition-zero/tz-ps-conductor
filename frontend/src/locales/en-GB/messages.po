@@ -493,6 +493,11 @@ msgstr "{0} of {1}"
 msgid "{0} of {1} set"
 msgstr "{0} of {1} set"
 
+#. placeholder {0}: i18n.number(kept)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{0} of {count, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{0} of {count, plural, one {# snapshot} other {# snapshots}}"
+
 #. placeholder {0}: field.name
 #: src/features/series/series-hover-card.tsx
 msgid "{0} of {name}"
@@ -893,10 +898,6 @@ msgstr "{count, plural, one {hour} other {hours}}"
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
 msgstr "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
-
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "{count, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
-msgstr "{count, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
 
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {minute} other {minutes}}"
@@ -1749,6 +1750,10 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 #: src/features/series/import-sheet-dialog.tsx
 msgid "{skipped, plural, one {# column not imported} other {# columns not imported}}"
 msgstr "{skipped, plural, one {# column not imported} other {# columns not imported}}"
+
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{skipped, plural, one {⋯ # more row} other {⋯ # more rows}}"
+msgstr "{skipped, plural, one {⋯ # more row} other {⋯ # more rows}}"
 
 #: src/features/networks/imported-tile.tsx
 #: src/features/visualisation/run-summary.tsx
@@ -4266,6 +4271,7 @@ msgstr "Empty text"
 
 #: src/features/history/compare-table.tsx
 #: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "End"
 msgstr "End"
 
@@ -4275,8 +4281,8 @@ msgstr "End of the time window"
 
 #. placeholder {0}: shown(to ?? 0)
 #: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Ends {0}."
-msgstr "Ends {0}."
+msgid "Ends {0}"
+msgstr "Ends {0}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
@@ -4606,12 +4612,6 @@ msgstr "Finer than the timesteps"
 #: src/features/solve/run-timeline.tsx
 msgid "Finished"
 msgstr "Finished"
-
-#. placeholder {0}: i18n.number(PREVIEW_ROWS)
-#. placeholder {1}: i18n.number(total)
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "First {0} of {1} rows"
-msgstr "First {0} of {1} rows"
 
 #: src/features/networks/network-facts.tsx
 msgid "First snapshot"
@@ -5179,16 +5179,6 @@ msgstr "Keep the old name of {entryName}"
 #: src/features/networks/import-tray-row.tsx
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
-
-#. placeholder {0}: i18n.number(kept)
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {count, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {count, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
-
-#. placeholder {0}: i18n.number(kept)
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {count, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {count, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
 
 #. placeholder {0}: describeWeighting(weightings[each] ?? [])
 #: src/features/networks/edit-weightings-dialog.tsx
@@ -7279,10 +7269,6 @@ msgstr "Saved view {name}"
 msgid "Saved views"
 msgstr "Saved views"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Saves a new version. The network will need to be run again."
-msgstr "Saves a new version. The network will need to be run again."
-
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Saving components"
@@ -9039,6 +9025,7 @@ msgid "Untick"
 msgstr "Untick"
 
 #: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "until"
 msgstr "until"
 
@@ -9046,10 +9033,6 @@ msgstr "until"
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
 msgstr "Until"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "until a date"
-msgstr "until a date"
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -9092,10 +9075,6 @@ msgstr "Use {suggestion}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "Use a length"
-msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)

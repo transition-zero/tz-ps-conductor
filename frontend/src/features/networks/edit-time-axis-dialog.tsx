@@ -178,7 +178,7 @@ export function EditTimeAxisDialog({
 				if (next || !submitting) onOpenChange(next);
 			}}
 		>
-			<DialogContent className="sm:max-w-130" showCloseButton={!submitting}>
+			<DialogContent className="sm:max-w-140" showCloseButton={!submitting}>
 				<EditTimeAxis
 					network={network}
 					onSubmittingChange={setSubmitting}
@@ -300,9 +300,7 @@ function EditTimeAxis({
 			) : inTheWay !== undefined ? (
 				<>
 					<SeriesInTheWay series={inTheWay} total={total} />
-					{timesteps.length > 0 && (
-						<SliceForm key={version} {...formProps} seriesTotal={total} />
-					)}
+					{timesteps.length > 0 && <SliceForm key={version} {...formProps} />}
 				</>
 			) : (
 				<ReplaceForm
@@ -341,10 +339,10 @@ function SeriesInTheWay({
 				<TriangleAlert className="size-4 shrink-0 text-warning" />
 				{t`Input series are present, so time axis can only be sliced.`}
 			</p>
-			<div className="flex items-end justify-between gap-3 ps-6.5">
+			<div className="grid gap-0.5 ps-6.5">
 				<ul
 					aria-label={t`Series in the way`}
-					className="m-0 grid min-w-0 list-disc gap-0.5 ps-4"
+					className="m-0 grid min-w-0 list-disc gap-0.5 ps-4 text-xs"
 				>
 					{series.slice(0, LISTED).map(({ type, component, attribute }) => (
 						<li key={`${type}.${component}.${attribute}`}>
@@ -356,7 +354,7 @@ function SeriesInTheWay({
 					))}
 				</ul>
 				{more > 0 && (
-					<span className="shrink-0 text-foreground-secondary">
+					<span className="ps-4 text-xs text-foreground-secondary">
 						{t`+${i18n.number(more)} more`}
 					</span>
 				)}
@@ -467,9 +465,6 @@ function ReplaceForm({
 					/>
 				)}
 			</form.Field>
-			<p className="text-foreground-secondary">
-				{t`Saves a new version. The network will need to be run again.`}
-			</p>
 			<Footer
 				submitting={submitting}
 				disabled={timeAxisProblem(axis) !== undefined || unchanged || reloading}
@@ -519,12 +514,11 @@ function SliceForm({
 	network,
 	version,
 	timesteps,
-	seriesTotal,
 	onRefused,
 	reloading,
 	onSubmittingChange,
 	onDone,
-}: FormProps & { seriesTotal: number }) {
+}: FormProps) {
 	const { t, i18n } = useLingui();
 	const queryClient = useQueryClient();
 	const slice = useSliceNetworkTimesteps({
@@ -746,7 +740,14 @@ function SliceForm({
 					<SliceStrip labels={labels} times={times} flat={flat} />
 				</ChartStoreContext>
 				<div className="flex items-start gap-3">
-					{picker("from", t`From`, fromError)}
+					<div className="grid min-w-0 flex-1 gap-1.5">
+						{picker("from", t`From`, fromError)}
+						{kept !== undefined && (
+							<span className="text-xs text-foreground-secondary">
+								{t`${i18n.number(kept)} of ${plural(count, { one: "# snapshot", other: "# snapshots" })}`}
+							</span>
+						)}
+					</div>
 					<div className="grid gap-1.5">
 						<Label htmlFor="slice-end">{t`End`}</Label>
 						<Choice<Connector>
@@ -796,33 +797,24 @@ function SliceForm({
 									onChange={(unit) => form.setFieldValue("unit", unit)}
 								/>
 							</div>
-							{lengthError !== undefined && (
+							{lengthError !== undefined ? (
 								<span
 									id="slice-length-error"
 									className="text-xs text-destructive"
 								>
 									{lengthError}
 								</span>
+							) : (
+								kept !== undefined && (
+									<span className="text-end text-xs text-foreground-secondary">
+										{t`Ends ${shown(to ?? 0)}`}
+									</span>
+								)
 							)}
 						</div>
 					)}
 				</div>
 			</fieldset>
-			{kept !== undefined && (
-				<div className="grid gap-1 text-foreground-secondary">
-					<p>{t`Ends ${shown(to ?? 0)}.`}</p>
-					<p>
-						{kept === count
-							? t`${plural(count, {
-									one: "Keeps the only snapshot.",
-									other: "Keeps all # snapshots. Choose a shorter range.",
-								})}`
-							: seriesTotal === 1
-								? t`Keeps ${i18n.number(kept)} of ${plural(count, { one: "# snapshot", other: "# snapshots" })} and cuts the series to match, in one version. The network will need to be run again.`
-								: t`Keeps ${i18n.number(kept)} of ${plural(count, { one: "# snapshot", other: "# snapshots" })} and cuts ${plural(seriesTotal, { one: "the # series", other: "all # series" })} to match, in one version. The network will need to be run again.`}
-					</p>
-				</div>
-			)}
 			{unkeepable !== undefined && (
 				<p className="text-destructive">
 					{unkeepable === ""

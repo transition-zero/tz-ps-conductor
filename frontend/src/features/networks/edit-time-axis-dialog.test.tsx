@@ -262,11 +262,7 @@ test("Snapshots opens Edit time axis on the current axis, with Save off until it
 	expect(
 		await dialog.findByText(/2019-01-01 00:00 to 2019-01-01 23:00/),
 	).toBeInTheDocument();
-	expect(
-		dialog.getByText(
-			"Saves a new version. The network will need to be run again.",
-		),
-	).toBeInTheDocument();
+	expect(dialog.queryByText(/^Saves a new version/)).toBeNull();
 	expect(
 		await dialog.findByRole("button", { name: "Save time axis" }),
 	).toBeDisabled();
@@ -383,9 +379,8 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
 	expect(dialog.getByLabelText("From")).toHaveValue("2019-01-01 00:00");
 	expect(dialog.getByLabelText("Until")).toHaveValue("2019-01-01 23:00");
-	expect(
-		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
-	).toBeInTheDocument();
+	expect(dialog.getByText("24 of 24 snapshots")).toBeInTheDocument();
+	expect(dialog.queryByText(/^Ends /)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 
 	// Act
@@ -393,11 +388,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	await typeLabel(user, to, "2019-01-01 11:00");
 
 	// Assert
-	expect(
-		dialog.getByText(
-			"Keeps 12 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
-		),
-	).toBeInTheDocument();
+	expect(dialog.getByText("12 of 24 snapshots")).toBeInTheDocument();
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
@@ -461,28 +452,6 @@ test.each([
 		);
 	},
 );
-
-test("one series held is cut in the singular", async () => {
-	// Arrange
-	series = held(1);
-	const { user, dialog } = await openDialog();
-
-	// Act
-	const from = dialog.getByLabelText("From");
-	await typeLabel(user, from, "2019-01-01 12:00");
-
-	// Assert
-	expect(
-		await dialog.findByText(
-			"Input series are present, so time axis can only be sliced.",
-		),
-	).toBeInTheDocument();
-	expect(
-		dialog.getByText(
-			"Keeps 12 of 24 snapshots and cuts the series to match, in one version. The network will need to be run again.",
-		),
-	).toBeInTheDocument();
-});
 
 test("a range that ends before it starts, or names a label off the axis, is refused before it is sent", async () => {
 	// Arrange
@@ -784,9 +753,7 @@ test("labels that read as the same time are told apart, and Slice keeps each exa
 	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
 
 	// Assert
-	expect(
-		await dialog.findByText("Keeps all 4 snapshots. Choose a shorter range."),
-	).toBeInTheDocument();
+	expect(await dialog.findByText("4 of 4 snapshots")).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 
 	// Act
@@ -859,9 +826,7 @@ test("one snapshot with series held cannot be sliced, and says only what it keep
 	const { dialog } = await openDialog(/^Snapshots 1 snapshot/);
 
 	// Assert
-	expect(
-		await dialog.findByText("Keeps the only snapshot."),
-	).toBeInTheDocument();
+	expect(await dialog.findByText("1 of 1 snapshot")).toBeInTheDocument();
 	expect(dialog.queryByText(/Choose a shorter range/)).toBeNull();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
@@ -962,9 +927,7 @@ test("a stored label with spaces at either end keeps its own place in the range"
 
 	// Assert
 	expect(dialog.getByLabelText("From")).toHaveValue(" peak");
-	expect(
-		await dialog.findByText("Keeps all 3 snapshots. Choose a shorter range."),
-	).toBeInTheDocument();
+	expect(await dialog.findByText("3 of 3 snapshots")).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
 
@@ -1363,11 +1326,7 @@ test("Slice's From and To are pickers that filter the axis as typed and set the 
 	// Assert
 	expect(from).toHaveValue("2019-01-01 05:00");
 	expect(to).toHaveValue("2019-01-01 10:00");
-	expect(
-		dialog.getByText(
-			"Keeps 6 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
-		),
-	).toBeInTheDocument();
+	expect(dialog.getByText("6 of 24 snapshots")).toBeInTheDocument();
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
@@ -1792,12 +1751,8 @@ test("Slice's end is until a snapshot or for a length from From, and the line sa
 	await sliceFor(user, dialog, "6", /^hours?$/);
 
 	// Assert
-	expect(dialog.getByText("Ends 2019-01-01 05:00.")).toBeInTheDocument();
-	expect(
-		dialog.getByText(
-			"Keeps 6 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
-		),
-	).toBeInTheDocument();
+	expect(dialog.getByText("Ends 2019-01-01 05:00")).toBeInTheDocument();
+	expect(dialog.getByText("6 of 24 snapshots")).toBeInTheDocument();
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
@@ -1843,10 +1798,8 @@ test("a for length past the last snapshot stops at it", async () => {
 	await sliceFor(user, dialog, "2", /^days?$/);
 
 	// Assert
-	expect(dialog.getByText("Ends 2019-01-01 23:00.")).toBeInTheDocument();
-	expect(
-		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
-	).toBeInTheDocument();
+	expect(dialog.getByText("Ends 2019-01-01 23:00")).toBeInTheDocument();
+	expect(dialog.getByText("24 of 24 snapshots")).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
 
@@ -1893,7 +1846,7 @@ test("for a month follows the calendar", async () => {
 	await sliceFor(user, dialog, "1", /^months?$/);
 
 	// Assert
-	expect(dialog.getByText("Ends 2019-01-31 00:00.")).toBeInTheDocument();
+	expect(dialog.getByText("Ends 2019-01-31 00:00")).toBeInTheDocument();
 });
 
 test("the strip moves with the fields, and a drag on it picks an until end", async () => {

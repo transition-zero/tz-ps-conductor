@@ -823,6 +823,12 @@ test("a blank network reads Snapshots Not set, and has no First, Last or Weighti
 
 	// Assert
 	expect(await fact("Snapshots")).toHaveTextContent("Snapshots Not set");
+	const notSet = within((await fact("Snapshots")) as HTMLElement).getByText(
+		"Not set",
+	);
+	expect(notSet.closest(".text-brand, .text-muted-foreground")).toHaveClass(
+		"text-brand",
+	);
 	expect(await fact("First snapshot")).toBeUndefined();
 	expect(await fact("Last snapshot")).toBeUndefined();
 	expect(await fact("Weightings")).toBeUndefined();
