@@ -39,6 +39,16 @@ export function invalidatePath(queryClient: QueryClient, path: string) {
 	return queryClient.invalidateQueries({ predicate: underPath(path) });
 }
 
+/**
+ * Resets every read under `path`, a mounted one included, so a network made under a
+ * reused name reads nothing of the deleted one's. `removePath` spares a mounted read,
+ * and `invalidatePath` does not refetch a `staleTime: "static"` one.
+ */
+export function resetPath(queryClient: QueryClient, path: string) {
+	recordInvalidatedUnder(queryClient, path);
+	return queryClient.resetQueries({ predicate: underPath(path) });
+}
+
 export function invalidateUnder(queryClient: QueryClient, path: string) {
 	recordInvalidatedUnder(queryClient, path);
 	return queryClient.invalidateQueries({

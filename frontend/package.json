@@ -88,6 +88,7 @@
     "lighthouse": "^13.6.0",
     "msw": "^3.0.8",
     "puppeteer-core": "^25.19.0",
+    "rollup-plugin-license": "^3.7.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.0",
     "vitest": "^5.1.2"

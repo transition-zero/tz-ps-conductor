@@ -66,7 +66,7 @@ Feature: Copying a network under a new name
     Then the run succeeded
     When network "baseline" of "acme" is copied as "scenario-a"
     Then the API answers 201
-    And the network reports status "not_run" and no metadata
+    And the network reports status "not_run" and no metadata from a solve
     When the results of network "scenario-a" of "acme" are fetched
     Then the API answers 409
     And the problem is a "network-not-solved"

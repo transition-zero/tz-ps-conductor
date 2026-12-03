@@ -12,6 +12,9 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
+import { useChartLists } from "@/features/visualisation/use-chart-lists";
+import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import {
 	act,
 	fireEvent,
@@ -477,6 +480,65 @@ test("ticking three and deleting them removes all three at once, and the pager's
 	release();
 	await waitFor(() => expect(rowNames()).toHaveLength(50));
 	expect(screen.getByText("1–50 of 117")).toBeVisible();
+});
+
+const anyDraft = { baseVersion: "v1", entries: [], series: {} };
+
+test("deleting a network forgets its draft and charts, and an untouched neighbour keeps its own", async () => {
+	// Arrange
+	for (const name of ["n001", "n002"])
+		storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", name), anyDraft);
+	useChartLists.setState({ lists: { gb: { n001: [], n002: [] } } });
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	await tickRow("n001");
+
+	// Act
+	await confirmDelete(1);
+
+	// Assert
+	await screen.findByText("Deleted 1 network");
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n001")),
+	).toBeUndefined();
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n002")),
+	).toBeDefined();
+	expect(useChartLists.getState().lists).toEqual({ gb: { n002: [] } });
+});
+
+test("a network already gone counts as deleted, with no error, and its draft goes, but only the one the server deleted is sent", async () => {
+	// Arrange
+	const track = startUserpilot();
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n003"), anyDraft);
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			networks = networks.filter((n) => n.name !== params.name);
+			if (params.name === "n003") throw problem(404, "No such network.");
+		}),
+	);
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(2);
+
+	// Assert
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(screen.queryByText(/Could not delete/)).toBeNull();
+	await waitFor(() => expect(rowNames()).not.toContain("gb/n003"));
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "n003")),
+	).toBeUndefined();
+	expect(track).toHaveBeenCalledWith("networks_deleted", { count: 1 });
 });
 
 test("a new sort while a delete is in flight does not bring the deleted row back", async () => {

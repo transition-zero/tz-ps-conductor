@@ -64,6 +64,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
+    build_aggregates_path,
     build_network_record_path_from_segments,
     build_series_directory,
 )
@@ -86,12 +87,13 @@ Windows every read takes the commit."""
 
 @dataclass(frozen=True)
 class MirroredSeries:
-    """The mirror's document and parquet, and the publish marker that proved the two held
-    one commit. The two segments are encoded, as ``_paths`` spells them, never a project
-    name and a network name."""
+    """The mirror's document, parquet and stored aggregates file, and the publish marker
+    that proved they held one commit. The two segments are encoded, as ``_paths`` spells
+    them, never a project name and a network name."""
 
     document: dict[str, Any]
     stored: StoredSeries
+    aggregates: Path
     root: Path
     project_segment: str
     name_segment: str
@@ -176,10 +178,19 @@ def _build_mirrored_series(
     if payload is None or _find_mtime(path) != published.mtime_ns:
         return None
     document = payload.get(_NETWORK_KEY)
-    stored = _build_stored_series(path, payload, limits)
+    series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
+    stored = StoredSeries(build_series_directory(path, series_name), limits)
     if not isinstance(document, dict) or not _holds_every_partition_of(stored, document, published):
         return None
-    return MirroredSeries(document, stored, root, project_segment, name_segment, published)
+    return MirroredSeries(
+        document,
+        stored,
+        build_aggregates_path(path, series_name),
+        root,
+        project_segment,
+        name_segment,
+        published,
+    )
 
 
 def holds_every_partition_named(stored: StoredSeries, document: dict[str, Any]) -> bool:
@@ -246,9 +257,3 @@ def _find_mtime(path: Path) -> int | None:
         return int(path.stat().st_mtime_ns)
     except OSError:
         return None
-
-
-def _build_stored_series(path: Path, payload: dict[str, Any], limits: DuckdbLimits) -> StoredSeries:
-    return StoredSeries(
-        build_series_directory(path, str(payload.get(SERIES_KEY, SERIES_DIRECTORY))), limits
-    )

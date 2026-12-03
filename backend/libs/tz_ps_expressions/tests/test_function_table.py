@@ -4,12 +4,12 @@ import json
 from typing import Any
 
 import pytest
+from tz_ps_expressions import _functions as functions
 from tz_ps_expressions import (
-    ConstraintCheckError,
     build_derived_shape,
     parse_derived_value,
 )
-from tz_ps_expressions import _functions as functions
+from tz_ps_models import ConstraintCheckError
 from tz_ps_models.expressions import (
     Quantity,
     Selection,

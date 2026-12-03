@@ -234,13 +234,46 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
-def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
+def test_the_manifest_declares_the_licence_and_its_files() -> None:
     # Act
     project = _committed()["project"]
 
     # Assert
-    assert project["license"] == "Apache-2.0"
-    assert project["license-files"] == ["LICENSE", "NOTICE"]
+    assert project["license"] == "Apache-2.0 AND MIT"
+    assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def test_the_image_build_copies_every_licence_file() -> None:
+    # No CI job builds the Dockerfile, so a licence file it does not copy fails only there.
+    dockerfile = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    wheel_stage = dockerfile.partition(" AS wheel\n")[2].partition("\nFROM ")[0]
+
+    # Act
+    copied = {
+        source
+        for line in wheel_stage.splitlines()
+        if line.startswith("COPY ") and "--from" not in line
+        for source in line.split()[1:-1]
+    }
+
+    # Assert
+    assert set(gen.LICENCE_FILES) <= copied
+
+
+def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    mit = (destination / "LICENSES" / "MIT.txt").read_text(encoding="utf-8")
+    assert "Copyright (c) 2015-2026 PyPSA contributors" in mit
+    assert "The above copyright notice and this permission notice shall be included" in mit
+    notice = (destination / "NOTICE").read_text(encoding="utf-8")
+    assert "PyPSA v1.4.0" in notice
+    assert "Copyright since 2013 Calliope contributors listed in AUTHORS" in notice
 
 
 def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:
