@@ -2247,6 +2247,55 @@ test("a text card is as tall as its heading and note: no top or bottom handle, a
 	).toBeNull();
 });
 
+test("a text card spans the whole rows its heading and note take, measured again as they change", async () => {
+	// Arrange
+	let tall = 130;
+	const stubbed = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			// The frame measures the unstyled box around its content.
+			return this.className === "" &&
+				this.querySelector('section[aria-label="Context"]')
+				? tall
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", stubbed);
+	});
+	serve([
+		{
+			kind: "text",
+			id: "context",
+			cols: 6,
+			rows: 9,
+			heading: "Context",
+			note: "One line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Context")) as HTMLElement;
+
+	// Assert
+	// 130px and a gap fill three 44px rows and their gaps: (130 + 16) / 60, rounded up.
+	expect(slot.style.gridRow).toBe(spans(3));
+
+	// Act
+	tall = 200;
+	act(() => {
+		for (const { callback, target } of resizers)
+			if (slot.contains(target))
+				callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+	});
+
+	// Assert
+	expect(slot.style.gridRow).toBe(spans(4));
+});
+
 test("a right-click on a text card opens its menu, with no height items", async () => {
 	// Arrange
 	serve([

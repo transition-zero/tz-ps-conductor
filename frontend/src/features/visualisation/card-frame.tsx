@@ -15,6 +15,7 @@ import { CARD_GAP, CARD_ROW } from "@/features/visualisation/constants";
 import {
 	cardHeight,
 	cardWidth,
+	rowsFor,
 	widthName,
 } from "@/features/visualisation/grid";
 import {
@@ -82,7 +83,10 @@ export interface CardFrameProps {
 	onResize: (cols: ChartCardCols, rows: number) => void;
 	/** Double-clicking the bottom edge. */
 	onFit?: () => void;
-	/** The card is as tall as its content: it keeps no height and has no top or bottom handle. */
+	/**
+	 * The card is as tall as its content, in whole rows: its own rows are not read, and it
+	 * has no top or bottom handle.
+	 */
 	fitHeight?: boolean;
 	children: (handleRef: Ref<HTMLElement>) => ReactNode;
 }
@@ -132,6 +136,17 @@ export function CardFrame({
 	// The size the content is laid out at while the card is resized: the card's, once it is
 	// a step away from the last one or the pointer rests. Between, the card clips it.
 	const [laid, setLaid] = useState<{ width: number; height: number }>();
+	const [body, setBody] = useState<HTMLDivElement | null>(null);
+	const [measured, setMeasured] = useState<number>();
+	useLayoutEffect(() => {
+		if (!fitHeight || body === null) return;
+		const measure = () => setMeasured(body.offsetHeight || undefined);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(body);
+		return () => observer.disconnect();
+	}, [fitHeight, body]);
+	const spanned = fitHeight && measured ? rowsFor(measured, 1) : rows;
 	const liveWidth = resize?.width;
 	const liveHeight = resize?.height;
 	useLayoutEffect(() => {
@@ -157,7 +172,7 @@ export function CardFrame({
 			data-cols={cols}
 			data-rows={rows}
 			className="group/frame relative min-w-0"
-			style={{ gridColumn: `span ${drawn}`, gridRow: `span ${rows}` }}
+			style={{ gridColumn: `span ${drawn}`, gridRow: `span ${spanned}` }}
 		>
 			{/* The card follows the pointer above its place, so the others move only on release. */}
 			<div
@@ -183,7 +198,10 @@ export function CardFrame({
 					)}
 				>
 					<div
-						className={resize && !fitHeight ? "absolute" : "size-full"}
+						ref={fitHeight ? setBody : undefined}
+						className={
+							fitHeight ? undefined : resize ? "absolute" : "size-full"
+						}
 						style={
 							resize && !fitHeight && laid ? { ...anchor, ...laid } : undefined
 						}
