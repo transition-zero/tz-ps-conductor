@@ -1574,7 +1574,7 @@ test("the header names a statistic's own type before its answer arrives", async 
 	await act(async () => release());
 });
 
-test("a chart with no x axis colours by its first key rather than laying it along the axis, and its table holds one row", async () => {
+test("a chart with no x axis colours by its first key rather than laying it along the axis", async () => {
 	// Arrange
 	const expression = "Generator.p_nom";
 	respond = (body) =>
@@ -1614,25 +1614,6 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 	expect(
 		within(chart).getByRole("button", { name: "gas", pressed: true }),
 	).toBeTruthy();
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show data" }),
-	);
-	const table = await within(chart).findByRole("grid");
-	await within(table).findAllByRole("gridcell");
-	expect(
-		within(table)
-			.getAllByRole("columnheader")
-			.map((header) => header.textContent?.trim()),
-	).toEqual(["gas", "wind"]);
-	const rows = within(table)
-		.getAllByRole("row")
-		.filter((row) => within(row).queryAllByRole("gridcell").length > 0);
-	expect(rows).toHaveLength(1);
-	expect(
-		within(rows[0] as HTMLElement)
-			.getAllByRole("gridcell")
-			.map((cell) => cell.textContent),
-	).toEqual(["5", "7"]);
 });
 
 test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
@@ -4411,7 +4392,7 @@ test("in full view Clear filters gives the focus to the card's first button", as
 	// Assert
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
-			within(full).getByRole("button", { name: "Show data" }),
+			within(full).getByRole("button", { name: "Export" }),
 		),
 	);
 });
@@ -4670,21 +4651,6 @@ test("a formula reduced over its components never says none match", async () => 
 	expect(
 		within(filtered).queryByRole("button", { name: "Clear filters" }),
 	).toBeNull();
-});
-
-test("Too much data in Show data gives the chart face's advice", async () => {
-	// Arrange
-	tooLarge();
-	await renderWithRouter({ initialLocation: PAGE });
-	const big = await card("Installed capacity by carrier");
-
-	// Act
-	await userEvent.click(within(big).getByRole("button", { name: "Show data" }));
-
-	// Assert
-	expect(await within(big).findByRole("alert")).toHaveTextContent(
-		"Narrow it with a filter.",
-	);
 });
 
 test("a zoom on a filtered chart whose window holds no rows keeps the chart and Reset zoom", async () => {
