@@ -23,8 +23,9 @@ from tz_ps_conductor.errors import (
 
 MAXIMUM_VIEWS = 12
 MAXIMUM_VIEW_BYTES = 256 * 1024
-_UNSAVED = "unsaved"
-"""The revision of a view a change adds, which the warehouse replaces as it stores."""
+_UNSAVED = "0" * len(uuid4().hex)
+"""The revision of a view a change adds, which the warehouse replaces as it stores. As
+wide as a stored revision, so a new view is measured at the size it is stored at."""
 
 
 class NetworkViews:

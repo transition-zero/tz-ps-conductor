@@ -510,6 +510,35 @@ def test_a_view_just_under_256_kib_as_stored_is_saved(network: TestClient) -> No
     assert created.status_code == 201, created.text
 
 
+def test_a_view_of_exactly_256_kib_as_stored_saves_and_saves_again_unchanged(
+    network: TestClient,
+) -> None:
+    # Arrange
+    body = _body_stored_at(256 * 1024)
+
+    # Act
+    created = post(network, _views_url(), body)
+    resaved = put(network, _view_url(created.json()["id"]), body)
+
+    # Assert
+    assert (created.status_code, resaved.status_code) == (201, 200), resaved.text
+
+
+def test_a_new_view_one_byte_over_256_kib_as_stored_is_too_large(network: TestClient) -> None:
+    # Act
+    answer = post(network, _views_url(), _body_stored_at(256 * 1024 + 1))
+
+    # Assert
+    _assert_problem(answer, 413, "view-too-large")
+
+
+def _body_stored_at(size: int) -> dict[str, Any]:
+    stored_id = "0" * 32
+    empty = View(id=stored_id, revision=stored_id, name="Costs", display={"blob": ""}, panels=())
+    padding = size - len(empty.model_dump_json().encode("utf-8"))
+    return {"name": "Costs", "display": {"blob": "x" * padding}, "panels": []}
+
+
 @pytest.mark.parametrize(
     "body",
     [
