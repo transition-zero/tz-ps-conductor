@@ -14,6 +14,7 @@ import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.m
 import axe from "axe-core";
 import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { AREA_OPACITY } from "@/components/chart";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { OBJECTIVE_CARD } from "@/test/dashboards";
 import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
@@ -237,7 +238,7 @@ test("a formula shows one number with its unit, from one request with no groupin
 	expect(screen.queryByRole("img", { name: "Trend over time" })).toBeNull();
 });
 
-test("a formula with a trend draws a sparkline from a second request, over time at the finest resolution of 60 points or fewer", async () => {
+test("a formula with a trend draws a sparkline over a filled area from a second request, over time at the finest resolution of 60 points or fewer", async () => {
 	// Act
 	renderWithQuery(
 		<MetricCard
@@ -247,9 +248,11 @@ test("a formula with a trend draws a sparkline from a second request, over time 
 	);
 
 	// Assert
-	expect(
-		await screen.findByRole("img", { name: "Trend over time" }),
-	).toBeInTheDocument();
+	const sparkline = await screen.findByRole("img", { name: "Trend over time" });
+	const area = sparkline.querySelector("polygon");
+	expect(area).toHaveAttribute("fill", "currentColor");
+	expect(area).toHaveAttribute("fill-opacity", String(AREA_OPACITY));
+	expect(area?.getAttribute("points")).toMatch(/^0,100 .* 100,100$/);
 	expect(bodies).toHaveLength(2);
 	const trend = bodies.find(({ group_by }) => group_by?.[0] === "time");
 	expect(trend).toMatchObject({

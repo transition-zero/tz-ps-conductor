@@ -6,7 +6,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
-import { timeQuery } from "@/components/chart";
+import { AREA_OPACITY, timeQuery } from "@/components/chart";
 import { FieldHelp } from "@/features/forms/field-help";
 import { metricQuery } from "@/features/visualisation/cards";
 import { TREND_POINTS } from "@/features/visualisation/constants";
@@ -252,10 +252,11 @@ function MetricCardTrend({ values }: { values: readonly (number | null)[] }) {
 	const low = Math.min(...drawn.map(({ value }) => value));
 	const high = Math.max(...drawn.map(({ value }) => value));
 	const last = Math.max(1, values.length - 1);
+	const xs = drawn.map(({ at }) => (at / last) * 100);
 	const points = drawn
 		.map(
-			({ at, value }) =>
-				`${(at / last) * 100},${high === low ? 50 : 95 - ((value - low) / (high - low)) * 90}`,
+			({ value }, index) =>
+				`${xs[index]},${high === low ? 50 : 95 - ((value - low) / (high - low)) * 90}`,
 		)
 		.join(" ");
 	return (
@@ -265,8 +266,14 @@ function MetricCardTrend({ values }: { values: readonly (number | null)[] }) {
 			data-trend
 			viewBox="0 0 100 100"
 			preserveAspectRatio="none"
-			className="-mx-5 mt-auto h-10 shrink-0 text-brand"
+			// A row's height above it keeps the trend 40px tall on a card of three rows.
+			className="-mx-5 mt-11 min-h-10 flex-1 text-brand"
 		>
+			<polygon
+				points={`${xs[0]},100 ${points} ${xs.at(-1)},100`}
+				fill="currentColor"
+				fillOpacity={AREA_OPACITY}
+			/>
 			<polyline
 				points={points}
 				fill="none"
