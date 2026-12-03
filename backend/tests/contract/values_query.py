@@ -882,17 +882,12 @@ def test_a_measure_read_over_time_is_worked_out_under_the_lock(
     assert lock.entered == entered
 
 
-def test_a_compiled_formula_that_runs_out_of_memory_is_worked_out_by_the_engine(
+def test_a_compiled_formula_that_runs_out_of_memory_fails_the_request(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A formula whose two values both vary over time joins them on the component and on
-    the timestep, and a small DuckDB cap stops that join. The engine then answers the
-    formula, under the lock it takes for every grid it builds."""
+    """Storage is the one way a value query is answered, so a formula past the warehouse's
+    DuckDB cap fails rather than reaching a second path."""
     # Arrange
-    request = {"expression": _AVAILABLE, "group_by": ["carrier"]}
-    expected = _answer(inputs, request)
-    lock = _CountedLock()
-    inputs.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
     networks = get_warehouse().networks
 
     def refuse_for_memory(*_: object, **__: object) -> ExpressionAggregate:
@@ -901,11 +896,10 @@ def test_a_compiled_formula_that_runs_out_of_memory_is_worked_out_by_the_engine(
     monkeypatch.setattr(type(networks), "read_expression_aggregate", refuse_for_memory)
 
     # Act
-    answer = _answer(inputs, request)
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
 
     # Assert
-    assert answer == expected
-    assert lock.entered == 1
+    _assert_problem(response, 422, "query-too-large")
 
 
 def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(

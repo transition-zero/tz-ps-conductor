@@ -83,6 +83,7 @@ from tz_ps_conductor.errors import (
     InvalidFormulaError,
     InvalidValueQueryError,
     NetworkNotSolvedError,
+    QueryTooLargeError,
 )
 from tz_ps_conductor.expression_checks import (
     find_attribute_facts,
@@ -193,10 +194,8 @@ def read_grouped_values(
                 groups, component_types, varies_over_time = _calculate_groups(
                     expression, values, query, framework
                 )
-        except AggregateOutOfMemoryError:
-            groups, component_types, varies_over_time = _calculate_groups_in_the_engine(
-                expression, values, query, record, evaluation_lock
-            )
+        except AggregateOutOfMemoryError as refusal:
+            raise _build_out_of_memory(refusal) from refusal
         except ConductorError as refusal:
             # Its traceback's frames hold the grid, which must go before the lock does.
             raise refusal.with_traceback(None)  # noqa: B904
@@ -220,24 +219,13 @@ def read_grouped_values(
     )
 
 
-def _calculate_groups_in_the_engine(
-    expression: Expression,
-    values: VersionValues,
-    query: ValueQuery,
-    record: NetworkRecord,
-    evaluation_lock: AbstractContextManager[object],
-) -> tuple[Groups, tuple[str, ...], bool]:
-    """One compiled formula asked DuckDB for more memory than its cap allows, so the
-    engine answers the formula instead, under the lock and the cell limit every engine
-    read takes. Only a plan storage answers raises that error, and such a plan holds no
-    grid, so this takes the lock no caller of it holds."""
-    validate_cell_count(_calculate_cell_count(expression, values, record))
-    with evaluation_lock:
-        try:
-            return _calculate_groups(expression, values, query, record.framework_name)
-        except ConductorError as refusal:
-            # Its traceback's frames hold the grid, which must go before the lock does.
-            raise refusal.with_traceback(None)  # noqa: B904
+def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeError:
+    """One compiled formula asked DuckDB for more memory than this warehouse's cap allows.
+    Storage is the one way a value query is answered, so the request fails here."""
+    return QueryTooLargeError(
+        "the formula needs more memory than one query may take; narrow it with a "
+        f"selection or a filter ({refusal})"
+    )
 
 
 def _find_aggregate_plan(
