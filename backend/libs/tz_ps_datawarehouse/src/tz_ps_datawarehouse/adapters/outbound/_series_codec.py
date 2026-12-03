@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
 from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
@@ -752,6 +752,8 @@ class SeriesReader(Protocol):
 
     def read_lengths(self) -> dict[SeriesIdentity, int]: ...
 
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]: ...
+
     def read_values(
         self, identities: Sequence[SeriesIdentity]
     ) -> dict[SeriesIdentity, FloatArray]: ...
@@ -769,14 +771,32 @@ class ParquetSeriesReader:
 
     def read_lengths(self) -> dict[SeriesIdentity, int]:
         """Without reading one of the numbers."""
+        return {length.identity: length.rows for length in self._read_series_lengths()}
+
+    def read_incomplete_series(self) -> dict[SeriesIdentity, IncompleteSeries]:
+        """Each series holding a NULL value, with its rows and the rows holding a number.
+
+        A reader of the values skips a NULL row, so such a series comes back shorter than
+        ``read_lengths`` answers. PostgreSQL keeps the NULL in its stored array and reads it
+        as a NaN, so only a caller writing the file layout asks this.
+        """
+        return {
+            length.identity: IncompleteSeries(length.rows, length.values)
+            for length in self._read_series_lengths()
+            if length.values < length.rows
+        }
+
+    def _read_series_lengths(self) -> list[_SeriesLength]:
+        """``count(value)`` counts the rows holding a number, beside the rows themselves."""
         with _open_connection(self.limits, self.parquet) as connection:
             found = connection.execute(
                 f"SELECT {', '.join(_IDENTITY_COLUMNS)}, count(*), "
-                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index) "
+                "count(DISTINCT timestep_index), min(timestep_index), max(timestep_index), "
+                "count(value) "
                 f"FROM read_parquet({encode_sql_literal(SERIES_URL)}) "
                 "GROUP BY ALL"
             ).fetchall()
-        return _build_lengths_or_raise([_parse_series_length(row) for row in found])
+        return _validate_indexes([_parse_series_length(row) for row in found])
 
     def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
         """The numbers of the series that go back into the document, in timestep order."""
@@ -824,9 +844,18 @@ class _SeriesLength:
     identity: SeriesIdentity
     rows: int
     misindexing: str | None
+    values: int = 0
+    """The rows holding a number. Below ``rows`` the series holds a NULL."""
 
 
-def _build_lengths_or_raise(parsed: list[_SeriesLength]) -> dict[SeriesIdentity, int]:
+class IncompleteSeries(NamedTuple):
+    """One series' rows, and the rows of it that hold a number."""
+
+    rows: int
+    values: int
+
+
+def _validate_indexes(parsed: list[_SeriesLength]) -> list[_SeriesLength]:
     """Raises MisindexedSeriesError naming every misindexed series, not only the first."""
     misindexed = [
         MisindexedSeries(length.identity, length.misindexing)
@@ -835,23 +864,24 @@ def _build_lengths_or_raise(parsed: list[_SeriesLength]) -> dict[SeriesIdentity,
     ]
     if misindexed:
         raise MisindexedSeriesError(sorted(misindexed, key=lambda series: series.identity))
-    return {length.identity: length.rows for length in parsed}
+    return parsed
 
 
 def _parse_series_length(row: Sequence[Any]) -> _SeriesLength:
-    component_type, component_name, attribute, rows, distinct, lowest, highest = row
+    component_type, component_name, attribute, rows, distinct, lowest, highest, values = row
     identity = SeriesIdentity(str(component_type), str(component_name), str(attribute))
     # The lowest index needs its own check: -1, 0, 2 holds three rows over three distinct
     # indexes whose highest is 2, so only the lowest tells it apart from a dense series.
     # Compared without int(), which would round 0.5 and 1.5 into a dense 0 and 1.
     if int(distinct) == int(rows) and lowest == 0 and highest == int(rows) - 1:
-        return _SeriesLength(identity, int(rows), None)
+        return _SeriesLength(identity, int(rows), None, int(values))
     return _SeriesLength(
         identity,
         int(rows),
         f"series {attribute!r} of {component_type} {component_name!r} holds {rows} "
         f"row(s) over {distinct} distinct timestep index(es), running {lowest} to "
         f"{highest}; a series must hold 0 to {int(rows) - 1} once each",
+        int(values),
     )
 
 
@@ -867,6 +897,7 @@ def build_version_with_incoming_series(
         else reader.max_inline_length
     )
     lengths = _build_lengths_of_held_components(version_to_write.document, reader.read_lengths())
+    _validate_every_series_is_whole(reader, set(lengths))
     document = _build_document_without_dropped(version_to_write.document, set(lengths))
     claimed = [identity for identity, length in lengths.items() if length > limit]
     inline = _read_whole_values(
@@ -885,6 +916,15 @@ def build_version_with_incoming_series(
             if identity not in lengths
         ],
     )
+
+
+def _validate_every_series_is_whole(reader: SeriesReader, kept: set[SeriesIdentity]) -> None:
+    """The file layout holds a series as its rows alone, so a NULL row would store a length
+    the numbers do not fill. A read of the values catches that for a series going back into
+    the document; this catches it for one going to parquet as well."""
+    incomplete = reader.read_incomplete_series()
+    for identity in sorted(kept & set(incomplete)):
+        raise IncompleteSeriesError(identity, *incomplete[identity])
 
 
 def _read_whole_values(
