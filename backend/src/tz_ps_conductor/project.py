@@ -41,6 +41,7 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResults,
     ExpressionMode,
+    ExtendedFloat,
     FloatArray,
     GroupedValues,
     NetworkDocument,
@@ -794,6 +795,12 @@ class Project:
             ).version_id
         return self.get_network_no_series(name, version_id=version_id)
 
+    def get_results_record(self, name: str) -> NetworkRecord:
+        """The record of the version ``get_results`` answers, with no component loaded.
+        Raises what ``get_results`` raises."""
+        found = self._find_results_info(name, run_id=None, parent_version_id=None)
+        return self.get_network_record(name, version_id=found.version_id)
+
     def copy_network(
         self,
         name: str,
@@ -1388,6 +1395,23 @@ class Project:
         its window keeps the first timestep alone, so this reads one number for each series
         the write touches and loads no network.
         """
+        return self._read_single_value_outputs(
+            name, index, NetworkSeriesRead.read_finite_single_values
+        )
+
+    def read_single_value_outputs_as_stored(
+        self, name: str, index: SeriesIndex
+    ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
+        """``read_single_value_outputs``, with a value that is not a finite number kept, as
+        its ``ExtendedFloat`` spelling."""
+        return self._read_single_value_outputs(name, index, NetworkSeriesRead.read_single_values)
+
+    def _read_single_value_outputs[Value](
+        self,
+        name: str,
+        index: SeriesIndex,
+        read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+    ) -> dict[str, dict[str, dict[str, Value]]]:
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
         wanted = _list_single_value_series(index, spellings)
         if not wanted:
@@ -1404,7 +1428,7 @@ class Project:
             staging_id=None,
             are_outputs=True,
         )
-        return _build_wanted_single_values(read.read_finite_single_values(), wanted)
+        return _build_wanted_single_values(read_values(read), wanted)
 
     def _validate_solved(self, record: NetworkRecord) -> None:
         status = record.version.status
@@ -2039,13 +2063,13 @@ def _list_single_value_series(
     }
 
 
-def _build_wanted_single_values(
-    answered: dict[str, dict[str, dict[str, float]]], wanted: set[_SeriesKey]
-) -> dict[str, dict[str, dict[str, float]]]:
+def _build_wanted_single_values[Value](
+    answered: Mapping[str, Mapping[str, Mapping[str, Value]]], wanted: set[_SeriesKey]
+) -> dict[str, dict[str, dict[str, Value]]]:
     """One staging write names every url token, attribute and component name at once, so
     the window's first value of a longer series reaches ``answered`` too; ``wanted`` is the
     set of series the index named as holding one value."""
-    kept: dict[str, dict[str, dict[str, float]]] = {}
+    kept: dict[str, dict[str, dict[str, Value]]] = {}
     for token, by_attribute in answered.items():
         for attribute, by_component in by_attribute.items():
             found = {
