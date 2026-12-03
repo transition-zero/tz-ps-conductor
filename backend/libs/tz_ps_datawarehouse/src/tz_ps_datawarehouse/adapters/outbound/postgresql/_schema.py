@@ -512,10 +512,12 @@ WORKFLOW_RUNS = Table(
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
     Column("workflow_version_id", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
     # The least-recently-used cache of step outputs: a read moves the use, and the sweep
     # marks the deletion with a write guarded on the use it read.
     Column("outputs_used_at", DateTime(timezone=True), nullable=True),
     Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
         "project",

@@ -375,6 +375,15 @@ class EmptyIdempotencyKeyError(ValueError):
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
 
 
+class IdempotencyKeyTooLongError(ValueError):
+    """Raised by create() for a key the index cannot hold, which no database writes."""
+
+    def __init__(self, held: int, limit: int) -> None:
+        super().__init__(f"idempotency_key holds {held} bytes, and a key holds {limit} at most")
+        self.held = held
+        self.limit = limit
+
+
 class GitNotInstalledError(RuntimeError):
     """Raised at warehouse construction when the `git` binary isn't found."""
 
