@@ -20,9 +20,8 @@ export function createQueryClient() {
 }
 
 /**
- * Reads through `queryClient.query`, and asks once more when something cancels the
- * read. A cache reset cancels a read in flight, and the `CancelledError` that answers
- * it reaches the router as a bare error screen.
+ * A cache reset cancels a read in flight, and TanStack Query answers it with a
+ * `CancelledError` that reaches the router as a bare error screen.
  */
 export async function queryAgainIfCancelled<
 	TQueryFnData,

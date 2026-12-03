@@ -360,11 +360,11 @@ test("an imported network's page opens from the import, without reading the netw
 	await poll();
 
 	// Assert
-	await waitFor(() =>
-		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
-	);
+	expect(
+		await screen.findByRole("navigation", { name: "Network" }),
+	).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
 	expect(reads).toBe(0);
-	expect(screen.queryByText("Something went wrong!")).toBeNull();
 });
 
 test("a finished import forgets what was cached under its name", async () => {

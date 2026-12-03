@@ -249,11 +249,11 @@ test("a created network's page opens from what Create answered, without reading 
 	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
 
 	// Assert
-	await waitFor(() =>
-		expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030"),
-	);
+	expect(
+		await screen.findByRole("navigation", { name: "Network" }),
+	).toBeVisible();
+	expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030");
 	expect(reads).toBe(0);
-	expect(screen.queryByText("Something went wrong!")).toBeNull();
 });
 
 test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {

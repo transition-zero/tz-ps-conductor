@@ -68,11 +68,8 @@ person's approval first,** and states its reason.
 - **`beforeLoad` awaits `queryAgainIfCancelled(queryClient, { ...options, staleTime:
   "static" })` from `@/lib/query-client` for what the page cannot render without,** and
   holds any redirect that depends on data. The rest loads in `loader`, with a
-  `pendingComponent` drawn while it does. A cache reset cancels a read in flight, and
-  TanStack Query answers a cancelled read with a `CancelledError`. No route hook knows
-  that error, so the router draws it as a bare error screen. Use a bare
-  `queryClient.query` only where the hook swallows the failure, as inside
-  `Promise.allSettled`.
+  `pendingComponent` drawn while it does. Use a bare `queryClient.query` only where
+  the hook swallows the failure, as inside `Promise.allSettled`.
 - **A write invalidates what it changed where it lands** (`onSuccess`, a poll that sees
   a run settle) with the SDK's `get…QueryKey`. No per-resource invalidation files.
 - **An API 404 is `isApiNotFound` from `@/lib/errors`:**

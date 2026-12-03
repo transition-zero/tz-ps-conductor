@@ -111,10 +111,13 @@ test("a read a reset cancels is asked again, and answers", async () => {
 	// Arrange
 	const queryClient = createQueryClient();
 	let served = "deleted network's";
+	let asked = 0;
 	const read = queryAgainIfCancelled(queryClient, {
 		queryKey: ["/projects/gb/networks/x"],
-		queryFn: () =>
-			new Promise((resolve) => setTimeout(() => resolve(served), 1)),
+		queryFn: () => {
+			asked += 1;
+			return new Promise((resolve) => setTimeout(() => resolve(served), 1));
+		},
 		staleTime: "static",
 	});
 
@@ -124,6 +127,7 @@ test("a read a reset cancels is asked again, and answers", async () => {
 
 	// Assert
 	expect(await read).toBe("new network's");
+	expect(asked).toBe(2);
 });
 
 test("a read that fails for another reason is not asked again", async () => {

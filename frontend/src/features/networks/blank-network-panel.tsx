@@ -20,7 +20,10 @@ import {
 	timeAxisTimesteps,
 } from "@/features/networks/time-axis/utils";
 import type { NewNetworkFieldsState } from "@/features/networks/use-new-network-fields";
-import { replaceCachedNetwork } from "@/features/networks/utils";
+import {
+	forgetCachedNetwork,
+	seedCachedNetwork,
+} from "@/features/networks/utils";
 import { track } from "@/features/product-tips/track";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { problemOf } from "@/lib/errors";
@@ -87,7 +90,8 @@ export function BlankNetworkPanel({
 				onDone();
 				void refreshLists();
 				// A network deleted under this name in another tab may still be cached here.
-				replaceCachedNetwork(queryClient, created, created);
+				forgetCachedNetwork(queryClient, created);
+				seedCachedNetwork(queryClient, created);
 				void navigate({
 					to: "/projects/$project/networks/$name",
 					params: { project: created.project, name: created.name },

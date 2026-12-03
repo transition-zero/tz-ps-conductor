@@ -27,19 +27,24 @@ import { isApiNotFound, problemOf } from "@/lib/errors";
 import { resetPath } from "@/lib/query-client";
 import { toast } from "@/ui/toast";
 
-/**
- * Drops every read this tab cached for the network at `at`. It then puts `fresh` where
- * the page that opens next reads it. That page waits on no read, so a later reset
- * cannot cancel one. Without a `fresh` network the page reads the network again.
- */
-export function replaceCachedNetwork(
+export function forgetCachedNetwork(
 	queryClient: QueryClient,
 	at: { project: string; name: string },
-	fresh?: Network | null,
 ) {
-	const key = getGetNetworkQueryKey(at.project, at.name);
-	void resetPath(queryClient, key[0]);
-	if (fresh) queryClient.setQueryData(key, fresh);
+	void resetPath(queryClient, getGetNetworkQueryKey(at.project, at.name)[0]);
+}
+
+/**
+ * Puts `network` where the page that opens next reads it, so that page waits on no
+ * read. It must follow `forgetCachedNetwork`, which drops a seed written before it.
+ * Seed only a network read back just now: an import carries the version it wrote, which
+ * a later save leaves behind.
+ */
+export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
+	queryClient.setQueryData(
+		getGetNetworkQueryKey(network.project, network.name),
+		network,
+	);
 }
 
 export function networkOverviewQueryOptions(

@@ -307,16 +307,14 @@ test("a reset of a network's path while the route waits still shows the network"
 	const held = deferred();
 	let waited = false;
 	server.use(
-		http.get("*/projects/:project/networks/:name", async ({ params }) => {
+		getGetNetworkMockHandler(async ({ params }) => {
 			const name = String(params.name);
 			if (name === "fresh" && !waited) {
 				waited = true;
 				asked.settle();
 				await held.promise;
 			}
-			return HttpResponse.json(
-				getGetNetworkResponseMock({ name, version_id: "v2" }),
-			);
+			return getGetNetworkResponseMock({ name, version_id: "v2" });
 		}),
 	);
 	const { router, queryClient } = await renderWithRouter({

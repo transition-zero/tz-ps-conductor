@@ -55,9 +55,10 @@ import {
 	countsOf,
 	fileSizeWords,
 	findImportFormat,
+	forgetCachedNetwork,
 	isFinished,
 	refusesOtherFiles,
-	replaceCachedNetwork,
+	seedCachedNetwork,
 	stemOf,
 } from "@/features/networks/utils";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
@@ -103,7 +104,7 @@ function useImport(id: string) {
 
 function landImported(queryClient: QueryClient, imported: NetworkImport) {
 	// A network deleted under this name, here or elsewhere, may still be cached.
-	replaceCachedNetwork(queryClient, imported, imported.network);
+	forgetCachedNetwork(queryClient, imported);
 	void queryClient.invalidateQueries({
 		queryKey: getListAllNetworksQueryKey(),
 	});
@@ -513,6 +514,8 @@ export function ImportNetworkPanel({
 				onBackground={() => onBackground(importId)}
 				onSucceeded={(imported) => {
 					landImported(queryClient, imported);
+					if (imported.network)
+						seedCachedNetwork(queryClient, imported.network);
 					onDone();
 					void navigate({
 						to: "/projects/$project/networks/$name",
