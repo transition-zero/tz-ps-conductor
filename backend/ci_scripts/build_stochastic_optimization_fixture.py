@@ -1,17 +1,16 @@
 """Rebuild the committed fixture for PyPSA's stochastic-optimization example.
 
 The model sizes solar, wind, gas and lignite generators for a one-node system with a
-constant load, under three gas prices. PyPSA's notebook reads one file from a TU Berlin
-share: a year of hourly load, wind, solar and price series for Germany in 2015.
+constant load, under three gas prices. PyPSA's notebook downloads a year of hourly series
+for Germany. We have no licence to redistribute it, so this writes solar and wind
+capacity factors of our own in the same shape (`synthetic_inputs.py`), every third hour,
+which is the resolution the example uses (`FREQ = "3h"`).
 
 Run by hand, not in CI:
 
     uv run python ci_scripts/build_stochastic_optimization_fixture.py
 
-The script downloads the file once and writes a cut-down copy,
-`tests/fixtures/pypsa_examples/stochastic_optimization/time_series.csv`, so the example
-runs offline. The copy keeps the two series the example uses (`solar` and `onwind`) at
-every third hour, which is the resolution the example itself uses (`FREQ = "3h"`).
+The output is the same byte for byte on each run.
 """
 
 from __future__ import annotations
@@ -20,6 +19,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+from synthetic_inputs import solar, wind
 
 OUTPUT = (
     Path(__file__).resolve().parents[1]
@@ -29,14 +29,15 @@ OUTPUT = (
     / "stochastic_optimization"
     / "time_series.csv"
 )
-SERIES_URL = "https://tubcloud.tu-berlin.de/s/pKttFadrbTKSJKF/download/time-series-lecture-2.csv"
 RESOLUTION = 3  # hours
-COLUMNS = ["solar", "onwind"]
 
 
 def main() -> int:
     OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    series = pd.read_csv(SERIES_URL, index_col=0, parse_dates=True)[COLUMNS].iloc[::RESOLUTION]
+    times = pd.date_range("2015-01-01", "2015-12-31 23:00", freq=f"{RESOLUTION}h")
+    series = pd.DataFrame(
+        {"solar": solar(times, seed=21), "onwind": wind(times, seed=22)}, index=times
+    )
     series.to_csv(OUTPUT)
     print(f"wrote {OUTPUT} ({OUTPUT.stat().st_size} bytes)")
     return 0

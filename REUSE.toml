@@ -1,7 +1,7 @@
 version = 1
 
-# Files that are not under the repository's Apache-2.0 licence. #2832 records where each
-# came from. Within this file the last annotation that matches a file wins, so each
+# Files adapted from other projects, or not under the repository's Apache-2.0 licence.
+# #2832 records where each came from. Within this file the last annotation that matches a file wins, so each
 # specific file is listed after any broader pattern that also matches it.
 
 [[annotations]]
@@ -33,19 +33,16 @@ SPDX-FileCopyrightText = "Australian Energy Market Operator (AEMO)"
 SPDX-License-Identifier = "LicenseRef-AEMO-Copyright-Permissions"
 
 [[annotations]]
-path = "backend/tests/fixtures/pypsa_examples/sector_coupling_single_node/temperature.csv"
-precedence = "aggregate"
-SPDX-FileCopyrightText = "Renewables.ninja (https://www.renewables.ninja)"
-SPDX-License-Identifier = "CC-BY-NC-4.0"
-
-[[annotations]]
-path = "backend/tests/fixtures/calliope/urban_scale.nc"
+path = [
+    "backend/tests/fixtures/calliope/national_scale.nc",
+    "backend/tests/fixtures/calliope/urban_scale.nc",
+]
 precedence = "aggregate"
 SPDX-FileCopyrightText = [
     "Calliope contributors (https://github.com/calliope-project/calliope)",
-    "Renewables.ninja (https://www.renewables.ninja), the PV series",
+    "TransitionZero",
 ]
-SPDX-License-Identifier = "Apache-2.0 AND CC-BY-NC-4.0"
+SPDX-License-Identifier = "Apache-2.0"
 
 [[annotations]]
 path = [

@@ -1,21 +1,19 @@
 """Rebuild the committed fixtures for PyPSA's capacity-expansion-planning-single-node example.
 
 The model sizes wind, solar, a battery and hydrogen storage for one electricity bus
-over a year. PyPSA's notebook reads two files over the network:
+over a year. PyPSA's notebook downloads a technology-data cost table and a year of
+hourly load and capacity factors. We have no licence to redistribute either, so this
+writes values of our own in the same shape (`synthetic_inputs.py`):
 
-- the technology-data cost table `costs_2030.csv` from the PyPSA/technology-data
-  repository (branch `master`, so the values move over time);
-- a year of hourly load and capacity-factor series from a TU Berlin share.
+- `costs_2030.csv`: the technologies and columns the example reads;
+- `time_series.csv`: load and capacity factors for 2019, every third hour, which is the
+  resolution the example uses (`RESOLUTION = 3`).
 
 Run by hand, not in CI:
 
     uv run python ci_scripts/build_capacity_expansion_planning_single_node_fixture.py
 
-The script downloads each file once and writes cut-down copies under
-`tests/fixtures/pypsa_examples/capacity_expansion_planning_single_node/`, so the
-example runs offline. The cost file keeps only the technologies the example uses and
-only the columns the example reads. The time series keeps every third hour, which is
-the resolution the example itself uses (`RESOLUTION = 3`).
+The output is the same byte for byte on each run.
 """
 
 from __future__ import annotations
@@ -24,6 +22,7 @@ import sys
 from pathlib import Path
 
 import pandas as pd
+from synthetic_inputs import cost_table, load, solar, wind
 
 OUTPUT_DIR = (
     Path(__file__).resolve().parents[1]
@@ -32,9 +31,6 @@ OUTPUT_DIR = (
     / "pypsa_examples"
     / "capacity_expansion_planning_single_node"
 )
-COSTS_URL = "https://raw.githubusercontent.com/PyPSA/technology-data/master/outputs/costs_2030.csv"
-SERIES_URL = "https://tubcloud.tu-berlin.de/s/9toBssWEdaLgHzq/download/time-series.csv"
-
 TECHNOLOGIES = [
     "onwind",
     "solar",
@@ -49,17 +45,17 @@ RESOLUTION = 3  # hours
 
 def main() -> int:
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+    cost_table(TECHNOLOGIES).to_csv(OUTPUT_DIR / "costs_2030.csv", index=False)
 
-    costs = pd.read_csv(COSTS_URL)
-    costs = costs[costs["technology"].isin(TECHNOLOGIES)][
-        ["technology", "parameter", "value", "unit"]
-    ]
-    missing = set(TECHNOLOGIES) - set(costs["technology"])
-    if missing:
-        raise SystemExit(f"technology-data no longer lists {sorted(missing)}")
-    costs.to_csv(OUTPUT_DIR / "costs_2030.csv", index=False)
-
-    series = pd.read_csv(SERIES_URL, index_col=0, parse_dates=True)[::RESOLUTION]
+    times = pd.date_range("2019-01-01", "2019-12-31 23:00", freq=f"{RESOLUTION}h")
+    series = pd.DataFrame(
+        {
+            "load_mw": load(times, seed=1, mean=7500).round(2),
+            "pv_pu": solar(times, seed=2),
+            "wind_pu": wind(times, seed=3),
+        },
+        index=pd.Index(times, name="timestamp"),
+    )
     series.to_csv(OUTPUT_DIR / "time_series.csv")
 
     for path in sorted(OUTPUT_DIR.iterdir()):
