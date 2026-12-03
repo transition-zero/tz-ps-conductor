@@ -6920,6 +6920,13 @@ paths:
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: |
+            The view as stored, in JSON, would hold more than 256 KiB
+            (`/problems/view-too-large`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
         '422':
           description: |
             The network already holds 12 views (`/problems/too-many-views`),
@@ -7061,6 +7068,13 @@ paths:
           description: |
             The view is no longer at the revision the `If-Match` names
             (`/problems/precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '413':
+          description: |
+            The view as stored, in JSON, would hold more than 256 KiB
+            (`/problems/view-too-large`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

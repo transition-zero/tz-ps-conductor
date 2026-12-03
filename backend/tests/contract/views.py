@@ -165,6 +165,14 @@ def _chart_panel() -> dict[str, Any]:
     }
 
 
+def _with_query(**fields: Any) -> dict[str, Any]:
+    return {
+        "name": "Costs",
+        "display": {},
+        "panels": [{**_chart_panel(), "query": _query(**fields)}],
+    }
+
+
 def _add(
     client: TestClient,
     name: str,
@@ -476,6 +484,77 @@ def test_a_display_holds_what_the_client_sent_and_reads_back_unchanged(
     assert (read["display"], read["panels"]) == (display, panels)
 
 
+def test_a_view_over_256_kib_as_stored_is_too_large(network: TestClient) -> None:
+    # Arrange
+    view_id = _create(network)
+    before = _list(network)
+    body = {"name": "Costs", "display": {"blob": "x" * 256 * 1024}, "panels": []}
+
+    # Act
+    answers = [post(network, _views_url(), body), put(network, _view_url(view_id), body)]
+
+    # Assert
+    for answer in answers:
+        _assert_problem(answer, 413, "view-too-large")
+    assert _list(network) == before
+
+
+def test_a_view_just_under_256_kib_as_stored_is_saved(network: TestClient) -> None:
+    # Arrange
+    body = {"name": "Costs", "display": {"blob": "x" * (255 * 1024)}, "panels": []}
+
+    # Act
+    created = post(network, _views_url(), body)
+
+    # Assert
+    assert created.status_code == 201, created.text
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"name": "Costs", "display": {"note": "a\u0000b"}, "panels": []},
+        {"name": "Costs", "display": {"a\u0000b": 1}, "panels": []},
+        {"name": "Costs", "display": {"deep": [{"list": ["\u0000"]}]}, "panels": []},
+        {
+            "name": "Costs",
+            "display": {},
+            "panels": [{**_text_panel(), "display": {"note": "\u0000"}}],
+        },
+        _with_query(expression="Generator.p_nom\u0000"),
+        _with_query(
+            expression="Generator.p_nom",
+            filter={
+                "component_type": "Generator",
+                "conditions": [{"key": "carrier", "operator": "in", "values": ["g\u0000"]}],
+            },
+        ),
+    ],
+    ids=[
+        "a-display-value",
+        "a-display-key",
+        "deep-in-a-display",
+        "a-panel-display",
+        "a-query-expression",
+        "a-filter-value",
+    ],
+)
+def test_a_nul_character_anywhere_in_a_view_is_refused(
+    network: TestClient, body: dict[str, Any]
+) -> None:
+    # Arrange
+    view_id = _create(network)
+    before = _list(network)
+
+    # Act
+    answers = [put(network, _view_url(view_id), body), post(network, _views_url(), body)]
+
+    # Assert
+    for answer in answers:
+        _assert_problem(answer, 422, "validation-failed")
+    assert _list(network) == before
+
+
 def test_a_table_of_twenty_four_formulas_reads_back_as_sent(network: TestClient) -> None:
     # Arrange
     expressions = [f"Generator.p_nom * {index}" for index in range(24)]
@@ -502,14 +581,6 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
     # Assert
     assert written.status_code == 200, written.text
     assert get(network, _view_url(view_id)).json()["panels"] == panels
-
-
-def _with_query(**fields: Any) -> dict[str, Any]:
-    return {
-        "name": "Costs",
-        "display": {},
-        "panels": [{**_chart_panel(), "query": _query(**fields)}],
-    }
 
 
 @pytest.mark.parametrize(

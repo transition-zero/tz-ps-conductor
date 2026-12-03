@@ -121,6 +121,7 @@ from tz_ps_conductor.errors import (
     ViewAlreadyExistsError,
     ViewNotFoundError,
     ViewOrderMismatchError,
+    ViewTooLargeError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -594,6 +595,7 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ViewChangedError: Problem(
         412, "precondition-failed", "View changed since the revision the If-Match names"
     ),
+    ViewTooLargeError: Problem(413, "view-too-large", "View too large"),
     TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
     LastViewError: Problem(422, "last-view", "View is the network's only one"),
     ViewOrderMismatchError: Problem(

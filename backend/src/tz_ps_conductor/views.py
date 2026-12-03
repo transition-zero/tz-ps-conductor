@@ -18,9 +18,11 @@ from tz_ps_conductor.errors import (
     ViewAlreadyExistsError,
     ViewNotFoundError,
     ViewOrderMismatchError,
+    ViewTooLargeError,
 )
 
 MAXIMUM_VIEWS = 12
+MAXIMUM_VIEW_BYTES = 256 * 1024
 _UNSAVED = "unsaved"
 """The revision of a view a change adds, which the warehouse replaces as it stores."""
 
@@ -40,8 +42,8 @@ class NetworkViews:
 
     def add(self, content: ViewContent) -> View:
         """Placed last, under an id of its own. Raises ViewAlreadyExistsError for a
-        name another view holds, ignoring case, and TooManyViewsError past
-        ``MAXIMUM_VIEWS``."""
+        name another view holds, ignoring case, TooManyViewsError past
+        ``MAXIMUM_VIEWS``, and ViewTooLargeError past ``MAXIMUM_VIEW_BYTES``."""
         view_id = uuid4().hex
         return _get(self._save(_build_addition(view_id, content)), view_id)
 
@@ -50,8 +52,8 @@ class NetworkViews:
     ) -> View:
         """Replace the name, the display and the panels.
 
-        Raises ViewNotFoundError, ViewAlreadyExistsError, and ViewChangedError
-        when the view is not at ``expected_revision``. None saves over whatever is
+        Raises ViewNotFoundError, ViewAlreadyExistsError, ViewTooLargeError, and
+        ViewChangedError when the view is not at ``expected_revision``. None saves over whatever is
         held."""
         guard = _build_guard(view_id, expected_revision)
         return _get(self._save(_build_update(view_id, content), guard), view_id)
@@ -95,12 +97,21 @@ def _validate_name_is_free(views: Sequence[View], name: str, view_id: str | None
         raise ViewAlreadyExistsError(name)
 
 
+def _validate_size(view: View) -> View:
+    """Measured as the view's compact JSON in UTF-8."""
+    size = len(view.model_dump_json().encode("utf-8"))
+    if size > MAXIMUM_VIEW_BYTES:
+        raise ViewTooLargeError(size, MAXIMUM_VIEW_BYTES)
+    return view
+
+
 def _build_addition(view_id: str, content: ViewContent) -> ViewsChange:
     def add(held: Sequence[View]) -> Sequence[View]:
         if len(held) >= MAXIMUM_VIEWS:
             raise TooManyViewsError(MAXIMUM_VIEWS)
         _validate_name_is_free(held, content.name, None)
-        return [*held, View(id=view_id, revision=_UNSAVED, **dict(content))]
+        added = _validate_size(View(id=view_id, revision=_UNSAVED, **dict(content)))
+        return [*held, added]
 
     return add
 
@@ -109,7 +120,7 @@ def _build_update(view_id: str, content: ViewContent) -> ViewsChange:
     def update(held: Sequence[View]) -> Sequence[View]:
         current = _get(held, view_id)
         _validate_name_is_free(held, content.name, view_id)
-        updated = current.model_copy(update=dict(content))
+        updated = _validate_size(current.model_copy(update=dict(content)))
         return [updated if view.id == view_id else view for view in held]
 
     return update

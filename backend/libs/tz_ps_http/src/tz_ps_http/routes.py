@@ -1277,7 +1277,7 @@ def list_network_views(
     operation_id="create_network_view",
     status_code=status.HTTP_201_CREATED,
     response_model=View,
-    responses=schemas.build_problem_responses(404, 409, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 413, 422, 500, 503),
     tags=["views"],
     description=(
         "Add a view after the network's last, under an id the server gives it. Saves "
@@ -1344,7 +1344,7 @@ def get_network_view(
     "/projects/{project}/networks/{name}/views/{view}",
     operation_id="write_network_view",
     response_model=View,
-    responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
+    responses=schemas.build_problem_responses(404, 409, 412, 413, 422, 500, 503),
     tags=["views"],
     description=(
         "Replace the view's name, display and panels, saving no version of the network. A "

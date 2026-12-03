@@ -71,12 +71,29 @@ class ViewContent(BaseModel):
     panels: Annotated[tuple[Panel, ...], Field(max_length=MAXIMUM_PANELS)]
 
     @model_validator(mode="after")
+    def _validate_storable_throughout(self) -> ViewContent:
+        _validate_storable(self.model_dump(mode="json"))
+        return self
+
+    @model_validator(mode="after")
     def _validate_distinct_panel_ids(self) -> ViewContent:
         counts = Counter(panel.id for panel in self.panels)
         repeated = sorted(panel_id for panel_id, count in counts.items() if count > 1)
         if repeated:
             raise ValueError(f"panel ids are not unique: {repeated}")
         return self
+
+
+def _validate_storable(held: JsonValue) -> None:
+    if isinstance(held, str):
+        validate_storable_text(held)
+    elif isinstance(held, dict):
+        for key, value in held.items():
+            validate_storable_text(key)
+            _validate_storable(value)
+    elif isinstance(held, list):
+        for value in held:
+            _validate_storable(value)
 
 
 class View(ViewContent):

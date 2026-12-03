@@ -286,6 +286,11 @@ class ViewAlreadyExistsError(ConductorError):
         super().__init__(f"the network already has a view named {name!r}")
 
 
+class ViewTooLargeError(ConductorError):
+    def __init__(self, size: int, maximum: int) -> None:
+        super().__init__(f"the view holds {size} bytes as stored, over the {maximum} a view may")
+
+
 class TooManyViewsError(ConductorError):
     def __init__(self, maximum: int) -> None:
         super().__init__(f"a network holds at most {maximum} views")
