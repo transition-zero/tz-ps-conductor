@@ -17,9 +17,14 @@ times the values it reads. This part moves the rest of the subset into storage.
 - The reduction the query states, where the formula states none.
 - A reference that names one component, and a measure with no selection.
 - A reference that steps through another reference over time.
-- A `where` with its own otherwise value.
-- A built-in the framework declares as a formula over other values.
+- A `where` with its own otherwise value, one inside another, and two values that read
+  apart.
+- A built-in the framework declares as a formula over other values, and the two the core
+  writes itself.
+- A reduction written inside a formula.
+- A mean of a cost that charges a start-up once.
 - The decision part 1 left open for a formula whose two values both vary over time.
+- Removing the numpy engine from the value query, so storage answers every one.
 
 **Out of scope.**
 
@@ -49,16 +54,13 @@ states the reduction, so storage adds the components of each group together and 
 one row for each group and each timestep. The answer's own size bounds the read, so
 nothing grows with the network.
 
-Five shapes keep the engine, and `_find_grouped_plan` in `value_queries.py` names each:
+Every grouped request takes it, the count and the split by sign included. Each row carries
+the figure of its group, how many cells that figure counts and the part of it below zero,
+so a caller that folds several rows into one group still answers the mean of their cells
+and the sign split of their values.
 
-- A count, which reads how many components a group holds.
-- A split by sign, which storage adds together before it could split.
-- A formula whose every reference names one component, which answers no component axis to
-  group by. See decision 3.
-- A mean the groups cannot answer exactly: an `other` group, or a second key's ranking,
-  folds several group figures together, and the mean of means is not the mean.
-- An answer of more numbers than `MAX_ANSWER_NUMBERS`, which the engine can still narrow
-  with a limit after it has built the grid.
+A formula whose every reference names one component answers no component axis to group by,
+so the request is refused rather than grouped. See decision 3.
 
 ### 3. A reference that names one component
 
@@ -123,22 +125,28 @@ number of generators each bus serves.
 otherwise)` emits `CASE WHEN condition THEN chosen ELSE otherwise END`.
 
 The design invariant is that a gap is a missing row, so every join is an inner join and a
-cell survives only where every value it reads is held. Two shapes break that:
+cell survives only where every value it reads is held. A `where` breaks that twice, and
+each break has its own answer.
 
-- **Two branches that read different stored values.** A cell then needs the values of the
-  branch it takes and not of the other, which one inner join cannot give.
-- **A `where` with no otherwise value inside either branch.** That form takes its cell away
-  from the whole formula, which is wrong inside a branch the formula still answers a value
-  for.
+**A `where` inside the values of another `where`** takes its cell away from the whole
+formula, which is wrong inside a branch the formula still answers a value for. Its
+condition is scoped to the branch around it instead: the statement keeps the cell unless
+the enclosing branch holds there and the inner condition does not.
 
-The fully general form needs an optional leaf, which is a `LEFT JOIN`, and a held
-expression worked out for each cell. That is a larger change than this part, and no formula
-in the suite needs it.
+**Two values that read different stored numbers.** A number one value alone reads would
+take the whole cell away, including the cells the other value answers. That number joins
+on the left instead, so the cell stands and the value that reads it holds nothing there,
+which is what the engine answers.
+
+Reading a number on the left is right only where the formula reads it nowhere else, so the
+walk records which values of a `where` were open at each read and decides at the end. Two
+shapes stay refused, each naming the call: a number read outside its value too, and a value
+that reads a number every component shares, because a gap there would take that timestep
+from every component.
 
 ### 7. The built-ins
 
-**Decided: `curtailment` answers in storage; `capacity_factor` and `market_value` keep the
-engine.** This is a partial delivery of the issue's built-ins slice.
+**Decided: all three answer in storage.**
 
 A built-in the framework declares as a formula over other values expands into that formula,
 which the planner then compiles as any other formula. PyPSA declares `curtailment` that
@@ -151,20 +159,21 @@ reduction over time inside it:
   * total_timestep_weight())`.
 - `market_value` is `sum(revenue({components}), over=time) / sum(supply({components}), over=time)`.
 
-A statement holds one set of cells and reduces it once, at the end, so it answers neither.
-Both are refused by name, and the refusal says that the built-in adds a value up over the
-horizon inside the formula.
+The work they need is a reduction written inside a formula. A `sum(..., over=time)` inside
+a formula answers one number for each component, which the rest of the formula then reads
+as a value with no time axis. The statement carries a second set of cells for the inside of
+that reduction, reduced to one row for each component and joined as a leaf of the outer
+set. `ReducedLeaf` holds it, and the same work answers `sum(Generator.p, over=time)` inside
+any formula.
 
-**The work they need is a reduction inside a formula,** not a change for these two names.
-A `sum(..., over=time)` inside a formula answers one number for each component, which the
-rest of the formula then reads as a value with no time axis. The statement needs a second
-set of cells for the inside of that reduction, reduced to one row for each component and
-joined as a leaf of the outer set. The gate refuses every inner reduction today, so the
-same work answers `sum(Generator.p, over=time)` inside any formula.
+**Option 1: keep the core's own arithmetic for the two generic built-ins. Option 2: declare
+each as an ordinary formula and let the quotient be the language's.**
 
-Size: 250 to 350 lines over the planner, the statement and the gate, plus the conformance
-rows. **How a statement carries a second set of cells is a decision the owner must take
-before the work starts,** because it changes the shape every later part builds on.
+**Decided: option 1.** `Formula.is_generic` records on purpose that the two differ from a
+language quotient: a zero divisor is a gap rather than a refusal, and a component holding
+no held cell of a measure is a gap rather than a zero. Option 2 would change settled
+behaviour that the engine already gives. The planner therefore works the two out itself,
+from the same measures the formula names.
 
 ### 8. A formula whose two values both vary over time
 
@@ -172,18 +181,17 @@ Such a formula joins the two on the component and the timestep. Over 46 million 
 answers at the default 1 GB cap and runs out of DuckDB memory at a 256 MB cap, where no
 transport maps the error.
 
-**Option A: the gate refuses that shape. Option B: the read falls back to the engine.**
+**Option A: the gate refuses that shape. Option B: the read answers it another way.**
 
-**Decided: B.** Option A would refuse formulas that answer today at the default cap, and
-the gate cannot tell which ones, because it reads the formula and not the machine. Option B
-removes no working behaviour and reverses itself as soon as the cap allows the join.
+**Decided: A, at the read rather than at the gate.** The gate cannot tell which formulas
+are too large, because it reads the formula and not the machine, so the refusal has to come
+from the read that met the cap. Storage is the one way a value query is answered, so the
+request fails there and reaches no second path.
 
 How it works. The two backends that run a compiled statement read its rows through one
 helper, `read_aggregate_rows`, which turns DuckDB's `OutOfMemoryException` into
 `AggregateOutOfMemoryError`, a new error of `tz_ps_datawarehouse`. `read_grouped_values`
-catches it and answers the formula on the engine instead, under the evaluation lock and the
-cell limit every engine read takes. A formula too large for the engine then answers 422
-`query-too-large`, as it does today.
+answers 422 `query-too-large` from it, naming a selection or a filter as the remedy.
 
 ### 9. A stricter reader for stored series stays its own ticket
 
@@ -195,9 +203,27 @@ problem document, so a client sees 422 and not 500: about 40 lines over four fil
 
 ## How it works
 
+### 10. Storage is the one way a value query is answered
+
+**Option A: keep the numpy engine as a second path for the shapes no plan compiles.
+Option B: remove it from the value query and fail the request instead.**
+
+**Decided: B.** A second path is a second set of answers to keep in step, and the whole
+point of the part is that a value query reads no grid. A formula no plan compiles now
+answers 422, naming the part of the text that stops it.
+
+Two limits go with the engine. The cell count that sized its grid no longer applies to a
+compiled read, and the limit on how many numbers an answer may hold is gone: the answer's
+own size bounds the read, so no cap is needed to protect the process. The cell count stays
+on the one read that still builds a grid, the plain measure read by timestep.
+
+The engine itself stays in the repository. A project's saved derived values, the expression
+preview and a network held in memory with no warehouse behind it all read it, and none of
+those is a value query.
+
 ### The leaves a plan carries
 
-Part 1 carried two kinds of leaf. This part adds a third, and widens one.
+Part 1 carried two kinds of leaf. This part adds a fourth, and widens one.
 
 - **`StoredLeaf`** reads rows of the declared tables. It now also carries `targets`, the
   component each one of its components steps to, which decision 5 describes. Where it
@@ -207,6 +233,13 @@ Part 1 carried two kinds of leaf. This part adds a third, and widens one.
   reference naming one component gives one, as does the weighting an energy built-in
   counts its hours by. `objective()` and `total_timestep_weight()` are one number of the
   whole version, so each becomes a number in the statement and needs no leaf.
+- **`ReducedLeaf`** holds a reduction written inside the formula, with cells of its own.
+  Over time it answers one number for each component, over the components one for each
+  timestep, and over neither one number the whole answer shares.
+
+A `StoredLeaf` or a `GivenLeaf` can also be optional, which joins it on the left. Two reads
+need that: the once-charged part of `opex`, where an absent value reads 0, and a number one
+value of a `where` alone reads, where an absent value is a gap.
 
 ### The component axis
 
@@ -218,9 +251,13 @@ alone, as the engine pairs them.
 ### What a request does now
 
 `read_grouped_values` chooses in this order: a compiled plan for one number; a plain
-measure; a compiled plan for a figure for each group; and otherwise the engine. The first
-three read no grid, so none of them takes the evaluation lock and none counts cells against
-the limit.
+measure; a compiled plan for a figure for each group; and otherwise a refusal. Only the
+plain measure read by timestep builds a grid, so only that one takes the evaluation lock
+and counts cells against the limit.
+
+A reduction the formula states itself but which names an axis, such as
+`mean(Generator.p, over=time)`, answers a value rather than one number, so it takes the
+grouped plan and the query reduces what is left.
 
 ## Changes by package
 
@@ -230,7 +267,8 @@ the limit.
 - **`tz_ps_datawarehouse`**: `AggregateOutOfMemoryError`, and `read_aggregate_rows` shared
   by the git and the PostgreSQL read.
 - **`tz_ps_conductor`**: `_find_grouped_plan` and `_read_grouped_plan` in `value_queries`,
-  the engine fallback, and `VersionValues.list_measure_components`.
+  the refusal that replaces the engine, and `VersionValues.list_measure_components`.
+  `grouped_values` loses `MAX_ANSWER_NUMBERS` and the check behind it.
 
 ## Test plan
 
@@ -240,23 +278,29 @@ the limit.
   answered both ways, and the two answers must agree.
 - `test_subset.py` and `test_plan_refusals.py` hold a row for each refusal, with the text
   the user sees.
-- `tests/contract/values_query.py` answers each grouped request both ways and compares the
-  keys, the time axis and the numbers. It also proves that a compiled read takes no
-  evaluation lock, and that a read that runs out of DuckDB memory answers from the engine.
+- `tests/contract/values_query.py` holds the keys, the time axis and the numbers each
+  grouped request must answer. The engine answered those numbers before it went, and they
+  are written into the tests as literals. It also proves that a compiled read takes no
+  evaluation lock, and that a read past the DuckDB cap fails the request.
 
 ## What this part leaves to a later one
 
-- **A reduction inside a formula**, which `capacity_factor` and `market_value` need, and
-  which the gate refuses for every formula today. See decision 7.
-- **A `where` whose branches read different stored values,** which needs an optional leaf
-  and a held expression for each cell. See decision 6.
+- **A measure or a built-in with no selection that several component types hold,** such as
+  `supply()` where four types hold a supply. One statement's rows carry one component type,
+  so the call is refused by name. Answering it means either one statement for each type,
+  folded by the caller, or one statement over a union of the types: 150 to 400 lines
+  depending on which, and which one is a decision the owner must take.
+- **A mean over the components of `opex`.** Each timestep's mean would have to carry a
+  start-up part of its own, which the reduced leaf does not yet hold: 60 to 120 lines over
+  the planner and the statement, plus the conformance rows.
+- **A `where` whose one value reads a number the formula reads outside it, or a number
+  every component shares.** See decision 6.
 - **The reduction over time inside the statement.** The grouped statement answers one
-  number for each group and each timestep, and the caller reduces over time itself. So the
-  answer limit counts the numbers the statement answers, not the numbers the caller gets,
-  and a request that reduces over time can take the engine although its own answer is
-  small. A table of one total for each of 4,000 generators over 8,760 timesteps is such a
-  request. The statement must then carry the query's time window and its reduction, with
-  the weighting the scalar path already applies: about 80 lines in the planner and the
-  statement, plus the change that stops the caller reducing a second time.
+  number for each group and each timestep, and the caller reduces over time itself. A table
+  of one total for each of 4,000 generators over 8,760 timesteps therefore reads 35 million
+  numbers into the caller to answer 4,000. The statement must carry the query's time window
+  and its reduction, with the weighting the scalar path already applies: about 80 lines in
+  the planner and the statement, plus the change that stops the caller reducing a second
+  time.
 - **A stricter reader for a misindexed or a short series.** See decision 9.
 - **A figure worked out at a write,** which epic #2801 sizes.
