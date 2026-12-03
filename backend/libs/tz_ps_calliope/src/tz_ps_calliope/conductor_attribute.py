@@ -226,7 +226,8 @@ def _build_refusal_detail(refusal: ValidationError) -> str:
 
 def _log_unreadable_attribute() -> None:
     logger.warning(
-        "The file's `%s` attribute is not valid JSON, so its constraints are left out.",
+        "The file's `%s` attribute is not valid JSON, so the constraints, the description, "
+        "the derived values and the timestep labels it holds are left out.",
         CONDUCTOR_ATTRIBUTE,
         extra=NetworkFileWarning.build_log_extra(CONDUCTOR_ATTRIBUTE),
     )

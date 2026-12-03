@@ -77,9 +77,9 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     caller's work succeeded, because fsspec hands ``close`` no exception state. A caller
     whose write raises must discard the objects itself.
 
-    An instance keeps the size of each object it has measured until a write through it to
-    that object closes, so a caller that replaces an object behind its back must build a
-    new instance.
+    An instance keeps the size of each object it has measured. It keeps none while a write
+    through it is open, and drops every one it holds when a write opens and again when one
+    closes, so a caller that replaces an object behind its back must build a new instance.
     """
 
     # fsspec ships no py.typed marker, so AbstractFileSystem types as Any here.
