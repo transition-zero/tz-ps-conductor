@@ -6,6 +6,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
+import { dropLineSide } from "@/features/visualisation/dashboard-tabs";
 import { dashboardsServer, OBJECTIVE_CARD } from "@/test/dashboards";
 import {
 	act,
@@ -371,6 +372,20 @@ test("Duplicate posts a copy named for the dashboard and opens it", async () => 
 		}),
 	]);
 	expect(router.state.location.pathname).toBe(`${PAGE}/d1`);
+});
+
+test("the drop line sits in the gap the dragged tab would land in", () => {
+	// Arrange
+	const ids = ["overview", "dispatch", "storage"];
+	const sides = (id: string, at: number) =>
+		ids.map((each) => dropLineSide(ids, { id, at }, each));
+
+	// Act and assert
+	expect(sides("dispatch", 2)).toEqual([undefined, undefined, "end"]);
+	expect(sides("dispatch", 0)).toEqual(["start", undefined, undefined]);
+	expect(sides("overview", 1)).toEqual([undefined, "end", undefined]);
+	expect(sides("storage", 1)).toEqual(["end", undefined, undefined]);
+	expect(dropLineSide(ids, undefined, "overview")).toBeUndefined();
 });
 
 test("Move left and Move right reorder the tabs, and are off at the ends", async () => {
