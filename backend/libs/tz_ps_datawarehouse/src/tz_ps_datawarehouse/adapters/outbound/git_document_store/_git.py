@@ -9,6 +9,9 @@ Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
+One deletes content: `git gc --prune=now` (run_garbage_collection_when_due), only as
+start-up housekeeping, since it drops a save's objects before the save's ref names them.
+
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
 
@@ -350,7 +353,12 @@ def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
         if 0 <= age <= GARBAGE_COLLECTION_INTERVAL.total_seconds():
             return
     logger.info("running git gc on %s", root)
-    _run_git(["gc", "--prune=now", "--quiet"], cwd=root)
+    # GIT_DIR, so a root with no repository fails rather than gc collecting a parent's.
+    _run_git(
+        ["gc", "--prune=now", "--quiet"],
+        cwd=root,
+        environment={"GIT_DIR": str(root / ".git")},
+    )
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
 

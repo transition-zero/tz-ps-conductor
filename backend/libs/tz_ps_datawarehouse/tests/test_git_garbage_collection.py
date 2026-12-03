@@ -73,12 +73,14 @@ def test_a_gc_within_a_day_of_the_last_one_prunes_nothing(tmp_path: Path) -> Non
     marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
+    last_ran = marker.stat().st_mtime
 
     # Act
     _git.run_garbage_collection_when_due(tmp_path, marker)
 
     # Assert
     assert is_stored(tmp_path, commit)
+    assert marker.stat().st_mtime == last_ran
 
 
 def test_a_gc_more_than_a_day_after_the_last_one_prunes_and_moves_the_marker(
@@ -106,15 +108,17 @@ def test_a_gc_at_exactly_a_day_after_the_last_one_prunes_nothing(tmp_path: Path)
     marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    now = time.time()
-    os.utime(marker, (now - DAY, now - DAY))
+    a_day_ago = time.time() - DAY
+    os.utime(marker, (a_day_ago, a_day_ago))
+    last_ran = marker.stat().st_mtime
 
     # Act
-    with patch("time.time", return_value=now):
+    with patch("time.time", return_value=last_ran + DAY):
         _git.run_garbage_collection_when_due(tmp_path, marker)
 
     # Assert
     assert is_stored(tmp_path, commit)
+    assert marker.stat().st_mtime == last_ran
 
 
 def test_a_marker_dated_in_the_future_counts_as_due(tmp_path: Path) -> None:
@@ -143,6 +147,30 @@ def test_a_failed_gc_writes_no_marker(tmp_path: Path) -> None:
 
     # Assert
     assert not marker.exists()
+
+
+def test_a_root_with_no_repository_fails_rather_than_collecting_a_parent_one(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    git(tmp_path, "init", "--quiet")
+    dangling = subprocess.run(
+        _git._build_git_command(["hash-object", "-w", "--stdin"]),
+        cwd=tmp_path,
+        input="nothing names this",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    root = tmp_path / "storage"
+    root.mkdir()
+
+    # Act
+    with pytest.raises(GitCommandError):
+        _git.run_garbage_collection_when_due(root, root / "state" / "marker")
+
+    # Assert
+    assert is_stored(tmp_path, dangling)
 
 
 def test_the_git_persistence_runs_gc_as_its_housekeeping(tmp_path: Path) -> None:
