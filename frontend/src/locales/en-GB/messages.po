@@ -35,11 +35,6 @@ msgstr ".nc"
 msgid ".nc file"
 msgstr ".nc file"
 
-#: src/features/components/column-chooser.tsx
-msgctxt "After Columns, the name of the column view in use"
-msgid "· {name}"
-msgstr "· {name}"
-
 #: src/features/shell/crumbs.tsx
 msgid "· now v{number}"
 msgstr "· now v{number}"
@@ -3766,11 +3761,6 @@ msgstr "Define"
 msgid "Delete"
 msgstr "Delete"
 
-#. placeholder {0}: own.name
-#: src/features/components/view-picker.tsx
-msgid "Delete {0}"
-msgstr "Delete {0}"
-
 #: src/features/networks/delete-networks-dialog.tsx
 msgid "Delete {count, plural, one {# network} other {# networks}}"
 msgstr "Delete {count, plural, one {# network} other {# networks}}"
@@ -3790,6 +3780,10 @@ msgstr "Delete {one} {component}?"
 #: src/features/drafts/utils.ts
 msgid "delete {parts}"
 msgstr "delete {parts}"
+
+#: src/features/components/view-picker.tsx
+msgid "Delete {viewName}"
+msgstr "Delete {viewName}"
 
 #: src/features/projects/project-menu.tsx
 msgid "Delete project…"
@@ -6879,10 +6873,9 @@ msgstr "Removed in your draft, drawn where it was saved"
 msgid "Rename"
 msgstr "Rename"
 
-#. placeholder {0}: own.name
 #: src/features/components/view-picker.tsx
-msgid "Rename {0}"
-msgstr "Rename {0}"
+msgid "Rename {viewName}"
+msgstr "Rename {viewName}"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"

@@ -8,6 +8,7 @@ import { gridTestId } from "@/components/data-grid/testing";
 import { useSavedViews } from "@/features/components/use-saved-views";
 import { arrange, CALLIOPE, field, NETWORK } from "@/test/components";
 import {
+	act,
 	cleanup,
 	renderWithRouter,
 	screen,
@@ -1281,13 +1282,21 @@ test("Delete from a menu opened before another tab replaced that view deletes no
 	await store({ "pypsa:generators": [{ name: "Costs", columns: ["bus"] }] });
 	await open();
 	const menu = await openMenu();
-	const item = menu.getByRole("menuitem", { name: "Delete Costs" });
 	otherTab({
 		"pypsa:generators": [{ name: "Costs", columns: ["bus", "carrier"] }],
 	});
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				storageArea: localStorage,
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
 
 	// Act
-	await userEvent.click(item);
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete Costs" }));
 
 	// Assert
 	expect(
@@ -1320,6 +1329,23 @@ test("Save on a version no solve wrote keeps the outputs of a Results choice the
 	await waitFor(() =>
 		expect(stored()["pypsa:generators"]?.[0]?.columns).toContain("p_nom_opt"),
 	);
+});
+
+test("a saved view that cannot be picked can still be deleted", async () => {
+	// Arrange
+	await store({
+		"pypsa:generators": [{ name: "Gone view", columns: ["retired_field"] }],
+	});
+	await open();
+	const menu = await openMenu();
+
+	// Act
+	await userEvent.click(
+		menu.getByRole("menuitem", { name: "Delete Gone view" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(stored()["pypsa:generators"]).toEqual([]));
 });
 
 test("a long name of a saved view that cannot be picked can still be read in full", async () => {
@@ -1431,19 +1457,27 @@ test("Save while a choice holding an output is set aside before a solve stores i
 	).toHaveAttribute("aria-checked", "true");
 });
 
-test("Delete from a menu opened before another tab deleted the last saved view deletes nothing, and says so", async () => {
+test("a saved view another tab deletes while the menu is open leaves the menu", async () => {
 	// Arrange
 	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
 	await open();
 	const menu = await openMenu();
-	const item = menu.getByRole("menuitem", { name: "Delete Mine" });
 	otherTab({ "pypsa:generators": [] });
 
 	// Act
-	await userEvent.click(item);
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				storageArea: localStorage,
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
 
 	// Assert
 	expect(
-		await screen.findByText("Mine no longer exists, so it was not deleted."),
-	).toBeVisible();
+		menu.queryByRole("menuitem", { name: "Delete Mine" }),
+	).not.toBeInTheDocument();
+	expect(stored()["pypsa:generators"]).toEqual([]);
 });

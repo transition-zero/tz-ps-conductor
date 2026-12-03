@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useContext, useId } from "react";
+import { useContext, useId, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import {
 	type ColumnView,
@@ -70,20 +70,29 @@ export function ViewPicker({
 	const { labelOf } = useViewLabels();
 	const name = matched && labelOf(matched[0] ?? "custom");
 	const title = name === undefined ? t`View` : t`View: ${name}`;
+	// The saved views as the open menu lists them, so Rename and Delete refuse a view
+	// another tab changes meanwhile rather than act on it in its new form.
+	const [listed, setListed] = useState(saved);
 	const item = (entry: ViewPickerEntry) => {
 		const { view, count, reason } = entry;
 		const label = labelOf(view);
 		// A saved view's name may hold a space, which would split the reference.
 		const described = `${id}-${entries.indexOf(entry)}`;
-		if (count === undefined)
-			return (
+		const own = isSaved(view)
+			? listed.find((each) => each.name === savedName(view))
+			: undefined;
+		const choice =
+			count === undefined ? (
 				<DropdownMenuCheckboxItem
 					key={view}
 					checked={false}
 					disabled
 					aria-label={label}
 					aria-describedby={reason === undefined ? undefined : described}
-					className="flex-col items-start gap-0 data-disabled:opacity-100"
+					className={cn(
+						"flex-col items-start gap-0 data-disabled:opacity-100",
+						own !== undefined && "min-w-0 flex-1",
+					)}
 				>
 					<span
 						className="pointer-events-auto max-w-full truncate opacity-50"
@@ -97,38 +106,35 @@ export function ViewPicker({
 						</span>
 					)}
 				</DropdownMenuCheckboxItem>
-			);
-		const own = isSaved(view)
-			? saved.find((each) => each.name === savedName(view))
-			: undefined;
-		const choice = (
-			<DropdownMenuCheckboxItem
-				key={view}
-				checked={matched?.includes(view) ?? false}
-				onCheckedChange={() => onPick(view)}
-				closeOnClick
-				aria-label={plural(count, {
-					one: `${label}, # column`,
-					other: `${label}, # columns`,
-				})}
-				className={own === undefined ? undefined : "min-w-0 flex-1"}
-			>
-				<span className="min-w-0 truncate" title={label}>
-					{label}
-				</span>
-				<DropdownMenuShortcut
-					aria-hidden
-					className={cn(
-						"me-5 tracking-normal tabular-nums",
-						own !== undefined &&
-							"group-focus-within/view:hidden group-hover/view:hidden",
-					)}
+			) : (
+				<DropdownMenuCheckboxItem
+					key={view}
+					checked={matched?.includes(view) ?? false}
+					onCheckedChange={() => onPick(view)}
+					closeOnClick
+					aria-label={plural(count, {
+						one: `${label}, # column`,
+						other: `${label}, # columns`,
+					})}
+					className={own === undefined ? undefined : "min-w-0 flex-1"}
 				>
-					{i18n.number(count)}
-				</DropdownMenuShortcut>
-			</DropdownMenuCheckboxItem>
-		);
+					<span className="min-w-0 truncate" title={label}>
+						{label}
+					</span>
+					<DropdownMenuShortcut
+						aria-hidden
+						className={cn(
+							"me-5 tracking-normal tabular-nums",
+							own !== undefined &&
+								"group-focus-within/view:hidden group-hover/view:hidden",
+						)}
+					>
+						{i18n.number(count)}
+					</DropdownMenuShortcut>
+				</DropdownMenuCheckboxItem>
+			);
 		if (own === undefined) return choice;
+		const { name: viewName } = own;
 		// Shown while the row is hovered or holds the focus, so moving along the menu
 		// with the keyboard reaches them.
 		const action =
@@ -137,16 +143,16 @@ export function ViewPicker({
 			<div key={view} className="group/view flex items-center gap-0.5">
 				{choice}
 				<DropdownMenuItem
-					aria-label={t`Rename ${own.name}`}
-					title={t`Rename ${own.name}`}
+					aria-label={t`Rename ${viewName}`}
+					title={t`Rename ${viewName}`}
 					className={action}
 					onClick={() => onName(own)}
 				>
 					<PencilIcon />
 				</DropdownMenuItem>
 				<DropdownMenuItem
-					aria-label={t`Delete ${own.name}`}
-					title={t`Delete ${own.name}`}
+					aria-label={t`Delete ${viewName}`}
+					title={t`Delete ${viewName}`}
 					className={action}
 					onClick={() => onDelete(own)}
 				>
@@ -183,7 +189,11 @@ export function ViewPicker({
 	return (
 		<div className="grid gap-0.5 px-1 pt-1">
 			{disabledReason === undefined ? (
-				<DropdownMenu>
+				<DropdownMenu
+					onOpenChange={(open) => {
+						if (open) setListed(saved);
+					}}
+				>
 					<DropdownMenuTrigger
 						disabled={disabled}
 						render={

@@ -59,6 +59,10 @@ export function ColumnChooser({
 	const title = useId();
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
+	const changeOpen = (next: boolean) => {
+		setOpen(next);
+		if (!next) setQuery("");
+	};
 	const [query, setQuery] = useState("");
 	const [naming, setNaming] = useState<SaveViewNaming>({
 		renaming: undefined,
@@ -141,18 +145,18 @@ export function ColumnChooser({
 					<Columns3 />
 					<span className={words}>{t`Columns`}</span>
 					{name !== undefined && (
-						<span
-							className={cn(
-								"max-w-32 truncate text-muted-foreground",
-								views.matched?.length === 0 && "italic",
-								crowded ? "@max-xl/toolbar:sr-only" : words,
-							)}
-						>
-							{t({
-								message: `· ${name}`,
-								context: "After Columns, the name of the column view in use",
-							})}
-						</span>
+						<>
+							<span className={cn("text-muted-foreground", words)}>·</span>
+							<span
+								className={cn(
+									"max-w-32 truncate text-muted-foreground",
+									views.matched?.length === 0 && "italic",
+									crowded ? "@max-xl/toolbar:sr-only" : words,
+								)}
+							>
+								{name}
+							</span>
+						</>
 					)}
 					<ChevronDown
 						className={cn(
@@ -170,7 +174,7 @@ export function ColumnChooser({
 					<ViewPicker
 						{...picker}
 						onName={(renaming) => {
-							setOpen(false);
+							changeOpen(false);
 							setNaming(({ serial }) => ({ renaming, serial: serial + 1 }));
 							setDialogOpen(true);
 						}}

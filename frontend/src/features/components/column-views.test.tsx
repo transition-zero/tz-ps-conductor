@@ -587,6 +587,24 @@ test("views that show the same columns are all checked, and the trigger names th
 	}
 });
 
+test("picking a view closes only the View menu, leaving Columns open", async () => {
+	// Arrange
+	await open();
+
+	// Act
+	await pick(/^Essential/);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("menu")).not.toBeInTheDocument(),
+	);
+	const columns = screen.getByRole("dialog", { name: "Columns" });
+	expect(columns).toBeVisible();
+	expect(
+		within(columns).getByRole("button", { name: "View: Essential" }),
+	).toBeVisible();
+});
+
 test("ticking a column after a view reads Custom, and no view is checked", async () => {
 	// Arrange
 	await open();
