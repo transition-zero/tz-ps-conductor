@@ -130,10 +130,12 @@ class WorkflowRun:
         return self._store.get(self._run_id).state
 
     def cancel(self) -> None:
-        """Stops the run before its next step, and stops the solve it runs now, if any. A
-        step that is not a solve runs to its end and keeps its output. A run that no live
-        process holds ends as cancelled at once, so a run waiting for a process with its step
-        package does not hold its workflow for good. A run that has ended stays as it is."""
+        """Stops the run before its next step, and asks the solve it runs now, if any, to
+        stop: the step reads the mark about once a second, and the solver stops when it next
+        reads the request. A step that is not a solve runs to its end and keeps its output. A
+        run that no live process holds ends as cancelled at once, so a run waiting for a
+        process with its step package does not hold its workflow for good; no process is then
+        left to ask its solve to stop. A run that has ended stays as it is."""
         self._store.record_cancel(self._run_id, time.time() - self._takeover_seconds)
 
     def list_step_statuses(self) -> list[StepRecord]:
