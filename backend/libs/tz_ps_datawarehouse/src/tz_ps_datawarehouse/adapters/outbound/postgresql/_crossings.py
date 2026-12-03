@@ -14,9 +14,22 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.engine import URL
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL
+from tz_ps_expression_sql import (
+    MEASURES_TABLE,
+    SERIES_TABLE,
+    AggregatePlan,
+    build_aggregate_statement,
+    build_empty_measures_select,
+    build_empty_series_select,
+)
 from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    AggregateAnswer,
+    build_aggregate_answer,
+)
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
     validate_storable_series,
 )
@@ -25,7 +38,6 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _create_wanted_table,
     _open_connection,
 )
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound.postgresql.bundled_extension import load_postgres
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 
@@ -178,6 +190,39 @@ def copy_series(
         )
 
 
+def read_expression_aggregate(
+    attachment: PostgresqlAttachment, plan: AggregatePlan, row_ids: Sequence[int]
+) -> AggregateAnswer:
+    """One formula worked out over the arrays this version holds, by unnesting them in the
+    attached database, so none of a stored number becomes a Python object.
+
+    ``row_ids`` names every value row the plan's leaves could read.
+    """
+    statement = build_aggregate_statement(plan)
+    with _open_attached_without_parquet(attachment) as connection:
+        _create_expression_views(connection, row_ids)
+        found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
+    return build_aggregate_answer(statement, found)
+
+
+def _create_expression_views(connection: duckdb.DuckDBPyConnection, row_ids: Sequence[int]) -> None:
+    """Each array is unnested over its own length, so a gap arrives as a row holding no
+    number, which is what the series table declares."""
+    rows = _build_series_rows_query(row_ids) if row_ids else build_empty_series_select()
+    connection.execute(f"CREATE VIEW {SERIES_TABLE} AS {rows}")
+    connection.execute(f"CREATE VIEW {MEASURES_TABLE} AS {build_empty_measures_select()}")
+
+
+@contextmanager
+def _open_attached_without_parquet(
+    attachment: PostgresqlAttachment,
+) -> Iterator[duckdb.DuckDBPyConnection]:
+    with _open_connection(attachment.limits) as connection:
+        load_postgres(connection)
+        _add_read_only_database(connection, attachment)
+        yield connection
+
+
 def _build_series_rows_query(row_ids: Sequence[int]) -> str:
     """Each row id is an int, so the list it makes is safe inside the literal."""
     held = (
@@ -203,13 +248,24 @@ def _open_attached(
 
 
 def _add_database(connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment) -> None:
+    _add_database_with(connection, attachment, "TYPE postgres")
+
+
+def _add_read_only_database(
+    connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment
+) -> None:
+    """A read never writes through the attachment, so the session cannot."""
+    _add_database_with(connection, attachment, "TYPE postgres, READ_ONLY")
+
+
+def _add_database_with(
+    connection: duckdb.DuckDBPyConnection, attachment: PostgresqlAttachment, options: str
+) -> None:
     """DuckDB's error names the URL with its password, so ``from None`` also keeps the
     original error out of the traceback."""
     import duckdb
 
     try:
-        connection.execute(
-            f"ATTACH {encode_sql_literal(attachment.url)} AS {ATTACHED} (TYPE postgres)"
-        )
+        connection.execute(f"ATTACH {encode_sql_literal(attachment.url)} AS {ATTACHED} ({options})")
     except duckdb.Error as error:
         raise type(error)(str(error).replace(attachment.url, attachment.masked_url)) from None

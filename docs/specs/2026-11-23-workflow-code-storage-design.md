@@ -108,9 +108,9 @@ the order must leave no readable document naming code that is absent.
   document on disk, which `GitJsonWorkflowWarehouse._write_document` already explains: a
   git write that fails must leave the document as it was. **The document write is the
   hook that commits**, so every call that writes a document commits, a project
-  rename included. The commit builds its tree from the parent commit's blobs and the files
-  on disk that it lacks, so a save writes one new blob and a first commit under a new name
-  reads every module the document names.
+  rename and a workflow rename included. The commit builds its tree from the parent
+  commit's blobs and the files on disk that it lacks, so a save writes one new blob and a
+  first commit under a new name reads every module the document names.
 - PostgreSQL: the adapter writes the object, then inserts the version row.
 
 A restore writes no new file in `code/`, because it names a hash that is already there. It

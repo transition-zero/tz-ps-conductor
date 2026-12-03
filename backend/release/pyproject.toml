@@ -101,6 +101,7 @@ packages = [
     "libs/tz_ps_demo_data/src/tz_ps_demo_data",
     "libs/tz_ps_duckdb_filesystem/src/tz_ps_duckdb_filesystem",
     "libs/tz_ps_durable_runner/src/tz_ps_durable_runner",
+    "libs/tz_ps_expression_sql/src/tz_ps_expression_sql",
     "libs/tz_ps_expressions/src/tz_ps_expressions",
     "libs/tz_ps_files_pypsa/src/tz_ps_files_pypsa",
     "libs/tz_ps_http/src/tz_ps_http",

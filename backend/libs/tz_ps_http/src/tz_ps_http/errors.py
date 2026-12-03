@@ -50,6 +50,18 @@ class PreconditionFailedError(HttpError):
         )
 
 
+class UnreadableWorkflowError(HttpError):
+    """The stored code of the version a copy reads does not read back.
+
+    A read of that version answers the code with ``unreadable_reason``, because the code is
+    the source of truth (decision 11 of #1438). A copy cannot do the same: it writes the
+    source's code with its own name in it, so it has to read the code back first.
+    """
+
+    def __init__(self, name: str, reason: str) -> None:
+        super().__init__(f"the stored code of {name!r} does not read back: {reason}")
+
+
 class ComponentNameReservedError(HttpError):
     """A client resolves ``.`` and ``..`` out of a URL path before it sends it, so a
     component given either name could never be read back at its own URL."""
@@ -88,8 +100,21 @@ class WorkflowRunUnreadableError(HttpError):
 class InvalidWorkflowError(HttpError):
     """A JSON workflow the builder or a conversion refused. ``location`` is the path in
     the document, under ``body.workflow``, so a client can point at the fault: decision 7
-    of #1438."""
+    of #1438. A location that starts with ``body.`` is taken as it stands, for a field of
+    a request whose body is not a document, such as the destination name of a copy."""
 
     def __init__(self, location: str, detail: str) -> None:
         super().__init__(detail)
         self.location = location
+
+
+class PreconditionRequiredError(HttpError):
+    """A write to a workflow that exists carries no ``If-Match``. #817 says one person
+    edits a workflow at a time, so there is no form of the write without one: decision 5
+    of #1438."""
+
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"a write to the workflow {name!r} carries an If-Match naming the version it "
+            "read; read the workflow, and send its version_id back"
+        )

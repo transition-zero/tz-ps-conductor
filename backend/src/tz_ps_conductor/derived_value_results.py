@@ -12,9 +12,6 @@ import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
     Number,
     ParsedConstraint,
     Sense,
@@ -30,9 +27,12 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
+    ConstraintCheckError,
     ConstraintProblem,
+    ConstraintSyntaxError,
     DerivedValue,
     DerivedValueResult,
+    DivisionByZeroError,
     ExpressionMode,
     FloatArray,
     Framework,
@@ -58,7 +58,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import RunValuesNotHeldError
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -102,6 +102,10 @@ class VersionValues:
     @property
     def lookup(self) -> ValueLookup:
         return self._lookup
+
+    @property
+    def timestep_count(self) -> int:
+        return self._timestep_count
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
@@ -217,7 +221,7 @@ class VersionValues:
             if group is None:
                 continue
             values[row] = group.total if group.values is None else group.values
-            is_held[row] = True
+            is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
@@ -333,12 +337,10 @@ def read_staged_series(
 ) -> dict[SeriesIdentity, npt.NDArray[np.float64]]:
     """Each series the staged parquet holds, as one array of the time axis's length, with
     no number becoming a Python float. A timestep a series holds no value at is NaN."""
-    import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     ordering = "component_type, component_name, attribute"
-    with duckdb.connect() as connection:
-        _apply_limits(connection, staging.limits)
+    with open_limited_connection(staging.limits) as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_parquet))
         identities = connection.execute(
             f"SELECT {ordering} FROM read_parquet('{SERIES_URL}') GROUP BY ALL ORDER BY ALL"
@@ -350,9 +352,10 @@ def read_staged_series(
     arrays = np.full((len(identities), timestep_count), np.nan)
     indexes = np.asarray(found["timestep_index"], dtype=np.int64)
     kept = indexes < timestep_count
-    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = np.asarray(
-        found["value"], dtype=np.float64
-    )[kept]
+    # DuckDB answers a NULL in a masked array, and `asarray` drops the mask and leaves the
+    # 0.0 under it, which reads as a value the version does not hold.
+    values = np.ma.filled(found["value"], np.nan).astype(np.float64, copy=False)
+    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = values[kept]
     return {
         SeriesIdentity(str(component_type), str(name), str(attribute)): arrays[row]
         for row, (component_type, name, attribute) in enumerate(identities)
