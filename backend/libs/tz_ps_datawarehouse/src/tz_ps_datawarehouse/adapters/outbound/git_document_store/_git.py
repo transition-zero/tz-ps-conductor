@@ -29,11 +29,12 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, NamedTuple, NoReturn
@@ -333,6 +334,28 @@ def write_packed_refs(root: Path) -> None:
     """A scan of loose refs opens one file for each ref, and git reads a loose ref before
     its packed copy, so a later save needs no pack of its own."""
     _run_git(["pack-refs", "--all"], cwd=root)
+
+
+GARBAGE_COLLECTION_INTERVAL = timedelta(days=1)
+GARBAGE_COLLECTION_MARKER = "git-gc-ran"
+"""A file under the storage root's `state/` directory; its mtime is when gc last ran."""
+
+
+def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
+    """Runs `git gc --prune=now` when `marker` is absent or older than the interval.
+
+    The prune drops every unreachable object at once, a deleted network's commits among
+    them, so nothing may write the repository while it runs: call it only where the
+    process holds the root and has not yet taken a write."""
+    if (
+        marker.exists()
+        and time.time() - marker.stat().st_mtime < GARBAGE_COLLECTION_INTERVAL.total_seconds()
+    ):
+        return
+    logger.info("running git gc on %s", root)
+    _run_git(["gc", "--prune=now", "--quiet"], cwd=root)
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
 
 
 class CurrentRef(NamedTuple):

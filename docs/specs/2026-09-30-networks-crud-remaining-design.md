@@ -149,7 +149,7 @@ that the networks design leaves to PR D.
 ### 4. Git history on delete — **Decided**
 
 - **Option A: delete the refs, as implemented** (`git_json_network_warehouse.py:1006-1032`).
-  - The commits become unreachable. The app never runs `git gc`, so they stay on disk until someone runs it by hand.
+  - The commits become unreachable. They stay on disk until `git gc` runs, which `serve` does at start-up at most once a day (#423).
   - The name can be reused cleanly.
   - This matches `delete_` meaning "remove from storage, permanently" (`backend/CLAUDE.md:1269`), and matches what JSON does.
 - **Option B: tombstone, by moving the refs under a `deleted/` namespace.**
@@ -326,5 +326,5 @@ that the networks design leaves to PR D.
 - Networks and versions paging: #327.
 - A `PUT` replace, once a series read route exists: the network overview or component-editing epic.
 - Undo of a network delete: git tombstones (Decision 4, option B).
-- **Run `git gc` periodically** (the follow-on to Decision 4). A deleted network's commits become unreachable but stay on disk until `git gc` runs, and the app never runs it. The follow-on decides where it runs (a scheduled job, a housekeeping step on startup, or a CLI command), how often, and that it must not run while a write holds a lock. It is #423.
+- **Run `git gc` periodically** (the follow-on to Decision 4), done in #423. `serve` runs `git gc --prune=now` as start-up housekeeping, on the git warehouse only, before it takes a write, when the last gc was more than a day ago.
 - **Cleaning up a network's runs when it is deleted** (the follow-on to Decision 3). Today the run records stay, and their results answer 409 `results-expired`. The follow-on removes them instead. It needs a delete in the run store, with a migration (`_migrations/versions/0001-0003`), a rule for queued and running runs (refuse, cancel or let them fail), and a cross-store step that runs after the network delete, since the two stores cannot share one transaction. It is #422.

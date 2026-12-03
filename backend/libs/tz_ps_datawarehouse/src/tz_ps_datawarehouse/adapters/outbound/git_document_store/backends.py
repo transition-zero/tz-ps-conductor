@@ -15,6 +15,8 @@ from tz_ps_datawarehouse.persistence import Persistence
 from tz_ps_datawarehouse.warehouse import AsyncWarehouse, Warehouse
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from tz_ps_ports import ScheduledJobs
 
     from tz_ps_datawarehouse.config import StorageConfig
@@ -69,9 +71,13 @@ class _FileWarehouseBackend(ABC):
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
             scheduled_jobs=self.build_scheduled_jobs(warehouse),
+            housekeeping=self.build_housekeeping(storage),
         )
 
     def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:
+        return None
+
+    def build_housekeeping(self, storage: StorageConfig) -> Callable[[], None] | None:
         return None
 
     def build_run_store(self, storage: StorageConfig, log_cap: LogCap) -> DurableRunStore:
@@ -173,6 +179,15 @@ class GitBackend(_FileWarehouseBackend):
         networks = warehouse.networks
         assert isinstance(networks, git_json_network_warehouse.GitJsonNetworkWarehouse)
         return scheduled_jobs.GitScheduledJobs(networks)
+
+    def build_housekeeping(self, storage: StorageConfig) -> Callable[[], None] | None:
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+
+        return partial(
+            _git.run_garbage_collection_when_due,
+            storage.resolved_root_path,
+            storage.state_path / _git.GARBAGE_COLLECTION_MARKER,
+        )
 
 
 class NonVersionedBackend(_FileWarehouseBackend):

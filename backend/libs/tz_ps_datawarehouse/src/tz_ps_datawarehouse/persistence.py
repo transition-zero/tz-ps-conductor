@@ -28,3 +28,7 @@ class Persistence:
 
     scheduled_jobs: ScheduledJobs | None = None
     """None for a backend with nothing to run on a schedule."""
+
+    housekeeping: Callable[[], None] | None = None
+    """Run once when the server starts, before it takes a write. None for a backend with
+    none. May raise; the server logs that and starts anyway."""

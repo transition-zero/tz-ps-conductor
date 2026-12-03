@@ -298,6 +298,12 @@ def get_warehouse() -> Warehouse:
     return get_persistence().warehouse
 
 
+def run_start_up_housekeeping() -> None:
+    housekeeping = get_persistence().housekeeping
+    if housekeeping is not None:
+        housekeeping()
+
+
 def stop_persistence() -> None:
     global _persistence
     with _lock:
