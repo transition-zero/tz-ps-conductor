@@ -58,7 +58,7 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
-A command exits with:
+Every `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
 - **4** when another process holds the storage root.

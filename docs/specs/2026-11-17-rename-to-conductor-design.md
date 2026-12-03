@@ -45,14 +45,21 @@ little.
 - **Stored workflow runs hold the package name.** The generator writes
   `from tz_ps_conductor import Network` (`tz_ps_workflow/_imports.py:53,69`) into code kept
   in the object store, and a read back requires byte-for-byte equality with today's output
-  (`_module_parser.py:45-48`).
-- **The root lock is a file name.** `<root>/state/conductor.lock` (`root_lock.py:8`).
+  (`_module_parser.py:45-48`). Runs stored with `from tz_ps_composer import Network` would
+  have become unreadable.
+- **The root lock is a file name.** `<root>/state/composer.lock` (`root_lock.py:8`). A
+  changed name meant an old backend and a new one held different locks and could both
+  write to one root.
 - **The desktop app's data folder is named after `productName`**
   (`desktop/package.json:3`), so the folder is pinned apart from it (`desktop/src/main.ts`).
 - **The default root is decided in three places, in two languages:**
   `tz_ps_datawarehouse/config.py:27`, `dependencies.py:82` and
   `desktop/src/config-document.ts:15`. The desktop reads `<root>/config.json` itself before
-  it starts the backend.
+  it starts the backend, so a move of the default root made by the backend alone came too
+  late.
+
+The migration that answered the durable runner, stored run, root lock and default root
+difficulties was removed under #2331.
 - **On Windows a new `appId` installs a second app** beside the old one. The NSIS GUID
   derives from it (app-builder-lib `NsisTarget.js:157`).
 - **CI runs all 45 example notebooks** (`backend/tests/test_examples_notebooks.py`), and

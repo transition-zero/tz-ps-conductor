@@ -154,17 +154,15 @@ function environment(
 }
 
 /** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
- * given a `preferences.json` there that dismisses its first-run notice, unless the folder
- * must start `empty`. */
+ * given a `preferences.json` there that dismisses its first-run notice. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
 		userData = path.join(scratch, "user-data"),
-		empty = false,
-	}: { userData?: string | null; empty?: boolean } = {},
+	}: { userData?: string | null } = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	if (packaged !== undefined && !empty && userData !== null) {
+	if (packaged !== undefined && userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
@@ -991,7 +989,6 @@ function readSettingsFile(): unknown {
 	return JSON.parse(readFileSync(settingsFile(), "utf8"));
 }
 
-/** The fake backend in place of the real one. */
 function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	test.skip(
 		process.platform === "win32",
