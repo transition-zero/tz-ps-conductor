@@ -67,9 +67,12 @@ class PostgresqlDashboardWarehouse(AsyncDashboardWarehouse):
         seed: Sequence[Dashboard],
         guard: DashboardGuard | None = None,
     ) -> Sequence[Dashboard]:
+        network_id = None
         while True:
             try:
-                dashboards = await self._save_unless_overtaken(key, change, seed, guard)
+                network_id, dashboards = await self._save_unless_overtaken(
+                    key, change, seed, guard, network_id
+                )
             except IntegrityError as refused:
                 # The network's row was removed after the read, and the save's row names it.
                 if not is_violation(refused, FOREIGN_KEY_VIOLATION):
@@ -90,12 +93,15 @@ class PostgresqlDashboardWarehouse(AsyncDashboardWarehouse):
         change: DashboardsChange,
         seed: Sequence[Dashboard],
         guard: DashboardGuard | None,
-    ) -> tuple[Dashboard, ...] | None:
-        """None, having written nothing, where another save moved the row on since the
-        read."""
+        network_id: int | None,
+    ) -> tuple[int, tuple[Dashboard, ...] | None]:
+        """The network's id, and None for the dashboards, having written nothing, where
+        another save moved the row on since the read. ``network_id`` is the id an earlier
+        read of this save answered: a network that took the name since is another network,
+        and the change was worked out for the first."""
         async with self._engine.begin() as connection:
             held = (await connection.execute(_build_held_query(key))).one_or_none()
-            if held is None:
+            if held is None or network_id not in (None, held.network_id):
                 raise_logged(logger, NetworkNotFoundError(key))
             dashboards = build_dashboards_to_store(
                 key, _parse(key, held.document), change, seed, guard
@@ -116,7 +122,7 @@ class PostgresqlDashboardWarehouse(AsyncDashboardWarehouse):
                     where=NETWORK_DASHBOARDS.c.revision == read,
                 ).returning(NETWORK_DASHBOARDS.c.revision)
             )
-            return None if written.scalar() is None else dashboards
+            return held.network_id, None if written.scalar() is None else dashboards
 
 
 def _build_held_query(key: NetworkKey) -> Select[Any]:

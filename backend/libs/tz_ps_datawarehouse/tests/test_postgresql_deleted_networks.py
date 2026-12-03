@@ -331,6 +331,42 @@ def test_a_dashboard_save_whose_network_is_purged_under_it_says_the_network_is_g
     assert persistence.warehouse.dashboards.find(KEPT) == (_DASHBOARD,)
 
 
+def test_a_dashboard_save_that_starts_again_never_writes_to_a_network_that_took_the_name(
+    persistence: Persistence, postgresql_url: str, tmp_path: Path
+) -> None:
+    """Inside the save's first change another save moves the row on, so the save starts
+    again, and by then the network is deleted and another holds its name."""
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url, deleted_networks_cron=CRON),
+        root_path=str(tmp_path),
+    )
+    other = build_persistence(build_warehouse_dependencies(storage))
+    edited = _DASHBOARD.model_copy(update={"name": "Edited"})
+    attempts: list[int] = []
+
+    def edit_while_the_name_changes_hands(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+        attempts.append(len(attempts))
+        if len(attempts) == 1:
+            other.warehouse.dashboards.save(DELETED, lambda theirs: theirs, seed=(_DASHBOARD,))
+            other.warehouse.networks.delete(DELETED)
+            other.warehouse.networks.add(_build_network(DELETED), "create network again")
+        return (edited,)
+
+    # Act
+    try:
+        with pytest.raises(NetworkNotFoundError):
+            persistence.warehouse.dashboards.save(
+                DELETED, edit_while_the_name_changes_hands, seed=(_DASHBOARD,)
+            )
+    finally:
+        other.stop()
+
+    # Assert
+    assert persistence.warehouse.dashboards.find(DELETED) is None
+
+
 def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
     persistence: Persistence,
     postgresql_url: str,
