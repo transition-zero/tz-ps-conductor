@@ -1,5 +1,5 @@
 """Which file of a partition holds a series, so a save writes one file and carries the
-rest, and a read opens the one file.
+rest, and a read opens only the files of the groups it wants.
 
 A partition's series are split into groups, one file for each group. A series goes in the
 group its component name hashes to, so it stays in its file when another component is
@@ -123,12 +123,12 @@ def is_laid_out_in_groups(
 def list_group_files_holding(
     file_names: Sequence[str], component_names: Collection[str]
 ) -> list[str]:
-    """The files of one partition that hold the series of ``component_names``, by the count
-    every file's name gives.
+    """The files of one partition whose group, under the count their names give, holds a
+    series of ``component_names``.
 
-    Every file where a file is not a group's, or the files name two counts. A caller must
-    still check that the files hold each wanted series in full: a name says where a series
-    should lie, not that it does.
+    Every file where one file names no group, or two files name different counts. A name
+    says where a series should lie, not that it does, so a caller must still check that
+    the files hold each wanted series in full.
     """
     found = [find_group_file(name) for name in file_names]
     written = [file for file in found if file is not None]

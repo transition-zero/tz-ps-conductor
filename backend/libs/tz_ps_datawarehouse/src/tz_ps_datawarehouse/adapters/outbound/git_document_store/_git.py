@@ -60,6 +60,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     build_partition_of,
     build_version_to_write,
     holds_a_partition,
+    list_files_to_read,
     parse_partition_pair,
     parse_partition_pairs,
     parse_stored_network,
@@ -1099,10 +1100,8 @@ def extract_series_holding(
     limits: DuckdbLimits,
     lengths: Mapping[SeriesIdentity, int],
 ) -> StoredSeries:
-    """``extract_series`` for the files of this commit that hold the series ``lengths``
-    names, chosen as ``StoredSeries.list_files_holding`` chooses them, so a read of one
-    series of a split partition extracts the files of its group alone. A partition whose
-    narrowed files hold a wanted series short of its length is extracted whole."""
+    """``extract_series`` for only the files of this commit that
+    ``StoredSeries.list_files_holding`` opens for ``lengths``."""
     pairs = {build_partition_of(identity) for identity in lengths}
     relatives = [
         path[len(SERIES_DIRECTORY) + 1 :]
@@ -1116,7 +1115,8 @@ def extract_series_holding(
     narrowed = [name for partition in partitions.values() for name in partition.narrowed]
     extract_blobs(root, commit_sha, _build_series_destinations(dataset, narrowed))
     short = dataset.list_short_partitions(partitions, lengths)
-    rest = [name for pair in short for name in partitions[pair].every if name not in narrowed]
+    extracted = set(narrowed)
+    rest = [name for name in list_files_to_read(partitions, short) if name not in extracted]
     extract_blobs(root, commit_sha, _build_series_destinations(dataset, rest))
     return dataset
 

@@ -586,3 +586,40 @@ class TestADocumentThatWasAlreadySplit:
             version_to_write.series_values[SeriesIdentity("Generator", "gas", "p_set")].size == 600
         )
         assert version_to_write.series_to_copy_from_previous_version == []
+
+
+class TestTheFilesAReadOpens:
+    """``north`` lies in group 1 of a partition split into two files."""
+
+    _NORTH = SeriesIdentity("Load", "north", "p_set")
+
+    def _write_group_file(self, dataset: StoredSeries, group: int, rows: str) -> Path:
+        file = (
+            dataset.location
+            / "component_type=Load/attribute=p_set"
+            / f"group_{group}_of_2_0.parquet"
+        )
+        file.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect() as connection:
+            connection.execute(
+                "COPY (SELECT * FROM (VALUES "
+                f"{rows}) AS t(component_name, timestep_index, value)) "
+                f"TO '{file.as_posix()}' (FORMAT parquet)"
+            )
+        return file
+
+    def test_a_sound_group_file_is_the_one_file_opened(self, dataset: StoredSeries) -> None:
+        held = self._write_group_file(dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)")
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)")
+
+        assert dataset.list_files_holding({self._NORTH: 2}) == [held]
+
+    def test_a_row_no_read_counts_does_not_make_a_group_file_whole(
+        self, dataset: StoredSeries
+    ) -> None:
+        damaged = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', NULL::BIGINT, 99.0)"
+        )
+        other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([damaged, other])

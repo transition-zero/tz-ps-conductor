@@ -26,7 +26,10 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     calculate_group_count,
     find_group_file,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    json_network_warehouse,
+)
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -258,6 +261,21 @@ def test_an_older_version_of_a_split_network_still_reads_its_own_series(
 
 READ_GENERATOR = "Generator-3"
 
+MISPLACED_GENERATOR = "Generator-4"
+"""The group after its own holds other generators, so a read that looks there opens a file
+and counts its rows."""
+
+
+@pytest.fixture()
+def unstored_aggregates(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A save from now on stores no aggregates, so an aggregate read opens the files."""
+
+    def _write_none(*_: object) -> bool:
+        return False
+
+    monkeypatch.setattr(json_network_warehouse, "write_stored_aggregates", _write_none)
+    monkeypatch.setattr(_git, "write_stored_aggregates", _write_none)
+
 
 def _calculate_group_of(component_name: str) -> int:
     count = calculate_group_count(GENERATOR_COUNT, GENERATOR_COUNT * TIMESTEP_COUNT)
@@ -287,10 +305,13 @@ def _read_one_series(
     return [float(value) for (value,) in rows]
 
 
-def _read_one_mean(networks: NetworkWarehouse, component_name: str) -> float | None:
+def _read_one_mean(
+    networks: NetworkWarehouse, component_name: str, version_id: VersionId | None = None
+) -> float | None:
     found = networks.read_series_aggregates(
         KEY,
         [SeriesAggregate.MEAN],
+        version_id=version_id,
         selection=SeriesSelection(component_names=frozenset({component_name})),
     )
     return found.aggregates[SeriesIdentity("Generator", component_name, ATTRIBUTE)][
@@ -325,6 +346,7 @@ def test_a_read_of_one_series_opens_no_file_of_another_group(
 
 
 def test_an_aggregate_of_one_series_opens_no_file_of_another_group(
+    unstored_aggregates: None,
     one_file_for_each_generator: None,
     warehouse: NetworkWarehouse,
     tmp_path: Path,
@@ -382,6 +404,26 @@ def test_a_read_of_an_older_version_extracts_the_files_of_one_group(
     assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
 
 
+def test_an_aggregate_of_an_older_version_extracts_the_files_of_one_group(
+    unstored_aggregates: None,
+    one_file_for_each_generator: None,
+    warehouse: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    request: pytest.FixtureRequest,
+) -> None:
+    if not (writes_json_records and keeps_every_version):
+        pytest.skip("only the git backend extracts an older version's files")
+    parent = _write_a_second_version(warehouse)
+    names = request.getfixturevalue("extracted")
+
+    found = _read_one_mean(warehouse, READ_GENERATOR, parent)
+
+    assert found == pytest.approx(float(np.mean(_build_values(3))))
+    assert names
+    assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
+
+
 @pytest.fixture()
 def miscalculate_group(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
     """From the call on, a read looks for each series one group past the one it lies in,
@@ -389,6 +431,9 @@ def miscalculate_group(monkeypatch: pytest.MonkeyPatch) -> Callable[[], None]:
 
     def _miscalculate() -> None:
         calculate = _series_files.calculate_group
+        count = calculate_group_count(GENERATOR_COUNT, GENERATOR_COUNT * TIMESTEP_COUNT)
+        occupied = {_calculate_group_of(f"Generator-{number}") for number in range(GENERATOR_COUNT)}
+        assert (_calculate_group_of(MISPLACED_GENERATOR) + 1) % count in occupied
 
         def _calculate_the_next(component_name: str, group_count: int) -> int:
             return (calculate(component_name, group_count) + 1) % group_count
@@ -405,21 +450,22 @@ def test_a_read_answers_the_whole_series_where_its_group_file_holds_another(
 ) -> None:
     miscalculate_group()
 
-    found = _read_one_series(warehouse, READ_GENERATOR)
+    found = _read_one_series(warehouse, MISPLACED_GENERATOR)
 
-    assert found == pytest.approx(_build_values(3).tolist())
+    assert found == pytest.approx(_build_values(4).tolist())
 
 
 def test_an_aggregate_answers_the_whole_series_where_its_group_file_holds_another(
+    unstored_aggregates: None,
     one_file_for_each_generator: None,
     warehouse: NetworkWarehouse,
     miscalculate_group: Callable[[], None],
 ) -> None:
     miscalculate_group()
 
-    found = _read_one_mean(warehouse, READ_GENERATOR)
+    found = _read_one_mean(warehouse, MISPLACED_GENERATOR)
 
-    assert found == pytest.approx(float(np.mean(_build_values(3))))
+    assert found == pytest.approx(float(np.mean(_build_values(4))))
 
 
 def test_an_older_version_answers_the_whole_series_where_its_group_file_holds_another(
@@ -433,8 +479,8 @@ def test_an_older_version_answers_the_whole_series_where_its_group_file_holds_an
 
     if not keeps_every_version:
         with pytest.raises(VersionNotFoundError):
-            _read_one_series(warehouse, READ_GENERATOR, parent)
+            _read_one_series(warehouse, MISPLACED_GENERATOR, parent)
         return
-    found = _read_one_series(warehouse, READ_GENERATOR, parent)
+    found = _read_one_series(warehouse, MISPLACED_GENERATOR, parent)
 
-    assert found == pytest.approx(_build_values(3).tolist())
+    assert found == pytest.approx(_build_values(4).tolist())

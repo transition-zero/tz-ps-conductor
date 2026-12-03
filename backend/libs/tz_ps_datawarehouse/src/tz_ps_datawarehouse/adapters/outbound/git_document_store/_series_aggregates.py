@@ -68,7 +68,7 @@ holding one is its smallest number, and the maximum is the NaN."""
 class StoredAggregates:
     """What the file the write stored answers, and how long the document says each series
     held apart is. A caller reads the file once and uses this for both questions it asks
-    of it: which partitions to extract, and which series it need not aggregate again."""
+    of it: which series to extract, and which series it need not aggregate again."""
 
     answered: AggregatesBySeries
     lengths: Mapping[SeriesIdentity, int]
@@ -89,16 +89,6 @@ class StoredAggregates:
             identity: length
             for identity, length in self.lengths.items()
             if identity not in self.answered
-        }
-
-    def build_partitions_still_to_read(self) -> set[tuple[str, str]]:
-        """The ``(component_type, attribute)`` pairs whose partitions a read still has to
-        open, which is none where the stored file answers every series the document names.
-        A caller extracts those alone, so a version with its aggregates stored opens no
-        partition at all (#2801, decision 32)."""
-        return {
-            (identity.component_type, identity.attribute)
-            for identity in self.build_lengths_still_to_read()
         }
 
 

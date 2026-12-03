@@ -23,6 +23,7 @@ from tz_ps_datawarehouse import (
     RunValuesNotKeptError,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
@@ -473,3 +474,22 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
     assert extracted
     assert all(_is_in_the_group_of(name, "north") for name in extracted)
+
+
+def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(
+    split_stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read looks for north in west's file, as it would in files no plan of this
+    document wrote."""
+    calculate = _series_files.calculate_group
+
+    def _calculate_the_next(component_name: str, group_count: int) -> int:
+        return (calculate(component_name, group_count) + 1) % group_count
+
+    monkeypatch.setattr(_series_files, "calculate_group", _calculate_the_next)
+
+    answer = split_stored.read_expression_aggregate(
+        KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
+    )
+
+    assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)

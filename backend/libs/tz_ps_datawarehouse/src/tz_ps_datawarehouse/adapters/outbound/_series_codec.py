@@ -29,6 +29,7 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
+    _IS_HELD,
     MisindexedSeries,
     MisindexedSeriesError,
     read_series_arrays,
@@ -492,11 +493,7 @@ class StoredSeries:
             [self.build_relative_name(file) for file in files], list(lengths)
         )
         short = self.list_short_partitions(partitions, lengths)
-        return [
-            self.build_path(relative)
-            for pair, partition in partitions.items()
-            for relative in (partition.every if pair in short else partition.narrowed)
-        ]
+        return [self.build_path(relative) for relative in list_files_to_read(partitions, short)]
 
     def list_short_partitions(
         self,
@@ -536,9 +533,6 @@ class StoredSeries:
 
 @dataclass(frozen=True)
 class PartitionFiles:
-    """Every file of one partition below the series directory, and the ones that hold the
-    wanted series of it."""
-
     every: list[str]
     narrowed: list[str]
 
@@ -570,6 +564,16 @@ def build_partition_files(
     }
 
 
+def list_files_to_read(
+    partitions: Mapping[tuple[str, str], PartitionFiles], short: Collection[tuple[str, str]]
+) -> list[str]:
+    return [
+        relative
+        for pair, partition in partitions.items()
+        for relative in (partition.every if pair in short else partition.narrowed)
+    ]
+
+
 def build_partition_of(identity: SeriesIdentity) -> tuple[str, str]:
     return identity.component_type, identity.attribute
 
@@ -582,6 +586,7 @@ def _read_row_counts_of_wanted_series(
         f"SELECT {identity}, count(*) "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
         f"SEMI JOIN {_WANTED_FROM_THE_PREVIOUS_VERSION} USING ({identity}) "
+        f"WHERE {_IS_HELD} "
         "GROUP BY ALL"
     ).fetchall()
     return {SeriesIdentity(*(str(column) for column in row[:3])): int(row[3]) for row in found}
