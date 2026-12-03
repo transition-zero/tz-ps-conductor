@@ -18,10 +18,9 @@ export interface QuitSteps {
 	stopBackend(): Promise<void>;
 	install(restart: boolean): Promise<void>;
 	showInstallFailed(update: HeldUpdate, timedOut: boolean): Promise<void>;
-	showRunBlocksInstall(
-		version: string,
-		check: "running" | "unchecked",
-	): Promise<void>;
+	showRunInProgress(version: string): Promise<void>;
+	/** Asks whether to install although the runs could not be counted. */
+	askInstallAnyway(version: string): Promise<boolean>;
 	/** `app.quit()`, which `beforeQuit` then lets through. */
 	exit(): void;
 	log(message: string): void;
@@ -76,7 +75,7 @@ export class QuitSequence {
 		try {
 			await this.#steps.stopBackend();
 			if (update !== undefined) {
-				// From here a quit, the user's or Squirrel.Mac's own, ends the attempt.
+				// From here any quit goes through.
 				this.#phase = "done";
 				try {
 					await this.#steps.install(restart);
@@ -110,13 +109,20 @@ export class QuitSequence {
 			return undefined;
 		}
 		const check = await this.#steps.checkInstall();
-		if (check === "install") {
+		if (
+			check === "install" ||
+			(restart &&
+				check === "unchecked" &&
+				(await this.#steps.askInstallAnyway(update.version)))
+		) {
 			return update;
 		}
 		if (restart && check !== "nothing") {
 			this.#cancel("Conductor did not restart");
 			this.#steps.restorePages();
-			await this.#steps.showRunBlocksInstall(update.version, check);
+			if (check === "running") {
+				await this.#steps.showRunInProgress(update.version);
+			}
 			return null;
 		}
 		this.#steps.release();

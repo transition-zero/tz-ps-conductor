@@ -108,8 +108,10 @@ The Help menu holds **Check for Updates…**, **Update Channel** (**Stable**, **
 Candidate**, **Beta** and **Nightly**)
 and **Releases Page**. The app checks when it starts and every 4 hours, but not when run
 from a source checkout. On Windows, in an AppImage and in a signed Mac app, an update
-downloads in the background and installs when you quit and the backend reports no run
-queued or running;
+downloads in the background and installs when you quit with no run queued or running. If
+the backend is up but cannot say whether a run is in progress, a quit installs nothing and
+**Restart to Install** asks whether to install anyway; a backend that is not up counts as
+no run.
 **Restart to Install** appears in the Help menu when one is ready. A Linux build that is not
 an AppImage cannot update itself.
 

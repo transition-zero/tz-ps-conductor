@@ -13,6 +13,7 @@ function sequence(options: {
 	leavePages?: () => Promise<boolean>;
 	install?: (restart: boolean) => Promise<void>;
 	showInstallFailed?: () => Promise<void>;
+	installAnyway?: boolean;
 }) {
 	const steps: string[] = [];
 	const quitting = new QuitSequence({
@@ -48,8 +49,12 @@ function sequence(options: {
 			);
 			await options.showInstallFailed?.();
 		},
-		showRunBlocksInstall: async (version, check) => {
-			steps.push(`${check}, ${version}`);
+		showRunInProgress: async (version) => {
+			steps.push(`running, ${version}`);
+		},
+		askInstallAnyway: async (version) => {
+			steps.push(`ask, ${version}`);
+			return options.installAnyway ?? false;
 		},
 		exit: () => steps.push("exit"),
 		log: () => {},
@@ -146,7 +151,7 @@ test("an install macOS refuses says Quitting, offers the held release page, then
 	]);
 });
 
-test("an install that times out says so on screen C, and a late Squirrel.Mac quit under it goes through", async () => {
+test("an install that times out says so on screen C, and beforeQuit lets a quit through while screen C is open", async () => {
 	// Arrange
 	let close = () => {};
 	const { quitting, steps } = sequence({
@@ -238,45 +243,86 @@ test("a step that fails while the quit is prepared calls it off, and the next qu
 	});
 });
 
-for (const check of ["running", "unchecked"] as const) {
-	test(`a Restart to Install whose last run check answers ${check}, after the last window closed, is called off before the pages come back`, async () => {
+test("a Restart to Install whose last run check finds a run is called off, and restores the pages only after that", async () => {
+	// Arrange
+	const { quitting, steps } = sequence({
+		ready: true,
+		check: async () => "running",
+	});
+
+	// Act
+	quitting.restartAfterQuit();
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect({ quitting: quitting.quitting, steps }).toEqual({
+		quitting: false,
+		steps: [
+			"hold",
+			"show Installing Conductor 1.3.0…",
+			"check runs",
+			"release",
+			"restore pages",
+			"running, 1.3.0",
+		],
+	});
+});
+
+for (const installAnyway of [true, false]) {
+	test(`a Restart to Install whose runs cannot be counted asks, and ${installAnyway ? "Install anyway restarts" : "Cancel calls it off"}`, async () => {
 		// Arrange
-		let answer = (_check: InstallCheck) => {};
 		const { quitting, steps } = sequence({
 			ready: true,
-			check: () =>
-				new Promise((resolve) => {
-					answer = resolve;
-				}),
+			check: async () => "unchecked",
+			installAnyway,
 		});
+
+		// Act
 		quitting.restartAfterQuit();
 		quitting.beforeQuit();
 		await settle();
 
-		// Act
-		const quittingWhileChecking = quitting.quitting;
-		answer(check);
-		await settle();
-
 		// Assert
-		expect({
-			quittingWhileChecking,
-			quittingAfter: quitting.quitting,
-			steps,
-		}).toEqual({
-			quittingWhileChecking: true,
-			quittingAfter: false,
-			steps: [
-				"hold",
-				"show Installing Conductor 1.3.0…",
-				"check runs",
-				"release",
-				"restore pages",
-				`${check}, 1.3.0`,
-			],
-		});
+		expect(steps.slice(2)).toEqual(
+			installAnyway
+				? [
+						"check runs",
+						"ask, 1.3.0",
+						"stop backend",
+						"install, restart true",
+						"exit",
+					]
+				: ["check runs", "ask, 1.3.0", "release", "restore pages"],
+		);
 	});
 }
+
+test("a Restart to Install counts the runs inside the quit, so a second quit request meanwhile, such as the last window closing, keeps the restart", async () => {
+	// Arrange
+	let answer = (_check: InstallCheck) => {};
+	const { quitting, steps } = sequence({
+		ready: true,
+		check: () =>
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+	});
+	quitting.restartAfterQuit();
+	quitting.beforeQuit();
+	await settle();
+
+	// Act
+	quitting.beforeQuit();
+	answer("install");
+	await settle();
+
+	// Assert
+	expect({
+		holds: steps.filter((step) => step === "hold").length,
+		install: steps.filter((step) => step.startsWith("install")),
+	}).toEqual({ holds: 1, install: ["install, restart true"] });
+});
 
 test("a quit whose last run check finds a run, or cannot count them, says Quitting and installs nothing", async () => {
 	// Arrange

@@ -1185,6 +1185,55 @@ test("Settings… opens one settings window, and opening it again focuses that w
 	await app.close();
 });
 
+test("Settings… opens no window once a quit has started", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+
+	// Act
+	const windows = await app.evaluate(({ app, BrowserWindow, Menu }) => {
+		app.quit();
+		Menu.getApplicationMenu()?.getMenuItemById("settings")?.click();
+		return BrowserWindow.getAllWindows().length;
+	});
+	await app.close();
+
+	// Assert
+	expect(windows).toBe(1);
+});
+
+test("with the main window closed and Settings open, activating the app opens the main window on the backend again", async () => {
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({});
+	const origin = new URL(page.url()).origin;
+	await openSettings(app);
+	await app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()
+			.find((shown) => shown.getTitle() !== "Settings")
+			?.close(),
+	);
+	await expect
+		.poll(() =>
+			app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length),
+		)
+		.toBe(1);
+
+	// Act
+	await app.evaluate(({ app }) => app.emit("activate"));
+
+	// Assert
+	await expect
+		.poll(async () =>
+			(
+				await app.evaluate(({ BrowserWindow }) =>
+					BrowserWindow.getAllWindows().map((shown) =>
+						shown.webContents.getURL(),
+					),
+				)
+			).some((url) => url.startsWith(`${origin}/`)),
+		)
+		.toBe(true);
+});
+
 test("the Solving tab shows the memory for solves as a share of the machine's, and what each solve may use", async () => {
 	// Arrange
 	const { app } = await launchOnFakeBackend({

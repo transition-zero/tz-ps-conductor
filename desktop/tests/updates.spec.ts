@@ -678,7 +678,7 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 	});
 });
 
-test("on a Mac, an install that neither quits nor fails in time rejects as timed out without recording the version, and a late error keeps its release page", async () => {
+test("on a Mac, an install that neither quits nor fails in time rejects as timed out, leaves no release page to read as a refusal, records nothing, and a late error changes nothing", async () => {
 	// Arrange
 	const updater = macUpdater();
 	const refused: string[] = [];
@@ -700,13 +700,16 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	updater.emit("error", new Error("Code signature did not pass"));
 
 	// Assert
-	expect({ refusal, refused, state: updates.state, logged }).toMatchObject({
+	const { status, version, downloadUrl } = updates.state;
+	expect({
+		refusal,
+		refused,
+		state: { status, version, downloadUrl },
+		logged,
+	}).toEqual({
 		refusal: "macOS did not install 1.3.0 within 0.02 s",
 		refused: [],
-		state: {
-			status: "error",
-			downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`,
-		},
+		state: { status: "error", version: "1.3.0", downloadUrl: undefined },
 		logged: [
 			"macOS did not install 1.3.0 within 0.02 s",
 			"After the install had ended, the updater failed: Code signature did not pass",
@@ -859,7 +862,8 @@ test("a copy that cannot install in place, as after Not Now on screen A, quits w
 		stopBackend: async () => {},
 		install: (restart) => updates.install(restart),
 		showInstallFailed: async () => {},
-		showRunBlocksInstall: async () => {},
+		showRunInProgress: async () => {},
+		askInstallAnyway: async () => false,
 		exit: () => {},
 		log: () => {},
 	});

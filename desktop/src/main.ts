@@ -174,7 +174,8 @@ function run(): void {
 		},
 		install: (restart) => updates.install(restart),
 		showInstallFailed,
-		showRunBlocksInstall,
+		showRunInProgress,
+		askInstallAnyway,
 		exit: () => app.quit(),
 		log: (message) => console.log(message),
 	});
@@ -380,7 +381,9 @@ function run(): void {
 			askedToMove = false;
 			await showMessage({
 				type: "info",
-				message: runBlocks(running ? "running" : "unchecked"),
+				message: running
+					? "A run is in progress"
+					: "Conductor could not check for runs",
 				detail:
 					"Moving Conductor quits it, so it moves when no run is in progress. The next update asks again.",
 				buttons: ["Close"],
@@ -423,22 +426,25 @@ function run(): void {
 		}
 	}
 
-	async function showRunBlocksInstall(
-		version: string,
-		check: "running" | "unchecked",
-	): Promise<void> {
+	async function showRunInProgress(version: string): Promise<void> {
 		await showMessage({
 			type: "info",
-			message: runBlocks(check),
+			message: "A run is in progress",
 			detail: `Conductor ${version} installs when you quit with no run in progress.`,
 			buttons: ["Close"],
 		});
 	}
 
-	function runBlocks(check: "running" | "unchecked"): string {
-		return check === "running"
-			? "A run is in progress"
-			: "Conductor could not check for runs";
+	async function askInstallAnyway(version: string): Promise<boolean> {
+		const response = await showMessage({
+			type: "warning",
+			message: "Conductor could not check for runs",
+			detail: `Installing ${version} now stops any run in progress.`,
+			buttons: ["Install anyway", "Cancel"],
+			defaultId: 1,
+			cancelId: 1,
+		});
+		return response === 0;
 	}
 
 	async function showMessage(
@@ -469,11 +475,10 @@ function run(): void {
 			await offerMove();
 		} else if (
 			status === "error" &&
-			!downloadsByHand &&
 			version !== undefined &&
+			version === preferences.refusedUpdate &&
 			downloadUrl !== undefined
 		) {
-			// Only a version macOS refused leaves an error with its release page.
 			await showInstallFailed({ version, downloadUrl }, false);
 		} else if (status === "ready") {
 			const response = await showMessage({
@@ -524,17 +529,13 @@ function run(): void {
 	}
 
 	async function restartToInstall(): Promise<void> {
-		const { status, version } = updates.state;
-		if (status !== "ready" || version === undefined || readOnlyCopy()) {
+		if (updates.state.status !== "ready" || readOnlyCopy()) {
 			return;
 		}
-		const check = await updates.checkInstall();
-		if (check === "running" || check === "unchecked") {
-			await showRunBlocksInstall(version, check);
-		} else if (check === "install") {
-			quitting.restartAfterQuit();
-			app.quit();
-		}
+		// The quit counts the runs itself, so closing the last window meanwhile cannot
+		// start a quit without the restart.
+		quitting.restartAfterQuit();
+		app.quit();
 	}
 
 	async function chooseChannel(channel: UpdateChannel): Promise<void> {
@@ -592,7 +593,12 @@ function run(): void {
 			id: "settings",
 			label: "Settings…",
 			accelerator: "CmdOrCtrl+,",
-			click: () => settingsWindow.open(),
+			click: () => {
+				// A window opened during the quit would stop Squirrel.Mac's relaunch.
+				if (!quitting.quitting) {
+					settingsWindow.open();
+				}
+			},
 		};
 		// The roles appMenu and fileMenu take no extra item, so both are written out.
 		const appAndFileMenus: MenuItemConstructorOptions[] =

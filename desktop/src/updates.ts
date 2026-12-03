@@ -305,24 +305,29 @@ export class UpdateController {
 		}
 		const timeoutMs = this.#options.installTimeoutMs ?? INSTALL_TIMEOUT_MS;
 		return new Promise((_resolve, reject) => {
-			const refuse = (error: Error, message: string) => {
+			const refuse = (
+				error: Error,
+				message: string,
+				state: Partial<UpdateState>,
+			) => {
 				clearTimeout(timer);
 				this.#refused = undefined;
 				this.#options.log(message);
-				this.#setState({ status: "error", ...held });
+				this.#setState({ status: "error", ...state });
 				reject(error);
 			};
 			const timer = setTimeout(() => {
 				const error = new InstallTimedOut(
 					`macOS did not install ${held.version} within ${timeoutMs / 1_000} s`,
 				);
-				refuse(error, error.message);
+				refuse(error, error.message, { version: held.version });
 			}, timeoutMs);
 			timer.unref();
 			this.#refused = (error) => {
 				refuse(
 					error,
 					`macOS refused the update to ${held.version}: ${error.message}`,
+					held,
 				);
 				try {
 					this.#options.onRefused?.(held.version);
