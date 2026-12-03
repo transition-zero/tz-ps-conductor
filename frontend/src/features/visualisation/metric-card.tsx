@@ -11,11 +11,17 @@ import { FieldHelp } from "@/features/forms/field-help";
 import { metricQuery } from "@/features/visualisation/cards";
 import { TREND_POINTS } from "@/features/visualisation/constants";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
+import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import { answeredNumber } from "@/features/visualisation/utils";
-import { valuesQueryOptions } from "@/features/visualisation/values-query";
+import {
+	pageConditions,
+	valuesQueryOptions,
+} from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
+import { FunnelXIcon } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
 export interface MetricCardProps {
 	network: Network;
@@ -24,10 +30,19 @@ export interface MetricCardProps {
 	label?: string;
 	/** The grip and the ⋯ menu, shown at the top right on hover and focus. */
 	actions?: ReactNode;
+	/** Whether the formula varies over time, so the page's window narrows it. */
+	varies?: boolean;
 }
 
-export function MetricCard({ network, card, label, actions }: MetricCardProps) {
+export function MetricCard({
+	network,
+	card,
+	label,
+	actions,
+	varies = false,
+}: MetricCardProps) {
 	const { t } = useLingui();
+	const { conditions, window: pageWindow } = usePageFilter();
 	const [ref, near] = useNearViewport<HTMLElement>();
 	const { source } = card;
 	const runId = network.results_run_id;
@@ -35,16 +50,26 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 		...getGetRunQueryOptions(runId ?? ""),
 		enabled: source.kind === "run_fact" && runId != null,
 	});
-	const body = metricQuery(card);
+	const paged = pageConditions(conditions);
+	const reduced =
+		varies && pageWindow
+			? { offset: pageWindow.offset, limit: pageWindow.length }
+			: undefined;
+	const number = metricQuery(card, { time: reduced });
+	const body = number && { ...number, ...paged };
 	const value = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
 		enabled: near && body !== undefined,
 	});
 	const period = network.timesteps ?? [];
-	const trendBody =
+	const course =
 		card.trend && period.length > 1
-			? metricQuery(card, timeQuery(period, "as-modelled", null, TREND_POINTS))
+			? metricQuery(card, {
+					time: timeQuery(period, "as-modelled", pageWindow, TREND_POINTS),
+					trend: true,
+				})
 			: undefined;
+	const trendBody = course && { ...course, ...paged };
 	const trend = useQuery({
 		...valuesQueryOptions(
 			network.project,
@@ -79,6 +104,15 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 		unit = source.value.unit ?? answer?.unit ?? null;
 	}
 	const line = trend.data?.series[0]?.values.map(answeredNumber);
+	const ignored = value.data?.ignored_page_keys ?? [];
+	const unfiltered =
+		conditions.length === 0
+			? undefined
+			: source.kind === "run_fact"
+				? t`Page filter not applied: a run fact covers the whole network`
+				: ignored.length > 0
+					? t`Not filtered by ${ignored.join(", ")}`
+					: undefined;
 	return (
 		<MetricCardFigure
 			ref={ref}
@@ -86,6 +120,7 @@ export function MetricCard({ network, card, label, actions }: MetricCardProps) {
 			help={help}
 			pending={pending}
 			unit={unit}
+			unfiltered={unfiltered}
 			actions={actions}
 			trend={card.trend && line && <MetricCardTrend values={line} />}
 			className={cn(card.trend && "pb-0")}
@@ -105,6 +140,7 @@ export function MetricCardFigure({
 	help,
 	pending = false,
 	unit,
+	unfiltered,
 	actions,
 	trend,
 	className,
@@ -115,6 +151,8 @@ export function MetricCardFigure({
 	help?: string;
 	pending?: boolean;
 	unit?: string | null;
+	/** Why the page filter does not reach the number, shown as a crossed-out filter. */
+	unfiltered?: string;
 	actions?: ReactNode;
 	trend?: ReactNode;
 	className?: string;
@@ -149,6 +187,22 @@ export function MetricCardFigure({
 					{label}
 				</span>
 				<FieldHelp label={label}>{help}</FieldHelp>
+				{unfiltered && (
+					<Tooltip>
+						<TooltipTrigger
+							render={
+								<button
+									type="button"
+									aria-label={unfiltered}
+									className="-my-1.5 ms-auto flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+								/>
+							}
+						>
+							<FunnelXIcon className="size-3.5" />
+						</TooltipTrigger>
+						<TooltipContent>{unfiltered}</TooltipContent>
+					</Tooltip>
+				)}
 			</figcaption>
 			{pending ? (
 				<Skeleton className="h-8 w-24 bg-foreground/8" />

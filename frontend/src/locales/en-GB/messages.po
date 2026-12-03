@@ -909,6 +909,10 @@ msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsave
 msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
+#: src/features/visualisation/page-filter.tsx
+msgid "{count, plural, one {Filter all cards, # condition} other {Filter all cards, # conditions}}"
+msgstr "{count, plural, one {Filter all cards, # condition} other {Filter all cards, # conditions}}"
+
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "{count, plural, one {hour} other {hours}}"
 msgstr "{count, plural, one {hour} other {hours}}"
@@ -1342,6 +1346,10 @@ msgstr "{label} is one of {names}"
 #: src/features/components/utils.ts
 msgid "{label} is required."
 msgstr "{label} is required."
+
+#: src/features/visualisation/page-filter.tsx
+msgid "{label} not"
+msgstr "{label} not"
 
 #: src/features/components/bool-editor.tsx
 #: src/features/components/reference-editor.tsx
@@ -2226,6 +2234,10 @@ msgstr "add {parts}"
 msgid "Add a card to start this dashboard."
 msgstr "Add a card to start this dashboard."
 
+#: src/features/visualisation/chart-filters.tsx
+msgid "Add a condition"
+msgstr "Add a condition"
+
 #: src/features/constraints/custom-constraints.tsx
 msgid "Add a constraint"
 msgstr "Add a constraint"
@@ -2503,6 +2515,10 @@ msgstr "Applies only when {name} is {first}."
 #: src/features/runs/solve-form.tsx
 msgid "Applies only when {name} is one of {allowed}."
 msgstr "Applies only when {name} is one of {allowed}."
+
+#: src/features/visualisation/chart-filters.tsx
+msgid "Applies to every card whose components have the attribute."
+msgstr "Applies to every card whose components have the attribute."
 
 #: src/features/visualisation/customise.tsx
 msgid "Apply"
@@ -4622,6 +4638,10 @@ msgstr "Filter {noun}"
 msgid "Filter {position}"
 msgstr "Filter {position}"
 
+#: src/features/visualisation/page-filter.tsx
+msgid "Filter all cards"
+msgstr "Filter all cards"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Filter input"
 msgstr "Filter input"
@@ -6209,6 +6229,7 @@ msgid "No unit into {unit}"
 msgstr "No unit into {unit}"
 
 #: src/features/visualisation/filter-values.tsx
+#: src/features/visualisation/page-filter.tsx
 msgid "No value"
 msgstr "No value"
 
@@ -6291,6 +6312,15 @@ msgstr "Not applied until you enter a number"
 #: src/components/data-grid/locale-text.ts
 msgid "Not blank"
 msgstr "Not blank"
+
+#. placeholder {0}: ignored.join(", ")
+#: src/features/visualisation/metric-card.tsx
+msgid "Not filtered by {0}"
+msgstr "Not filtered by {0}"
+
+#: src/features/visualisation/chart-card.tsx
+msgid "Not filtered by {key}"
+msgstr "Not filtered by {key}"
 
 #: src/features/series/import-sheet-columns.tsx
 msgid "Not imported"
@@ -6672,6 +6702,10 @@ msgstr "Overwrite with mine"
 msgid "Page {0} of {1}"
 msgstr "Page {0} of {1}"
 
+#: src/features/visualisation/metric-card.tsx
+msgid "Page filter not applied: a run fact covers the whole network"
+msgstr "Page filter not applied: a run fact covers the whole network"
+
 #: src/features/shell/shell-not-found.tsx
 msgid "Page not found"
 msgstr "Page not found"
@@ -6975,6 +7009,7 @@ msgid "Remove the {attribute} series of {component}?"
 msgstr "Remove the {attribute} series of {component}?"
 
 #: src/features/visualisation/chart-filters.tsx
+#: src/features/visualisation/page-filter.tsx
 msgid "Remove the {label} filter"
 msgstr "Remove the {label} filter"
 

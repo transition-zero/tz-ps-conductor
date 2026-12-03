@@ -73,7 +73,11 @@ import {
 } from "@/features/visualisation/chart-card-menu";
 import { SMALLEST_CHART } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
-import { type CardEditing, sayGone } from "@/features/visualisation/dashboards";
+import {
+	type CardEditing,
+	type PageSearch,
+	sayGone,
+} from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
 import {
 	cardHeight,
@@ -83,17 +87,20 @@ import {
 } from "@/features/visualisation/grid";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
+import { PageFilter } from "@/features/visualisation/page-filter";
 import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { TextCard } from "@/features/visualisation/text-card";
 import { TextSettings } from "@/features/visualisation/text-settings";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
+import { PageFilterContext } from "@/features/visualisation/use-page-filter";
 import {
 	availableCharts,
 	type ChartSettings,
 	canReset,
 	carrierLooks,
 	readableMeasures,
+	shapeOf,
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
@@ -113,6 +120,7 @@ export function VisualisationTab({
 	version,
 	dashboard,
 	editing,
+	page = {},
 }: {
 	project: string;
 	name: string;
@@ -121,6 +129,8 @@ export function VisualisationTab({
 	dashboard?: string;
 	/** The card open in its editor, over the dashboard. */
 	editing?: CardEditing;
+	/** The page filter, from the address. */
+	page?: PageSearch;
 }) {
 	const { t } = useLingui();
 	const { data: network, error } = useQuery(
@@ -145,6 +155,7 @@ export function VisualisationTab({
 				version={version}
 				dashboard={dashboard}
 				editing={editing}
+				page={page}
 			>
 				{network.results_run_id != null && (
 					<RunSummary network={network} runId={network.results_run_id} />
@@ -165,12 +176,14 @@ function VisualisationTabDashboards({
 	version,
 	dashboard,
 	editing,
+	page,
 	children,
 }: {
 	network: Network;
 	version?: string;
 	dashboard?: string;
 	editing?: CardEditing;
+	page: PageSearch;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -216,6 +229,7 @@ function VisualisationTabDashboards({
 				version={version}
 				dashboard={shown}
 				editing={editing}
+				page={page}
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
 				notice={
@@ -272,6 +286,7 @@ function VisualisationTabCharts({
 	version,
 	dashboard,
 	editing,
+	page: pageFilter,
 	saveState,
 	onChange,
 	notice,
@@ -281,6 +296,7 @@ function VisualisationTabCharts({
 	version?: string;
 	dashboard: Dashboard;
 	editing?: CardEditing;
+	page: PageSearch;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
 	/** Shown above the cards. */
@@ -492,19 +508,48 @@ function VisualisationTabCharts({
 		(read) => read.isError,
 	);
 	const add = (kind: Card["kind"]) => edit(NEW_CARD, { kind });
+	const filterable = framework.toLowerCase() === "pypsa";
+	const pageContext = useMemo(
+		() => ({
+			conditions: filterable ? (pageFilter.filter ?? []) : [],
+			window: pageFilter.window ?? null,
+		}),
+		[filterable, pageFilter],
+	);
 	const page = (body?: ReactNode) => (
-		<>
+		<PageFilterContext value={pageContext}>
 			<div
 				ref={setTitleRow}
-				className="flex flex-wrap items-center justify-between gap-3"
+				className="flex flex-wrap items-center justify-end gap-2"
 			>
-				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+				<h1 className="me-auto font-semibold text-2xl">{t`Visualisation`}</h1>
+				<PageFilter
+					network={network}
+					page={pageFilter}
+					filterable={filterable}
+					descriptions={[...descriptions, ...referenced].flatMap(({ data }) =>
+						data ? [data] : [],
+					)}
+					carriers={looks}
+					onChange={({ filter, window }) =>
+						void navigate({
+							to: ".",
+							search: (held: Record<string, unknown>) => ({
+								...held,
+								filter: filter?.length ? filter : undefined,
+								window,
+							}),
+							replace: true,
+							resetScroll: false,
+						})
+					}
+				/>
 				<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
 			</div>
 			{children}
 			{notice}
 			{body}
-		</>
+		</PageFilterContext>
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
@@ -610,6 +655,15 @@ function VisualisationTabCharts({
 				: card.kind === "text"
 					? card.heading
 					: placeholderLabel(card);
+	const varies = (card: Card) =>
+		card.kind === "metric" &&
+		card.source.kind === "formula" &&
+		shapeOf(
+			card.source.value.expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		)?.time === true;
 	const size = (id: string, change: (card: Card) => Partial<Card>) =>
 		onChange((held) =>
 			held.map((card) =>
@@ -700,7 +754,12 @@ function VisualisationTabCharts({
 		const label = metricLabel(i18n, target, facts);
 		editorCard = sized(
 			target,
-			<MetricCard network={network} card={target} label={label} />,
+			<MetricCard
+				network={network}
+				card={target}
+				label={label}
+				varies={varies(target)}
+			/>,
 		);
 		editorPanel = (
 			<MetricSettings
@@ -945,6 +1004,7 @@ function VisualisationTabCharts({
 													network={network}
 													card={card}
 													label={title}
+													varies={varies(card)}
 													actions={
 														<>
 															{grip}

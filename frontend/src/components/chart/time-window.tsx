@@ -32,8 +32,17 @@ const addMonths = (time: number, months: number) => {
 };
 const monthOf = (time: number) => addMonths(time, 0);
 
-/** Renders nothing when the labels are not dates. */
-export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
+/**
+ * Renders nothing when the labels are not dates. `page` draws it as the page's own
+ * control: outlined, and an icon alone on a narrow window.
+ */
+export function ChartTimeWindow({
+	labels,
+	page = false,
+}: {
+	labels: readonly string[];
+	page?: boolean;
+}) {
 	const { t, i18n } = useLingui();
 	const timeWindow = useChartStore((state) => state.window);
 	const zoom = useChartStore((state) => state.zoom);
@@ -267,11 +276,17 @@ export function ChartTimeWindow({ labels }: { labels: readonly string[] }) {
 		>
 			<PopoverTrigger
 				render={
-					<Button variant="ghost" size="sm" className="font-normal">
+					<Button
+						variant={page ? "outline" : "ghost"}
+						size={page ? "default" : "sm"}
+						className={page ? "max-sm:px-2" : "font-normal"}
+					>
 						<CalendarRangeIcon />
 						<span className="sr-only">{t`Time window`}</span>
-						<span className="tabular-nums">{range}</span>
-						{timeWindow && (
+						<span className={cn("tabular-nums", page && "max-sm:sr-only")}>
+							{range}
+						</span>
+						{timeWindow && !page && (
 							<span
 								aria-hidden
 								data-slot="chart-window-set"

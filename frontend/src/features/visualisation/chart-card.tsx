@@ -72,6 +72,7 @@ import {
 import { rowsFor } from "@/features/visualisation/grid";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
+import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import {
 	answeredResolution,
 	authored,
@@ -88,7 +89,10 @@ import {
 	typesRead,
 	valueQuery,
 } from "@/features/visualisation/utils";
-import { valuesQueryOptions } from "@/features/visualisation/values-query";
+import {
+	pageConditions,
+	valuesQueryOptions,
+} from "@/features/visualisation/values-query";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -268,11 +272,37 @@ export function ChartCard({
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	const inGrid = fullHeight === undefined;
 	const groups = inGrid ? GROUPS_KEPT[settings.cols] : X_LIMIT;
+	const { conditions, window: pageWindow } = usePageFilter();
+	const expression = settings.value?.expression;
+	const formulaShape = useMemo(
+		() =>
+			expression === undefined
+				? undefined
+				: shapeOf(
+						expression,
+						catalogue.descriptions,
+						catalogue.measures,
+						catalogue.builtIns,
+					),
+		[
+			expression,
+			catalogue.descriptions,
+			catalogue.measures,
+			catalogue.builtIns,
+		],
+	);
+	// A chart by a category of a value over time reads the page's window, reduced.
+	const reducedWindow =
+		!overTime && pageWindow && formulaShape?.time
+			? { offset: pageWindow.offset, limit: pageWindow.length }
+			: undefined;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
-	const shape = JSON.stringify(
-		valueQuery(settings, network.framework, undefined, panels, groups),
-	);
+	const shape = JSON.stringify([
+		valueQuery(settings, network.framework, reducedWindow, panels, groups),
+		conditions,
+		pageWindow,
+	]);
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
 	const firstWeek = useMemo(
@@ -282,7 +312,14 @@ export function ChartCard({
 				: null,
 		[overTime, settings.resolution, period],
 	);
-	const opening = emptyWeek === shape ? null : firstWeek;
+	// The page's window, where it sets one, takes the place of the first week.
+	const opening =
+		overTime && pageWindow
+			? pageWindow
+			: emptyWeek === shape
+				? null
+				: firstWeek;
+	const home = overTime ? pageWindow : null;
 	// A change from outside the card asks for a zoom the answer held had covered.
 	const [askedShape, setAskedShape] = useState(shape);
 	if (askedShape !== shape) {
@@ -292,14 +329,14 @@ export function ChartCard({
 	const asked = askedZoom === undefined ? opening : askedZoom;
 	const shown = shownZoom === undefined ? opening : shownZoom;
 	// The chart reads its window only when it mounts, so each mount gets a store of its own.
-	const chartKey = `${resets}:${opening?.length}`;
+	const chartKey = `${resets}:${opening?.offset}:${opening?.length}`;
 	const [mounted, setMounted] = useState(() => ({
 		key: chartKey,
-		store: createChartStore(shown),
+		store: createChartStore(shown, home),
 	}));
 	let store = mounted.store;
 	if (mounted.key !== chartKey) {
-		store = createChartStore(shown);
+		store = createChartStore(shown, home);
 		setMounted({ key: chartKey, store });
 	}
 	const [caps, setCaps] = useState<{
@@ -319,16 +356,18 @@ export function ChartCard({
 			},
 		}));
 	};
-	const request = (window: ChartWindow | null) =>
-		valueQuery(
+	const request = (window: ChartWindow | null): ValueQuery => ({
+		...valueQuery(
 			settings,
 			network.framework,
 			overTime
 				? timeQuery(period, settings.resolution, window, capOf(window))
-				: undefined,
+				: reducedWindow,
 			panels,
 			groups,
-		);
+		),
+		...pageConditions(conditions),
+	});
 	const asking = request(asked);
 	const identity = chartOf(asking, settings.resolution);
 	const answeredFor = useRef<string>(undefined);
@@ -451,23 +490,7 @@ export function ChartCard({
 	const problem = problemOf(error);
 	const filterable = isFilterable(settings, network.framework);
 	const typeNoun = typePlural(catalogue.framework, settings.componentType);
-	const expression = settings.value?.expression;
-	const reduced = useMemo(
-		() =>
-			expression !== undefined &&
-			shapeOf(
-				expression,
-				catalogue.descriptions,
-				catalogue.measures,
-				catalogue.builtIns,
-			)?.components === false,
-		[
-			expression,
-			catalogue.descriptions,
-			catalogue.measures,
-			catalogue.builtIns,
-		],
-	);
+	const reduced = formulaShape?.components === false;
 	// A filter that keeps no component answers no rows, or, ungrouped, one row of nulls
 	// over no component type. One whose components hold no value is Nothing to chart.
 	// A formula reduced over its components names no type either way, so it never says.
@@ -504,13 +527,15 @@ export function ChartCard({
 		noRows &&
 		!chart &&
 		error === null &&
-		appliedConditions(settings, network.framework).length > 0
+		(appliedConditions(settings, network.framework).length > 0 ||
+			conditions.length > 0)
 	)
 		state = (
 			<ChartCardState
 				title={t`No ${typeNoun} match these filters`}
 				action={
-					current && (
+					current &&
+					appliedConditions(settings, network.framework).length > 0 && (
 						<Button
 							variant="ghost"
 							onClick={() => {
@@ -951,6 +976,10 @@ export function ChartCard({
 							{keyLimits.map((line) => (
 								<span key={line}>{line}</span>
 							))}
+							{conditions.length > 0 &&
+								answered?.ignored_page_keys.map((key) => (
+									<span key={`page:${key}`}>{t`Not filtered by ${key}`}</span>
+								))}
 							{filtered && (
 								<p className="flex min-w-0 items-center gap-1.5">
 									<FunnelIcon aria-hidden className="size-3.5 shrink-0" />

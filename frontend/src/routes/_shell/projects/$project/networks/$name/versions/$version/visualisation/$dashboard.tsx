@@ -7,6 +7,7 @@ import {
 import {
 	cardSearch,
 	loadDashboards,
+	pageSearch,
 	sayGone,
 } from "@/features/visualisation/dashboards";
 import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
@@ -14,6 +15,7 @@ import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
 export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
 )({
+	validateSearch: pageSearch,
 	beforeLoad: async ({ context, params, preload }) => {
 		const dashboards = await loadDashboards(
 			context.queryClient,
@@ -26,6 +28,7 @@ export const Route = createFileRoute(
 		throw redirect({
 			to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
 			params: { ...params, dashboard: first.id },
+			search: true,
 			replace: true,
 		});
 	},
@@ -33,14 +36,17 @@ export const Route = createFileRoute(
 		const { project, name, version, dashboard } = Route.useParams();
 		// The editor's route, under this one, draws nothing of its own.
 		const { card } = useParams({ strict: false });
-		const search = cardSearch(useSearch({ strict: false }));
+		const search = useSearch({ strict: false });
 		return (
 			<VisualisationTab
 				project={project}
 				name={name}
 				version={version}
 				dashboard={dashboard}
-				editing={card === undefined ? undefined : { card, ...search }}
+				editing={
+					card === undefined ? undefined : { card, ...cardSearch(search) }
+				}
+				page={pageSearch(search)}
 			/>
 		);
 	},

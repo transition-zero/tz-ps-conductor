@@ -4419,3 +4419,224 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	).toBeVisible();
 	expect(router.state.location.search).toEqual({});
 });
+
+const CARRIER_WIND = { key: "carrier", operator: "in", values: ["wind"] };
+
+const filtered = (
+	filter: readonly object[] = [CARRIER_WIND],
+	window?: { offset: number; length: number },
+) =>
+	`${PAGE}/default?filter=${encodeURIComponent(JSON.stringify(filter))}${
+		window ? `&window=${encodeURIComponent(JSON.stringify(window))}` : ""
+	}`;
+
+// A line holds no carrier, so the page's carrier condition leaves it out.
+function ignoringCarrierOnLines() {
+	respond = (body) => ({
+		...answer(body),
+		ignored_page_keys:
+			body.page_conditions?.length && body.expression?.startsWith("Line")
+				? ["carrier"]
+				: [],
+	});
+}
+
+test("a page condition reaches every card's request, and a card whose type lacks the key says so", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, lines: 4, carriers: 2 },
+	};
+	serve([presetCard("installed-capacity"), presetCard("line-capacity")]);
+	ignoringCarrierOnLines();
+
+	// Act
+	await renderWithRouter({ initialLocation: filtered() });
+
+	// Assert
+	const lines = await card("Line capacity");
+	expect(
+		await within(lines).findByText("Not filtered by carrier"),
+	).toBeVisible();
+	const installed = await card("Installed capacity by carrier");
+	await within(installed).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	expect(within(installed).queryByText(/Not filtered by/)).toBeNull();
+	for (const expression of ["Generator.p_nom", "Line.s_nom"])
+		expect(sent(expression).map(({ body }) => body.page_conditions)).toEqual([
+			[CARRIER_WIND],
+		]);
+	expect(
+		screen.getByRole("button", { name: "Remove the carrier filter" }),
+	).toBeVisible();
+});
+
+test("Filter all cards adds a condition that takes effect once it has a value, and its chip removes it", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await card("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(
+		screen.getByRole("button", { name: "Filter all cards" }),
+	);
+	const popover = await screen.findByRole("dialog", {
+		name: "Filter all cards",
+	});
+	await userEvent.click(
+		within(popover).getByRole("combobox", { name: "Add a condition" }),
+	);
+	expect(
+		texts(await screen.findAllByRole("option")).map((text) =>
+			text.replace(/\s+/g, " "),
+		),
+	).toEqual(["carrier carrier", "bus bus"]);
+	await userEvent.click(screen.getByRole("option", { name: /^carrier/ }));
+
+	// Assert
+	expect(router.state.location.search).toEqual({});
+	await userEvent.click(
+		within(popover).getByRole("button", { name: "carrier values" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("checkbox", { name: "carrier a" }),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({
+			filter: [{ key: "carrier", operator: "in", values: ["carrier a"] }],
+		}),
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Remove the carrier filter" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(router.state.location.search).toEqual({}));
+});
+
+test("a card's filter counts carry the page's conditions too", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: filtered() });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: /^Customise/,
+		}),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Act
+	await userEvent.click(within(panel).getByRole("tab", { name: /^Filters/ }));
+
+	// Assert
+	await waitFor(() =>
+		expect(bodies.filter(({ body }) => body.aggregate === "count")).not.toEqual(
+			[],
+		),
+	);
+	for (const { body } of bodies.filter(
+		({ body }) => body.aggregate === "count",
+	))
+		expect(body.page_conditions).toEqual([CARRIER_WIND]);
+});
+
+test("the page filter and window are in the address, kept across dashboards and never saved", async () => {
+	// Arrange
+	dashboards = dashboardsServer([
+		{
+			id: "default",
+			name: "Overview",
+			cards: [presetCard("installed-capacity")],
+		},
+		{ id: "d2", name: "Costs", cards: [presetCard("marginal-cost")] },
+	]);
+	server.use(...dashboards.handlers);
+	const window = { offset: 24, length: 24 };
+	const { router } = await renderWithRouter({
+		initialLocation: filtered([CARRIER_WIND], window),
+	});
+	await card("Installed capacity by carrier");
+
+	// Act
+	await userEvent.click(screen.getByRole("tab", { name: "Costs" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/d2`),
+	);
+	expect(router.state.location.search).toEqual({
+		filter: [CARRIER_WIND],
+		window,
+	});
+	await choose("Marginal cost by carrier", "Duplicate");
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	expect(JSON.stringify(puts()[0]?.body)).not.toMatch(/wind|window|filter":\[/);
+});
+
+test("the page's window sets a chart over time's window, and Reset zoom returns to it", async () => {
+	// Arrange
+	current = { ...current, component_counts: { loads: 5 } };
+	serve([presetCard("demand")]);
+	const window = { offset: 6, length: 12 };
+
+	// Act
+	await renderWithRouter({ initialLocation: filtered([], window) });
+
+	// Assert
+	await card("Demand over time");
+	await waitFor(() =>
+		expect(
+			windowsSent("Load.p_set").map(({ body }) => body.time),
+		).toContainEqual({ offset: 6, limit: 12 }),
+	);
+	expect(
+		within(await card("Demand over time")).queryByRole("button", {
+			name: "Reset zoom",
+		}),
+	).toBeNull();
+});
+
+test("on a Calliope network the page's conditions are hidden and send nothing, and the time window shows", async () => {
+	// Arrange
+	current = { ...current, framework: "calliope" };
+	serve([presetCard("installed-capacity", { preset: null })]);
+
+	// Act
+	await renderWithRouter({ initialLocation: filtered() });
+
+	// Assert
+	await card("p_nom by carrier");
+	expect(screen.getByRole("button", { name: /^Time window/ })).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: /^Filter all cards/ }),
+	).toBeNull();
+	expect(
+		screen.queryByRole("button", { name: "Remove the carrier filter" }),
+	).toBeNull();
+	await settle();
+	expect(
+		bodies.filter(({ body }) => body.page_conditions !== undefined),
+	).toEqual([]);
+});
+
+test("a run-fact metric under a page filter says the filter does not reach it", async () => {
+	// Arrange
+	withFacts();
+	serve([OBJECTIVE_CARD]);
+
+	// Act
+	await renderWithRouter({ initialLocation: filtered() });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", {
+			name: "Page filter not applied: a run fact covers the whole network",
+		}),
+	).toBeVisible();
+});

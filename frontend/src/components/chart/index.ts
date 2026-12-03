@@ -12,6 +12,7 @@ export {
 	type ChartStore,
 	ChartStoreContext,
 	createChartStore,
+	sameWindow,
 	useChartStore,
 } from "@/components/chart/store";
 export {

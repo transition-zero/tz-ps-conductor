@@ -2,7 +2,12 @@ import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListNetworkDashboardsQueryOptions } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
-import type { Card, Dashboard } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Card,
+	Dashboard,
+	FilterCondition,
+} from "@tz-ps-conductor/sdk/generated/model";
+import type { ChartWindow } from "@/components/chart";
 import type { CardSearch } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -82,4 +87,43 @@ export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 /** The card open in its editor, and what the editor opens on; `new` for one not yet added. */
 export interface CardEditing extends CardSearch {
 	card: string;
+}
+
+/** The keys the page filter offers: those most component types hold, and one step through a bus. */
+export const PAGE_KEYS: readonly string[] = ["carrier", "bus", "bus.carrier"];
+
+/** The page filter as the dashboard's address holds it. */
+export interface PageSearch {
+	filter?: FilterCondition[];
+	window?: ChartWindow;
+}
+
+const isWindow = (window: unknown): window is ChartWindow =>
+	typeof window === "object" &&
+	window !== null &&
+	Number.isInteger((window as ChartWindow).offset) &&
+	Number.isInteger((window as ChartWindow).length) &&
+	(window as ChartWindow).offset >= 0 &&
+	(window as ChartWindow).length > 0;
+
+const isCondition = (condition: unknown): condition is FilterCondition => {
+	const { key, operator, values } = (condition ?? {}) as FilterCondition;
+	return (
+		PAGE_KEYS.includes(key) &&
+		(operator === "in" || operator === "not in") &&
+		Array.isArray(values) &&
+		values.length > 0 &&
+		values.every((value) => value === null || typeof value === "string")
+	);
+};
+
+/** The page filter from a dashboard's search: conditions on the page's keys, and a window. */
+export function pageSearch(search: Record<string, unknown>): PageSearch {
+	const filter = Array.isArray(search.filter)
+		? search.filter.filter(isCondition)
+		: [];
+	return {
+		...(filter.length > 0 && { filter }),
+		...(isWindow(search.window) && { window: search.window }),
+	};
 }

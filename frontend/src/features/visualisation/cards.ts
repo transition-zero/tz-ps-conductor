@@ -316,17 +316,17 @@ export function metricLabel(
 			: nameOf(i18n, source.value);
 }
 
-/** The request a formula metric reads its number with, or its trend over `time`. */
+/** The request a formula metric reads its number with, or with `trend` its course over `time`. */
 export function metricQuery(
 	card: MetricCard,
-	time?: ValueQuery["time"],
+	{ time, trend = false }: { time?: ValueQuery["time"]; trend?: boolean } = {},
 ): ValueQuery | undefined {
 	const { source } = card;
 	if (source.kind !== "formula" || source.value.expression === "")
 		return undefined;
 	return {
 		expression: source.value.expression,
-		group_by: time ? ["time"] : [],
+		group_by: trend ? ["time"] : [],
 		aggregate: source.aggregate,
 		...(source.filter && { filter: source.filter }),
 		...(time && { time }),
