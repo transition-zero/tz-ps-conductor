@@ -322,6 +322,35 @@ test("shows the home page from the backend it starts, and stops that backend on 
 	expect(isAlive(pid ?? 0)).toBe(false);
 });
 
+test("a quit while the page is saving leaves the page and its backend running, and the next quit stops both", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launch();
+	await expectHomePage(page);
+	const [pid] = backendPids();
+	await page.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => event.preventDefault();
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await page.mouse.click(1, 1);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const kept = { alive: isAlive(pid ?? 0), url: new URL(page.url()).pathname };
+	await page.evaluate(() => (window as unknown as { saved(): void }).saved());
+	await app.close();
+
+	// Assert
+	expect(kept).toEqual({ alive: true, url: "/" });
+	expect(isAlive(pid ?? 0)).toBe(false);
+});
+
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
 	// Arrange
 	const first = await launch();

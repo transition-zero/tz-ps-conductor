@@ -147,3 +147,14 @@ test("keeps every choice when one changes", () => {
 		productTipsNoticeShown: true,
 	});
 });
+
+test("keeps the update macOS refused across launches", () => {
+	// Arrange
+	new Preferences(file, "1.2.0").refusedUpdate = "1.3.0";
+
+	// Act
+	const reopened = new Preferences(file, "1.2.0");
+
+	// Assert
+	expect(reopened.refusedUpdate).toBe("1.3.0");
+});

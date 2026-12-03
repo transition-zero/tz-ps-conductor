@@ -10,6 +10,7 @@ import electronUpdater from "electron-updater";
 import { PublicChannelProvider } from "../src/update-providers.ts";
 import {
 	type CheckResult,
+	cannotInstallInPlace,
 	countRunsInProgress,
 	type FeedOptions,
 	isRunInProgress,
@@ -574,7 +575,8 @@ test("keeps a downloaded update while a run is in progress, and installs it once
 	const during = await updates.shouldInstallOnQuit();
 	running = false;
 	const after = await updates.shouldInstallOnQuit();
-	updates.install(false);
+	updates.hold();
+	void updates.install(false);
 
 	// Assert
 	expect({ before, during, after }).toEqual({
@@ -585,7 +587,7 @@ test("keeps a downloaded update while a run is in progress, and installs it once
 	expect(updater.installs).toEqual([[true, false]]);
 });
 
-test("on a signed Mac checks the public feed, downloads the update and holds it ready to install", async () => {
+test("on a signed Mac a check goes to the feed, and the downloaded update becomes ready", async () => {
 	// Arrange
 	const updater = new FakeUpdater((it) => {
 		it.emit("update-available", { version: "1.3.0" });
@@ -605,20 +607,51 @@ test("on a signed Mac checks the public feed, downloads the update and holds it 
 	expect(updates.state).toMatchObject({ status: "ready", version: "1.3.0" });
 });
 
-test("on a Mac, an install macOS refuses rejects, and points the download at the release's page", async () => {
-	// Arrange
-	const updater = new FakeUpdater((it) => {
-		it.emit("update-downloaded", { version: "1.3.0" });
+function macUpdater(): FakeUpdater {
+	return new FakeUpdater((it) => {
+		if (it.checks === 1) {
+			it.emit("update-downloaded", { version: "1.3.0" });
+		}
 	});
+}
+
+test("on a Mac, Restart to Install has MacUpdater relaunch the app, and a quit has it not", async () => {
+	// Arrange
+	const restarting = macUpdater();
+	const quitting = macUpdater();
+	for (const updater of [restarting, quitting]) {
+		const { updates } = controller({ platform: "darwin", updater });
+		await updates.check();
+		updates.hold();
+
+		// Act
+		void updates.install(updater === restarting);
+	}
+
+	// Assert
+	expect({
+		restart: restarting.autoRunAppAfterInstall,
+		quit: quitting.autoRunAppAfterInstall,
+		installs: restarting.installs.length + quitting.installs.length,
+	}).toEqual({ restart: true, quit: false, installs: 2 });
+});
+
+test("on a Mac, an install macOS refuses rejects, records the version, and points the download at its release's page", async () => {
+	// Arrange
+	const updater = macUpdater();
 	updater.onInstall = () =>
-		setImmediate(() =>
-			updater.emit("error", new Error("Code signature did not pass")),
-		);
+		setImmediate(() => {
+			updater.emit("checking-for-update");
+			updater.emit("error", new Error("Code signature did not pass"));
+		});
+	const refused: string[] = [];
 	const { updates, opened, logged } = controller({
 		platform: "darwin",
 		updater,
+		onRefused: (version) => refused.push(version),
 	});
 	await updates.check();
+	updates.hold();
 
 	// Act
 	const refusal = await updates.install(false).then(
@@ -630,16 +663,156 @@ test("on a Mac, an install macOS refuses rejects, and points the download at the
 	// Assert
 	expect({
 		refusal,
-		restarts: updater.autoRunAppAfterInstall,
+		refused,
 		state: updates.state,
 		opened,
 		logged,
 	}).toMatchObject({
 		refusal: "Code signature did not pass",
-		restarts: false,
+		refused: ["1.3.0"],
 		state: { status: "error", version: "1.3.0" },
 		opened: [`https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`],
 		logged: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+	});
+});
+
+test("on a Mac, an install that neither quits nor fails in time is refused", async () => {
+	// Arrange
+	const updater = macUpdater();
+	const refused: string[] = [];
+	const { updates, logged } = controller({
+		platform: "darwin",
+		updater,
+		installTimeoutMs: 20,
+		onRefused: (version) => refused.push(version),
+	});
+	await updates.check();
+	updates.hold();
+
+	// Act
+	const refusal = await updates.install(false).then(
+		() => "installed",
+		(error: Error) => error.message,
+	);
+
+	// Assert
+	expect({ refusal, refused, logged }).toEqual({
+		refusal: "macOS did not install 1.3.0 within 0.02 s",
+		refused: ["1.3.0"],
+		logged: ["macOS did not install 1.3.0 within 0.02 s"],
+	});
+});
+
+test("while an update is held, checks and channel switches change nothing, even after an error", async () => {
+	// Arrange
+	const updater = macUpdater();
+	const { updates } = controller({ platform: "darwin", updater });
+	await updates.check();
+	updates.hold();
+
+	// Act
+	await updates.setChannel("nightly");
+	const held = updates.state;
+	updater.emit("error", new Error("GitHub answered 503"));
+	await updates.check();
+
+	// Assert
+	expect({
+		checks: updater.checks,
+		held,
+		channel: updates.state.channel,
+	}).toMatchObject({
+		checks: 1,
+		held: { status: "ready", version: "1.3.0" },
+		channel: "stable",
+	});
+});
+
+test("an update that is no longer ready once the runs are counted is not installed", async () => {
+	// Arrange
+	const updater = macUpdater();
+	let answer = (_running: boolean) => {};
+	const { updates } = controller({
+		platform: "darwin",
+		updater,
+		runInProgress: () =>
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+	});
+	await updates.check();
+
+	// Act
+	const install = updates.shouldInstallOnQuit();
+	await updates.setChannel("nightly");
+	answer(false);
+
+	// Assert
+	expect({ install: await install, held: updates.hold() }).toEqual({
+		install: false,
+		held: undefined,
+	});
+});
+
+test("on a Mac, a version macOS refused before is not installed again, and a newer one is", async () => {
+	// Arrange
+	let offer = "1.3.0";
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-downloaded", { version: offer });
+	});
+	const { updates, logged } = controller({
+		platform: "darwin",
+		updater,
+		refusedVersion: "1.3.0",
+	});
+
+	// Act
+	await updates.check();
+	const refusedAgain = updates.state;
+	offer = "1.3.1";
+	await updates.check();
+
+	// Assert
+	expect({ refusedAgain, now: updates.state, logged }).toMatchObject({
+		refusedAgain: {
+			status: "error",
+			version: "1.3.0",
+			downloadUrl: `https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`,
+		},
+		now: { status: "ready", version: "1.3.1" },
+		logged: ["macOS refused 1.3.0 before, so it is not installed"],
+	});
+});
+
+test("an app on its disk image or translocated cannot install in place; one the user may not write to can", () => {
+	// Arrange
+	const refuse = (code: string) => () => {
+		throw Object.assign(new Error(code), { code });
+	};
+
+	// Act
+	const answers = {
+		diskImage: cannotInstallInPlace(
+			"/Volumes/Conductor/Conductor.app",
+			refuse("EROFS"),
+		),
+		translocated: cannotInstallInPlace(
+			"/private/var/folders/xy/T/AppTranslocation/0A1B/d/Conductor.app",
+			() => {},
+		),
+		notOwned: cannotInstallInPlace(
+			"/Volumes/Shared/Conductor.app",
+			refuse("EACCES"),
+		),
+		writable: cannotInstallInPlace(scratch),
+	};
+
+	// Assert
+	expect(answers).toEqual({
+		diskImage: true,
+		translocated: true,
+		notOwned: false,
+		writable: false,
 	});
 });
 

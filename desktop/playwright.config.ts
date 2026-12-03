@@ -23,6 +23,7 @@ export default defineConfig({
 				"settings-controller.spec.ts",
 				"payload.spec.ts",
 				"updates.spec.ts",
+				"quitting.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
 				"nsis-guid.spec.ts",

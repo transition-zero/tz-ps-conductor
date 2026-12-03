@@ -115,13 +115,14 @@ an AppImage cannot update itself.
 On macOS, an update installs only when the app is signed as the release is, and only from
 a writable folder:
 
-- Run from its disk image, the app offers to move itself to Applications when it finds an
-  update.
+- Run from its disk image, or from a quarantined download that macOS runs from a read-only
+  copy, the app offers to move itself to Applications when it finds an update.
 - An unsigned copy finds the newest release on its channel that carries an arm64 dmg and
   offers its page. Replace the app by hand once with a signed release, and later versions
   install themselves.
-- If macOS refuses an update as it installs, the app offers the release's page and the log
-  folder instead.
+- If macOS refuses an update as it installs, or has not installed it after 5 minutes, the
+  app offers the release's page and the log folder instead, and does not install that
+  version again.
 
 The feed is the GitHub Releases of this repository, read without a token. A check that
 fails does not stop the app: **Check for Updates…** says so and offers the releases page,

@@ -1,3 +1,4 @@
+import { accessSync, constants } from "node:fs";
 import {
 	channelOf,
 	compare,
@@ -20,6 +21,8 @@ export const REPO = "tz-ps-conductor";
  * Enterprise host is: the API under `/api/v3`. For tests. */
 export const GITHUB_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_GITHUB";
 const CHECK_EVERY_MS = 4 * 60 * 60 * 1_000;
+// Squirrel.Mac copies and checks the whole app before it quits it.
+const INSTALL_TIMEOUT_MS = 5 * 60 * 1_000;
 const LOOKUP_TIMEOUT_MS = 30_000;
 const RUNS_PAGE = 200;
 const RUNS_TIMEOUT_MS = 5_000;
@@ -108,10 +111,19 @@ export interface UpdateOptions {
 	readonly updater: Updater | undefined;
 	/** See `GITHUB_VARIABLE`; undefined for github.com. */
 	readonly github: string | undefined;
+	/** A version macOS refused to install, which is not offered again. */
+	readonly refusedVersion?: string;
+	readonly installTimeoutMs?: number;
 	runInProgress(): Promise<boolean>;
 	openExternal(url: string): Promise<void>;
 	onState(state: UpdateState): void;
+	onRefused?(version: string): void;
 	log(message: string): void;
+}
+
+interface Held {
+	readonly version: string;
+	readonly downloadUrl: string;
 }
 
 export class UpdateController {
@@ -121,6 +133,7 @@ export class UpdateController {
 	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
 	#lastError: unknown;
+	#held: Held | undefined;
 	#refused: ((error: Error) => void) | undefined;
 	#warnedUnavailable = false;
 	readonly #options: UpdateOptions;
@@ -158,13 +171,24 @@ export class UpdateController {
 				);
 				return;
 			}
+			if (info.version === this.#options.refusedVersion) {
+				this.#options.log(
+					`macOS refused ${info.version} before, so it is not installed`,
+				);
+				this.#setState({
+					status: "error",
+					version: info.version,
+					downloadUrl: this.#releasePage(info.version),
+				});
+				return;
+			}
 			this.#setState({ status: "ready", version: info.version });
 		});
 		updater.on("error", (error: Error) => {
 			if (this.#refused === undefined) {
 				this.#fail(error);
 			} else {
-				this.#refuse(this.#refused, error);
+				this.#refused(error);
 			}
 		});
 	}
@@ -187,7 +211,7 @@ export class UpdateController {
 	}
 
 	check(): Promise<void> {
-		if (this.#state.status === "ready") {
+		if (this.#state.status === "ready" || this.#held !== undefined) {
 			return Promise.resolve();
 		}
 		this.#checking ??= this.#check().finally(() => {
@@ -197,6 +221,9 @@ export class UpdateController {
 	}
 
 	async setChannel(channel: UpdateChannel): Promise<void> {
+		if (this.#held !== undefined) {
+			return;
+		}
 		await this.#checking;
 		const download = this.#download;
 		this.#download = undefined;
@@ -212,10 +239,14 @@ export class UpdateController {
 		if (this.#state.status !== "ready") {
 			return false;
 		}
+		const version = this.#state.version;
 		let running = false;
 		try {
 			running = await this.#options.runInProgress();
 		} catch {}
+		if (this.#state.status !== "ready" || this.#state.version !== version) {
+			return false;
+		}
 		if (running) {
 			this.#options.log(
 				`A run is in progress, so ${this.#state.version} installs at a later quit`,
@@ -224,11 +255,28 @@ export class UpdateController {
 		return !running;
 	}
 
-	/** On macOS, Squirrel.Mac checks the update only now and quits the app itself once it
-	 * has, so the promise settles only when it refuses the update, by rejecting. */
+	/** Holds the ready update for `install`: until `release`, the controller checks
+	 * nothing and keeps its channel. */
+	hold(): string | undefined {
+		const version = this.#state.version;
+		if (this.#state.status !== "ready" || version === undefined) {
+			return undefined;
+		}
+		this.#held = { version, downloadUrl: this.#releasePage(version) };
+		return version;
+	}
+
+	release(): void {
+		this.#held = undefined;
+	}
+
+	/** Installs the held update. On macOS, Squirrel.Mac checks the update only now and
+	 * quits the app itself once it has, so the promise settles only when it refuses the
+	 * update or takes too long, by rejecting. */
 	install(restart: boolean): Promise<void> {
 		const updater = this.#options.updater;
-		if (updater === undefined) {
+		const held = this.#held;
+		if (updater === undefined || held === undefined) {
 			return Promise.resolve();
 		}
 		// MacUpdater ignores quitAndInstall's arguments and reads this instead.
@@ -237,8 +285,28 @@ export class UpdateController {
 			updater.quitAndInstall(true, restart);
 			return Promise.resolve();
 		}
+		const timeoutMs = this.#options.installTimeoutMs ?? INSTALL_TIMEOUT_MS;
 		return new Promise((_resolve, reject) => {
-			this.#refused = reject;
+			const refuse = (error: Error, message: string) => {
+				clearTimeout(timer);
+				this.#refused = undefined;
+				this.#options.log(message);
+				this.#options.onRefused?.(held.version);
+				this.#setState({ status: "error", ...held });
+				reject(error);
+			};
+			const timer = setTimeout(() => {
+				const error = new Error(
+					`macOS did not install ${held.version} within ${timeoutMs / 1_000} s`,
+				);
+				refuse(error, error.message);
+			}, timeoutMs);
+			timer.unref();
+			this.#refused = (error) =>
+				refuse(
+					error,
+					`macOS refused the update to ${held.version}: ${error.message}`,
+				);
 			updater.quitAndInstall(true, restart);
 		});
 	}
@@ -298,8 +366,6 @@ export class UpdateController {
 		};
 	}
 
-	/** Squirrel.Mac installs only an update signed as the running app is, so a Mac build
-	 * that is not signed looks for the dmg to download by hand. */
 	async #checkReleases(): Promise<void> {
 		this.#setState({ status: "checking" });
 		const api =
@@ -402,18 +468,8 @@ export class UpdateController {
 		this.#setState({ status: "error" });
 	}
 
-	#refuse(reject: (error: Error) => void, error: Error): void {
-		this.#refused = undefined;
-		const version = this.#state.version;
-		this.#options.log(
-			`macOS refused the update to ${version}: ${error.message}`,
-		);
-		this.#setState({
-			status: "error",
-			version,
-			downloadUrl: `${this.#releasesUrl}/tag/v${version}`,
-		});
-		reject(error);
+	#releasePage(version: string): string {
+		return `${this.#releasesUrl}/tag/v${version}`;
 	}
 
 	#nothingOnChannel(message?: string): void {
@@ -449,6 +505,25 @@ export class UpdateController {
 		}
 		this.#state = next;
 		this.#options.onState(next);
+	}
+}
+
+/** Whether Squirrel.Mac cannot replace the app at `bundle`: on its disk image, or run
+ * by App Translocation from a read-only copy. */
+export function cannotInstallInPlace(
+	bundle: string,
+	checkWritable = (file: string) => accessSync(file, constants.W_OK),
+): boolean {
+	if (bundle.includes("/AppTranslocation/")) {
+		return true;
+	}
+	try {
+		checkWritable(bundle);
+		return false;
+	} catch (error) {
+		// Not EACCES: an external drive another user owns answers that too, and moving
+		// the app off it is not what screen A says.
+		return (error as NodeJS.ErrnoException).code === "EROFS";
 	}
 }
 

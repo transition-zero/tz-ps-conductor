@@ -1,9 +1,9 @@
-import { accessSync, constants } from "node:fs";
 import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	app,
+	autoUpdater,
 	BrowserWindow,
 	dialog,
 	type IpcMainInvokeEvent,
@@ -32,6 +32,7 @@ import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
 import { ProductTips, readUserpilotToken } from "./product-tips.ts";
+import { QuitSequence } from "./quitting.ts";
 import { isUpdateChannel, UPDATE_CHANNELS } from "./release-channels.ts";
 import { findPython, readSettings } from "./settings.ts";
 import {
@@ -46,6 +47,7 @@ import {
 	RootInUseError,
 } from "./supervisor.ts";
 import {
+	cannotInstallInPlace,
 	countRunsInProgress,
 	GITHUB_VARIABLE,
 	isRunInProgress,
@@ -114,9 +116,6 @@ function run(): void {
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let offeringLog = false;
-	let stopped = false;
-	let stopping = false;
-	let restartAfterInstall = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
 	const preferences = new Preferences(
@@ -146,12 +145,36 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		runInProgress: async () =>
-			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
+		refusedVersion: preferences.refusedUpdate,
+		runInProgress,
 		openExternal: (url) => shell.openExternal(url),
 		onState: (state) => void showUpdateState(state),
+		onRefused: (version) => {
+			preferences.refusedUpdate = version;
+		},
 		log: (message) => console.log(message),
 	});
+	const quitting = new QuitSequence({
+		shouldInstall: () => updates.shouldInstallOnQuit(),
+		hold: () => updates.hold(),
+		release: () => updates.release(),
+		leavePages,
+		stopBackend: async () => {
+			backendOrigin = undefined;
+			settingsController.dropPending();
+			updates.dispose();
+			await supervisor.close();
+		},
+		install: (restart) => updates.install(restart),
+		offerRefusedDownload,
+		exit: () => app.quit(),
+		log: (message) => console.log(message),
+	});
+	if (process.platform === "darwin" && updater !== undefined) {
+		// MacUpdater quits the app from its own listener for this event, which it adds
+		// only at install, so this one runs first.
+		autoUpdater.on("update-downloaded", () => quitting.handOver());
+	}
 
 	const supervisor = new BackendSupervisor(settings.backend, {
 		backoffMs: BACKOFF_MS,
@@ -296,7 +319,7 @@ function run(): void {
 			state.status === "available" &&
 			!downloadsByHand &&
 			!askedToMove &&
-			runsFromDiskImage()
+			runsFromReadOnlyCopy()
 		) {
 			askedToMove = true;
 			await offerMove();
@@ -348,18 +371,36 @@ function run(): void {
 		if (response !== 0) {
 			return;
 		}
+		if (await runInProgress().catch(() => false)) {
+			askedToMove = false;
+			await showMessage({
+				type: "info",
+				message: "A run is in progress",
+				detail:
+					"Moving Conductor quits it, so it moves when no run is in progress. The next update asks again.",
+				buttons: ["Close"],
+			});
+			return;
+		}
+		// The move quits the app, which then stops the backend but installs nothing.
+		quitting.quitFor("move");
 		try {
 			app.moveToApplicationsFolder();
 		} catch (error) {
+			quitting.quitFor("quit");
 			console.error(
 				`Conductor was not moved to Applications: ${(error as Error).message}`,
 			);
 		}
 	}
 
-	async function offerRefusedDownload(
-		version: string | undefined,
-	): Promise<void> {
+	async function runInProgress(): Promise<boolean> {
+		return (
+			backendOrigin !== undefined && (await isRunInProgress(backendOrigin))
+		);
+	}
+
+	async function offerRefusedDownload(version: string): Promise<void> {
 		const response = await showMessage({
 			type: "warning",
 			message: `Conductor ${version} did not install`,
@@ -461,7 +502,7 @@ function run(): void {
 			});
 			return;
 		}
-		restartAfterInstall = true;
+		quitting.quitFor("restart");
 		app.quit();
 	}
 
@@ -606,25 +647,29 @@ function run(): void {
 		);
 	}
 
-	async function quit(): Promise<void> {
-		let install = false;
-		settingsController.dropPending();
-		try {
-			install = await updates.shouldInstallOnQuit();
-		} finally {
-			updates.dispose();
-			await supervisor.close();
-			stopped = true;
-			if (install) {
-				const version = updates.state.version;
-				try {
-					await updates.install(restartAfterInstall);
-				} catch {
-					await offerRefusedDownload(version);
+	async function leavePages(message: string): Promise<boolean> {
+		const pages = BrowserWindow.getAllWindows().filter((shown) =>
+			isBackend(shown.webContents.getURL()),
+		);
+		const left: BrowserWindow[] = [];
+		for (const page of pages) {
+			let kept = false;
+			const keep = () => {
+				kept = true;
+			};
+			page.webContents.once("will-prevent-unload", keep);
+			// A page that keeps itself rejects this with ERR_ABORTED.
+			await page.loadURL(statusPage(message)).catch(() => {});
+			page.webContents.off("will-prevent-unload", keep);
+			if (kept) {
+				for (const moved of left) {
+					moved.webContents.navigationHistory.goBack();
 				}
+				return false;
 			}
-			app.quit();
+			left.push(page);
 		}
+		return true;
 	}
 
 	function isBackend(url: string): boolean {
@@ -694,18 +739,16 @@ function run(): void {
 		window.focus();
 	});
 
-	app.on("window-all-closed", () => app.quit());
+	app.on("window-all-closed", () => {
+		if (!quitting.quitting) {
+			app.quit();
+		}
+	});
 
 	app.on("before-quit", (event) => {
-		if (stopped) {
-			return;
+		if (!quitting.beforeQuit()) {
+			event.preventDefault();
 		}
-		event.preventDefault();
-		if (stopping) {
-			return;
-		}
-		stopping = true;
-		void quit();
 	});
 
 	void app.whenReady().then(() => {
@@ -768,22 +811,12 @@ function createUpdater(): Updater | undefined {
 	return undefined;
 }
 
-/** Squirrel.Mac cannot replace an app on its disk image's read-only volume. */
-function runsFromDiskImage(): boolean {
+function runsFromReadOnlyCopy(): boolean {
 	if (process.platform !== "darwin" || app.isInApplicationsFolder()) {
 		return false;
 	}
 	// app.asar is in Conductor.app/Contents/Resources.
-	const bundle = path.resolve(app.getAppPath(), "..", "..", "..");
-	if (!bundle.startsWith("/Volumes/")) {
-		return false;
-	}
-	try {
-		accessSync(bundle, constants.W_OK);
-		return false;
-	} catch {
-		return true;
-	}
+	return cannotInstallInPlace(path.resolve(app.getAppPath(), "..", "..", ".."));
 }
 
 function statusPage(message: string): string {
