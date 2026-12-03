@@ -181,7 +181,12 @@ export function MetricCardFigure({
 				className,
 			)}
 		>
-			<figcaption className="flex h-5 min-w-0 items-center gap-1 text-muted-foreground text-sm">
+			<figcaption
+				className={cn(
+					"flex h-5 min-w-0 items-center gap-1 text-muted-foreground text-sm",
+					actions && "pe-10",
+				)}
+			>
 				{/* The figure is named by the label alone, not the ⓘ's "About …". */}
 				<span id={id} className="truncate">
 					{label}
@@ -194,7 +199,7 @@ export function MetricCardFigure({
 								<button
 									type="button"
 									aria-label={unfiltered}
-									className="-my-1.5 ms-auto flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+									className="-my-1.5 flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
 								/>
 							}
 						>
