@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
+from tz_ps_datawarehouse._sql import encode_sql_literal
 
 if TYPE_CHECKING:
     import duckdb

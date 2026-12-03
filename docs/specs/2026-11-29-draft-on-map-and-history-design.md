@@ -80,11 +80,12 @@ amend 4, 7, 8, 10 and 18.
    tab fades every ghost but its own type's; a bus filter fades every ghost off its bus.
 5. **Selection identity: C.** An added component selects by its draft name, and opens
    view-only; every other component selects by its saved name.
-6. **A stale draft on the map: C.** It draws the saved current map until Re-apply.
+6. **A draft behind the latest version on the map: C.** It draws the saved current map until
+   its changes are moved.
 7. **Reader tabs: A, readers draw the draft, read-only.** Deferred to #2784, which waits
    for #2675's access hook.
 8. **The draft row in History: B.** It sits at the top of the panel, reads "Draft" and the
-   chip's count, and joins the rail only when its base is Current; a stale draft shows
+   chip's count, and joins the rail only when its base is Current; a draft behind the latest version shows
    "Drafted on vN" and no rail. There is no row with no changes or on a read-only version,
    and no time or author. With one saved version and a draft, History shows the list with
    the draft row, so it can be picked.
@@ -111,8 +112,8 @@ amend 4, 7, 8, 10 and 18.
     Discard, an Undo to no changes and a reader whose draft disappears clear Compare.
 15. **The draft row when Current is not the first row: A.** The row stays at the top and
     its rail runs down to Current's lane through the rows between.
-16. **A draft whose series rest on another version: A, stale everywhere.** The map draws
-    the saved map, and the History row says the draft needs Re-apply and gives no
+16. **A draft whose series rest on another version: A, behind everywhere.** The map draws
+    the saved map, and the History row reads "Behind latest" and gives no
     comparison until then.
 17. **Drawing and picking ghosts: A, at their saved geometry, in their own layers.**
     Clustering, grouping and picking use live components only. A component created and
@@ -147,7 +148,7 @@ amend 4, 7, 8, 10 and 18.
 | A bus and a line added in the draft draw on the map; a deleted one does not | Vitest at `MapPage`, draft seeded with `storeInIndexedDb` as `map-split.test.tsx` does |
 | A renamed bus keeps its lines attached | Vitest at the overlay's public API |
 | An edit redraws without moving the camera | Vitest at `MapPage` |
-| A stale draft follows decision 6 | Vitest at `MapPage` |
+| A draft behind the latest version follows decision 6 | Vitest at `MapPage` |
 | A reader tab draws the draft and redraws on another tab's write | Deferred to #2784, after #2675 |
 | The draft row appears with the chip's count; none with no changes | Vitest at `HistoryPage` (`history-page.test.tsx`) |
 | Picking the draft sets `?to=~draft`, survives reload, and turns into the new id after Save | Vitest at `HistoryPage` through the router |

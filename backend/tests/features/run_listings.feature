@@ -2,7 +2,8 @@
 #
 # "acme" and "beta" each hold a network named "baseline", so a filter that dropped the
 # project would list "beta"'s runs too. The stub solver finishes each run before the
-# submission answers.
+# submission answers. A git warehouse dates a network's creation to the whole second, so
+# a scenario that creates a network under a deleted one's name waits for a later second.
 
 Feature: Listing runs, by network and a page at a time
 
@@ -30,6 +31,37 @@ Feature: Listing runs, by network and a page at a time
     Then the API answers 200
     And the run listing reads "second"
     And the run listing reports 3 runs in total, at limit 1 and offset 1
+
+  Scenario: A network created under a deleted network's name lists none of its runs
+    Given a run of "acme"/"baseline" is submitted as "deleted network's"
+    And network "baseline" of "acme" is deleted
+    And the clock passes a whole second
+    And network "baseline" of project "acme" holds the dispatch components
+    And a run of "acme"/"baseline" is submitted as "new network's"
+    When the runs are listed with "project=acme&network=baseline"
+    Then the API answers 200
+    And the run listing reads "new network's"
+    And the run listing reports 1 runs in total, at limit 50 and offset 0
+
+  Scenario: A network created under a deleted network's name lists no run until it has one
+    Given a run of "acme"/"baseline" is submitted as "deleted network's"
+    And network "baseline" of "acme" is deleted
+    And the clock passes a whole second
+    And network "baseline" of project "acme" holds the dispatch components
+    When the runs are listed with "project=acme&network=baseline&limit=1"
+    Then the API answers 200
+    And the run listing is empty
+    And the run listing reports 0 runs in total, at limit 1 and offset 0
+
+  Scenario: A network renamed into a deleted network's name lists only its own runs
+    Given a run of "acme"/"other" is submitted as "renamed network's"
+    And a run of "acme"/"baseline" is submitted as "deleted network's"
+    And network "baseline" of "acme" is deleted
+    And network "other" of "acme" is renamed to "baseline"
+    When the runs are listed with "project=acme&network=baseline"
+    Then the API answers 200
+    And the run listing reads "renamed network's"
+    And the run listing reports 1 runs in total, at limit 50 and offset 0
 
   Scenario: A project's runs are listed across its networks
     Given a run of "acme"/"baseline" is submitted as "first"

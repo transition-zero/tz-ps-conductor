@@ -8,6 +8,13 @@ if ! command -v uv >/dev/null 2>&1; then
   exit 1
 fi
 
+# Before the sync, which removes an installed tz-highspy.
+if [[ "${TZ_HIGHSPY:-}" == "1" && -z "${TZ_HIGHSPY_INDEX:-}" ]]; then
+  echo "TZ_HIGHSPY=1 needs TZ_HIGHSPY_INDEX, the URL of the package index that holds tz-highspy." >&2
+  echo "The URL has this shape: https://oauth2accesstoken@<host>/<path>/simple/" >&2
+  exit 64
+fi
+
 # Run from the backend workspace root regardless of where the script is invoked.
 cd "$(dirname "$0")/.."
 
@@ -69,7 +76,7 @@ if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
     --reinstall-package tz-highspy \
     --reinstall-package tz-highspy-extras \
     --keyring-provider subprocess \
-    --default-index "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/" \
+    --default-index "$TZ_HIGHSPY_INDEX" \
     tz-highspy tz-highspy-extras
 fi
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again

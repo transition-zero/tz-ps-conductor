@@ -172,7 +172,7 @@ def test_the_pypsa_weightings_job_runs_on_the_linux_floor_alone() -> None:
     # python_versions.py lists the versions oldest first, so the first is the floor.
     job = _load_workflow("backend-tests.yml")["jobs"]["pypsa-weightings"]
 
-    assert _compact(job["if"]) == "inputs.os=='ubuntu-latest'"
+    assert _compact(job["if"]) == "inputs.common&&inputs.os=='ubuntu-latest'"
     assert "strategy" not in job
     assert _compact(job["env"]["UV_PYTHON"]) == "${{fromJSON(inputs.pythons)[0]}}"
 
