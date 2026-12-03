@@ -17,13 +17,11 @@ from tz_ps_models import HandoverKeys, ObjectKey
 from tz_ps_ports import ObjectNotFoundError, ObjectStore
 
 from tz_ps_conductor import Network
-from tz_ps_workflow._feasibility import FeasibilityReport
 from tz_ps_workflow._loops import LoopResult
 from tz_ps_workflow._step_keys import is_pass_number, parse_step_key
 from tz_ps_workflow._step_objects import (
     build_handover_keys,
     build_handover_keys_with_run_values,
-    build_run_prefix,
     build_step_prefix,
 )
 from tz_ps_workflow.errors import (
@@ -182,75 +180,11 @@ class StepOutputs:
         with stream:
             return stream.read().decode("utf-8")
 
-    def discard_networks_not_kept(self) -> None:
-        """Discards the recorded network of each step of the run that is not a solve. The
-        steps come from storage, so the networks that an earlier attempt of the run recorded
-        go too."""
-        for step_key in self._list_recorded_step_keys():
-            if not self._is_network_kept(step_key):
-                self.discard_networks(step_key)
-
-    def _list_recorded_step_keys(self) -> list[str]:
-        prefix = build_run_prefix(self._run_id)
-        suffix = f"/{_RECORDED}/{_RECORD_FILE}"
-        keys = self._object_store.iterate_keys_under(ObjectKey(prefix))
-        return sorted(key[len(prefix) + 1 : -len(suffix)] for key in keys if key.endswith(suffix))
-
-    def _is_network_kept(self, step_key: str) -> bool:
-        """True for a solve, which keeps its network: a step is a solve when the class it
-        recorded is a ``FeasibilityReport``, which is the class the engine reads for the
-        infeasible status. The recorded class and not the declared one, because a declared
-        union or base class names neither what the step answered nor what the engine read. A
-        step whose record or whose class this process cannot read keeps its network too, for
-        the sweep of decision 6 to take."""
-        try:
-            recorded = self._find_recorded_class(step_key)
-        except Exception:
-            logger.exception("the end of the run left the networks of the step %s", step_key)
-            return True
-        return recorded is not None and issubclass(recorded, FeasibilityReport)
-
-    def _find_recorded_class(self, step_key: str) -> type[BaseModel] | None:
-        """None when the step recorded a network or a plain value, neither of which is a
-        report. Reads no handover."""
-        node = json.loads(self._read_record(self._run_id, step_key))[_VALUE]
-        assert isinstance(node, Mapping)
-        ((kind, held),) = node.items()
-        if kind != _MODEL:
-            return None
-        assert isinstance(held, Mapping)
-        class_name = held[_CLASS]
-        assert isinstance(class_name, str)
-        return _get_model_class(class_name, self._get_output_type(step_key))
-
-    def discard_networks(self, step_key: str) -> None:
-        """Discards each handover the step owns, and leaves the JSON record whole. A
-        handover the step only names stays, because the step that wrote it owns it. Raises
-        nothing: one object the store refuses must not keep the handovers of the steps after
-        this one."""
-        owned = _build_owned_prefixes(build_step_prefix(self._run_id, step_key))
-        for keys in self._list_network_keys(step_key):
-            if keys.topology.startswith(owned):
-                self._discard_object(keys.topology)
-                self._discard_object(keys.series)
-
     def _discard_object(self, key: ObjectKey) -> None:
         try:
             self._object_store.discard(key)
         except Exception:
-            logger.exception("the end of the run could not discard the object %s", key)
-
-    def _list_network_keys(self, step_key: str) -> list[HandoverKeys]:
-        """Empty for a step that kept no output, and for a record the store cannot read, so
-        the end of a run reaches the steps after this one."""
-        try:
-            record = self._read_record(self._run_id, step_key)
-        except StepOutputNotRecordedError:
-            return []
-        except Exception:
-            logger.exception("the end of the run could not read the record of %s", step_key)
-            return []
-        return list(_iterate_network_keys(json.loads(record)[_VALUE]))
+            logger.exception("a write that failed could not discard the object %s", key)
 
     def _build_prefix(self, step_key: str) -> str:
         return f"{build_step_prefix(self._run_id, step_key)}/{_RECORDED}"
@@ -269,9 +203,9 @@ class _Place:
         return _Place(f"{self.prefix}/{part}", self.step_prefix, self.written)
 
     def holds(self, keys: HandoverKeys) -> bool:
-        """Only the handovers that ``discard_networks`` deletes for this step. A step key is
-        a prefix of the keys of the steps inside it, so a record under this step must not
-        name a handover of a step that the end of the run frees on its own."""
+        """Only a handover this step owns. A record must name no object that another step,
+        another run or a failed write can free: the solve step frees its own input while the
+        run is live, and a step key is a prefix of the keys of the steps inside it."""
         return keys.topology.startswith(_build_owned_prefixes(self.step_prefix))
 
 
@@ -284,8 +218,8 @@ def _build_prefix(run_id: str, step_key: str) -> str:
 
 
 def _build_owned_prefixes(step_prefix: str) -> tuple[str, str]:
-    """The step's own record, and the target of a solve that ran under the step's own key:
-    a step that is not a solve keeps neither once the run ends."""
+    """The step's own record, and the target of a solve that ran under the step's own key.
+    The step's input is left out: the solve step frees it once the solve has an outcome."""
     return (f"{step_prefix}/{_RECORDED}/", f"{step_prefix}/{_OUTPUT}/")
 
 
@@ -462,8 +396,8 @@ def _load_network(keys: HandoverKeys) -> Network:
 
 def _build_not_kept_error(keys: HandoverKeys) -> StepOutputNotKeptError:
     return StepOutputNotKeptError(
-        f"the network at {keys.topology!r} is gone: once a run ends, only a solve keeps its "
-        "network, so save an output you want to keep"
+        f"the network at {keys.topology!r} is gone: a run of a release before this one kept "
+        "only the network of a solve once it ended, so save an output you want to keep"
     )
 
 

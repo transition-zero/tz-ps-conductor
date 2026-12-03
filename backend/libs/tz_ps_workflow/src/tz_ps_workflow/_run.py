@@ -152,10 +152,9 @@ class WorkflowRun:
         as ``years/7``, or of a loop that ended, by its loop key, read from storage. A pass of
         ``loop_until`` keeps the value that it gives to the next pass. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError, and a sweep that reached the
-        run while this read ran raises StepOutputExpiredError. Once the run has ended, a
-        step that is not a solve raises StepOutputNotKeptError, and the discard of its
-        network can still be under way, so a read straight after the end can answer
-        either."""
+        run while this read ran raises StepOutputExpiredError. A run of a release before
+        this one kept only the network of a solve once it ended, so a step of such a run
+        raises StepOutputNotKeptError."""
         self._record_outputs_used()
         try:
             return self._get_contents().outputs.read_output(step_key)

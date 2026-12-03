@@ -4901,8 +4901,9 @@ def get_workflow_run_step_preview(
         "`as_new_version_of` with no `version_id` takes the version that is current when the "
         "save starts. A second save of one output to one name answers the first version. An "
         "output that holds no network, or more than one, answers 422 "
-        "(`network-not-in-output`); an output that the run did not keep answers 409 "
-        "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
+        "(`network-not-in-output`); a step of an older run, which kept the network of a "
+        "solve alone, answers 409 (`step-output-not-kept`); a run whose outputs the cache "
+        "has deleted answers 410 "
         "(`step-output-expired`). The Location header points at the network it saved."
     ),
 )

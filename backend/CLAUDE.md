@@ -751,6 +751,14 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   `WorkflowRuns.discard_unused_outputs` deletes them a cache time after their last use
   (`durable.step_output_days`, 7). It never lists a run that has not ended, whatever its
   age, so no replay loses an output it reads.
+- **The end of a run deletes no recorded network** (owner, 2026-12-03, decision 1 of
+  `docs/specs/2026-11-03-workflow-step-previews-design.md`). An earlier release kept the
+  network of a solve alone once a run ended, which left a run from a step with no input to
+  reuse. Only the sweep above deletes a recorded network now. A step still frees objects
+  under its own prefix while the run is live: the solve step frees its input once the solve
+  has an outcome, and a write that fails frees what it wrote.
+- **A read of a network a run no longer holds raises `StepOutputNotKeptError`,** which an
+  older run answers for every step but its solve.
 - **A run's `HandoverInput` and `HandoverTarget` belong to their caller, and no action
   deletes them.** `Runner.solve` refuses a key whose first segment is `handover` in any
   case, because a disk that ignores case puts `Handover/` in the folder the sweep empties.

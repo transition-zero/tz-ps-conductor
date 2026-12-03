@@ -336,12 +336,29 @@ decision 14.
 
 ## Decisions
 
-### 1. What a step keeps once its run ends: **Decided**
+### 1. What a step keeps once its run ends: **Superseded**
 
-**Decided:** option A. At the end of a run the engine keeps the network of each solve, and
-the output of each pass and each loop, and deletes each other network handover. Every JSON
-record stays whole. Decided by Claude on the owner's instruction of 2026-11-13, not by the
-owner. Ledger entry D1 in `.context/super-epic-817/epic-1441-ledger.md`.
+**Decided on 2026-12-03 by the owner: option B.** The end of a run deletes no network. A
+run keeps the recorded network of every step until the sweep of decision 6 deletes the
+run, a cache time after its last use. The owner accepts the storage cost that option B
+names below.
+
+Option A and decision 9 of
+`docs/specs/2026-11-11-workflow-loop-over-a-list-design.md` cannot both hold. Decision 9
+says that a run from a step names the objects of the earlier run and copies none. The
+first step such a run reuses is often a `load`, which is not a solve, so option A had
+already deleted its network when the earlier run ended. A run from a step then failed with
+`StepOutputNotKeptError` before it ran anything.
+
+`StepOutputNotKeptError`, and the HTTP problem `step-output-not-kept`, stay. A run that a
+release before this one ended kept the network of its solve alone, so a read of another
+step of such a run still answers that error.
+
+**The earlier decision, now superseded:** option A. At the end of a run the engine keeps
+the network of each solve, and the output of each pass and each loop, and deletes each
+other network handover. Every JSON record stays whole. Decided by Claude on the owner's
+instruction of 2026-11-13, not by the owner. Ledger entry D1 in
+`.context/super-epic-817/epic-1441-ledger.md`.
 
 The meeting rule says that a solve keeps its full output, and each other step keeps a
 preview. Recovery needs the full output of each RECORD step while the run is live
@@ -466,11 +483,16 @@ of a `Network` names an existing handover in place of a second copy **only when 
 are under the same step's own prefix**, `workflow-run/<this run id>/<this step key>/`.
 Without that rule a run from a step would record its output as a reference into the earlier
 run's objects, and the deletion of the earlier run would break it. The step's prefix, and
-not the run's, because the end of the run deletes the handovers of each step that is not a
-solve: under the run's prefix a later step could record the handover of an earlier step of
-the same run, and the end of the run would then delete a handover its record still names.
-Decided by Claude on the owner's instruction of 2026-11-13, not by the owner. Ledger entry
-D4 in `.context/super-epic-817/epic-1441-ledger.md`.
+not the run's, because a step frees objects under its own prefix while the run is live: the
+solve step frees its input once the solve has an outcome. Under the run's prefix a later
+step could record that input, which is then gone. Decided by Claude on the owner's
+instruction of 2026-11-13, not by the owner. Ledger entry D4 in
+`.context/super-epic-817/epic-1441-ledger.md`.
+
+**The supersession of decision 1 on 2026-12-03 removes the second reason this rule once
+had,** that the end of the run deleted the handover of each step that is not a solve. The
+rule stays, for the reason above. Its cost is that a step which records a network it read
+from an earlier step of the same run writes a second copy of it.
 
 A solve keeps its input handover, its target handover and a second copy of the solved
 network in its record (`_solve_handovers.py:18-25`, `_step_outputs.py:91-105`, milestone 1
