@@ -4,7 +4,7 @@ import logging
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from itertools import batched
-from typing import Final
+from typing import Final, NoReturn
 
 from sqlalchemy import Connection, Update
 from sqlalchemy.dialects.sqlite import insert as build_sqlite_insert
@@ -23,6 +23,7 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     build_saved_step_output,
     build_workflow_run,
+    find_refused_create,
     log_refused_end,
     parse_step_or_none,
     parse_workflow_run_or_none,
@@ -39,7 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
-from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
+from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import (
     SavedStepOutputFilter,
     WorkflowRunFilter,
@@ -76,12 +77,52 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            with self._engine.begin() as connection:
-                connection.execute(STATEMENTS.build_run_insert(created))
-        except IntegrityError as duplicate:
-            raise_logged(logger, WorkflowRunAlreadyExistsError(run_id), duplicate)
+            self._write_the_run_row(created)
+        except IntegrityError as refused:
+            self._write_the_run_row_once_more(created, request, run_id, refused)
         logger.info("queued workflow run %r", run_id)
         return created
+
+    def _write_the_run_row(self, created: WorkflowRunRecord) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(STATEMENTS.build_run_insert(created))
+
+    def _write_the_run_row_once_more(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        cause: IntegrityError,
+    ) -> None:
+        """The run that blocked this one can end between the refused insert and the read of
+        what refused it, which leaves the workflow free. The insert then runs once more,
+        rather than answering a database error that the ``create`` contract does not name."""
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            self._write_the_run_row(created)
+        except IntegrityError as refused:
+            self._raise_the_refusal(request, run_id, refused)
+
+    def _raise_the_refusal(
+        self, request: WorkflowRunRequest, run_id: str, cause: IntegrityError
+    ) -> NoReturn:
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
+        with self._engine.connect() as connection:
+            held = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()
+            live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
+            return find_refused_create(
+                request,
+                run_id,
+                is_run_id_held=held is not None,
+                live_run_id=live.scalar_one_or_none(),
+            )
 
     def get(self, run_id: str) -> WorkflowRunRecord:
         with self._engine.connect() as connection:

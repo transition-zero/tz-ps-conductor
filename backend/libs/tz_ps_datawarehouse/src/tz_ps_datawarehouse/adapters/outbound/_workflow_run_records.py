@@ -14,12 +14,17 @@ from tz_ps_models import (
     RequiredStep,
     SavedStepOutput,
     StepRecord,
+    WorkflowKey,
     WorkflowRunRecord,
     WorkflowRunRequest,
     WorkflowRunStatus,
 )
 
 from tz_ps_datawarehouse.adapters.outbound._run_records import parse_time, parse_timestamp
+from tz_ps_datawarehouse.errors import (
+    WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -49,6 +54,7 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
     request = WorkflowRunRequest(
         project=row.project,
         workflow_name=row.workflow_name,
+        workflow_version_id=row.workflow_version_id,
         code_hash=row.code_hash,
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
@@ -80,6 +86,23 @@ def build_saved_step_output(row: Row[Any]) -> SavedStepOutput:
         ),
         saved_at=parse_time(row.saved_at),
     )
+
+
+def find_refused_create(
+    request: WorkflowRunRequest, run_id: str, *, is_run_id_held: bool, live_run_id: str | None
+) -> Exception | None:
+    """Which refusal a violated constraint on ``create`` is, read from what the store holds
+    now. The run id comes first, because the store's contract names that refusal and the
+    live-run guard must not take it over. ``None`` when neither holds: the run that blocked
+    this one ended between the insert and these reads, so the caller raises the constraint
+    failure itself rather than naming a run that was never created."""
+    if is_run_id_held:
+        return WorkflowRunAlreadyExistsError(run_id)
+    if live_run_id is None:
+        return None
+    project, name = request.project, request.workflow_name
+    assert project is not None and name is not None  # the request model refuses any other
+    return WorkflowRunInProgressError(WorkflowKey(project, name), live_run_id)
 
 
 def parse_workflow_run_or_none(row: Row[Any]) -> WorkflowRunRecord | None:
