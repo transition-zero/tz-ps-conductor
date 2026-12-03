@@ -98,6 +98,10 @@ export function CardFrame({
 	});
 	const area = grid();
 	const columns = area ? (area.clientWidth - 11 * CARD_GAP) / 12 : 0;
+	const anchor = resize && {
+		...(resize.edge.includes("w") ? { right: 0 } : { left: 0 }),
+		...(resize.edge.startsWith("n") ? { bottom: 0 } : { top: 0 }),
+	};
 	return (
 		<div
 			ref={(node) => {
@@ -112,11 +116,10 @@ export function CardFrame({
 		>
 			{/* The card follows the pointer above its place, so the others move only on release. */}
 			<div
-				className={cn(
-					"start-0 top-0",
-					resize ? "absolute z-20" : "relative size-full",
-				)}
-				style={resize && { width: resize.width, height: resize.height }}
+				className={resize ? "absolute z-20" : "relative size-full"}
+				style={
+					resize && { ...anchor, width: resize.width, height: resize.height }
+				}
 			>
 				<div
 					className={cn(
@@ -160,8 +163,9 @@ export function CardFrame({
 			{resize && area && (
 				<>
 					<div
-						className="pointer-events-none absolute start-0 top-0 z-30 rounded-lg border-2 border-brand border-dashed"
+						className="pointer-events-none absolute z-30 rounded-lg border-2 border-brand border-dashed"
 						style={{
+							...anchor,
 							width: cardWidth(resize.cols, area.clientWidth),
 							height: cardHeight(resize.rows),
 						}}
