@@ -1,8 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-/** True only when the desktop-build action stamped `signed: true`, which it does only
- * when it signs. Pass `app.getAppPath()`. */
+/** Pass `app.getAppPath()`, which is inside the asar in a packaged app. */
 export function isSignedBuild(appPath: string): boolean {
 	try {
 		const { signed } = JSON.parse(
