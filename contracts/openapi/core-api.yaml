@@ -822,9 +822,9 @@ components:
         workflow_runs:
           $ref: '#/components/schemas/Capability'
           description: >-
-            Whether this server installs a workflow engine. When it does not, it neither
-            shows a workflow run nor starts one, and every workflow-run route answers for
-            a server that holds none.
+            Whether this server installs a workflow engine. When it does not, no workflow
+            run can run here: a start is accepted and the run then fails. The run routes
+            still answer for the runs that the server holds.
         mcp_server:
           $ref: '#/components/schemas/Capability'
           description: >-
@@ -946,8 +946,7 @@ components:
             `storage-keeps-no-measures`: the storage the server runs on has
             nowhere to keep a run's measures yet.
             `workflow-engine-not-installed`: no installed package announces a
-            workflow engine, so the server neither shows a workflow run nor
-            starts one.
+            workflow engine, so a workflow run that starts on this server fails.
         detail:
           type: string
           description: >-

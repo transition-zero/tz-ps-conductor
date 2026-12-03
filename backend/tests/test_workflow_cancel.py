@@ -1,9 +1,4 @@
-"""A cancel during a solve stops the solve, and no later step runs.
-
-Decision 6 of #1439 refines decision 5 of #966, which let the solve run to its end and keep
-its result. The solve step now watches its run's cancel mark and cancels the network run, so
-a modeller's cancel does not wait out a long solve.
-"""
+"""A cancel during a solve stops the solve, and no later step runs (decision 6 of #1439)."""
 
 from __future__ import annotations
 
@@ -23,7 +18,8 @@ from tz_ps_testing.workflow_runs import (
     get_finished_run,
     list_step_keys_and_statuses,
 )
-from tz_ps_workflow import Output, StepOutputNotRecordedError, Var, Workflow
+from tz_ps_workflow import Output, Var, Workflow
+from tz_ps_workflow.errors import StepOutputNotRecordedError
 from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import dependencies

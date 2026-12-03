@@ -355,11 +355,11 @@ non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` 
 or pass the JSON itself in that variable.
 
 **An image with another step package:** a workflow run uses only the steps the image
-installs, which decision 7 of #1439 settled. The image installs the release wheel alone, so
-it carries the built-in steps. To add a package of your own, build an image from this one:
+installs. The image installs the release wheel alone, so it carries the built-in steps. To
+add a package of your own, build an image from this one:
 
 ```dockerfile
-FROM tz-ps-composer:<version>
+FROM tz-ps-conductor:<version>
 USER root
 RUN pip install --no-cache-dir my-cost-steps==1.2.0
 USER 10001:10001
