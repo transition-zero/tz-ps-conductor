@@ -180,7 +180,8 @@ exit 0
 
 def _prune(tmp_path: Path, prune: str, **env: str) -> tuple[int, list[str]]:
     jobs = _load("release.yml")["jobs"]
-    step = jobs[_job_running(jobs, "gh release delete")]["steps"][0]
+    job = jobs[_job_running(jobs, "gh release delete")]
+    step = job["steps"][_step_index(job, "gh release delete")]
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     log = tmp_path / "gh.log"
@@ -334,6 +335,59 @@ def test_older_nightlies_are_pruned_with_their_tags_only_after_tonights_is_publi
 
     assert publish in _ancestors(jobs, prune)
     assert "--cleanup-tag" in delete
+
+
+_APP_TOKEN_ACTION = "actions/create-github-app-token@"
+_TAG_COMMANDS = ("gh release create", "gh release delete", "git/refs/tags")
+
+
+def _writes_a_tag(step_or_job: dict[str, Any]) -> bool:
+    text = _runs(step_or_job) if "steps" in step_or_job else str(step_or_job.get("run", ""))
+    return any(command in text for command in _TAG_COMMANDS)
+
+
+@pytest.mark.parametrize("workflow", _PUBLISHING_WORKFLOWS)
+def test_every_tag_is_written_as_the_release_app_from_the_release_environment(
+    workflow: str,
+) -> None:
+    # The v* tag ruleset lets the release app through and refuses github.token, and the
+    # app's key is a secret of the release environment alone.
+    jobs = _load(workflow)["jobs"]
+    tag_jobs = [name for name, job in jobs.items() if _writes_a_tag(job)]
+
+    assert len(tag_jobs) == 2
+    for name in tag_jobs:
+        job = jobs[name]
+        mint = job["steps"][_step_index(job, _APP_TOKEN_ACTION)]
+        assert job["environment"] == "release", name
+        assert job["permissions"] == {"contents": "read"}, name
+        assert mint["id"] == "app-token"
+        assert mint["with"] == {
+            "client-id": "${{ vars.RELEASE_APP_CLIENT_ID }}",
+            "private-key": "${{ secrets.RELEASE_APP_PRIVATE_KEY }}",
+            "permission-contents": "write",
+        }
+        writers = [index for index, step in enumerate(job["steps"]) if _writes_a_tag(step)]
+        assert writers and min(writers) > _step_index(job, _APP_TOKEN_ACTION), name
+        for index in writers:
+            token = job["steps"][index]["env"]["GH_TOKEN"]
+            assert _compact(token) == "${{steps.app-token.outputs.token}}", name
+
+
+def test_only_a_job_that_writes_a_tag_reads_the_release_app_key() -> None:
+    readers = {
+        (path.name, name)
+        for path in sorted(_WORKFLOWS.glob("*.yml"))
+        for name, job in _load(path.name)["jobs"].items()
+        if "RELEASE_APP_PRIVATE_KEY" in str(job)
+    }
+
+    assert readers == {
+        ("release.yml", "release"),
+        ("release.yml", "prune"),
+        ("nightly-release.yml", "publish"),
+        ("nightly-release.yml", "prune"),
+    }
 
 
 _DEPLOY_PAGES = "./.github/workflows/deploy-pages.yml"

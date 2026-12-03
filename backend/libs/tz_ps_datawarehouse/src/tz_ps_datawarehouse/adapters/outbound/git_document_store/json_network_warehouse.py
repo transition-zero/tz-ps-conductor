@@ -159,9 +159,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
     build_series_directory,
     discard_aggregates_except,
-    discard_dashboards,
     discard_run_values_except,
     discard_series_except,
+    discard_views,
     list_network_record_paths,
     record_lock,
     record_lock_if_present,
@@ -667,7 +667,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
-            discard_dashboards(path)
+            discard_views(path)
             created_at = created_at or datetime.now(UTC)
             network = self._build_network_with_figures(network)
             self._write(path, network, created_at, authors or _FirstVersionAuthors())
@@ -1270,7 +1270,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         _json_network_rename.validate_readable(old_path)
         # A stopped delete can leave some under the new name, and the move keeps what it
         # finds there.
-        discard_dashboards(self._build_record_path(intent.new_key))
+        discard_views(self._build_record_path(intent.new_key))
         _json_network_rename.write_intent(self._root, intent)
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))
@@ -1284,7 +1284,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> None:
         with self._hold_existing_record(key) as path:
             self._delete_held_record(path, key, expected_version_id, expected_import_id)
-            discard_dashboards(path)
+            discard_views(path)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def _delete_held_record(
@@ -1294,7 +1294,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         expected_version_id: VersionId | None = None,
         expected_import_id: str | None = None,
     ) -> None:
-        """Call holding the record's lock. Leaves the dashboards, which go only once the
+        """Call holding the record's lock. Leaves the views, which go only once the
         network has: a delete that fails here leaves a network that still shows them."""
         self._validate_current_import(path, key, expected_import_id)
         self._validate_current_version(path, key, expected_version_id)

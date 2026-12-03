@@ -19,22 +19,22 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import (
     migrate_to_head,
     stop_engine,
 )
-from tz_ps_datawarehouse.adapters.outbound.postgresql.dashboard_warehouse import (
-    PostgresqlDashboardWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.network_warehouse import (
     PostgresqlNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
     PostgresqlProjectWarehouse,
 )
+from tz_ps_datawarehouse.adapters.outbound.postgresql.view_warehouse import (
+    PostgresqlViewWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_warehouse import (
     PostgresqlWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
-    SyncDashboardWarehouse,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
@@ -62,7 +62,7 @@ def build_postgresql_warehouse(
         workflows=SyncWorkflowWarehouse(
             PostgresqlWorkflowWarehouse(engine, object_store), loop_thread
         ),
-        dashboards=SyncDashboardWarehouse(PostgresqlDashboardWarehouse(engine), loop_thread),
+        views=SyncViewWarehouse(PostgresqlViewWarehouse(engine), loop_thread),
     )
 
 
@@ -84,7 +84,7 @@ def build_async_postgresql_warehouse(
         ),
         projects=PostgresqlProjectWarehouse(engine),
         workflows=PostgresqlWorkflowWarehouse(engine, object_store),
-        dashboards=PostgresqlDashboardWarehouse(engine),
+        views=PostgresqlViewWarehouse(engine),
         stop=partial(_stop_engines, engine, lock_engine),
     )
 

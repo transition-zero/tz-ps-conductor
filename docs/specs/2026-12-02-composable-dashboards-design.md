@@ -12,7 +12,7 @@ The Visualisation tab becomes a set of dashboards a network keeps on the server,
 - **A metric reads a run fact where one exists,** such as Objective, and a formula otherwise. A run fact is read from the solve and costs nothing to show on a large model.
 - **A page filter applies to every card at once:** a time window and conditions on attributes most component types hold, joined to each card's own filter.
 - **Editing a card opens it in full view with its settings in a resizable panel beside it.** This replaces the overlay Customise drawer. Add card opens the same screen on a new card.
-- **Every network starts with two default dashboards** the backend defines for its framework: Overview, the charts of the network's inputs, and Results, the metric cards and every chart that needs a solve. Results carries `needs_results`, and a version with no solve leaves it out of the tab bar.
+- **Every network starts with two dashboards the frontend builds from its framework's presets:** Overview, the charts of the network's inputs, and Results, the metric cards and every chart that needs a solve. Results says in its display that it needs results, and a version with no solve leaves it out of the tab bar. The server holds no starting layout: a network that has saved nothing answers no view.
 
 Out of scope, and not designed here: an AI chat panel, drill-through reports, PDF export, real-time collaboration, and cards that compare scenarios or networks. Left for later: click-to-cross-filter between cards, undo and redo beyond the Undo toast, copying a dashboard to another network, pivot tables, and Markdown in text cards.
 
@@ -42,13 +42,23 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 - **Customise is a drawer opened from four places, and full view is a dialog with no address.** The drawer opens from its trigger, from "Set up this chart", from "Add a filter" and on a card Add chart has just added (`chart-card.tsx:440,500,706`, `visualisation-tab.tsx:480`). Full view is a `Dialog` driven by local state (`chart-card.tsx:224,895-973`), and the route has no search parameters (`frontend/src/routes/_shell/projects/$project/networks/$name/visualisation.tsx:4-11`).
 - **Three committed specs say the opposite of this epic.** "The list is kept in the browser, per network" and "Saving the card list on the server" is out of scope (`docs/specs/2026-11-26-network-visualisation-design.md:93,138`); "Customise stays the overlay drawer" and docking is out of scope (`docs/specs/2026-11-30-chart-card-filters-design.md:48-49,396`). Sub-issue 1's spec says which lines it replaces.
 
+## On the server
+
+The server names the resource for the data it holds: a dashboard is a **view** and a card a **panel**, so the routes are `GET POST …/networks/{n}/views`, `GET PUT DELETE …/views/{view}`, `POST …/views:reorder` and `GET /frameworks/{f}/view-presets`. The words on screen stay dashboard and card.
+
+- **A view is `{id, name, revision, display, panels}`.** `name` is 1 to 60 characters, unique ignoring case and stored trimmed. `display` is an object the server stores whole and never reads; whether the view needs a solve's results lives there. A network keeps at most 12 views, never loses its last, and a reorder names every id once. `revision` is a random hex that moves on any change to the view and is its `ETag`; an `If-Match` that names an older one is 412 `precondition-failed`.
+- **A panel is `{id, query, display}`.** `query` is what the panel reads, in the words of `POST …/values:query`: `component_type`, `expression` or two to 24 `expressions`, `group_by`, `filter` (`ValueFilter`), `aggregate` and `over_time`, never `time` or `page_conditions`, which the page supplies. It is null for a panel that reads no values, such as a note or a run fact. A save checks its types alone; a formula is checked when it runs through `values:query`. `display` is how the client draws the panel: its kind, size, chart type, which grouping key is the axis, colour or facet, its limits, a table's sort, total and row filter, a title, a run fact's name, a note's text. The server stores it and never reads it, so a new chart type needs no backend release.
+- **A view holds at most 40 panels and 256 KiB** as stored, in JSON; a larger one is 413 `view-too-large`. No text anywhere in it, a key of a `display` included, holds the NUL character.
+- **A preset is `{id, title, query}`:** a quantity worth reading about a network of the framework, and nothing about how to draw it. PyPSA offers the nineteen charts and three formula metrics; another framework offers none. Each preset keeps its id, so the frontend's starting layout can name it.
+- **The PostgreSQL row's `write_count`** counts its saves and guards a save against a lost race. It never reaches a client.
+
 ## Changes by package
 
-- `contracts/openapi/core-api.yaml`: the dashboards resource and its card schemas; `facts` on `Run`; page conditions and a list of expressions on `ValueQuery`; the problems `dashboard-exists` and the two limits. Each part lands with the backend sub-issue that serves it.
-- `backend/libs/tz_ps_models`: the dashboard and card models; run facts; `ValueQuery` with page conditions and several expressions; the default dashboards on the `Framework` protocol (`Framework.default_dashboards`).
-- `backend/libs/tz_ps_datawarehouse`: a store for a network's dashboards in `git_document_store` and `postgresql`, following rename, delete and copy.
-- `backend/libs/tz_ps_pypsa`, `backend/libs/tz_ps_calliope`: each framework's default dashboards.
-- `backend/src/tz_ps_conductor`: `value_queries.py` for page conditions and several expressions; the dashboards use cases.
+- `contracts/openapi/core-api.yaml`: the views resource, `View`, `Panel`, `PanelQuery` and `ViewPreset`; `facts` on `Run`; page conditions and a list of expressions on `ValueQuery`; the problems `view-exists`, `view-not-found`, `too-many-views`, `last-view` and `view-too-large`. Each part lands with the backend sub-issue that serves it.
+- `backend/libs/tz_ps_models`: the view and panel models (`view.py`), the query fields a panel shares with `values:query` (`query_body.py`); run facts; `ValueQuery` with page conditions and several expressions; `Framework.view_presets`.
+- `backend/libs/tz_ps_datawarehouse`: the `ViewWarehouse` port, a store for a network's views (`views.json` beside `network.json`, the `network_views` table) in `git_document_store` and `postgresql`, following rename, delete and copy.
+- `backend/libs/tz_ps_pypsa`: its presets as queries (`presets.py`).
+- `backend/src/tz_ps_conductor`: `value_queries.py` for page conditions and several expressions; the views use cases (`views.py`).
 - `backend/libs/tz_ps_http`: routes, schemas and problem mapping.
 - `frontend-sdk`: regenerated with each contract change.
 - `frontend/src/features/visualisation`: dashboards from the server in place of `use-chart-lists.ts`; the grid, resize and tabs; the card editor in place of the Customise drawer and the full view dialog; table, metric and text cards; the page filter.
@@ -59,7 +69,9 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| A network with no saved dashboard answers its framework's two defaults, Overview then Results | API scenario on `GET …/dashboards`, PyPSA and Calliope |
+| A network with no saved view answers none and writes nothing | API scenario on `GET …/views` |
+| A display reads back unchanged, a view over 256 KiB is 413 and a NUL anywhere in it is 422 | API scenarios on `POST` and `PUT …/views` |
+| A preset carries a title and a query and no drawing | API scenario on `GET /frameworks/pypsa/view-presets` |
 | A saved dashboard reads back as written, on each kind of storage | Warehouse contract test, Git and PostgreSQL |
 | A stale save is refused with 412 | API scenario with an old `If-Match` |
 | A name clash is 409 and a limit 422 | API scenarios |
@@ -78,7 +90,7 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 
 Three earlier specs say the opposite of this design. Each keeps its text and gains a dated note beside the lines below. The line numbers are as each spec stands with its notes in, so "Why this is not trivial" above names the same lines a few numbers earlier.
 
-- `docs/specs/2026-11-26-network-visualisation-design.md:89`: the four figures of the run summary. The badge bar stays, and the figures become metric cards on the default Results dashboard.
+- `docs/specs/2026-11-26-network-visualisation-design.md:89`: the four figures of the run summary. The badge bar stays, and the figures become metric cards on the Results dashboard the frontend starts a network with.
 - `docs/specs/2026-11-26-network-visualisation-design.md:95-96`: "A card is 100% or 50% wide" and "The list is kept in the browser, per network". Cards sit in a twelve-column grid, and a network's dashboards are kept on the server.
 - `docs/specs/2026-11-26-network-visualisation-design.md:144`: "Saving the card list on the server" is no longer out of scope.
 - `docs/specs/2026-11-30-chart-card-filters-design.md:48-49`: "Customise stays the overlay drawer it is today". Customise opens the card in full view with its settings in a resizable panel beside it.

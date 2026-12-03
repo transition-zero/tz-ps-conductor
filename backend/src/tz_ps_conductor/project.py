@@ -41,6 +41,7 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResults,
     ExpressionMode,
+    ExtendedFloat,
     FloatArray,
     GroupedValues,
     NetworkDocument,
@@ -99,7 +100,6 @@ from tz_ps_conductor.component_edits import (
     run_component_edits,
 )
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
-from tz_ps_conductor.dashboards import NetworkDashboards, copy_dashboards
 from tz_ps_conductor.dependencies import (
     build_network_exports,
     get_evaluation_lock,
@@ -143,6 +143,7 @@ from tz_ps_conductor.series_read import NetworkSeriesRead, build_selection
 from tz_ps_conductor.timestep_slices import build_kept_indices
 from tz_ps_conductor.value_queries import read_grouped_values
 from tz_ps_conductor.version_comparison import VersionComparison, build_version_comparison
+from tz_ps_conductor.views import NetworkViews, copy_views
 
 
 class Project:
@@ -282,12 +283,11 @@ class Project:
             NetworkKey(project=self.name, name=name), version_id=version_id
         )
 
-    def get_dashboards(self, name: str) -> NetworkDashboards:
-        """The dashboards of one of this project's networks, which belong to the network
+    def get_views(self, name: str) -> NetworkViews:
+        """The views of one of this project's networks, which belong to the network
         and to none of its versions: a write to them saves no version and changes no
         result. Raises NetworkNotFoundError."""
-        record = self.get_network_record(name)
-        return NetworkDashboards(self._warehouse.dashboards, record.key, record.framework_name)
+        return NetworkViews(self._warehouse.views, self.get_network_record(name).key)
 
     def has_network(self, name: str) -> bool:
         return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))
@@ -801,6 +801,12 @@ class Project:
             ).version_id
         return self.get_network_no_series(name, version_id=version_id)
 
+    def get_results_record(self, name: str) -> NetworkRecord:
+        """The record of the version ``get_results`` answers, with no component loaded.
+        Raises what ``get_results`` raises."""
+        found = self._find_results_info(name, run_id=None, parent_version_id=None)
+        return self.get_network_record(name, version_id=found.version_id)
+
     def copy_network(
         self,
         name: str,
@@ -815,7 +821,7 @@ class Project:
         """``version_id`` None copies the current version. The copy holds no results, its
         first version names the source as ``copied_from``, and ``title`` defaults to
         ``Copy of <name> v<n>``. ``network_description`` None keeps the source's. The copy
-        takes the dashboards the source has saved, whichever version is copied. Raises
+        takes the views the source has saved, whichever version is copied. Raises
         ProjectNotFoundError for ``to_project`` other than the empty name, which is
         created, and NetworkAlreadyExistsError for ``to_name`` there."""
         stored = self._warehouse.networks.get_version(
@@ -839,8 +845,8 @@ class Project:
                 ),
             ),
         )
-        copy_dashboards(
-            self._warehouse.dashboards, NetworkKey(project=self.name, name=name), copy.network_key
+        copy_views(
+            self._warehouse.views, NetworkKey(project=self.name, name=name), copy.network_key
         )
         return info
 
@@ -1402,6 +1408,36 @@ class Project:
         component name, with any that is not a finite number left out. It reads no
         longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
         it as they narrow ``get_output_series_index``, which it raises what it raises."""
+        return self._read_single_value_outputs(
+            name,
+            version_id,
+            url_tokens,
+            component_names,
+            NetworkSeriesRead.read_finite_single_values,
+        )
+
+    def read_single_value_outputs_as_stored(
+        self,
+        name: str,
+        *,
+        version_id: VersionId,
+        url_tokens: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
+        """``read_single_value_outputs``, with a value that is not a finite number kept, as
+        its ``ExtendedFloat`` spelling."""
+        return self._read_single_value_outputs(
+            name, version_id, url_tokens, component_names, NetworkSeriesRead.read_single_values
+        )
+
+    def _read_single_value_outputs[Value](
+        self,
+        name: str,
+        version_id: VersionId,
+        url_tokens: Collection[str],
+        component_names: Collection[str],
+        read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+    ) -> dict[str, dict[str, dict[str, Value]]]:
         index = self.get_output_series_index(
             name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
         )
@@ -1413,7 +1449,7 @@ class Project:
                 key = (declared.url_token, held.identity.attribute)
                 names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
         key = NetworkKey(project=self.name, name=name)
-        found: dict[str, dict[str, dict[str, float]]] = {}
+        found: dict[str, dict[str, dict[str, Value]]] = {}
         for (url_token, attribute), names in names_by_type_and_attribute.items():
             read = self._read_series_through_staging(
                 key,
@@ -1427,7 +1463,7 @@ class Project:
                 staging_id=None,
                 are_outputs=True,
             )
-            for token, by_attribute in read.read_finite_single_values().items():
+            for token, by_attribute in read_values(read).items():
                 for held_attribute, by_component in by_attribute.items():
                     found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
         return found

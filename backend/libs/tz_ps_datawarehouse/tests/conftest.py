@@ -17,7 +17,6 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy.pool import NullPool
 from tz_ps_datawarehouse import (
-    DashboardWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -27,6 +26,7 @@ from tz_ps_datawarehouse import (
     PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
+    ViewWarehouse,
     WarehouseKind,
     WorkflowRunStore,
     WorkflowWarehouse,
@@ -57,14 +57,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_workflow_warehouse import (
     GitJsonWorkflowWarehouse,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (
-    JsonDashboardWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
@@ -100,23 +100,23 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite.run_store import SqliteRunStore
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
-    SyncDashboardWarehouse,
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
     SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowRunStore,
     SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
-    ThreadedDashboardWarehouse,
     ThreadedDurableRunStore,
     ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedViewWarehouse,
     ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
@@ -496,7 +496,7 @@ class _Warehouses(NamedTuple):
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
-    dashboards: DashboardWarehouse
+    views: ViewWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -509,8 +509,8 @@ class _Warehouses(NamedTuple):
     open_projects_again: Callable[[], ProjectWarehouse]
     """Opens the same warehouse again through its factory, as a new process would."""
 
-    open_dashboards_again: Callable[[], DashboardWarehouse]
-    """A second dashboard warehouse over the same storage, for a save that overtakes
+    open_views_again: Callable[[], ViewWarehouse]
+    """A second view warehouse over the same storage, for a save that overtakes
     another's."""
 
     writes_json_records: bool = True
@@ -581,8 +581,8 @@ def _json_warehouses(root: Path) -> _Warehouses:
         ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
-        dashboards=JsonDashboardWarehouse(root, networks),
-        open_dashboards_again=lambda: JsonDashboardWarehouse(root, networks),
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -629,8 +629,8 @@ def _git_warehouses(root: Path) -> _Warehouses:
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
-        dashboards=JsonDashboardWarehouse(root, networks),
-        open_dashboards_again=lambda: JsonDashboardWarehouse(root, networks),
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -654,19 +654,17 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
-        dashboards=warehouse.dashboards,
-        open_dashboards_again=partial(_open_postgresql_dashboards, storage, request),
+        views=warehouse.views,
+        open_views_again=partial(_open_postgresql_views, storage, request),
         stores_series_aggregates=False,
         reads_a_series_at_a_write=False,
     )
 
 
-def _open_postgresql_dashboards(
-    storage: StorageConfig, request: pytest.FixtureRequest
-) -> DashboardWarehouse:
+def _open_postgresql_views(storage: StorageConfig, request: pytest.FixtureRequest) -> ViewWarehouse:
     warehouse = build_warehouse(build_warehouse_dependencies(storage))
     request.addfinalizer(warehouse.stop)
-    return warehouse.dashboards
+    return warehouse.views
 
 
 def _open_postgresql_projects(
@@ -686,14 +684,12 @@ def _through_the_async_form(
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
         workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
-        dashboards = SyncDashboardWarehouse(
-            ThreadedDashboardWarehouse(built.dashboards), loop_thread
-        )
+        views = SyncViewWarehouse(ThreadedViewWarehouse(built.views), loop_thread)
         return built._replace(
             networks=networks,
             projects=projects,
             workflows=workflows,
-            dashboards=dashboards,
+            views=views,
             open_projects_again=partial(
                 _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
             ),
@@ -751,14 +747,14 @@ def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
 
 
 @pytest.fixture()
-def dashboards(_both_warehouses: _Warehouses) -> DashboardWarehouse:
-    """The dashboard warehouse matching `networks` and `projects`."""
-    return _both_warehouses.dashboards
+def views(_both_warehouses: _Warehouses) -> ViewWarehouse:
+    """The view warehouse matching `networks` and `projects`."""
+    return _both_warehouses.views
 
 
 @pytest.fixture()
-def open_dashboards_again(_both_warehouses: _Warehouses) -> Callable[[], DashboardWarehouse]:
-    return _both_warehouses.open_dashboards_again
+def open_views_again(_both_warehouses: _Warehouses) -> Callable[[], ViewWarehouse]:
+    return _both_warehouses.open_views_again
 
 
 @pytest.fixture()

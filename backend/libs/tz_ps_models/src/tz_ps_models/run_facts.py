@@ -1,6 +1,6 @@
 """The numbers a run holds of its own, which a client reads without working anything out.
 
-A fact's ``name`` is published: a dashboard's metric card stores it. Facts are added over
+A fact's ``name`` is published: a view's metric panel stores it. Facts are added over
 time, so a reader finds one by its name and ignores one it does not know.
 """
 

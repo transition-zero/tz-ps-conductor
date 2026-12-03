@@ -14,16 +14,15 @@ from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import (
-    AsyncDashboardWarehouse,
     AsyncDurableRunStore,
     AsyncExecutorHeartbeatStore,
     AsyncExportStore,
     AsyncImportStore,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
+    AsyncViewWarehouse,
     AsyncWorkflowRunStore,
     AsyncWorkflowWarehouse,
-    DashboardWarehouse,
     DurableRunStore,
     ExecutorHeartbeatStore,
     ExportStore,
@@ -34,6 +33,7 @@ from tz_ps_datawarehouse import (
     RunRequest,
     StorageConfig,
     StorageTimeoutError,
+    ViewWarehouse,
     WarehouseKind,
     WorkflowRunStore,
     WorkflowWarehouse,
@@ -43,9 +43,6 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.postgresql import _engine as postgresql_engine_module
 from tz_ps_datawarehouse.adapters.outbound.postgresql._engine import build_engine
-from tz_ps_datawarehouse.adapters.outbound.postgresql.dashboard_warehouse import (
-    PostgresqlDashboardWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.export_store import PostgresqlExportStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.heartbeat_store import (
     PostgresqlExecutorHeartbeatStore,
@@ -59,27 +56,30 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.project_warehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql.run_store import PostgresqlRunStore
 from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import PostgresqlSettings
+from tz_ps_datawarehouse.adapters.outbound.postgresql.view_warehouse import (
+    PostgresqlViewWarehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.postgresql.workflow_run_store import (
     PostgresqlWorkflowRunStore,
 )
 from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
-    SyncDashboardWarehouse,
     SyncDurableRunStore,
     SyncExecutorHeartbeatStore,
     SyncExportStore,
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowRunStore,
     SyncWorkflowWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
-    ThreadedDashboardWarehouse,
     ThreadedDurableRunStore,
     ThreadedExportStore,
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedViewWarehouse,
     ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import (
@@ -641,7 +641,7 @@ _SYNC_AND_ASYNC_PORTS: list[tuple[type, type]] = [
     (NetworkWarehouse, AsyncNetworkWarehouse),
     (ProjectWarehouse, AsyncProjectWarehouse),
     (WorkflowWarehouse, AsyncWorkflowWarehouse),
-    (DashboardWarehouse, AsyncDashboardWarehouse),
+    (ViewWarehouse, AsyncViewWarehouse),
     (DurableRunStore, AsyncDurableRunStore),
     (WorkflowRunStore, AsyncWorkflowRunStore),
     (ExecutorHeartbeatStore, AsyncExecutorHeartbeatStore),
@@ -653,16 +653,16 @@ _WRAPPERS_AND_THEIR_PORTS: list[tuple[type, type]] = [
     (SyncNetworkWarehouse, NetworkWarehouse),
     (SyncProjectWarehouse, ProjectWarehouse),
     (SyncWorkflowWarehouse, WorkflowWarehouse),
-    (SyncDashboardWarehouse, DashboardWarehouse),
+    (SyncViewWarehouse, ViewWarehouse),
     (SyncDurableRunStore, DurableRunStore),
     (ThreadedNetworkWarehouse, AsyncNetworkWarehouse),
     (ThreadedProjectWarehouse, AsyncProjectWarehouse),
     (ThreadedWorkflowWarehouse, AsyncWorkflowWarehouse),
-    (ThreadedDashboardWarehouse, AsyncDashboardWarehouse),
+    (ThreadedViewWarehouse, AsyncViewWarehouse),
     (ThreadedDurableRunStore, AsyncDurableRunStore),
     (PostgresqlNetworkWarehouse, AsyncNetworkWarehouse),
     (PostgresqlProjectWarehouse, AsyncProjectWarehouse),
-    (PostgresqlDashboardWarehouse, AsyncDashboardWarehouse),
+    (PostgresqlViewWarehouse, AsyncViewWarehouse),
     (PostgresqlRunStore, AsyncDurableRunStore),
     (SyncImportStore, ImportStore),
     (ThreadedImportStore, AsyncImportStore),

@@ -170,7 +170,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_directory_from_segments,
     build_network_record_path,
     build_network_record_path_from_segments,
-    discard_dashboards,
+    discard_views,
     encode_project_segment,
     encode_segment,
 )
@@ -585,6 +585,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
 
     def write_packed_refs(self) -> None:
         _git.write_packed_refs(self._root)
+
+    def run_garbage_collection_when_due(self) -> None:
+        _git.run_garbage_collection_when_due(
+            self._root, self._root / STATE_DIRECTORY / _git.GARBAGE_COLLECTION_MARKER
+        )
 
     def update_index(self) -> None:
         """Puts in step each row whose ``current`` ref moved or went without this warehouse."""
@@ -1083,7 +1088,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def publish_missing_record(self, key: NetworkKey) -> None:
         """The mirror record of a network git holds, written again where it is missing.
 
-        A dashboard save creates the network's mirror directory, and the next start reads
+        A view save creates the network's mirror directory, and the next start reads
         a directory with a publish marker and no record as a delete made where
         NON_VERSIONED reads, and deletes the network from git. The marker goes first, and
         before any lock creates the directory: a stop part way then leaves a network that
@@ -1184,9 +1189,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         record = build_network_record_path(self._root, key.project, key.name)
         with self._mirror.hold(key):
             # An add that overtook this one has published its record under this lock, and
-            # its dashboards are not left over.
+            # its views are not left over.
             if not record.exists():
-                discard_dashboards(record)
+                discard_views(record)
         info = self._write_version(
             key,
             _Save(
@@ -2343,7 +2348,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             self._index.delete_network(NetworkSegments(project, name))
             # After the refs, which are the network: a delete that failed above leaves a
             # network that still shows them.
-            discard_dashboards(build_network_record_path_from_segments(self._root, project, name))
+            discard_views(build_network_record_path_from_segments(self._root, project, name))
 
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None
@@ -2380,7 +2385,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             if not new_record.exists():
                 # A stopped delete can leave some under the new name, and the move keeps
                 # what it finds there.
-                discard_dashboards(new_record)
+                discard_views(new_record)
             commit_sha = _git_network_rename.rename(self._root, intent, index=self._index)
             record = self._read_record_at_commit(_build_segments(new_key)[1], commit_sha)
         logger.info("renamed network %r to %r (project %r)", key.name, new_name, key.project)

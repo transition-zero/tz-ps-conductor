@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import json
 import socket
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 from tz_ps_app.__main__ import MCP_PROXY_FAILED_EXIT_CODE, main
+
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
 
 def test_the_proxy_says_where_it_looked_when_no_conductor_answers(
@@ -97,6 +100,30 @@ def test_the_proxy_does_not_probe_through_the_environment_proxy(
     # Assert
     assert exited.value.code == MCP_PROXY_FAILED_EXIT_CODE
     assert f"no Conductor answers at http://127.0.0.1:{port}/api/mcp" in capsys.readouterr().err
+
+
+def test_the_proxy_uses_port_8081_when_mcp_has_its_own_port(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    seen: list[str] = []
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps(
+            {
+                "http_server": {"host": "0.0.0.0", "port": 8080},
+                "mcp": {"enabled": True, "own_port": True},
+            }
+        ),
+    )
+    clear_dependencies()
+    monkeypatch.setattr("tz_ps_app.__main__.run_proxy", lambda url: seen.append(url))
+
+    # Act
+    main(["mcp"])
+
+    # Assert
+    assert seen == ["http://127.0.0.1:8081/api/mcp"]
 
 
 def test_the_proxy_names_the_loopback_hosts_when_the_host_is_refused(

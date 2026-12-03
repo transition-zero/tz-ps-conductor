@@ -5,7 +5,6 @@ import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -19,7 +18,6 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
-    DashboardChangedError,
     ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -31,10 +29,10 @@ from tz_ps_datawarehouse import (
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
-    StorageConfig,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
@@ -111,20 +109,20 @@ from tz_ps_conductor import (
     write_demo_project_at_first_start,
 )
 from tz_ps_conductor.errors import (
-    DashboardAlreadyExistsError,
-    DashboardNotFoundError,
-    DashboardOrderMismatchError,
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
-    LastDashboardError,
+    LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
-    TooManyDashboardsError,
+    TooManyViewsError,
+    ViewAlreadyExistsError,
+    ViewNotFoundError,
+    ViewOrderMismatchError,
+    ViewTooLargeError,
 )
-from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
     TelemetryConfig,
@@ -150,13 +148,14 @@ from tz_ps_http.errors import (
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.mcp import (
-    IMPORT_FOLDER_NAME,
-    McpConfig,
     McpEncodingMiddleware,
     McpSettings,
     build_mcp_app,
+    build_mcp_settings,
+    find_mcp_own_port,
     log_unserved_mcp,
-    validate_import_folder,
+    start_mcp_listener,
+    stop_mcp_listener,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -412,7 +411,7 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
-def _build_refused_dashboard_order(exc: Exception) -> dict[str, Any]:
+def _build_refused_view_order(exc: Exception) -> dict[str, Any]:
     return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
 
 
@@ -591,19 +590,20 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
     ),
-    DashboardNotFoundError: Problem(404, "dashboard-not-found", "Dashboard not found"),
-    DashboardAlreadyExistsError: Problem(409, "dashboard-exists", "Dashboard already exists"),
-    DashboardChangedError: Problem(
-        412, "precondition-failed", "Dashboard changed since the revision the If-Match names"
+    ViewNotFoundError: Problem(404, "view-not-found", "View not found"),
+    ViewAlreadyExistsError: Problem(409, "view-exists", "View already exists"),
+    ViewChangedError: Problem(
+        412, "precondition-failed", "View changed since the revision the If-Match names"
     ),
-    TooManyDashboardsError: Problem(422, "too-many-dashboards", "Too many dashboards"),
-    LastDashboardError: Problem(422, "last-dashboard", "Dashboard is the network's only one"),
-    DashboardOrderMismatchError: Problem(
+    ViewTooLargeError: Problem(413, "view-too-large", "View too large"),
+    TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
+    LastViewError: Problem(422, "last-view", "View is the network's only one"),
+    ViewOrderMismatchError: Problem(
         422,
         "validation-failed",
         "Validation failed",
         lambda _exc: "the request is not valid",
-        _build_refused_dashboard_order,
+        _build_refused_view_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),
@@ -966,6 +966,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # Start telemetry first so invalid configuration or a provider conflict aborts
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
+    listener = None
     try:
         # Before anything opens the root, so a second process on it touches nothing.
         start_root_lock()
@@ -977,16 +978,26 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         log_unserved_mcp(get_config(HttpServerConfig).host)
+        own_address = _app.state.mcp_own_address
+        _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
+        if _app.state.mcp_own_address is not None:
+            listener = await start_mcp_listener(*_app.state.mcp_own_address)
         yield
     except BaseException:
+        if listener is not None:
+            await stop_mcp_listener(listener)
         await _stop_dependencies_after_a_failure()
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
-    await _stop_dependencies()
+    try:
+        if listener is not None:
+            await stop_mcp_listener(listener)
+    finally:
+        await _stop_dependencies()
 
 
 def _write_the_demo_project() -> None:
@@ -1034,12 +1045,15 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
+    mcp_own_address: tuple[str, int] | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
     module-level ``app`` is built at import, before ``tz-ps-conductor serve`` has put its
     flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
-    them from the config when ``mcp`` is absent."""
+    them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
+    listener of its own, opened by the lifespan, and leaves its routes off this app, so
+    publishing the API's port does not publish MCP."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -1074,21 +1088,13 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings = mcp if mcp is not None else (_build_mcp_settings() if serves_mcp else None)
-    app.state.serves_mcp = settings is not None
+    settings = mcp if mcp is not None else (build_mcp_settings() if serves_mcp else None)
+    app.state.serves_mcp = settings is not None or mcp_own_address is not None
+    app.state.mcp_own_address = mcp_own_address
+    app.state.mcp_own_port = None
     if settings is not None:
         _add_mcp(app, settings)
     return app
-
-
-def _build_mcp_settings() -> McpSettings:
-    configured = get_config(McpConfig).import_folder
-    root = get_config(StorageConfig).resolved_root_path
-    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
-    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
-    if configured is None:
-        folder.mkdir(parents=True, exist_ok=True)
-    return McpSettings(import_folder=folder)
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

@@ -71,28 +71,20 @@ import {
   ValueType
 } from '../model';
 import type {
-  CardPresetPage,
-  ChartCardContent,
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
   ConstraintVocabulary,
   CurveSupport,
   FieldReference,
-  Formula,
-  FormulaSource,
   Framework,
   FrameworkFigures,
   FrameworkMeasures,
   FrameworkPage,
-  MetricCardContent,
-  RunFactSource,
   RunMethodPage,
   SolveOptionPage,
   StandardTypePage,
-  TableCardContent,
-  TableSort,
-  TextCardContent,
-  ValueFilter
+  ValueFilter,
+  ViewPresetPage
 } from '../model';
 
 
@@ -112,25 +104,9 @@ export const getListFrameworkStandardTypesResponseMock = (overrideResponse: Part
         [faker.string.alphanumeric(5)]: faker.helpers.arrayElement([faker.datatype.boolean(),faker.number.int(),faker.number.float({fractionDigits: 2}),faker.string.alpha({length: {min: 10, max: 20}}),])
       }})), ...overrideResponse})
 
-export const getListFrameworkCardPresetsResponseFormulaMock = (overrideResponse: Partial<Formula> = {}): Formula => ({...{id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, ...overrideResponse});
+export const getListFrameworkViewPresetsResponseValueFilterMock = (overrideResponse: Partial<ValueFilter> = {}): ValueFilter => ({...{component_type: faker.string.alpha({length: {min: 1, max: 20}}), match: faker.helpers.arrayElement(['all','any'] as const), conditions: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({key: faker.string.alpha({length: {min: 1, max: 20}}), operator: faker.helpers.arrayElement(['in','not in','>','>=','<','<=','=','!='] as const), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])))}))}, ...overrideResponse});
 
-export const getListFrameworkCardPresetsResponseValueFilterMock = (overrideResponse: Partial<ValueFilter> = {}): ValueFilter => ({...{component_type: faker.string.alpha({length: {min: 1, max: 20}}), match: faker.helpers.arrayElement(['all','any'] as const), conditions: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({key: faker.string.alpha({length: {min: 1, max: 20}}), operator: faker.helpers.arrayElement(['in','not in','>','>=','<','<=','=','!='] as const), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])))}))}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseChartCardContentMock = (overrideResponse: Partial<ChartCardContent> = {}): ChartCardContent => ({...{kind: faker.helpers.arrayElement(['chart'] as const), cols: faker.helpers.arrayElement([3,4,6,8,9,12] as const), rows: faker.number.int({min: 1, max: 24}), preset: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), result: faker.datatype.boolean(), component_type: faker.string.alpha({length: {min: 10, max: 20}}), value: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseFormulaMock()},null,]), x: faker.string.alpha({length: {min: 10, max: 20}}), colour: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), facet: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), aggregate: faker.helpers.arrayElement(['sum','mean','max','min'] as const), resolution: faker.helpers.arrayElement(['as-modelled','daily','weekly','monthly'] as const), type: faker.helpers.arrayElement(['column','stacked-column','bar','line','area','stacked-area','stacked-line','pie'] as const), x_limit: faker.helpers.arrayElement(['largest','all'] as const), filter: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseValueFilterMock()},null,])}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseTableSortMock = (overrideResponse: Partial<TableSort> = {}): TableSort => ({...{column: faker.helpers.arrayElement([faker.number.int({min: 0}),null,]), descending: faker.datatype.boolean()}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseTableCardContentMock = (overrideResponse: Partial<TableCardContent> = {}): TableCardContent => ({...{kind: faker.helpers.arrayElement(['table'] as const), cols: faker.helpers.arrayElement([3,4,6,8,9,12] as const), rows: faker.number.int({min: 1, max: 24}), title: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 80}}), null]), component_type: faker.string.alpha({length: {min: 10, max: 20}}), group_by: faker.string.alpha({length: {min: 10, max: 20}}), columns: Array.from({ length: faker.number.int({min: 1, max: 24}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])})), sort: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseTableSortMock()},null,]), total: faker.datatype.boolean(), filter: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseValueFilterMock()},null,]), row_filter: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({column: faker.string.alpha({length: {min: 1, max: 20}}), operator: faker.helpers.arrayElement(['in','not in','>','>=','<','<=','=','!='] as const), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])))}))}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseRunFactSourceMock = (overrideResponse: Partial<RunFactSource> = {}): RunFactSource => ({...{kind: "run_fact", name: faker.string.alpha({length: {min: 1, max: 20}})}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseFormulaSourceMock = (overrideResponse: Partial<FormulaSource> = {}): FormulaSource => ({...{kind: "formula", component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), value: {id: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), expression: faker.string.alpha({length: {min: 10, max: 20}}), unit: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null])}, aggregate: faker.helpers.arrayElement(['sum','mean','max','min','count'] as const), filter: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseValueFilterMock()},null,])}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseMetricCardContentMock = (overrideResponse: Partial<MetricCardContent> = {}): MetricCardContent => ({...{kind: faker.helpers.arrayElement(['metric'] as const), cols: faker.helpers.arrayElement([3,4,6,8,9,12] as const), rows: faker.number.int({min: 1, max: 24}), label: faker.string.alpha({length: {min: 10, max: 20}}), source: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseRunFactSourceMock()},{...getListFrameworkCardPresetsResponseFormulaSourceMock()},]), trend: faker.datatype.boolean()}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseTextCardContentMock = (overrideResponse: Partial<TextCardContent> = {}): TextCardContent => ({...{kind: faker.helpers.arrayElement(['text'] as const), cols: faker.helpers.arrayElement([3,4,6,8,9,12] as const), rows: faker.number.int({min: 1, max: 24}), heading: faker.string.alpha({length: {min: 10, max: 80}}), note: faker.string.alpha({length: {min: 10, max: 280}})}, ...overrideResponse});
-
-export const getListFrameworkCardPresetsResponseMock = (overrideResponse: Partial<Extract<CardPresetPage, object>> = {}): CardPresetPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), title: faker.string.alpha({length: {min: 10, max: 20}}), card: faker.helpers.arrayElement([{...getListFrameworkCardPresetsResponseChartCardContentMock()},{...getListFrameworkCardPresetsResponseTableCardContentMock()},{...getListFrameworkCardPresetsResponseMetricCardContentMock()},{...getListFrameworkCardPresetsResponseTextCardContentMock()},])})), ...overrideResponse})
+export const getListFrameworkViewPresetsResponseMock = (overrideResponse: Partial<Extract<ViewPresetPage, object>> = {}): ViewPresetPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({id: faker.string.alpha({length: {min: 10, max: 20}}), title: faker.string.alpha({length: {min: 10, max: 20}}), query: {component_type: faker.helpers.arrayElement([faker.string.alpha({length: {min: 1, max: 20}}), null]), expression: faker.helpers.arrayElement([faker.string.alpha({length: {min: 1, max: 20}}), undefined]), expressions: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 2, max: 24}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 1, max: 20}}))), null]), group_by: Array.from({ length: faker.number.int({min: 1, max: 3}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 1, max: 20}}))), aggregate: faker.helpers.arrayElement(['sum','mean','max','min','count'] as const), over_time: faker.helpers.arrayElement([faker.helpers.arrayElement(['sum','mean'] as const),null,]), filter: faker.helpers.arrayElement([{...getListFrameworkViewPresetsResponseValueFilterMock()},null,])}})), ...overrideResponse})
 
 export const getListFrameworkSolveOptionsResponseMock = (overrideResponse: Partial<Extract<SolveOptionPage, object>> = {}): SolveOptionPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({name: faker.string.alpha({length: {min: 10, max: 20}}), label: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), value_type: faker.helpers.arrayElement(Object.values(SolveOptionType)), default: faker.helpers.arrayElement([{}, undefined]), description: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), allowed_values: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), null]), minimum: faker.helpers.arrayElement([faker.number.float({fractionDigits: 2}), null]), allowed_keys: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.string.alpha({length: {min: 10, max: 20}}))), applies_when: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({option: faker.string.alpha({length: {min: 10, max: 20}}), values: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => (faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}),faker.number.float({fractionDigits: 2}),faker.datatype.boolean(),])))})), undefined]), group: {slug: faker.helpers.fromRegExp("^[a-z][a-z0-9-]*$"), label: faker.string.alpha({length: {min: 10, max: 20}})}})), ...overrideResponse})
 

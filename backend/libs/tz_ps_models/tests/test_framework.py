@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, DefaultDashboard, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel, PanelQuery, ViewPreset
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -17,7 +17,6 @@ from tz_ps_models.component import (
     TypeSection,
     TypeVisibility,
 )
-from tz_ps_models.dashboard import build_default_dashboards, build_run_fact_card
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
@@ -569,60 +568,15 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
 
 
-def test_a_framework_that_declares_no_cards_starts_with_an_empty_overview_then_the_run_facts() -> (
-    None
-):
-    # Arrange
-    framework = MockFramework("stub")
-
-    # Act
-    overview, results = framework.default_dashboards
-
-    # Assert
-    assert framework.card_presets == ()
-    assert (overview.id, overview.name, overview.needs_results, overview.cards) == (
-        "default",
-        "Overview",
-        False,
-        (),
-    )
-    assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
-    assert [card.model_dump() for card in results.cards] == [
-        {
-            "id": "objective",
-            "kind": "metric",
-            "cols": 3,
-            "rows": 2,
-            "label": "Objective",
-            "source": {"kind": "run_fact", "name": "objective"},
-            "trend": False,
-        },
-        {
-            "id": "solve-time",
-            "kind": "metric",
-            "cols": 3,
-            "rows": 2,
-            "label": "Solve time",
-            "source": {"kind": "run_fact", "name": "solve_seconds"},
-            "trend": False,
-        },
-    ]
+def test_a_framework_offers_no_view_preset_unless_it_declares_one() -> None:
+    assert MockFramework("stub").view_presets == ()
 
 
-class _RelabelledFramework(MockFramework):
+class _FrameworkWithAPreset(MockFramework):
     @property
-    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
-        return build_default_dashboards(
-            (), (build_run_fact_card("objective", "Total cost", "objective"),)
-        )
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        return (ViewPreset(id="p", title="P", query=PanelQuery(expression="Generator.p_nom")),)
 
 
-def test_the_revision_moves_with_the_default_dashboards() -> None:
-    # Arrange
-    plain, relabelled = MockFramework("stub"), _RelabelledFramework("stub")
-
-    # Act
-    revisions = (plain.revision, relabelled.revision)
-
-    # Assert
-    assert revisions[0] != revisions[1]
+def test_the_revision_moves_with_the_view_presets() -> None:
+    assert MockFramework("stub").revision != _FrameworkWithAPreset("stub").revision

@@ -2104,7 +2104,7 @@ def _page(*conditions: tuple[str, str, Sequence[str | None]]) -> list[dict[str, 
 def test_a_page_condition_and_a_filter_that_matches_any_keep_what_meets_both(
     filtered_network: TestClient,
 ) -> None:
-    """The card keeps gas or wind, g1 to g3, and the page keeps bus b1, g1 and g2. Folding
+    """The panel keeps gas or wind, g1 to g3, and the page keeps bus b1, g1 and g2. Folding
     the page condition into a filter that matches any would keep all three."""
     # Arrange
     value_filter = _filter(("carrier", "in", ["gas"]), ("carrier", "in", ["wind"]), match="any")

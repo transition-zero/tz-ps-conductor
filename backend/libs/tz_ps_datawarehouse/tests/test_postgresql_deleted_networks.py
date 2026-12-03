@@ -29,18 +29,16 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql.settings import Postgresql
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    Dashboard,
     NetworkKey,
     NetworkModel,
     Parameter,
     ProjectModel,
+    View,
 )
 from tz_ps_ports import ScheduledJob, ScheduledJobs, UnknownScheduledJobError
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
-_DASHBOARD = Dashboard(
-    id="default", name="Overview", is_default=True, needs_results=False, revision="first", cards=()
-)
+_VIEW = View(id="default", name="Overview", display={}, revision="first", panels=())
 DELETED = NetworkKey(project="acme", name="baseline")
 KEPT = NetworkKey(project="other", name="baseline")
 CRON = "0 0 * * * *"
@@ -54,8 +52,8 @@ NETWORK_TABLES = (
     "keyframe_component",
     "keyframe_value",
 )
-_TABLES_AT_HEAD = ("network", *NETWORK_TABLES, "network_dashboards")
-_TABLES_BEFORE_DASHBOARDS = ("network", *NETWORK_TABLES)
+_TABLES_AT_HEAD = ("network", *NETWORK_TABLES, "network_views")
+_TABLES_BEFORE_VIEWS = ("network", *NETWORK_TABLES)
 
 
 @pytest.fixture()
@@ -119,7 +117,7 @@ def _store_a_network_with_every_kind_of_row(persistence: Persistence, key: Netwo
     networks.add(_build_network(key), "create network")
     removed = ComponentKey(component_type="Generator", name="wind")
     networks.update(key, ComponentsChange(removed_components=frozenset({removed})), "remove")
-    persistence.warehouse.dashboards.save(key, lambda held: held, seed=(_DASHBOARD,))
+    persistence.warehouse.views.save(key, lambda held: held, seed=(_VIEW,))
 
 
 def _build_network(key: NetworkKey) -> NetworkModel:
@@ -303,7 +301,7 @@ def test_an_unknown_job_is_refused(jobs: ScheduledJobs) -> None:
         jobs.run_scheduled_job("no-such-job")
 
 
-def test_a_dashboard_save_whose_network_is_purged_under_it_says_the_network_is_gone(
+def test_a_view_save_whose_network_is_purged_under_it_says_the_network_is_gone(
     persistence: Persistence, postgresql_url: str, tmp_path: Path
 ) -> None:
     """The purge lands between the save's read and its write, which a second warehouse
@@ -316,7 +314,7 @@ def test_a_dashboard_save_whose_network_is_purged_under_it_says_the_network_is_g
     )
     other = build_persistence(build_warehouse_dependencies(storage))
 
-    def purge_the_network(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+    def purge_the_network(held: Sequence[View]) -> Sequence[View]:
         assert other.scheduled_jobs is not None
         other.warehouse.networks.delete(DELETED)
         _run_until_nothing_is_left(other.scheduled_jobs)
@@ -325,15 +323,15 @@ def test_a_dashboard_save_whose_network_is_purged_under_it_says_the_network_is_g
     # Act
     try:
         with pytest.raises(NetworkNotFoundError):
-            persistence.warehouse.dashboards.save(DELETED, purge_the_network, seed=(_DASHBOARD,))
+            persistence.warehouse.views.save(DELETED, purge_the_network, seed=(_VIEW,))
     finally:
         other.stop()
 
     # Assert
-    assert persistence.warehouse.dashboards.find(KEPT) == (_DASHBOARD,)
+    assert persistence.warehouse.views.find(KEPT) == (_VIEW,)
 
 
-def test_a_dashboard_save_that_starts_again_never_writes_to_a_network_that_took_the_name(
+def test_a_view_save_that_starts_again_never_writes_to_a_network_that_took_the_name(
     persistence: Persistence, postgresql_url: str, tmp_path: Path
 ) -> None:
     """Inside the save's first change another save moves the row on, so the save starts
@@ -345,13 +343,13 @@ def test_a_dashboard_save_that_starts_again_never_writes_to_a_network_that_took_
         root_path=str(tmp_path),
     )
     other = build_persistence(build_warehouse_dependencies(storage))
-    edited = _DASHBOARD.model_copy(update={"name": "Edited"})
+    edited = _VIEW.model_copy(update={"name": "Edited"})
     attempts: list[int] = []
 
-    def edit_while_the_name_changes_hands(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+    def edit_while_the_name_changes_hands(held: Sequence[View]) -> Sequence[View]:
         attempts.append(len(attempts))
         if len(attempts) == 1:
-            other.warehouse.dashboards.save(DELETED, lambda theirs: theirs, seed=(_DASHBOARD,))
+            other.warehouse.views.save(DELETED, lambda theirs: theirs, seed=(_VIEW,))
             other.warehouse.networks.delete(DELETED)
             other.warehouse.networks.add(_build_network(DELETED), "create network again")
         return (edited,)
@@ -359,14 +357,14 @@ def test_a_dashboard_save_that_starts_again_never_writes_to_a_network_that_took_
     # Act
     try:
         with pytest.raises(NetworkNotFoundError):
-            persistence.warehouse.dashboards.save(
-                DELETED, edit_while_the_name_changes_hands, seed=(_DASHBOARD,)
+            persistence.warehouse.views.save(
+                DELETED, edit_while_the_name_changes_hands, seed=(_VIEW,)
             )
     finally:
         other.stop()
 
     # Assert
-    assert persistence.warehouse.dashboards.find(DELETED) is None
+    assert persistence.warehouse.views.find(DELETED) is None
 
 
 def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
@@ -383,8 +381,8 @@ def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
     _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0009"))
 
     # Assert
-    assert sum(count_rows(network_ids[DELETED], _TABLES_BEFORE_DASHBOARDS).values()) == 0
-    assert count_rows(network_ids[KEPT], _TABLES_BEFORE_DASHBOARDS)["network"] == 1
+    assert sum(count_rows(network_ids[DELETED], _TABLES_BEFORE_VIEWS).values()) == 0
+    assert count_rows(network_ids[KEPT], _TABLES_BEFORE_VIEWS)["network"] == 1
 
 
 def _run_alembic(url: str, work: Callable[[Config], None]) -> None:
