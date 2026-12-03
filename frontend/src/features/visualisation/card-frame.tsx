@@ -105,8 +105,8 @@ export function CardFrame({
 		},
 		[ref],
 	);
-	// Drawn once per change of the card, not per pointer move: its content keeps the size
-	// it had until the resize ends.
+	// Not drawn again per pointer move: during a resize only what measures its own size
+	// lays out again, when the size it snaps to changes.
 	const content = useMemo(() => children(handleRef), [children, handleRef]);
 	return (
 		<div
@@ -117,33 +117,28 @@ export function CardFrame({
 			className="group/frame relative min-w-0 shrink-0"
 			style={{ width: cardWidthStyle(drawn), height: cardHeight(rows) }}
 		>
-			{/* The card follows the pointer above its place, so the others move only on release. */}
+			{/* The card takes the size it snaps to above its place, so the others move only on
+			release and its content lays out once per step, not per pointer move. */}
 			<div
 				className={resize ? "absolute z-20" : "relative size-full"}
 				style={
-					resize && { ...anchor, width: resize.width, height: resize.height }
+					resize && {
+						...anchor,
+						width: area
+							? cardWidth(resize.cols, area.clientWidth)
+							: resize.width,
+						height: cardHeight(resize.rows),
+					}
 				}
 			>
 				<div
 					className={cn(
 						"size-full",
 						isDragging && "invisible",
-						resize &&
-							"pointer-events-none absolute inset-0 select-none overflow-hidden rounded-lg bg-card",
+						resize && "pointer-events-none select-none",
 					)}
 				>
-					<div
-						className={resize ? "absolute" : "size-full"}
-						style={
-							resize && {
-								...anchor,
-								width: resize.from.width,
-								height: resize.from.height,
-							}
-						}
-					>
-						{content}
-					</div>
+					{content}
 				</div>
 				{isDragging && (
 					<div className="absolute inset-0 rounded-lg border-2 border-brand border-dashed bg-brand/6" />

@@ -2986,10 +2986,10 @@ test("dragging a card's left edge draws it growing leftwards from its right edge
 	);
 	expect(floating.style.right).toBe("0px");
 	expect(floating.style.left).toBe("");
-	expect(floating.style.width).toBe("812px");
+	expect(floating.style.width).toBe(outline.style.width);
 });
 
-test("while a card is resized no card draws again, its own chart included, until release", async () => {
+test("while a card is resized it takes each size it snaps to, so its chart lays out once per step and no card draws again", async () => {
 	// Arrange
 	stubResizable(628);
 	serve([
@@ -3004,27 +3004,33 @@ test("while a card is resized no card draws again, its own chart included, until
 	await settle();
 	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
 	const floating = slot.firstElementChild as HTMLElement;
-	const content = floating.firstElementChild?.firstElementChild as HTMLElement;
 	chartRenders.clear();
+	const sizes = new Set<string>();
+	const labels = new Set<string>();
 
 	// Act
 	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
-	for (let move = 1; move <= 10; move++)
+	for (let move = 1; move <= 10; move++) {
 		fireEvent.pointerMove(handle, {
 			clientX: 1240 - move * 20,
 			clientY: 404 + move * 10,
 		});
+		sizes.add(`${floating.style.width} × ${floating.style.height}`);
+		labels.add(screen.getByText(/ wide · \d+ rows$/).textContent ?? "");
+	}
 
 	// Assert
 	expect(screen.getByText("1/3 wide · 9 rows")).toBeVisible();
 	expect(Object.fromEntries(chartRenders)).toEqual({});
-	expect(floating.style.width).toBe("412px");
-	expect(content.style.width).toBe("612px");
-	expect(content.style.height).toBe("404px");
+	expect(sizes.size).toBe(labels.size);
+	expect(sizes.size).toBeLessThan(10);
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(floating.style.width).toBe(outline.style.width);
+	expect(floating.style.height).toBe(outline.style.height);
+	expect(floating.firstElementChild).toHaveClass("size-full");
 	fireEvent.pointerUp(handle, { clientX: 1040, clientY: 504 });
 	await settle();
 	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
-	expect(content.style.width).toBe("");
 });
 
 test("dragging a card's left edge stops at the grid's left edge", async () => {
@@ -3046,7 +3052,7 @@ test("dragging a card's left edge stops at the grid's left edge", async () => {
 		widthOf(9, 1240),
 		2,
 	);
-	expect(floating.style.width).toBe("928px");
+	expect(floating.style.width).toBe(outline.style.width);
 });
 
 test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
@@ -3065,7 +3071,7 @@ test("dragging a card's top edge draws it growing upwards from its bottom edge",
 	expect(outline.style.height).toBe(heightOf(8));
 	expect(outline.style.left).toBe("0px");
 	expect(floating.style.bottom).toBe("0px");
-	expect(floating.style.height).toBe("464px");
+	expect(floating.style.height).toBe(heightOf(8));
 });
 
 test.each([

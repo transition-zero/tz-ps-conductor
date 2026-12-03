@@ -11,8 +11,6 @@ export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export interface CardResize {
 	edge: ResizeEdge;
-	/** The card's size when the drag began, in pixels. */
-	from: { width: number; height: number };
 	/** The card's size as the pointer has it, in pixels. */
 	width: number;
 	height: number;
@@ -114,7 +112,6 @@ export function useCardResize({
 			};
 			show({
 				edge,
-				from: { width: box.width, height: box.height },
 				width: box.width,
 				height: box.height,
 				cols,
@@ -146,7 +143,6 @@ export function useCardResize({
 			};
 			show({
 				edge: from.edge,
-				from: { width: from.width, height: from.height },
 				...next,
 				cols:
 					from.edge === "n" || from.edge === "s"
