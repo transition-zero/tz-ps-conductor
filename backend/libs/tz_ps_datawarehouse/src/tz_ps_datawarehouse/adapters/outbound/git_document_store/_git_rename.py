@@ -36,6 +36,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_aliases_path,
     build_project_record_path,
     encode_project_segment,
+    holds_dashboards_alone,
     list_network_record_paths,
     record_lock,
     rename_dashboards_if_present,
@@ -313,10 +314,13 @@ def _rename_the_dashboards(
     whose mirror record they find, and git holds networks whose record is missing."""
     new_segment = encode_project_segment(intent.new)
     for old_segment, name in held:
-        rename_dashboards_if_present(
-            build_network_record_path_from_segments(root, old_segment, name),
-            build_network_record_path_from_segments(root, new_segment, name),
-        )
+        old_record = build_network_record_path_from_segments(root, old_segment, name)
+        # A record here was made under the old name since the mirror moved, as
+        # NON_VERSIONED can while a rename is stopped, and the dashboards are its own.
+        if not old_record.exists():
+            rename_dashboards_if_present(
+                old_record, build_network_record_path_from_segments(root, new_segment, name)
+            )
 
 
 def _write_the_moved_rows(
@@ -518,7 +522,8 @@ def _build_network_ref_updates(
         if move.refs.mirror is not None:
             updates.append(_git.RefUpdate(f"{old}/mirror", _git.UNBORN, move.refs.mirror))
             marker = markers.get((old_segment, move.name_segment))
-            if marker is not None:
+            moved = build_network_record_path_from_segments(root, new_segment, move.name_segment)
+            if marker is not None and not holds_dashboards_alone(moved):
                 updates.append(
                     _git.RefUpdate(
                         f"{new}/mirror", _carry_the_marker(root, marker, move), _git.UNBORN

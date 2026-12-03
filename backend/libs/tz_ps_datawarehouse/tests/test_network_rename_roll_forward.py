@@ -403,6 +403,9 @@ class TestGit:
         # Assert
         assert (dashboards.find(NEW), dashboards.find(OLD)) == (_SEED, None)
         assert not _paths.build_dashboards_path(old_record).exists()
+        reopened = GitJsonNetworkWarehouse(tmp_path)
+        assert reopened.exists(NEW)
+        assert JsonDashboardWarehouse(tmp_path, reopened).find(NEW) == _SEED
 
     def test_the_dashboards_of_a_stopped_rename_answer_under_the_new_name_once_it_is_finished(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

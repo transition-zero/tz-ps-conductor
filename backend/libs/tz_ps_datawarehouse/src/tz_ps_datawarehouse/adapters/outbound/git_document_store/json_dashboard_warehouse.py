@@ -54,6 +54,12 @@ class NetworksOfTheRoot(Protocol):
         """Call with no lock held."""
         ...
 
+    def publish_missing_record(self, key: NetworkKey) -> None:
+        """Call with no lock held, before anything creates the network's directory. Must
+        leave a network of ``key`` with the record its directory is read by, wherever a
+        directory without one would be read as a deleted network."""
+        ...
+
 
 class JsonDashboardWarehouse(DashboardWarehouse):
     def __init__(self, root: Path, networks: NetworksOfTheRoot) -> None:
@@ -85,6 +91,7 @@ class JsonDashboardWarehouse(DashboardWarehouse):
             # Before the lock, which would leave a lock file for a name never stored.
             if not networks.exists(key) and not networks.is_a_rename_pending(key):
                 raise_logged(logger, NetworkNotFoundError(key))
+            networks.publish_missing_record(key)
             with record_lock(record):
                 # A save beside a stopped rename would be moved over, or left behind.
                 if not networks.is_a_rename_pending(key):

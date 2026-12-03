@@ -40,6 +40,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_directory_from_segment,
     build_project_record_path_from_segment,
     discard_dashboards,
+    discard_orphaned_dashboards,
     encode_project_segment,
     list_workflow_record_paths,
 )
@@ -345,6 +346,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
+            discard_orphaned_dashboards(self._root, new_name)
             return _git_rename.rename(
                 self._root,
                 self._mirror,

@@ -168,6 +168,23 @@ def discard_dashboards(record: Path) -> None:
     build_dashboards_path(record).unlink(missing_ok=True)
 
 
+def discard_orphaned_dashboards(root: Path, project: str) -> None:
+    """Call under the project's lock, before a rename starts moving networks into it.
+    Dashboards with no record beside them are what a stopped delete left, and a move
+    keeps what it finds at its destination."""
+    networks = build_project_directory(root, project) / NETWORKS_DIRECTORY
+    for held in networks.glob(f"*/{DASHBOARDS_FILE}"):
+        if not (held.parent / NETWORK_FILE).exists():
+            held.unlink()
+
+
+def holds_dashboards_alone(record: Path) -> bool:
+    """Whether a network's directory holds its dashboards and no record. GIT writes no
+    publish marker beside one: its next start reads a marker with a directory and no
+    record as a delete made where NON_VERSIONED reads, and deletes the network."""
+    return not record.exists() and build_dashboards_path(record).is_file()
+
+
 def build_workflow_directory(root: Path, project: str, name: str) -> Path:
     return build_project_directory(root, project) / WORKFLOWS_DIRECTORY / encode_segment(name)
 

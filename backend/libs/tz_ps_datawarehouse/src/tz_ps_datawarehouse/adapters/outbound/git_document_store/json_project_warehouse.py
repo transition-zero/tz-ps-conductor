@@ -28,6 +28,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_renam
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename import RenameIntent
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
+    discard_orphaned_dashboards,
     list_project_record_paths,
     list_workflow_record_paths,
     record_lock,
@@ -145,6 +146,7 @@ class JsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
+            discard_orphaned_dashboards(self._root, new_name)
             _json_rename.write_intent(self._root, intent)
             return self._move_every_record(intent, paths, payloads, held)
 

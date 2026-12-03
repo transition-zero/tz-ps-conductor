@@ -91,6 +91,47 @@ def test_a_delete_stopped_before_the_dashboards_went_leaves_none_to_read(
         dashboards.save(_KEY, lambda held: held, seed=_SEED)
 
 
+def _leave_dashboards_with_no_network(root: Path, key: NetworkKey) -> None:
+    """What a delete stopped after its network went leaves under the name."""
+    record = build_network_record_path(root, key.project, key.name)
+    record.parent.mkdir(parents=True)
+    build_dashboards_path(record).write_text('{"dashboards": []}', encoding="utf-8")
+
+
+def test_a_network_rename_never_takes_the_dashboards_a_stopped_delete_left_under_the_new_name(
+    tmp_path: Path, networks: JsonNetworkWarehouse
+) -> None:
+    # Arrange
+    networks.add(_build_network(), "create")
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    renamed = NetworkKey(project=_KEY.project, name="scenario")
+    _leave_dashboards_with_no_network(tmp_path, renamed)
+
+    # Act
+    networks.rename(_KEY, renamed.name)
+
+    # Assert
+    assert dashboards.find(renamed) == _SEED
+
+
+def test_a_project_rename_never_takes_the_dashboards_a_stopped_delete_left_under_the_new_name(
+    tmp_path: Path, networks: JsonNetworkWarehouse
+) -> None:
+    # Arrange
+    networks.add(_build_network(), "create")
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    moved = NetworkKey(project="apex", name=_KEY.name)
+    _leave_dashboards_with_no_network(tmp_path, moved)
+
+    # Act
+    JsonProjectWarehouse(tmp_path, networks).rename(_KEY.project, moved.project)
+
+    # Assert
+    assert dashboards.find(moved) == _SEED
+
+
 def test_a_new_network_never_reads_dashboards_left_under_its_name(
     tmp_path: Path, networks: JsonNetworkWarehouse
 ) -> None:

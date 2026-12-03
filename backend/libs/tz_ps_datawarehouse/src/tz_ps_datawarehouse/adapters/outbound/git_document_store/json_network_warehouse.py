@@ -383,6 +383,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         self.rename_every_pending_project(project)
         self.rename_every_pending_network(project)
 
+    def publish_missing_record(self, key: NetworkKey) -> None:
+        """Nothing: here the record is the network."""
+
     def _build_record_path(self, key: NetworkKey) -> Path:
         return build_network_record_path(self._root, key.project, key.name)
 
@@ -1122,6 +1125,9 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             raise_logged(logger, NetworkAlreadyExistsError(intent.new_key))
         self._validate_current_version(old_path, key, expected_version_id)
         _json_network_rename.validate_readable(old_path)
+        # A stopped delete can leave some under the new name, and the move keeps what it
+        # finds there.
+        discard_dashboards(self._build_record_path(intent.new_key))
         _json_network_rename.write_intent(self._root, intent)
         _json_network_rename.rename_network(self._root, intent)
         return self._read_record(self._build_record_path(intent.new_key))

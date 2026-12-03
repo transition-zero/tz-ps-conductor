@@ -1029,6 +1029,26 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def rename_every_pending(self, project: str) -> None:
         self.rename_every_pending_project(project)
 
+    def publish_missing_record(self, key: NetworkKey) -> None:
+        """The mirror record of a network git holds, written again where it is missing.
+
+        A dashboard save creates the network's mirror directory, and the next start reads
+        a directory with a publish marker and no record as a delete made where
+        NON_VERSIONED reads, and deletes the network from git. The marker goes first, and
+        before any lock creates the directory: a stop part way then leaves a network that
+        was never mirrored, which the next start publishes.
+        """
+        project, name = _build_segments(key)
+        record = build_network_record_path_from_segments(self._root, project, name)
+        if record.exists() or self.is_a_rename_pending(key) or not self.exists(key):
+            return
+        marker = _git.build_network_mirror_ref(project, name)
+        if _git.find_ref_sha(self._root, marker) is not None:
+            _git.delete_refs(self._root, [marker])
+        with self._mirror.hold(key):
+            if not record.exists() and self.exists(key):
+                self._publish_version(key, project, name, self._get_commit_sha(key, None))
+
     def rename_every_pending_project(self, project: str) -> None:
         """Call with no lock held: finishing a rename takes the project locks first."""
         _git_rename.finish_the_pending_renames_naming(
@@ -2238,6 +2258,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             intent = NetworkRenameIntent(
                 project=key.project, old=key.name, new=new_name, renamed_at=datetime.now(UTC)
             )
+            new_record = build_network_record_path_from_segments(
+                self._root, *_build_segments(new_key)
+            )
+            if not new_record.exists():
+                # A stopped delete can leave some under the new name, and the move keeps
+                # what it finds there.
+                discard_dashboards(new_record)
             commit_sha = _git_network_rename.rename(self._root, intent, index=self._index)
             record = self._read_record_at_commit(_build_segments(new_key)[1], commit_sha)
         logger.info("renamed network %r to %r (project %r)", key.name, new_name, key.project)
