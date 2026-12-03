@@ -275,11 +275,6 @@ msgstr "{0, plural, one {Import # network} other {Import # networks}}"
 msgid "{0, plural, one {Import # series} other {Import # series}}"
 msgstr "{0, plural, one {Import # series} other {Import # series}}"
 
-#. placeholder {0}: labels.length
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
-msgstr "{0, plural, one {Keeps the only snapshot.} other {Keeps all # snapshots. Choose a shorter range.}}"
-
 #. placeholder {0}: result.count
 #. placeholder {0}: taken.length
 #: src/features/constraints/custom-constraints.tsx
@@ -497,6 +492,11 @@ msgstr "{0} of {1}"
 #: src/features/component-panel/grouped-fields.tsx
 msgid "{0} of {1} set"
 msgstr "{0} of {1} set"
+
+#. placeholder {0}: i18n.number(kept)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "{0} of {count, plural, one {# snapshot} other {# snapshots}}"
+msgstr "{0} of {count, plural, one {# snapshot} other {# snapshots}}"
 
 #. placeholder {0}: field.name
 #: src/features/series/series-hover-card.tsx
@@ -879,7 +879,7 @@ msgstr "{count, plural, one {# unsaved change} other {# unsaved changes}}"
 msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {day} other {days}}"
 msgstr "{count, plural, one {day} other {days}}"
 
@@ -891,7 +891,7 @@ msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsave
 msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {hour} other {hours}}"
 msgstr "{count, plural, one {hour} other {hours}}"
 
@@ -899,11 +899,11 @@ msgstr "{count, plural, one {hour} other {hours}}"
 msgid "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
 msgstr "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {minute} other {minutes}}"
 msgstr "{count, plural, one {minute} other {minutes}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
@@ -923,11 +923,11 @@ msgstr "{count, plural, one {Save stays off until it is fixed.} other {Save stay
 msgid "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
 msgstr "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 
@@ -1751,6 +1751,10 @@ msgstr "{skipped, plural, one {# {one} already in the table skipped} other {# {o
 msgid "{skipped, plural, one {# column not imported} other {# columns not imported}}"
 msgstr "{skipped, plural, one {# column not imported} other {# columns not imported}}"
 
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "{skipped, plural, one {⋯ # more row} other {⋯ # more rows}}"
+msgstr "{skipped, plural, one {⋯ # more row} other {⋯ # more rows}}"
+
 #: src/features/networks/imported-tile.tsx
 #: src/features/visualisation/run-summary.tsx
 msgid "{snapshots, plural, one {# snapshot} other {# snapshots}}"
@@ -1860,10 +1864,6 @@ msgstr "{total, plural, one {# {one} in your draft} other {# {other} in your dra
 #: src/features/networks/imported-tile.tsx
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
-
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
-msgstr "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
 
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
@@ -3934,9 +3934,13 @@ msgstr "Dispatch error"
 msgid "Dispatch over time by carrier"
 msgstr "Dispatch over time by carrier"
 
-#: src/features/shell/help-menu.tsx
+#: src/features/shell/top-bar.tsx
 msgid "Documentation"
 msgstr "Documentation"
+
+#: src/features/shell/top-bar.tsx
+msgid "Documentation (opens in a new tab)"
+msgstr "Documentation (opens in a new tab)"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Does not contain"
@@ -4161,10 +4165,6 @@ msgstr "Each point is the mean of one of {count} buckets, over {steps} time step
 msgid "Each point is the sum of one of {count} buckets, over {steps} time steps"
 msgstr "Each point is the sum of one of {count} buckets, over {steps} time steps"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
-msgstr "Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have."
-
 #: src/features/series/fit.ts
 msgid "Each timestep takes the file's value at its start."
 msgstr "Each timestep takes the file's value at its start."
@@ -4282,12 +4282,19 @@ msgid "Empty text"
 msgstr "Empty text"
 
 #: src/features/history/compare-table.tsx
+#: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "End"
 msgstr "End"
 
 #: src/components/chart/overview-strip.tsx
 msgid "End of the time window"
 msgstr "End of the time window"
+
+#. placeholder {0}: shown(to ?? 0)
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Ends {0}"
+msgstr "Ends {0}"
 
 #: src/components/data-grid/locale-text.ts
 msgid "Ends with"
@@ -4324,6 +4331,7 @@ msgstr "Enter a number, ∞, -∞ or NaN."
 msgid "Enter a number."
 msgstr "Enter a number."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter a whole number of at least 1."
 msgstr "Enter a whole number of at least 1."
@@ -4531,6 +4539,10 @@ msgstr "false"
 msgid "False"
 msgstr "False"
 
+#: src/features/shell/help-menu.tsx
+msgid "Feedback"
+msgstr "Feedback"
+
 #: src/features/shell/feedback-form.tsx
 msgid "Feedback opened on GitHub"
 msgstr "Feedback opened on GitHub"
@@ -4617,12 +4629,6 @@ msgstr "Finer than the timesteps"
 msgid "Finished"
 msgstr "Finished"
 
-#. placeholder {0}: i18n.number(PREVIEW_ROWS)
-#. placeholder {1}: i18n.number(total)
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "First {0} of {1} rows"
-msgstr "First {0} of {1} rows"
-
 #: src/features/networks/network-facts.tsx
 msgid "First snapshot"
 msgstr "First snapshot"
@@ -4647,6 +4653,7 @@ msgstr "Fix the series cells that are not numbers to save."
 msgid "Folders can't be imported. Open it and drop the .nc files inside."
 msgstr "Folders can't be imported. Open it and drop the .nc files inside."
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "for"
 msgstr "for"
@@ -4856,10 +4863,6 @@ msgstr "Headed {headed}; {attribute} is unitless."
 msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
 
-#: src/features/shell/help-menu.tsx
-msgid "Help and feedback"
-msgstr "Help and feedback"
-
 #: src/features/components/type-list.tsx
 msgid "Hide advanced fields"
 msgstr "Hide advanced fields"
@@ -5044,6 +5047,10 @@ msgctxt "an attribute's kind"
 msgid "input"
 msgstr "input"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Input series are present, so time axis can only be sliced."
+msgstr "Input series are present, so time axis can only be sliced."
+
 #: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
@@ -5185,18 +5192,6 @@ msgstr "Keep the old name of {entryName}"
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
 
-#. placeholder {0}: i18n.number(kept)
-#. placeholder {1}: labels.length
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts {seriesTotal, plural, one {the # series} other {all # series}} to match, in one version. The network will need to be run again."
-
-#. placeholder {0}: i18n.number(kept)
-#. placeholder {1}: labels.length
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
-msgstr "Keeps {0} of {1, plural, one {# snapshot} other {# snapshots}} and cuts the series to match, in one version. The network will need to be run again."
-
 #. placeholder {0}: describeWeighting(weightings[each] ?? [])
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
@@ -5272,11 +5267,13 @@ msgid "Legend"
 msgstr "Legend"
 
 #: src/features/map/map-tooltip.tsx
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 #: src/features/series/series-panel-statistics.tsx
 msgid "Length"
 msgstr "Length"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Length unit"
 msgstr "Length unit"
@@ -5627,6 +5624,7 @@ msgstr "monthly"
 msgid "Monthly"
 msgstr "Monthly"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/ui/calendar.tsx
 msgid "Months"
 msgstr "Months"
@@ -7287,10 +7285,6 @@ msgstr "Saved view {name}"
 msgid "Saved views"
 msgstr "Saved views"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "Saves a new version. The network will need to be run again."
-msgstr "Saves a new version. The network will need to be run again."
-
 #: src/features/networks/import-network-panel.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Saving components"
@@ -8846,10 +8840,6 @@ msgstr "Title"
 msgid "To"
 msgstr "To"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "To (inclusive)"
-msgstr "To (inclusive)"
-
 #: src/components/chart/time-window.tsx
 msgid "To calendar"
 msgstr "To calendar"
@@ -9058,13 +9048,15 @@ msgstr "Unknown failure"
 msgid "Untick"
 msgstr "Untick"
 
+#: src/features/networks/edit-time-axis-dialog.tsx
+#: src/features/networks/time-axis/time-axis-fields.tsx
+msgid "until"
+msgstr "until"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Until"
 msgstr "Until"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "until a date"
-msgstr "until a date"
 
 #. placeholder {0}: i18n.number(MAX_TIMESTEPS)
 #: src/features/networks/time-axis/time-axis-fields.tsx
@@ -9107,10 +9099,6 @@ msgstr "Use {suggestion}"
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion} for {entryName}"
 msgstr "Use {suggestion} for {entryName}"
-
-#: src/features/networks/time-axis/time-axis-fields.tsx
-msgid "Use a length"
-msgstr "Use a length"
 
 #. placeholder {0}: i18n.number(number + 1)
 #. placeholder {0}: i18n.number(number)
