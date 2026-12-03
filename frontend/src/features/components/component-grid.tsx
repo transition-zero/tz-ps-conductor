@@ -445,18 +445,21 @@ const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
 // About 6.5px a character of the header's 12.5px type, plus its padding, menu button and
-// sort arrow, the ⓘ and the series badge; 136 also holds a pill of "105,120 steps".
-function columnWidth(field: FieldDescription, counted: boolean): number {
+// sort arrow, the ⓘ, and the series badge: 40px of icon, padding and border around a
+// "1,234 series" label; 136 also holds a pill of "105,120 steps".
+function columnWidth(field: FieldDescription, counted: number): number {
 	return Math.max(headerWidth(field, counted), 136);
 }
 
 // Fitting a column to its content measures the cells, as the header renders after it.
-function headerWidth(field: FieldDescription, counted = false): number {
+function headerWidth(field: FieldDescription, counted = 0): number {
 	return (
 		headerOf(field).length * 6.5 +
 		90 +
 		(hasFieldHelp(field) ? 20 : 0) +
-		(counted ? 36 : 0)
+		(counted > 0
+			? 40 + `${counted.toLocaleString("en")} series`.length * 6.5
+			: 0)
 	);
 }
 
@@ -960,9 +963,9 @@ export function ComponentGrid({
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									// The slant of an italic value's last glyph overhangs its box.
+									// An italic glyph overhangs its box; the margin keeps it in line with numbers.
 									cell.kind === "default" &&
-										"pe-0.5 text-foreground-faint italic",
+										"-me-0.5 pe-0.5 text-foreground-faint italic",
 								)}
 							>
 								{cell.text}
@@ -1034,8 +1037,8 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(field, counted > 0),
-				minWidth: headerWidth(field, counted > 0),
+				initialWidth: columnWidth(field, counted),
+				minWidth: headerWidth(field, counted),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: (row: DraftRow) =>

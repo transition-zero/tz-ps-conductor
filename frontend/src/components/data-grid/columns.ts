@@ -61,7 +61,7 @@ export type DataGridColumn<TRow> = Pick<ColDef<TRow>, EditionNeutralKeys> & {
 	headerStart?: ReactNode;
 	// Shown after the name, before the column's filter.
 	headerBadge?: ReactNode;
-	// Shown at the header's end, after the filter.
+	// Shown beside the name, after any badge.
 	headerEnd?: ReactNode;
 	// The column's CSV cell, in place of its value. Text is guarded against formulas.
 	exportValue?: (row: TRow) => string | number | boolean | null;

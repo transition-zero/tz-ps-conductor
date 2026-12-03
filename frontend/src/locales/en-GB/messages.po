@@ -1383,6 +1383,10 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
+#: src/features/series/series-hover-card.tsx
+msgid "{low} – {high}"
+msgstr "{low} – {high}"
+
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
 msgid "{m}m {s}s"

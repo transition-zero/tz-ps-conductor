@@ -352,7 +352,7 @@ test("a series only the draft holds, on another version, says so on its card wit
 	expect(within(shown).queryByText("Mean")).toBeNull();
 });
 
-test("the card names the unit once, in its line under the name, not again on the chart", async () => {
+test("the card names no unit, not even on its chart", async () => {
 	// Arrange
 	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
 	countReads([0.2, "NaN", 0.8]);
@@ -368,7 +368,7 @@ test("the card names the unit once, in its line under the name, not again on the
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	await within(shown).findByRole("img");
-	expect(within(shown).queryAllByText("p.u.")).toEqual([]);
+	expect(within(shown).queryByText(/p\.u\./)).toBeNull();
 });
 
 test("Add series on an empty cell opens the panel on a series of the static value, in the draft", async () => {
@@ -493,8 +493,7 @@ test("the column header counts the series the attribute holds, and a field that 
 	expect(within(none).queryByText(/series$/)).toBeNull();
 });
 
-// The theme orders the slots: the name, the badge, the column's filter, then the help.
-test("a header's series count and its help sit in their own slots, so the column's filter falls between them", async () => {
+test("a header's series count and its help sit in separate slots", async () => {
 	// Act
 	await open();
 

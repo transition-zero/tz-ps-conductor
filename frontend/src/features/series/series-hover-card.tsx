@@ -38,7 +38,6 @@ export interface SeriesHoverCardProps {
 	row: DraftRow;
 	// The series' length at the shown version; undefined for a series only the draft holds.
 	savedSteps: number | undefined;
-	// Opens the series, as a click on the chip does; the card's title calls it.
 	onOpen: () => void;
 	// The chip, which the card opens from on hover and on focus.
 	children: ReactElement;
@@ -211,6 +210,8 @@ function SeriesCard({
 		value === undefined
 			? "—"
 			: i18n.number(value, { maximumSignificantDigits: 3 });
+	const low = figure(statistics?.min);
+	const high = figure(statistics?.max);
 	const failed =
 		read.isError || (savedSteps === undefined && axisError !== undefined);
 	const loading =
@@ -254,7 +255,7 @@ function SeriesCard({
 							{loading ? (
 								<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
 							) : (
-								`${figure(statistics?.min)} – ${figure(statistics?.max)}`
+								t`${low} – ${high}`
 							)}
 						</dd>
 					</div>

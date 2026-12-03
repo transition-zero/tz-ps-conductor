@@ -1,9 +1,10 @@
 import type { CustomInnerHeaderProps } from "ag-grid-react";
 import type { ReactNode } from "react";
 
-// With `badge` or `end`, the header is one row: the name, `badge`, the column's filter,
-// `end`, then its sort indicator at the cell's right edge. The theme orders the grid's
-// own parts around `column-header-end`, `column-header-badge` and `column-header-help`.
+// With `badge` or `end`, the header is one row: the name, `badge`, `end`, the column's
+// filter and its sort indicator at the cell's right edge; the sheet theme puts the filter
+// before `end`. The theme orders the grid's own parts around `column-header-end`,
+// `column-header-badge` and `column-header-help`.
 export function ColumnHeader({
 	displayName,
 	hint,

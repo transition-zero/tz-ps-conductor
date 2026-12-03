@@ -555,7 +555,7 @@ test("from the keyboard, arrowing onto a series previews it, Enter opens its pan
 		cellOf(page, "Z2 wind", "p_max_pu"),
 	);
 	const card = hoverCard(page);
-	await expect(cardStat(card, "Peak")).toHaveText("1");
+	await expect(cardStat(card, "Range")).toHaveText("0 – 1");
 	await expectAccessible(page, card);
 	await page.keyboard.press("Enter");
 	const panel = panelOf(page, "Z2 wind");
