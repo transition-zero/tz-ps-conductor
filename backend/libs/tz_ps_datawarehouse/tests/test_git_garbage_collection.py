@@ -267,3 +267,28 @@ def test_an_unreachable_object_younger_than_the_window_survives(tmp_path: Path) 
 
     # Assert
     assert is_stored(tmp_path, fresh)
+
+
+def test_a_save_that_gc_runs_in_the_middle_of_still_lands(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A notebook's save takes no root lock, so gc can run between its objects and its ref."""
+    # Arrange
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
+    network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
+    network.add_or_replace(ComponentModel(name="bus0", component_type="Bus"))
+    update_refs = _git.update_refs
+
+    def collect_then_update_refs(root: Path, updates: list[_git.RefUpdate]) -> None:
+        _git.run_garbage_collection_when_due(root, root / "state" / "marker")
+        update_refs(root, updates)
+
+    monkeypatch.setattr(_git, "update_refs", collect_then_update_refs)
+
+    # Act
+    networks.add(network, "create network")
+
+    # Assert
+    assert (tmp_path / "state" / "marker").exists()
+    networks.get_record(KEY)
