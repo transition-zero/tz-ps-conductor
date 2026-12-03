@@ -246,16 +246,22 @@ def test_ci_builds_the_desktop_app_unsigned_with_only_the_token_it_needs() -> No
     }
 
 
-_SAME_REPOSITORY = "github.event.pull_request.head.repo.full_name==github.repository"
-_FORK = "github.event.pull_request.head.repo.full_name!=github.repository"
+_DRAFT_GUARD = "!github.event.pull_request.draft||github.event.pull_request.base.ref=='main'"
+_HEAD_REPOSITORY = "github.event.pull_request.head.repo.full_name"
 
 
 def test_a_fork_pr_runs_only_the_desktop_job_that_needs_no_secret() -> None:
     jobs = _load("desktop.yml")["jobs"]
     fork_checks = jobs["fork-checks"]
 
-    assert _SAME_REPOSITORY in _compact(jobs["package"]["if"])
-    assert _FORK in _compact(fork_checks["if"])
+    assert _compact(jobs["package"]["if"]) == (
+        f"(github.event_name!='pull_request'||{_DRAFT_GUARD})"
+        f"&&(github.event_name!='pull_request'||{_HEAD_REPOSITORY}==github.repository)"
+    )
+    assert _compact(fork_checks["if"]) == (
+        f"github.event_name=='pull_request'&&{_HEAD_REPOSITORY}!=github.repository"
+        f"&&({_DRAFT_GUARD})"
+    )
     assert "secrets." not in json.dumps(fork_checks)
 
 
