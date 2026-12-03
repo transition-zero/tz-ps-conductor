@@ -3380,6 +3380,8 @@ test("on an earlier version a card with rows offers no Reset to preset and no ot
 	await userEvent.click(within(drawer).getByLabelText("Component"));
 	const lines = await screen.findByRole("option", { name: "Lines" });
 	await userEvent.keyboard("{Escape}");
+	// The editor leaves an Escape to a list still closing.
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
 		expect(
