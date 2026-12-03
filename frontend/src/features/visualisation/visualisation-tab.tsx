@@ -578,7 +578,7 @@ function VisualisationTabCharts({
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
-			<AddCardBox heading={t`No cards yet`} onPick={add}>
+			<AddCardBox heading={t`No cards yet`} className="h-75" onPick={add}>
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
@@ -1167,6 +1167,11 @@ function VisualisationTabCharts({
 								/>
 							);
 						})}
+						<AddCardBox
+							heading={t`Add a card`}
+							className="col-span-12 row-span-3 group-has-[[data-drag-slot],[data-grid-guides]]/cards:hidden"
+							onPick={add}
+						/>
 					</div>
 					<DragOverlay>
 						{(source) => {
@@ -1185,30 +1190,19 @@ function VisualisationTabCharts({
 						}}
 					</DragOverlay>
 				</DragDropProvider>
-				<AddCardBox
-					heading={t`Add a card`}
-					short
-					className="group-has-[[data-drag-slot],[data-grid-guides]]/cards:hidden"
-					onPick={add}
-				/>
 			</div>
 		</>,
 	);
 }
 
-/**
- * The dashed box that offers Add card: the empty dashboard, and, `short`, two rows tall
- * after the last card.
- */
+/** The dashed box that offers Add card: the empty dashboard, and after the last card. */
 function AddCardBox({
 	heading,
-	short = false,
 	className,
 	onPick,
 	children,
 }: {
 	heading: string;
-	short?: boolean;
 	className?: string;
 	onPick: (kind: Card["kind"]) => void;
 	children?: ReactNode;
@@ -1216,8 +1210,7 @@ function AddCardBox({
 	return (
 		<div
 			className={cn(
-				"flex items-center justify-center rounded-lg border border-border-strong border-dashed",
-				short ? "h-26 gap-3" : "h-75 flex-col gap-1.5",
+				"flex flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed p-6",
 				className,
 			)}
 		>
@@ -1226,9 +1219,7 @@ function AddCardBox({
 				strokeWidth={1.75}
 				className="size-6 text-muted-foreground"
 			/>
-			<h2 className={cn("font-semibold text-base", !short && "mt-1.5")}>
-				{heading}
-			</h2>
+			<h2 className="mt-1.5 font-semibold text-base">{heading}</h2>
 			{children}
 			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
 		</div>

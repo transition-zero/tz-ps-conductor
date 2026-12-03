@@ -401,7 +401,7 @@ function titles() {
 		.getAllByRole("heading", { level: 2 })
 		.filter(
 			(heading) =>
-				heading.closest("[data-dashboard-grid]") &&
+				heading.closest("[data-chart-id]") &&
 				!heading.closest("section[aria-label]"),
 		)
 		.map((heading) => heading.textContent);
@@ -2387,7 +2387,8 @@ test("an Add a card box follows the last card, and a card added from it goes at 
 	expect(
 		last.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
 	).toBeTruthy();
-	expect(box.closest("[data-dashboard-grid]")).toBeNull();
+	expect(box.parentElement).toHaveAttribute("data-dashboard-grid");
+	expect(box).toHaveClass("col-span-12");
 	await card("Notes");
 	await pastSavePause();
 	expect(savedIds()).toEqual([
