@@ -58,21 +58,10 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
-A config file at `~/tz-ps-composer/config.json`, the default before the rename, moves with
-its folder on the first config read (see the root README's [storage layout](../README.md#try-it)),
-and a `storage.root_path` or `logging.file.path` there that lies under `~/tz-ps-composer`
-is rewritten to the same place under `~/tz-ps-conductor`. An empty file is read as `{}`; a
-file that cannot be read stops the move. A `storage.root_path` in that old file does not
-stop the move; it moves with the file. When `--root`, or a config supplied through
-`TZ_PS_CONDUCTOR_CONFIG` that names a `storage.root_path`, overrides the root, nothing moves and the log says the old config
-file is ignored. `tz-ps-conductor migrate-root` makes the move alone. It, and every other
-command, exits with:
+A command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root, the old one included; nothing moves;
-- **5** when the old root could not be moved, for example after waiting 60 seconds for
-  another process that is moving it. The folder stays where it was, and the message says
-  when its config file was already rewritten.
+- **4** when another process holds the storage root.
 
 ### Checking for a newer release
 
@@ -468,21 +457,6 @@ started with, including across a restart.
 
 `worker_concurrency`, `import_concurrency`, `cancel_poll_seconds`, the three log fields and the two
 heartbeat fields are fixed when the process launches and cannot be changed without restarting it.
-
-DBOS records which application owns each of its rows. The service was named
-`tz-ps-composer` before it became `tz-ps-conductor`, so a start on SQLite that finds rows of
-the old name gives them to the new one before DBOS launches. The rename does not resume
-their work: this release also moves the application version, and DBOS recovers only a
-workflow whose version matches, so start-up fails each solve an older release left
-unfinished and starts each unfinished import again from its staged file. A PostgreSQL
-deployment starts fresh under the new name: nothing is renamed there.
-
-Before the first start, set `TZ_PS_CONDUCTOR_CONFIG` to the value `TZ_PS_COMPOSER_CONFIG`
-held. The new release reads only the new name. With it unset, the release reads
-`~/tz-ps-composer/config.json` when that file exists, and its defaults otherwise. If what it
-reads selects another root than the old variable did, it finds none of the old networks,
-rows or staged imports there, and reports no error. The old root is left as it was, so
-setting the variable and starting again recovers it.
 
 ### The measures backfill
 

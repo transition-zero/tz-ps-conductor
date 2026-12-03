@@ -203,28 +203,20 @@ _BROKEN = {"name": "broken", "expression": "sum(Foo.p_nom) <= 5"}
 
 def _build_with_constraints(constraints: object) -> pypsa.Network:
     network = _build_two_generators()
-    network.meta["composer"] = {"constraints": constraints}
+    network.meta["conductor"] = {"constraints": constraints}
     return network
 
 
-def _build_with_both_meta_keys() -> pypsa.Network:
+def _build_with_conductor_list() -> pypsa.Network:
     network = _build_two_generators()
-    network.meta["conductor"] = {"constraints": [_CAP]}
-    network.meta["composer"] = {"constraints": [_SHARE]}
-    return network
-
-
-def _build_with_composer_list() -> pypsa.Network:
-    network = _build_two_generators()
-    network.meta["composer"] = [_CAP]
+    network.meta["conductor"] = [_CAP]
     return network
 
 
 _GENERATED_FILES: dict[str, Callable[[], pypsa.Network]] = {
     "constraints-in-meta.nc": lambda: _build_with_constraints([_CAP, _SHARE]),
-    "constraints-under-both-keys.nc": _build_with_both_meta_keys,
     "null-constraints.nc": lambda: _build_with_constraints(None),
-    "composer-not-an-object.nc": _build_with_composer_list,
+    "conductor-not-an-object.nc": _build_with_conductor_list,
     "constraints-repeated-in-case.nc": lambda: _build_with_constraints(
         [_CAP, {**_SHARE, "name": "CAP"}]
     ),
