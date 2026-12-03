@@ -307,9 +307,10 @@ def _build_reduced_cells(
         weights,
         _list_read_scalars(plan, leaf.aliases),
     )
+    conditions = _list_held_conditions(leaf.sql, leaf.conditions)
     return (
         f"{leaf.alias}_cells AS (SELECT {', '.join(columns)} "
-        f"FROM {sources}{_build_where(leaf.conditions)})"
+        f"FROM {sources}{_build_where(conditions)})"
     )
 
 
@@ -329,8 +330,9 @@ def _build_reduced_rows(leaf: ReducedLeaf, components: str) -> str:
 
 
 def _build_cells(plan: AggregatePlan) -> str:
-    """One row per held cell. Every join is an inner join, so a cell survives only where
-    every value it reads is held, which is how the engine marks a gap."""
+    """One row per held cell. A cell survives only where every value it reads is held: an
+    inner join takes it away where a required leaf holds no row, and the value test below
+    takes it away where an optional one holds none, which is how the engine marks a gap."""
     columns = [f"({plan.sql}) AS {_VALUE}", f"{_WEIGHT if plan.has_time else '1.0'} AS {_WEIGHT}"]
     if plan.once is not None:
         columns.append(f"({plan.once}) AS {_ONCE}")
@@ -349,9 +351,8 @@ def _build_cells(plan: AggregatePlan) -> str:
         _WEIGHTS,
         _list_read_scalars(plan, plan.aliases),
     )
-    return (
-        f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(plan.conditions)})"
-    )
+    conditions = _list_held_conditions(plan.sql, plan.conditions)
+    return f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(conditions)})"
 
 
 def _build_divisor_cells(
@@ -385,6 +386,12 @@ def _build_scalar_divisor_cells(divisor: DivisorCheck) -> str:
         f"{divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE}"
         f"{_build_where(divisor.conditions)})"
     )
+
+
+def _list_held_conditions(value: str, conditions: Sequence[str]) -> list[str]:
+    """A cell whose value is absent is a gap, so no reduction may count it or weigh it.
+    Only an optional leaf lets such a cell through the joins."""
+    return [*conditions, f"({value}) IS NOT NULL"]
 
 
 def _build_where(conditions: Sequence[str]) -> str:
