@@ -13,6 +13,7 @@ import type {
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkQueryKey,
+	getListAllNetworksQueryKey,
 	getListNetworksQueryKey,
 	getListNetworksQueryOptions,
 	getListNetworkVersionsQueryKey,
@@ -32,6 +33,7 @@ import {
 	getGetProjectResponseMock,
 	getListProjectsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	getGetRunResponseMock,
 	getListRunsMockHandler,
@@ -61,7 +63,7 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { anotherTab, withoutWebLocks } from "@/test/web-locks";
+import { anotherTab } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 const NETWORK = "/projects/gb/networks/zonal";
@@ -292,6 +294,122 @@ test("an unknown version's Overview draws Not found", async () => {
 	).toBeVisible();
 });
 
+const NEW_LOCK = "conductor.draft/gb/zonal-2030";
+
+const lockHeld = async (name: string) =>
+	((await navigator.locks.query()).held ?? []).some(
+		(each) => each.name === name,
+	);
+
+// The generated handler answers only 200, and a name the server no longer has must
+// answer 404, as the default handler's does.
+function readOfZonal2030Held() {
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let enter = () => {};
+	const entered = new Promise<void>((resolve) => {
+		enter = resolve;
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ params }) => {
+			if (params.name === "zonal-2030") {
+				enter();
+				await answered;
+			}
+			if (params.name !== current.name)
+				return problem(404, "/problems/network-not-found", "No such network.");
+			return HttpResponse.json(current);
+		}),
+	);
+	return { entered, answer };
+}
+
+// A channel opened after the page's hears a message after it does, as channels hear one
+// in the order they were opened.
+function heardElsewhere(key: string, to: string) {
+	const channel = new BroadcastChannel("conductor.drafts");
+	return new Promise<void>((resolve) => {
+		channel.onmessage = ({ data }) => {
+			if (data?.key !== key || data?.to !== to) return;
+			channel.close();
+			resolve();
+		};
+	});
+}
+
+test("a rename in place takes the new name's lock before it is sent", async () => {
+	// Arrange
+	let heldWhenSent: boolean | undefined;
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			heldWhenSent = await lockHeld(NEW_LOCK);
+			const data = await request.json();
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	await waitFor(() => expect(heldWhenSent).toBe(true));
+});
+
+test("a rename in place the server refuses lets the new name's lock go", async () => {
+	// Arrange
+	updateRefused(
+		409,
+		"/problems/network-exists",
+		"gb already has a network named zonal-2030.",
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await header().findByRole("alert")).toBeVisible();
+	await waitFor(async () => expect(await lockHeld(NEW_LOCK)).toBe(false));
+});
+
+test("a rename in place onto a name another tab holds the lock of is not sent, and the title says so", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	void anotherTab().locks.request(NEW_LOCK, () => new Promise<void>(() => {}));
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"Another tab has a network named zonal-2030 open, so this one was not renamed.",
+	);
+	expect(sent).toEqual([]);
+	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
+});
+
+test("a rename in place whose hold of the new name the browser will not fence is not sent, and the title says so", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	const stop = abortIndexedDbCommits();
+	onTestFinished(stop);
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"This browser could not reserve the name zonal-2030, so the network was not renamed. Try again.",
+	);
+	expect(sent).toEqual([]);
+});
+
 test("a rename in place in a tab that reads the draft is not sent, and the title says so", async () => {
 	// Arrange
 	const sent = updateSucceeds();
@@ -316,27 +434,8 @@ test("a rename in place in a tab that reads the draft is not sent, and the title
 	);
 });
 
-test("a network this tab holds the draft lock of is not renamed in place, and the page says where to rename it", async () => {
-	// Arrange
-	const sent = updateSucceeds();
-	await renderWithRouter({ initialLocation: NETWORK });
-
-	// Act
-	await renameTo("zonal-2030");
-
-	// Assert
-	expect(
-		await screen.findByText(
-			"This network cannot be renamed here yet. Rename it from the project's list of networks.",
-		),
-	).toBeVisible();
-	expect(sent).toEqual([]);
-	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
-});
-
 test("renaming in place lands on the new name's URL", async () => {
 	// Arrange
-	withoutWebLocks();
 	const sent = updateSucceeds();
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 
@@ -378,7 +477,6 @@ const storedDraft = (name: string) =>
 
 test("renaming in place takes the network's draft to the new name, on the version it was made on", async () => {
 	// Arrange
-	withoutWebLocks();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFTED);
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -404,6 +502,65 @@ test("renaming in place takes the network's draft to the new name, on the versio
 	expect(storedDraft("zonal-2030")).toMatchObject(DRAFTED);
 	expect(storedDraft("zonal")).toBeUndefined();
 	expect(current.version_id).not.toBe("v2");
+});
+
+// The rename's version is made on the one the PATCH found current.
+function renameVersionOn(parent: string) {
+	server.use(
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			...version(String(params.versionId), Number(params.versionId.slice(1))),
+			parent_version_id: params.versionId === "v3" ? parent : null,
+		})),
+	);
+}
+
+test("renaming in place moves a draft made on the version it renamed onto the rename's version, so it is not stale", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFTED);
+	updateSucceeds();
+	renameVersionOn("v2");
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", {
+		name: "V2 · Draft · 1 change, open versions",
+	});
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal-2030" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toMatchObject({
+		...DRAFTED,
+		baseVersion: "v3",
+	});
+	expect(
+		await screen.findByRole("button", {
+			name: "V3 · Draft · 1 change, open versions",
+		}),
+	).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+test("renaming in place leaves a draft made on an earlier version than the one it renamed stale", async () => {
+	// Arrange
+	const behind = { ...DRAFTED, baseVersion: "v1" };
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), behind);
+	updateSucceeds();
+	renameVersionOn("v2");
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(
+		await screen.findByRole("region", { name: "Stale draft" }),
+	).toBeVisible();
+	await act(() => draftsSettled());
+	expect(storedDraft("zonal-2030")).toMatchObject(behind);
 });
 
 test("renaming onto a name that already holds a draft keeps both drafts where they were", async () => {
@@ -433,7 +590,6 @@ test("renaming onto a name that already holds a draft keeps both drafts where th
 
 test("a new network under a renamed one's old name does not show the renamed one's run", async () => {
 	// Arrange
-	withoutWebLocks();
 	let renamed = false;
 	server.use(
 		getListRunsMockHandler(async ({ request }) => {
@@ -474,7 +630,6 @@ test("a new network under a renamed one's old name does not show the renamed one
 
 test("a rename that lands after the person has left keeps them where they went", async () => {
 	// Arrange
-	withoutWebLocks();
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -500,9 +655,452 @@ test("a rename that lands after the person has left keeps them where they went",
 	expect(router.state.location.pathname).toBe("/");
 });
 
+test("a rename that lands after the person has left lets the new name's lock go", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+
+	// Act
+	await act(async () => answer());
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	expect(await lockHeld(NEW_LOCK)).toBe(false);
+});
+
+test("a reader that follows a rename away and back shows the network as the server has it now", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	expect(await screen.findByText("Great Britain in 20 zones.")).toBeVisible();
+	queryClient.setQueryData(getGetNetworkQueryKey("gb", "zonal-2030"), {
+		...current,
+		name: "zonal-2030",
+		description: "Read before the rename.",
+	});
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030", description: "Renamed once." };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	expect(await screen.findByText("Renamed once.")).toBeVisible();
+	const evicted =
+		queryClient.getQueryData(getGetNetworkQueryKey("gb", "zonal")) ===
+		undefined;
+
+	// Act
+	current = { ...current, name: "zonal", description: "Renamed back." };
+	other.postMessage({ kind: "renamed", key: "gb/zonal-2030", to: "zonal" });
+
+	// Assert
+	await waitFor(() => expect(router.state.location.pathname).toBe(NETWORK));
+	expect(await screen.findByText("Renamed back.")).toBeVisible();
+	expect(evicted).toBe(true);
+});
+
+test("a reader that follows a rename reads the project's networks again", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await screen.findByText("Great Britain in 20 zones.");
+	const lists = [getListAllNetworksQueryKey(), getListNetworksQueryKey("gb")];
+	for (const queryKey of lists)
+		await queryClient.fetchQuery({ queryKey, queryFn: () => page(summaries) });
+	const before = lists.map(
+		(queryKey) => queryClient.getQueryState(queryKey)?.dataUpdatedAt,
+	);
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+
+	// Act
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	lists.forEach((queryKey, i) => {
+		const state = queryClient.getQueryState(queryKey);
+		expect(
+			state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before[i] ?? 0),
+		).toBe(true);
+	});
+});
+
+test("a reader that follows a rename drops the old name's runs and reads the new name's", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const { router, queryClient } = await renderWithRouter({
+		initialLocation: NETWORK,
+	});
+	await screen.findByText("Great Britain in 20 zones.");
+	const runsOf = (network: string) =>
+		getListRunsQueryKey({ project: "gb", network });
+	for (const network of ["zonal", "zonal-2030"])
+		await queryClient.fetchQuery({
+			queryKey: runsOf(network),
+			queryFn: () => page([]),
+		});
+	const before = queryClient.getQueryState(runsOf("zonal-2030"))?.dataUpdatedAt;
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+
+	// Act
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	await waitFor(() =>
+		expect(queryClient.getQueryData(runsOf("zonal"))).toBeUndefined(),
+	);
+	const state = queryClient.getQueryState(runsOf("zonal-2030"));
+	expect(
+		state?.isInvalidated || (state?.dataUpdatedAt ?? 0) > (before ?? 0),
+	).toBe(true);
+});
+
+test("closing the tab while a rename in place is sent asks first", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			sent = true;
+			await answered;
+			current = { ...current, ...data, version_id: "v3" };
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await renameTo("zonal-2030");
+	await waitFor(() => expect(sent).toBe(true));
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	await act(async () => answer());
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+});
+
+test("a reader that leaves while it follows a rename reads no name the network is renamed to after", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const asked: string[] = [];
+	server.use(
+		http.get("*/projects/:project/networks/:name", ({ params }) => {
+			asked.push(String(params.name));
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	await userEvent.click(screen.getByRole("link", { name: "Conductor" }));
+	await waitFor(() => expect(router.state.location.pathname).toBe("/"));
+	current = { ...current, name: "zonal-2040" };
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+	await new Promise((resolve) => setTimeout(resolve, 50));
+
+	// Assert
+	expect(asked).not.toContain("zonal-2040");
+	expect(router.state.location.pathname).toBe("/");
+});
+
+test("a reader that follows a rename renamed again while it reads lands on the latest name", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = { ...current, name: "zonal-2040", description: "Renamed twice." };
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2040",
+		),
+	);
+	expect(await screen.findByText("Renamed twice.")).toBeVisible();
+});
+
+test("a reader that follows a rename renamed away, back and away again while it reads lands on the latest name", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = {
+		...current,
+		name: "zonal-2050",
+		description: "Renamed four times.",
+	};
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2050");
+	for (const [from, to] of [
+		["zonal-2030", "zonal-2040"],
+		["zonal-2040", "zonal-2030"],
+		["zonal-2030", "zonal-2050"],
+	])
+		other.postMessage({ kind: "renamed", key: `gb/${from}`, to });
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2050",
+		),
+	);
+	expect(await screen.findByText("Renamed four times.")).toBeVisible();
+});
+
+test("a reader that follows a rename renamed away, back and away again to the same name while it reads lands there", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	const read = readOfZonal2030Held();
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030" };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await read.entered;
+	current = { ...current, name: "zonal-2040", description: "Renamed back." };
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2040",
+		to: "zonal-2030",
+	});
+	const heard = heardElsewhere("gb/zonal-2030", "zonal-2040");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	await heard;
+
+	// Act
+	await act(async () => read.answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2040",
+		),
+	);
+	expect(await screen.findByText("Renamed back.")).toBeVisible();
+});
+
+test("a reader that follows a rename renamed away and back while it reads shows the network as the server has it now", async () => {
+	// Arrange
+	void anotherTab().locks.request(
+		"conductor.draft/gb/zonal",
+		() => new Promise<void>(() => {}),
+	);
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let enter = () => {};
+	const entered = new Promise<void>((resolve) => {
+		enter = resolve;
+	});
+	let held = false;
+	server.use(
+		http.get("*/projects/:project/networks/:name", async ({ params }) => {
+			if (params.name !== current.name)
+				return problem(404, "/problems/network-not-found", "No such network.");
+			const then = current;
+			if (params.name === "zonal-2030" && !held) {
+				held = true;
+				enter();
+				await answered;
+			}
+			return HttpResponse.json(then);
+		}),
+	);
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Great Britain in 20 zones.");
+	const other = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => other.close());
+	current = { ...current, name: "zonal-2030", description: "Renamed once." };
+	other.postMessage({ kind: "renamed", key: "gb/zonal", to: "zonal-2030" });
+	await entered;
+	current = { ...current, description: "Renamed away and back." };
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2030",
+		to: "zonal-2040",
+	});
+	const heard = heardElsewhere("gb/zonal-2040", "zonal-2030");
+	other.postMessage({
+		kind: "renamed",
+		key: "gb/zonal-2040",
+		to: "zonal-2030",
+	});
+	await heard;
+
+	// Act
+	await act(async () => answer());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			"/projects/gb/networks/zonal-2030",
+		),
+	);
+	expect(await screen.findByText("Renamed away and back.")).toBeVisible();
+});
+
+test("typing in the title after the lock refused a rename clears the refusal", async () => {
+	// Arrange
+	updateSucceeds();
+	void anotherTab().locks.request(NEW_LOCK, () => new Promise<void>(() => {}));
+	await renderWithRouter({ initialLocation: NETWORK });
+	const input = await renameTo("zonal-2030");
+	expect(await header().findByRole("alert")).toBeVisible();
+
+	// Act
+	await userEvent.type(input, "1");
+
+	// Assert
+	expect(header().queryByRole("alert")).toBeNull();
+	expect(input).not.toHaveAttribute("aria-invalid", "true");
+});
+
+test("a rename the server saves under another name moves the draft there, and lets the asked name's lock go", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			const data = await request.json();
+			current = {
+				...current,
+				...data,
+				name: `${data.name}-saved`,
+				version_id: "v3",
+			};
+			return current;
+		}),
+	);
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByRole("button", { name: /Draft · 1 change/ });
+
+	// Act
+	await renameTo("zonal-2030");
+
+	// Assert
+	expect(await screen.findByText("Network renamed")).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb(
+			"conductor",
+			DRAFT_STORE,
+			draftKey("gb", "zonal-2030-saved"),
+		),
+	).toMatchObject({ entries: DRAFT.entries });
+	expect(await lockHeld(NEW_LOCK)).toBe(false);
+});
+
 test("a rename saved by moving to another tab of the network lands on that tab under the new name", async () => {
 	// Arrange
-	withoutWebLocks();
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -542,7 +1140,6 @@ test("a rename saved by moving to another tab of the network lands on that tab u
 
 test("a rename that lands while the person is on another tab keeps its search and hash", async () => {
 	// Arrange
-	withoutWebLocks();
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -653,7 +1250,6 @@ test("an edit refused on one network does not follow the person to another", asy
 
 test("the tab bar's Rename… opens the title for editing, and its save is guarded on the version it opened at", async () => {
 	// Arrange
-	withoutWebLocks();
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 
@@ -680,7 +1276,6 @@ test("the tab bar's Rename… opens the title for editing, and its save is guard
 
 test("the tab bar's Rename… on another tab opens the Overview with its title open for editing", async () => {
 	// Arrange
-	withoutWebLocks();
 	const sent = updateSucceeds();
 	const { router } = await renderWithRouter({
 		initialLocation: `${NETWORK}/map`,
@@ -756,7 +1351,6 @@ test.each([
 	"a rename refused with %i shows its refusal under the title and keeps the draft",
 	async (status, type, detail, shown) => {
 		// Arrange
-		withoutWebLocks();
 		updateRefused(status, type, detail);
 		await renderWithRouter({ initialLocation: NETWORK });
 
@@ -780,7 +1374,6 @@ test.each([
 	"a rename refused with %i says the network changed and offers Reload",
 	async (status, type) => {
 		// Arrange
-		withoutWebLocks();
 		updateRefused(status, type, "Stale.");
 		await renderWithRouter({ initialLocation: NETWORK });
 
@@ -799,7 +1392,6 @@ test.each([
 
 test("Reload reads the network again, and the next save is guarded on the version it read", async () => {
 	// Arrange
-	withoutWebLocks();
 	const refused = updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
 	await renameTo("zonal-2030");
@@ -826,7 +1418,6 @@ test("Reload reads the network again, and the next save is guarded on the versio
 
 test("Reload keeps the draft and shows what the name now reads beside it", async () => {
 	// Arrange
-	withoutWebLocks();
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
 	await renameTo("zonal-2030");
@@ -898,7 +1489,6 @@ test("the rename hint shows only while the title is being edited", async () => {
 
 test("Reload reads the network once", async () => {
 	// Arrange
-	withoutWebLocks();
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
 	await renameTo("zonal-2030");
@@ -929,7 +1519,6 @@ test.each([
 	"a Reload that %s after its edit was cancelled leaves the reopened edit alone",
 	async (_, answer) => {
 		// Arrange
-		withoutWebLocks();
 		updateRefused(412, "/problems/precondition-failed", "Stale.");
 		await renderWithRouter({ initialLocation: NETWORK });
 		await renameTo("zonal-2030");
@@ -1036,7 +1625,6 @@ test("a new description is saved on the version it was opened at, and still show
 
 test("a rename straight after a description is guarded on the version the description saved", async () => {
 	// Arrange
-	withoutWebLocks();
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	await userEvent.click(
@@ -1066,7 +1654,6 @@ test("a rename straight after a description is guarded on the version the descri
 
 test("a description opened while a rename is saved keeps its draft, and is guarded on the version the rename saved", async () => {
 	// Arrange
-	withoutWebLocks();
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -1310,7 +1897,6 @@ test("a network deleted elsewhere draws Not found when its Overview reads it aga
 
 test("Reload that finds the network gone draws Not found", async () => {
 	// Arrange
-	withoutWebLocks();
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
 	await renameTo("zonal-2030");
@@ -1332,7 +1918,6 @@ test("Reload that finds the network gone draws Not found", async () => {
 
 test("Reload that fails shows the problem's detail under the field, and still offers Reload", async () => {
 	// Arrange
-	withoutWebLocks();
 	updateRefused(412, "/problems/precondition-failed", "Stale.");
 	await renderWithRouter({ initialLocation: NETWORK });
 	await renameTo("zonal-2030");
@@ -1435,7 +2020,6 @@ test("a network reopened while its delete is in flight draws Not found once the 
 
 test("Delete… is disabled while a rename is being saved", async () => {
 	// Arrange
-	withoutWebLocks();
 	let answer = () => {};
 	const answered = new Promise<void>((resolve) => {
 		answer = resolve;
@@ -1918,7 +2502,6 @@ test("with draft changes, the export says Saved version and exports the saved ve
 
 test("renaming moves the network's draft to the new name, on the version it was drafted on", async () => {
 	// Arrange
-	withoutWebLocks();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -1941,7 +2524,6 @@ test("renaming moves the network's draft to the new name, on the version it was 
 
 test("a draft already held under the new name is kept, the renamed network's draft stays where it was, and the person is told", async () => {
 	// Arrange
-	withoutWebLocks();
 	const theirs = { ...DRAFT, baseVersion: "v9" };
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 	storeInIndexedDb(
@@ -1973,12 +2555,17 @@ test("a draft already held under the new name is kept, the renamed network's dra
 
 test("a draft the browser will not move stays under the old name, the rename still lands, and the person is told where it is", async () => {
 	// Arrange
-	withoutWebLocks();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
-	updateSucceeds();
+	let stop = () => {};
+	server.use(
+		getUpdateNetworkMockHandler(async ({ request }) => {
+			stop = abortIndexedDbCommits();
+			current = { ...current, ...(await request.json()), version_id: "v3" };
+			return current;
+		}),
+	);
 	const { router } = await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: /Draft · 1 change/ });
-	const stop = abortIndexedDbCommits();
 
 	// Act
 	await renameTo("zonal-2030");
@@ -2008,7 +2595,6 @@ test("a draft the browser will not move stays under the old name, the rename sti
 
 test("a stored draft this build cannot read stays under the old name, and the person is told where it is", async () => {
 	// Arrange
-	withoutWebLocks();
 	const unreadable = { baseVersion: "v2", entries: "from a later build" };
 	storeInIndexedDb(
 		"conductor",
@@ -2040,7 +2626,6 @@ test("a stored draft this build cannot read stays under the old name, and the pe
 
 test("a draft another tab discarded before the rename moves nothing to the new name", async () => {
 	// Arrange
-	withoutWebLocks();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), DRAFT);
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -2066,7 +2651,6 @@ test("a draft another tab discarded before the rename moves nothing to the new n
 
 test("a first draft another tab stored after this tab read none moves with the rename", async () => {
 	// Arrange
-	withoutWebLocks();
 	updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	await screen.findByRole("button", { name: /open versions$/ });
@@ -2089,7 +2673,6 @@ test("a first draft another tab stored after this tab read none moves with the r
 
 test("a moved draft keeps its life under the new name, so a rename begun on it in another tab still lands", async () => {
 	// Arrange
-	withoutWebLocks();
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
 		...DRAFT,
 		stamp: "their-stamp",

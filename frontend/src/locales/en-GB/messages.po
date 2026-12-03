@@ -2417,6 +2417,11 @@ msgstr "Another tab changed this draft, so your change was not stored."
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "Another tab has a network named {to} open, so this one was not renamed."
+msgstr "Another tab has a network named {to} open, so this one was not renamed."
+
 #: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
 #: src/features/networks/network-menu.tsx
@@ -8650,6 +8655,11 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
+msgstr "This browser could not reserve the name {to}, so the network was not renamed. Try again."
+
 #: src/features/visualisation/use-chart-lists.ts
 msgid "This browser did not save the change to the chart."
 msgstr "This browser did not save the change to the chart."
@@ -8707,10 +8717,6 @@ msgstr "This draft holds over {cap} values."
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
-#: src/features/drafts/draft-lock.ts
-msgid "This network cannot be renamed here yet. Rename it from the project's list of networks."
-msgstr "This network cannot be renamed here yet. Rename it from the project's list of networks."
-
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
@@ -8726,6 +8732,10 @@ msgstr "This network has one version"
 #: src/features/networks/quick-look.tsx
 msgid "This network no longer exists."
 msgstr "This network no longer exists."
+
+#: src/features/drafts/store.ts
+msgid "This network was renamed, so your change was not stored."
+msgstr "This network was renamed, so your change was not stored."
 
 #: src/features/map/map-page.tsx
 #: src/features/networks/network-card.tsx

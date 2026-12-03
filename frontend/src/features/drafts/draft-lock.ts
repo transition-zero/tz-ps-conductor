@@ -11,9 +11,13 @@ import {
 	draftsIdle,
 	draftsSettled,
 	dropUnstored,
+	markRetired,
 	onSuperseded,
+	retireDraft,
+	reviveDraft,
 	setDraftAccess,
 	takeDraftWrites,
+	writerToken,
 } from "@/features/drafts/store";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useReapplyDraft } from "@/features/drafts/use-reapply-draft";
@@ -30,6 +34,9 @@ const ANSWER_MS = 5_000;
 // How long a writer that answered may take to settle what it has in flight, such as a
 // save, before it is stolen from.
 const SETTLE_MS = 30_000;
+// A new name's lock a rename took that no claim adopts this long after the draft moved
+// is let go.
+const ADOPT_MS = 10_000;
 // Rounds of asking before a Take over steals whatever tab then holds the lock.
 const ROUNDS = 5;
 // A tab that holds the Take over lock longer than a whole Take over takes is hung.
@@ -41,7 +48,8 @@ type Message =
 	| { kind: "release"; key: string; id: string; from?: string }
 	| { kind: "releasing" | "released"; key: string; id: string }
 	| { kind: "abandoned"; key: string; from?: string; ids?: string[] }
-	| { kind: "saved" | "taken"; key: string };
+	| { kind: "saved" | "taken"; key: string }
+	| { kind: "renamed"; key: string; to: string };
 
 interface Claim {
 	project: string;
@@ -62,6 +70,8 @@ interface Claim {
 	awaiting: Set<string>;
 	// When the lock it holds, or last held, was granted.
 	grantedTime?: number;
+	// The network was renamed: the claim takes no grant of the old name's lock.
+	renamed: boolean;
 	// After a refused fence: the claim waits for the lock again only while another tab
 	// holds it, or once a Take over or a release elsewhere starts it.
 	parked: boolean;
@@ -82,6 +92,14 @@ interface Claim {
 	deciding?: Promise<void>;
 }
 
+// A lock taken for a rename's new name, waiting for the claim that follows the rename.
+interface Reserved {
+	release: () => void;
+	grantedTime: number;
+	timer?: ReturnType<typeof setTimeout>;
+	onLost: () => void;
+}
+
 const lockName = (key: string) => `conductor.draft/${key}`;
 // Held by a tab for the whole of its Take over, so two never take over at once.
 const takeName = (key: string) => `conductor.draft-take/${key}`;
@@ -90,9 +108,11 @@ const delay = (ms: number) =>
 	new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 const claims = new Map<string, Claim>();
+const reserved = new Map<string, Reserved>();
 const answers = new Map<string, (kind: "releasing" | "released") => void>();
 const held = new Map<string, Set<Promise<unknown>>>();
 const saves = new Map<string, Set<() => void>>();
+const renames = new Map<string, Set<(to: string) => void>>();
 let channel: BroadcastChannel | undefined;
 let self: Promise<string | undefined> | undefined;
 let watching = false;
@@ -135,7 +155,7 @@ const isString = (value: unknown) => typeof value === "string";
 
 function isMessage(data: unknown): data is Message {
 	if (typeof data !== "object" || data === null) return false;
-	const { kind, key, id, from, ids } = data as Record<string, unknown>;
+	const { kind, key, id, from, ids, to } = data as Record<string, unknown>;
 	if (!isString(key)) return false;
 	switch (kind) {
 		case "release":
@@ -151,6 +171,8 @@ function isMessage(data: unknown): data is Message {
 		case "saved":
 		case "taken":
 			return true;
+		case "renamed":
+			return isString(to);
 		default:
 			return false;
 	}
@@ -161,6 +183,20 @@ function heard(data: Message) {
 	switch (data.kind) {
 		case "saved":
 			for (const listener of saves.get(data.key) ?? []) listener();
+			return;
+		case "renamed":
+			if (claim !== undefined) {
+				retireDraft(claim.project, claim.network);
+				claim.renamed = true;
+				claim.queued?.abort();
+				claim.queued = undefined;
+				claim.taking?.abort();
+				// Neither lock callback decides a renamed claim, so its waiting edits would
+				// hold every leave's settle.
+				if (draftAccess(claim.project, claim.network) === "pending")
+					setDraftAccess(claim.project, claim.network, "reader");
+			}
+			for (const listener of renames.get(data.key) ?? []) listener(data.to);
 			return;
 		case "taken":
 			if (claim === undefined) return;
@@ -281,7 +317,7 @@ function hold(
 		claim.grantedTime = grantedTime;
 		claim.parked = false;
 		const current = () =>
-			claim.release === release && claims.get(key) === claim;
+			claim.release === release && claims.get(key) === claim && !claim.renamed;
 		const fencing = takeDraftWrites(
 			claim.project,
 			claim.network,
@@ -323,6 +359,7 @@ function hold(
 					type: "warning",
 				});
 			} else {
+				if (claim.release === release) claim.release = undefined;
 				release();
 			}
 			claim.wake?.();
@@ -397,7 +434,8 @@ function watch() {
 // that tab, if it waits too.
 function queue(key: string, claim: Claim) {
 	const manager = locks();
-	if (manager === undefined || claim.queued !== undefined) return;
+	if (manager === undefined || claim.queued !== undefined || claim.renamed)
+		return;
 	if (hidden() && claim.taking === undefined) {
 		claim.unseen = true;
 		return;
@@ -409,11 +447,11 @@ function queue(key: string, claim: Claim) {
 	manager
 		.request(lockName(key), { signal: controller.signal }, async () => {
 			if (claim.queued === controller) claim.queued = undefined;
-			if (claims.get(key) !== claim) return;
+			if (claims.get(key) !== claim || claim.renamed) return;
 			const to = claim.yielding?.to;
 			if (to !== undefined) {
 				const { pending = [] } = await manager.query();
-				if (ended || claims.get(key) !== claim) return;
+				if (ended || claims.get(key) !== claim || claim.renamed) return;
 				if (
 					pending.some(
 						(each) => each.name === lockName(key) && each.clientId === to,
@@ -437,13 +475,24 @@ function open(key: string, claim: Claim) {
 	watch();
 	const manager = locks();
 	if (manager === undefined) {
+		void reviveDraft(claim.project, claim.network);
+		setDraftAccess(claim.project, claim.network, "writer");
+		return;
+	}
+	const kept = reserved.get(key);
+	if (kept !== undefined) {
+		reserved.delete(key);
+		clearTimeout(kept.timer);
+		claim.release = kept.release;
+		claim.grantedTime = kept.grantedTime;
+		kept.onLost = () => lost(key, claim);
 		setDraftAccess(claim.project, claim.network, "writer");
 		return;
 	}
 	setDraftAccess(claim.project, claim.network, "pending");
 	manager
 		.request(lockName(key), { ifAvailable: true }, (lock) => {
-			if (claims.get(key) !== claim) return;
+			if (claims.get(key) !== claim || claim.renamed) return;
 			if (lock !== null) return hold(key, claim, false);
 			becomeReader(claim);
 			queue(key, claim);
@@ -559,7 +608,8 @@ function letGo(
 	if (
 		claims.get(key) !== claim ||
 		grant === undefined ||
-		claim.release !== grant
+		claim.release !== grant ||
+		claim.renamed
 	)
 		return;
 	claim.handing = undefined;
@@ -627,7 +677,12 @@ function steal(
 	return new Promise<void>((decided) => {
 		manager
 			.request(lockName(key), { steal: true }, () => {
-				if (claims.get(key) !== claim || letting(claim) || signal.aborted)
+				if (
+					claims.get(key) !== claim ||
+					claim.renamed ||
+					letting(claim) ||
+					signal.aborted
+				)
 					return decided();
 				return hold(key, claim, true, decided);
 			})
@@ -648,7 +703,10 @@ async function negotiate(
 	from: string | undefined,
 ) {
 	const ended = () =>
-		signal.aborted || claims.get(key) !== claim || claim.release !== undefined;
+		signal.aborted ||
+		claims.get(key) !== claim ||
+		claim.renamed ||
+		claim.release !== undefined;
 	claim.parked = false;
 	queue(key, claim);
 	for (let round = 0; round < ROUNDS; round += 1) {
@@ -687,6 +745,7 @@ export function claimDraft(project: string, network: string): () => void {
 			network,
 			users: 0,
 			leaving: false,
+			renamed: false,
 			parked: false,
 			unseen: false,
 			promised: [],
@@ -700,6 +759,11 @@ export function claimDraft(project: string, network: string): () => void {
 		// Back while its close still settles: it stays open, but a Take over it promised
 		// still stands.
 		claim.leaving = false;
+		// A network made since under the old name: with no fence to come, the claim
+		// clears the old name's retirement itself.
+		if (claim.renamed && (claim.release !== undefined || locks() === undefined))
+			void reviveDraft(project, network);
+		claim.renamed = false;
 		if (claim.release === undefined) queue(key, claim);
 	}
 	claim.users += 1;
@@ -846,15 +910,122 @@ export async function holdHandover<T>(
 	return started;
 }
 
-// A rename moves the draft, and the lock's name with it: a network whose lock governs
-// this tab is not renamed here until a rename can take the new name's lock first.
-export function renameRefusal(
+// A rename's hold of the new name's lock, kept through the rename and the move: `token`
+// is the fence the move checks. `handOff` leaves the claim that follows the rename
+// ADOPT_MS to adopt it; `cancel` lets it go at once. A `cancel` before `handOff` is a
+// rename that was not made: a retirement mark the hold's fence cleared is put back.
+export interface Reserving {
+	token?: string;
+	cancel: () => void;
+	handOff: () => void;
+}
+
+export type Reservation = "taken" | "refused" | Reserving;
+
+// A move no hold of the new name's lock governs.
+export const unreserved: Reserving = { cancel: () => {}, handOff: () => {} };
+
+/**
+ * In the writer of the network's draft under its old name, takes the lock of the new
+ * name a rename moves the draft to, so no other tab writes it first. "taken" where
+ * another tab holds it, and "refused" where the browser will not fence it, the store
+ * was reset before the lock decided, this tab still has the new name claimed or held
+ * for another rename, or it stopped writing the old name's draft meanwhile: the network
+ * is then not renamed. No token where no lock governs the move.
+ */
+export async function reserveDraft(
 	project: string,
-	network: string,
-): string | undefined {
-	if (locks() === undefined || !claims.has(draftKey(project, network)))
-		return undefined;
-	return t`This network cannot be renamed here yet. Rename it from the project's list of networks.`;
+	from: string,
+	to: string,
+): Promise<Reservation> {
+	const manager = locks();
+	const key = draftKey(project, to);
+	if (!(await draftDecided(project, from))) return "refused";
+	if (manager === undefined || draftAccess(project, from) !== "writer")
+		return unreserved;
+	if (claims.has(key) || reserved.has(key)) return "refused";
+	let kept: Reserved | undefined;
+	return new Promise((answered) => {
+		manager
+			.request(lockName(key), { ifAvailable: true }, (lock) => {
+				if (lock === null) return answered("taken");
+				return new Promise<void>((release) => {
+					const ours: Reserved = {
+						release,
+						grantedTime: Date.now(),
+						onLost: () => {
+							if (reserved.get(key) !== ours) return;
+							reserved.delete(key);
+							setDraftAccess(project, to, undefined);
+						},
+					};
+					kept = ours;
+					reserved.set(key, ours);
+					let unmarked = false;
+					let handedOff = false;
+					const letGo = () => {
+						if (reserved.get(key) !== ours) return;
+						ours.onLost();
+						clearTimeout(ours.timer);
+						if (unmarked && !handedOff)
+							void markRetired(project, to).finally(release);
+						else release();
+					};
+					void takeDraftWrites(
+						project,
+						to,
+						() => reserved.get(key) === ours,
+						ours.grantedTime,
+						undefined,
+						() => {
+							unmarked = true;
+						},
+					).then((fenced) => {
+						if (
+							!fenced ||
+							reserved.get(key) !== ours ||
+							draftAccess(project, from) !== "writer"
+						) {
+							ours.onLost();
+							release();
+							return answered("refused");
+						}
+						// While it holds the lock, before a claim adopts it: so an edit made
+						// as the renamed page loads lands.
+						setDraftAccess(project, to, "writer");
+						answered({
+							token: writerToken(project, to),
+							cancel: letGo,
+							handOff: () => {
+								handedOff = true;
+								if (reserved.get(key) !== ours || ours.timer !== undefined)
+									return;
+								ours.timer = setTimeout(letGo, ADOPT_MS);
+							},
+						});
+					});
+				});
+			})
+			.catch((error: unknown) => {
+				kept?.onLost();
+				answered(
+					error instanceof DOMException && error.name === "AbortError"
+						? "taken"
+						: "refused",
+				);
+			});
+	});
+}
+
+export function announceRenamed(project: string, from: string, to: string) {
+	const key = draftKey(project, from);
+	const claim = claims.get(key);
+	if (claim !== undefined) {
+		claim.renamed = true;
+		// Also where the draft stayed under the old name.
+		retireDraft(project, from);
+	}
+	post({ kind: "renamed", key, to });
 }
 
 export function announceSaved(project: string, network: string): void {
@@ -882,6 +1053,14 @@ export function subscribeSaved(
 	listener: () => void,
 ): () => void {
 	return subscribe(saves, draftKey(project, network), listener);
+}
+
+export function subscribeRenamed(
+	project: string,
+	network: string,
+	listener: (to: string) => void,
+): () => void {
+	return subscribe(renames, draftKey(project, network), listener);
 }
 
 // A write that finds a later grant's token fences again only where the lock manager
@@ -920,7 +1099,12 @@ export function forgetDraftLocks(): void {
 		stopYielding(claim);
 		claim.release?.();
 	}
+	for (const kept of reserved.values()) {
+		clearTimeout(kept.timer);
+		kept.release();
+	}
 	claims.clear();
+	reserved.clear();
 	document.removeEventListener("visibilitychange", seen);
 	watching = false;
 	answers.clear();

@@ -9,6 +9,7 @@ import type { NetworkUpdate } from "@tz-ps-conductor/sdk/generated/model/network
 import {
 	getDeleteNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getGetNetworkVersionMockHandler,
 	getListAllNetworksMockHandler,
 	getUpdateNetworkMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
@@ -160,6 +161,56 @@ test("renaming a network from its menu takes its draft to the new name", async (
 	).toBeUndefined();
 });
 
+test("renaming a network from its menu moves a draft made on the version it renamed onto the rename's version", async () => {
+	// Arrange
+	const drafted = {
+		baseVersion: "v1",
+		entries: [
+			{
+				op: "update",
+				type: "generators",
+				name: "g1",
+				patch: { p_nom: 20 },
+				before: { p_nom: 10 },
+			},
+		],
+		series: {},
+	};
+	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base"), drafted);
+	server.use(
+		getUpdateNetworkMockHandler(() => {
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({
+				project: "gb",
+				name: "base 2030",
+				version_id: "v2",
+			});
+		}),
+		getGetNetworkVersionMockHandler(({ params }) => ({
+			version_id: String(params.versionId),
+			version_number: 2,
+			title: "Rename network",
+			created_at: "2026-11-01T00:00:00Z",
+			parent_version_id: params.versionId === "v2" ? "v1" : null,
+		})),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+
+	// Act
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+
+	// Assert
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
+	await act(() => draftsSettled());
+	expect(
+		storedInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "base 2030")),
+	).toMatchObject({ ...drafted, baseVersion: "v2" });
+});
+
 test("a rename holds its dialog open until the server accepts it, then renames the row", async () => {
 	// Arrange
 	let answer = () => {};
@@ -199,6 +250,39 @@ test("a rename holds its dialog open until the server accepts it, then renames t
 	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 	expect(screen.queryByRole("dialog", { name: "Rename network" })).toBeNull();
 	expect(requests).toBe(1);
+});
+
+test("closing the tab while a rename from the menu is sent asks first", async () => {
+	// Arrange
+	let answer = () => {};
+	const answered = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	let sent = false;
+	server.use(
+		getUpdateNetworkMockHandler(async () => {
+			sent = true;
+			await answered;
+			networks = [network("base 2030")];
+			return getGetNetworkResponseMock({ name: "base 2030" });
+		}),
+	);
+	const section = await openItem("Rename…");
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Rename network" }),
+	);
+	await userEvent.clear(dialog.getByLabelText("Name"));
+	await userEvent.type(dialog.getByLabelText("Name"), "base 2030{Enter}");
+	await waitFor(() => expect(sent).toBe(true));
+	const leaving = new Event("beforeunload", { cancelable: true });
+
+	// Act
+	window.dispatchEvent(leaving);
+
+	// Assert
+	expect(leaving.defaultPrevented).toBe(true);
+	answer();
+	expect(await section.findByRole("link", { name: "base 2030" })).toBeVisible();
 });
 
 test("a refused rename keeps its dialog, with the server's refusal on the field and the name typed", async () => {

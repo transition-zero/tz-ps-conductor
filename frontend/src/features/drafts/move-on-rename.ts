@@ -1,20 +1,52 @@
 import { t } from "@lingui/core/macro";
-import { moveDraft, moveProjectDrafts } from "@/features/drafts/store";
+import { getNetworkVersion } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { announceRenamed, type Reserving } from "@/features/drafts/draft-lock";
+import {
+	holdUnload,
+	moveDraft,
+	moveProjectDrafts,
+} from "@/features/drafts/store";
 import {
 	moveChartList,
 	moveProjectChartLists,
 } from "@/features/visualisation/use-chart-lists";
 import { toast } from "@/ui/toast";
 
-// After a rename the server accepted: a draft that cannot move stays under the old
-// name, and the person is told where it is.
+// The rename's version as a move onto it from its parent, which differs from it only in
+// the name. A version the rename's answer reports may be a later save, whose parent is
+// then the rename's version, which no draft rests on yet.
+async function renamedOnto(project: string, name: string, version?: string) {
+	if (version === undefined) return undefined;
+	try {
+		const parent = (await getNetworkVersion(project, name, version))
+			.parent_version_id;
+		return parent == null ? undefined : { from: parent, to: version };
+	} catch {
+		return undefined;
+	}
+}
+
+/**
+ * After a rename the server accepted: a draft that cannot move stays under the old
+ * name, and the person is told where it is. `reservation` is the new name's lock, taken
+ * before the rename was sent. `version` is the one the rename's answer reports: a draft
+ * made on the version the rename was made on moves onto it, so it is not stale.
+ */
 export async function moveDraftOnRename(
 	project: string,
 	from: string,
 	to: string,
+	reservation: Reserving,
+	version?: string,
 ): Promise<void> {
 	moveChartList(project, from, to);
-	const moved = await moveDraft(project, from, to);
+	const moved = await holdUnload(
+		renamedOnto(project, to, version).then((onto) =>
+			moveDraft(project, from, to, reservation.token, onto),
+		),
+	);
+	announceRenamed(project, from, to);
+	reservation.handOff();
 	if (moved === "kept") {
 		toast.add({
 			title: t`${to} already had a draft in this browser, so the draft made on ${from} was not moved.`,

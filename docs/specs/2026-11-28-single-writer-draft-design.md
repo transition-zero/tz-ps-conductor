@@ -41,6 +41,18 @@ Line numbers in this document are those of `main` at 62e7ec62a, before this epic
   - `src/test/setup.ts` installs a hand-written IndexedDB double (`test/indexed-db.ts`, with `openInAnotherTab` at `:374`). The lock double sits beside it.
   - Playwright runs Chromium only (`frontend/playwright.config.ts:19`). Its second tabs must come from `page.context().newPage()`, as `e2e/series.spec.ts:311-320` already does; a new browser context shares neither IndexedDB nor locks.
 
+## Rename
+
+Only the writer renames a network in place (decision 9). It takes the new name's lock before it sends the rename, not after `moveDraft` as decision 9 words it, so no other tab writes the new name's draft between the server's answer and the move. This is stricter than decision 9's wording, but within it. The writer then moves the draft and posts `renamed`, and its readers follow to the new name.
+
+- If another tab holds the new name's lock, the rename is not sent: "Another tab has a network named X open, so this one was not renamed."
+- If the browser will not store the new name's writer token, or this tab still has the new name claimed or held for another rename, the rename is not sent either. A failure during the move itself still renames the network, and the draft stays under the old name with a notice.
+- The writer keeps the new name's lock through the rename and the move. The claim that follows the rename adopts it. If no claim does within 10 s of the move, or the person has left the page, the lock is released.
+- After the move, an edit still made under the old name is refused with a notice, also where the draft stayed under the old name. A move that lands stores a mark in the `meta` store, so a tab that has not yet heard of the rename has its edit refused there too. A claim of a network made later under the old name clears the mark.
+- The server saves a new version for a rename, which differs from the version before it only in the name. The writer reads the version the rename's answer reports, and where its parent is the version a part of the draft rests on, the move puts that part on the rename's version. So the draft is not stale after the rename, in the writer or in a reader that follows it, since the reader reads the moved draft. A draft that was already behind before the rename rests on an earlier version, so it stays stale. Where the read fails, or the answer reports a later save, the draft moves on its own version.
+- The hold of the new name clears that name's mark, from an earlier rename away from it. A rename the server refuses, or saves under another name, puts the mark back as it lets the hold go. A tab without Web Locks that missed the notice then still has its edit there refused.
+- Without Web Locks, a write that found the mark refuses only the edits made before a claim of a network made later under the old name. An edit made after the claim lands in the write that follows.
+
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
@@ -77,13 +89,18 @@ Line numbers in this document are those of `main` at 62e7ec62a, before this epic
 | Every editing control, and every server-direct write on the network, is read-only in a reader | Vitest per surface: grid, panels, map inspector and table, series panel and page, constraints, draft bar, menus |
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
+| A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 
 ## What sub-issue 1 leaves to later parts
 
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
-- Renaming a network in place, from a tab whose claim governs it, is refused with a notice until the second part of sub-issue 1 lets a rename take the new name's lock first and lets readers follow it.
 - The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
+- A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
+- The rename in the networks table still moves a draft that another tab's claim governs without the writer's checks (#2722).
+- Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.
+- A rename of the new name made between a reader's last read of it and its page there subscribing is not followed; the reader stays on the name until it reads the network again.
+- Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
 - The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.
