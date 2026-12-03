@@ -400,3 +400,55 @@ def test_a_zero_divisor_refuses_the_formula_both_ways(
 
     with pytest.raises(DivisionByZeroError):
         read_statement(text)
+
+
+INNER_REDUCTION_FORMULAS = [
+    "sum(sum(Generator.p, over=time))",
+    "sum(sum(Generator.p, over=components))",
+    "sum(sum(Generator.p))",
+    "mean(mean(Generator.p_max_pu, over=time))",
+    "mean(count(Generator.p > 0, over=time))",
+    "sum(max(Generator.p, over=time))",
+    "sum(min(Generator.p_max_pu, over=components))",
+    "sum(Generator.p / sum(Generator.p, over=time))",
+    "sum(Generator.p - mean(Generator.p, over=components))",
+    "sum(sum(supply(Generator), over=time) / optimal_capacity(Generator))",
+    "sum(where(Generator.p > 1, sum(Generator.p, over=time)))",
+    "sum(sum(where(Generator.p > 1, Generator.p), over=time))",
+]
+"""A reduction written inside the formula reads cells of its own. ``over=time`` leaves one
+value per component, ``over=components`` one per timestep, and neither one value for the
+whole version."""
+
+GENERIC_BUILT_IN_FORMULAS = [
+    "sum(capacity_factor(Generator))",
+    "mean(capacity_factor(Generator))",
+    "max(capacity_factor(Generator))",
+    "min(capacity_factor(Generator))",
+    "sum(market_value(Generator))",
+    "mean(market_value(Generator))",
+    "sum(capacity_factor(Generator[carrier = 'wind']))",
+    "sum(market_value(Generator[carrier = 'wind']))",
+    "sum(capacity_factor(Generator['g0']))",
+    "sum(capacity_factor(Generator) * Generator.p_nom)",
+    "mean(capacity_factor(Generator) > 0.5)",
+    "sum(where(capacity_factor(Generator) > 0.5, capacity_factor(Generator)))",
+    "sum(capacity_factor())",
+    "sum(market_value())",
+]
+"""``capacity_factor`` and ``market_value`` are worked out by the core, not from their own
+formula: a zero divisor and a component that holds no number of a measure are both gaps."""
+
+
+@pytest.mark.parametrize("text", GENERIC_BUILT_IN_FORMULAS)
+def test_a_generic_built_in_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+@pytest.mark.parametrize("text", INNER_REDUCTION_FORMULAS)
+def test_a_reduction_inside_a_formula_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)

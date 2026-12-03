@@ -2,6 +2,15 @@ from __future__ import annotations
 
 import logging
 
+from tz_ps_expressions._built_ins import (
+    CAPACITY_FACTOR,
+    MARKET_VALUE,
+    OPTIMAL_CAPACITY,
+    REVENUE,
+    SUPPLY,
+    Formula,
+    find_formula,
+)
 from tz_ps_expressions._checks import (
     Shape,
     build_constraint_shape,
@@ -57,6 +66,13 @@ from tz_ps_expressions.problems import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "CAPACITY_FACTOR",
+    "MARKET_VALUE",
+    "OPTIMAL_CAPACITY",
+    "REVENUE",
+    "SUPPLY",
+    "Formula",
+    "find_formula",
     "OBJECTIVE_WEIGHTING",
     "PRICE",
     "SOLVED_SUFFIX",

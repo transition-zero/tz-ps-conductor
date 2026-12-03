@@ -27,7 +27,9 @@ REDUCTIONS = frozenset({"sum", "mean", "max", "min"})
 _NESTED_FUNCTIONS = frozenset({"where", "abs"})
 """A function whose own arithmetic one aggregate emits, so only its arguments decide."""
 
-_INNER_REDUCTIONS = REDUCTIONS | frozenset({"count"})
+INNER_REDUCTIONS = REDUCTIONS | frozenset({"count"})
+"""A reduction written inside the formula, which answers after its own cells are
+reduced over the axis it names."""
 
 _WHERE = "where"
 
@@ -38,6 +40,10 @@ statement runs."""
 _WHERE_ARGUMENTS = 2
 
 _MEAN = "mean"
+
+_COUNTING = frozenset({_MEAN, "count"})
+"""A reduction that reads a condition as 1 where it holds and 0 where it does not, which
+is how a share of hours is written."""
 
 _OPEX = "opex"
 """A mean of opex charges each start-up and shut-down once, however many hours its
@@ -85,7 +91,7 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
     if refusal is not None:
         return refusal
     held = expression.arguments[0]
-    if expression.function == _MEAN and isinstance(
+    if expression.function in _COUNTING and isinstance(
         held, Comparison | LogicalOperation | LogicalNot
     ):
         return _find_unsupported_condition(held, framework)
@@ -190,22 +196,38 @@ def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart 
         return _find_unsupported_selection(node)
     if node.function == _WHERE:
         return _find_unsupported_where(node, framework)
+    if node.function in INNER_REDUCTIONS:
+        return _find_unsupported_inner_reduction(node, framework)
     if node.function in _NESTED_FUNCTIONS:
         return _find_unsupported_argument(node, framework)
     if _is_built_in(framework, node.function):
         return _find_unsupported_built_in(node, framework)
-    return _build_part(_build_reason(node.function, framework), node)
+    return _build_part(f"{node.function} is not compiled yet", node)
+
+
+def _find_unsupported_inner_reduction(node: Call, framework: Framework) -> UnsupportedPart | None:
+    """A reduction written inside the formula reads cells of its own, so what stops it is
+    what stops the value it reduces. A mean counts a condition as 1 where it holds, as the
+    outermost reduction does."""
+    if not node.arguments:
+        return _build_part(f"a {node.function} with no argument has no value to answer", node)
+    refusal = _find_once_charged_measure(node)
+    if refusal is not None:
+        return refusal
+    held = node.arguments[0]
+    if node.function in _COUNTING and isinstance(held, Comparison | LogicalOperation | LogicalNot):
+        return _find_unsupported_condition(held, framework)
+    return _find_unsupported_operand(held, framework)
 
 
 def _find_unsupported_built_in(node: Call, framework: Framework) -> UnsupportedPart | None:
     """A built-in is worked out from other values, so what stops it is what stops its own
     formula. The refusal is marked on the call, because the text the user wrote holds no
-    formula."""
-    if framework.find_built_in(node.function) is None:
-        return _build_part(
-            f"{node.function} adds a value up over the horizon inside the formula, {_NOT_YET}",
-            node,
-        )
+    formula.
+
+    A generic built-in is worked out by the core rather than from its formula, but the
+    formula still gives the shape and the measures it reads, which is what stops it.
+    """
     expansions = list_built_in_expansions(framework, node)
     if len(expansions) != 1:
         return _build_part(
@@ -267,12 +289,6 @@ def _find_unsupported_joined(node: Expression, framework: Framework) -> Unsuppor
     if not isinstance(node, Comparison | LogicalOperation | LogicalNot):
         return _build_part(f"and, or and not join conditions alone, {_NOT_YET}", node)
     return _find_unsupported_condition(node, framework)
-
-
-def _build_reason(function: str, framework: Framework) -> str:
-    if function in _INNER_REDUCTIONS:
-        return f"a {function} inside a formula answers after its own reduction, {_NOT_YET}"
-    return f"{function} is not compiled yet"
 
 
 def _is_built_in(framework: Framework, function: str) -> bool:

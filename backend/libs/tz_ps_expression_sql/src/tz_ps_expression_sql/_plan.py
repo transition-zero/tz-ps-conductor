@@ -9,8 +9,14 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from tz_ps_expressions import (
+    CAPACITY_FACTOR,
+    COMPONENTS,
     OBJECTIVE_WEIGHTING,
+    OPTIMAL_CAPACITY,
     PRICE,
+    REVENUE,
+    SUPPLY,
+    TIME,
     Call,
     Comparator,
     Comparison,
@@ -26,19 +32,21 @@ from tz_ps_expressions import (
     ValueSource,
     calculate_hours,
     find_declared,
+    find_formula,
     find_solved_attribute,
     is_measure,
     is_one_name,
     list_built_in_expansions,
 )
 from tz_ps_models import Framework, Measure
-from tz_ps_models.expressions import Quantity, Selection
+from tz_ps_models.expressions import Cells, Quantity, Selection
 
 if TYPE_CHECKING:
     import numpy as np
     import numpy.typing as npt
 
 from tz_ps_expression_sql._subset import (
+    INNER_REDUCTIONS,
     REDUCTIONS,
     UnsupportedPart,
     find_unsupported_part,
@@ -54,6 +62,12 @@ _SUM_HOURS = (None, _POWER_HOURS, _ENERGY_HOURS)
 _ABSOLUTE = "abs"
 
 _WHERE = "where"
+
+_COUNT = "count"
+
+MEASURE_TOTAL = "measure_total"
+"""The reduction a generic built-in reads a measure over the horizon with: it answers no
+value for a component that holds no number of the measure, where a sum of nothing is 0."""
 
 _WHERE_ARGUMENTS = 2
 """A where with no otherwise value, whose cells the condition leaves out of the whole
@@ -158,6 +172,39 @@ class TimestepLeaf:
 
 
 @dataclass(frozen=True)
+class ReducedLeaf:
+    """One value a reduction written inside the formula answers, which the statement works
+    out from cells of its own and reads beside the cells around it.
+
+    ``over`` is the axis the reduction removes, as the formula writes it: ``time`` leaves
+    one value per component, ``components`` one value per timestep, and None one value for
+    the whole version. ``aliases`` is the leaves these cells read, and ``components`` the
+    axis they cover, which is wider or narrower than the axis of the formula around them.
+    """
+
+    alias: str
+    reduction: str
+    over: str | None
+    sql: str
+    """The arithmetic of one of its own cells, over the leaf aliases."""
+    conditions: tuple[str, ...]
+    aliases: frozenset[str]
+    components: tuple[str, ...]
+    has_components: bool
+    has_time: bool
+    weighting: tuple[float, ...]
+    hours: int | None
+
+    @property
+    def is_by_component(self) -> bool:
+        return self.over == TIME
+
+    @property
+    def is_by_timestep(self) -> bool:
+        return self.over == COMPONENTS
+
+
+@dataclass(frozen=True)
 class DivisorCheck:
     """A division the plan makes. A warehouse that finds a zero divisor among the cells
     this check covers refuses the whole formula, as the engine does.
@@ -227,11 +274,18 @@ class AggregatePlan:
     timestep_count: int
     sql: str
     """The arithmetic of one cell, over the leaf aliases."""
+    aliases: frozenset[str]
+    """The leaves this cell reads, which is not every leaf the plan carries: a reduction
+    written inside the formula reads leaves of its own, inside cells of its own."""
+    has_time: bool
+    """Whether the cells of the formula itself carry a time axis. A reduction over time
+    written inside the formula leaves none, however its own cells read one."""
     conditions: tuple[str, ...]
     """What each ``where`` of the formula keeps, as SQL over the leaf aliases."""
     stored: tuple[StoredLeaf, ...]
     given: tuple[GivenLeaf, ...]
     by_timestep: tuple[TimestepLeaf, ...]
+    reduced: tuple[ReducedLeaf, ...]
     divisors: tuple[DivisorCheck, ...]
     weighting: tuple[float, ...]
     """What a reduction over time counts, one number per timestep."""
@@ -240,10 +294,6 @@ class AggregatePlan:
     """How many times each value counts the hours its timestep stands for: 0 a power, 1 an
     energy, None no time dimension. A sum scales a power by ``weighting`` and leaves an
     energy as it is."""
-
-    @property
-    def has_time(self) -> bool:
-        return bool(self.by_timestep) or any(leaf.is_over_time for leaf in self.stored)
 
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
@@ -281,6 +331,18 @@ class _Built:
     conditions: tuple[str, ...] = ()
     """Each ``where`` condition inside this part of the formula, which leaves a cell of it
     out."""
+
+
+@dataclass(frozen=True)
+class _Reduction:
+    """A reduction before its own cells are added to the plan: the name the statement
+    renders, the axis it removes, the arithmetic of one of its cells, and the conditions
+    that leave one of them out."""
+
+    name: str
+    over: str | None
+    sql: str
+    conditions: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -330,7 +392,7 @@ def _build_plan(
     reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
 ) -> AggregatePlan:
     axes = _MeasureAxes(facts)
-    found = _build_alignment(root, facts, axes)
+    found = _build_alignment(value, facts, axes, root)
     walk = _Walk(facts, axes, found.component_type, list(found.components), found.has_components)
     built = walk.build(value)
     if reduction == "sum" and built.hours not in _SUM_HOURS:
@@ -350,14 +412,15 @@ def _build_plan(
         component_type=walk.component_type,
         timestep_count=facts.timestep_count,
         sql=_build_counted(value, built.sql),
+        aliases=built.aliases,
+        has_time=built.has_time,
         conditions=tuple(walk.conditions),
         stored=tuple(walk.stored),
         given=tuple(walk.given),
         by_timestep=tuple(walk.by_timestep),
+        reduced=tuple(walk.reduced),
         divisors=tuple(walk.divisors),
-        weighting=tuple(
-            float(number) for number in facts.build_snapshot_weighting(built.weighting)
-        ),
+        weighting=_read_weighting(facts, built.weighting),
         weighting_name=built.weighting,
         hours=built.hours,
     )
@@ -400,7 +463,12 @@ class _MeasureAxes:
         return found
 
 
-def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
+def _build_alignment(
+    root: Expression,
+    facts: AggregateFacts,
+    axes: _MeasureAxes,
+    refused: Expression | None = None,
+) -> _Alignment:
     """The component type the answer's rows carry, and the components every reference
     matches, which is the axis the engine's alignment leaves: it keeps each operation to
     the components both its sides hold.
@@ -416,13 +484,14 @@ def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes
     axis = _list_component_axes(root, facts, axes)
     if axis:
         return _Alignment(axis[0][0], _build_shared([names for _, names in axis]), True)
-    named = next(_iterate_one_name_types(root, facts), None)
+    named = next(_iterate_read_types(root), None)
     if named is None:
+        marked = refused if refused is not None else root
         raise _RefusedError(
             UnsupportedPart(
                 "a formula that reads no component answers without reading storage",
-                root.position,
-                root.end,
+                marked.position,
+                marked.end,
             )
         )
     return _Alignment(named, [], False)
@@ -432,9 +501,14 @@ def _list_component_axes(
     root: Expression, facts: AggregateFacts, axes: _MeasureAxes
 ) -> list[tuple[str, Sequence[str]]]:
     """One type and component list for each part of ``root`` that keeps the component
-    dimension, in the order written."""
+    dimension, in the order written.
+
+    A reduction written inside the formula that reduces over the components answers one
+    value for every component around it, so what it reads is left out: narrowing the
+    answer's own axis to it would drop components the formula still answers for.
+    """
     found: list[tuple[str, Sequence[str]]] = []
-    for node in _iterate_nodes(root):
+    for node in _iterate_axis_nodes(root):
         if isinstance(node, Quantity | Selection) and not is_one_name(node.filters):
             found.append((node.component_type, facts.list_matches(node)))
         elif not isinstance(node, Call):
@@ -449,15 +523,40 @@ def _list_component_axes(
     return found
 
 
+def _iterate_axis_nodes(node: Expression) -> Iterator[Expression]:
+    """Every node that keeps the component dimension of ``node``, each parent before its
+    children. The walk stops at a reduction that collapses that dimension."""
+    if _is_collapsing_reduction(node):
+        return
+    yield node
+    match node:
+        case Negation(operand=operand) | LogicalNot(operand=operand):
+            yield from _iterate_axis_nodes(operand)
+        case Operation() | Comparison() | LogicalOperation():
+            yield from _iterate_axis_nodes(node.left)
+            yield from _iterate_axis_nodes(node.right)
+        case Call(arguments=arguments):
+            for argument in arguments:
+                yield from _iterate_axis_nodes(argument)
+
+
+def _is_collapsing_reduction(node: Expression) -> bool:
+    """Whether ``node`` is a reduction written inside the formula that leaves no component
+    dimension, so the formula around it reads one value every component shares."""
+    return isinstance(node, Call) and node.function in INNER_REDUCTIONS and node.over != TIME
+
+
 def _is_built_in(framework: Framework, function: str) -> bool:
     """A built-in is declared but is not a measure: the framework works it out from the
     measures it reads."""
     return find_declared(framework, function) is not None and not is_measure(framework, function)
 
 
-def _iterate_one_name_types(root: Expression, facts: AggregateFacts) -> Iterator[str]:
+def _iterate_read_types(root: Expression) -> Iterator[str]:
+    """The type of each reference the formula reads, which names the rows a plan with no
+    component axis would carry if it had one."""
     for node in _iterate_nodes(root):
-        if isinstance(node, Quantity | Selection) and is_one_name(node.filters):
+        if isinstance(node, Quantity | Selection):
             yield node.component_type
 
 
@@ -475,7 +574,7 @@ def _iterate_nodes(node: Expression) -> Iterator[Expression]:
                 yield from _iterate_nodes(argument)
 
 
-_Leaf = TypeVar("_Leaf", StoredLeaf, GivenLeaf, TimestepLeaf)
+_Leaf = TypeVar("_Leaf", StoredLeaf, GivenLeaf, TimestepLeaf, ReducedLeaf)
 
 
 def _add_once(held: list[_Leaf], leaf: _Leaf) -> str:
@@ -531,6 +630,10 @@ def _build_row(
     )
 
 
+def _read_weighting(facts: AggregateFacts, name: str | None) -> tuple[float, ...]:
+    return tuple(float(number) for number in facts.build_snapshot_weighting(name))
+
+
 def _build_shared(matched: Sequence[Sequence[str]]) -> list[str]:
     """The components every one of ``matched`` holds, in the first one's order."""
     shared = set(matched[0]).intersection(*matched[1:])
@@ -547,6 +650,7 @@ class _Walk:
     stored: list[StoredLeaf] = field(default_factory=list)
     given: list[GivenLeaf] = field(default_factory=list)
     by_timestep: list[TimestepLeaf] = field(default_factory=list)
+    reduced: list[ReducedLeaf] = field(default_factory=list)
     divisors: list[DivisorCheck] = field(default_factory=list)
     conditions: list[str] = field(default_factory=list)
     in_force: list[_InForce] = field(default_factory=list)
@@ -649,20 +753,171 @@ class _Walk:
             return _build_with_sql(built, f"abs({built.sql})")
         if node.function == _WHERE:
             return self._build_where(node)
+        if node.function in INNER_REDUCTIONS:
+            return self._build_reduced(node)
         if is_measure(self.facts.framework, node.function):
             return self._build_measure(node)
         return self._build_built_in(node)
 
+    def _build_reduced(self, node: Call) -> _Built:
+        """A reduction written inside the formula reads cells of its own, over its own
+        component axis, and answers one value for each component, each timestep, or the
+        whole version. The conditions a ``where`` inside it states leave out its own cells
+        alone, so they travel with it and not with the formula around it."""
+        value = node.arguments[0]
+        inner = _build_alignment(value, self.facts, self.axes)
+        built, conditions = self._build_inside(value, inner)
+        self._validate_reduced_sum(node, built)
+        reduction = _Reduction(
+            node.function,
+            node.over,
+            _build_counted(value, built.sql),
+            (*conditions, *_build_counting_conditions(node, value, built.sql)),
+        )
+        return self._add_reduced(reduction, inner, built)
+
+    def _add_reduced(self, reduction: _Reduction, inner: _Alignment, built: _Built) -> _Built:
+        leaf = ReducedLeaf(
+            alias=f"reduced_{len(self.reduced)}",
+            reduction=reduction.name,
+            over=reduction.over,
+            sql=reduction.sql,
+            conditions=reduction.conditions,
+            aliases=built.aliases,
+            components=tuple(inner.components),
+            has_components=inner.has_components,
+            has_time=built.has_time,
+            weighting=_read_weighting(self.facts, built.weighting),
+            hours=built.hours,
+        )
+        alias = _add_once(self.reduced, leaf)
+        if reduction.over == COMPONENTS:
+            return _Built(
+                alias,
+                built.hours,
+                built.weighting,
+                has_time=True,
+                aliases=frozenset({alias}),
+            )
+        return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
+
+    def _build_inside(self, value: Expression, inner: _Alignment) -> tuple[_Built, tuple[str, ...]]:
+        """``value`` built over ``inner``'s own component axis, with the conditions it
+        states. The leaves stay in the plan's one list, so two reductions that read the
+        same value read one leaf."""
+        held = self.component_type, self.components, self.has_components, self.conditions
+        self.component_type = inner.component_type
+        self.components = inner.components
+        self.has_components = inner.has_components
+        self.conditions = []
+        try:
+            return self.build(value), tuple(self.conditions)
+        finally:
+            self.component_type, self.components, self.has_components, self.conditions = held
+
+    def _validate_reduced_sum(self, node: Call, built: _Built) -> None:
+        if node.function == "sum" and node.over != COMPONENTS and built.hours not in _SUM_HOURS:
+            raise _RefusedError(
+                UnsupportedPart(
+                    f"a sum of a value counting its hours {built.hours} times is neither a "
+                    "power nor an energy",
+                    node.position,
+                    node.end,
+                )
+            )
+
+    def _read_energy_weighting(self) -> str | None:
+        return self.facts.energy_weighting_name
+
     def _build_built_in(self, node: Call) -> _Built:
         """A built-in is worked out from other values, so the plan reads its own formula
         with the call's selection in place of each ``{components}``."""
-        built_in = self.facts.framework.find_built_in(node.function)
-        assert built_in is not None, "the gate refuses a built-in the core works out itself"
+        formula = find_formula(self.facts.framework, node.function)
+        assert formula is not None, "the gate refuses a call of anything else"
+        if formula.is_generic:
+            return self._build_generic(formula.name, node)
         (expansion,) = list_built_in_expansions(self.facts.framework, node)
         built = self.build(expansion)
-        if not built_in.is_energy or not built.has_time:
+        if not formula.is_energy or not built.has_time:
             return built
         return self._build_energy(built)
+
+    def _build_generic(self, name: str, node: Call) -> _Built:
+        """A generic built-in is a quotient the core works out rather than the language: a
+        zero divisor is a gap, and so is a component that holds no number of a measure it
+        reads, where the language refuses the first and reads the second as 0."""
+        selection = next(iter(node.arguments), None)
+        assert selection is None or isinstance(selection, Selection)
+        if selection is not None and is_one_name(selection.filters):
+            return self._build_one_name_generic(name, selection, node)
+        if name == CAPACITY_FACTOR:
+            dividend = self._build_measure_total(SUPPLY, selection, node)
+            divisor = self._build_supplied_capacity(selection, node)
+        else:
+            dividend = self._build_measure_total(REVENUE, selection, node)
+            divisor = self._build_measure_total(SUPPLY, selection, node)
+        return self._build_generic_ratio(dividend, divisor)
+
+    def _build_one_name_generic(self, name: str, selection: Selection, node: Call) -> _Built:
+        """A generic built-in of one named component answers one number that every
+        component of the answer reads, as a measure of one named component does."""
+        supplied = self._read_measure_total(SUPPLY, selection)
+        if name == CAPACITY_FACTOR:
+            divided = _calculate_generic(supplied, self._read_supplied_capacity(selection))
+        else:
+            divided = _calculate_generic(self._read_measure_total(REVENUE, selection), supplied)
+        return self._build_given_number(divided, node)
+
+    def _read_measure_total(self, name: str, selection: Selection) -> float | None:
+        """One named component's measure added up over the horizon, None where that
+        component holds no number of it."""
+        cells = self._read_one_name_cells(name, selection)
+        if cells is None or not cells.is_held[0].any():
+            return None
+        return float(cells.values[0][cells.is_held[0]].sum())
+
+    def _read_supplied_capacity(self, selection: Selection) -> float | None:
+        cells = self._read_one_name_cells(OPTIMAL_CAPACITY, selection)
+        if cells is None or not cells.is_held[0][0]:
+            return None
+        return float(cells.values[0][0]) * self._calculate_total_timestep_weight()
+
+    def _read_one_name_cells(self, name: str, selection: Selection) -> Cells | None:
+        """The one row the selection names, None where no component holds that name."""
+        measure = self.facts.framework.find_measure(name)
+        assert measure is not None, "the gate refuses a generic built-in no framework feeds"
+        cells = self.facts.read_measure(measure, selection)
+        return None if len(cells.values) != 1 else cells
+
+    def _build_measure_total(self, name: str, selection: Selection | None, node: Call) -> _Built:
+        """One measure added up over the horizon, a component that holds no number of it a
+        gap."""
+        call = _build_measure_call(name, selection, node)
+        inner = _build_alignment(call, self.facts, self.axes)
+        built, conditions = self._build_inside(call, inner)
+        return self._add_reduced(
+            _Reduction(MEASURE_TOTAL, TIME, built.sql, conditions), inner, built
+        )
+
+    def _build_supplied_capacity(self, selection: Selection | None, node: Call) -> _Built:
+        """What the optimal capacity could supply over the whole horizon."""
+        capacity = self._build_measure(_build_measure_call(OPTIMAL_CAPACITY, selection, node))
+        weight = self._encode_number(self._calculate_total_timestep_weight())
+        return _build_with_sql(capacity, f"({capacity.sql} * {weight})")
+
+    def _build_generic_ratio(self, dividend: _Built, divisor: _Built) -> _Built:
+        """A zero divisor leaves the cell out, where a quotient in the language refuses
+        the formula."""
+        held = f"({divisor.sql}) <> 0"
+        self.conditions.append(held)
+        return _Built(
+            f"({dividend.sql} / nullif({divisor.sql}, 0))",
+            None,
+            None,
+            has_time=False,
+            aliases=dividend.aliases | divisor.aliases,
+            conditions=_build_joined_conditions(dividend.conditions, divisor.conditions, (held,)),
+        )
 
     def _build_energy(self, built: _Built) -> _Built:
         """An energy built-in answers a power in each timestep, so it counts the hours its
@@ -879,9 +1134,6 @@ class _Walk:
             for value, held in zip(values[:, 0], is_held[:, 0], strict=True)
         )
 
-    def _read_energy_weighting(self) -> str | None:
-        return self.facts.energy_weighting_name
-
     def _encode_number(self, value: float) -> str:
         # DuckDB reads a decimal literal as DECIMAL and casts that to DOUBLE, which moves
         # the last bit: 0.9279221811391891 reads back as 0.9279221811391892. A cast from a
@@ -930,6 +1182,29 @@ def _build_combined_weighting(left: str | None, right: str | None) -> str | None
     if left is None or right == OBJECTIVE_WEIGHTING:
         return right
     return left
+
+
+def _calculate_generic(dividend: float | None, divisor: float | None) -> float | None:
+    """None where a generic built-in answers a gap: a value it reads is absent, or the
+    divisor is zero."""
+    if dividend is None or divisor is None or divisor == 0:
+        return None
+    return dividend / divisor
+
+
+def _build_measure_call(name: str, selection: Selection | None, node: Call) -> Call:
+    """The measure call a generic built-in reads, marked where the built-in's own call
+    stands, because the text the user wrote holds no formula."""
+    arguments = () if selection is None else (selection,)
+    return Call(name, arguments, node.position, end=node.end)
+
+
+def _build_counting_conditions(node: Call, value: Expression, sql: str) -> tuple[str, ...]:
+    """A count of a condition counts only the cells the condition holds for: the engine
+    narrows those cells away before it counts them."""
+    if node.function != _COUNT or not isinstance(value, Comparison | LogicalOperation | LogicalNot):
+        return ()
+    return (sql,)
 
 
 def _build_counted(node: Expression, sql: str) -> str:
