@@ -465,16 +465,19 @@ function ChartFiltersRow({
 	);
 }
 
-function ChartFiltersOperator({
+export function ChartFiltersOperator({
 	label,
 	kind,
 	operator,
+	blank = false,
 	disabled,
 	onChange,
 }: {
 	label: string;
 	kind: "text" | "number";
 	operator: FilterConditionOperator;
+	/** Also offers Blank and Not blank, as `in` and `not in` no value. */
+	blank?: boolean;
 	disabled: boolean;
 	onChange: (operator: FilterConditionOperator) => void;
 }) {
@@ -501,6 +504,12 @@ function ChartFiltersOperator({
 					{ value: ">=", label: t`Greater than or equal to`, aside: "≥" },
 					{ value: "<", label: t`Less than`, aside: "<" },
 					{ value: "<=", label: t`Less than or equal to`, aside: "≤" },
+					...(blank
+						? [
+								{ value: "in" as const, label: t`Blank`, aside: "" },
+								{ value: "not in" as const, label: t`Not blank`, aside: "" },
+							]
+						: []),
 				];
 	const current = choices.find(({ value }) => value === operator);
 	return (

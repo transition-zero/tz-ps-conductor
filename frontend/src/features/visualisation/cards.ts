@@ -7,12 +7,19 @@ import type {
 	ChartCardCols,
 	ComponentTypeDescription,
 	FilterCondition,
+	Formula,
 	MetricCard,
 	RunFact,
 	TableCard,
+	TableRowCondition,
+	TableRowConditionOperator,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { ChartWindow } from "@/components/chart";
+import type {
+	DataGridColumnFilter,
+	DataGridFilters,
+} from "@/components/data-grid";
 import { NO_FILTER } from "@/features/visualisation/constants";
 import {
 	type ChartSettings,
@@ -382,9 +389,13 @@ export function withColumns(
 	const sorted =
 		card.sort?.column != null ? card.columns[card.sort.column] : undefined;
 	const at = sorted ? columns.indexOf(sorted) : -1;
+	const kept = new Set(columns.map(({ id }) => id));
 	return {
 		...card,
 		columns,
+		row_filter: (card.row_filter ?? []).filter(({ column }) =>
+			kept.has(column),
+		),
 		sort:
 			columns.length === 0
 				? null
@@ -415,4 +426,230 @@ export function tableTitle(
 	return count === 0
 		? i18n._(msg`${name} by ${rows}`)
 		: i18n._(msg`${name} and ${count} more by ${rows}`);
+}
+
+// The options a table's grid offers in a column's filter: those a condition can hold.
+export const ROWS_FILTER_OPTIONS = ["equals", "notEqual", "blank", "notBlank"];
+export const VALUE_FILTER_OPTIONS = [
+	"equals",
+	"notEqual",
+	"greaterThan",
+	"greaterThanOrEqual",
+	"lessThan",
+	"lessThanOrEqual",
+	"inRange",
+	"blank",
+	"notBlank",
+];
+
+/** The id of a table grid's rows column. */
+export const ROWS_COLUMN = "group";
+
+const COMPARED: Readonly<Record<string, TableRowConditionOperator>> = {
+	equals: "=",
+	notEqual: "!=",
+	greaterThan: ">",
+	greaterThanOrEqual: ">=",
+	lessThan: "<",
+	lessThanOrEqual: "<=",
+};
+
+const asNumber = (text: string | null | undefined) =>
+	text == null ? Number.NaN : Number(text.replaceAll(",", ""));
+
+// One column's conditions as the grid's one filter, or undefined where they need more.
+function numberFilter(
+	conditions: readonly TableRowCondition[],
+): DataGridColumnFilter | undefined {
+	const [first, second, ...more] = conditions;
+	if (first === undefined || more.length > 0) return undefined;
+	if (second === undefined) {
+		const [value, ...others] = first.values;
+		if (others.length > 0) return undefined;
+		if (value === null)
+			return first.operator === "in"
+				? { filterType: "number", type: "blank" }
+				: first.operator === "not in"
+					? { filterType: "number", type: "notBlank" }
+					: undefined;
+		const type = Object.keys(COMPARED).find(
+			(key) => COMPARED[key] === first.operator,
+		);
+		return type === undefined || Number.isNaN(asNumber(value))
+			? undefined
+			: { filterType: "number", type, filter: asNumber(value) };
+	}
+	const low = [first, second].find(({ operator }) => operator === ">=");
+	const high = [first, second].find(({ operator }) => operator === "<=");
+	if (!low || !high) return undefined;
+	const from = asNumber(low.values[0]);
+	const to = asNumber(high.values[0]);
+	return Number.isNaN(from) || Number.isNaN(to)
+		? undefined
+		: { filterType: "number", type: "inRange", filter: from, filterTo: to };
+}
+
+// A condition on the rows' key as the grid's text filter, or undefined where it needs more.
+function rowsFilter(
+	condition: FilterCondition,
+): DataGridColumnFilter | undefined {
+	const [value, ...others] = condition.values;
+	if (value === undefined || others.length > 0) return undefined;
+	if (condition.operator === "in")
+		return value === null
+			? { filterType: "text", type: "blank" }
+			: { filterType: "text", type: "equals", filter: value };
+	if (condition.operator === "not in")
+		return value === null
+			? { filterType: "text", type: "notBlank" }
+			: { filterType: "text", type: "notEqual", filter: value };
+	return undefined;
+}
+
+const onColumn = (card: TableCard, column: string) =>
+	(card.row_filter ?? []).filter((condition) => condition.column === column);
+
+const onRows = (card: TableCard) =>
+	(card.filter?.conditions ?? []).filter(({ key }) => key === card.group_by);
+
+/**
+ * A table's filters as its grid shows them: a condition on the rows' key in its rows
+ * column, and each value column's conditions in its own. What one filter cannot show is
+ * left to the Filters tab.
+ */
+export function tableGridFilters(card: TableCard): DataGridFilters {
+	const filters: DataGridFilters = {};
+	const [rows, ...more] = onRows(card);
+	const shown = rows && more.length === 0 ? rowsFilter(rows) : undefined;
+	if (shown) filters[ROWS_COLUMN] = shown;
+	for (const { id } of card.columns) {
+		const filter = numberFilter(onColumn(card, id));
+		if (filter) filters[id] = filter;
+	}
+	return filters;
+}
+
+function rowsCondition(
+	key: string,
+	{ type, filter }: DataGridColumnFilter,
+): FilterCondition | undefined {
+	const value = filter == null || filter === "" ? undefined : String(filter);
+	if (type === "blank") return { key, operator: "in", values: [null] };
+	if (type === "notBlank") return { key, operator: "not in", values: [null] };
+	if (value === undefined) return undefined;
+	if (type === "equals") return { key, operator: "in", values: [value] };
+	if (type === "notEqual") return { key, operator: "not in", values: [value] };
+	return undefined;
+}
+
+function columnConditions(
+	column: string,
+	{ type, filter, filterTo }: DataGridColumnFilter,
+): TableRowCondition[] {
+	const value = (number: string | number | null | undefined) =>
+		number == null || number === "" ? undefined : String(number);
+	if (type === "blank") return [{ column, operator: "in", values: [null] }];
+	if (type === "notBlank")
+		return [{ column, operator: "not in", values: [null] }];
+	const from = value(filter);
+	if (from === undefined) return [];
+	if (type === "inRange") {
+		const to = value(filterTo);
+		return to === undefined
+			? []
+			: [
+					{ column, operator: ">=", values: [from] },
+					{ column, operator: "<=", values: [to] },
+				];
+	}
+	const operator = type ? COMPARED[type] : undefined;
+	return operator ? [{ column, operator, values: [from] }] : [];
+}
+
+/**
+ * The table with its grid's filters written to it: the rows column's to `filter`, as a
+ * condition on the rows' key the server narrows by, and each value column's to
+ * `row_filter`. Conditions the grid could not show stay as they were.
+ */
+export function withGridFilters(
+	card: TableCard,
+	filters: DataGridFilters,
+): TableCard {
+	const held = onRows(card);
+	const [rows, ...more] = held;
+	const showable =
+		rows === undefined || (more.length === 0 && rowsFilter(rows) !== undefined);
+	const set = filters[ROWS_COLUMN];
+	const fromGrid = set && rowsCondition(card.group_by, set);
+	const all = card.filter?.conditions ?? [];
+	const first = all.findIndex(({ key }) => key === card.group_by);
+	// The grid's condition takes the place of those on the rows' key, which it showed.
+	const conditions =
+		!showable && !fromGrid
+			? all
+			: all.flatMap((condition, at) =>
+					condition.key !== card.group_by
+						? [condition]
+						: at === first && fromGrid
+							? [fromGrid]
+							: [],
+				);
+	if (fromGrid && first < 0) conditions.push(fromGrid);
+	return {
+		...card,
+		filter:
+			conditions.length === 0
+				? null
+				: {
+						component_type: card.component_type,
+						match: card.filter?.match ?? "all",
+						conditions,
+					},
+		row_filter: card.columns.flatMap(({ id }) => {
+			const filter = filters[id];
+			if (filter) return columnConditions(id, filter);
+			const own = onColumn(card, id);
+			return own.length === 0 || numberFilter(own) ? [] : own;
+		}),
+	};
+}
+
+/**
+ * Whether a row's values, one per column in order, meet every condition. A condition
+ * with no value yet is not applied.
+ */
+export function keepsRow(
+	conditions: readonly TableRowCondition[],
+	columns: readonly Formula[],
+	values: readonly (number | null)[],
+): boolean {
+	return conditions.every(({ column, operator, values: wanted }) => {
+		const at = columns.findIndex(({ id }) => id === column);
+		if (at < 0) return true;
+		const value = values[at] ?? null;
+		if (wanted.length === 0) return true;
+		const listed = () =>
+			wanted.some((each) =>
+				each === null ? value === null : value === asNumber(each),
+			);
+		if (operator === "in") return listed();
+		if (operator === "not in") return !listed();
+		const bound = asNumber(wanted[0]);
+		if (Number.isNaN(bound)) return true;
+		if (value === null) return false;
+		switch (operator) {
+			case "=":
+				return value === bound;
+			case "!=":
+				return value !== bound;
+			case ">":
+				return value > bound;
+			case ">=":
+				return value >= bound;
+			case "<":
+				return value < bound;
+			default:
+				return value <= bound;
+		}
+	});
 }

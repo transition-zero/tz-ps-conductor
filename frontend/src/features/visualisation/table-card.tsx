@@ -35,9 +35,14 @@ import { typeLabel, typePlural } from "@/features/networks/utils";
 import type { CardSearch } from "@/features/shell/tab-links";
 import {
 	formulaSettings,
+	keepsRow,
+	ROWS_FILTER_OPTIONS,
+	tableGridFilters,
 	tableQuery,
 	tableTitle,
+	VALUE_FILTER_OPTIONS,
 	withColumns,
+	withGridFilters,
 } from "@/features/visualisation/cards";
 import { ChartCardExport } from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
@@ -135,6 +140,17 @@ export function TableCard({
 	const query = useQuery({
 		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
 		enabled: near && body !== undefined,
+		// A filter set in the grid asks again; the grid stays, with its filter open. An
+		// answer for other columns would put its values under the wrong headers.
+		placeholderData: (previous) =>
+			previous &&
+			JSON.stringify(
+				previous.columns.length > 0
+					? previous.columns.map(({ expression }) => expression)
+					: [previous.expression],
+			) === JSON.stringify(card.columns.map(({ expression }) => expression))
+				? previous
+				: undefined,
 	});
 	const answer = query.data;
 	const type = catalogue.types.find(
@@ -193,11 +209,14 @@ export function TableCard({
 					: undefined,
 			values: values.map((column) => column[at] ?? null),
 		}));
+		const kept = made.filter((row) =>
+			keepsRow(card.row_filter ?? [], card.columns, row.values),
+		);
 		const sort = card.sort;
-		if (!sort) return made;
+		if (!sort) return kept;
 		const sign = sort.descending ? -1 : 1;
 		const column = sort.column;
-		return made.sort(
+		return kept.sort(
 			(a, b) =>
 				sign *
 				(column === null
@@ -208,7 +227,9 @@ export function TableCard({
 							sort.descending,
 						)),
 		);
-	}, [answer, card.columns, card.sort, carriers, i18n]);
+	}, [answer, card.columns, card.sort, card.row_filter, carriers, i18n]);
+	const gridFilters = useMemo(() => tableGridFilters(card), [card]);
+	const filtered = Object.keys(gridFilters).length > 0;
 	const totalLabel = t`Total`;
 	const total = useMemo(
 		(): TableRow[] =>
@@ -236,6 +257,9 @@ export function TableCard({
 				lockPosition: "left",
 				suppressMovable: true,
 				filter: "text",
+				filterOptions: ROWS_FILTER_OPTIONS,
+				// The server narrows by the rows' key, so the grid compares the key.
+				filterValueGetter: ({ data }) => (data?.empty ? null : data?.id),
 				cellClass: "font-medium",
 				sortingOrder: ["asc", "desc"],
 				comparator: (_a, _b, rowA, rowB, descending) =>
@@ -278,6 +302,7 @@ export function TableCard({
 					minWidth: headerWidth(headerName, beside),
 					lockPinned: true,
 					filter: "number",
+					filterOptions: VALUE_FILTER_OPTIONS,
 					sortingOrder: ["desc", "asc"],
 					comparator: (a, b, _rowA, _rowB, descending) =>
 						ordered(a, b, descending),
@@ -365,7 +390,7 @@ export function TableCard({
 				<Skeleton className="h-full min-h-20 w-full bg-foreground/8" />
 			</div>
 		);
-	else if (rows.length === 0)
+	else if (rows.length === 0 && !filtered)
 		content = (
 			<ChartCardState
 				title={
@@ -387,6 +412,9 @@ export function TableCard({
 				columns={columns}
 				rows={rows}
 				pinnedBottomRows={total}
+				filters={gridFilters}
+				onFiltersChange={(filters) => onChange(withGridFilters(card, filters))}
+				noRows={t`No ${typeNoun} match these filters`}
 				rowId={({ id }) => id}
 				sortOnClient
 				rowClasses={{ "**:font-semibold": ({ id }) => id === TOTAL }}

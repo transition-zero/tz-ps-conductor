@@ -5,8 +5,9 @@ import type {
 	Formula,
 	Network,
 	TableCard,
+	TableRowCondition,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ColumnChecklist } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
@@ -15,7 +16,10 @@ import {
 	storedFilter,
 	withColumns,
 } from "@/features/visualisation/cards";
-import { ChartFilters } from "@/features/visualisation/chart-filters";
+import {
+	ChartFilters,
+	ChartFiltersOperator,
+} from "@/features/visualisation/chart-filters";
 import {
 	type CustomiseCatalogue,
 	CustomiseFormula,
@@ -36,14 +40,23 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import {
 	ArrowDownUp,
 	Blocks,
+	ChevronDownIcon,
 	Columns3,
 	GripVerticalIcon,
 	PlusIcon,
 	Rows3,
 	XIcon,
 } from "@/ui/icons";
+import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Switch } from "@/ui/switch";
@@ -410,6 +423,11 @@ export function TableSettings({
 									})
 								}
 							/>
+							<TableSettingsColumnFilters
+								card={card}
+								readOnly={readOnly}
+								onChange={onChange}
+							/>
 						</ScrollArea>
 					</TabsContent>
 					<TabsContent value="chart" className="min-h-0">
@@ -479,5 +497,177 @@ function TableSettingsColumn({
 				<XIcon />
 			</Button>
 		</li>
+	);
+}
+
+// What a value's box takes as typed: digits, commas, one decimal point, a leading minus.
+const TYPED = /^-?[\d,]*\.?\d*$/;
+
+function TableSettingsColumnFilters({
+	card,
+	readOnly,
+	onChange,
+}: {
+	card: TableCard;
+	readOnly: boolean;
+	onChange: (card: TableCard) => void;
+}) {
+	const { t } = useLingui();
+	const id = useId();
+	const conditions = card.row_filter ?? [];
+	const set = (row_filter: TableRowCondition[]) =>
+		onChange({ ...card, row_filter });
+	const [first] = card.columns;
+	// Conditions carry no id, so each row holds one of its own while it stays.
+	const ids = useRef<string[]>([]);
+	while (ids.current.length < conditions.length)
+		ids.current.push(crypto.randomUUID());
+	const rows = conditions.map((condition, at) => ({
+		key: ids.current[at] ?? String(at),
+		condition,
+		at,
+	}));
+	return (
+		<section
+			aria-labelledby={`${id}-heading`}
+			className="flex flex-col gap-3 border-t p-4"
+		>
+			<div className="flex flex-col gap-0.5">
+				<h3 id={`${id}-heading`} className="font-medium text-sm">
+					{t`Column values`}
+				</h3>
+				<p className="text-muted-foreground text-xs">
+					{t`Keeps the rows whose values meet every condition.`}
+				</p>
+			</div>
+			{rows.map(({ key, condition, at }) => (
+				<TableSettingsColumnFilter
+					key={key}
+					card={card}
+					condition={condition}
+					position={at + 1}
+					readOnly={readOnly}
+					onChange={(change) =>
+						set(
+							conditions.map((each, other) =>
+								other === at ? { ...each, ...change } : each,
+							),
+						)
+					}
+					onRemove={() => {
+						ids.current.splice(at, 1);
+						set(conditions.filter((_, other) => other !== at));
+					}}
+				/>
+			))}
+			<Button
+				variant="outline"
+				size="sm"
+				className="self-start border-dashed"
+				disabled={readOnly || first === undefined}
+				onClick={() =>
+					first &&
+					set([...conditions, { column: first.id, operator: ">", values: [] }])
+				}
+			>
+				<PlusIcon />
+				{t`Add a column filter`}
+			</Button>
+		</section>
+	);
+}
+
+function TableSettingsColumnFilter({
+	card,
+	condition,
+	position,
+	readOnly,
+	onChange,
+	onRemove,
+}: {
+	card: TableCard;
+	condition: TableRowCondition;
+	position: number;
+	readOnly: boolean;
+	onChange: (change: Partial<TableRowCondition>) => void;
+	onRemove: () => void;
+}) {
+	const { t, i18n } = useLingui();
+	const column = card.columns.find(({ id }) => id === condition.column);
+	const name = column ? nameOf(i18n, column) : condition.column;
+	const blank = condition.operator === "in" || condition.operator === "not in";
+	return (
+		<fieldset
+			aria-label={t`Column filter ${position}`}
+			className="flex min-w-0 items-center gap-2 rounded-lg border p-2"
+		>
+			<DropdownMenu>
+				<DropdownMenuTrigger
+					disabled={readOnly}
+					aria-label={t`${name} column`}
+					render={
+						<Button
+							variant="outline"
+							className="min-w-0 flex-1 justify-between font-normal"
+						/>
+					}
+				>
+					<span className="truncate">{name}</span>
+					<ChevronDownIcon className="text-muted-foreground" />
+				</DropdownMenuTrigger>
+				<DropdownMenuContent align="start">
+					<DropdownMenuRadioGroup
+						value={condition.column}
+						onValueChange={(next) => onChange({ column: String(next) })}
+					>
+						{card.columns.map((formula) => (
+							<DropdownMenuRadioItem key={formula.id} value={formula.id}>
+								{nameOf(i18n, formula)}
+							</DropdownMenuRadioItem>
+						))}
+					</DropdownMenuRadioGroup>
+				</DropdownMenuContent>
+			</DropdownMenu>
+			<ChartFiltersOperator
+				label={name}
+				kind="number"
+				blank
+				operator={condition.operator}
+				disabled={readOnly}
+				onChange={(operator) =>
+					onChange({
+						operator,
+						values:
+							operator === "in" || operator === "not in"
+								? [null]
+								: blank
+									? []
+									: condition.values,
+					})
+				}
+			/>
+			{!blank && (
+				<Input
+					aria-label={t`${name} value`}
+					inputMode="decimal"
+					className="w-24"
+					disabled={readOnly}
+					value={condition.values[0] ?? ""}
+					onChange={(event) => {
+						const next = event.target.value;
+						if (TYPED.test(next)) onChange({ values: next ? [next] : [] });
+					}}
+				/>
+			)}
+			<Button
+				variant="ghost"
+				size="icon-sm"
+				aria-label={t`Remove the ${name} column filter`}
+				disabled={readOnly}
+				onClick={onRemove}
+			>
+				<XIcon />
+			</Button>
+		</fieldset>
 	);
 }
