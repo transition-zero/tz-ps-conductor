@@ -12,7 +12,9 @@ import numpy as np
 import pytest
 from tz_ps_expression_sql import (
     ANSWER_COLUMN,
+    GROUP_COLUMN,
     HELD_COLUMN,
+    TIMESTEP_COLUMN,
     AggregatePlan,
     UnsupportedPart,
     build_aggregate_plan,
@@ -34,6 +36,9 @@ GENERATORS = ("g0", "g1", "g2", "g3")
 
 CARRIER_BY_GENERATOR = {"g0": "gas", "g1": "coal", "g2": "wind", "g3": "wind"}
 
+# g3 names no bus, so a step from it reaches nothing and every cell of it is a gap.
+BUS_BY_GENERATOR = {"g0": "north", "g1": "south", "g2": "north"}
+
 TIMESTEPS = 4
 
 ENERGY_WEIGHTING = "generators"
@@ -50,12 +55,14 @@ FACTS = {
     "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
     "Generator.efficiency": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.capital_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.marginal_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.carrier": AttributeFacts(AttributeKind.INPUT, False, "Carrier"),
     "Carrier.co2_emissions": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
     "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
+    "Link.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
 }
 
 # g1 holds no p series, g3 holds no efficiency and no p_nom_opt: each is a gap.
@@ -64,6 +71,8 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g2", "p"): [0.0, 20.0, 7.5, 1.0],
     ("Generator", "g3", "p"): [4.0, 4.0, 4.0, 4.0],
     ("Bus", "north", "marginal_price"): [30.0, 45.0, 0.0, 60.0],
+    ("Bus", "south", "marginal_price"): [10.0, 20.0, 30.0, 40.0],
+    ("Link", "g0", "p"): [2.0, 3.0, 4.0, 5.0],
     ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
     ("Generator", "g1", "p_max_pu"): [math.nan, math.nan, math.nan, math.nan],
     ("Generator", "g2", "p_max_pu"): [0.25, 0.5, 1.0, 1.0],
@@ -84,9 +93,15 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Generator", "g3", "p_nom_opt"): math.inf,
     ("Generator", "g1", "p_max_pu"): 0.6,
     ("Generator", "g3", "p_max_pu"): 0.8,
+    # capital_cost repeats the two numbers above, so the value every component of
+    # p_max_pu falls back to and this value read on its own hold the same numbers.
+    ("Generator", "g1", "capital_cost"): 0.6,
+    ("Generator", "g3", "capital_cost"): 0.8,
     ("Generator", "g0", "efficiency"): 0.4,
     ("Generator", "g1", "efficiency"): 0.0,
     ("Generator", "g2", "efficiency"): 1.0,
+    ("Link", "g0", "p_nom"): 7.0,
+    ("Link", "line", "p_nom"): 11.0,
     ("Generator", "g0", "p_nom"): 100.0,
     ("Generator", "g1", "p_nom"): 50.0,
     ("Generator", "g0", "p_nom_opt"): 80.0,
@@ -136,18 +151,24 @@ class ConformanceSource:
         return True
 
     def list_matches(self, reference: Quantity | Selection) -> list[str]:
-        if reference.component_type == "Carrier":
-            return sorted(set(CARRIER_BY_GENERATOR.values()))
-        if reference.component_type == "Link":
-            return ["line"]
-        if reference.component_type == "Bus":
-            return ["north"]
-        named = next((held for held in reference.filters if held.key == "name"), None)
+        held = self._list_names(reference.component_type)
+        named = next((found for found in reference.filters if found.key == "name"), None)
         if named is not None:
-            return [name for name in GENERATORS if name in named.values]
-        carrier = next((held for held in reference.filters if held.key == "carrier"), None)
+            return [name for name in held if name in named.values]
+        carrier = next((found for found in reference.filters if found.key == "carrier"), None)
         if carrier is not None:
-            return [name for name in GENERATORS if CARRIER_BY_GENERATOR[name] in carrier.values]
+            return [name for name in held if CARRIER_BY_GENERATOR.get(name) in carrier.values]
+        return held
+
+    def _list_names(self, component_type: str) -> list[str]:
+        if component_type == "Carrier":
+            return sorted(set(CARRIER_BY_GENERATOR.values()))
+        if component_type == "Link":
+            # One link shares a generator's name, which is the only pairing the engine makes
+            # across two component types.
+            return ["g0", "line"]
+        if component_type == "Bus":
+            return ["north", "south"]
         return list(GENERATORS)
 
     @property
@@ -201,10 +222,22 @@ class ConformanceSource:
     def read_references(
         self, component_type: str, attribute: str, names: Sequence[str]
     ) -> list[str | None]:
-        return [CARRIER_BY_GENERATOR.get(name) for name in names]
+        held = BUS_BY_GENERATOR if attribute == "bus" else CARRIER_BY_GENERATOR
+        return [held.get(name) for name in names]
+
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        return [("Generator", name) for name in self._list_holders(measure)]
+
+    def _list_holders(self, measure: Measure) -> list[str]:
+        """Only a component the version holds a row of the measure for, as a run values
+        read with no selection answers."""
+        held = MEASURES_OVER_TIME if measure.is_over_time else MEASURE_TOTALS
+        return [name for measure_name, name in held if measure_name == measure.name]
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        names = self.list_matches(selection) if selection is not None else list(GENERATORS)
+        names = (
+            self.list_matches(selection) if selection is not None else self._list_holders(measure)
+        )
         width = TIMESTEPS if measure.is_over_time else 1
         values = np.zeros((len(names), width))
         is_held = np.zeros((len(names), width), dtype=np.bool_)
@@ -305,18 +338,24 @@ class BothPaths:
         NaN for a NULL: a formula can answer a NaN of its own, and the two must not look
         alike here.
         """
+
         plan = build_aggregate_plan(parse_derived_value(text), self.source)
         assert not isinstance(plan, UnsupportedPart), plan
+        ((_, _, value, is_held),) = self.read_rows(plan)
+        return (float(value) if is_held and value is not None else None), bool(is_held)
+
+    def read_rows(self, plan: AggregatePlan) -> list[tuple[Any, ...]]:
+        """Each row the statement answers, less its divisor columns. Raises
+        DivisionByZeroError where a cell the statement aggregated divided by zero, as the
+        engine does, so the two refusals compare."""
         statement = build_aggregate_statement(plan)
-        (row,) = self.connection.execute(statement.sql, list(statement.parameters)).fetchall()
-        columns = [ANSWER_COLUMN, HELD_COLUMN, *statement.divisor_columns]
-        answered = dict(zip(columns, row, strict=True))
-        for divisor in plan.divisors:
-            if bool(answered[divisor.alias]):
+        found = self.connection.execute(statement.sql, list(statement.parameters)).fetchall()
+        columns = [GROUP_COLUMN, TIMESTEP_COLUMN, ANSWER_COLUMN, HELD_COLUMN]
+        for position, alias in enumerate(statement.divisor_columns, start=len(columns)):
+            if any(bool(row[position]) for row in found):
+                divisor = next(held for held in plan.divisors if held.alias == alias)
                 raise DivisionByZeroError(divisor.position, divisor.end)
-        is_held = bool(answered[HELD_COLUMN])
-        value = answered[ANSWER_COLUMN]
-        return (float(value) if is_held and value is not None else None), is_held
+        return [tuple(row[: len(columns)]) for row in found]
 
     def validate_same_answer(self, text: str) -> None:
         """Raises AssertionError where the two paths disagree about ``text``."""
@@ -385,6 +424,22 @@ def _validate_same_answer_without_an_energy_weighting(
     connection: duckdb.DuckDBPyConnection,
 ) -> Callable[[str], None]:
     return BothPaths(_NamelessEnergySource(), connection).validate_same_answer
+
+
+class _UnsolvedObjectiveSource(ConformanceSource):
+    """A version that holds no objective, which makes every cell of a formula reading one a
+    gap."""
+
+    @property
+    def objective(self) -> float | None:
+        return None
+
+
+@pytest.fixture(name="validate_same_answer_without_an_objective")
+def _validate_same_answer_without_an_objective(
+    connection: duckdb.DuckDBPyConnection,
+) -> Callable[[str], None]:
+    return BothPaths(_UnsolvedObjectiveSource(), connection).validate_same_answer
 
 
 class _UnweightedSource(ConformanceSource):

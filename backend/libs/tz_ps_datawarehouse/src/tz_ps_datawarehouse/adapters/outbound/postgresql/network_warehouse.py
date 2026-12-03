@@ -605,7 +605,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         )
         await self._validate_still_held(key, rows.found)
         validate_no_zero_divisor(plan, answer)
-        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
+        return ExpressionAggregate(rows.build_record(key), answer.cells)
 
     async def write_output_series(
         self,

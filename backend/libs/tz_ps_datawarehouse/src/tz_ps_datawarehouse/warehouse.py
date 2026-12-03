@@ -87,17 +87,36 @@ def as_finite_aggregate(value: float | None) -> float | None:
 
 
 @dataclass(frozen=True)
-class ExpressionAggregate:
-    """One formula worked out where the version keeps its values.
+class AggregateCell:
+    """One number a plan answered.
+
+    ``group`` and ``timestep`` are both None for a plan that states its own reduction,
+    which answers one number for the whole formula. A grouped plan names the group the
+    number belongs to, and the timestep where the formula varies over time.
 
     ``value`` is None where the formula held no cell, which a ``max`` of nothing does and a
     ``sum`` of nothing does not: a sum holds its answer whatever it summed, so it answers
     ``0.0``. ``is_held`` says which of the two happened.
     """
 
-    record: NetworkRecord
+    group: int | None
+    timestep: int | None
     value: float | None
     is_held: bool
+
+
+@dataclass(frozen=True)
+class ExpressionAggregate:
+    """One formula worked out where the version keeps its values.
+
+    A plan that states its own reduction answers exactly one cell. A grouped plan answers
+    one cell for each group that holds a number, and for each timestep where the formula
+    varies over time; a group that holds none is left out, and the caller reads it as a
+    gap.
+    """
+
+    record: NetworkRecord
+    cells: tuple[AggregateCell, ...]
 
 
 def _stop_nothing() -> None:
@@ -797,6 +816,13 @@ class NetworkWarehouse(Protocol):
         network. A series the document holds inline is already Python objects by the time
         this call sees it. The read covers every series the version holds, inline or apart,
         and the measures a run wrote.
+
+        A plan that states its own reduction answers one cell. A grouped plan answers one
+        cell for each group of its own and each timestep, less the groups and timesteps it
+        holds no number at, which the caller reads as gaps. Its rows are bounded before the
+        read: the caller counts the groups, and the horizon bounds the timesteps, so an
+        implementer holds one row for each number the answer carries and none for each cell
+        it read.
 
         The answer must equal what ``tz_ps_expressions`` would work out from the same values,
         gaps, weightings and refusals included. ``tz_ps_expression_sql``'s conformance suite

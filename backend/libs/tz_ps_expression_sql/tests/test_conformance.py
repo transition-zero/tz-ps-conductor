@@ -82,6 +82,12 @@ FORMULAS = [
     "mean(where(Generator.efficiency > 0, revenue(Generator)))",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
+    "sum(Generator.p / objective())",
+    "mean(supply(Generator) / objective())",
+    "sum(Generator.p * total_timestep_weight())",
+    "mean(Generator.p / total_timestep_weight())",
+    "sum(where(objective() > 100, Generator.p))",
+    "max(Generator.p_nom * total_timestep_weight())",
 ]
 """The last one is the run summary's CO₂ figure, which is why this epic exists.
 
@@ -108,6 +114,23 @@ a ``where`` inside a division read a divisor that the condition leaves out, so n
 refuses them.
 """
 
+SHARED_NUMBER_FORMULAS = [
+    "sum(Generator.p_max_pu * Generator.capital_cost)",
+    "mean(Generator.capital_cost / Generator.p_max_pu)",
+]
+"""``capital_cost`` holds the number each component of ``p_max_pu`` falls back to, so the
+two reads hold the same numbers over the same components. The plan must keep them apart:
+a fallback is read inside the rows of the value it stands in for, where a value read on
+its own is read beside them."""
+
+
+@pytest.mark.parametrize("text", SHARED_NUMBER_FORMULAS)
+def test_a_value_holding_a_fallback_s_numbers_is_read_beside_it(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 REFUSED_BY_BOTH = [
     "sum(supply(Generator) / Generator.efficiency)",
     "mean(supply(Generator) / Generator.efficiency)",
@@ -117,6 +140,8 @@ REFUSED_BY_BOTH = [
     "/ Generator.efficiency)",
     "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)",
+    "sum(supply(Generator) / supply(Generator['g0']))",
+    "sum(Generator.p / Generator.bus.marginal_price)",
 ]
 """A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
 one of these: the generator whose efficiency is zero holds no dispatch, so neither path
@@ -134,6 +159,191 @@ def test_the_statement_answers_what_the_engine_answers(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
+
+
+TWO_TYPE_FORMULAS = [
+    "sum(Generator.p + Link.p)",
+    "sum(Generator.p * Link.p)",
+    "mean(Link.p - Generator.p)",
+    "max(Generator.p_nom + Link.p_nom)",
+    "min(Link.p / Generator.p_nom)",
+    "sum(where(Link.p > 2, Generator.p))",
+    "sum(where(Generator.p > 2, Link.p))",
+    "sum(supply(Generator) * Link.p)",
+]
+"""A formula over two component types. The engine pairs a generator with a link of one
+name and reads every other row of both as no cell, so only the one shared name answers,
+and each row is named for the first reference written."""
+
+
+@pytest.mark.parametrize("text", TWO_TYPE_FORMULAS)
+def test_a_formula_over_two_component_types_pairs_its_rows_by_name(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+BUILT_IN_FORMULAS = [
+    "sum(curtailment(Generator))",
+    "mean(curtailment(Generator))",
+    "max(curtailment(Generator))",
+    "min(curtailment(Generator))",
+    "sum(curtailment(Generator[carrier = 'wind']))",
+    "sum(curtailment(Generator['g0']))",
+    "sum(curtailment(Generator) * Generator.marginal_cost)",
+    "mean(curtailment(Generator) > 0)",
+    "sum(where(Generator.p > 5, curtailment(Generator)))",
+    "sum(curtailment(Generator) + supply(Generator))",
+]
+"""``curtailment`` is a built-in PyPSA declares as a formula over other values, and the
+plan reads that formula. It is an energy, so each timestep's value counts the hours that
+timestep stands for, which the engine applies as well."""
+
+
+@pytest.mark.parametrize("text", BUILT_IN_FORMULAS)
+def test_a_built_in_answers_from_its_own_formula(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+EITHER_WAY_FORMULAS = [
+    "sum(where(Generator.p > 5, Generator.p, 0))",
+    "mean(where(Generator.p > 5, Generator.p, 0))",
+    "max(where(Generator.p > 5, Generator.p, -Generator.p))",
+    "min(where(Generator.p > 5, Generator.p, -Generator.p))",
+    "sum(where(Generator.p > 5, Generator.p * 2, Generator.p))",
+    "sum(where(Generator.p_nom > 60, Generator.p_nom, 0))",
+    "sum(where(Generator.efficiency > 0, Generator.p_nom / Generator.efficiency, Generator.p_nom))",
+    "mean(where(Generator.p > 5, 1, 0))",
+    "sum(where(Generator.p > 5, Generator.p, 0) + Generator.p_nom)",
+    "sum(where(supply(Generator) > 1, supply(Generator), 0))",
+    "sum(where(Generator.bus.marginal_price > 40, Generator.bus.marginal_price, 0))",
+    "sum(where(1 > 2, 1, 2) + Generator.p_nom)",
+]
+"""A ``where`` with its own otherwise value answers every cell the condition holds a value
+for, one branch or the other, so it leaves no cell out.
+
+The seventh divides by a number the condition keeps away from zero, and the division is
+read only where the condition holds, so neither path refuses it.
+"""
+
+
+@pytest.mark.parametrize("text", EITHER_WAY_FORMULAS)
+def test_a_where_with_an_otherwise_value_answers_every_cell(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+STEPPED_FORMULAS = [
+    "sum(Generator.bus.marginal_price)",
+    "mean(Generator.bus.marginal_price)",
+    "max(Generator.bus.marginal_price)",
+    "min(Generator.bus.marginal_price)",
+    "sum(Generator.p * Generator.bus.marginal_price)",
+    "mean(Generator.bus.marginal_price > 40)",
+    "sum(where(Generator.bus.marginal_price > 40, Generator.p))",
+    "sum(Generator['g0'].bus.marginal_price)",
+    "sum(Generator.carrier.co2_emissions * Generator.bus.marginal_price)",
+]
+"""A step through a reference to a value that varies over time. Every generator steps to
+the one bus, so the statement reads the bus's own series once and maps it onto the
+generators, rather than reading a row for every pair.
+
+``sum(Generator.p / Generator.bus.marginal_price)`` divides by a price that is zero at the
+third timestep, so both paths refuse it; it sits in ``REFUSED_BY_BOTH`` instead.
+"""
+
+
+@pytest.mark.parametrize("text", STEPPED_FORMULAS)
+def test_a_step_to_a_value_over_time_reads_the_target_series(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+ONE_NAME_FORMULAS = [
+    "sum(Generator['g0'].p)",
+    "mean(Generator['g0'].p)",
+    "max(Generator['g0'].p)",
+    "min(Generator['g0'].p)",
+    "sum(Generator['g0'].p_nom)",
+    "sum(Generator['g1'].p)",
+    "sum(Generator['nowhere'].p)",
+    "sum(Generator['nowhere'].p_nom)",
+    "sum(Generator.p / Generator['g0'].p_nom)",
+    "sum(Generator.p_nom * Generator['g0'].p)",
+    "mean(Generator.p > Generator['g0'].p)",
+    "sum(where(Generator['g0'].p > 5, Generator.p))",
+    "sum(supply(Generator['g0']))",
+    "sum(supply(Generator) / optimal_capacity(Generator['g0']))",
+    "sum(optimal_capacity(Generator['g2']))",
+    "sum(Generator['g0'].p / Generator['g1'].p_nom)",
+    "sum(Generator['g3'].p_nom)",
+    "sum(Generator.p * Bus['south'].marginal_price)",
+    "sum(Generator.p + Link['line'].p_nom)",
+]
+"""A reference naming one component drops the component dimension, so every component of
+the answer reads the same value.
+
+The last two name a component of another type, so a named reference is read the same way
+whichever type holds it.
+
+``g1`` holds no ``p`` series at all, and ``nowhere`` is no component, so both answer a gap
+at every timestep. ``g3``'s solved capacity is an infinity, which crosses the statement
+whole. The pair before the last two reads two named components and no component axis at
+all, so the
+answer is one row of one value for each timestep.
+"""
+
+
+@pytest.mark.parametrize("text", ONE_NAME_FORMULAS)
+def test_a_reference_naming_one_component_answers_without_that_component(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+NO_SELECTION_FORMULAS = [
+    "sum(supply())",
+    "mean(supply())",
+    "max(supply())",
+    "sum(optimal_capacity())",
+    "mean(supply() * 2)",
+    "sum(supply() * Generator.marginal_cost)",
+    "sum(where(Generator.efficiency > 0, supply()))",
+    "sum(supply() / optimal_capacity())",
+]
+"""A measure with no selection reads every component the version holds it for, which is
+fewer components than the type holds: ``supply`` has no row for g3, and
+``optimal_capacity`` none for g3 either."""
+
+
+@pytest.mark.parametrize("text", NO_SELECTION_FORMULAS)
+def test_a_measure_with_no_selection_reads_every_component_that_holds_it(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+RUN_LEVEL_FORMULAS = [
+    "sum(Generator.p / objective())",
+    "mean(Generator.p * objective())",
+    "max(Generator.p + objective())",
+    "sum(where(objective() > 100, Generator.p))",
+    "sum(Generator.p / (objective() - objective()))",
+]
+"""A version that holds no objective answers each of these with no cell held, so a sum
+answers 0 and every other reduction answers nothing. The last one divides by a number the
+version does not hold, which neither path refuses, because no cell is taken."""
+
+
+@pytest.mark.parametrize("text", RUN_LEVEL_FORMULAS)
+def test_a_version_with_no_objective_holds_no_cell(
+    text: str, validate_same_answer_without_an_objective: Callable[[str], None]
+) -> None:
+    validate_same_answer_without_an_objective(text)
 
 
 FILTERED_FORMULAS = [

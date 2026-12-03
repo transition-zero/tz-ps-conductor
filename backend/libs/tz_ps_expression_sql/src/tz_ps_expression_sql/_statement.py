@@ -7,7 +7,14 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from tz_ps_expression_sql._plan import AggregatePlan, DivisorCheck, GivenLeaf, StoredLeaf
+from tz_ps_expression_sql._plan import (
+    AggregateGrouping,
+    AggregatePlan,
+    DivisorCheck,
+    GivenLeaf,
+    StoredLeaf,
+    TimestepLeaf,
+)
 
 SERIES_TABLE = "expression_series"
 """One row per value of a series the version holds: ``component_type``,
@@ -44,6 +51,8 @@ _COMPONENT = "component_name"
 
 _TIMESTEP = "timestep_index"
 
+_TARGET = "target_name"
+
 _CELLS = "cells"
 
 _WEIGHTS = "weights"
@@ -60,12 +69,25 @@ ANSWER_COLUMN = "answer"
 
 HELD_COLUMN = "is_held"
 
+GROUP_COLUMN = "group_index"
+
+TIMESTEP_COLUMN = _TIMESTEP
+
+_GROUP = "group_index"
+
 
 @dataclass(frozen=True)
 class AggregateStatement:
-    """``sql`` answers one row. ``answer`` holds the number, ``is_held`` whether the
-    formula held any cell at all, and one column per divisor says whether any cell it
-    aggregated divided by zero."""
+    """``sql`` answers ``group_index``, ``timestep_index``, ``answer`` and ``is_held``,
+    then one column per divisor saying whether any cell that division aggregated divided
+    by zero.
+
+    A plan that states its own reduction answers exactly one row, whose ``group_index``
+    and ``timestep_index`` are null. A grouped plan answers one row for each group that
+    holds a cell, and for each timestep where the formula varies over time; ``is_held`` is
+    null on the one row such a plan answers when it holds no cell at all, which is what
+    tells that apart from a group whose answer is null.
+    """
 
     sql: str
     parameters: tuple[object, ...]
@@ -75,9 +97,15 @@ class AggregateStatement:
 def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
     parameters: list[object] = []
     parts = [
-        _build_components(_COMPONENTS, plan.components, parameters),
+        _build_components(
+            _COMPONENTS,
+            plan.components if plan.has_components else None,
+            parameters,
+            plan.grouping,
+        ),
         *(_build_given(leaf, parameters) for leaf in plan.given),
         *(_build_stored(leaf, parameters) for leaf in plan.stored),
+        *(_build_by_timestep(leaf, plan.timestep_count, parameters) for leaf in plan.by_timestep),
         _build_weights(plan, parameters),
         _build_cells(plan),
         *(_build_divisor_cells(plan, divisor, parameters) for divisor in plan.divisors),
@@ -107,9 +135,29 @@ def _build_empty_select(names: Sequence[str]) -> str:
     return f"SELECT {', '.join(columns)} WHERE false"
 
 
-def _build_components(alias: str, components: Sequence[str], parameters: list[object]) -> str:
+def _build_components(
+    alias: str,
+    components: Sequence[str] | None,
+    parameters: list[object],
+    grouping: AggregateGrouping | None = None,
+) -> str:
+    """The components the answer covers, with the group each one belongs to where the
+    caller reduces the formula itself. There is one row per component, not one per cell,
+    so the whole column is small.
+
+    None is the formula whose every reference names one component: it answers one value
+    the components share, so it carries one anonymous row and no leaf joins on it.
+    """
+    if components is None:
+        return f"{alias} AS (SELECT NULL::VARCHAR AS {_COMPONENT})"
     parameters.append(list(components))
-    return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
+    if grouping is None:
+        return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
+    parameters.append(list(grouping.codes))
+    return (
+        f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
+        f"unnest(?::INTEGER[]) AS {_GROUP})"
+    )
 
 
 def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
@@ -131,15 +179,47 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
     held = f"WHERE lower(component_type) = lower(?) AND {column} = ? AND {step}"
     parameters.extend([leaf.component_type, leaf.name])
-    rows = f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"
-    if leaf.fallback is None:
-        return rows
-    parameters.extend([leaf.component_type, leaf.name])
-    return f"{rows}, {_build_names(leaf)} AS (SELECT DISTINCT {_COMPONENT} FROM {table} {held})"
+    parts = [f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"]
+    if leaf.targets is not None:
+        parameters.extend([list(leaf.components), list(leaf.targets)])
+        parts.append(
+            f"{_build_targets(leaf)} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
+            f"unnest(?::VARCHAR[]) AS {_TARGET})"
+        )
+    if leaf.fallback is not None:
+        parameters.extend([leaf.component_type, leaf.name])
+        parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
+    return ", ".join(parts)
+
+
+def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:
+    """The components the version stores this leaf's series for, which a step reads
+    through its targets: a component whose target stores one does not fall back."""
+    stored = f"SELECT DISTINCT {_COMPONENT} FROM {table} {held}"
+    if leaf.targets is None:
+        return stored
+    return (
+        f"SELECT DISTINCT targets.{_COMPONENT} FROM ({stored}) AS stored "
+        f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = stored.{_COMPONENT}"
+    )
+
+
+def _build_targets(leaf: StoredLeaf) -> str:
+    return f"{leaf.alias}_targets"
 
 
 def _build_names(leaf: StoredLeaf) -> str:
     return f"{leaf.alias}_names"
+
+
+def _build_by_timestep(leaf: TimestepLeaf, timestep_count: int, parameters: list[object]) -> str:
+    """One value per timestep that every component shares. The list arrives whole and is
+    indexed from one, as the weighting is."""
+    parameters.extend([list(leaf.numbers), timestep_count])
+    return (
+        f"{leaf.alias} AS (SELECT {_TIMESTEP}, held[{_TIMESTEP} + 1] AS value "
+        f"FROM (SELECT ?::DOUBLE[] AS held), range(?) AS axis({_TIMESTEP}))"
+    )
 
 
 def _build_weights(plan: AggregatePlan, parameters: list[object]) -> str:
@@ -156,7 +236,11 @@ def _build_cells(plan: AggregatePlan) -> str:
     """One row per held cell. Every join is an inner join, so a cell survives only where
     every value it reads is held, which is how the engine marks a gap."""
     columns = [f"({plan.sql}) AS {_VALUE}", f"{_WEIGHT if plan.has_time else '1.0'} AS {_WEIGHT}"]
-    sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time)
+    if plan.grouping is not None:
+        columns.insert(0, _GROUP)
+        if plan.has_time:
+            columns.insert(1, _TIMESTEP)
+    sources = _build_sources(_list_leaves(plan), _COMPONENTS, plan.has_time, plan.by_timestep)
     return (
         f"{_CELLS} AS (SELECT {', '.join(columns)} FROM {sources}{_build_where(plan.conditions)})"
     )
@@ -169,11 +253,14 @@ def _build_divisor_cells(
     lines the division's two sides up with each other alone, and refuses from those cells
     and the conditions that leave one out."""
     leaves = [leaf for leaf in _list_leaves(plan) if leaf.alias in divisor.aliases]
-    if not leaves:
+    shared = [leaf for leaf in plan.by_timestep if leaf.alias in divisor.aliases]
+    if not leaves and not shared:
         return _build_scalar_divisor_cells(divisor)
     components = f"{divisor.alias}_components"
     held = _build_components(components, divisor.components, parameters)
-    sources = _build_sources(leaves, components, has_time=_has_time(leaves))
+    sources = _build_sources(
+        leaves, components, has_time=_has_time(leaves) or bool(shared), by_timestep=shared
+    )
     return (
         f"{held}, {divisor.alias}_cells AS (SELECT ({divisor.sql}) AS {_VALUE} "
         f"FROM {sources}{_build_where(divisor.conditions)})"
@@ -199,24 +286,51 @@ def _build_where(conditions: Sequence[str]) -> str:
 
 def _list_leaves(plan: AggregatePlan) -> list[StoredLeaf | GivenLeaf]:
     """A given leaf that stands in for a stored one is read inside it, not beside it."""
-    fallbacks = {leaf.fallback for leaf in plan.stored}
-    return [*plan.stored, *(leaf for leaf in plan.given if leaf.alias not in fallbacks)]
+    return [*plan.stored, *(leaf for leaf in plan.given if not leaf.is_fallback)]
 
 
 def _build_sources(
-    leaves: Sequence[StoredLeaf | GivenLeaf], components: str, has_time: bool
+    leaves: Sequence[StoredLeaf | GivenLeaf],
+    components: str,
+    has_time: bool,
+    by_timestep: Sequence[TimestepLeaf] = (),
 ) -> str:
     """The widest leaf leads, so the statement never crosses every component with every
-    timestep: an inner join to the rows that exist does that work instead."""
+    timestep: an inner join to the rows that exist does that work instead. A value every
+    component shares leads only where no other leaf can, because it holds one row per
+    timestep and crossing it with the components is the widest join there is."""
     ordered = _list_leaves_widest_first(leaves)
-    if not ordered:
-        return components
-    sources = [f"{_build_leaf_subquery(ordered[0])} AS {ordered[0].alias}_held"]
-    sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
-    sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    shared = list(by_timestep)
+    leads_with_time = _has_time(ordered) or (not ordered and bool(shared))
+    if ordered:
+        sources = [f"{_build_leaf_subquery(ordered[0])} AS {ordered[0].alias}_held"]
+        sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
+        sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    elif shared:
+        sources = [f"{_build_shared_subquery(shared[0])} AS {shared[0].alias}_held"]
+        shared = shared[1:]
+        sources.append(f"CROSS JOIN {components}")
+    else:
+        sources = [components]
     if has_time:
-        sources.append(f"JOIN {_WEIGHTS} USING ({_TIMESTEP})")
+        sources.append(_build_weights_join(leading=leads_with_time))
+    sources.extend(
+        f"JOIN {_build_shared_subquery(leaf)} AS {leaf.alias}_held USING ({_TIMESTEP})"
+        for leaf in shared
+    )
     return " ".join(sources)
+
+
+def _build_weights_join(*, leading: bool) -> str:
+    """The timestep axis comes from the leading leaf where it has one, and from the
+    weighting itself where no leaf carries it."""
+    if leading:
+        return f"JOIN {_WEIGHTS} USING ({_TIMESTEP})"
+    return f"CROSS JOIN {_WEIGHTS}"
+
+
+def _build_shared_subquery(leaf: TimestepLeaf) -> str:
+    return f"(SELECT {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
 
 
 def _list_leaves_widest_first(
@@ -244,24 +358,37 @@ def _build_leaf_join(leaf: StoredLeaf | GivenLeaf) -> str:
 
 def _build_leaf_subquery(leaf: StoredLeaf | GivenLeaf) -> str:
     if isinstance(leaf, StoredLeaf) and leaf.fallback is not None:
-        return _build_leaf_with_fallback(leaf, leaf.fallback)
+        return f"({_build_stored_rows(leaf)} {_build_fallback_rows(leaf, leaf.fallback)})"
+    if isinstance(leaf, StoredLeaf):
+        return f"({_build_stored_rows(leaf)})"
+    return f"(SELECT {_COMPONENT}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
+
+
+def _build_stored_rows(leaf: StoredLeaf) -> str:
+    """The rows the version stores for this leaf, under the components that read them. A
+    step reads the target's rows, so it joins the one mapping of component to target, and
+    never a row for every pair of components."""
     columns = _build_leaf_columns(leaf)
-    held = _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
-    return f"(SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {held})"
+    if leaf.targets is None:
+        return f"SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {_HELD}"
+    stepped = columns.replace(_COMPONENT, f"targets.{_COMPONENT}", 1)
+    return (
+        f"SELECT {stepped}, value AS {leaf.alias} FROM {leaf.alias} "
+        f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = {leaf.alias}.{_COMPONENT} "
+        f"WHERE {_HELD}"
+    )
 
 
-def _build_leaf_with_fallback(leaf: StoredLeaf, fallback: str) -> str:
+def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
     """A component that stores no series takes its one number at every timestep. Only a
     component with no row at all takes it, gap rows included, so a stored series of
     nothing but gaps holds nothing, as the engine reads it. The stored rows stream as they
     are, and the count of components bounds what the fallback adds."""
     return (
-        f"(SELECT {_COMPONENT}, {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} "
-        f"WHERE {_HELD} "
         f"UNION ALL SELECT {fallback}.{_COMPONENT}, axis.{_TIMESTEP}, {fallback}.value "
         f"FROM {fallback} CROSS JOIN {_WEIGHTS} AS axis "
         f"WHERE {fallback}.value IS NOT NULL AND {fallback}.{_COMPONENT} NOT IN "
-        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)}))"
+        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)})"
     )
 
 
@@ -270,18 +397,65 @@ def _build_leaf_columns(leaf: StoredLeaf | GivenLeaf) -> str:
 
 
 def _build_answer(plan: AggregatePlan) -> str:
-    """Each division reads its own cells, so each one aggregates separately. Every part is
-    an aggregate with no grouping, so each answers one row and the whole answers one."""
-    parts = [
-        f"(SELECT {_build_reduction(plan)} AS {ANSWER_COLUMN}, "
-        f"{_build_held(plan)} AS {HELD_COLUMN} FROM {_CELLS}) AS reduced"
+    """Each division reads its own cells, so each one aggregates separately, and its flag
+    leads the statement: a grouped plan can answer no row at all while a division of it
+    still divided by zero, so the flags must not hang off a row the answer may not hold."""
+    columns = [
+        f"answered.{GROUP_COLUMN}",
+        f"answered.{_TIMESTEP}",
+        f"answered.{ANSWER_COLUMN}",
+        f"answered.{HELD_COLUMN}",
+        *(f"flags.{divisor.alias}" for divisor in plan.divisors),
     ]
-    parts.extend(
-        f"CROSS JOIN (SELECT coalesce(bool_or({_VALUE} = 0), false) AS {divisor.alias} "
-        f"FROM {divisor.alias}_cells) AS {divisor.alias}_found"
+    return (
+        f"SELECT {', '.join(columns)} FROM {_build_flags(plan)} AS flags "
+        f"LEFT JOIN ({_build_answered(plan)}) AS answered ON true"
+    )
+
+
+def _build_flags(plan: AggregatePlan) -> str:
+    if not plan.divisors:
+        return "(SELECT 1 AS present)"
+    found = ", ".join(
+        f"(SELECT coalesce(bool_or({_VALUE} = 0), false) FROM {divisor.alias}_cells) "
+        f"AS {divisor.alias}"
         for divisor in plan.divisors
     )
-    return f"SELECT * FROM {' '.join(parts)}"
+    return f"(SELECT {found})"
+
+
+def _build_answered(plan: AggregatePlan) -> str:
+    if plan.grouping is None:
+        return (
+            f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+            f"{_build_reduction(plan)} AS {ANSWER_COLUMN}, {_build_held(plan)} AS {HELD_COLUMN} "
+            f"FROM {_CELLS}"
+        )
+    step = _TIMESTEP if plan.has_time else f"NULL::INTEGER AS {_TIMESTEP}"
+    grouped = _GROUP if not plan.has_time else f"{_GROUP}, {_TIMESTEP}"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
+        f"{_build_combined(plan.grouping.aggregate)} AS {ANSWER_COLUMN}, "
+        f"true AS {HELD_COLUMN} FROM {_CELLS} GROUP BY {grouped}"
+    )
+
+
+def _build_combined(aggregate: str) -> str:
+    """What the caller's own aggregate makes of the components of one group, at one
+    timestep. Only held cells reach here, so a count of the rows is the count the engine
+    divides a mean by, and nothing scales by the weighting: the caller reduces over time
+    itself."""
+    match aggregate:
+        case "sum":
+            return f"sum({_VALUE})"
+        case "mean":
+            return f"sum({_VALUE}) / count(*)"
+        case "min":
+            # numpy answers a NaN wherever it reads one; DuckDB orders a NaN above every
+            # number, so its own min skips it and its max already answers it.
+            return f"CASE WHEN bool_or(isnan({_VALUE})) THEN 'nan'::DOUBLE ELSE min({_VALUE}) END"
+        case _:
+            return f"{aggregate}({_VALUE})"
 
 
 def _build_reduction(plan: AggregatePlan) -> str:

@@ -1,42 +1,71 @@
-"""The one row a compiled aggregate answers, read the same way by every backend."""
+"""The rows a compiled aggregate answers, read the same way by every backend."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from tz_ps_expression_sql import (
-    ANSWER_COLUMN,
-    HELD_COLUMN,
-    AggregatePlan,
-    AggregateStatement,
-)
+from tz_ps_expression_sql import AggregatePlan, AggregateStatement
 from tz_ps_models import DivisionByZeroError
+
+from tz_ps_datawarehouse.errors import AggregateOutOfMemoryError
+from tz_ps_datawarehouse.warehouse import AggregateCell
+
+if TYPE_CHECKING:
+    import duckdb
+
+_FIXED_COLUMNS = 4
+"""``group_index``, ``timestep_index``, ``answer`` and ``is_held`` lead every row, and the
+divisor flags follow them."""
 
 
 @dataclass(frozen=True)
 class AggregateAnswer:
-    """``value`` is None where the formula held no cell. ``zero_divisors`` names each
-    division that met a zero divisor among the cells it covered."""
+    """``cells`` holds what the plan answered. ``zero_divisors`` names each division that
+    met a zero divisor among the cells it covered."""
 
-    value: float | None
-    is_held: bool
+    cells: tuple[AggregateCell, ...]
     zero_divisors: tuple[str, ...]
+
+
+def read_aggregate_rows(
+    connection: duckdb.DuckDBPyConnection, statement: AggregateStatement
+) -> Sequence[Sequence[Any]]:
+    """A formula whose two values both vary over time joins them on the component and the
+    timestep, and that join is what a small memory cap stops. The caller answers such a
+    formula another way, so the refusal reaches it as an error of this package."""
+    import duckdb
+
+    try:
+        return connection.execute(statement.sql, list(statement.parameters)).fetchall()
+    except duckdb.OutOfMemoryException as error:
+        raise AggregateOutOfMemoryError(str(error)) from error
 
 
 def build_aggregate_answer(
     statement: AggregateStatement, found: Sequence[Sequence[Any]]
 ) -> AggregateAnswer:
-    (row,) = found
-    columns = [ANSWER_COLUMN, HELD_COLUMN, *statement.divisor_columns]
-    answered = dict(zip(columns, row, strict=True))
-    is_held = bool(answered[HELD_COLUMN])
-    value = answered[ANSWER_COLUMN]
+    """A grouped plan that holds no cell answers one row whose ``is_held`` is null, because
+    the divisor flags lead the statement and must reach the caller whatever the formula
+    held. That row is no cell."""
     return AggregateAnswer(
-        float(value) if is_held and value is not None else None,
-        is_held,
-        tuple(name for name in statement.divisor_columns if bool(answered[name])),
+        tuple(_build_cell(row) for row in found if row[3] is not None),
+        tuple(
+            alias
+            for position, alias in enumerate(statement.divisor_columns, start=_FIXED_COLUMNS)
+            if any(bool(row[position]) for row in found)
+        ),
+    )
+
+
+def _build_cell(row: Sequence[Any]) -> AggregateCell:
+    group, timestep, value, is_held = row[:_FIXED_COLUMNS]
+    return AggregateCell(
+        None if group is None else int(group),
+        None if timestep is None else int(timestep),
+        float(value) if bool(is_held) and value is not None else None,
+        bool(is_held),
     )
 
 

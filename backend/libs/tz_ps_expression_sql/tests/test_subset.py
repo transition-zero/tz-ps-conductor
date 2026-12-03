@@ -32,8 +32,20 @@ COMPILED = [
     "mean(where(opex(Generator) > 0, Generator.p) * 2)",
     "sum(where(Generator.p / Generator.p_nom > 0, Generator.p))",
     "sum(where(abs(Generator.p / Generator.p_nom) > 0, Generator.p))",
+    "sum(Generator.p / objective())",
+    "sum(Generator.p / total_timestep_weight())",
     "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
     "* Generator.carrier.co2_emissions))",
+    "sum(Generator['g0'].p)",
+    "sum(Generator.p / Generator['g0'].p_nom)",
+    "sum(supply(Generator['g0']))",
+    "sum(supply())",
+    "sum(where(Generator.p > 0, Generator.p, 0))",
+    "sum(where(Generator.p > 0, Generator.p, -Generator.p))",
+    "sum(curtailment(Generator))",
+    "mean(curtailment(Generator[carrier = 'wind']))",
+    "sum(curtailment(Generator['g0']))",
+    "mean(supply() * 2)",
 ]
 
 REFUSED = [
@@ -45,9 +57,9 @@ REFUSED = [
     ("count(Generator.p > 0)", "answers one number only"),
     ("sum(count(Generator.p > 0))", "a count inside a formula"),
     ("sum(sum(Generator.p))", "a sum inside a formula"),
-    ("sum(curtailment(Generator))", "curtailment is worked out from other values"),
-    ("sum(capacity_factor(Generator))", "capacity_factor is worked out from other values"),
-    ("sum(market_value(Generator))", "market_value is worked out from other values"),
+    ("sum(curtailment())", "curtailment with no selection reads 2 component types"),
+    ("sum(capacity_factor(Generator))", "capacity_factor adds a value up over the horizon"),
+    ("sum(market_value(Generator))", "market_value adds a value up over the horizon"),
     ("mean(opex(Generator))", "a mean of opex, which charges a start-up once"),
     ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
     (
@@ -58,17 +70,15 @@ REFUSED = [
         "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
         "a mean of opex, which charges a start-up once",
     ),
-    ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
-    ("sum(Generator.p / objective())", "objective is not compiled yet"),
-    ("sum(Generator.p / total_timestep_weight())", "total_timestep_weight is not compiled yet"),
-    ("sum(Generator['g0'].p)", "a reference naming one component"),
+    (
+        "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+        "a where inside the values of another where",
+    ),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
     ),
     ("sum(supply(Generator) + Generator.p > 0)", "a condition counted as a value"),
-    ("sum(supply())", "a measure with no selection"),
-    ("mean(supply() * 2)", "a measure with no selection"),
 ]
 
 
@@ -86,12 +96,12 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
 
 
 def test_the_refused_part_is_located_in_the_formula() -> None:
-    text = "sum(curtailment(Generator))"
+    text = "sum(capacity_factor(Generator))"
 
     found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 
     assert found is not None
-    assert text[found.position : found.end] == "curtailment(Generator)"
+    assert text[found.position : found.end] == "capacity_factor(Generator)"
 
 
 @pytest.mark.parametrize("text", ["sum()", "mean()", "max()", "min()"])

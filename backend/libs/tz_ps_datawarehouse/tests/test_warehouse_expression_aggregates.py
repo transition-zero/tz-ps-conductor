@@ -184,6 +184,9 @@ class _Facts:
     ) -> list[str | None]:
         return [None for _ in names]
 
+    def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
+        raise AssertionError("a plan reads a measure from storage, never from here")
+
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
         raise AssertionError("a plan reads a measure from storage, never from here")
 
@@ -273,7 +276,8 @@ def _build_plan(text: str, length: int, names: Sequence[str] = LOADS) -> Aggrega
 
 def _read(networks: NetworkWarehouse, text: str, length: int) -> tuple[float | None, bool]:
     answer = networks.read_expression_aggregate(KEY, _build_plan(text, length))
-    return answer.value, answer.is_held
+    (cell,) = answer.cells
+    return cell.value, cell.is_held
 
 
 def test_a_sum_of_a_series_adds_every_value_each_component_holds(
@@ -338,8 +342,9 @@ def test_an_infinity_is_held_as_a_number(
         INFINITE_KEY, _build_plan("max(Load.p_set)", length, (INFINITE_LOAD,))
     )
 
-    assert answer.is_held
-    assert answer.value == math.inf
+    (cell,) = answer.cells
+    assert cell.is_held
+    assert cell.value == math.inf
 
 
 def test_a_sum_over_nothing_answers_zero_and_holds_it(

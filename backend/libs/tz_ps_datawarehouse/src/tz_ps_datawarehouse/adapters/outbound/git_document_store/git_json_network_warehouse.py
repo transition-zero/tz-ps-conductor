@@ -1556,7 +1556,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         validate_no_zero_divisor(plan, answer)
         logger.debug("aggregated a formula over network %r (project %r)", key.name, key.project)
         at_key = record if record.key == key else record.model_copy(update={"key": key})
-        return ExpressionAggregate(at_key, answer.value, answer.is_held)
+        return ExpressionAggregate(at_key, answer.cells)
 
     def write_output_series(
         self,
