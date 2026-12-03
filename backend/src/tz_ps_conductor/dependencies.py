@@ -12,7 +12,6 @@ import json
 import logging
 import os
 import threading
-from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeVar, cast
 
@@ -81,13 +80,6 @@ from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagi
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
 from tz_ps_conductor.root_lock import RootLock
-from tz_ps_conductor.root_move import (
-    RootMove,
-    find_ignored_old_config,
-    log_root_move,
-    migrate_default_root,
-    validate_config_file_stays,
-)
 from tz_ps_conductor.series_patch import SeriesStagingSpace
 from tz_ps_conductor.telemetry import stop_telemetry
 from tz_ps_conductor.visible_memory import read_visible_memory_bytes
@@ -116,8 +108,6 @@ _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
 _evaluation_lock: threading.Lock | None = None
 _root_lock: RootLock | None = None
-# Logged once logging is configured, which happens only after the config is read.
-_root_move: RootMove | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
 
 
@@ -233,16 +223,10 @@ def _discover_on_first_lookup() -> None:
     # discover_frameworks, and would otherwise go to bare stderr. A bad config must not
     # fail a registry read, and would fail it on every read after, because nothing is
     # discovered; get_runner and get_warehouse still raise it.
-    # A refused move of the old default root is not a bad config, and is raised.
     try:
-        config = build_logging_config()
-    except InvalidConfigError as exc:
+        configure_logging(build_logging_config())
+    except (InvalidConfigError, OSError) as exc:
         logger.warning("discovering frameworks without the configured logging: %s", exc)
-    else:
-        try:
-            _configure_logging(config)
-        except OSError as exc:
-            logger.warning("discovering frameworks without the configured logging: %s", exc)
     discover_frameworks()
 
 
@@ -257,7 +241,7 @@ def _start_runner(*, submits_the_backfills: bool) -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    _configure_logging(build_logging_config())
+    configure_logging(build_logging_config())
     discover_frameworks()
     # Sync FastAPI endpoints resolve this from a threadpool, so without the lock two
     # cold-start requests each build a Runner and one of them loses its jobs.
@@ -287,7 +271,7 @@ def get_persistence() -> Persistence:
     global _persistence
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
-    _configure_logging(build_logging_config())
+    configure_logging(build_logging_config())
     discover_frameworks()
     with _lock:
         if _persistence is None:
@@ -386,7 +370,7 @@ def get_export_space() -> ExportSpace:
 
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
-    global _sections, _object_store, _frameworks_discovered, _network_file_formats, _root_move
+    global _sections, _object_store, _frameworks_discovered, _network_file_formats
     global _evaluation_lock
     with _lock:
         try:
@@ -400,7 +384,6 @@ def clear_dependencies() -> None:
                 _frameworks_discovered = False
                 _network_file_formats = None
                 _sections = None
-                _root_move = None
                 _object_store = None
                 _evaluation_lock = None
 
@@ -550,7 +533,7 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
 
 def build_persistence() -> Persistence:
-    _configure_logging(build_logging_config())
+    configure_logging(build_logging_config())
     storage = _build_warehouse_storage_config()
     location = datawarehouse.build_log_location(storage)
     logger.info("opening a %s warehouse at %s", storage.warehouse_kind, location)
@@ -604,22 +587,6 @@ def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
     )
 
 
-def load_config() -> RootMove | None:
-    """Reads the config document, once per process, as the first ``get_config`` does, and
-    answers how that read moved the old default root, until logging is configured."""
-    _read_raw_sections()
-    return _root_move
-
-
-def _configure_logging(config: LoggingConfig) -> None:
-    global _root_move
-    configure_logging(config)
-    with _lock:
-        if _root_move is not None:
-            log_root_move(_root_move)
-            _root_move = None
-
-
 def _read_raw_sections() -> dict[str, object]:
     global _sections
     with _lock:
@@ -630,26 +597,11 @@ def _read_raw_sections() -> dict[str, object]:
 
 def _read_sections() -> dict[str, object]:
     raw = os.environ.get(ENV_VAR)
-    if raw is None:
-        _migrate_unless_named({})
-        return _read_default_file()
-    sections = _validate_sections(_parse(raw), ENV_VAR)
-    _migrate_unless_named(sections, None if _is_inline(raw) else Path(raw).expanduser())
-    return sections
-
-
-def _is_inline(raw: str) -> bool:
-    try:
-        json.loads(raw)
-    except json.JSONDecodeError:
-        return False
-    return True
+    return _read_default_file() if raw is None else _validate_sections(_parse(raw), ENV_VAR)
 
 
 def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str, object]:
-    """The default config file with each section of ``overrides`` laid over its own, read
-    as the first config read would be: after the old default root moves."""
-    _migrate_unless_named(overrides)
+    """The default config file with each section of ``overrides`` laid over its own."""
     document = _read_default_file()
     for key, values in overrides.items():
         section = document.get(key, {})
@@ -658,21 +610,6 @@ def build_default_document(overrides: dict[str, dict[str, object]]) -> dict[str,
             raise InvalidConfigError(f"{path}: {key!r} must be a mapping")
         document[key] = {**section, **values}
     return document
-
-
-def _migrate_unless_named(sections: Mapping[str, object], config_file: Path | None = None) -> None:
-    """The one place that decides whether the old default root moves: unless the document
-    names a root of its own. A later read that finds nothing to move keeps the answer an
-    earlier one gave, for the log."""
-    global _root_move
-    storage = sections.get(StorageConfig.key)
-    named = isinstance(storage, dict) and "root_path" in storage
-    if not named and config_file is not None:
-        validate_config_file_stays(config_file, ENV_VAR)
-    with _lock:
-        move = find_ignored_old_config() if named else migrate_default_root()
-        if move is not None:
-            _root_move = move
 
 
 def _read_default_file() -> dict[str, object]:

@@ -8396,9 +8396,18 @@ msgstr "The map didn't refresh"
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
 
+#: src/features/series/load-series-dialog.tsx
+#: src/features/series/series-page.tsx
+msgid "The network moved to another version or time axis, so the file was cleared. Choose it again."
+msgstr "The network moved to another version or time axis, so the file was cleared. Choose it again."
+
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."
 msgstr "The network moved to another version while the delete was read. Delete again."
+
+#: src/features/series/series-panel.tsx
+msgid "The network moved to another version, so Load CSV was closed. Open it again."
+msgstr "The network moved to another version, so Load CSV was closed. Open it again."
 
 #: src/features/series/import-sheet-dialog.tsx
 msgid "The network moved to another version. Check the columns, then import again."
