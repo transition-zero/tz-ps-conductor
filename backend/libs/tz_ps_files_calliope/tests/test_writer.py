@@ -203,6 +203,26 @@ def test_a_network_with_no_constraint_still_gives_its_description_and_derived_va
     assert imported.derived_values == model.derived_values
 
 
+def test_a_network_with_no_constraint_reports_no_constraint_left_out(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Nothing is left out, so a reader that said so would make a warning of the ordinary
+    case."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+    with caplog.at_level(logging.WARNING):
+        _import_again(path)
+
+    # Assert
+    found = (NetworkFileWarning.find_in_log_record(record) for record in caplog.records)
+    assert [warning for warning in found if warning is not None] == []
+
+
 def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(
     tmp_path: Path,
 ) -> None:

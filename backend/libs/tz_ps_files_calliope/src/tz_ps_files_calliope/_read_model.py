@@ -13,6 +13,7 @@ from tz_ps_calliope import ReadModel
 from tz_ps_calliope.conductor_attribute import (
     CONDUCTOR_ATTRIBUTE,
     build_attribute_without_constraints,
+    has_constraints,
 )
 from tz_ps_calliope.math_yaml import hash_math_content
 from tz_ps_calliope.registry import Dtype, EntryKind, load_registry, read_registry_version
@@ -68,7 +69,8 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
     elif conductor is not None and not applies_constraints_math:
         # The attribute outlives an edit that removes the maths, and the constraints it holds
         # are then not the ones the file solves under.
-        _log_constraints_left_out()
+        if has_constraints(conductor):
+            _log_constraints_left_out()
         conductor = build_attribute_without_constraints(conductor)
     inputs = _remove_constraint_lookups(inputs, math)
     applied = _build_math(init, math)

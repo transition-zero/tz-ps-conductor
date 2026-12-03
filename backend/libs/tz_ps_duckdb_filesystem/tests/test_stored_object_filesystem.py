@@ -417,3 +417,24 @@ def test_a_write_through_one_name_drops_the_size_kept_under_another(store: _Stor
 
     # Assert
     assert filesystem.info(build_url("alias"))["size"] == 4
+
+
+def test_a_size_measured_while_a_write_is_open_is_not_kept_past_the_commit(
+    handover: NetworkHandover, store: _Store
+) -> None:
+    """The write commits as its stream closes, so a size measured before that is the size
+    of the object the write replaces."""
+    # Arrange
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    writing = filesystem._open(SERIES_URL, mode="wb")
+    writing.write(b"PAR1")
+    assert filesystem.info(SERIES_URL)["size"] == 8
+
+    # Act
+    measured = store.reads
+    filesystem.info(SERIES_URL)
+
+    # Assert
+    assert store.reads - measured == 1, "the size of an object a write is open on is measured again"

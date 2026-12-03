@@ -99,6 +99,16 @@ def _read_listed_constraints(held: Any) -> list[Any] | None:
     return listed
 
 
+def has_constraints(conductor: Any) -> bool:
+    """Whether the attribute holds a constraint, so a reader says what it leaves out only
+    where there is something to leave out."""
+    try:
+        block = json.loads(conductor)
+    except (TypeError, ValueError):
+        return False
+    return isinstance(block, Mapping) and bool(block.get(_CONSTRAINTS))
+
+
 def build_attribute_without_constraints(conductor: Any) -> Any:
     """The attribute less its constraints, for a file whose maths no longer applies them.
 

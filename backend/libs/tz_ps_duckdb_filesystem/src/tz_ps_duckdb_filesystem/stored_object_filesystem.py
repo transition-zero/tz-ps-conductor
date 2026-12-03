@@ -104,6 +104,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         self._named = dict(named or {})
         self._size_by_name: dict[str, int] = {}
         self._writes = 0
+        self._open_writes = 0
         self._sizes_lock = Lock()
 
     @classmethod
@@ -133,22 +134,30 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _open_for_write(self, name: str) -> Any:
         writing = self._get_object(name).open_for_write()
-        # Twice, because the write commits as the stream closes: once now, so no kept size
-        # outlives the commit, and once after it, so none measured meanwhile survives it.
-        self._remove_kept_sizes()
-        return _WriteThroughStream(writing, on_close=self._remove_kept_sizes)
+        self._add_open_write()
+        return _WriteThroughStream(writing, on_close=self._remove_open_write)
 
-    def _remove_kept_sizes(self) -> None:
-        """Every kept size, not one name's alone, because two names can serve one object."""
+    def _add_open_write(self) -> None:
+        """Every kept size goes, not one name's alone, because two names can serve one
+        object. Nothing is kept again until the write ends, because the object the read
+        measures is the one this write replaces."""
         with self._sizes_lock:
+            self._open_writes += 1
+            self._writes += 1
+            self._size_by_name.clear()
+
+    def _remove_open_write(self) -> None:
+        """The stream commits before it says it closed, so the sizes go again here."""
+        with self._sizes_lock:
+            self._open_writes -= 1
             self._writes += 1
             self._size_by_name.clear()
 
     def _read_size(self, name: str) -> int:
         """The object's size, kept until the next write through this filesystem.
 
-        The count of writes is read again under the lock, so a write that runs while this
-        one measures discards what it measured rather than letting it be kept.
+        What is kept is decided under the lock, after the measure, so neither a write that
+        ran meanwhile nor one that is still open leaves a size behind it.
         """
         with self._sizes_lock:
             kept = self._size_by_name.get(name)
@@ -158,7 +167,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         with self._open_for_read(name) as stream:
             size = int(stream.seek(0, _FROM_THE_END))
         with self._sizes_lock:
-            if self._writes == writes:
+            if self._writes == writes and not self._open_writes:
                 self._size_by_name[name] = size
         return size
 
