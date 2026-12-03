@@ -6,45 +6,40 @@
 [![Frontend](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/frontend.yml?query=branch%3Amain)
 [![Lint](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/transition-zero/tz-ps-conductor/actions/workflows/lint.yml?query=branch%3Amain)
 
-Conductor is an app for building models of power systems and solving them.
+**Conductor is a desktop and web app for building models of power systems, solving them
+with [PyPSA](https://pypsa.org), and keeping every version.**
 
-- **Build a network.** A network describes a power system: its buses, generators, loads,
-  lines, storage and the hours it runs over. Build it in the web or desktop app, or from
-  Python.
-- **Solve it.** Conductor hands the network to an energy modelling framework, today
-  [PyPSA](https://pypsa.org), which works out the cheapest way to run the system, or to
-  build and run it. Read the results in tables, charts and a map.
-- **Keep every version.** Each saved change and each solve is a numbered version, so any
-  earlier state of a network can be opened, copied or solved again, and a study can be
-  rerun under other assumptions.
+![Opening a network, solving it, and reading the results as charts and on a map](docs/images/demo.gif)
 
-It runs on one laptop with no other service, and the same code runs against a cloud
-database and object store.
+## Download
 
-![The results of a solve: the objective, curtailment and dispatch over a year](docs/images/results.png)
+| Windows | macOS (Apple silicon) | Linux |
+| --- | --- | --- |
+| [Installer (`.exe`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-win-x64.exe) | [Disk image (`.dmg`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-mac-arm64.dmg) | [AppImage](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-linux-x86_64.AppImage) |
 
-| Edit components and their time series | Add constraints in the expression language |
-| --- | --- |
-| ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
+These are version 1.0.0-rc.2. Every version, and the Python wheel, is on the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases). The
+repository is private, so a download needs a GitHub account with read access.
 
-## Try it
+Each installer carries its own Python. Install [git](https://git-scm.com) too, or each
+network keeps only its latest version. The installers are unsigned, so Windows and macOS
+warn on the first open; [Installing](desktop/README.md#installing) says how to get past
+that, and how updates work.
 
-The repository is private, so downloading a release needs a GitHub account with read
-access. Every release is on the
-[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
+## Quickstart
 
-### Desktop app
+1. Install and open Conductor. The first start writes a project named `Demo`.
+2. On **Home**, open the **dispatch** network: wind and diesel meeting a day's demand.
+3. Select **Solve**, then **Solve** in the dialog. It takes a few seconds.
+4. Select **View results**, then **Visualisation** for the dispatch and prices as charts.
 
-The easiest way in: an installer for Windows (`.exe`), macOS on Apple silicon (`.dmg`) or
-Linux (`.AppImage`), carrying its own Python. The installers are unsigned, so Windows and
-macOS warn on the first open; [`desktop/README.md`](desktop/README.md#installing) says
-how to get past that, and how updates work. Install [git](https://git-scm.com) too, or
-each network keeps only its latest version.
+[The demo project](backend/README.md#the-demo-project) describes both demo networks. To
+bring in a PyPSA network of your own, select **New network**, then **Load a model**, and
+choose its `.nc` file.
 
-### From the command line
-
-Install the wheel with [uv](https://docs.astral.sh/uv/getting-started/installation/) and
-the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`:
+Without the desktop app, install the wheel with
+[uv](https://docs.astral.sh/uv/getting-started/installation/) and the
+[GitHub CLI](https://cli.github.com), logged in with `gh auth login`:
 
 ```bash
 gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.whl'
@@ -52,19 +47,32 @@ uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
 
-It opens http://127.0.0.1:8080/ in the browser and keeps its data under
-`~/tz-ps-conductor`. [Running a release](backend/README.md#running-a-release) has the
-flags, the storage layout, nightly builds and PostgreSQL;
-[Run it in Docker](backend/README.md#run-it-in-docker) builds and runs the image.
+It opens http://127.0.0.1:8080/ and keeps its data under `~/tz-ps-conductor`.
+[Running a release](backend/README.md#running-a-release) has the flags, the storage
+layout, nightly builds and PostgreSQL; [Run it in Docker](backend/README.md#run-it-in-docker)
+builds and runs the image.
 
-### The demo project
+## What it does
 
-The first start writes a project named `Demo` with two small networks to solve:
-`dispatch`, wind and diesel meeting a day's demand, and `short-of-supply`, which is
-infeasible until its gas generator is made bigger.
-[The demo project](backend/README.md#the-demo-project) describes both.
+- **Build a network.** A network describes a power system: its buses, generators, loads,
+  lines, storage and the hours it runs over. Build it in the app, import a PyPSA file, or
+  write it from Python.
+- **Solve it.** Conductor hands the network to [PyPSA](https://pypsa.org), which works out
+  the cheapest way to run the system, or to build and run it. Read the results in tables,
+  charts and on a map.
+- **Keep every version.** Each saved change and each solve is a numbered version, so any
+  earlier state of a network can be opened, copied or solved again.
 
-## Learn it
+It runs on one laptop with no other service, and the same code runs against a cloud
+database and object store.
+
+![PyPSA's SciGRID model of the German grid on the map: 585 buses, clustered where they are close](docs/images/map.png)
+
+| Results as charts | Components and their time series | Constraints as expressions |
+| --- | --- | --- |
+| ![The results of a solve: the objective, curtailment and dispatch over a year](docs/images/results.png) | ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
+
+## Documentation
 
 The [wiki](https://github.com/transition-zero/tz-ps-conductor/wiki) holds:
 
@@ -78,6 +86,21 @@ The [wiki](https://github.com/transition-zero/tz-ps-conductor/wiki) holds:
 - [How Conductor is built](https://github.com/transition-zero/tz-ps-conductor/wiki/Architecture).
 
 Example notebooks for the Python library are in [`docs/examples/`](docs/examples/).
+
+## Support
+
+Conductor is beta software, maintained by TransitionZero and provided as is under the
+Apache-2.0 licence, with no warranty and no service level. We support the newest release
+and the newest nightly build only: a fix goes to `main` and ships in the next of each, and
+no older release gets one.
+
+- **A bug or a feature request:** open an
+  [issue](https://github.com/transition-zero/tz-ps-conductor/issues), saying which version
+  you run and how to reproduce it.
+- **A question:** start a
+  [discussion](https://github.com/transition-zero/tz-ps-conductor/discussions).
+- **A security problem:** report it privately, as [`SECURITY.md`](SECURITY.md) says, and
+  never in an issue.
 
 ## Develop it
 
