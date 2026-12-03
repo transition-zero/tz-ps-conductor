@@ -1380,7 +1380,7 @@ def _find_unchanged_series_response(
     unsolved version and a series the version does not hold run inside it. The read that
     holds a representation answers 304 where it builds its body.
     """
-    if if_none_match is None or _offers_any_tag(if_none_match):
+    if if_none_match is None or _is_any_tag_offered(if_none_match):
         return None
     etag = _build_series_etag(read_record(), wanted)
     return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
@@ -1395,7 +1395,7 @@ def _build_series_json_response(
     immutable: bool = False,
 ) -> Response:
     """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
-    if _offers_any_tag(if_none_match):
+    if _is_any_tag_offered(if_none_match):
         read.discard()
         return _build_not_modified(etag)
     # Taken here, while a failing query can still answer its problem status: once the
@@ -1467,7 +1467,7 @@ def _build_series_index_resource(
     immutable: bool = False,
 ) -> schemas.NetworkSeriesIndex | Response:
     """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
-    if _offers_any_tag(if_none_match):
+    if _is_any_tag_offered(if_none_match):
         return _build_not_modified(etag)
     version_id = index.record.version.version_id
     response.headers.update(_build_validators(etag))
@@ -3764,7 +3764,7 @@ def _parse_offered_tags(if_none_match: str) -> set[str]:
     return {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
 
 
-def _offers_any_tag(if_none_match: str | None) -> bool:
+def _is_any_tag_offered(if_none_match: str | None) -> bool:
     """Whether the request offers ``*``, which RFC 9110 has match every representation the
     server holds."""
     return if_none_match is not None and "*" in _parse_offered_tags(if_none_match)
