@@ -138,11 +138,13 @@ take the whole cell away, including the cells the other value answers. That numb
 on the left instead, so the cell stands and the value that reads it holds nothing there,
 which is what the engine answers.
 
-Reading a number on the left is right only where the formula reads it nowhere else, so the
-walk records which values of a `where` were open at each read and decides at the end. Two
-shapes stay refused, each naming the call: a number read outside its value too, and a value
-that reads a number every component shares, because a gap there would take that timestep
-from every component.
+A left join lets a row through with no number in it, and a mean would then divide by hours
+it holds no number for. The cells the statement builds therefore drop a row whose value is
+absent, which is the per-cell form of the rule every inner join already keeps.
+
+One shape stays refused, naming the call: a value of a `where` that reads a number every
+component shares, because such a number holds one row for each timestep, so a gap in it
+would take that timestep from every component.
 
 ### 7. The built-ins
 
@@ -293,8 +295,7 @@ grouped plan and the query reduces what is left.
 - **A mean over the components of `opex`.** Each timestep's mean would have to carry a
   start-up part of its own, which the reduced leaf does not yet hold: 60 to 120 lines over
   the planner and the statement, plus the conformance rows.
-- **A `where` whose one value reads a number the formula reads outside it, or a number
-  every component shares.** See decision 6.
+- **A `where` whose one value reads a number every component shares.** See decision 6.
 - **The reduction over time inside the statement.** The grouped statement answers one
   number for each group and each timestep, and the caller reduces over time itself. A table
   of one total for each of 4,000 generators over 8,760 timesteps therefore reads 35 million
