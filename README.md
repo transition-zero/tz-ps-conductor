@@ -270,8 +270,9 @@ the shared SDK in `frontend-sdk/`, then the app's packages. Run the whole thing 
 you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :5173, and Ctrl-C stops both.
-It does not read `config.json`, so MCP stays off. [docs/mcp/quickstart.md](docs/mcp/quickstart.md)
-says how to turn it on and keep the checkout's own data folder.
+It keeps its data in the checkout, and takes every other setting from
+`~/tz-ps-conductor/config.json`, so `mcp.enabled` there turns MCP on.
+[docs/mcp/quickstart.md](docs/mcp/quickstart.md) says how to connect a client.
 A second `make dev` on the same machine finds those ports taken, so run `make
 servers-stop` first: it stops an earlier `make dev` and the `make docker-postgresql`
 containers, and leaves a port alone when another program holds it.

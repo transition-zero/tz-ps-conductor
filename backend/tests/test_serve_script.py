@@ -16,6 +16,7 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor.seed import DEMO_DATA_ENTRY_POINT_GROUP
 
 _SERVE = BACKEND / "scripts" / "serve.sh"
+_CHECKOUT_ROOT = BACKEND.parent / ".context" / "tz_ps_composer"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
 _FAKE_INDEX = "https://index.invalid/simple/"
 _RESTORE_LOCKED_HIGHS = " --reinstall-package highspy --reinstall-package highspy-extras"
@@ -68,7 +69,8 @@ def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
         text=True,
         timeout=TIMEOUT_SECONDS,
     )
-    served = json.loads(config.read_text(encoding="utf-8")) if config.exists() else None
+    written = config.read_text(encoding="utf-8").strip() if config.exists() else ""
+    served = json.loads(written) if written else None
     lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
     return _ServeRun(process.returncode, process.stderr, lines, served)
 
@@ -80,8 +82,7 @@ def test_serve_installs_the_git_database_by_default(tmp_path: Path) -> None:
     # Assert
     assert run.returncode == 0
     assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra git"
-    assert run.config is not None
-    assert "warehouse_kind" not in run.config["storage"]
+    assert run.calls[-1] == f"run --no-sync tz-ps-http --root {_CHECKOUT_ROOT}"
 
 
 def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path: Path) -> None:
@@ -91,9 +92,9 @@ def test_serve_installs_postgresql_alone_and_serves_the_named_database(tmp_path:
     # Assert
     assert run.returncode == 0
     assert run.calls[0] == "sync --package tz-ps-http --no-dev --extra pypsa --extra postgresql"
-    assert run.config is not None
-    assert run.config["storage"]["warehouse_kind"] == "POSTGRESQL"
-    assert run.config["storage"]["warehouse_settings"] == {"url": _WAREHOUSE_URL}
+    assert run.calls[-1] == (
+        f"run --no-sync tz-ps-http --root {_CHECKOUT_ROOT} --warehouse-url {_WAREHOUSE_URL}"
+    )
 
 
 def test_serve_installs_calliope_when_asked(tmp_path: Path) -> None:
@@ -145,7 +146,7 @@ def test_serve_keeps_the_locked_solver_unless_asked(tmp_path: Path) -> None:
     # Assert
     assert run.returncode == 0
     assert not any("tz-highspy" in call for call in run.calls)
-    assert run.calls[-1] == "run --no-sync tz-ps-http"
+    assert run.calls[-1] == f"run --no-sync tz-ps-http --root {_CHECKOUT_ROOT}"
 
 
 @pytest.mark.parametrize("calliope", ["", "1"])
@@ -191,7 +192,7 @@ def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> Non
     assert "tz-highspy" in tokens
     assert "tz-highspy-extras" in tokens
     assert not any("==" in part for part in tokens)
-    assert run.calls[-1] == "run --no-sync tz-ps-http"
+    assert run.calls[-1] == f"run --no-sync tz-ps-http --root {_CHECKOUT_ROOT}"
 
 
 @pytest.mark.parametrize("index", [None, ""])

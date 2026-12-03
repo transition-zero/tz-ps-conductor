@@ -31,16 +31,17 @@ esac
 # Store under this checkout rather than the shared default in the home directory: two
 # checkouts on either side of a change to a stored vocabulary cannot read each other's
 # records, and every worktree on this machine would otherwise write the same folder.
+# --root keeps the default config file's other settings, so its mcp.enabled applies.
+arguments=()
 if [[ -z "${TZ_PS_CONDUCTOR_CONFIG:-}" ]]; then
-  storage="\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\""
+  arguments=(--root "$(cd .. && pwd)/.context/tz_ps_composer")
   if [[ "$database" == postgresql ]]; then
     if [[ -z "${WAREHOUSE_URL:-}" ]]; then
       echo "DATABASE=postgresql needs WAREHOUSE_URL=postgresql+asyncpg://user@host/name" >&2
       exit 64
     fi
-    storage="$storage, \"warehouse_kind\": \"POSTGRESQL\", \"warehouse_settings\": {\"url\": \"$WAREHOUSE_URL\"}"
+    arguments+=(--warehouse-url "$WAREHOUSE_URL")
   fi
-  export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {$storage}}"
 fi
 
 # --package selects the API member; its pypsa extra adds the solver, and the database's
@@ -81,4 +82,4 @@ if [[ "${TZ_HIGHSPY:-}" == "1" ]]; then
 fi
 # --no-sync: the sync above is authoritative, and a plain `uv run` would sync again
 # without the extras.
-exec uv run --no-sync tz-ps-http
+exec uv run --no-sync tz-ps-http ${arguments[@]+"${arguments[@]}"}

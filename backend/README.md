@@ -339,19 +339,19 @@ make serve DATABASE=postgresql WAREHOUSE_URL=postgresql+asyncpg://composer@local
 With no `TZ_PS_CONDUCTOR_CONFIG` set, `make serve` stores under `.context/tz_ps_composer`
 in this checkout instead of the shared `~/tz-ps-conductor`. Two checkouts either side of a
 change to a stored vocabulary cannot read each other's records, so sharing one folder
-across worktrees breaks whichever one is behind. Setting the variable turns this off, and
-the data of a checkout goes when the checkout does.
+across worktrees breaks whichever one is behind. It passes that folder as `tz-ps-http
+--root`, which lays it over the default config file, so every other setting there applies,
+`mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
+goes when the checkout does.
 
 After `make install` you can start a server directly. `make serve`'s sync uninstalls
 `tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. Each command reads `TZ_PS_CONDUCTOR_CONFIG` as it stands,
-so export it first to get the same storage root `make serve` would pick:
+`make install` again after it. `--root` picks the same storage root `make serve` would:
 
 ```bash
-export TZ_PS_CONDUCTOR_CONFIG="{\"storage\": {\"root_path\": \"$(cd .. && pwd)/.context/tz_ps_composer\"}}"
-uv run tz-ps-http                       # the API alone
-uv run python -m tz_ps_http             # the same
-uv run tz-ps-conductor serve --no-open   # the API and the frontend `make bundle` last built
+uv run tz-ps-http --root ../.context/tz_ps_composer                     # the API alone
+uv run python -m tz_ps_http --root ../.context/tz_ps_composer           # the same
+uv run tz-ps-conductor serve --root ../.context/tz_ps_composer --no-open # the API and the frontend `make bundle` last built
 ```
 
 `uvicorn tz_ps_http.app:app` serves the API too, but takes its address from uvicorn's
