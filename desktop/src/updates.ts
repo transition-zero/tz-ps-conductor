@@ -126,7 +126,16 @@ export interface UpdateOptions {
 /** `unchecked`: the backend could not say whether a run is in progress. */
 export type InstallCheck = "install" | "running" | "unchecked" | "nothing";
 
-export class InstallTimedOut extends Error {}
+export type InstallFailure = "refused" | "timed-out" | "failed";
+
+export class InstallFailed extends Error {
+	readonly failure: InstallFailure;
+
+	constructor(message: string, failure: InstallFailure) {
+		super(message);
+		this.failure = failure;
+	}
+}
 
 export interface HeldUpdate {
 	readonly version: string;
@@ -317,15 +326,24 @@ export class UpdateController {
 				reject(error);
 			};
 			const timer = setTimeout(() => {
-				const error = new InstallTimedOut(
+				const error = new InstallFailed(
 					`macOS did not install ${held.version} within ${timeoutMs / 1_000} s`,
+					"timed-out",
 				);
 				refuse(error, error.message, { version: held.version });
 			}, timeoutMs);
 			timer.unref();
 			this.#refused = (error) => {
+				if (!rejectsUpdate(error)) {
+					refuse(
+						new InstallFailed(error.message, "failed"),
+						`macOS did not install ${held.version}: ${error.message}`,
+						{ version: held.version },
+					);
+					return;
+				}
 				refuse(
-					error,
+					new InstallFailed(error.message, "refused"),
 					`macOS refused the update to ${held.version}: ${error.message}`,
 					held,
 				);
@@ -542,6 +560,14 @@ export class UpdateController {
 		this.#state = next;
 		this.#options.onState(next);
 	}
+}
+
+// Squirrel.Mac's SQRLCodeSignatureErrorDidNotPass: the update's signature does not meet
+// the running app's designated requirement. Every other error, such as a cancelled
+// administrator prompt (NSOSStatusErrorDomain -60006), says nothing about the update.
+function rejectsUpdate(error: Error): boolean {
+	const { domain, code } = error as { domain?: unknown; code?: unknown };
+	return domain === "SQRLCodeSignatureErrorDomain" && code === -1;
 }
 
 /** Whether Squirrel.Mac cannot replace the app at `bundle`: on its disk image, or run

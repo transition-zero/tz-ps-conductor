@@ -124,9 +124,11 @@ a writable folder:
   offers its page. Replace the app by hand once with a signed release, and later versions
   install themselves.
 - If macOS refuses an update as it installs, the app offers the release's page and the log
-  folder instead. A version macOS refused is not installed again, and **Check for
-  Updates…** offers its page. If it has not installed after 5 minutes, the app says so and
-  tries again at the next quit, as it does after a quit during the install.
+  folder instead. A version whose signature macOS rejected is not installed again, and
+  **Check for Updates…** offers its page. Any other failure, such as a cancelled
+  administrator prompt, is tried again at the next quit. If it has not installed after 5
+  minutes, the app says so and tries again at the next quit, as it does after a quit
+  during the install.
 - A copy that cannot be replaced where it is installs nothing, and **Restart to Install**
   does not appear.
 

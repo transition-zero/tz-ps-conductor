@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { QuitSequence } from "../src/quitting.ts";
-import { type InstallCheck, InstallTimedOut } from "../src/updates.ts";
+import { type InstallCheck, InstallFailed } from "../src/updates.ts";
 
 const HELD = {
 	version: "1.3.0",
@@ -43,10 +43,8 @@ function sequence(options: {
 			steps.push(`install, restart ${restart}`);
 			return options.install?.(restart) ?? Promise.resolve();
 		},
-		showInstallFailed: async (update, timedOut) => {
-			steps.push(
-				`${timedOut ? "timed out" : "refused"}, offer ${update.downloadUrl}`,
-			);
+		showInstallFailed: async (update, failure) => {
+			steps.push(`${failure}, offer ${update.downloadUrl}`);
 			await options.showInstallFailed?.();
 		},
 		showRunInProgress: async (version) => {
@@ -135,7 +133,10 @@ test("an install macOS refuses says Quitting, offers the held release page, then
 	// Arrange
 	const { quitting, steps } = sequence({
 		ready: true,
-		install: () => Promise.reject(new Error("Code signature did not pass")),
+		install: () =>
+			Promise.reject(
+				new InstallFailed("Code signature did not pass", "refused"),
+			),
 	});
 
 	// Act
@@ -156,7 +157,7 @@ test("an install that times out says so on screen C, and beforeQuit lets a quit 
 	let close = () => {};
 	const { quitting, steps } = sequence({
 		ready: true,
-		install: () => Promise.reject(new InstallTimedOut("too slow")),
+		install: () => Promise.reject(new InstallFailed("too slow", "timed-out")),
 		showInstallFailed: () =>
 			new Promise<void>((resolve) => {
 				close = resolve;
@@ -173,7 +174,7 @@ test("an install that times out says so on screen C, and beforeQuit lets a quit 
 	// Assert
 	expect({ lateQuit, steps: steps.slice(-2) }).toEqual({
 		lateQuit: true,
-		steps: [`timed out, offer ${HELD.downloadUrl}`, "exit"],
+		steps: [`timed-out, offer ${HELD.downloadUrl}`, "exit"],
 	});
 });
 
@@ -340,4 +341,40 @@ test("a quit whose last run check finds a run, or cannot count them, says Quitti
 		running: running.steps.slice(3),
 		unchecked: unchecked.steps.slice(3),
 	}).toEqual({ running: after, unchecked: after });
+});
+
+test("Restart to Install is refused while a plain quit is under way, which then installs nothing without a restart", async () => {
+	// Arrange
+	let answer = (_check: InstallCheck) => {};
+	const { quitting, steps } = sequence({
+		ready: true,
+		check: () =>
+			new Promise((resolve) => {
+				answer = resolve;
+			}),
+	});
+	quitting.beforeQuit();
+	await settle();
+
+	// Act
+	const during = quitting.restartAfterQuit();
+	answer("running");
+	await settle();
+	const install = steps.filter((step) => step.startsWith("install"));
+
+	// Assert
+	expect({ during, install }).toEqual({ during: false, install: [] });
+});
+
+test("Restart to Install is accepted again once a quit is called off", async () => {
+	// Arrange
+	const { quitting } = sequence({ ready: true, leavePages: async () => false });
+	quitting.beforeQuit();
+	await settle();
+
+	// Act
+	const after = quitting.restartAfterQuit();
+
+	// Assert
+	expect(after).toBe(true);
 });

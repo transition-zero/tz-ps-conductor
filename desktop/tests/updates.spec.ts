@@ -14,7 +14,7 @@ import {
 	cannotInstallInPlace,
 	countRunsInProgress,
 	type FeedOptions,
-	InstallTimedOut,
+	InstallFailed,
 	isRunInProgress,
 	OWNER,
 	REPO,
@@ -609,6 +609,9 @@ test("on a signed Mac a check goes to the feed, and the downloaded update become
 	expect(updates.state).toMatchObject({ status: "ready", version: "1.3.0" });
 });
 
+// What Electron's autoUpdater gives MacUpdater for Squirrel.Mac's NSError.
+const SIGNATURE_REJECTED = { domain: "SQRLCodeSignatureErrorDomain", code: -1 };
+
 function macUpdater(): FakeUpdater {
 	return new FakeUpdater((it) => {
 		if (it.checks === 1) {
@@ -644,7 +647,13 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 	updater.onInstall = () =>
 		setImmediate(() => {
 			updater.emit("checking-for-update");
-			updater.emit("error", new Error("Code signature did not pass"));
+			updater.emit(
+				"error",
+				Object.assign(
+					new Error("Code signature did not pass"),
+					SIGNATURE_REJECTED,
+				),
+			);
 		});
 	const refused: string[] = [];
 	const { updates, opened, logged } = controller({
@@ -695,7 +704,9 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	const refusal = await updates.install(false).then(
 		() => "installed",
 		(error: Error) =>
-			error instanceof InstallTimedOut ? error.message : "not a timeout",
+			error instanceof InstallFailed && error.failure === "timed-out"
+				? error.message
+				: "not a timeout",
 	);
 	updater.emit("error", new Error("Code signature did not pass"));
 
@@ -717,12 +728,71 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	});
 });
 
+test("on a Mac, a cancelled administrator prompt shows the failure but records nothing, so a fresh start installs the version again", async () => {
+	// Arrange
+	const updater = macUpdater();
+	updater.onInstall = () =>
+		setImmediate(() =>
+			updater.emit(
+				"error",
+				Object.assign(
+					new Error(
+						"The operation couldn't be completed. (OSStatus error -60006.)",
+					),
+					{ domain: "NSOSStatusErrorDomain", code: -60006 },
+				),
+			),
+		);
+	const refused: string[] = [];
+	const { updates } = controller({
+		platform: "darwin",
+		updater,
+		onRefused: (version) => refused.push(version),
+	});
+	await updates.check();
+	updates.hold();
+	const failure = await updates.install(false).then(
+		() => "installed",
+		(error: InstallFailed) => error.failure,
+	);
+	const again = macUpdater();
+	const fresh = controller({
+		platform: "darwin",
+		updater: again,
+		refusedVersion: refused[0],
+	});
+	await fresh.updates.check();
+
+	// Act
+	fresh.updates.hold();
+	void fresh.updates.install(false);
+
+	// Assert
+	expect({
+		failure,
+		refused,
+		downloadUrl: updates.state.downloadUrl,
+		installs: again.installs.length,
+	}).toEqual({
+		failure: "failed",
+		refused: [],
+		downloadUrl: undefined,
+		installs: 1,
+	});
+});
+
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 	// Arrange
 	const updater = macUpdater();
 	updater.onInstall = () =>
 		setImmediate(() =>
-			updater.emit("error", new Error("Code signature did not pass")),
+			updater.emit(
+				"error",
+				Object.assign(
+					new Error("Code signature did not pass"),
+					SIGNATURE_REJECTED,
+				),
+			),
 		);
 	const { updates, logged } = controller({
 		platform: "darwin",

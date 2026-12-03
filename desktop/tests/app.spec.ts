@@ -351,6 +351,63 @@ test("a quit while the page is saving leaves the page and its backend running, a
 	expect(isAlive(pid ?? 0)).toBe(false);
 });
 
+test("a quit called off after the backend's page moved again puts that page back on the backend, not on the page before", async () => {
+	// Arrange
+	const { app, page, output } = await launchOnFakeBackend({});
+	const origin = new URL(page.url()).origin;
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	// The quit leaves the pages in this order, so the second one keeps itself.
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keeper.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => {
+			const until = Date.now() + 3_000;
+			while (Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	// As the backend's crashed listener does.
+	await app.evaluate(({ BrowserWindow }) =>
+		BrowserWindow.getAllWindows()[0]?.loadURL("data:text/html,Restarting"),
+	);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+	const restored = await expect
+		.poll(() => moved.url())
+		.toBe(`${origin}/`)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+
+	// Assert
+	expect(restored).toBe(true);
+});
+
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
 	// Arrange
 	const first = await launch();

@@ -1,7 +1,8 @@
 import {
 	type HeldUpdate,
 	type InstallCheck,
-	InstallTimedOut,
+	InstallFailed,
+	type InstallFailure,
 } from "./updates.ts";
 
 export interface QuitSteps {
@@ -17,7 +18,7 @@ export interface QuitSteps {
 	restorePages(): void;
 	stopBackend(): Promise<void>;
 	install(restart: boolean): Promise<void>;
-	showInstallFailed(update: HeldUpdate, timedOut: boolean): Promise<void>;
+	showInstallFailed(update: HeldUpdate, failure: InstallFailure): Promise<void>;
 	showRunInProgress(version: string): Promise<void>;
 	/** Asks whether to install although the runs could not be counted. */
 	askInstallAnyway(version: string): Promise<boolean>;
@@ -41,8 +42,13 @@ export class QuitSequence {
 		return this.#phase !== "running";
 	}
 
-	restartAfterQuit(): void {
+	/** False, changing nothing, once a quit is under way. */
+	restartAfterQuit(): boolean {
+		if (this.#phase !== "running") {
+			return false;
+		}
 		this.#restart = true;
+		return true;
 	}
 
 	/** For `before-quit`: true lets Electron quit. */
@@ -83,7 +89,7 @@ export class QuitSequence {
 					this.#steps.showStatus(QUITTING);
 					await this.#steps.showInstallFailed(
 						update,
-						error instanceof InstallTimedOut,
+						error instanceof InstallFailed ? error.failure : "failed",
 					);
 				}
 			}
@@ -131,9 +137,9 @@ export class QuitSequence {
 	}
 
 	#cancel(message: string): void {
-		this.#steps.release();
-		this.#steps.log(message);
 		this.#restart = false;
 		this.#phase = "running";
+		this.#steps.release();
+		this.#steps.log(message);
 	}
 }

@@ -50,6 +50,7 @@ import {
 	countRunsInProgress,
 	GITHUB_VARIABLE,
 	type HeldUpdate,
+	type InstallFailure,
 	isRunInProgress,
 	type UpdateChannel,
 	UpdateController,
@@ -142,7 +143,7 @@ function run(): void {
 	let askedToMove = false;
 	let readOnly: boolean | undefined;
 	const readOnlyCopy = () => (readOnly ??= runsFromReadOnlyCopy());
-	let movedPages: BrowserWindow[] = [];
+	let movedPages: { page: BrowserWindow; url: URL }[] = [];
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
@@ -162,7 +163,10 @@ function run(): void {
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),
 		checkInstall: () => updates.checkInstall(),
-		release: () => updates.release(),
+		release: () => {
+			updates.release();
+			buildMenu();
+		},
 		leavePages,
 		showStatus,
 		restorePages,
@@ -407,14 +411,19 @@ function run(): void {
 
 	async function showInstallFailed(
 		{ version, downloadUrl }: HeldUpdate,
-		timedOut: boolean,
+		failure: InstallFailure,
 	): Promise<void> {
 		const response = await showMessage({
 			type: "warning",
 			message: `Conductor ${version} did not install`,
-			detail: timedOut
-				? "It did not finish in time. Conductor tries again when you next quit. The log has the details."
-				: "macOS refused the update. Download it from its release page, then replace the app. The log has the details.",
+			detail: {
+				refused:
+					"macOS refused the update. Download it from its release page, then replace the app. The log has the details.",
+				"timed-out":
+					"It did not finish in time. Conductor tries again when you next quit. The log has the details.",
+				failed:
+					"macOS did not install it. Conductor tries again when you next quit. The log has the details.",
+			}[failure],
 			buttons: ["Open the download page", "Open Logs", "Close"],
 			defaultId: 0,
 			cancelId: 2,
@@ -479,7 +488,7 @@ function run(): void {
 			version === preferences.refusedUpdate &&
 			downloadUrl !== undefined
 		) {
-			await showInstallFailed({ version, downloadUrl }, false);
+			await showInstallFailed({ version, downloadUrl }, "refused");
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
@@ -534,8 +543,9 @@ function run(): void {
 		}
 		// The quit counts the runs itself, so closing the last window meanwhile cannot
 		// start a quit without the restart.
-		quitting.restartAfterQuit();
-		app.quit();
+		if (quitting.restartAfterQuit()) {
+			app.quit();
+		}
 	}
 
 	async function chooseChannel(channel: UpdateChannel): Promise<void> {
@@ -558,6 +568,7 @@ function run(): void {
 		if (status === "ready" && !readOnlyCopy()) {
 			updateItems.push({
 				label: `Restart to Install ${version}`,
+				enabled: !quitting.quitting,
 				click: () => void restartToInstall(),
 			});
 		}
@@ -697,6 +708,7 @@ function run(): void {
 				continue;
 			}
 			const contents = page.webContents;
+			const url = new URL(contents.getURL());
 			let kept = false;
 			const keep = () => {
 				kept = true;
@@ -711,23 +723,26 @@ function run(): void {
 				restorePages();
 				return false;
 			}
-			movedPages.push(page);
+			movedPages.push({ page, url });
 		}
 		return true;
 	}
 
 	function showStatus(message: string): void {
-		for (const moved of movedPages) {
-			if (!moved.isDestroyed()) {
-				void moved.loadURL(statusPage(message)).catch(() => {});
+		for (const { page } of movedPages) {
+			if (!page.isDestroyed()) {
+				void page.loadURL(statusPage(message)).catch(() => {});
 			}
 		}
 	}
 
 	function restorePages(): void {
-		for (const moved of movedPages) {
-			if (!moved.isDestroyed()) {
-				moved.webContents.navigationHistory.goBack();
+		// Not goBack(): a backend crash or restart during the quit navigates the pages too.
+		for (const { page, url } of movedPages) {
+			if (!page.isDestroyed() && backendOrigin !== undefined) {
+				void page
+					.loadURL(`${backendOrigin}${url.pathname}${url.search}${url.hash}`)
+					.catch(() => {});
 			}
 		}
 		movedPages = [];
@@ -819,6 +834,7 @@ function run(): void {
 	app.on("before-quit", (event) => {
 		if (!quitting.beforeQuit()) {
 			event.preventDefault();
+			buildMenu();
 		}
 	});
 
