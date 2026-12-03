@@ -11,10 +11,18 @@ from tz_ps_testing.paths import BACKEND
 
 from tests.acceptance.dsl.root import Dsl
 from tests.acceptance.support.probes.server_probe import OUTPUT_VARIABLE
-from tests.acceptance.support.server import _parse_listening_url, build_server_client
+from tests.acceptance.support.server import (
+    _Output,
+    _parse_listening_url,
+    _stop,
+    build_server_client,
+)
+from tests.support import waits
+from tests.support.waits import wait_until
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
+_PROBE_THAT_NEVER_STOPS = "import time; print('the marker line', flush=True); time.sleep(600)"
 
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
@@ -110,3 +118,27 @@ def test_a_listening_event_without_a_url_names_no_url(line: str) -> None:
 
     # Assert
     assert found is None
+
+
+def test_a_server_that_does_not_stop_carries_its_output(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Arrange
+    process = subprocess.Popen(
+        [sys.executable, "-c", _PROBE_THAT_NEVER_STOPS],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    assert process.stdout is not None
+    output = _Output(process.stdout)
+    wait_until(lambda: "the marker line" in output.text, "the probe to print its line")
+    # The shared deadline is lowered, so the timeout runs in a second and not in three minutes.
+    monkeypatch.setattr(waits, "TIMEOUT_SECONDS", 1.0)
+
+    # Act
+    with pytest.raises(AssertionError) as raised:
+        _stop(process, output)
+
+    # Assert
+    assert "the marker line" in "".join(raised.value.__notes__)
+    assert process.poll() is not None

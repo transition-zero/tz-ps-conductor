@@ -101,7 +101,7 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
     finally:
         if output.url is not None:
             _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx.URL(output.url)), None)
-        _stop(process)
+        _stop(process, output)
 
 
 def build_server_client(base_url: str) -> httpx.Client:
@@ -116,7 +116,7 @@ class _ServerClient(httpx.Client):
         try:
             return super().send(request, **arguments)
         except httpx.TimeoutException as error:
-            error.add_note(_build_output_note(error.request.url))
+            error.add_note(_build_timeout_note(error.request.url))
             raise
 
 
@@ -124,10 +124,18 @@ def _build_origin(url: httpx.URL) -> str:
     return str(url.join("/"))
 
 
-def _build_output_note(url: httpx.URL) -> str:
-    output = _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+def _build_timeout_note(url: httpx.URL) -> str:
+    output = _find_output(url)
     if output is None:
         return f"no server started by start_server answers {url}"
+    return _build_output_note(output)
+
+
+def _find_output(url: httpx.URL) -> _Output | None:
+    return _OUTPUT_BY_ORIGIN.get(_build_origin(url))
+
+
+def _build_output_note(output: _Output) -> str:
     return f"the server's last {_OUTPUT_LINES_KEPT} lines of output:\n{output.text}"
 
 
@@ -170,11 +178,15 @@ def _build_coverage_environment() -> dict[str, str]:
     }
 
 
-def _stop(process: subprocess.Popen[str]) -> None:
+def _stop(process: subprocess.Popen[str], output: _Output) -> None:
     if process.stdin is not None:
         process.stdin.close()
     try:
         wait_until(lambda: process.poll() is not None, "tz-ps-conductor serve to stop")
+    except AssertionError as error:
+        # The only record of why the server stayed up: nothing else prints its output.
+        error.add_note(_build_output_note(output))
+        raise
     finally:
         if process.poll() is None:
             process.kill()
