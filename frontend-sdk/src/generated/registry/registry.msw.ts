@@ -67,6 +67,7 @@ import type {
   ComponentTypeSummaryPage,
   ConstraintVocabulary,
   Framework,
+  FrameworkFigures,
   FrameworkMeasures,
   FrameworkPage,
   RunMethodPage,
@@ -77,6 +78,7 @@ import type {
 import {
   getGetFrameworkComponentTypeResponseMock,
   getGetFrameworkConstraintVocabularyResponseMock,
+  getGetFrameworkFiguresResponseMock,
   getGetFrameworkMeasuresResponseMock,
   getGetFrameworkResponseMock,
   getListFrameworkCardPresetsResponseMock,
@@ -87,7 +89,7 @@ import {
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkCardPresetsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkCardPresetsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -209,6 +211,18 @@ export const getGetFrameworkMeasuresMockHandler = (overrideResponse?: FrameworkM
       })
   }, options)
 }
+
+export const getGetFrameworkFiguresMockHandler = (overrideResponse?: FrameworkFigures | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<FrameworkFigures> | FrameworkFigures), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/figures', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetFrameworkFiguresResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
 export const getRegistryMock = () => [
   getListFrameworksMockHandler(),
   getGetFrameworkMockHandler(),
@@ -219,5 +233,6 @@ export const getRegistryMock = () => [
   getListFrameworkSolveOptionsMockHandler(),
   getListFrameworkMethodsMockHandler(),
   getGetFrameworkConstraintVocabularyMockHandler(),
-  getGetFrameworkMeasuresMockHandler()
+  getGetFrameworkMeasuresMockHandler(),
+  getGetFrameworkFiguresMockHandler()
 ]

@@ -4,6 +4,7 @@ warehouses keep beside the version's series and copy across without reading."""
 from __future__ import annotations
 
 import json
+import logging
 import math
 import shutil
 from collections.abc import Iterable, Mapping
@@ -29,6 +30,8 @@ from tz_ps_ports import ObjectNotFoundError, StoredObject
 from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import duckdb
@@ -216,6 +219,27 @@ def _read_failures(connection: duckdb.DuckDBPyConnection, path: Path) -> dict[st
         for value in _read_metadata(connection, path, FAILED_MEASURES_KEY)
         for measure, held in json.loads(value).items()
     }
+
+
+def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset[str] | None:
+    """Each measure the file records as computed, including one that yielded no rows. A
+    measure outside this set read nothing, so a figure over it is not worked out rather
+    than a number summed from no cells.
+
+    None where the footer could not be read at all, which says nothing about any measure.
+    An empty set says the file was read and names no computed measure.
+    """
+    if path is None or not path.is_file():
+        return frozenset()
+    try:
+        with _open_connection(limits) as connection:
+            return frozenset(_read_computed_measures(connection, path))
+    except Exception:
+        # The caller works a figure out from this, and a figure never fails a write. The
+        # read of the values themselves fails the same way, which stores the figure as
+        # fillable, so the filling job answers it once the file can be read.
+        logger.warning("the run values at %s could not be read", path, exc_info=True)
+        return None
 
 
 def read_run_value_table(

@@ -19,6 +19,7 @@ from tz_ps_models.errors import (
     UnsupportedFrameworkWarning,
 )
 from tz_ps_models.expressions import ConstraintLookup, ValueLookup
+from tz_ps_models.figures import Figure
 from tz_ps_models.measures import BuiltIn, Measure
 from tz_ps_models.parameter import Parameter, ParameterType, SeriesSupport, ValueKind
 from tz_ps_models.run_method import MethodPrecondition, RunMethod
@@ -312,6 +313,12 @@ class Framework(Protocol):
         return ()
 
     @property
+    def figures(self) -> tuple[Figure, ...]:
+        """The headline numbers a write of this framework's networks works out and stores
+        with the version, so a reader answers one without running its expression."""
+        return ()
+
+    @property
     def money_unit(self) -> str | None:
         """The unit of ``objective()``, or None for a framework whose solves report none."""
         return None
@@ -326,6 +333,9 @@ class Framework(Protocol):
         """The cards of the dashboard a network of this framework starts with, and goes
         back to when its default is restored."""
         return RUN_FACT_CARDS
+
+    def find_figure(self, name: str) -> Figure | None:
+        return next((figure for figure in self.figures if figure.name == name), None)
 
     def find_measure(self, name: str) -> Measure | None:
         return next((measure for measure in self.measures if measure.name == name), None)

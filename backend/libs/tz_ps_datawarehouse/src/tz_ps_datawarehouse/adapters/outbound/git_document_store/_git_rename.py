@@ -237,7 +237,11 @@ def _commit_the_network(
 ) -> str:
     root = reads.root
     document_name = f"{name_segment}.json"
-    document = json.loads(reads.read_blob_at_path(tip, document_name))
+    # The figures the filling job added live in a ref keyed by the old commit, and this
+    # makes a new one, so they go into the document the rename writes.
+    document = _git.read_document_with_added_figures(
+        root, tip, json.loads(reads.read_blob_at_path(tip, document_name))
+    )
     document["project_name"] = new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     tree_sha = _git.write_tree_from_entries(

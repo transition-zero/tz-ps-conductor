@@ -125,6 +125,7 @@ class NetworkMirror:
         authoring_import_id: str | None = None,
         run_values: Path | None = None,
         authoring_step: AuthoringStep | None = None,
+        aggregates: Path | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -140,6 +141,7 @@ class NetworkMirror:
                 authoring_import_id,
                 run_values=run_values,
                 authoring_step=authoring_step,
+                aggregates=aggregates,
             )
             return int(path.stat().st_mtime_ns)
 
