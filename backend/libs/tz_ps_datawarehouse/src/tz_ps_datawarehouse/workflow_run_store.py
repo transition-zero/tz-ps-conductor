@@ -143,7 +143,8 @@ class WorkflowRunStore(Protocol):
         its next step. ``since`` is the take-over limit, so a run whose process stopped does
         not wait for one that will never read the mark. A run that has ended is left as it
         is, and the answer is CONFLICT. The run's RUNNING steps end as cancelled with it,
-        because no process is left to end them."""
+        because no process is left to end them, and its note goes with it, because such a
+        run carries the note that it waits for a process with its step package."""
         ...
 
     def record_outcome(
