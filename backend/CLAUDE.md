@@ -625,8 +625,8 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   no executor owns it. It also leaves an ended workflow as it is, so a run whose durable
   workflow ended while the store holds no end for it fails with the note `its durable
   workflow ended before the run recorded its end`.
-- **`record_steps` writes 100 rows in one statement on SQLite,** because a row binds 8
-  values and an old SQLite takes 999, and 4,000 on PostgreSQL, because asyncpg takes
+- **`record_steps` writes 99 rows in one statement on SQLite,** because a row binds 10
+  values and an old SQLite takes 999, and 3,000 on PostgreSQL, because asyncpg takes
   32,767.
 - **A step reports an infeasible outcome by answering a `FeasibilityReport`** whose
   `is_feasible` is False; its `StepRecord.detail` holds the reason. `SolveResult` is the
@@ -640,9 +640,10 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
 - **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
   `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
   outputs, or of runs, must keep an output while a `reused` row of another run names it in
-  `reused_from_run_id`. A run from before `APPLICATION_VERSION` 14 kept no output of a pass
-  or a loop, so `run_from` refuses a start that needs one: a start after one of its loops,
-  or in any pass but the first.
+  `reused_from_run_id`, or while another run names the run in its own `from_run_id`, which
+  holds it from the moment that run is created. A run from before `APPLICATION_VERSION` 28
+  kept no output of a pass or a loop, so `run_from` refuses a start that needs one: a start
+  after one of its loops, or in any pass but the first.
 - **A test of a name or a shape in an expression at `add_step` imports its framework
   package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
   import the order of the tests decides if the check reads more than the syntax.

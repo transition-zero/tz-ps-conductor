@@ -13,7 +13,12 @@ from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Var, Workflow, WorkflowRun
 from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
-from tz_ps_workflow.errors import StepOutputNotKeptError, UnsupportedValueError
+from tz_ps_workflow.errors import (
+    EarlierOutputNotFoundError,
+    StepOutputNotKeptError,
+    TypeMismatchError,
+    UnsupportedValueError,
+)
 from tz_ps_workflow.steps import SolveResult, load, solve
 
 from tests.support.waits import TIMEOUT_SECONDS
@@ -35,8 +40,8 @@ def _save_one_bus() -> None:
     network.save(title="v1")
 
 
-def _run_load_and_solve(kept: Path) -> WorkflowRun:
-    workflow = (
+def _build_load_and_solve() -> Workflow:
+    return (
         Workflow("one-solve")
         .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
         .add_variable("kept", str)
@@ -44,8 +49,11 @@ def _run_load_and_solve(kept: Path) -> WorkflowRun:
         .add_step("solve", solve)
         .add_step("keep", append_solve_result, path=Var("kept"))
     )
+
+
+def _run_load_and_solve(kept: Path) -> WorkflowRun:
     return get_finished_run(
-        workflow.run(
+        _build_load_and_solve().run(
             project=RUN_PROJECT,
             base=NetworkRef(project="Demo", name="one-bus"),
             kept=str(kept),
@@ -146,6 +154,23 @@ def test_the_output_of_a_step_that_is_not_a_solve_reads_after_the_run(tmp_path: 
     output = run.get_step_output("load")
     assert isinstance(output, Network)
     assert [component.name for component in output.list_components("Bus")] == ["bus"]
+
+
+def test_a_run_from_a_step_is_refused_when_the_network_of_a_reused_step_is_gone(
+    tmp_path: Path,
+) -> None:
+    """A run of a release that kept the network of a solve alone holds a record whose network
+    is gone, and a start that read the record alone would fail at its first reuse."""
+    # Arrange
+    _save_one_bus()
+    earlier = _run_load_and_solve(tmp_path / "kept.jsonl")
+    _discard_handovers_under(f"workflow-run/{earlier.run_id}/load/recorded/value")
+    assert _read_record(earlier, "load")["value"] is not None
+
+    # Act, Assert
+    with pytest.raises(EarlierOutputNotFoundError) as refusal:
+        _build_load_and_solve().run_from(earlier, "solve")
+    assert "'load'" in str(refusal.value)
 
 
 def test_the_preview_of_a_step_stays_after_the_run_ends(tmp_path: Path) -> None:
@@ -287,3 +312,18 @@ def test_a_handover_that_lost_its_series_reads_as_not_kept() -> None:
 
     with pytest.raises(StepOutputNotKeptError, match="is gone"):
         outputs.read_output("shape")
+
+
+def test_a_recorded_network_is_refused_where_the_step_now_answers_another_type() -> None:
+    """A run from a step reads the earlier run's record through the type that the new code
+    gives the step. A step replaced by one that answers a bool must not get the network,
+    which a condition after it would read as true."""
+    # Arrange
+    run_id = "a-step-that-now-answers-a-bool"
+    _build_outputs(run_id).write_output("shape", _build_one_bus_in_memory())
+    changed = StepOutputs(run_id, get_object_store(), OutputTypes({"shape": bool}, {}))
+
+    # Act, Assert
+    with pytest.raises(TypeMismatchError) as refusal:
+        changed.read_output("shape")
+    assert "bool" in str(refusal.value)

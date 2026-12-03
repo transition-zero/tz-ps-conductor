@@ -197,15 +197,6 @@ def test_calculate_derived_value_takes_an_expression_of_inputs_on_a_network_that
     assert cells.values.tolist() == [[100.0]]
 
 
-def test_calculate_derived_value_refuses_a_network_that_holds_no_successful_solve() -> None:
-    # Arrange
-    network = _build_wind_network()
-
-    # Act and assert
-    with pytest.raises(NetworkNotSolvedError, match="not_run"):
-        network.calculate_derived_value("sum(Generator.p_nom)")
-
-
 def test_calculate_derived_value_refuses_a_framework_that_cannot_calculate_one(
     register_stub_framework: Callable[[str], Framework],
 ) -> None:

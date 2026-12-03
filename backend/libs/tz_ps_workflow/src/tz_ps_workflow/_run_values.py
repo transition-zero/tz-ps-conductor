@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Any, Final
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -36,6 +36,25 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
     ``InvalidRunValuesError``. A ``NetworkRef`` that names a version that is not current, or
     a network no project holds, is refused, so the run runs the version the modeller saw:
     decision 1 of #1439."""
+    return _build_values_or_raise(graph, given, _build_current_value)
+
+
+def build_continued_run_values(
+    graph: WorkflowGraph, given: Mapping[str, object]
+) -> dict[str, object]:
+    """The values of a run that continues an earlier run of a stored workflow. A
+    ``NetworkRef`` keeps the version that the earlier run pinned, where a fresh start takes
+    the current version alone: the outputs that the continuation reuses were worked out from
+    that version, so a later one would leave the run reading two networks. A run that saves a
+    new version of its own network makes this the usual case, not a rare one."""
+    return _build_values_or_raise(graph, given, _build_pinned_value)
+
+
+def _build_values_or_raise(
+    graph: WorkflowGraph,
+    given: Mapping[str, object],
+    build_value: Callable[[Variable, Mapping[str, object]], object],
+) -> dict[str, object]:
     values: dict[str, object] = {}
     failures = [
         RunValueFailure(name, f"the workflow {graph.name!r} has no variable {name!r}")
@@ -44,7 +63,7 @@ def build_stored_run_values(graph: WorkflowGraph, given: Mapping[str, object]) -
     ]
     for variable in graph.variables:
         try:
-            values[variable.name] = _build_current_value(variable, given)
+            values[variable.name] = build_value(variable, given)
         except (WorkflowError, NetworkNotFoundError, ProjectNotFoundError) as refused:
             failures.append(RunValueFailure(variable.name, _read_message(refused)))
     if failures:
@@ -168,6 +187,13 @@ def _build_current_value(variable: Variable, given: Mapping[str, object]) -> obj
     if variable.value_type is not NetworkRef:
         return _validate_plain_value(variable, value)
     return _get_current_network(variable, _build_network_ref(variable.name, _parse_ref(value)))
+
+
+def _build_pinned_value(variable: Variable, given: Mapping[str, object]) -> object:
+    value = _get_given_value(variable, given)
+    if variable.value_type is not NetworkRef:
+        return _validate_plain_value(variable, value)
+    return _get_pinned_network(variable, _parse_ref(value))
 
 
 def _parse_ref(value: object) -> object:

@@ -8,14 +8,23 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pytest
-from tz_ps_models import ObjectKey, StepRecord, StepStatus, WorkflowRunStatus
+from tz_ps_models import (
+    ObjectKey,
+    RecordResult,
+    StepRecord,
+    StepStatus,
+    WorkflowRunRequest,
+    WorkflowRunStatus,
+)
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_workflow import (
     Branch,
     EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
     LoopBody,
     LoopInput,
     LoopItem,
@@ -28,12 +37,14 @@ from tz_ps_workflow import (
     Var,
     Workflow,
     WorkflowRun,
+    build_run_handle,
     get_workflow_run,
 )
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
+from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _REUSE_STEPS = """\
@@ -619,6 +630,58 @@ def test_run_from_refuses_an_earlier_run_that_has_not_ended(
     get_finished_run(earlier)
 
 
+def _mark_the_outputs_deleted(run: WorkflowRun) -> None:
+    """The mark alone, with every object still there, as a sweep that marked a run and could
+    not discard its objects leaves it."""
+    store = get_workflow_run_store()
+    used_at = store.get(run.run_id).outputs_used_at
+    assert store.mark_outputs_deleted(run.run_id, used_at) is RecordResult.APPLIED
+
+
+def test_run_from_refuses_an_earlier_run_whose_outputs_a_sweep_marked_deleted(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The mark is what stops a later read, so a start is refused while the objects are still
+    there. The start records a use of the earlier run, which the mark refuses."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    _mark_the_outputs_deleted(earlier)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierOutputNotFoundError) as refusal:
+        _build_workflow(steps).run_from(earlier, "count/3")
+
+    # Assert
+    assert earlier.run_id in str(refusal.value)
+    assert _count_runs() == runs
+
+
+def test_run_from_refuses_an_earlier_run_that_names_no_project(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """A run that the store held before it recorded its project names none, and a run from a
+    step runs in the project of the run that it continues."""
+    # Arrange
+    store = get_workflow_run_store()
+    run_id = uuid4().hex
+    store.create(
+        run_id,
+        WorkflowRunRequest(code_hash="0" * 64, values={"start": 10.0, "path": str(calls)}),
+        executor_id="this-test",
+    )
+    store.record_outcome(run_id, "this-test", WorkflowRunStatus.SUCCEEDED)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierRunNotStoredError) as refusal:
+        _build_workflow(steps).run_from(get_workflow_run(run_id), "first")
+
+    # Assert
+    assert run_id in str(refusal.value)
+    assert _count_runs() == runs
+
+
 def _stop_after_pass_1(steps: types.ModuleType, calls: Path) -> tuple[WorkflowRun, Workflow]:
     return _run_earlier(steps, calls, up_to="count/1"), _build_workflow(steps)
 
@@ -1014,3 +1077,24 @@ def test_a_reused_row_logs_one_line_that_names_the_run_that_recorded_its_output(
     )
     assert f"step 'first' reused the output of the run {earlier.run_id}" in messages
     assert not any(message.startswith("pass 'count/2' started") for message in messages)
+
+
+def test_the_handle_the_api_builds_reads_a_reused_step_as_the_run_itself_does(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The HTTP routes build a handle of their own, and a save or a preview of a reused step
+    goes through it, so it must find the run that recorded the output as the run does."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "count/3"))
+    store = get_workflow_run_store()
+    assert _list_reuses(again)["first"] == (StepStatus.REUSED, earlier.run_id)
+
+    # Act
+    handle = build_run_handle(
+        store.get(again.run_id), store, get_object_store(), Project.build_default_factory()
+    )
+
+    # Assert
+    assert handle.get_step_output("first") == again.get_step_output("first")
+    assert handle.get_step_preview("first") == again.get_step_preview("first")

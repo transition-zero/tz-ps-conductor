@@ -19,13 +19,17 @@ def upgrade() -> None:
     with op.batch_alter_table("workflow_runs") as batch:
         batch.add_column(sa.Column("from_run_id", sa.String(), nullable=True))
         batch.add_column(sa.Column("from_step_key", sa.String(), nullable=True))
+        batch.create_index("ix_workflow_runs_from_run", ["from_run_id"])
     with op.batch_alter_table("workflow_steps") as batch:
         batch.add_column(sa.Column("reused_from_run_id", sa.String(), nullable=True))
+        batch.create_index("ix_workflow_steps_reused_from", ["reused_from_run_id"])
 
 
 def downgrade() -> None:
     with op.batch_alter_table("workflow_steps") as batch:
+        batch.drop_index("ix_workflow_steps_reused_from")
         batch.drop_column("reused_from_run_id")
     with op.batch_alter_table("workflow_runs") as batch:
+        batch.drop_index("ix_workflow_runs_from_run")
         batch.drop_column("from_step_key")
         batch.drop_column("from_run_id")

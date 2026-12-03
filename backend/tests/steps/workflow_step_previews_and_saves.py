@@ -55,7 +55,7 @@ def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str, step_key:
     previews = StepPreviews(run_id, get_object_store())
     previews.write_preview(step_key, None)
     # The builder reads the output in memory, so the preview is written in its final form.
-    key = previews._build_key(step_key)  # noqa: SLF001
+    key = previews._build_key(run_id, step_key)  # noqa: SLF001
     with get_object_store().open_for_write(key) as stream:
         stream.write(_build_preview(step_key).model_dump_json().encode("utf-8"))
 
