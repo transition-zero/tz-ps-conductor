@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -299,6 +299,36 @@ def test_the_job_is_listed_under_the_configured_schedule(jobs: ScheduledJobs) ->
 def test_an_unknown_job_is_refused(jobs: ScheduledJobs) -> None:
     with pytest.raises(UnknownScheduledJobError):
         jobs.run_scheduled_job("no-such-job")
+
+
+def test_a_dashboard_save_whose_network_is_purged_under_it_says_the_network_is_gone(
+    persistence: Persistence, postgresql_url: str, tmp_path: Path
+) -> None:
+    """The purge lands between the save's read and its write, which a second warehouse
+    over the same database makes happen inside the save's own change."""
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url, deleted_networks_cron=CRON),
+        root_path=str(tmp_path),
+    )
+    other = build_persistence(build_warehouse_dependencies(storage))
+
+    def purge_the_network(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+        assert other.scheduled_jobs is not None
+        other.warehouse.networks.delete(DELETED)
+        _run_until_nothing_is_left(other.scheduled_jobs)
+        return held
+
+    # Act
+    try:
+        with pytest.raises(NetworkNotFoundError):
+            persistence.warehouse.dashboards.save(DELETED, purge_the_network, seed=(_DASHBOARD,))
+    finally:
+        other.stop()
+
+    # Assert
+    assert persistence.warehouse.dashboards.find(KEPT) == (_DASHBOARD,)
 
 
 def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(

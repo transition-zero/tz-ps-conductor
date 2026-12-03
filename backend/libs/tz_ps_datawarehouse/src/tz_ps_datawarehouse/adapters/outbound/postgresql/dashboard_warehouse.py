@@ -18,6 +18,7 @@ from typing import Any
 
 from sqlalchemy import Select, select
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine
 from tz_ps_models import Dashboard, NetworkKey
 
@@ -26,6 +27,10 @@ from tz_ps_datawarehouse.adapters.outbound._dashboards import (
     build_dashboards_to_store,
     parse_dashboards,
     serialize_dashboards,
+)
+from tz_ps_datawarehouse.adapters.outbound.postgresql._records import (
+    FOREIGN_KEY_VIOLATION,
+    is_violation,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._schema import (
     NETWORK,
@@ -63,38 +68,55 @@ class PostgresqlDashboardWarehouse(AsyncDashboardWarehouse):
         guard: DashboardGuard | None = None,
     ) -> Sequence[Dashboard]:
         while True:
-            async with self._engine.begin() as connection:
-                held = (await connection.execute(_build_held_query(key))).one_or_none()
-                if held is None:
-                    raise_logged(logger, NetworkNotFoundError(key))
-                dashboards = build_dashboards_to_store(
-                    key, _parse(key, held.document), change, seed, guard
+            try:
+                dashboards = await self._save_unless_overtaken(key, change, seed, guard)
+            except IntegrityError as refused:
+                # The network's row was removed after the read, and the save's row names it.
+                if not is_violation(refused, FOREIGN_KEY_VIOLATION):
+                    raise
+                raise_logged(logger, NetworkNotFoundError(key), refused)
+            if dashboards is not None:
+                logger.info(
+                    "saved %d dashboard(s) of network %r (project %r)",
+                    len(dashboards),
+                    key.name,
+                    key.project,
                 )
-                read = _NO_ROW if held.revision is None else held.revision
-                write = insert(NETWORK_DASHBOARDS).values(
-                    network_id=held.network_id,
-                    revision=read + 1,
-                    document=serialize_dashboards(dashboards),
-                )
-                written = await connection.execute(
-                    write.on_conflict_do_update(
-                        index_elements=[NETWORK_DASHBOARDS.c.network_id],
-                        set_={
-                            "revision": write.excluded.revision,
-                            "document": write.excluded.document,
-                        },
-                        where=NETWORK_DASHBOARDS.c.revision == read,
-                    ).returning(NETWORK_DASHBOARDS.c.revision)
-                )
-                if written.scalar() is None:
-                    continue
-            logger.info(
-                "saved %d dashboard(s) of network %r (project %r)",
-                len(dashboards),
-                key.name,
-                key.project,
+                return dashboards
+
+    async def _save_unless_overtaken(
+        self,
+        key: NetworkKey,
+        change: DashboardsChange,
+        seed: Sequence[Dashboard],
+        guard: DashboardGuard | None,
+    ) -> tuple[Dashboard, ...] | None:
+        """None, having written nothing, where another save moved the row on since the
+        read."""
+        async with self._engine.begin() as connection:
+            held = (await connection.execute(_build_held_query(key))).one_or_none()
+            if held is None:
+                raise_logged(logger, NetworkNotFoundError(key))
+            dashboards = build_dashboards_to_store(
+                key, _parse(key, held.document), change, seed, guard
             )
-            return dashboards
+            read = _NO_ROW if held.revision is None else held.revision
+            write = insert(NETWORK_DASHBOARDS).values(
+                network_id=held.network_id,
+                revision=read + 1,
+                document=serialize_dashboards(dashboards),
+            )
+            written = await connection.execute(
+                write.on_conflict_do_update(
+                    index_elements=[NETWORK_DASHBOARDS.c.network_id],
+                    set_={
+                        "revision": write.excluded.revision,
+                        "document": write.excluded.document,
+                    },
+                    where=NETWORK_DASHBOARDS.c.revision == read,
+                ).returning(NETWORK_DASHBOARDS.c.revision)
+            )
+            return None if written.scalar() is None else dashboards
 
 
 def _build_held_query(key: NetworkKey) -> Select[Any]:
