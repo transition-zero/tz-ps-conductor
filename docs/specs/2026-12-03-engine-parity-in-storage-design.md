@@ -78,6 +78,29 @@ timestep to join on.
 An optional leaf never leads a statement, because it adds no row of its own. That already
 held for a leaf read per component, and now holds for a shared leaf too.
 
+## How much parity is left
+
+A measurement, not a judgement. 4,000 formulas were built from the generated conformance
+suite's own grammar, with the leaves widened to name a bare measure, a link, a measure of
+one named component, a generic built-in and a reduction. Each formula went to both paths.
+
+| Outcome | Count |
+| --- | --- |
+| Both paths answer | 2,821 |
+| The language refuses, so no gap | 897 |
+| The engine answers and the statement refuses | 282 |
+
+Every one of the 282 is one of three refusals, and the run found no fourth:
+
+| Refusal | Count |
+| --- | --- |
+| a mean over the components of `opex` | 171 |
+| a value reading several component types beside two values reading one each | 73 |
+| a sum over the components of `opex` inside a mean | 38 |
+
+The measurement covers the aggregate path alone. The cells a derived value answers are a
+shape the compiler does not build at all, so no formula of that path reaches a statement.
+
 ## What this part leaves to a later one
 
 - **A value that reads several component types beside two values that each read one,** such
@@ -98,8 +121,9 @@ held for a leaf read per component, and now holds for a shared leaf too.
   `read_expression_aggregate` are about 550 to 850 lines.
 - **Where a workflow step expression reads its numbers.** `Network.calculate_derived_value`
   reads the network held in memory and no warehouse, which its docstring states as a
-  contract. The compiler reads a stored version. Which of the two moves is a decision the
-  owner must take.
+  contract. **Decided: the contract changes, owner, 2026-12-03.** The call reads the stored
+  version through the compiler, and the docstring is rewritten to say so. DuckDB does not
+  learn to read a network held in memory.
 - **The engine itself.** `evaluation.py` is 722 lines, of which about 80 are not the
   engine: `ValueSource`, `find_solved_attribute`, `PRICE`, `SOLVED_SUFFIX` and
   `OBJECTIVE_WEIGHTING`, which the compiler and the conductor's checks read. Those move to
