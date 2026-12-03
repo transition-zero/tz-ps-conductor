@@ -29,6 +29,7 @@ from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
     AggregateAnswer,
     build_aggregate_answer,
+    read_aggregate_rows,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_change_validation import (
     validate_storable_series,
@@ -201,7 +202,7 @@ def read_expression_aggregate(
     statement = build_aggregate_statement(plan)
     with _open_attached_without_parquet(attachment) as connection:
         _create_expression_views(connection, row_ids)
-        found = connection.execute(statement.sql, list(statement.parameters)).fetchall()
+        found = read_aggregate_rows(connection, statement)
     return build_aggregate_answer(statement, found)
 
 

@@ -4,12 +4,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from tz_ps_expression_sql import AggregatePlan, AggregateStatement
 from tz_ps_models import DivisionByZeroError
 
+from tz_ps_datawarehouse.errors import AggregateOutOfMemoryError
 from tz_ps_datawarehouse.warehouse import AggregateCell
+
+if TYPE_CHECKING:
+    import duckdb
 
 _FIXED_COLUMNS = 4
 """``group_index``, ``timestep_index``, ``answer`` and ``is_held`` lead every row, and the
@@ -23,6 +27,20 @@ class AggregateAnswer:
 
     cells: tuple[AggregateCell, ...]
     zero_divisors: tuple[str, ...]
+
+
+def read_aggregate_rows(
+    connection: duckdb.DuckDBPyConnection, statement: AggregateStatement
+) -> Sequence[Sequence[Any]]:
+    """A formula whose two values both vary over time joins them on the component and the
+    timestep, and that join is what a small memory cap stops. The caller answers such a
+    formula another way, so the refusal reaches it as an error of this package."""
+    import duckdb
+
+    try:
+        return connection.execute(statement.sql, list(statement.parameters)).fetchall()
+    except duckdb.OutOfMemoryException as error:
+        raise AggregateOutOfMemoryError(str(error)) from error
 
 
 def build_aggregate_answer(

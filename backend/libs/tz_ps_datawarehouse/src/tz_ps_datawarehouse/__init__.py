@@ -12,6 +12,7 @@ from tz_ps_datawarehouse.backends import WAREHOUSE_ENTRY_POINT_GROUP, WarehouseB
 from tz_ps_datawarehouse.config import StorageConfig, WarehouseKind
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
+    AggregateOutOfMemoryError,
     ComponentsChangeRefusedError,
     CorruptRecordError,
     CurrentVersionCannotBeDeletedError,
@@ -180,6 +181,7 @@ __all__ = [
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "NetworkRenameNotSupportedError",
+    "AggregateOutOfMemoryError",
     "MisindexedMeasureError",
     "RunValuesNotKeptError",
     "ProjectAlreadyExistsError",

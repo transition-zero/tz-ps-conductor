@@ -11,7 +11,7 @@ import pytest
 import yaml
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
-from tz_ps_datawarehouse import SolveResult
+from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import calculate_derived_value
@@ -887,6 +887,32 @@ def test_a_measure_read_over_time_is_worked_out_under_the_lock(
     # Assert
     assert response.status_code == 200, response.text
     assert lock.entered == entered
+
+
+def test_a_compiled_formula_that_runs_out_of_memory_is_worked_out_by_the_engine(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A formula whose two values both vary over time joins them on the component and on
+    the timestep, and a small DuckDB cap stops that join. The engine then answers the
+    formula, under the lock it takes for every grid it builds."""
+    # Arrange
+    request = {"expression": _AVAILABLE, "group_by": ["carrier"]}
+    expected = _answer(inputs, request)
+    lock = _CountedLock()
+    inputs.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+    networks = get_warehouse().networks
+
+    def refuse_for_memory(*_: object, **__: object) -> ExpressionAggregate:
+        raise AggregateOutOfMemoryError("the memory cap stopped the join")
+
+    monkeypatch.setattr(type(networks), "read_expression_aggregate", refuse_for_memory)
+
+    # Act
+    answer = _answer(inputs, request)
+
+    # Assert
+    assert answer == expected
+    assert lock.entered == 1
 
 
 def test_a_measure_read_from_storage_over_time_is_counted_before_it_is_read(
