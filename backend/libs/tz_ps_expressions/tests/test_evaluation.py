@@ -23,6 +23,7 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_models.framework import Framework
 from tz_ps_pypsa import PyPSAFramework
 
 _PYPSA = PyPSAFramework()
@@ -57,6 +58,10 @@ _VALUES: dict[tuple[str, str, str], list[float]] = {
 
 
 class _Source:
+    @property
+    def framework(self) -> Framework:
+        return PyPSAFramework()
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return _FACTS.get(f"{component_type}.{attribute}")
 

@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -107,11 +108,10 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    VersionValues,
     build_derived_value_results,
     build_reference_preview,
-    build_version_values,
-    read_staged_series,
+    build_stored_version_values,
+    read_version_series,
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
@@ -1042,29 +1042,16 @@ class Project:
         )
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
-        record = stored.record
-        read_at = record.version.version_id
-        return build_version_values(
-            stored.document,
-            lambda selection: self._read_result_series(record, selection),
-            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
-            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+        return build_stored_version_values(
+            self._warehouse.networks, self._projects.staging_space, stored
         )
 
     def _read_result_series(
         self, record: NetworkRecord, selection: SeriesSelection
     ) -> dict[SeriesIdentity, FloatArray]:
-        staging = self._build_staging(record.framework_name, None)
-        try:
-            self._warehouse.networks.write_input_series(
-                record.key,
-                staging.staged_parquet,
-                version_id=record.version.version_id,
-                selection=selection,
-            )
-            return read_staged_series(staging, len(record.timesteps))
-        finally:
-            staging.discard()
+        return read_version_series(
+            self._warehouse.networks, self._projects.staging_space, record, selection
+        )
 
     def has_results(
         self,

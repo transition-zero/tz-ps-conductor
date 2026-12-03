@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -30,13 +33,20 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.warehouse import as_finite_aggregate
 
+logger = logging.getLogger(__name__)
+
 AggregatesBySeries = dict[SeriesIdentity, dict[SeriesAggregate, float | None]]
 
 _PARAMETERS = "parameters"
 
 _WANTED = "wanted_series"
 
+_LENGTH_COLUMN = "length"
+
 _IDENTITY_COLUMNS = SeriesIdentity._fields
+
+_IS_SOUND = "min(timestep_index) = 0 AND max(timestep_index) = count(*) - 1"
+"""``find_misindexed_series`` as SQL. Change the two together."""
 
 _CHECKS = ("count(*)", "min(timestep_index)", "max(timestep_index)")
 """The row count and the index bounds, which say whether the partitions hold the series
@@ -54,24 +64,193 @@ _SQL_BY_AGGREGATE = {
 holding one is its smallest number, and the maximum is the NaN."""
 
 
+@dataclass(frozen=True)
+class StoredAggregates:
+    """What the file the write stored answers, and how long the document says each series
+    held apart is. A caller reads the file once and uses this for both questions it asks
+    of it: which partitions to extract, and which series it need not aggregate again."""
+
+    answered: AggregatesBySeries
+    lengths: Mapping[SeriesIdentity, int]
+
+    @classmethod
+    def read(
+        cls,
+        selected: dict[str, Any],
+        aggregates_file: Path | None,
+        aggregates: Sequence[SeriesAggregate],
+        limits: DuckdbLimits,
+    ) -> StoredAggregates:
+        lengths = build_parquet_lengths(selected)
+        return cls(read_stored_aggregates(aggregates_file, lengths, aggregates, limits), lengths)
+
+    def build_lengths_still_to_read(self) -> dict[SeriesIdentity, int]:
+        return {
+            identity: length
+            for identity, length in self.lengths.items()
+            if identity not in self.answered
+        }
+
+    def build_partitions_still_to_read(self) -> set[tuple[str, str]]:
+        """The ``(component_type, attribute)`` pairs whose partitions a read still has to
+        open, which is none where the stored file answers every series the document names.
+        A caller extracts those alone, so a version with its aggregates stored opens no
+        partition at all (#2801, decision 32)."""
+        return {
+            (identity.component_type, identity.attribute)
+            for identity in self.build_lengths_still_to_read()
+        }
+
+
 def read_selected_aggregates(
     selected: dict[str, Any],
     stored: StoredSeries,
     aggregates: Sequence[SeriesAggregate],
     limits: DuckdbLimits,
+    stored_aggregates: StoredAggregates | None = None,
 ) -> AggregatesBySeries:
-    """``selected`` is what ``build_selected_inputs`` answers for the stored document, and
-    ``stored`` the parquet that same version owns.
+    """``selected`` is what ``build_selected_inputs`` answers for the stored document,
+    ``stored`` the parquet that same version owns, and ``stored_aggregates`` what the write
+    that produced those partitions kept (#2801, decision 32), already read.
 
-    A series the document holds inline is aggregated from the numbers already in it, and one
-    held apart by DuckDB over the stored parquet, which makes a Python object of neither a
-    stored number nor a copy of it.
+    A series the document holds inline is aggregated from the numbers already in it. One
+    held apart is answered from ``stored_aggregates`` where the write kept it, and by
+    DuckDB over the stored parquet where it did not, which makes a Python object of
+    neither a stored number nor a copy of it.
     """
     if not aggregates:
         return {}
+    if stored_aggregates is None:
+        stored_aggregates = StoredAggregates({}, build_parquet_lengths(selected))
     found = _read_inline_aggregates(selected, aggregates)
-    found.update(_read_parquet_aggregates(selected, stored, aggregates, limits))
+    found.update(stored_aggregates.answered)
+    missing = stored_aggregates.build_lengths_still_to_read()
+    if missing:
+        found.update(_read_parquet_aggregates(missing, stored, aggregates, limits))
     return found
+
+
+def write_stored_aggregates(
+    partitions: StoredSeries, destination: Path, limits: DuckdbLimits
+) -> bool:
+    """Every aggregate of each series in ``partitions``, written to ``destination`` as one
+    small parquet: a row of the identity, the length and each aggregate.
+
+    False where the version holds no partition, and nothing is written. The write that
+    produced the partitions runs this, so the file and the partitions are one version's
+    (#2801, decision 32), and the aggregates read answers 3,000 rows rather than scanning
+    26 million values.
+
+    The write is best effort. It groups every value of the version, so a large one can
+    outgrow the memory limit, and no reader needs the file: a version without it reads
+    its partitions, as every version did before decision 32. A failure therefore logs,
+    discards what the statement left behind, and answers False, so the save goes on.
+    """
+    if not partitions.list_files():
+        return False
+    # duckdb is imported here, never at module level: building a warehouse must load no
+    # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
+    import duckdb
+    from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS
+
+    try:
+        with _open_connection(limits) as connection:
+            connection.execute(
+                f"COPY ({_build_stored_aggregates_query(partitions)}) "
+                f"TO {encode_sql_literal(destination.as_posix())} ({PARQUET_COPY_OPTIONS})"
+            )
+    except (duckdb.Error, OSError) as unwritable:
+        logger.warning("the series aggregates of this version are not written: %s", unwritable)
+        # A failed removal must not refuse the save either: the file the statement left
+        # behind is read as nothing stored.
+        with suppress(OSError):
+            destination.unlink(missing_ok=True)
+        return False
+    return destination.is_file()
+
+
+def read_stored_aggregates(
+    aggregates_file: Path | None,
+    lengths: Mapping[SeriesIdentity, int],
+    aggregates: Sequence[SeriesAggregate],
+    limits: DuckdbLimits,
+) -> AggregatesBySeries:
+    """Each series of ``lengths`` the stored file answers, and nothing for one it does not.
+
+    A row whose length is not the length the document names is left out, so a file written
+    for other partitions than these answers nothing rather than a wrong number.
+    """
+    # duckdb is imported here, never at module level: building a warehouse must load no
+    # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
+    import duckdb
+
+    if aggregates_file is None or not lengths or not aggregates or not aggregates_file.is_file():
+        return {}
+    with _open_connection(limits) as connection:
+        _create_wanted_table(connection, list(lengths), _WANTED)
+        try:
+            found = connection.execute(
+                _build_read_stored_query(aggregates_file, aggregates)
+            ).fetchall()
+        except (duckdb.BinderException, duckdb.Error) as unreadable:
+            # A file an earlier release wrote holds no column for an aggregate added since,
+            # and a damaged one cannot be read at all. Either way the partitions still hold
+            # the numbers, so this read answers nothing rather than refusing the version.
+            logger.warning(
+                "the stored aggregates of %s are unreadable: %s", aggregates_file, unreadable
+            )
+            return {}
+    answered = _parse_aggregate_rows(found, aggregates)
+    stored_lengths = {
+        SeriesIdentity(str(row[0]), str(row[1]), str(row[2])): int(row[-1]) for row in found
+    }
+    return {
+        identity: values
+        for identity, values in answered.items()
+        if stored_lengths.get(identity) == lengths.get(identity)
+    }
+
+
+def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
+    """Every series the partitions hold whose indexes pass ``find_misindexed_series``, so
+    a series damaged before this write stores no row and a reader of it falls back to the
+    live query that refuses it.
+
+    The file's bytes are not reproducible: DuckDB merges its parallel partial aggregates
+    in a free order, and adding floats in another order answers another number in the last
+    bits. Nothing may hold two writes of one network to the same blob.
+    """
+    columns = ", ".join(
+        f"{_SQL_BY_AGGREGATE[aggregate]} AS {aggregate.value}" for aggregate in SeriesAggregate
+    )
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    return (
+        f"SELECT {identity}, {columns}, count(*) AS {_LENGTH_COLUMN} "
+        f"FROM read_parquet({_encode_file_list(partitions.list_files())}, "
+        "hive_partitioning=true) "
+        f"WHERE {_IS_HELD} "
+        "GROUP BY ALL "
+        f"HAVING {_IS_SOUND}"
+    )
+
+
+def _encode_file_list(files: Sequence[Path]) -> str:
+    """The files themselves, never a glob: a storage root holding "[" names a character
+    class, and the write would then match no file and raise."""
+    return "[" + ", ".join(encode_sql_literal(file.as_posix()) for file in files) + "]"
+
+
+def _build_read_stored_query(aggregates_file: Path, aggregates: Sequence[SeriesAggregate]) -> str:
+    """The aggregates asked for, then the stored length, so a reader indexes the aggregates
+    from the front and the length from the back, as the live query's checks are read."""
+    columns = ", ".join(aggregate.value for aggregate in aggregates)
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    return (
+        f"SELECT {identity}, {columns}, {_LENGTH_COLUMN} "
+        f"FROM read_parquet({encode_sql_literal(aggregates_file.as_posix())}, "
+        "hive_partitioning=false) "
+        f"SEMI JOIN {_WANTED} USING ({identity})"
+    )
 
 
 def _read_inline_aggregates(
@@ -122,12 +301,11 @@ _CALCULATE = {
 
 
 def _read_parquet_aggregates(
-    selected: dict[str, Any],
+    lengths: Mapping[SeriesIdentity, int],
     stored: StoredSeries,
     aggregates: Sequence[SeriesAggregate],
     limits: DuckdbLimits,
 ) -> AggregatesBySeries:
-    lengths = _build_parquet_lengths(selected)
     if not lengths:
         return {}
     # A version whose partitions are gone still holds the series in its document, so the
@@ -144,7 +322,7 @@ def _read_parquet_aggregates(
     return _parse_aggregate_rows(found, aggregates)
 
 
-def _build_parquet_lengths(selected: dict[str, Any]) -> dict[SeriesIdentity, int]:
+def build_parquet_lengths(selected: dict[str, Any]) -> dict[SeriesIdentity, int]:
     """How many values the document says each series it sent to parquet holds, so the
     aggregate of a damaged partition is refused rather than answered."""
     return {
@@ -194,9 +372,9 @@ def _validate_rows(
     if misindexed:
         raise MisindexedSeriesError(misindexed)
     for identity, expected in lengths.items():
-        held = answered.get(identity, 0)
-        if held != expected:
-            raise IncompleteSeriesError(identity, expected, held)
+        counted = answered.get(identity, 0)
+        if counted != expected:
+            raise IncompleteSeriesError(identity, expected, counted)
 
 
 def _parse_aggregate_rows(

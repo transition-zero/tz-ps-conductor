@@ -599,10 +599,10 @@ class TestGetRunner:
         assert after.runs.get_job(job_id).job_id == job_id
 
 
-def _slow_build_runner(*, submits_measures_backfill: bool) -> Runner:
+def _slow_build_runner(*, submits_the_backfills: bool) -> Runner:
     """Widen the build window so an unguarded get_runner() would race."""
     time.sleep(0.01)
-    return build_runner(submits_measures_backfill=submits_measures_backfill)
+    return build_runner(submits_the_backfills=submits_the_backfills)
 
 
 def test_get_runner_builds_one_runner_under_concurrent_first_calls(

@@ -33,6 +33,8 @@ from tz_ps_models import (
 )
 from tz_ps_ports import (
     ExportSteps,
+    FiguresSteps,
+    FiguresWritten,
     ImportSteps,
     MeasuresSteps,
     MeasuresWritten,
@@ -51,6 +53,7 @@ from tz_ps_durable_runner.config import DurableConfig, RetryPolicy
 from tz_ps_durable_runner.errors import (
     DurableRuntimeNotLaunchedError,
     ExportStepsNotBoundError,
+    FiguresStepsNotBoundError,
     ImportStepsNotBoundError,
     MeasuresStepsNotBoundError,
     PublishFailedError,
@@ -111,7 +114,8 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 #     a process on 23 registers its queues under tz-ps-composer.
 # 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
 # 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
-APPLICATION_VERSION = "26"
+# 27: write_missing_figures_durably joins, which a process on 26 has not registered.
+APPLICATION_VERSION = "27"
 
 _SUFFIX_LENGTH = 8
 
@@ -168,6 +172,10 @@ class DurableRuntime:
     """``None`` for a runtime that runs no imports; one recovered into it fails."""
     workflow_runs: WorkflowRuns | None = None
     """``None`` for a runtime that runs no workflow runs; one recovered into it fails."""
+    figures: FiguresSteps | None = None
+    """``None`` for a runtime that fills no figure; a job recovered into it fails rather
+    than filling none."""
+
     measures: MeasuresSteps | None = None
     """``None`` for a runtime that backfills no measures; a backfill recovered into it
     fails."""
@@ -696,6 +704,32 @@ def run_workflow_durably(run_id: str) -> None:
     """Takes the run id alone: the engine reads the run and its code from storage again, and
     each recorded step answers from its record."""
     _get_workflow_runs().run(run_id, DbosStepRecorder())
+
+
+@DBOS.workflow()
+def write_missing_figures_durably() -> list[FiguresWritten]:
+    """Lists the networks once, then a step per network, so a replay after a restart reads
+    each finished network's result and fills only the networks still to do."""
+    return [
+        _write_missing_figures(project, name) for project, name in _list_networks_missing_figures()
+    ]
+
+
+@DBOS.step()
+def _list_networks_missing_figures() -> list[tuple[str, str]]:
+    return _get_figures_steps().list_networks_missing_figures()
+
+
+@DBOS.step()
+def _write_missing_figures(project: str, name: str) -> FiguresWritten:
+    return _get_figures_steps().write_missing_figures(project, name)
+
+
+def _get_figures_steps() -> FiguresSteps:
+    figures = _get_runtime().figures
+    if figures is None:
+        raise FiguresStepsNotBoundError
+    return figures
 
 
 @DBOS.workflow()

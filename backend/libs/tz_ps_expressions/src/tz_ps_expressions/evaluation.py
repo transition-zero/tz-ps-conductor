@@ -12,6 +12,7 @@ from typing import Protocol
 import numpy as np
 from tz_ps_models import DivisionByZeroError, Framework, Measure
 from tz_ps_models.expressions import (
+    AttributeFacts,
     AttributeKind,
     Cells,
     ExpressionLookup,
@@ -84,6 +85,12 @@ class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
 
     @property
+    def framework(self) -> Framework:
+        """The framework the version names, which declares the measures and built-ins its
+        expressions may call."""
+        ...
+
+    @property
     def objective(self) -> float | None:
         """The solve's whole objective, any constant the framework holds apart included;
         None where the version holds none."""
@@ -140,12 +147,46 @@ def calculate_derived_value(
     return _Calculation(source, framework).build(expression)
 
 
+def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+    """What the source knows of the attribute a quantity names, through the component its
+    ``step`` names where it has one."""
+    if reference.step is None:
+        return source.find_attribute(reference.component_type, reference.attribute)
+    stepped = source.find_attribute(reference.component_type, reference.step)
+    if stepped is None or stepped.references is None:
+        return None
+    return source.find_attribute(stepped.references, reference.attribute)
+
+
+@dataclass(frozen=True)
+class FigureAnswer:
+    cells: Cells
+    held_cells: int
+    """The held cells of the grid the outermost reduction consumed, or of ``cells`` where
+    the expression reduces nothing. A reduction marks its answer held whatever it reduced,
+    so counting ``cells`` alone cannot tell an empty sum from a true zero."""
+
+
+def calculate_figure(
+    expression: Expression, source: ValueSource, framework: Framework
+) -> FigureAnswer:
+    """As ``calculate_derived_value``, and the held cells beside the answer, in one pass."""
+    build_derived_shape(expression, source, framework)
+    calculation = _Calculation(source, framework)
+    cells = calculation.build(expression)
+    reduced = calculation.reduced_held_cells
+    return FigureAnswer(cells, int(cells.is_held.sum()) if reduced is None else reduced)
+
+
 class _Calculation:
     def __init__(self, source: ValueSource, framework: Framework) -> None:
         self._source = source
         self._framework = framework
         self._taken: _Taken | None = None
         self._is_in_mean = False
+        self.reduced_held_cells: int | None = None
+        """The held cells the last reduction consumed. Reductions finish inside out, so
+        after the whole expression this holds the outermost one's."""
 
     @contextmanager
     def _set_taken(self, taken: _Taken | None) -> Iterator[None]:
@@ -318,6 +359,7 @@ class _Calculation:
         return _Taken(chosen & enclosing, named.components, named.component_types, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
+        self.reduced_held_cells = int(cells.is_held.sum())
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
