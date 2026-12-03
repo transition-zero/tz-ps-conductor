@@ -50,6 +50,52 @@ class StaleVersionError(McpError):
         )
 
 
+class ResponseTooLargeError(McpError):
+    def __init__(self, size: int, cap: int) -> None:
+        super().__init__(
+            f"the smallest answer to this call is {size} bytes, over the {cap} a response may "
+            "hold; name fewer components, fields or groups"
+        )
+
+
+class TooManyValuesError(McpError):
+    def __init__(self, rows: int, limit: int, permitted: int) -> None:
+        super().__init__(
+            f"{rows} values at each of {limit} timesteps is more than one response may "
+            f"hold; send limit {permitted} or less, or name fewer components or fields"
+        )
+
+
+class TooManyConstraintRowsError(McpError):
+    def __init__(self, name: str, row_count: int, cap: int) -> None:
+        super().__init__(
+            f"constraint {name!r} holds {row_count} rows, and one read takes at most {cap}; "
+            "name them with component_type and component_names, which "
+            "get_results_summary lists under top_rows"
+        )
+
+
+class ConstraintHasNoCellsError(McpError):
+    def __init__(self, name: str) -> None:
+        super().__init__(
+            f"constraint {name!r} holds no row for each cell; get_results_summary answers "
+            "its one value, slack and dual"
+        )
+
+
+class NoRoomForLogError(McpError):
+    def __init__(self, run_id: str, cap: int) -> None:
+        super().__init__(
+            f"the state of run {run_id!r} leaves no room for a log line in the {cap} bytes "
+            "a response may hold; read the run with log_limit 0"
+        )
+
+
+class StorageTooSlowError(McpError):
+    def __init__(self, seconds: float) -> None:
+        super().__init__(f"the server's storage did not answer in {seconds:g} seconds; call again")
+
+
 class UncopiedValueError(McpError):
     def __init__(self, attribute: str, reason: str) -> None:
         super().__init__(f"{attribute} cannot be copied, because {reason}")
