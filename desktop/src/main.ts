@@ -117,8 +117,6 @@ function run(): void {
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let backendUrl: string | undefined;
-	// Kept while the backend restarts, so a quit still finds the pages it served.
-	let lastBackendOrigin: string | undefined;
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
@@ -256,8 +254,11 @@ function run(): void {
 	function showBackend({ url, pid }: ReadyBackend): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
-		lastBackendOrigin = backendOrigin;
 		backendUrl = url;
+		// A quit that is called off loads the pages itself.
+		if (quitting.quitting) {
+			return;
+		}
 		if (!pendingPages.some(({ page }) => page === window)) {
 			void window?.loadURL(url);
 		}
@@ -709,12 +710,12 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
-		const pages = BrowserWindow.getAllWindows().filter(
-			(shown) =>
-				!shown.isDestroyed() &&
-				lastBackendOrigin !== undefined &&
-				shown.webContents.getURL().startsWith(`${lastBackendOrigin}/`),
-		);
+		// Not by origin: a backend restart can move to a new port, and a page on the old
+		// one can still keep itself.
+		const pages = BrowserWindow.getAllWindows().filter((shown) => {
+			const url = shown.isDestroyed() ? "" : shown.webContents.getURL();
+			return url !== "" && !url.startsWith("data:") && !isSettingsPage(url);
+		});
 		for (const page of pages) {
 			if (page.isDestroyed()) {
 				continue;
@@ -758,6 +759,15 @@ function run(): void {
 		];
 		movedPages = [];
 		if (backendOrigin !== undefined) {
+			// The backend may have become ready during the quit, which left this page alone.
+			if (
+				window !== undefined &&
+				backendUrl !== undefined &&
+				!pendingPages.some(({ page }) => page === window) &&
+				window.webContents.getURL().startsWith("data:")
+			) {
+				void window.loadURL(backendUrl);
+			}
 			loadPendingPages(backendOrigin);
 		}
 		if (window === undefined) {

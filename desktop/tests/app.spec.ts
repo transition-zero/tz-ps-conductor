@@ -11,8 +11,9 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
 import { createRequire } from "node:module";
-import { createServer } from "node:net";
+import { type AddressInfo, createServer } from "node:net";
 import { tmpdir, totalmem } from "node:os";
 import path from "node:path";
 import {
@@ -408,7 +409,7 @@ test("a quit called off after the backend's page moved again puts that page back
 	expect(restored).toBe(true);
 });
 
-test("quits called off while the backend restarts keep it restartable and put each page back on its own address once the backend is ready", async () => {
+test("quits called off while the backend restarts keep it restartable, leave waiting pages alone while a later quit is prepared, and put each page back on its own address", async () => {
 	// Arrange
 	const { app, page, backendPids, output } = await launchOnFakeBackend({});
 	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
@@ -454,16 +455,18 @@ test("quits called off while the backend restarts keep it restartable and put ea
 	await expect.poll(calledOff).toBe(1);
 	const whileRestarting = moved.url().startsWith("data:");
 	await app.evaluate(({ app }) => app.quit());
-	const calledOffAgain = await expect
-		.poll(calledOff, { timeout: 10_000 })
+	rmSync(hold);
+	const restarted = await expect
+		.poll(() => backendPids().length, { timeout: 10_000 })
 		.toBe(2)
 		.then(
 			() => true,
 			() => false,
 		);
-	rmSync(hold);
-	const restarted = await expect
-		.poll(() => backendPids().length)
+	// The backend is ready while the second quit still waits on the page keeping itself.
+	const heldDuringQuit = calledOff() === 1 && moved.url().startsWith("data:");
+	const calledOffAgain = await expect
+		.poll(calledOff, { timeout: 10_000 })
 		.toBe(2)
 		.then(
 			() => true,
@@ -479,12 +482,89 @@ test("quits called off while the backend restarts keep it restartable and put ea
 	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
 
 	// Assert
-	expect({ whileRestarting, calledOffAgain, restarted, restored }).toEqual({
+	expect({
+		whileRestarting,
+		restarted,
+		heldDuringQuit,
+		calledOffAgain,
+		restored,
+	}).toEqual({
 		whileRestarting: true,
-		calledOffAgain: true,
 		restarted: true,
+		heldDuringQuit: true,
+		calledOffAgain: true,
 		restored: true,
 	});
+});
+
+test("a window on another origin that keeps itself, as one left on the backend's old port can, calls the quit off, and a backend that became ready meanwhile then gets its main window back", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const home = page.url();
+	const other = createHttpServer((_request, response) =>
+		response.end("<p>old port</p>"),
+	);
+	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
+	const port = (other.address() as AddressInfo).port;
+	const opened = app.waitForEvent("window");
+	await app.evaluate(
+		({ BrowserWindow }, address) => void new BrowserWindow().loadURL(address),
+		`http://127.0.0.1:${port}/`,
+	);
+	const keeper = await opened;
+	await keeper.waitForLoadState();
+	await keeper.evaluate(() => {
+		const keep = (event: BeforeUnloadEvent) => {
+			const until = Date.now() + 3_000;
+			while (Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
+	writeFileSync(hold, "");
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(() => page.url()).toMatch(/^data:/);
+
+	// Act
+	await app.evaluate(({ app }) => app.quit());
+	rmSync(hold);
+	const restarted = await expect
+		.poll(() => backendPids().length, { timeout: 10_000 })
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
+	const calledOff = await expect
+		.poll(output, { timeout: 15_000 })
+		.toContain("A page is still saving, so Conductor did not quit")
+		.then(
+			() => true,
+			() => false,
+		);
+	const mainBack = await expect
+		.poll(() => page.url(), { timeout: 10_000 })
+		.toBe(home)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+	other.close();
+
+	// Assert
+	expect({
+		restarted,
+		calledOff,
+		mainBack,
+		alive: isAlive(backendPids()[1] ?? 0),
+	}).toEqual({ restarted: true, calledOff: true, mainBack: true, alive: true });
 });
 
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
