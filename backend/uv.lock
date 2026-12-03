@@ -3908,6 +3908,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-expression-sql" },
+    { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -3944,6 +3945,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgresql'", specifier = ">=2" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-expression-sql", editable = "libs/tz_ps_expression_sql" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]

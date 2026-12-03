@@ -14,6 +14,7 @@ from tz_ps_datawarehouse import (
     ProjectWarehouse,
     VersionConflictError,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _series_aggregates
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentKey,
@@ -22,6 +23,7 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    SeriesAggregate,
     VersionId,
 )
 
@@ -150,6 +152,32 @@ def test_the_numbers_move_with_it(stored: NetworkWarehouse, renames_networks: bo
 
     # Assert
     assert _read_series(stored, NEW) == _long_values()
+
+
+@pytest.mark.usefixtures("needs_series")
+def test_the_stored_aggregates_move_with_it(
+    stored: NetworkWarehouse, renames_networks: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The aggregates file sits beside the partitions, so a rename that leaves it behind
+    would make the read open the partitions again. The patch turns that into a failure."""
+    # Arrange
+    if _is_refused(stored, renames_networks):
+        return
+    stored.rename(OLD, NEW.name)
+
+    def refuse(*args: object, **kwargs: object) -> dict[str, object]:
+        raise AssertionError("the read opened a partition")
+
+    monkeypatch.setattr(_series_aggregates, "_read_parquet_aggregates", refuse)
+
+    # Act
+    read = stored.read_series_aggregates(NEW, [SeriesAggregate.MEAN])
+
+    # Assert
+    held = _long_values()
+    assert [number[SeriesAggregate.MEAN] for number in read.aggregates.values()] == [
+        sum(held) / len(held)
+    ]
 
 
 def test_the_rename_is_recorded_as_an_alias(
