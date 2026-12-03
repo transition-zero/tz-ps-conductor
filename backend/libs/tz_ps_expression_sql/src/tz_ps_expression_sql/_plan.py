@@ -850,28 +850,34 @@ class _Walk:
         inner = _build_alignment(value, self.facts, self.axes)
         built, conditions = self._build_inside(value, inner, node)
         self._validate_reduced_sum(node, built)
-        self._validate_reduced_once(node, built)
         reduction = _Reduction(
             node.function,
             node.over,
             _build_counted(value, built.sql),
             (*conditions, *_build_counting_conditions(node, value, built.sql)),
         )
-        return self._add_reduced(reduction, inner, built, built.once)
+        return self._add_reduced(reduction, inner, built, self._build_reduced_once(node, built))
 
-    def _validate_reduced_once(self, node: Call, built: _Built) -> None:
-        """Only the mean that collapses the time axis reads a once-charged part. Any other
-        reduction would have to answer one of its own for the cells around it."""
-        if built.once is None or _is_collapsing_mean(node):
-            return
-        raise _RefusedError(
-            UnsupportedPart(
-                f"a {node.function} of {_OPEX}, which charges a start-up once, inside a "
-                "mean, which one aggregate does not do yet",
-                node.position,
-                node.end,
+    def _build_reduced_once(self, node: Call, built: _Built) -> str | None:
+        """What this reduction's own answer charges once. A reduction that collapses the
+        time axis answers a plain number with the charge already inside it, so only a mean
+        that collapses time reads the part. A sum over the components keeps the time axis,
+        so the cells around it still divide by the weighting and it must answer a part of
+        its own. The gate refuses a mean over the components of ``opex`` already."""
+        if built.once is None:
+            return None
+        if _is_collapsing_mean(node):
+            return built.once
+        if node.over == COMPONENTS and node.function == "sum":
+            raise _RefusedError(
+                UnsupportedPart(
+                    f"a sum over the components of {_OPEX}, which charges a start-up "
+                    "once, inside a mean, which one aggregate does not do yet",
+                    node.position,
+                    node.end,
+                )
             )
-        )
+        return None
 
     def _add_reduced(
         self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
