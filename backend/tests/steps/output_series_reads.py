@@ -169,6 +169,16 @@ def _(
     )
 
 
+@when(parsers.re(_READ_PATTERN + r" is requested, naming the earlier ETag"))
+def _(
+    lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext, read: str
+) -> None:
+    assert output_series_context.earlier is not None, "no earlier read was kept"
+    lifecycle_context.response = _request(
+        lifecycle_context, read, if_none_match=output_series_context.earlier.headers["ETag"]
+    )
+
+
 @when("the response is kept as the earlier output read")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"

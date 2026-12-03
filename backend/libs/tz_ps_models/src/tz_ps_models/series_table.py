@@ -81,12 +81,8 @@ class TimestepWindow(NamedTuple):
         return self.start == 0 and self.stop is None
 
     def validate(self) -> None:
-        """Raises InvalidTimestepWindowError for a pair a caller has not resolved.
-
-        A negative start reads as an offset from the end in Python but not in SQL, and the
-        two storage backends answer different numbers for one, so it is refused here rather
-        than in each of them.
-        """
+        """A negative start reads as an offset from the end in Python but not in SQL, so
+        the two storage backends would answer different numbers for one."""
         if self.start < 0 or (self.stop is not None and self.stop < self.start):
             raise InvalidTimestepWindowError(
                 f"a timestep window runs from a start of 0 or more to a stop of at least "
@@ -95,7 +91,6 @@ class TimestepWindow(NamedTuple):
 
 
 WHOLE_AXIS = TimestepWindow()
-"""The default of every read."""
 
 
 class SeriesAggregate(StrEnum):

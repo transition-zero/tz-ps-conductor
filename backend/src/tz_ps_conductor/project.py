@@ -1384,7 +1384,7 @@ class Project:
         return _build_narrowed_index(index, url_tokens, attributes, component_names)
 
     def read_single_value_outputs(
-        self, name: str, index: SeriesIndex
+        self, index: SeriesIndex
     ) -> dict[str, dict[str, dict[str, float]]]:
         """Each output series of one value, as its value, keyed url token, attribute,
         component name, with any that is not a finite number left out.
@@ -1395,29 +1395,26 @@ class Project:
         its window keeps the first timestep alone, so this reads one number for each series
         the write touches and loads no network.
         """
-        return self._read_single_value_outputs(
-            name, index, NetworkSeriesRead.read_finite_single_values
-        )
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_finite_single_values)
 
     def read_single_value_outputs_as_stored(
-        self, name: str, index: SeriesIndex
+        self, index: SeriesIndex
     ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
         """``read_single_value_outputs``, with a value that is not a finite number kept, as
         its ``ExtendedFloat`` spelling."""
-        return self._read_single_value_outputs(name, index, NetworkSeriesRead.read_single_values)
+        return self._read_single_value_outputs(index, NetworkSeriesRead.read_single_values)
 
     def _read_single_value_outputs[Value](
         self,
-        name: str,
         index: SeriesIndex,
         read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
     ) -> dict[str, dict[str, dict[str, Value]]]:
         spellings = ComponentTypeSpellings.build_for_framework(index.record.framework_name)
-        wanted = _list_single_value_series(index, spellings)
+        wanted = _build_single_value_keys(index, spellings)
         if not wanted:
             return {}
         read = self._read_series_through_staging(
-            NetworkKey(project=self.name, name=name),
+            index.record.key,
             index.record,
             index.record.version.version_id,
             url_tokens=sorted({token for token, _, _ in wanted}),
@@ -2049,18 +2046,25 @@ _SeriesKey = tuple[str, str, str]
 """The url token, the attribute and the component name of one series."""
 
 
-def _list_single_value_series(
+def _build_single_value_keys(
     index: SeriesIndex, spellings: ComponentTypeSpellings
 ) -> set[_SeriesKey]:
-    """Each series of ``index`` that holds one value. A series whose component type the
-    framework no longer declares has no url token to be keyed by, so it is left out, as a
-    series read leaves it out."""
-    return {
-        (declared.url_token, held.identity.attribute, held.identity.component_name)
-        for held in index.series
-        if held.length == 1
-        and (declared := spellings.find_declared_type(held.identity.component_type)) is not None
-    }
+    """Each series of ``index`` that holds one value, by the key a read answers it under. A
+    series whose component type the framework no longer declares has no url token to be
+    keyed by, so it is left out, as a series read leaves it out.
+
+    A key two stored spellings of one type both hold is left out unless both hold one
+    value: the read answers the declared spelling alone, and the window would take its
+    first value as though the series held nothing else.
+    """
+    held_lengths: dict[_SeriesKey, set[int]] = {}
+    for held in index.series:
+        declared = spellings.find_declared_type(held.identity.component_type)
+        if declared is None:
+            continue
+        keyed = (declared.url_token, held.identity.attribute, held.identity.component_name)
+        held_lengths.setdefault(keyed, set()).add(held.length)
+    return {keyed for keyed, lengths in held_lengths.items() if lengths == {1}}
 
 
 def _build_wanted_single_values[Value](

@@ -6,7 +6,7 @@ values without making a Python float for each.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS, SERIES_URL, StoredObjectFileSystem
@@ -26,10 +26,15 @@ def write_solved_version(
     *,
     attribute: str = "p",
     scalar_attributes: Sequence[str] = (),
+    whole_axis_scalars: Mapping[str, Sequence[str]] = {},
     metadata: dict[str, float] | None = None,
 ) -> VersionInfo:
     """Solves ``key``'s current version: each generator's ``attribute`` holds ``value`` at
     every timestep, and each of ``scalar_attributes`` holds it at the first timestep alone.
+
+    ``whole_axis_scalars`` names, for a generator, the scalar attributes that run the whole
+    axis for that generator alone, so one attribute can be a single value on one component
+    and a series on another.
     """
     import duckdb
 
@@ -51,6 +56,14 @@ def write_solved_version(
             connection.executemany(
                 "INSERT INTO scalars VALUES (?)", [(name,) for name in scalar_attributes]
             )
+        connection.execute("CREATE TABLE long_scalars (component_name VARCHAR, attribute VARCHAR)")
+        spread = [
+            (component_name, held)
+            for component_name, attributes in whole_axis_scalars.items()
+            for held in attributes
+        ]
+        if spread:
+            connection.executemany("INSERT INTO long_scalars VALUES (?, ?)", spread)
         connection.execute(
             f"""COPY (
                 SELECT 'Generator' AS component_type, names.component_name,
@@ -61,8 +74,17 @@ def write_solved_version(
                 SELECT 'Generator', names.component_name, scalars.attribute, 0,
                        CAST(? AS DOUBLE)
                 FROM names CROSS JOIN scalars
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM long_scalars
+                    WHERE long_scalars.component_name = names.component_name
+                      AND long_scalars.attribute = scalars.attribute
+                )
+                UNION ALL
+                SELECT 'Generator', long_scalars.component_name, long_scalars.attribute,
+                       CAST(steps.range AS INTEGER), CAST(? AS DOUBLE)
+                FROM long_scalars CROSS JOIN range(?) AS steps
             ) TO '{SERIES_URL}' ({PARQUET_COPY_OPTIONS})""",
-            [attribute, value, len(timesteps), value],
+            [attribute, value, len(timesteps), value, value, len(timesteps)],
         )
     return networks.update(
         key,

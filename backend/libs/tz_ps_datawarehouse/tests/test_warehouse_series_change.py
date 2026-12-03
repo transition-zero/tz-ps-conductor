@@ -499,7 +499,7 @@ def _write_gapped_indexes(parquet: StoredObject, *attributes: str) -> None:
 @pytest.fixture(params=[3, _LONG_LENGTH], ids=["short", "long"])
 def series_length(request: pytest.FixtureRequest) -> int:
     """A version keeps a series apart from its document whatever its length, so both of
-    these go to parquet; the pair is here because a short series once stayed inline."""
+    these go to parquet."""
     length: int = request.param
     return length
 

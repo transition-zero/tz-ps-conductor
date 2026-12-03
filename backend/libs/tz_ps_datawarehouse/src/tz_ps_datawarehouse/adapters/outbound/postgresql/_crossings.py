@@ -240,7 +240,8 @@ def _build_series_rows_query(row_ids: Sequence[int], window: TimestepWindow) -> 
     )
     return (
         "SELECT component_type, component_name, attribute, "
-        f'CAST(unnest(range(len("values"))) + {int(window.start)} AS INTEGER) AS timestep_index, '
+        f'CAST(unnest(range(len("values"))) + '
+        f"{normalise_timestep_index(window.start)} AS INTEGER) AS timestep_index, "
         'unnest("values") AS value '
         f"FROM postgres_query({encode_sql_literal(ATTACHED)}, {encode_sql_literal(held)})"
     )

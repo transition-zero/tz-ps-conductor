@@ -6762,17 +6762,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -6967,17 +6971,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series held, at the version the `ETag` names.
+          description: The series held, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -7047,7 +7055,7 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
       responses:
         '200':
-          description: The series, at the version the body and the `ETag` name.
+          description: The series, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Content-Disposition:
@@ -7131,17 +7139,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The series, at the version the `ETag` names.
+          description: The series, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
@@ -7959,17 +7971,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -8067,17 +8083,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series held, at the version the `ETag` names.
+          description: The output series held, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -8235,17 +8255,21 @@ paths:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:
         '200':
-          description: The output series, at the version the `ETag` names.
+          description: The output series, at the version the body names.
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
               description: >-
-                Sent only when the request names a concrete `version` and the warehouse
-                never gives a version id twice, so the URL's bytes never change. A
-                PostgreSQL warehouse numbers a network's versions from 1 again once it is
-                deleted and created again under its name, so it sends none; nor does a read
-                with no `version`, or with `@latest`.
+                `private, max-age=31536000, immutable` only when the request names a
+                concrete `version` and the warehouse never gives a version id twice, so the
+                URL's bytes never change. A PostgreSQL warehouse numbers a network's
+                versions from 1 again once it is deleted and created again under its name,
+                so it sends `no-cache`; so does a read with no `version`, or with
+                `@latest`. `no-cache` asks the client to revalidate with the `ETag`, not to
+                stop storing the body.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}

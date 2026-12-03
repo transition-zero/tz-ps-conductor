@@ -1,15 +1,22 @@
 """A read that keeps a window of the time axis, against each adapter.
 
-Three timesteps keeps each series in the stored document, and one past the inline limit
-sends each series to the parquet beside it, so each test below runs over both forms.
+Each test below runs over a short axis and over one of 513 timesteps, so a window that
+reads one row group of the stored parquet and one that reads several both run.
 """
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any, NamedTuple
 
 import pytest
 from tz_ps_datawarehouse import NetworkWarehouse, ProjectWarehouse
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    JsonNetworkWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
+    JsonProjectWarehouse,
+)
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
     ComponentModel,
@@ -104,7 +111,7 @@ def framework(monkeypatch: pytest.MonkeyPatch) -> Framework:
 
 def _windowed_network(count: int) -> NetworkModel:
     """Each value is its own timestep index, so a row says where it came from. ``gas`` holds
-    two attributes and ``wind`` one, and ``gas.p_min_pu`` is always three values long."""
+    two attributes and ``wind`` one, and ``gas.p_min_pu`` is always ``SHORT`` values long."""
     network = NetworkModel(
         project_name=KEY.project,
         name=KEY.name,
@@ -125,7 +132,7 @@ def _windowed_network(count: int) -> NetworkModel:
     return network
 
 
-@pytest.fixture(params=[SHORT + 1, LONG], ids=["inline", "parquet"])
+@pytest.fixture(params=[SHORT + 1, LONG], ids=["short", "long"])
 def count(request: pytest.FixtureRequest) -> int:
     held: int = request.param
     return held
@@ -278,3 +285,20 @@ def test_a_window_with_no_stop_past_every_array_subscript_writes_no_row(
 
     # Assert
     assert staged.rows == []
+
+
+def test_a_window_of_a_series_the_document_holds_keeps_its_own_timesteps(tmp_path: Path) -> None:
+    """A store written under an inline limit keeps a short series in the document, and that
+    series reaches the staged parquet through Python rather than through a file."""
+    # Arrange
+    networks = JsonNetworkWarehouse(tmp_path, max_inline_length=LONG)
+    JsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=KEY.project))
+    networks.add(_windowed_network(SHORT + 1), "create network")
+
+    # Act
+    staged = _read_staged(
+        networks, SeriesSelection(component_names=frozenset({"wind"}), start=1, stop=3)
+    )
+
+    # Assert
+    assert staged.rows == [_Row(WIND_MAX, 1, 1.0), _Row(WIND_MAX, 2, 2.0)]

@@ -1,7 +1,6 @@
 """The partitions of a commit come out of git through one process, not one for each file.
 
 A read of a version the mirror does not hold extracts every partition the selection keeps.
-One ``git cat-file`` process per file paid a process start for each.
 """
 
 from __future__ import annotations

@@ -475,7 +475,7 @@ def _build_component_group(
         index = owner.get_output_series_index(
             network, version_id=version_id, url_tokens=(token,), component_names=names
         )
-        single_values = owner.read_single_value_outputs_as_stored(network, index)
+        single_values = owner.read_single_value_outputs_as_stored(index)
         for attribute, by_component in single_values.get(token, {}).items():
             for component, value in by_component.items():
                 outputs[component][attribute] = value

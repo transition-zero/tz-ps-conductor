@@ -1,7 +1,6 @@
 """One staging write answers every output series of one value, whatever their attributes.
 
-A read of one component's outputs once staged a parquet for each component type and
-attribute pair, so a page of components paid a full staging round trip per attribute.
+A read of one component's outputs stages one parquet, whatever the attributes it answers.
 """
 
 from __future__ import annotations
@@ -75,7 +74,7 @@ def staging_writes(monkeypatch: pytest.MonkeyPatch, solved: SeriesIndex) -> list
 
 
 def _read(index: SeriesIndex) -> dict[str, dict[str, dict[str, float]]]:
-    return Project.get(_PROJECT).read_single_value_outputs(_NETWORK, index)
+    return Project.get(_PROJECT).read_single_value_outputs(index)
 
 
 def test_every_attribute_is_answered_from_one_staging_write(
@@ -97,6 +96,30 @@ def test_a_longer_series_is_not_answered_as_a_single_value(solved: SeriesIndex) 
 
     # Assert: ``p`` runs the whole axis, so the window's first value of it is no single value.
     assert "p" not in found["generators"]
+
+
+def test_an_attribute_one_component_holds_longer_is_answered_for_the_other_alone() -> None:
+    """One staging write names every attribute beside every component name, so it stages a
+    series that no component of that name holds as a single value."""
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    warehouse.networks.add(_build_network(), "create network")
+    write_solved_version(
+        _KEY,
+        _GENERATORS,
+        _TIMESTEPS,
+        _VALUE,
+        scalar_attributes=("mu_lower", "p_nom_opt"),
+        whole_axis_scalars={"gen_1": ("mu_lower",)},
+    )
+
+    # Act
+    found = _read(Project.get(_PROJECT).get_output_series_index(_NETWORK))
+
+    # Assert
+    assert found["generators"]["mu_lower"] == {"gen_0": _VALUE}
+    assert found["generators"]["p_nom_opt"] == dict.fromkeys(_GENERATORS, _VALUE)
 
 
 def test_a_version_with_no_single_value_output_stages_nothing(

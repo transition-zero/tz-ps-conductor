@@ -1300,10 +1300,19 @@ _INPUT_SERIES = "inputs"
 
 _OUTPUT_SERIES = "outputs"
 
+_INPUT_SERIES_INDEX = f"{_INPUT_SERIES}:index"
+
+_INPUT_SERIES_ITEM = f"{_INPUT_SERIES}:item"
+
+_OUTPUT_SERIES_INDEX = f"{_OUTPUT_SERIES}:index"
+
+_OUTPUT_SERIES_ITEM = f"{_OUTPUT_SERIES}:item"
+
 
 class _SeriesRequest(NamedTuple):
     """Every request value a series read's body moves with, so one object digests them
-    all. ``kind`` tells an input read from an output read, which share a version."""
+    all. ``kind`` names the shape of the body, so the six reads of one version, which
+    answer values, lengths and one series, never digest the same."""
 
     kind: str
     url_tokens: tuple[str, ...] = ()
@@ -1344,7 +1353,12 @@ class _SeriesRequest(NamedTuple):
 
 
 def _build_series_etag(record: NetworkRecord, wanted: _SeriesRequest) -> str:
-    return _build_etag(_hash_revisions([_build_version_revision(record), *wanted.digest_parts]))
+    """The framework joins the version, because the body keys each series by the url token
+    the framework gives its type, and leaves out a series of a type it does not declare."""
+    revision = get_framework_or_fallback(record.framework_name).revision
+    return _build_etag(
+        _hash_revisions([_build_version_revision(record), revision, *wanted.digest_parts])
+    )
 
 
 def _build_item_request(
@@ -1359,8 +1373,12 @@ def _find_unchanged_series_response(
     read_record: Callable[[], NetworkRecord], wanted: _SeriesRequest, if_none_match: str | None
 ) -> Response | None:
     """The 304 a conditional series read answers, and None where the read must run. An
-    unconditional read reads no record here, so it pays nothing for this."""
-    if if_none_match is None:
+    unconditional read reads no record here, so it pays nothing for this.
+
+    A bare ``*`` reads the body instead of answering 304, because the checks that refuse an
+    unsolved version and a series the version does not hold run inside that read.
+    """
+    if if_none_match is None or if_none_match.strip() == "*":
         return None
     etag = _build_series_etag(read_record(), wanted)
     return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
@@ -1407,7 +1425,7 @@ def get_network_series_index(
     if_none_match: IfNoneMatch = None,
 ) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
-    wanted = _SeriesRequest.build(_INPUT_SERIES, component_type, attribute, component)
+    wanted = _SeriesRequest.build(_INPUT_SERIES_INDEX, component_type, attribute, component)
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
     )
@@ -1632,7 +1650,7 @@ def get_network_series_item(
 ) -> Response:
     holder = projects.get(project)
     wanted = _build_item_request(
-        _INPUT_SERIES, SeriesItem(component_type, attribute, component_name), offset, limit
+        _INPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
     )
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
@@ -3135,8 +3153,10 @@ def _get_port_pattern(component_type: ComponentType, family: str) -> str:
 
 
 def _build_digest_parts(values: Sequence[str]) -> list[str]:
-    """The count before the values, so no two selections digest the same."""
-    return [str(len(values)), *sorted(values)]
+    """The count before the values, and each value behind its own length, so no two
+    selections digest the same. A value may hold the newline the parts are joined with,
+    which would otherwise read as the end of that value."""
+    return [str(len(values)), *(f"{len(value)}:{value}" for value in sorted(values))]
 
 
 def _build_columns_etag(record: NetworkRecord, revision: str, request: ColumnsRequest) -> str:
@@ -3208,17 +3228,16 @@ def list_components(
     record = holder.get_network_record(name, version_id=version)
     spellings = ComponentTypeSpellings.build_for_framework(record.framework_name)
     declared = _get_path_component_type(spellings, component_type)
-    etag = _build_component_page_etag(record, outputs)
+    selection = ComponentSelection(declared.name, name_prefix, limit, offset)
+    etag = _build_component_page_etag(record, outputs, selection)
     if _is_unchanged(etag, if_none_match):
         return _build_not_modified(etag)
-    page = holder.get_network_no_series(
-        name,
-        version_id=version,
-        components=ComponentSelection(declared.name, name_prefix, limit, offset),
-    )
+    page = holder.get_network_no_series(name, version_id=version, components=selection)
     assert page.component_total is not None  # a selected read always counts its matches
     version_id = page.record.version.version_id
-    response.headers.update(_build_validators(_build_component_page_etag(page.record, outputs)))
+    response.headers.update(
+        _build_validators(_build_component_page_etag(page.record, outputs, selection))
+    )
     return schemas.ComponentPage(
         version_id=version_id,
         items=[_build_declared_body(body, declared) for body in page.bodies],
@@ -3247,9 +3266,24 @@ def _build_version_revision(record: NetworkRecord) -> str:
     )
 
 
-def _build_component_page_etag(record: NetworkRecord, outputs: bool) -> str:
+def _build_component_page_etag(
+    record: NetworkRecord, outputs: bool, selection: ComponentSelection
+) -> str:
+    """The page moves with the component type it lists, with the name prefix that narrows
+    it and with the page's own bounds, so the tag digests each of them."""
     marker = "outputs" if outputs else "no-outputs"
-    return _build_etag(_hash_revisions([_build_version_revision(record), marker]))
+    return _build_etag(
+        _hash_revisions(
+            [
+                _build_version_revision(record),
+                marker,
+                selection.component_type,
+                *_build_digest_parts([selection.name_prefix]),
+                str(selection.limit),
+                str(selection.offset),
+            ]
+        )
+    )
 
 
 def _build_page_outputs(
@@ -3265,7 +3299,7 @@ def _build_page_outputs(
     index = holder.get_output_series_index(
         name, version_id=version_id, url_tokens=(token,), component_names=names
     )
-    single_values = holder.read_single_value_outputs(name, index).get(token, {})
+    single_values = holder.read_single_value_outputs(index).get(token, {})
     longer_lengths: dict[str, dict[str, int]] = {}
     for series in index.series:
         if series.length > 1:
@@ -3320,7 +3354,7 @@ def get_network_results(
     outputs = build_outputs(result)
     if not series:
         index = holder.get_output_series_index(name, version_id=info.version_id)
-        for token, by_attribute in holder.read_single_value_outputs(name, index).items():
+        for token, by_attribute in holder.read_single_value_outputs(index).items():
             for attribute, by_component in by_attribute.items():
                 outputs.setdefault(token, {}).setdefault(attribute, {}).update(by_component)
     return schemas.NetworkResults(
@@ -3414,7 +3448,7 @@ def get_network_output_series_index(
     if_none_match: IfNoneMatch = None,
 ) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
-    wanted = _SeriesRequest.build(_OUTPUT_SERIES, component_type, attribute, component)
+    wanted = _SeriesRequest.build(_OUTPUT_SERIES_INDEX, component_type, attribute, component)
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
     )
@@ -3496,7 +3530,7 @@ def get_network_output_series_item(
 ) -> Response:
     holder = projects.get(project)
     wanted = _build_item_request(
-        _OUTPUT_SERIES, SeriesItem(component_type, attribute, component_name), offset, limit
+        _OUTPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
     )
     unchanged = _find_unchanged_series_response(
         partial(holder.get_network_record, name, version_id=version), wanted, if_none_match

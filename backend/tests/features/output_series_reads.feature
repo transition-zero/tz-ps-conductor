@@ -83,6 +83,37 @@ Feature: Reading the output series a solve wrote
       | index                          |
       | series item "generators/p/gas" |
 
+  Scenario Outline: An output <read> revalidated with the ETag it was served answers 304
+    Given a running API whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output <read> is requested
+    Then the API answers 200
+    When the response is kept as the earlier output read
+    And the output <read> is requested, naming the earlier ETag
+    Then the API answers 304
+    And the response carries no body
+
+    Examples:
+      | read                           |
+      | series                         |
+      | index                          |
+      | series item "generators/p/gas" |
+
+  Scenario: An output read revalidated after a new solve answers the new version
+    Given a running API whose solver reports a p series with a gap for generator "gas"
+    And project "acme" holds network "baseline" with the dispatch components
+    When a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output series is requested
+    Then the API answers 200
+    When the response is kept as the earlier output read
+    And a run is submitted for "acme"/"baseline"
+    And the run is polled until it reaches a terminal state
+    And the output series is requested, naming the earlier ETag
+    Then the API answers 200
+
   Scenario Outline: A read that names a version is cacheable for good: <read>
     Given a running API against an empty unversioned warehouse whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components
