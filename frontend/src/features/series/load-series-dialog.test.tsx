@@ -1,9 +1,14 @@
+import type { QueryClient } from "@tanstack/react-query";
+import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
 import type {
 	ComponentBody,
 	FieldDescription,
 	NetworkSeries,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { getGetNetworkSeriesMockHandler } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import {
+	getGetNetworkSeriesIndexMockHandler,
+	getGetNetworkSeriesMockHandler,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
@@ -22,6 +27,7 @@ import {
 import { useDraftUndo } from "@/features/drafts/use-draft-undo";
 import { withCells } from "@/features/series/cell-edits";
 import { loadSeries } from "@/features/series/load-series";
+import { seriesQueryOptions } from "@/features/series/series-read";
 import { arrange, field, NETWORK } from "@/test/components";
 import { captureDownloads } from "@/test/download";
 import {
@@ -123,7 +129,7 @@ async function open() {
 
 async function openPanel() {
 	const user = userEvent.setup({ applyAccept: false });
-	await open();
+	const { queryClient } = await open();
 	await user.click(
 		within(
 			screen.getByTestId(gridTestId.cell("Z2 wind", "p_max_pu")),
@@ -131,7 +137,7 @@ async function openPanel() {
 	);
 	const panel = await screen.findByRole("region", { name: "Z2 wind" });
 	await within(panel).findByRole("grid");
-	return { user, panel };
+	return { user, panel, queryClient };
 }
 
 async function openDialog() {
@@ -1190,4 +1196,132 @@ test("a load into a component the draft creates without an id is stored, and Und
 			(await stored())?.values?.generators?.p_max_pu?.["Z9 new"] ?? [],
 		),
 	).toEqual([1, 1, 1, 1, 1, 1, 1]);
+});
+
+async function moveTo(
+	queryClient: QueryClient,
+	version: string,
+	timesteps: string[],
+	seriesRead = true,
+) {
+	arrange({
+		fields: { generators: FIELDS },
+		rows: { generators: GENERATORS },
+		series: { generators: { p_max_pu: { "Z2 wind": timesteps.length } } },
+		timesteps,
+		currentVersion: version,
+	});
+	server.use(
+		getListComponentsMockHandler(() => ({
+			version_id: version,
+			items: GENERATORS,
+			total: GENERATORS.length,
+			limit: null,
+			offset: 0,
+		})),
+		getGetNetworkSeriesIndexMockHandler(() => ({
+			version_id: version,
+			series: { generators: { p_max_pu: { "Z2 wind": timesteps.length } } },
+		})),
+		getGetNetworkSeriesMockHandler(
+			(): NetworkSeries => ({
+				version_id: version,
+				timesteps,
+				series: {
+					generators: {
+						p_max_pu: { "Z2 wind": timesteps.map(() => 0.5) },
+					},
+				},
+			}),
+		),
+	);
+	if (seriesRead)
+		queryClient.setQueryData(
+			seriesQueryOptions({
+				project: "gb",
+				network: "zonal",
+				type: "generators",
+				attribute: "p_max_pu",
+				component: "Z2 wind",
+				version,
+				steps: timesteps.length,
+			}).queryKey,
+			{ version_id: version, timesteps, values: timesteps.map(() => 0.5) },
+		);
+	await act(() => queryClient.invalidateQueries());
+}
+
+async function fitted() {
+	const opened = await openDialog();
+	await opened.user.upload(chooser(), csv(THREE_HOURLY));
+	await opened.dialog.findByRole("heading", {
+		name: "Fit to the network's timesteps",
+	});
+	return opened;
+}
+
+const MOVED =
+	"The network moved to another version or time axis, so the file was cleared. Choose it again.";
+
+const CLOSED =
+	"The network moved to another version, so Load CSV was closed. Open it again.";
+
+test("a move to another version closes Load CSV in the panel and says so, so the file is not loaded unseen", async () => {
+	// Arrange
+	const { queryClient } = await fitted();
+
+	// Act
+	await moveTo(queryClient, "v8", HOURLY);
+
+	// Assert
+	expect(await screen.findByText(CLOSED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
+});
+
+test("the dialog's own reset clears a file when the axis it was read on changes under it", async () => {
+	// Arrange
+	const { dialog, queryClient } = await fitted();
+	const shifted = HOURLY.map((label, index) =>
+		index === 3 ? "2030-01-01 03:30" : label,
+	);
+
+	// Act
+	await moveTo(queryClient, "v7", shifted);
+
+	// Assert
+	expect(await dialog.findByText(MOVED)).toBeVisible();
+	expect(dialog.queryByText("wind.csv")).toBeNull();
+	expect(
+		dialog.getByRole("button", { name: "Load into draft" }),
+	).toBeDisabled();
+});
+
+test("the same version read again keeps the file", async () => {
+	// Arrange
+	const { dialog, queryClient } = await fitted();
+
+	// Act
+	await act(() => queryClient.invalidateQueries());
+	await act(() => queryClient.refetchQueries());
+
+	// Assert
+	expect(dialog.getByText("wind.csv")).toBeVisible();
+	expect(dialog.queryByText(MOVED)).toBeNull();
+	expect(dialog.getByRole("button", { name: "Load into draft" })).toBeEnabled();
+});
+
+test("a move to a version the panel has not read yet closes Load CSV and says so", async () => {
+	// Arrange
+	const { queryClient } = await fitted();
+
+	// Act
+	await moveTo(queryClient, "v8", HOURLY, false);
+
+	// Assert
+	expect(await screen.findByText(CLOSED)).toBeVisible();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: /^Load/ })).toBeNull(),
+	);
 });

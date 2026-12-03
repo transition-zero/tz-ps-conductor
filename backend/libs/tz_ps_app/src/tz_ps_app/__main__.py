@@ -34,7 +34,6 @@ from tz_ps_conductor import (
     InvalidConfigError,
     SeedResult,
     StorageRootInUseError,
-    StorageRootNotMovedError,
     get_config,
     run_measures_backfill,
     start_root_lock,
@@ -43,9 +42,7 @@ from tz_ps_conductor import (
     stop_runner,
     write_demo_project,
 )
-from tz_ps_conductor.dependencies import ENV_VAR, build_default_document, load_config
-from tz_ps_conductor.logging_config import LoggingConfig, configure_logging
-from tz_ps_conductor.root_move import log_root_move
+from tz_ps_conductor.dependencies import ENV_VAR, build_default_document
 
 if sys.platform == "win32":
     import ctypes
@@ -53,7 +50,6 @@ if sys.platform == "win32":
 
 CONFIG_ERROR_EXIT_CODE = 2
 ROOT_IN_USE_EXIT_CODE = 4
-ROOT_NOT_MOVED_EXIT_CODE = 5
 BACKFILL_FAILED_EXIT_CODE = 1
 SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
@@ -71,8 +67,6 @@ def main(argv: Sequence[str] | None = None) -> None:
         parser.exit(CONFIG_ERROR_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
     except StorageRootInUseError as exc:
         parser.exit(ROOT_IN_USE_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
-    except StorageRootNotMovedError as exc:
-        parser.exit(ROOT_NOT_MOVED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -80,9 +74,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tz-ps-conductor",
         epilog=(
             f"exit codes: {CONFIG_ERROR_EXIT_CODE} the config or the flags are refused; "
-            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root; "
-            f"{ROOT_NOT_MOVED_EXIT_CODE} the old default root ~/tz-ps-composer could not "
-            "be moved, and is left where it was"
+            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root"
         ),
     )
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
@@ -118,12 +110,6 @@ def build_parser() -> argparse.ArgumentParser:
         help="where Conductor serves, by default the config's host and port",
     )
     mcp_parser.set_defaults(run=run_mcp_proxy)
-
-    migrate_parser = commands.add_parser(
-        "migrate-root",
-        help="move the storage root from ~/tz-ps-composer, as every other command does first",
-    )
-    migrate_parser.set_defaults(run=run_migrate_root)
     return parser
 
 
@@ -351,16 +337,6 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
         run_proxy(build_mcp_url(base_url))
     except (BackendUnreachableError, HostNotAllowedError, McpNotServedError) as exc:
         parser.exit(MCP_PROXY_FAILED_EXIT_CODE, f"{parser.prog}: error: {exc}\n")
-
-
-def run_migrate_root(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
-    """The desktop app runs this before it reads the config file itself. Exit code 4 says
-    a backend holds the old root, which is left where it is."""
-    # To the console only, so the move's own lines show before the config is read.
-    configure_logging(LoggingConfig(console_level="INFO"))
-    move = load_config()
-    if move is not None:
-        log_root_move(move)
 
 
 def build_url(host: str, port: int) -> str:
