@@ -439,7 +439,21 @@ class StoredSeries:
         if not self.list_files():
             return {}
         with _open_connection(self.limits) as connection:
-            return read_series_arrays(connection, f"{self.location.as_posix()}/**/*.parquet")
+            return read_series_arrays(connection, self._build_pattern())
+
+    def read_values(self, identities: Sequence[SeriesIdentity]) -> dict[SeriesIdentity, FloatArray]:
+        """The numbers of the named series alone, in timestep order, as
+        ``ParquetSeriesReader.read_values`` answers them for an incoming parquet."""
+        if not identities or not self.list_files():
+            return {}
+        with _open_connection(self.limits) as connection:
+            _create_wanted_table(connection, identities, _WANTED_FROM_THE_PREVIOUS_VERSION)
+            return read_series_arrays(
+                connection, self._build_pattern(), _WANTED_FROM_THE_PREVIOUS_VERSION
+            )
+
+    def _build_pattern(self) -> str:
+        return f"{self.location.as_posix()}/**/*.parquet"
 
     def list_files(self) -> list[Path]:
         """Every parquet file, in a fixed order, for an adapter that stores them one by

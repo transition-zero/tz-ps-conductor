@@ -327,6 +327,21 @@ class WorkflowRunAlreadyExistsError(KeyError):
         self.run_id = run_id
 
 
+class WorkflowRunInProgressError(RuntimeError):
+    """Raised when a stored workflow already has a queued or running run. Not a KeyError, as
+    ``WorkflowChangedError`` is not: the write is refused by a precondition, and both the
+    workflow and the live run exist. The detail ends with the remedy, as decision 3 of #1439
+    asks."""
+
+    def __init__(self, key: WorkflowKey, run_id: str) -> None:
+        super().__init__(
+            f"the workflow {key.name!r} of the project {key.project!r} has the run "
+            f"{run_id!r} in progress. Wait for it to end, or cancel it."
+        )
+        self.key = key
+        self.run_id = run_id
+
+
 class IdempotencyConflictError(RuntimeError):
     """Deliberately not a KeyError: the key is known and present — the operation is
     refused by a state precondition, not a missing or duplicate key.
@@ -346,6 +361,15 @@ class UnknownResultError(KeyError):
 class EmptyIdempotencyKeyError(ValueError):
     def __init__(self) -> None:
         super().__init__("idempotency_key must be non-empty; pass None for no deduplication")
+
+
+class IdempotencyKeyTooLongError(ValueError):
+    """Raised by create() for a key the index cannot hold, which no database writes."""
+
+    def __init__(self, held: int, limit: int) -> None:
+        super().__init__(f"idempotency_key holds {held} bytes, and a key holds {limit} at most")
+        self.held = held
+        self.limit = limit
 
 
 class GitNotInstalledError(RuntimeError):

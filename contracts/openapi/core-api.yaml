@@ -2964,6 +2964,98 @@ components:
             The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
+    FrameworkFigures:
+      type: object
+      required: [figures]
+      properties:
+        figures:
+          type: array
+          items: {$ref: '#/components/schemas/FigureDescription'}
+          description: The figures the framework carries, in the order they are declared.
+
+    FigureDescription:
+      type: object
+      required:
+        [name, expression, unit, is_result_figure, group_by, aggregate, hash,
+         component_tokens]
+      properties:
+        name:
+          type: string
+          description: |
+            Identifies the figure. A client holds its own words for the figure under
+            this name, because this read sends no words.
+        expression:
+          type: string
+          description: |
+            The formula, in the expression language a derived value is written in. It
+            says what the number means. To read a value, read the version's stored
+            figure, as `hash` describes: a write works it out, so no client has to.
+
+            To work the number out again, send this expression to `…/values:query`. Where
+            `group_by` is null, send it with an empty `group_by` and read the one number
+            it answers. Where `group_by` names a key, send it with that key and this
+            figure's `aggregate`; the formula then reduces nothing itself, because a
+            reduction removes the component axis and the query needs that axis to group
+            the values. That query can be refused where the stored figure is not: a
+            figure is declared for a framework, not for one network, and a network may
+            hold nothing the formula names. A network that models transmission as Links
+            holds no `Line`, so the peak line loading figure answers 422 rather than a
+            number.
+        unit:
+          type: string
+          description: |
+            The unit the value is in. A value is never converted, so a client scales it
+            for display: a figure in `p.u.` shows as a percentage.
+        is_result_figure:
+          type: boolean
+          description: |
+            Whether the formula reads what only a successful solve gives. A version that
+            holds no results therefore has no value for one of these.
+        group_by:
+          type: [string, 'null']
+          description: |
+            The key the figure's rows are grouped by, or null for a figure that answers
+            one number. `expression` says how to send each form.
+        aggregate:
+          type: [string, 'null']
+          enum: [sum, null]
+          description: |
+            How the figure reduces each group, to send as the `aggregate` of the query.
+            Null where `group_by` is null, because the formula then reduces its own
+            cells. A grouped figure sums each group: the stored rows, the total of the
+            rows a row cap dropped and the answer over no rows are all written as sums,
+            so this release declares no other reduction.
+        hash:
+          type: string
+          description: |
+            The digest of the figure's definition, as the stored figure carries it: of
+            `expression`, and of `group_by` and `aggregate` where the figure is grouped.
+            `unit` is left out, because it never changes the value.
+
+            A version's metadata answers each figure it holds under the key
+            `figure:<name>`, as the JSON text of an object holding `value`, `held_cells`,
+            `hash` and `rows`, with `other_rows` where a row cap dropped any and
+            `fillable` where a write could not read the figure. `rows` is null for a
+            figure with no `group_by`, and otherwise one object of `key` and `value` for
+            each key value the figure holds; `other_rows` holds the `count` the cap
+            dropped and their `value`. A `value` of null is a figure that was not worked
+            out, whatever `held_cells` says; a `value` with a `held_cells` of 0 is a
+            figure the network holds no values for, which is not a value of 0. A
+            `fillable` of true says a background job still answers that figure, so show
+            "not worked out yet" rather than "could not be worked out".
+
+            Read the stored figure rather than sending the expression, and treat one
+            whose `hash` is not this as absent: it was worked out from a definition this
+            release has moved, and a background job fills it again.
+        component_tokens:
+          type: array
+          items: {type: string}
+          description: |
+            The url token of each component type the formula names, as a network's
+            `component_counts` keys them. A network that holds none of them has no value
+            for this figure, whatever its results, so draw nothing for it rather than
+            reporting that the figure could not be read.
+
     MeasureDescription:
       type: object
       required: [name, arguments, description, unit, dimensions, component_types]
@@ -4093,10 +4185,12 @@ components:
     WorkflowRun:
       type: object
       description: >-
-        A run of a workflow, which a notebook started. A run that the server held before
-        runs recorded their project and their workflow name has neither, and answers
-        `null` for each.
-      required: [id, name, project, status, note, submitted_at, started_at, finished_at]
+        A run of a workflow, which a notebook or `create_workflow_run` started. A run that
+        the server held before runs recorded their project and their workflow name has
+        neither, and answers `null` for each.
+      required:
+        [id, name, project, workflow_version_id, status, note, is_cancel_requested,
+         submitted_at, started_at, finished_at]
       properties:
         id: {type: string}
         name:
@@ -4107,12 +4201,23 @@ components:
           description: >-
             The name of the project that the run named when it started; `_unassigned`
             for the unassigned project. A later rename of the project does not change it.
+        workflow_version_id:
+          type: [string, 'null']
+          description: >-
+            The version of the stored workflow that the run runs. A run keeps it, so an
+            edit during the run leaves the run on the version it started with. Null for a
+            run of a workflow that no project stores.
         status: {$ref: '#/components/schemas/WorkflowRunStatus'}
         note:
           type: [string, 'null']
           description: >-
             Why the run failed before a step could run, what a live run waits for, or
             `cancel requested` while a live run waits to stop.
+        is_cancel_requested:
+          type: boolean
+          description: >-
+            Whether a cancel is waiting for the run to stop. It stays true once the run
+            has stopped.
         submitted_at:
           type: string
           format: date-time
@@ -4125,6 +4230,32 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
+
+    WorkflowRunCreate:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a run starts with. A variable the body leaves out takes the workflow's own
+        default.
+      properties:
+        values:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: >-
+            The value of each variable of the workflow, as JSON. A variable of type
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
+            which must be the network's current version.
+        solve_params:
+          type: object
+          default: {}
+          additionalProperties:
+            type: object
+            additionalProperties: true
+          description: >-
+            Under a framework's name, the params each solve of a network on that framework
+            takes for an option that the step leaves unchosen. A framework's entry is an
+            object, so a scalar under a framework name is refused.
 
     WorkflowRunStatus:
       type: string
@@ -8911,6 +9042,51 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/figures:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_figures
+      summary: Read the headline figures a network of this framework carries.
+      description: |
+        Each figure a network of this framework carries, with the formula that works it
+        out, the unit its value is in, whether a solve's results are needed to work it
+        out, the key it is grouped by, and how it reduces each group. A figure is one
+        named number the app shows as a headline, such as the emissions of a solved
+        network. Empty for a framework that carries none.
+
+        This read answers what each figure is, never a value. A value comes from the
+        version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+        figure's `expression` to `…/values:query` only to work the number out again, for
+        example over a window the stored figure does not cover.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's figures.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the framework's `revision` and the body, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkFigures'}
+        '304':
+          description: The figures named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/methods:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -9404,6 +9580,11 @@ paths:
         for, such as the old name of a renamed project, lists the runs that name it, and
         is not a 404. A run that names no project is in no list.
       parameters:
+        - name: workflow
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: Keep only the runs of this workflow of the project.
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
       responses:
@@ -9661,6 +9842,83 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '428':
           description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/runs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflow-runs]
+      operationId: create_workflow_run
+      summary: Start a run of the workflow's current version.
+      description: |
+        Starts a run of the workflow's current version, and answers at once. The run is
+        polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+        and its nodes at `GET /workflow-runs/{id}/nodes`.
+
+        `values` holds the value of each variable, and a variable the body leaves out
+        takes the workflow's own default. A variable of type NetworkRef takes the
+        network's current version: one with no `version_id` is pinned to it, and one that
+        names another version is refused, so a modeller runs the version they saw.
+
+        `If-Match` names the workflow version the modeller saw. The run is of the current
+        version either way, so the header is a guard: a start whose workflow has a newer
+        version is refused with 412 and starts nothing.
+
+        `Idempotency-Key` makes a retried start answer the first run rather than start a
+        second one. A key used for another body is refused with 409.
+
+        One workflow has one run in progress. A second start while a run is queued or
+        running is refused with 409, and the problem names the live run.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowRunCreate'}
+      responses:
+        '202':
+          description: The run, queued.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the run, for polling.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: |
+            Project not found (`project-not-found`), or the project holds no workflow of
+            that name (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The workflow has a run in progress (`workflow-run-in-progress`), whose
+            `run_id` names it; or the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: >-
+            The workflow has a newer version than the one `If-Match` names
+            (`precondition-failed`). Nothing started.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            One or more values are refused (`invalid-workflow-values`), with one `errors`
+            entry at `body.values.<name>` for each; the workflow calls a step this server
+            does not install (`step-not-available`); or the body is malformed
+            (`validation-failed`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

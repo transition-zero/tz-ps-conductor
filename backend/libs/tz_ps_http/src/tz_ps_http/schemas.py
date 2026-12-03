@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import (
     AfterValidator,
@@ -871,6 +871,23 @@ class FrameworkMeasures(BaseModel):
     built_ins: list[MeasureDescription]
 
 
+class FigureDescription(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    is_result_figure: bool
+    group_by: str | None
+    aggregate: Aggregate | None
+    hash: str
+    """The digest the stored figure of this expression carries, so a client can tell a
+    figure worked out from this definition from one a release left behind."""
+    component_tokens: list[str]
+
+
+class FrameworkFigures(BaseModel):
+    figures: list[FigureDescription]
+
+
 class FrameworkPage(BaseModel):
     items: list[Framework]
 
@@ -1127,11 +1144,35 @@ class WorkflowRun(BaseModel):
     id: str
     name: str | None
     project: str | None
+    workflow_version_id: str | None
     status: WorkflowRunStatus
     note: str | None
+    is_cancel_requested: bool
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# The route expands `values` as keywords beside these two, so a value of either name would
+# collide and raise TypeError before any validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key"})
+
+
+def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    reserved = sorted(_RUN_KEYWORDS.intersection(values))
+    if reserved:
+        raise ValueError(f"a value may not be named {' or '.join(repr(n) for n in reserved)}")
+    return values
+
+
+class WorkflowRunCreate(BaseModel):
+    """``values`` holds the value of each variable of the workflow, as JSON. A variable the
+    body leaves out takes the workflow's own default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
+    solve_params: dict[str, dict[str, JsonValue]] = {}
 
 
 class WorkflowRunPage(BaseModel):

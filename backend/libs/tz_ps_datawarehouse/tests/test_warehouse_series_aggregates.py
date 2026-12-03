@@ -17,9 +17,11 @@ from tz_ps_datawarehouse import (
     NetworkNotFoundError,
     NetworkWarehouse,
     ProjectWarehouse,
+    SeriesChange,
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _series_aggregates
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_models import (
     ComponentModel,
@@ -42,8 +44,9 @@ from tz_ps_models import (
     VersionId,
 )
 from tz_ps_models.expressions import AttributeKind
-from tz_ps_ports import NetworkHandover
+from tz_ps_ports import NetworkHandover, StoredObject
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
+from tz_ps_testing.series_parquet import write_series_parquet
 from tz_ps_testing.solved_handover import write_solved_handover
 
 FRAMEWORK = "aggregate_reading_fw"
@@ -195,6 +198,12 @@ def _store_a_solved_version(
     )
 
 
+def _build_series_change(series: dict[SeriesIdentity, tuple[float, ...]]) -> SeriesChange:
+    parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/a-request/series.parquet"))
+    write_series_parquet(parquet, series)
+    return SeriesChange(parquet)
+
+
 def _read_means(networks: NetworkWarehouse) -> dict[SeriesIdentity, float | None]:
     read = networks.read_series_aggregates(KEY, [SeriesAggregate.MEAN])
     return {identity: found[SeriesAggregate.MEAN] for identity, found in read.aggregates.items()}
@@ -233,6 +242,49 @@ class TestTheAggregatesOfEveryInputSeries:
         # Assert
         assert read.record.key == KEY
         assert read.record.version.version_id == stored.get_record(KEY).version.version_id
+
+
+class TestTheAggregatesTheWriteStored:
+    """The write that produced the partitions works each aggregate out and keeps it, so a
+    read answers one row for each series rather than scanning every value (#2801,
+    decision 32). A backend that stores none answers from its own query, so these tests
+    assert the answer and the suite above holds the numbers."""
+
+    @pytest.fixture
+    def partition_read_guard(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """Every read in this suite answers from the stored file alone. A backend that
+        keeps the values in its own store reads no parquet either, so this holds for both
+        rather than skipping the one that stores no aggregate."""
+
+        def refuse(*args: object, **kwargs: object) -> dict[str, Any]:
+            raise AssertionError("the read opened a partition")
+
+        monkeypatch.setattr(_series_aggregates, "_read_parquet_aggregates", refuse)
+
+    @pytest.mark.usefixtures("needs_series", "partition_read_guard")
+    def test_a_read_answers_without_the_query_over_the_partitions(
+        self, stored: NetworkWarehouse, length: int
+    ) -> None:
+        # Act
+        found = _read_means(stored)
+
+        # Assert
+        assert found[NORTH] == (length - 1) / 2
+
+    @pytest.mark.usefixtures("needs_series", "partition_read_guard")
+    def test_a_series_write_moves_the_stored_aggregate(
+        self, stored: NetworkWarehouse, length: int
+    ) -> None:
+        """The file is written where the partitions are, so a write that replaces them
+        replaces it."""
+        # Arrange
+        raised = _build_series_change({NORTH: tuple(10.0 for _ in range(length))})
+
+        # Act
+        stored.write_series(KEY, raised, "raise the demand")
+
+        # Assert
+        assert _read_means(stored)[NORTH] == 10.0
 
 
 class TestASeriesHoldingANotFiniteNumber:
