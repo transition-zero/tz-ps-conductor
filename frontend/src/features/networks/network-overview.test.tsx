@@ -2511,7 +2511,7 @@ test("renaming moves the network's draft to the new name, on the version it was 
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
+		await screen.findByRole("region", { name: "Draft behind" }),
 	).toBeVisible();
 	await act(() => draftsSettled());
 	expect(

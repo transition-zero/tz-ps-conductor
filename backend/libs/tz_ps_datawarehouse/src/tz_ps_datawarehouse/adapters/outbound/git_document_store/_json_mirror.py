@@ -20,7 +20,7 @@ finished committing.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager, suppress
 from datetime import datetime
 from pathlib import Path
@@ -37,6 +37,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
+    ParentSeriesLayout,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
@@ -124,6 +125,7 @@ class NetworkMirror:
         authoring_import_id: str | None = None,
         run_values: Path | None = None,
         authoring_step: AuthoringStep | None = None,
+        aggregates: Path | None = None,
     ) -> int:
         """Call under ``hold(key)``. ``document`` and ``partitions`` are what a commit
         holds: the mirror copies the files, so it holds the commit's bytes rather than a
@@ -139,7 +141,29 @@ class NetworkMirror:
                 authoring_import_id,
                 run_values=run_values,
                 authoring_step=authoring_step,
+                aggregates=aggregates,
             )
+            return int(path.stat().st_mtime_ns)
+
+    def save_network_over_carried_partitions(
+        self,
+        key: NetworkKey,
+        document: dict[str, Any],
+        partitions: StoredSeries,
+        carried: Collection[str],
+        parent_layout: ParentSeriesLayout | None,
+    ) -> int | None:
+        """Call under ``hold(key)``, and only while the mirror record holds the version
+        this one builds on, whose files ``carried`` names. ``partitions`` holds every
+        other file the document names. Returns as ``save_network`` does, or None when the
+        record does not hold the parent's layout, which the caller answers by
+        publishing the whole version."""
+        path = build_network_record_path(self._root, key.project, key.name)
+        with record_lock(path):
+            if not self._warehouse._write_document_over_carried_partitions(
+                path, document, StoredNetwork.payload_in(path), partitions, carried, parent_layout
+            ):
+                return None
             return int(path.stat().st_mtime_ns)
 
     def save_network_onto_held_partitions(
@@ -170,8 +194,17 @@ class NetworkMirror:
 
 class ProjectMirror:
     def __init__(self, root: Path) -> None:
+        # The git adapter, not the plain JSON one: building this finishes a pending rename,
+        # and the only move of a workflow's git ref is the one its adapter makes. With the
+        # JSON adapter the roll-forward moves the document and strands the ref.
+        from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_rename import (
+            build_git_workflows,
+        )
+
         self._root = root
-        self._warehouse = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
+        self._warehouse = JsonProjectWarehouse(
+            root, JsonNetworkWarehouse(root), build_git_workflows(root)
+        )
 
     @contextmanager
     def hold(self, name: str) -> Iterator[None]:

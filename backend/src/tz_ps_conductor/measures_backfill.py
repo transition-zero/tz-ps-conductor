@@ -3,15 +3,23 @@ worked out from the run's stored version in a solve process, with no solve."""
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 from collections.abc import Iterator
 from enum import StrEnum
 from typing import NamedTuple
 
 from tz_ps_datawarehouse import NetworkWarehouse
-from tz_ps_durable_runner import APPLICATION_VERSION
-from tz_ps_expressions import list_framework_measures
-from tz_ps_models import JobStatus, MeasureFailure, NetworkKey, RunValueKind, VersionId
+from tz_ps_models import (
+    JobStatus,
+    Measure,
+    MeasureFailure,
+    NetworkKey,
+    RunValueKind,
+    VersionId,
+)
+from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_ports import (
     MeasuresRequest,
     MeasuresWriter,
@@ -47,14 +55,17 @@ class MeasureStatus(NamedTuple):
 
 
 def read_measure_status(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    *,
+    framework: str | None = None,
 ) -> MeasureStatus:
-    """Both lists from one read, so a measure is in at most one of them."""
-    unheld, failed = _read_unheld_measures(networks, key, version, solvers)
-    return MeasureStatus(
-        [measure for measure in unheld if measure not in failed],
-        [failed[measure] for measure in sorted(unheld) if measure in failed],
-    )
+    """Both lists from one read, so a measure is in at most one of them. ``framework`` is
+    the version's, where the caller has read it already."""
+    unheld = _read_unheld_measures(networks, key, version, solvers, framework)
+    return MeasureStatus(unheld.list_missing(), unheld.list_failed())
 
 
 def list_missing_measures(
@@ -65,29 +76,46 @@ def list_missing_measures(
     values, or for a framework whose solver cannot work them out here, such as Calliope in
     an app that ships without it: no backfill could add them, so they are never reported
     as still being computed."""
-    unheld, failed = _read_unheld_measures(networks, key, version, solvers)
-    return [measure for measure in unheld if measure not in failed]
+    return _read_unheld_measures(networks, key, version, solvers).list_missing()
 
 
 def list_failed_measures(
     networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
 ) -> list[MeasureFailure]:
-    """The measures the version does not hold that a backfill under this
-    ``APPLICATION_VERSION`` could not work out. A backfill under another tries them again.
-    None where ``list_missing_measures`` answers none for want of a solver that can work
-    them out."""
-    unheld, failed = _read_unheld_measures(networks, key, version, solvers)
-    return [failed[measure] for measure in sorted(unheld) if measure in failed]
+    """The measures the version does not hold that a backfill could not work out under the
+    current retry key. None where ``list_missing_measures`` answers none for want of a
+    solver that can work them out."""
+    return _read_unheld_measures(networks, key, version, solvers).list_failed()
+
+
+class _UnheldMeasures(NamedTuple):
+    names: list[str]
+    failed: dict[str, MeasureFailure]
+    retry_key: str
+
+    def list_missing(self) -> list[str]:
+        return [measure for measure in self.names if measure not in self.failed]
+
+    def list_failed(self) -> list[MeasureFailure]:
+        return [self.failed[measure] for measure in sorted(self.names) if measure in self.failed]
 
 
 def _read_unheld_measures(
-    networks: NetworkWarehouse, key: NetworkKey, version: VersionId, solvers: SolverRegistry
-) -> tuple[list[str], dict[str, MeasureFailure]]:
+    networks: NetworkWarehouse,
+    key: NetworkKey,
+    version: VersionId,
+    solvers: SolverRegistry,
+    framework: str | None = None,
+) -> _UnheldMeasures:
     if not networks.keeps_run_values:
-        return [], {}
-    framework = networks.get_record(key, version_id=version).framework_name
-    if not _can_write_measures(solvers, framework):
-        return [], {}
+        return _UnheldMeasures([], {}, "")
+    if framework is None:
+        framework = networks.get_record(key, version_id=version).framework_name
+    writer = _find_measures_writer(solvers, framework)
+    if writer is None:
+        return _UnheldMeasures([], {}, "")
+    declared = get_framework_or_fallback(framework).measures
+    retry_key = _build_retry_key(writer, declared)
     held = {
         held.name
         for held in networks.list_run_value_names(key, version_id=version)
@@ -96,20 +124,28 @@ def _read_unheld_measures(
     failed = {
         failure.measure: failure
         for failure in networks.list_measure_failures(key, version_id=version)
-        if failure.application_version == APPLICATION_VERSION
+        if failure.retry_key == retry_key
     }
-    unheld = [
-        measure.name for measure in list_framework_measures(framework) if measure.name not in held
-    ]
-    return unheld, failed
+    unheld = [measure.name for measure in declared if measure.name not in held]
+    return _UnheldMeasures(unheld, failed, retry_key)
 
 
-def _can_write_measures(solvers: SolverRegistry, framework: str) -> bool:
+def _find_measures_writer(solvers: SolverRegistry, framework: str) -> MeasuresWriter | None:
     try:
         solver = solvers.get_solver(framework)
     except UnknownSolverError:
-        return False
-    return isinstance(solver, MeasuresWriter) and solver.is_provisioned()
+        return None
+    if isinstance(solver, MeasuresWriter) and solver.measures_revision and solver.is_provisioned():
+        return solver
+    return None
+
+
+def _build_retry_key(writer: MeasuresWriter, declared: tuple[Measure, ...]) -> str:
+    encoded = json.dumps(
+        [measure.serialize() for measure in declared], sort_keys=True, separators=(",", ":")
+    )
+    digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+    return f"{writer.measures_revision}:sha256:{digest}"
 
 
 class MeasuresBackfill:
@@ -140,7 +176,8 @@ class MeasuresBackfill:
         except RunWroteNoResultsError:
             logger.info("run %r wrote no results, so it has no measures to add", run_id)
             return MeasuresWritten(run_id, ())
-        missing = list_missing_measures(self._networks, key, version, self._solvers)
+        unheld = _read_unheld_measures(self._networks, key, version, self._solvers)
+        missing = unheld.list_missing()
         if not missing:
             return MeasuresWritten(run_id, ())
         try:
@@ -150,7 +187,7 @@ class MeasuresBackfill:
             reason = f"{type(failure).__name__}: {failure}"
             self._networks.record_measure_failures(
                 key,
-                [MeasureFailure(measure, reason, APPLICATION_VERSION) for measure in missing],
+                [MeasureFailure(measure, reason, unheld.retry_key) for measure in missing],
                 version_id=version,
             )
             return MeasuresWritten(run_id, (), reason)

@@ -1017,6 +1017,10 @@ test("a series cell reads its steps and opens no editor", async () => {
 test("an output cell opens no editor, and a drafted row's outputs are left out", async () => {
 	// Arrange
 	setUp(SOLVED);
+	localStorage.setItem(
+		"conductor.columns.pypsa/generators",
+		JSON.stringify(FIELDS.map((each) => each.name)),
+	);
 	await open();
 	await waitFor(() =>
 		expect(cell("Z1 gas", "p_nom_opt")).toHaveTextContent("1,700"),

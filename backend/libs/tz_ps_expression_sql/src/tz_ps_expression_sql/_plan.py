@@ -1,0 +1,563 @@
+"""One formula resolved into a plan a warehouse can run: the leaves it reads where the
+values sit, the numbers its components already hold, and the arithmetic over both as one
+SQL expression. A plan names no framework, so it crosses the storage port."""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Protocol
+
+from tz_ps_expressions import (
+    OBJECTIVE_WEIGHTING,
+    PRICE,
+    Call,
+    Comparator,
+    Comparison,
+    Condition,
+    Expression,
+    LogicalNot,
+    LogicalOperation,
+    LogicalOperator,
+    Negation,
+    Number,
+    Operation,
+    Operator,
+    ValueSource,
+    calculate_hours,
+    find_declared,
+    find_solved_attribute,
+    iterate_references,
+)
+from tz_ps_models import Framework
+from tz_ps_models.expressions import Quantity, Selection
+
+from tz_ps_expression_sql._subset import UnsupportedPart, find_unsupported_part
+
+_ENERGY_HOURS = 1
+
+_POWER_HOURS = 0
+
+_SUM_HOURS = (None, _POWER_HOURS, _ENERGY_HOURS)
+
+_ABSOLUTE = "abs"
+
+_WHERE = "where"
+
+_COMPARATORS = {
+    Comparator.EQUAL: "=",
+    Comparator.NOT_EQUAL: "<>",
+    Comparator.LESS: "<",
+    Comparator.LESS_EQUAL: "<=",
+    Comparator.GREATER: ">",
+    Comparator.GREATER_EQUAL: ">=",
+}
+
+
+class AggregateFacts(ValueSource, Protocol):
+    """What a plan reads of one version besides the values the warehouse holds."""
+
+    @property
+    def timestep_count(self) -> int: ...
+
+    @property
+    def framework(self) -> Framework:
+        """Which measures and built-ins the formula's calls name."""
+        ...
+
+
+@dataclass(frozen=True)
+class StoredLeaf:
+    """One value the warehouse reads where it sits, for each component and, where it
+    varies, each timestep."""
+
+    alias: str
+    component_type: str
+    name: str
+    """The attribute, or the measure's name."""
+    components: tuple[str, ...]
+    """The components this leaf's own reference matches, which is the component axis the
+    engine gives it. Another leaf of the same formula can match more or fewer."""
+    is_measure: bool
+    is_over_time: bool
+    fallback: str | None = None
+    """The given leaf a component with no stored series takes instead, at every timestep.
+
+    An attribute that can vary over time may still be one number in the document, or
+    absent with the framework's default, and the engine falls back in that order. A
+    series the version stores is read as it is, however many of its values are gaps, so
+    the fallback reaches only a component that stores no series at all. A measure has no
+    such form, so it has no fallback.
+    """
+
+
+@dataclass(frozen=True)
+class GivenLeaf:
+    """One value per component, already resolved: a constant the component holds, a
+    framework default, or what a step through a reference reaches."""
+
+    alias: str
+    components: tuple[str, ...]
+    numbers: tuple[float | None, ...]
+    """One per component of this leaf, None where the component holds no value."""
+
+
+@dataclass(frozen=True)
+class DivisorCheck:
+    """A division the plan makes. A warehouse that finds a zero divisor among the cells
+    this check covers refuses the whole formula, as the engine does.
+
+    The engine lines the two sides of a division up with each other alone, and refuses
+    from those cells and the conditions that leave a cell out. So the check carries its
+    own component axis and its own conditions, which are wider or narrower than the whole
+    formula's:
+
+    - ``aliases`` is every leaf the division's own two sides read, and every leaf each
+      enclosing condition reads.
+    - ``components`` is what the references of those leaves all match, so a filter written
+      on another part of the formula does not hide a zero divisor.
+    - ``conditions`` is every ``where`` condition that leaves one of these cells out,
+      whether it encloses the division or sits inside either side of it.
+    """
+
+    alias: str
+    sql: str
+    aliases: frozenset[str]
+    components: tuple[str, ...]
+    conditions: tuple[str, ...]
+    position: int
+    end: int
+
+
+@dataclass(frozen=True)
+class AggregatePlan:
+    reduction: str
+    """``sum``, ``mean``, ``max`` or ``min``, over components and timesteps together."""
+    components: tuple[str, ...]
+    """What every reference of the formula matches, which is the axis the engine's
+    alignment leaves after it has lined every operand up."""
+    component_type: str
+    timestep_count: int
+    sql: str
+    """The arithmetic of one cell, over the leaf aliases."""
+    conditions: tuple[str, ...]
+    """What each ``where`` of the formula keeps, as SQL over the leaf aliases."""
+    stored: tuple[StoredLeaf, ...]
+    given: tuple[GivenLeaf, ...]
+    divisors: tuple[DivisorCheck, ...]
+    weighting: tuple[float, ...]
+    """What a reduction over time counts, one number per timestep."""
+    hours: int | None
+    """How many times each value counts the hours its timestep stands for: 0 a power, 1 an
+    energy, None no time dimension. A sum scales a power by ``weighting`` and leaves an
+    energy as it is."""
+
+    @property
+    def has_time(self) -> bool:
+        return any(leaf.is_over_time for leaf in self.stored)
+
+
+@dataclass(frozen=True)
+class _Built:
+    sql: str
+    hours: int | None
+    weighting: str | None
+    has_time: bool
+    aliases: frozenset[str] = frozenset()
+    conditions: tuple[str, ...] = ()
+    """Each ``where`` condition inside this part of the formula, which leaves a cell of it
+    out."""
+
+
+@dataclass(frozen=True)
+class _InForce:
+    """One enclosing ``where``: what it keeps, the leaves its condition reads, and every
+    condition that decides one of its cells, its own included."""
+
+    aliases: frozenset[str]
+    conditions: tuple[str, ...]
+
+
+class _RefusedError(Exception):
+    def __init__(self, part: UnsupportedPart) -> None:
+        super().__init__(part.reason)
+        self.part = part
+
+
+def build_aggregate_plan(
+    expression: Expression, facts: AggregateFacts
+) -> AggregatePlan | UnsupportedPart:
+    """``expression`` as one plan, or the first part of it that no plan can answer.
+
+    The caller has already parsed and checked the formula, so a plan assumes the shapes
+    the check allows and refuses only what it cannot run in storage.
+    """
+    refusal = find_unsupported_part(expression, facts.framework)
+    if refusal is not None:
+        return refusal
+    assert isinstance(expression, Call)
+    try:
+        return _build_plan(expression, facts)
+    except _RefusedError as refused:
+        return refused.part
+
+
+def _build_plan(root: Call, facts: AggregateFacts) -> AggregatePlan:
+    walk = _Walk(facts, *_build_alignment(root, facts))
+    built = walk.build(root.arguments[0])
+    if root.function == "sum" and built.hours not in _SUM_HOURS:
+        raise _RefusedError(
+            UnsupportedPart(
+                f"a sum of a value counting its hours {built.hours} times is neither a "
+                "power nor an energy",
+                root.position,
+                root.end,
+            )
+        )
+    return AggregatePlan(
+        reduction=root.function,
+        components=tuple(walk.components),
+        component_type=walk.component_type,
+        timestep_count=facts.timestep_count,
+        sql=_build_counted(root.arguments[0], built.sql),
+        conditions=tuple(walk.conditions),
+        stored=tuple(walk.stored),
+        given=tuple(walk.given),
+        divisors=tuple(walk.divisors),
+        weighting=tuple(
+            float(number) for number in facts.build_snapshot_weighting(built.weighting)
+        ),
+        hours=built.hours,
+    )
+
+
+def _build_alignment(root: Call, facts: AggregateFacts) -> tuple[str, list[str]]:
+    """The one component type every reference names, and the components all of them match,
+    which is the axis the engine's alignment leaves: it keeps each operation to the
+    components both its sides hold."""
+    references = list(iterate_references(root))
+    if not references:
+        raise _RefusedError(
+            UnsupportedPart(
+                "a formula that reads no component answers without reading storage",
+                root.position,
+                root.end,
+            )
+        )
+    types = {reference.component_type for reference in references}
+    if len(types) > 1:
+        raise _RefusedError(
+            UnsupportedPart(
+                f"a formula over the component types {', '.join(sorted(types))}, which one "
+                "aggregate does not do yet",
+                root.position,
+                root.end,
+            )
+        )
+    matched = [facts.list_matches(reference) for reference in references]
+    return types.pop(), _build_shared(matched)
+
+
+def _build_shared(matched: Sequence[Sequence[str]]) -> list[str]:
+    """The components every one of ``matched`` holds, in the first one's order."""
+    shared = set(matched[0]).intersection(*matched[1:])
+    return [name for name in matched[0] if name in shared]
+
+
+@dataclass
+class _Walk:
+    facts: AggregateFacts
+    component_type: str
+    components: list[str]
+    stored: list[StoredLeaf] = field(default_factory=list)
+    given: list[GivenLeaf] = field(default_factory=list)
+    divisors: list[DivisorCheck] = field(default_factory=list)
+    conditions: list[str] = field(default_factory=list)
+    in_force: list[_InForce] = field(default_factory=list)
+
+    def build(self, node: Expression) -> _Built:
+        match node:
+            case Number(value=value):
+                return _Built(self._encode_number(node, value), None, None, has_time=False)
+            case Negation(operand=operand):
+                built = self.build(operand)
+                return _build_with_sql(built, f"-({built.sql})")
+            case Operation():
+                return self._build_operation(node)
+            case Quantity():
+                return self._build_quantity(node)
+            case Call():
+                return self._build_call(node)
+            case Comparison() | LogicalOperation() | LogicalNot():
+                return self._build_condition(node)
+        raise AssertionError("the subset refuses every other node")
+
+    def _build_operation(self, node: Operation) -> _Built:
+        left, right = self.build(node.left), self.build(node.right)
+        aliases = left.aliases | right.aliases
+        conditions = _build_joined_conditions(left.conditions, right.conditions)
+        if node.operator is Operator.DIVIDE:
+            self._add_divisor(right.sql, aliases, conditions, node)
+        return _Built(
+            f"({left.sql} {node.operator.value} {right.sql})",
+            calculate_hours(node.operator, left.hours, right.hours),
+            _build_combined_weighting(left.weighting, right.weighting),
+            has_time=left.has_time or right.has_time,
+            aliases=aliases,
+            conditions=conditions,
+        )
+
+    def _add_divisor(
+        self,
+        sql: str,
+        aliases: frozenset[str],
+        conditions: tuple[str, ...],
+        node: Operation,
+    ) -> None:
+        covered = (
+            aliases.union(*(held.aliases for held in self.in_force)) if self.in_force else aliases
+        )
+        self.divisors.append(
+            DivisorCheck(
+                f"divisor_{len(self.divisors)}",
+                sql,
+                covered,
+                self._build_covered_components(covered),
+                _build_joined_conditions(
+                    tuple(held for force in self.in_force for held in force.conditions),
+                    conditions,
+                ),
+                node.position,
+                node.operator_end,
+            )
+        )
+
+    def _build_covered_components(self, aliases: frozenset[str]) -> tuple[str, ...]:
+        """A leaf matching no component keeps its empty list here, so the division covers
+        nothing and its check reads nothing, as the engine's alignment leaves it."""
+        leaves: list[StoredLeaf | GivenLeaf] = [*self.stored, *self.given]
+        matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
+        if not matched:
+            return tuple(self.components)
+        return tuple(_build_shared(matched))
+
+    def _build_condition(self, node: Condition) -> _Built:
+        if isinstance(node, LogicalNot):
+            built = self.build(node.operand)
+            return _build_with_sql(built, f"(NOT {built.sql})")
+        left, right = self.build(node.left), self.build(node.right)
+        sql = (
+            _build_compared(node.comparator, left.sql, right.sql)
+            if isinstance(node, Comparison)
+            else f"({left.sql} {_build_logical_joiner(node.operator)} {right.sql})"
+        )
+        has_time = left.has_time or right.has_time
+        return _Built(
+            sql,
+            _POWER_HOURS if has_time else None,
+            _build_combined_weighting(left.weighting, right.weighting),
+            has_time=has_time,
+            aliases=left.aliases | right.aliases,
+            conditions=_build_joined_conditions(left.conditions, right.conditions),
+        )
+
+    def _build_call(self, node: Call) -> _Built:
+        if node.function == _ABSOLUTE:
+            built = self.build(node.arguments[0])
+            return _build_with_sql(built, f"abs({built.sql})")
+        if node.function == _WHERE:
+            return self._build_where(node)
+        return self._build_measure(node)
+
+    def _build_where(self, node: Call) -> _Built:
+        condition = self.build(node.arguments[0])
+        held = _build_joined_conditions((condition.sql,), condition.conditions)
+        self.conditions.append(condition.sql)
+        self.in_force.append(_InForce(condition.aliases, held))
+        try:
+            chosen = self.build(node.arguments[1])
+        finally:
+            self.in_force.pop()
+        return _Built(
+            chosen.sql,
+            condition.hours if chosen.hours is None else chosen.hours,
+            # A value that varies over time carries a weighting of its own, even where that
+            # weighting has no name and counts 1 at every timestep, so only a value with no
+            # time dimension takes the condition's.
+            chosen.weighting if chosen.has_time else condition.weighting,
+            has_time=chosen.has_time or condition.has_time,
+            aliases=condition.aliases | chosen.aliases,
+            conditions=_build_joined_conditions(held, chosen.conditions),
+        )
+
+    def _build_measure(self, node: Call) -> _Built:
+        measure = find_declared(self.facts.framework, node.function)
+        assert measure is not None, "the subset refuses every other function"
+        selection = node.arguments[0]
+        assert isinstance(selection, Selection), "the subset refuses a measure without one"
+        alias = self._add_stored(
+            StoredLeaf(
+                self._build_stored_alias(),
+                self.component_type,
+                measure.name,
+                tuple(self.facts.list_matches(selection)),
+                is_measure=True,
+                is_over_time=measure.is_over_time,
+            )
+        )
+        if not measure.is_over_time:
+            return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
+        name = OBJECTIVE_WEIGHTING if measure.is_money else self._read_energy_weighting()
+        return _Built(alias, _ENERGY_HOURS, name, has_time=True, aliases=frozenset({alias}))
+
+    def _build_quantity(self, node: Quantity) -> _Built:
+        names = tuple(self.facts.list_matches(node))
+        owner, targets = self._read_targets(node, names)
+        attribute = find_solved_attribute(self.facts, owner, node.attribute)
+        facts = self.facts.find_attribute(owner, attribute)
+        assert facts is not None, "the check refuses an attribute the type does not declare"
+        if not facts.is_over_time:
+            alias = self._add_given(owner, attribute, targets, names)
+            return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
+        if node.step is not None:
+            raise _RefusedError(
+                UnsupportedPart(
+                    "a step through a reference to a value that varies over time, which "
+                    "one aggregate does not do yet",
+                    node.position,
+                    node.end,
+                )
+            )
+        fallback = self._add_given(owner, attribute, targets, names)
+        alias = self._add_stored(
+            StoredLeaf(
+                self._build_stored_alias(),
+                owner,
+                attribute,
+                names,
+                is_measure=False,
+                is_over_time=True,
+                fallback=fallback,
+            )
+        )
+        name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
+        return _Built(
+            alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias, fallback})
+        )
+
+    def _read_targets(self, node: Quantity, names: Sequence[str]) -> tuple[str, list[str | None]]:
+        if node.step is None:
+            return node.component_type, list(names)
+        facts = self.facts.find_attribute(node.component_type, node.step)
+        assert facts is not None and facts.references is not None
+        targets = self.facts.read_references(node.component_type, node.step, list(names))
+        return facts.references, list(targets)
+
+    def _build_stored_alias(self) -> str:
+        return f"stored_{len(self.stored)}"
+
+    def _add_stored(self, leaf: StoredLeaf) -> str:
+        self.stored.append(leaf)
+        return leaf.alias
+
+    def _add_given(
+        self,
+        owner: str,
+        attribute: str,
+        targets: Sequence[str | None],
+        components: tuple[str, ...],
+    ) -> str:
+        values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
+        leaf = GivenLeaf(
+            f"given_{len(self.given)}",
+            components,
+            tuple(
+                float(value) if held else None
+                for value, held in zip(values[:, 0], is_held[:, 0], strict=True)
+            ),
+        )
+        self.given.append(leaf)
+        return leaf.alias
+
+    def _read_energy_weighting(self) -> str | None:
+        return self.facts.energy_weighting_name
+
+    def _encode_number(self, node: Number, value: float) -> str:
+        if not math.isfinite(value):
+            raise _RefusedError(
+                UnsupportedPart(
+                    "a formula holding a number that is not finite", node.position, node.end
+                )
+            )
+        # DuckDB reads a decimal literal as DECIMAL and casts that to DOUBLE, which moves
+        # the last bit: 0.9279221811391891 reads back as 0.9279221811391892. A cast from a
+        # string reads it as the float the parser gave.
+        return f"(CAST('{value!r}' AS DOUBLE))"
+
+
+def build_series_components(plan: AggregatePlan) -> dict[tuple[str, str], frozenset[str]]:
+    """The components each series leaf of ``plan`` reads, by the component type and the
+    attribute it reads them under, with the type folded to lower case because a formula
+    can spell it in another case than a stored document does.
+
+    A leaf one division reads can match more components than the whole formula answers
+    over, so each leaf's own list goes in. A caller that binds the values gives the
+    statement these components and no others, and one that reads a stored series pays for
+    each component it binds.
+    """
+    held: dict[tuple[str, str], set[str]] = {}
+    for leaf in plan.stored:
+        if leaf.is_measure:
+            continue
+        pair = (leaf.component_type.strip().lower(), leaf.name)
+        held.setdefault(pair, set()).update(leaf.components)
+    return {pair: frozenset(names) for pair, names in held.items()}
+
+
+def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:
+    """Each condition once, in the order it was met: the same ``where`` can reach a cell
+    through both sides of an operation."""
+    return tuple(dict.fromkeys(held for part in parts for held in part))
+
+
+def _build_combined_weighting(left: str | None, right: str | None) -> str | None:
+    """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
+    does. The engine applies this rule to its weighting objects; a plan carries the name,
+    because a weighting a framework does not declare counts 1 at every timestep."""
+    if left is None or right == OBJECTIVE_WEIGHTING:
+        return right
+    return left
+
+
+def _build_counted(node: Expression, sql: str) -> str:
+    """A condition the reduction reads counts 1 where it holds and 0 where it does not, as
+    the engine's own ``astype`` makes it. Every other value is already a number."""
+    if isinstance(node, Comparison | LogicalOperation | LogicalNot):
+        return f"({sql})::DOUBLE"
+    return sql
+
+
+def _build_compared(comparator: Comparator, left: str, right: str) -> str:
+    """The engine compares with numpy, which answers false for every comparison that reads
+    a NaN, and true only for `not equal`. DuckDB orders a NaN above every number, so it
+    answers true for `>` and `>=`, and holds two NaNs equal."""
+    if comparator is Comparator.NOT_EQUAL:
+        return f"(isnan({left}) OR isnan({right}) OR {left} <> {right})"
+    held = f"NOT isnan({left}) AND NOT isnan({right})"
+    return f"({held} AND {left} {_COMPARATORS[comparator]} {right})"
+
+
+def _build_logical_joiner(operator: LogicalOperator) -> str:
+    return "AND" if operator is LogicalOperator.AND else "OR"
+
+
+def _build_with_sql(built: _Built, sql: str) -> _Built:
+    return _Built(
+        sql,
+        built.hours,
+        built.weighting,
+        has_time=built.has_time,
+        aliases=built.aliases,
+        conditions=built.conditions,
+    )
