@@ -1,4 +1,5 @@
 import { PointerActivationConstraints, PointerSensor } from "@dnd-kit/dom";
+import { RestrictToElement } from "@dnd-kit/dom/modifiers";
 import { DragDropProvider } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { plural } from "@lingui/core/macro";
@@ -48,6 +49,22 @@ const TAB_SENSORS = [
 	}),
 ];
 
+/**
+ * Where tab `id` shows the drop line while `dragged` would land at `at`: on the tab before
+ * that place, at its end, or on the one after it when the place is the first.
+ */
+export function dropLineSide(
+	ids: readonly string[],
+	dragged: { id: string; at: number } | undefined,
+	id: string,
+): "start" | "end" | undefined {
+	if (dragged === undefined) return undefined;
+	const others = ids.filter((each) => each !== dragged.id);
+	const before = others[dragged.at - 1];
+	if (before !== undefined) return id === before ? "end" : undefined;
+	return id === others[dragged.at] ? "start" : undefined;
+}
+
 export interface DashboardTabsProps {
 	project: string;
 	name: string;
@@ -72,6 +89,8 @@ export function DashboardTabs({
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const [renaming, setRenaming] = useState<string>();
+	// The tab being dragged and the place it would land.
+	const [dragged, setDragged] = useState<{ id: string; at: number }>();
 	const list = useRef<HTMLDivElement>(null);
 	const [overflows, setOverflows] = useState(false);
 	const ids = dashboards.map(({ id }) => id);
@@ -230,6 +249,7 @@ export function DashboardTabs({
 		});
 	};
 	const count = shown?.cards.length ?? 0;
+	const dropLineOf = (id: string) => dropLineSide(ids, dragged, id);
 
 	return (
 		<div
@@ -273,7 +293,21 @@ export function DashboardTabs({
 				</div>
 			)}
 			<DragDropProvider
+				// The list is a tab's height, so a tab moves only along it and stops at its ends.
+				modifiers={(defaults) => [
+					...defaults,
+					RestrictToElement.configure({ element: () => list.current }),
+				]}
+				onDragStart={({ operation: { source } }) => {
+					if (isSortable(source))
+						setDragged({ id: String(source.id), at: source.index });
+				}}
+				onDragOver={({ operation: { source } }) => {
+					if (isSortable(source))
+						setDragged({ id: String(source.id), at: source.index });
+				}}
 				onDragEnd={({ operation: { source }, canceled }) => {
+					setDragged(undefined);
 					if (canceled || !isSortable(source)) return;
 					if (source.initialIndex === source.index) return;
 					const order = ids.filter((id) => id !== source.id);
@@ -302,6 +336,7 @@ export function DashboardTabs({
 								key={dashboard.id}
 								dashboard={dashboard}
 								index={index}
+								dropLine={dropLineOf(dashboard.id)}
 								active={dashboard.id === active}
 								renaming={dashboard.id === renaming}
 								onRenaming={(next) =>
@@ -372,6 +407,7 @@ export function DashboardTabs({
 function DashboardTab({
 	dashboard,
 	index,
+	dropLine,
 	active,
 	renaming,
 	onRenaming,
@@ -379,6 +415,8 @@ function DashboardTab({
 }: {
 	dashboard: Dashboard;
 	index: number;
+	/** The side the drop line shows on, while another tab is dragged beside this one. */
+	dropLine?: "start" | "end";
 	active: boolean;
 	renaming: boolean;
 	onRenaming: (renaming: boolean) => void;
@@ -412,6 +450,16 @@ function DashboardTab({
 				isDragging && "z-10 rounded-md bg-card shadow-float",
 			)}
 		>
+			{dropLine && (
+				<span
+					aria-hidden
+					data-drop-line
+					className={cn(
+						"pointer-events-none absolute bottom-1 h-8 w-0.5 rounded-full bg-brand",
+						dropLine === "end" ? "-end-0.75" : "-start-0.75",
+					)}
+				/>
+			)}
 			<Editable
 				value={name}
 				editing={renaming}

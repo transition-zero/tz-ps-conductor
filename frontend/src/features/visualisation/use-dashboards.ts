@@ -172,6 +172,59 @@ export function dashboardActions(
 		}
 	}
 
+	/**
+	 * Shows the name at once and saves the cards on screen with it. Rejects only where
+	 * the name is taken; on any other refusal the old name comes back with a toast.
+	 */
+	async function rename(id: string, next: string): Promise<void> {
+		await flights.get(keyOf(id));
+		const view = viewOf(id);
+		if (view === undefined || unsavedOf(id)?.state === "conflict") return;
+		clearTimeout(timers.get(keyOf(id)));
+		const named = (to: string) => {
+			serve((items) =>
+				items.map((each) => (each.id === id ? { ...each, name: to } : each)),
+			);
+			const now = unsavedOf(id);
+			if (now) hold(id, { ...now, draft: { ...now.draft, name: to } });
+		};
+		named(next);
+		const sent = unsavedOf(id)?.draft ?? { ...view, name: next };
+		try {
+			landed(
+				id,
+				sent,
+				await writeNetworkDashboard(
+					project,
+					name,
+					id,
+					{ name: next, cards: view.cards },
+					ifMatch(view),
+				),
+			);
+		} catch (error) {
+			if (error instanceof ApiError && error.status === 412) {
+				hold(id, { draft: { ...view, name: next }, state: "conflict" });
+				return;
+			}
+			named(view.name);
+			if (unsavedOf(id)) wait(id);
+			if (problemOf(error)?.type === "/problems/dashboard-exists") throw error;
+			const toastId: string = toast.add({
+				title: t`The dashboard was not saved`,
+				description: problemOf(error)?.detail,
+				type: "error",
+				actionProps: {
+					children: t`Retry`,
+					onClick: () => {
+						toast.close(toastId);
+						void rename(id, next);
+					},
+				},
+			});
+		}
+	}
+
 	return {
 		/** Changes a dashboard's cards on screen now, and saves once the changes pause. */
 		change(id: string, change: (cards: readonly Card[]) => Card[]) {
@@ -204,36 +257,7 @@ export function dashboardActions(
 			}
 		},
 
-		/**
-		 * Rejects where the server refuses the name, as for one another dashboard holds,
-		 * and saves the cards on screen with it.
-		 */
-		async rename(id: string, next: string) {
-			await flights.get(keyOf(id));
-			const view = viewOf(id);
-			if (view === undefined || unsavedOf(id)?.state === "conflict") return;
-			clearTimeout(timers.get(keyOf(id)));
-			try {
-				landed(
-					id,
-					view,
-					await writeNetworkDashboard(
-						project,
-						name,
-						id,
-						{ name: next, cards: view.cards },
-						ifMatch(view),
-					),
-				);
-			} catch (error) {
-				if (error instanceof ApiError && error.status === 412) {
-					hold(id, { draft: { ...view, name: next }, state: "conflict" });
-					return;
-				}
-				if (unsavedOf(id)) wait(id);
-				throw error;
-			}
-		},
+		rename,
 
 		/** Adds a dashboard after the others; `at` then moves it to that place. */
 		async add(named: string, cards: readonly Card[], at?: number) {

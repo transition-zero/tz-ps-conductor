@@ -125,7 +125,7 @@ export function CardEditor({
 							<aside
 								ref={panel}
 								aria-label={t`Customise`}
-								className="flex min-h-0 min-w-0 flex-1 flex-col border-s bg-card"
+								className="flex min-h-0 min-w-0 flex-1 flex-col rounded-lg border bg-card"
 							/>
 						)
 					}
