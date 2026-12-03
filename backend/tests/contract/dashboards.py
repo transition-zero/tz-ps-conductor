@@ -151,6 +151,7 @@ def _table_card() -> dict[str, Any]:
         "kind": "table",
         "cols": 12,
         "rows": 8,
+        "title": "Capacity and supply by carrier",
         "component_type": "Generator",
         "group_by": "carrier",
         "columns": [_formula("Generator.p_nom"), _formula("supply(Generator)")],
@@ -509,6 +510,18 @@ def test_a_card_whose_formula_does_not_parse_is_saved_and_read_back(network: Tes
     assert get(network, _dashboard_url("default")).json()["cards"] == cards
 
 
+def test_a_table_card_with_no_title_of_its_own_keeps_null(network: TestClient) -> None:
+    # Arrange
+    cards = [{**_table_card(), "title": None}]
+
+    # Act
+    written = put(network, _dashboard_url("default"), {"name": "Costs", "cards": cards})
+
+    # Assert
+    assert written.status_code == 200, written.text
+    assert get(network, _dashboard_url("default")).json()["cards"] == cards
+
+
 @pytest.mark.parametrize(
     "body",
     [
@@ -520,6 +533,11 @@ def test_a_card_whose_formula_does_not_parse_is_saved_and_read_back(network: Tes
         {"name": "Costs", "cards": [{**_text_card(), "rows": 25}]},
         {"name": "Costs", "cards": [{**_text_card(), "width": "half"}]},
         {"name": "Costs", "cards": [{**_table_card(), "columns": []}]},
+        {"name": "Costs", "cards": [{**_table_card(), "title": "x" * 81}]},
+        {
+            "name": "Costs",
+            "cards": [{key: held for key, held in _table_card().items() if key != "title"}],
+        },
         {"name": "Costs", "cards": [], "id": "mine"},
     ],
     ids=[
@@ -531,6 +549,8 @@ def test_a_card_whose_formula_does_not_parse_is_saved_and_read_back(network: Tes
         "25-rows",
         "a-field-no-card-holds",
         "a-table-with-no-column",
+        "a-table-title-of-81-characters",
+        "a-table-with-no-title",
         "an-id-set-by-the-client",
     ],
 )

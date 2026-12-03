@@ -1824,7 +1824,7 @@ components:
       additionalProperties: false
       description: >-
         A table of up to six formulas side by side over one grouping.
-      required: [id, kind, cols, rows, component_type, group_by, columns, sort, total, filter]
+      required: [id, kind, cols, rows, title, component_type, group_by, columns, sort, total, filter]
       properties:
         kind:
           type: string
@@ -1846,6 +1846,12 @@ components:
           minimum: 1
           maximum: 24
           description: The card's height in rows of the dashboard's grid.
+        title:
+          type: [string, 'null']
+          maxLength: 80
+          description: >-
+            The table's title, as the user wrote it, or null where the user wrote none
+            and the client shows a title of its own making.
         component_type:
           type: string
           description: The component type the table's columns are picked from.
@@ -1879,7 +1885,7 @@ components:
       additionalProperties: false
       description: >-
         A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
-      required: [kind, cols, rows, component_type, group_by, columns, sort, total, filter]
+      required: [kind, cols, rows, title, component_type, group_by, columns, sort, total, filter]
       properties:
         kind:
           type: string
@@ -1896,6 +1902,12 @@ components:
           minimum: 1
           maximum: 24
           description: The card's height in rows of the dashboard's grid.
+        title:
+          type: [string, 'null']
+          maxLength: 80
+          description: >-
+            The table's title, as the user wrote it, or null where the user wrote none
+            and the client shows a title of its own making.
         component_type:
           type: string
           description: The component type the table's columns are picked from.
@@ -6304,7 +6316,7 @@ paths:
         first, guarded on the `If-Match`, and the description is then saved on the new
         name, guarded on the renamed version when an `If-Match` was sent. A refused
         rename (a taken name, or a warehouse that cannot rename) saves no description
-        either.
+        either. A rename moves the network's dashboards with it.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -6374,9 +6386,10 @@ paths:
       operationId: delete_network
       summary: Delete a network.
       description: |
-        Deletes the network and every version of it. The name can then be used for a
-        new network. Runs that solved it are kept: `GET /runs/{id}` still reports
-        them, and `GET /runs/{id}/results` answers 409 `results-expired`.
+        Deletes the network and every version of it, and the dashboards it has saved.
+        The name can then be used for a new network. Runs that solved it are kept:
+        `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
+        `results-expired`.
       responses:
         '204':
           description: Deleted.
@@ -6560,6 +6573,10 @@ paths:
         its first version names the source as `copied_from`. The source is not
         written. A file-backed warehouse holds only the current version, so it copies
         only that one.
+
+        The copy also takes the dashboards its source has saved, with the same ids, as
+        a second step after the network is written. A copy whose source has saved none
+        follows its framework's default, as the source does.
       requestBody:
         required: true
         content:

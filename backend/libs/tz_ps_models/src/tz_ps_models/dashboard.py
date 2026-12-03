@@ -138,6 +138,8 @@ class TableSort(_Stored):
 
 class TableCardContent(_Placed):
     kind: Literal["table"]
+    title: Annotated[StorableText, Field(max_length=80)] | None
+    """None where the client shows a title of its own making."""
     component_type: StorableText
     group_by: StorableText
     columns: Annotated[tuple[Formula, ...], Field(min_length=1, max_length=MAXIMUM_EXPRESSIONS)]

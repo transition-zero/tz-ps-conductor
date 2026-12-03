@@ -77,6 +77,12 @@ export interface TableCard {
      * @maximum 24
      */
   rows: number;
+  /**
+     * The table's title, as the user wrote it, or null where the user wrote none and the client shows a title of its own making.
+     * @maxLength 80
+     * @nullable
+     */
+  title: string | null;
   /** The component type the table's columns are picked from. */
   component_type: string;
   /** The key each row is drawn for, a key of `values:query`'s `group_by` other than `time`. */
