@@ -603,7 +603,8 @@ def _read_held_indexes_of_wanted_series(
     # and runs out of memory at a limit the read itself fits in.
     found = connection.execute(
         f"SELECT {identity}, count(*), min(timestep_index), max(timestep_index) "
-        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
+        "hive_types_autocast=false) "
         f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL"
@@ -835,6 +836,8 @@ def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | No
 
 
 def _encode_file_list(files: Sequence[Path]) -> str:
+    """The files themselves, never a glob: a storage root holding "[" names a character
+    class, and the statement would then match no file and raise."""
     return f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
 
 

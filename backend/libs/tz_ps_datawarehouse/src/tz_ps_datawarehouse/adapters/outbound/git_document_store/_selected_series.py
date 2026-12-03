@@ -44,8 +44,8 @@ def write_selected_series(
 ) -> None:
     """``selected`` is what ``build_selected_inputs`` or ``build_selected_outputs`` answers
     for the stored network document, and ``stored`` the parquet that same version owns,
-    holding at least the files of the series ``selected`` names. A series held inline passes through
-    Python, as a handover's does.
+    holding at least the files of the series ``selected`` names. A series held inline
+    passes through Python, as a handover's does.
 
     A write through the bridge commits when its stream closes, so a failure part way
     discards ``target`` before it raises.

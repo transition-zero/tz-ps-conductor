@@ -42,6 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     _encode_file_list,
     _open_connection,
     build_parameter_identity,
+    build_partition_pair,
     is_a_series,
     is_held_apart,
     read_series_length,
@@ -172,7 +173,7 @@ def _build_parquet_select(
     files = stored.list_files_holding(wanted) if wanted else []
     if not files:
         return f"SELECT * FROM {_INLINE} WHERE false"
-    pairs = {(identity.component_type, identity.attribute) for identity in wanted}
+    pairs = {build_partition_pair(identity) for identity in wanted}
     return (
         "SELECT component_type, component_name, attribute, timestep_index, value "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "

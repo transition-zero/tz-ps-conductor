@@ -353,14 +353,19 @@ def test_a_read_of_one_series_opens_no_file_of_another_group(
     warehouse: NetworkWarehouse,
     writes_json_records: bool,
     corrupt_every_file_of_another_group: Callable[[str, str], int],
+    request: pytest.FixtureRequest,
 ) -> None:
+    """A git read that takes the commit rather than the files on disk, as on Windows,
+    extracts no file of another group either."""
     if not writes_json_records:
         pytest.skip("this backend stores rows, not parquet files")
     assert corrupt_every_file_of_another_group(ATTRIBUTE, READ_GENERATOR)
+    names = request.getfixturevalue("extracted")
 
     found = _read_one_series(warehouse, READ_GENERATOR)
 
     assert found == pytest.approx(_build_values(3).tolist())
+    assert {_find_group_of(name) for name in names} <= {_calculate_group_of(READ_GENERATOR)}
 
 
 def test_an_aggregate_of_one_series_opens_no_file_of_another_group(
@@ -369,14 +374,19 @@ def test_an_aggregate_of_one_series_opens_no_file_of_another_group(
     warehouse: NetworkWarehouse,
     writes_json_records: bool,
     corrupt_every_file_of_another_group: Callable[[str, str], int],
+    request: pytest.FixtureRequest,
 ) -> None:
+    """A git read that takes the commit rather than the files on disk, as on Windows,
+    extracts no file of another group either."""
     if not writes_json_records:
         pytest.skip("this backend stores rows, not parquet files")
     assert corrupt_every_file_of_another_group(ATTRIBUTE, READ_GENERATOR)
+    names = request.getfixturevalue("extracted")
 
     found = _read_one_mean(warehouse, READ_GENERATOR)
 
     assert found == pytest.approx(float(np.mean(_build_values(3))))
+    assert {_find_group_of(name) for name in names} <= {_calculate_group_of(READ_GENERATOR)}
 
 
 def _write_a_second_version(warehouse: NetworkWarehouse) -> VersionId:
@@ -465,6 +475,28 @@ def test_an_aggregate_of_an_older_version_extracts_only_what_no_stored_aggregate
         }
     )
     assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
+
+
+def test_an_aggregate_of_an_older_version_that_stored_aggregates_answer_extracts_no_file(
+    one_file_for_each_generator: None,
+    warehouse: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    request: pytest.FixtureRequest,
+) -> None:
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    parent = _write_a_second_version(warehouse)
+    names = request.getfixturevalue("extracted")
+
+    if not keeps_every_version:
+        with pytest.raises(VersionNotFoundError):
+            _read_one_mean(warehouse, READ_GENERATOR, parent)
+        return
+    found = _read_one_mean(warehouse, READ_GENERATOR, parent)
+
+    assert found == pytest.approx(float(np.mean(_build_values(3))))
+    assert names == []
 
 
 @pytest.fixture()

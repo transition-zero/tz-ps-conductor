@@ -593,10 +593,12 @@ class TestTheFilesAReadOpens:
 
     _NORTH = SeriesIdentity("Load", "north", "p_set")
 
-    def _write_group_file(self, dataset: StoredSeries, group: int, rows: str) -> Path:
+    def _write_group_file(
+        self, dataset: StoredSeries, group: int, rows: str, attribute: str = "p_set"
+    ) -> Path:
         file = (
             dataset.location
-            / "component_type=Load/attribute=p_set"
+            / f"component_type=Load/attribute={attribute}"
             / f"group_{group}_of_2_0.parquet"
         )
         file.parent.mkdir(parents=True, exist_ok=True)
@@ -629,6 +631,30 @@ class TestTheFilesAReadOpens:
         other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
 
         assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([damaged, other])
+
+    def test_a_damaged_partition_leaves_another_partition_at_its_group_file(
+        self, dataset: StoredSeries
+    ) -> None:
+        damaged = self._write_group_file(dataset, 1, "('north', 0, 1.0)")
+        other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
+        sound = self._write_group_file(dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)", "q_set")
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)", "q_set")
+        lengths = {self._NORTH: 2, SeriesIdentity("Load", "north", "q_set"): 2}
+
+        assert sorted(dataset.list_files_holding(lengths)) == sorted([damaged, other, sound])
+
+    def test_an_attribute_that_reads_as_a_date_is_matched_as_written(
+        self, dataset: StoredSeries
+    ) -> None:
+        """DuckDB would read the folder value ``2026-1-1`` as the date ``2026-01-01``."""
+        held = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', 1, 3.0)", "2026-1-1"
+        )
+        self._write_group_file(dataset, 0, "('west', 0, 5.0), ('west', 1, 7.0)", "2026-1-1")
+
+        found = dataset.list_files_holding({SeriesIdentity("Load", "north", "2026-1-1"): 2})
+
+        assert found == [held]
 
     def test_a_group_file_outside_the_partition_folders_is_read(
         self, dataset: StoredSeries

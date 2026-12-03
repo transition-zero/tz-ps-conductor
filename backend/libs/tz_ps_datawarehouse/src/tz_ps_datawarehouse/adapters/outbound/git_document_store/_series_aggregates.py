@@ -24,6 +24,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
     StoredSeries,
     _create_wanted_table,
+    _encode_file_list,
     _open_connection,
     build_parameter_identity,
     is_a_series,
@@ -224,12 +225,6 @@ def _build_stored_aggregates_query(partitions: StoredSeries) -> str:
     )
 
 
-def _encode_file_list(files: Sequence[Path]) -> str:
-    """The files themselves, never a glob: a storage root holding "[" names a character
-    class, and the write would then match no file and raise."""
-    return "[" + ", ".join(encode_sql_literal(file.as_posix()) for file in files) + "]"
-
-
 def _build_read_stored_query(aggregates_file: Path, aggregates: Sequence[SeriesAggregate]) -> str:
     """The aggregates asked for, then the stored length, so a reader indexes the aggregates
     from the front and the length from the back, as the live query's checks are read."""
@@ -327,7 +322,7 @@ def _build_aggregate_query(
     asked for, and the row count and the index bounds that say whether those partitions
     are sound. ``files`` names them, because a directory can hold every partition of the
     version."""
-    partitions = f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
+    partitions = _encode_file_list(files)
     columns = ", ".join(_SQL_BY_AGGREGATE[aggregate] for aggregate in aggregates)
     identity = ", ".join(_IDENTITY_COLUMNS)
     return (
