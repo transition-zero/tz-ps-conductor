@@ -86,9 +86,9 @@ def test_the_ci_shards_together_collect_each_test_of_the_suite_once() -> None:
     assert sorted(test for tests in shards.values() for test in tests) == sorted(whole.result())
 
 
-def _list_memory_inputs(workflow: str) -> list[object]:
+def _list_inputs(workflow: str, name: str) -> list[object]:
     return [
-        job["with"].get("memory", False)
+        job["with"].get(name, False)
         for job in _load_jobs(workflow).values()
         if job.get("uses") == _CALLS_BACKEND_TESTS
     ]
@@ -100,8 +100,20 @@ def test_only_the_nightly_runs_the_memory_tests() -> None:
 
     # Assert
     assert memory["if"] == "inputs.memory"
-    assert _list_memory_inputs("backend.yml") == [False, False, False]
-    assert _list_memory_inputs("nightly-release.yml") == [True, True, True]
+    assert _list_inputs("backend.yml", "memory") == [False, False, False]
+    assert _list_inputs("nightly-release.yml", "memory") == [True, True, True]
+
+
+def test_only_the_nightly_reads_a_root_the_last_release_filled() -> None:
+    """It downloads and installs the last release's wheel, which costs minutes, so no
+    pull request runs it and only the nightly's Linux leg does (owner, 2026-12-03)."""
+    # Act
+    job = _load_jobs("backend-tests.yml")["previous-release"]
+
+    # Assert
+    assert job["if"] == "inputs.previous_release"
+    assert _list_inputs("backend.yml", "previous_release") == [False, False, False]
+    assert _list_inputs("nightly-release.yml", "previous_release") == [True, False, False]
 
 
 def test_every_test_in_a_file_named_for_calliope_is_a_calliope_test() -> None:

@@ -140,6 +140,7 @@ jobs:
     uses: ./.github/workflows/backend-tests.yml
     with:
       memory: true
+      previous_release: true
       os: ubuntu-latest
       pythons: ${{ needs.versions.outputs.all }}
       calliope_python: ${{ needs.versions.outputs.version }}

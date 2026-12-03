@@ -1,5 +1,5 @@
 .PHONY: install dev lint test check bundle e2e servers-stop docker-postgresql \
-	docker-postgresql-stop
+	docker-postgresql-stop seed-with-the-last-release
 
 STATIC_DIR := backend/libs/tz_ps_app/src/tz_ps_app/static
 
@@ -73,3 +73,12 @@ docker-postgresql:
 
 docker-postgresql-stop:
 	scripts/docker-postgresql.sh stop
+
+# A storage root the last published release filled, to open with this checkout's code.
+# WORK keeps the downloaded wheel and the virtualenv, so a second kind reuses both.
+# backend/tests/test_previous_release_upgrade.py calls the same script.
+WORK ?= .context/last-release
+KIND ?= NON_VERSIONED
+
+seed-with-the-last-release:
+	scripts/seed-with-the-last-release.sh --work $(WORK) --kind $(KIND)

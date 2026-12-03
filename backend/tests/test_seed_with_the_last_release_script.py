@@ -1,0 +1,250 @@
+from __future__ import annotations
+
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any, NamedTuple
+
+import pytest
+from tz_ps_testing.paths import REPOSITORY
+
+_SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
+_CONFIG = "TZ_PS_CONDUCTOR_CONFIG"
+_WHEEL = "tz_ps_conductor-9.9.9-py3-none-any.whl"
+
+pytestmark = pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="seed-with-the-last-release.sh is a bash script, run on Linux and macOS",
+)
+
+# Stands in for gh: answers the tag in FAKE_TAG, nothing when it is empty, and writes an
+# empty wheel named FAKE_WHEEL where a download would put one.
+_FAKE_GH = f"""#!{sys.executable}
+import json, os, pathlib, sys
+arguments = sys.argv[1:]
+with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
+    calls.write(json.dumps(["gh", *arguments]) + "\\n")
+if arguments[:1] == ["api"]:
+    print(os.environ.get("FAKE_TAG", ""))
+if arguments[:2] == ["release", "download"]:
+    directory = pathlib.Path(arguments[arguments.index("--dir") + 1])
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / os.environ["FAKE_WHEEL"]).write_bytes(b"")
+"""
+
+# Stands in for uv: `venv` writes the two programs the script then calls, each of which
+# records its own arguments and the config document it was given.
+_FAKE_UV = f"""#!{sys.executable}
+import json, os, pathlib, stat, sys
+arguments = sys.argv[1:]
+with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
+    calls.write(json.dumps(["uv", *arguments]) + "\\n")
+if arguments[:1] == ["venv"]:
+    binaries = pathlib.Path(arguments[1]) / "bin"
+    binaries.mkdir(parents=True, exist_ok=True)
+    for name in ("python", "tz-ps-conductor"):
+        program = binaries / name
+        program.write_text(
+            "#!{sys.executable}\\n"
+            "import json, os, sys\\n"
+            "with open(os.environ['FAKE_CALLS'], 'a', encoding='utf-8') as calls:\\n"
+            "    calls.write(json.dumps({{\\n"
+            "        'program': %r,\\n"
+            "        'arguments': sys.argv[1:],\\n"
+            "        'config': os.environ.get('TZ_PS_CONDUCTOR_CONFIG'),\\n"
+            "    }}) + '\\\\n')\\n" % name,
+            encoding="utf-8",
+        )
+        program.chmod(program.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
+"""
+
+
+class _ScriptRun(NamedTuple):
+    returncode: int
+    stderr: str
+    calls: list[Any]
+
+
+def _run_script(tmp_path: Path, environment: dict[str, str], *arguments: str) -> _ScriptRun:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(exist_ok=True)
+    _write_executable(bin_dir / "gh", _FAKE_GH)
+    _write_executable(bin_dir / "uv", _FAKE_UV)
+    calls = tmp_path / "calls"
+    calls.unlink(missing_ok=True)
+    process = subprocess.run(
+        [str(_SCRIPT), *arguments],
+        env={
+            "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "FAKE_CALLS": str(calls),
+            "FAKE_TAG": "v1.2.3",
+            "FAKE_WHEEL": _WHEEL,
+            **environment,
+        },
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
+    return _ScriptRun(process.returncode, process.stderr, [json.loads(line) for line in lines])
+
+
+def _write_executable(path: Path, text: str) -> None:
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o755)
+
+
+def _find_program_call(run: _ScriptRun, program: str) -> dict[str, Any]:
+    return next(call for call in run.calls if isinstance(call, dict) and call["program"] == program)
+
+
+def _find_command(run: _ScriptRun, *prefix: str) -> list[str]:
+    return next(
+        call for call in run.calls if isinstance(call, list) and call[: len(prefix)] == list(prefix)
+    )
+
+
+def _read_manifest(tmp_path: Path, kind: str) -> dict[str, Any]:
+    manifest: dict[str, Any] = json.loads(
+        (tmp_path / "work" / kind / "seeded.json").read_text(encoding="utf-8")
+    )
+    return manifest
+
+
+def _work(tmp_path: Path) -> list[str]:
+    return ["--work", str(tmp_path / "work")]
+
+
+def test_it_downloads_the_wheel_of_the_newest_release_that_carries_one(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path))
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    download = _find_command(run, "gh", "release", "download")
+    assert download[3] == "v1.2.3"
+    assert "--pattern" in download and download[download.index("--pattern") + 1] == "*.whl"
+
+
+def test_it_installs_the_wheel_with_the_postgresql_extra_into_a_virtualenv(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path))
+
+    # Assert
+    install = _find_command(run, "uv", "pip", "install")
+    assert install[-1] == f"{tmp_path / 'work' / 'wheel' / _WHEEL}[postgresql]"
+
+
+def test_it_seeds_the_demo_project_before_it_fills_the_root(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path))
+
+    # Assert
+    seed = _find_program_call(run, "tz-ps-conductor")
+    assert seed["arguments"] == ["seed"]
+    assert run.calls.index(seed) < run.calls.index(_find_program_call(run, "python"))
+
+
+def test_it_gives_both_programs_the_root_and_the_kind_as_one_config_document(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "GIT")
+
+    # Assert
+    storage = json.loads(_find_program_call(run, "tz-ps-conductor")["config"])["storage"]
+    assert storage == {
+        "root_path": str(tmp_path / "work" / "GIT" / "root"),
+        "warehouse_kind": "GIT",
+    }
+
+
+def test_it_gives_a_postgresql_run_the_database_the_caller_named(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(
+        tmp_path,
+        {},
+        *_work(tmp_path),
+        "--kind",
+        "POSTGRESQL",
+        "--database-url",
+        "postgresql+asyncpg://conductor@localhost:5432/upgrade",
+    )
+
+    # Assert
+    storage = json.loads(_find_program_call(run, "python")["config"])["storage"]
+    assert storage["warehouse_settings"] == {
+        "url": "postgresql+asyncpg://conductor@localhost:5432/upgrade"
+    }
+
+
+def test_it_runs_the_seeding_program_with_the_release_it_installed(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path))
+
+    # Assert
+    arguments = _find_program_call(run, "python")["arguments"]
+    assert arguments[0] == str(REPOSITORY / "scripts" / "seed_previous_release.py")
+    assert arguments[arguments.index("--tag") + 1] == "v1.2.3"
+    assert arguments[arguments.index("--version") + 1] == "9.9.9"
+    assert arguments[arguments.index("--manifest") + 1] == str(
+        tmp_path / "work" / "NON_VERSIONED" / "seeded.json"
+    )
+
+
+def test_a_second_kind_reuses_the_wheel_and_the_virtualenv(tmp_path: Path) -> None:
+    # Arrange
+    _run_script(tmp_path, {}, *_work(tmp_path))
+
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "GIT")
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert not any(
+        isinstance(call, list) and call[:2] in (["gh", "release"], ["uv", "venv"])
+        for call in run.calls
+    )
+
+
+def test_it_reports_a_skip_when_no_release_carries_a_wheel(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work(tmp_path))
+
+    # Assert
+    assert run.returncode == 0
+    assert "skipped" in _read_manifest(tmp_path, "NON_VERSIONED")
+    assert not (tmp_path / "work" / "venv").exists()
+
+
+def test_it_refuses_a_kind_it_does_not_know(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "SQLITE")
+
+    # Assert
+    assert run.returncode == 64
+    assert "not 'SQLITE'" in run.stderr
+    assert run.calls == []
+
+
+def test_it_refuses_a_postgresql_run_that_names_no_database(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "POSTGRESQL")
+
+    # Assert
+    assert run.returncode == 64
+    assert "--database-url" in run.stderr
+
+
+def test_it_refuses_a_run_that_names_no_work_directory(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {})
+
+    # Assert
+    assert run.returncode == 64
+    assert "Usage" in run.stderr

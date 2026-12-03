@@ -13,6 +13,12 @@ name: Backend tests
 # and runs every scenario, as tests/postgresql_expected_failures.txt names some Calliope
 # ones.
 #
+# The `previous-release` job runs nightly and on no pull request (owner, 2026-12-03): the
+# last published release fills a storage root and this branch's code reads it back. It
+# downloads and installs a wheel, so only a caller that passes `previous_release: true`
+# runs it, and only the nightly's Linux leg does. Its tests skip unless
+# `--previous-release` is given, so every other job collects and skips them.
+#
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
@@ -36,6 +42,10 @@ on:
         default: ""
       memory:
         description: Whether to run the memory tests
+        type: boolean
+        default: false
+      previous_release:
+        description: Whether to read a storage root the last published release filled
         type: boolean
         default: false
       common:
@@ -286,6 +296,39 @@ jobs:
 
       - name: Test
         run: uv run pytest -m "memory and not calliope" -n logical --durations=30
+
+  # The last published release fills a storage root, and this branch's code opens it and
+  # reads it back. One job for all three warehouse kinds, because the leg downloads and
+  # installs a wheel and each kind reuses that one virtualenv. No xdist: every worker
+  # would download and seed again.
+  # The tests skip unless --previous-release is given, so every other job collects and
+  # skips them.
+  previous-release:
+    if: inputs.previous_release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      UV_PYTHON: ${{ fromJSON(inputs.pythons)[0] }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Set up Python ${{ env.UV_PYTHON }}
+        run: uv python install ${{ env.UV_PYTHON }}
+
+      - name: Sync dependencies
+        run: >-
+          uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
+          --no-install-package calliope
+
+      - name: Test
+        run: uv run pytest tests/test_previous_release_upgrade.py --previous-release --durations=30
 
   # The notebooks marked `pypsa_weightings`, which every other job skips;
   # tests/test_examples_notebooks.py says which and why. One leg catches a regression in
