@@ -115,6 +115,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     SeriesReader,
     StoredSeries,
     build_document_with_kept_timesteps,
+    build_version_copying_only,
     build_version_to_write,
     build_version_with_incoming_series,
     build_version_without_removed_series,
@@ -184,11 +185,18 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates
     AggregatesBySeries,
     read_selected_aggregates,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_carry import (
+    SeriesCarryPlan,
+    build_carry_plan,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
+    ParentSeriesLayout,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     PARSED_DOCUMENT_CACHE_BYTES,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import build_record
-from tz_ps_datawarehouse.config import STATE_DIRECTORY
+from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH, STATE_DIRECTORY
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
@@ -311,6 +319,20 @@ class _Save:
     keeps_parent_run_values: bool = False
     """With ``keeps_parent_partitions``, the version carries the parent's run values file
     too, so it keeps the parent's results whole."""
+
+    carried_files: Mapping[str, str] = field(default_factory=dict)
+    """The parent's partition files this version keeps, each by its blob sha, under its
+    path below the series directory. A series save carries every file that holds no
+    changed series; every other save carries none and writes the lot."""
+
+    parent_layout: ParentSeriesLayout | None = None
+    """What the parent commit holds under its series directory. The mirror carries files
+    by name, so it must first prove it holds the same layout."""
+
+    series_to_write: frozenset[SeriesIdentity] | None = None
+    """Of the series this version keeps from its parent, the ones it writes again. None
+    writes every one of them. With ``carried_files`` these two cover the version: a file
+    is carried, or the series in it are written."""
 
     copied_from: CopiedFrom | None = None
 
@@ -638,16 +660,18 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def _publish_version(self, key: NetworkKey, project: str, name: str, commit_sha: str) -> None:
         """Call under ``self._mirror.hold(key)``. The commit's own document and its own
         parquet, copied across. Reading the version instead would put every stored number
-        into Python to write a document the commit already holds."""
+        into Python to write a document the commit already holds.
+
+        The files are copied, never written again: a second write splits a group into a
+        different number of files, and a later save could then carry none of them.
+        """
         metadata = self._reads.read_commit_metadata(commit_sha)
         with TemporaryDirectory() as scratch:
-            mtime_ns = self._mirror.save_network(
+            mtime_ns = self._mirror.save_network_over_partitions(
                 key,
                 self._read_document_at_commit(name, commit_sha),
+                _git.extract_series(self._root, commit_sha, Path(scratch), self._limits),
                 created_at=self._reads.read_root_commit_date(commit_sha),
-                carried_from=_git.extract_series(
-                    self._root, commit_sha, Path(scratch), self._limits
-                ),
                 authoring_import_id=metadata.authoring_import_id,
                 run_values=_git.find_run_values(self._root, commit_sha, Path(scratch)),
                 authoring_step=_find_step_the_mirror_keeps(
@@ -712,6 +736,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                     )
                 if advanced and save.keeps_parent_partitions:
                     self._publish_onto_held_partitions(key, save, committed.commit_sha)
+                elif advanced and save.carried_files:
+                    self._publish_over_carried_partitions(key, save, committed)
                 elif advanced:
                     self._publish_committed(key, save, committed)
         info = _build_version_info_from_commit(
@@ -752,21 +778,56 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         while it holds the parent: one a failed publish left behind holds other numbers,
         so it takes the whole commit instead."""
         project, name = _build_segments(key)
-        ref = _git.build_network_mirror_ref(project, name)
-        published = _git.find_mirror_publish(self._root, ref)
-        path = build_network_record_path_from_segments(self._root, project, name)
-        if (
-            published is None
-            or published.commit_sha != save.parent_sha
-            or not path.exists()
-            or path.stat().st_mtime_ns != published.mtime_ns
-        ):
+        if not self._holds_the_parent_of(key, save):
             self._publish_version(key, project, name, commit_sha)
             return
         mtime_ns = self._mirror.save_network_onto_held_partitions(
             key, save.document, keeps_run_values=save.keeps_parent_run_values
         )
-        _git.record_mirror_publish(self._root, ref, mtime_ns, commit_sha)
+        _git.record_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, commit_sha
+        )
+
+    def _publish_over_carried_partitions(
+        self, key: NetworkKey, save: _Save, committed: _Committed
+    ) -> None:
+        """Call under ``self._mirror.hold(key)``. The mirror takes the files the commit
+        wrote and keeps its own copy of each carried file, so it copies only what the
+        save changed. It can do that only while it holds the parent, as
+        ``_publish_onto_held_partitions`` can."""
+        project, name = _build_segments(key)
+        mtime_ns = (
+            self._mirror.save_network_over_carried_partitions(
+                key,
+                committed.document,
+                committed.partitions,
+                save.carried_files,
+                save.parent_layout,
+            )
+            if save.parent_layout is not None and self._holds_the_parent_of(key, save)
+            else None
+        )
+        if mtime_ns is None:
+            self._publish_version(key, project, name, committed.commit_sha)
+            return
+        _git.record_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name), mtime_ns, committed.commit_sha
+        )
+
+    def _holds_the_parent_of(self, key: NetworkKey, save: _Save) -> bool:
+        """Whether the mirror record is the version this save builds on, untouched since
+        its own publish."""
+        project, name = _build_segments(key)
+        published = _git.find_mirror_publish(
+            self._root, _git.build_network_mirror_ref(project, name)
+        )
+        path = build_network_record_path_from_segments(self._root, project, name)
+        return (
+            published is not None
+            and published.commit_sha == save.parent_sha
+            and path.exists()
+            and path.stat().st_mtime_ns == published.mtime_ns
+        )
 
     def _read_refs_of(
         self, key: NetworkKey, *versions: VersionId | str | None, also: Sequence[str] = ()
@@ -935,12 +996,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         tree_sha = _git.write_network_tree(
             self._root,
             name_segment,
-            version_to_write,
+            build_version_copying_only(version_to_write, save.series_to_write),
             partitions,
             save.carried_from,
             save.kept_timesteps,
             save.series_sources,
             save.run_values,
+            save.carried_files,
         )
         return tree_sha, version_to_write.document
 
@@ -1121,9 +1183,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             ParquetSeriesReader(change.series_to_write, self._limits, self._max_inline_length),
             change.removed_series,
         )
+        plan = self._build_carry_plan(write_request, name, guard.expected, document, reader)
         with TemporaryDirectory() as scratch:
             carried = self._build_carried_series(
-                write_request, document, guard.expected, Path(scratch)
+                write_request,
+                document,
+                guard.expected,
+                Path(scratch),
+                files=plan.build_files_to_extract(set(reader.lengths) | change.removed_series),
             )
             comparison = read_series_comparison(
                 document, reader, carried, change.removed_series, write_request.series_sources
@@ -1150,6 +1217,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 removed_series=(change.removed_series & comparison.changed)
                 - build_replaced_series(write_request.components),
                 series_sources=write_request.series_sources,
+                carried_files=plan.build_carried_files(comparison.changed),
+                parent_layout=ParentSeriesLayout(
+                    frozenset(plan.blobs_by_file), plan.parent_lengths
+                ),
+                series_to_write=None
+                if plan.has_no_carried_file
+                else plan.build_series_to_write(comparison.changed),
             )
             written = self._write_version(key, save)
         _log_the_person_write(key, written)
@@ -1327,11 +1401,16 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         return None
 
     def _build_carried_series(
-        self, write_request: _WriteRequest, document: dict[str, Any], parent_sha: str, scratch: Path
+        self,
+        write_request: _WriteRequest,
+        document: dict[str, Any],
+        parent_sha: str,
+        scratch: Path,
+        files: Collection[str] | None = None,
     ) -> StoredSeries | None:
         """The parent version's parquet, unpacked from its commit, narrowed to the
-        partitions the new document still names. A whole model holds every number it
-        names, so it carries nothing forward."""
+        partitions the new document still names and, when ``files`` is given, to those
+        files. A whole model holds every number it names, so it carries nothing forward."""
         if isinstance(write_request.content, NetworkModel | StepSave):
             return None
         return _git.extract_series(
@@ -1340,6 +1419,40 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             scratch,
             self._limits,
             wanted=parse_partition_pairs(document),
+            files=files,
+        )
+
+    def _build_carry_plan(
+        self,
+        write_request: _WriteRequest,
+        name_segment: str,
+        parent_sha: str,
+        document: dict[str, Any],
+        reader: ValidatedSeriesReader,
+    ) -> SeriesCarryPlan:
+        """What this series save may carry from the parent commit rather than write again.
+
+        A save that also changes components carries nothing: a rename moves a series
+        between files without changing the series itself, so the files that hold no
+        changed series would still hold the wrong rows.
+        """
+        blobs_by_file = {
+            path[len(_git.SERIES_DIRECTORY) + 1 :]: blob_sha
+            for path, blob_sha in _git.list_blobs_under(
+                self._root, parent_sha, _git.SERIES_DIRECTORY
+            )
+        }
+        if write_request.components is not None:
+            return SeriesCarryPlan({}, {}, blobs_by_file)
+        return build_carry_plan(
+            self._read_document_at_commit(name_segment, parent_sha),
+            document,
+            blobs_by_file,
+            reader.lengths,
+            write_request.removed_series,
+            self._max_inline_length
+            if self._max_inline_length is not None
+            else DEFAULT_MAX_INLINE_SERIES_LENGTH,
         )
 
     def _log_the_write(self, write_request: _WriteRequest, written: _Written) -> None:
