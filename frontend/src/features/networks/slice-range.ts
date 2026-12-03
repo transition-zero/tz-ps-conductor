@@ -36,8 +36,10 @@ export function endFor(
 	return end;
 }
 
-const monthIndex = (time: number) =>
-	new Date(time).getUTCFullYear() * 12 + new Date(time).getUTCMonth();
+const monthIndex = (time: number) => {
+	const date = new Date(time);
+	return date.getUTCFullYear() * 12 + date.getUTCMonth();
+};
 
 // The moment just past the range: the next snapshot's, or one last step past the end.
 // An axis that steps by whole months is stepped from its first snapshot, as it was
@@ -49,8 +51,14 @@ function stopAfter(times: readonly number[], to: number): number {
 	const previous = times[to - 1] ?? at;
 	const first = times[0] ?? at;
 	const months = monthIndex(at) - monthIndex(previous);
-	if (months > 0 && addLength(first, to * months, "months") === at)
-		return addLength(first, (to + 1) * months, "months");
+	const onCadence =
+		months > 0 &&
+		times
+			.slice(0, to + 1)
+			.every(
+				(time, index) => addLength(first, index * months, "months") === time,
+			);
+	if (onCadence) return addLength(first, (to + 1) * months, "months");
 	return at + (at - previous);
 }
 

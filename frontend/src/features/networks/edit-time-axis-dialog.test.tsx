@@ -2008,3 +2008,28 @@ test("a monthly axis from the 30th steps by months past a short February", async
 		dialog.getByRole("combobox", { name: "Length unit" }),
 	).toHaveTextContent(/^months/);
 });
+
+test("an irregular axis whose ends fall whole months apart is not read as monthly", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: [
+			"2024-04-01T00:00:00",
+			"2024-05-01T00:00:00",
+			"2024-06-30T00:00:00",
+			"2024-07-01T00:00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+	await typeLabel(user, dialog.getByLabelText("From"), "2024-05-01 00:00");
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("62");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^days/);
+});
