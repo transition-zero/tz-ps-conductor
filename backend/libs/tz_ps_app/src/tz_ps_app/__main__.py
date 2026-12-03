@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.cross_site import build_cross_site_policy
-from tz_ps_http.mcp import is_mcp_served
+from tz_ps_http.mcp import MCP_OWN_PORT, find_mcp_own_address, is_mcp_on_its_own_port, is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_app.app import build_app
@@ -155,6 +155,7 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
         app = build_app(
             allowed_origins=http_server.allowed_origins,
             serves_mcp=serves_mcp,
+            mcp_own_address=find_mcp_own_address(),
             cross_site=build_cross_site_policy(http_server),
         )
         _set_lifespan_startup_reporting(app)
@@ -326,9 +327,12 @@ def run_mcp_proxy(parser: argparse.ArgumentParser, args: argparse.Namespace) -> 
     base_url = args.url
     if base_url is None:
         http_server = get_config(HttpServerConfig)
-        if http_server.port == 0:
+        if is_mcp_on_its_own_port():
+            base_url = build_url("127.0.0.1", MCP_OWN_PORT)
+        elif http_server.port == 0:
             parser.error("the config asks the OS for a port, so pass --url")
-        base_url = build_url(http_server.host, http_server.port)
+        else:
+            base_url = build_url(http_server.host, http_server.port)
     try:
         run_proxy(build_mcp_url(base_url))
     except (BackendUnreachableError, HostNotAllowedError, McpNotServedError) as exc:

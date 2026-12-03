@@ -3713,7 +3713,7 @@ requires-dist = [
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "uvicorn", specifier = ">=0.41" },
 ]
 provides-extras = ["postgresql"]
 
@@ -4207,7 +4207,7 @@ requires-dist = [
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "uvicorn", specifier = ">=0.41" },
 ]
 provides-extras = ["pypsa", "calliope", "git", "postgresql"]
 
