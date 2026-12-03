@@ -260,6 +260,24 @@ def test_a_count_is_refused(call_tool: CallTool) -> None:
     assert "show_chart draws no count" in _text(result)
 
 
+@pytest.mark.usefixtures("three_node")
+@pytest.mark.parametrize("group_by", [[], ["carrier", "bus"], ["time"]])
+def test_a_pie_without_exactly_one_key_that_is_not_time_is_refused(
+    call_tool: CallTool, group_by: list[str]
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": "pie"}
+
+    # Act
+    result = call_tool("show_chart", {**arguments, "group_by": group_by})
+    by_carrier = _content(call_tool("show_chart", {**arguments, "group_by": ["carrier"]}))
+
+    # Assert
+    assert result.is_error
+    assert "a pie draws one slice for each group of one key" in _text(result)
+    assert _find_group_values(by_carrier["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
+
+
 def test_the_first_key_keeps_its_100_largest_groups(call_tool: CallTool) -> None:
     # Arrange
     built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)

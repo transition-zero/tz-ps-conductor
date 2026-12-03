@@ -100,7 +100,9 @@ export function McpChartView() {
 				setData(result.structuredContent);
 			else setFailure(NO_DATA);
 		};
-		app.onhostcontextchanged = (context) => applyTheme(context.theme);
+		// The callback takes only the fields that changed, so a change of another field
+		// holds no theme. The app merges each change before the callback runs.
+		app.onhostcontextchanged = () => applyTheme(app.getHostContext()?.theme);
 		app
 			.connect()
 			.then(() => applyTheme(app.getHostContext()?.theme))

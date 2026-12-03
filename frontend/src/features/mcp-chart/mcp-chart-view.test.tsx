@@ -9,7 +9,7 @@ interface Host {
 	theme: string | undefined;
 	refuses: boolean;
 	answer: (structuredContent: unknown) => void;
-	changeTheme: (theme: string) => void;
+	changeContext: (changed: { theme?: string }) => void;
 }
 
 const host = vi.hoisted(
@@ -17,19 +17,22 @@ const host = vi.hoisted(
 		theme: "light",
 		refuses: false,
 		answer: () => {},
-		changeTheme: () => {},
+		changeContext: () => {},
 	}),
 );
 
 vi.mock("@modelcontextprotocol/ext-apps", () => ({
 	App: class {
 		ontoolresult?: (result: { structuredContent?: unknown }) => void;
-		onhostcontextchanged?: (context: { theme?: string }) => void;
+		onhostcontextchanged?: (changed: { theme?: string }) => void;
 
 		connect() {
 			host.answer = (structuredContent) =>
 				this.ontoolresult?.({ structuredContent });
-			host.changeTheme = (theme) => this.onhostcontextchanged?.({ theme });
+			host.changeContext = (changed) => {
+				host.theme = changed.theme ?? host.theme;
+				this.onhostcontextchanged?.(changed);
+			};
 			return host.refuses
 				? Promise.reject(new Error("no host answered"))
 				: Promise.resolve();
@@ -203,8 +206,17 @@ test("takes the host's theme, and follows a change of it", async () => {
 
 	expect(document.documentElement).toHaveClass("dark");
 
-	act(() => host.changeTheme("light"));
+	act(() => host.changeContext({ theme: "light" }));
 
 	expect(document.documentElement).toHaveClass("light");
 	expect(document.documentElement).not.toHaveClass("dark");
+});
+
+test("keeps the host's theme when the host changes another field", async () => {
+	await renderView("dark");
+
+	act(() => host.changeContext({}));
+
+	expect(document.documentElement).toHaveClass("dark");
+	expect(document.documentElement).not.toHaveClass("light");
 });

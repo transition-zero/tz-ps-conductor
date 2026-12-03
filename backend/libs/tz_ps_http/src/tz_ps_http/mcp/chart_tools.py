@@ -113,7 +113,8 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         ``carrier`` or ``bus``. Generation over the time horizon by carrier is
         ``supply(Generator)`` with ``group_by`` ``["time", "carrier"]`` and ``chart_type``
         ``stacked-area``; installed capacity by carrier is ``Generator.p_nom`` with
-        ``["carrier"]`` and ``column``.
+        ``["carrier"]`` and ``column``. A ``pie`` takes one key that is not ``time``, and
+        draws one slice for each of its groups.
 
         ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
         ``max`` or ``min``. With ``time`` first, the period is cut into at most
@@ -141,9 +142,14 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         with raise_refusals_as_tool_errors():
             if aggregate is Aggregate.COUNT:
                 raise McpError("show_chart draws no count; send sum, mean, max or min as aggregate")
+            by_time = bool(group_by) and group_by[0] == TIME_KEY
+            if chart_type == "pie" and (len(group_by) != 1 or by_time):
+                raise McpError(
+                    "a pie draws one slice for each group of one key; send one group_by key "
+                    "that is not time, or another chart_type"
+                )
             owner = Project.get(project)
             record = owner.get_network_record(network, version_id=held)
-            by_time = bool(group_by) and group_by[0] == TIME_KEY
             query = ValueQuery(
                 expression=expression,
                 group_by=tuple(group_by),

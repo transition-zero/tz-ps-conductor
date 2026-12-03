@@ -36,6 +36,7 @@ The server draws nothing: the tool answers numbers, and the view decides the pix
 - `expression` is a formula of the expression language, such as `Generator.p_nom` or `supply(Generator)`.
 - `group_by` holds up to three keys. Their order decides the chart: the x axis, the colour, then one panel for each value. `time` is allowed only first.
 - `chart_type` is one of the eight types the chart system draws. A stacked type with `sum` asks for values split by sign, as the Visualisation tab does.
+- A `pie` takes one key that is not `time`, as the Visualisation tab offers. Any other `group_by` is refused, because the chart system draws a pie's slices from its first key alone.
 - `aggregate` is `sum`, `mean`, `max` or `min`. `count` is refused, because no chart draws it.
 - With `time` first, the period is cut into at most `max_points` equal buckets (default 120, at most 500). Each bucket is reduced by `over_time`.
 - The first key that is not `time` keeps its 100 largest groups, and a panel key its 12 largest. These are the frontend's own limits.
@@ -140,7 +141,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 
 ## Validation
 
-- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the count refusal, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
+- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the count refusal, the pie refusal, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
 - `libs/tz_ps_app/tests/test_app.py`, `tests/contract/mcp_endpoint.py` and `libs/tz_ps_http/tests/test_mcp_startup.py`: how the view reaches the server, on the API's port and on MCP's own.
 - `frontend/src/features/mcp-chart/mcp-chart-view.test.tsx`: the wait, the title, the caption, the notes, the failures and the theme.
 - By hand in Claude Code: text, chart, text, chart on a solved network of 8,760 timesteps, in the light and the dark theme.
