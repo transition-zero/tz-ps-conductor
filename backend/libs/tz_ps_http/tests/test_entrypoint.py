@@ -248,3 +248,23 @@ def test_main_serves_the_configured_allowed_origins(
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
     assert response.headers["access-control-allow-origin"] == origin
+
+
+def test_main_refuses_another_host_and_a_write_from_another_site(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    run = MagicMock()
+    monkeypatch.setattr("uvicorn.run", run)
+    clear_dependencies()
+
+    # Act
+    entrypoint.main()
+
+    # Assert
+    client = TestClient(run.call_args.args[0], base_url="http://127.0.0.1:8080")
+    rebound = client.get("/api/projects", headers={"Host": "evil.example"})
+    cross_site = client.post(
+        "/api/projects", json={"name": "a"}, headers={"Origin": "https://evil.example"}
+    )
+    assert (rebound.status_code, cross_site.status_code) == (421, 403)

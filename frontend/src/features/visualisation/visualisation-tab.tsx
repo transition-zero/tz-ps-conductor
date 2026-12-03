@@ -32,6 +32,7 @@ import {
 	ChartCardMenu,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
+import { followedType } from "@/features/visualisation/filters";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import {
 	addChart,
@@ -162,6 +163,24 @@ function VisualisationTabCharts({
 			getGetFrameworkComponentTypeQueryOptions(framework, token),
 		),
 	});
+	const followed = [
+		...new Set(
+			descriptions.flatMap(({ data }) =>
+				(data?.fields ?? []).flatMap((field) => followedType(field) ?? []),
+			),
+		),
+	].flatMap(
+		(type) =>
+			summaries.data?.items.find(
+				({ component_type, url_token }) =>
+					component_type === type && !tokens.includes(url_token),
+			)?.url_token ?? [],
+	);
+	const referenced = useQueries({
+		queries: followed.map((token) =>
+			getGetFrameworkComponentTypeQueryOptions(framework, token),
+		),
+	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
 		enabled: charts.length > 0,
@@ -191,8 +210,11 @@ function VisualisationTabCharts({
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
-	// A type whose description fails leaves out only the charts that read it.
-	const undescribed = descriptions.filter((read) => read.isError);
+	// A type whose description fails leaves out only the charts that read it, and a
+	// referenced type's only its filter attributes; either shows the banner.
+	const undescribed = [...descriptions, ...referenced].filter(
+		(read) => read.isError,
+	);
 	const add = () => setAdded(addChart(network));
 	const listActions = (
 		<div className="flex flex-wrap items-center gap-2">
@@ -255,10 +277,15 @@ function VisualisationTabCharts({
 		types: (summaries.data?.items ?? []).filter(
 			({ url_token }) => (counts[url_token] ?? 0) > 0,
 		),
+		framework: summaries.data?.items ?? [],
 		descriptions: descriptions.flatMap((description) =>
 			description.data ? [description.data] : [],
 		),
+		referenced: referenced.flatMap((description) =>
+			description.data ? [description.data] : [],
+		),
 		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
+		builtIns: new Set(measures.data?.built_ins.map(({ name }) => name)),
 	};
 	const shown = availableCharts(
 		charts,
@@ -308,7 +335,14 @@ function VisualisationTabCharts({
 	) => {
 		const settings = shown.find(({ id }) => id === source?.id);
 		return settings && at !== undefined
-			? say(titleOf(i18n, settings), i18n.number(at + 1))
+			? say(
+					titleOf(i18n, settings, {
+						descriptions: [...catalogue.descriptions, ...catalogue.referenced],
+						carriers: looks,
+						framework,
+					}),
+					i18n.number(at + 1),
+				)
 			: undefined;
 	};
 	announcements.current = {
@@ -418,7 +452,14 @@ function VisualisationTabChart({
 }) {
 	const { t, i18n } = useLingui();
 	const { id, width } = props.settings;
-	const title = titleOf(i18n, props.settings);
+	const title = titleOf(i18n, props.settings, {
+		descriptions: [
+			...props.catalogue.descriptions,
+			...props.catalogue.referenced,
+		],
+		carriers: props.carriers,
+		framework: props.network.framework,
+	});
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });
 	useEffect(() => {

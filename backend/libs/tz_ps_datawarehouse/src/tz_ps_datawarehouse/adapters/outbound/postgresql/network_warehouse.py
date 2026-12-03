@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Collection, Iterable, Iterator, Sequence
+from collections.abc import (
+    AsyncIterator,
+    Callable,
+    Collection,
+    Iterable,
+    Iterator,
+    Mapping,
+    Sequence,
+)
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import UTC, datetime
@@ -14,6 +22,7 @@ from sqlalchemy import Row, Select, insert, select, text
 from sqlalchemy.dialects.postgresql import insert as insert_or_ignore
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
+from tz_ps_expression_sql import AggregatePlan, build_series_components
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -44,6 +53,7 @@ from tz_ps_models import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    TypeColumns,
     VersionId,
     VersionInfo,
     build_column_document,
@@ -54,11 +64,15 @@ from tz_ps_models.references import (
     build_component_reference_rules,
     normalise_type_name,
 )
+from tz_ps_models.types import NUL_CHARACTER
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._components_change import holds_changes
 from tz_ps_datawarehouse.adapters.outbound._diffing import build_network_diff
+from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
+    validate_no_zero_divisor,
+)
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import HANDOVER_INLINE_LIMIT
 from tz_ps_datawarehouse.adapters.outbound._project_name import get_project_name
 from tz_ps_datawarehouse.adapters.outbound._series_codec import (
@@ -95,6 +109,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._changes import (
 from tz_ps_datawarehouse.adapters.outbound.postgresql._crossings import (
     PostgresqlAttachment,
     copy_series,
+    read_expression_aggregate,
     write_handover_objects,
 )
 from tz_ps_datawarehouse.adapters.outbound.postgresql._deleted_networks import (
@@ -181,6 +196,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     SeriesChange,
     SeriesWriteResult,
@@ -251,23 +267,42 @@ class _VersionRows(NamedTuple):
             key, self.found.row, self.components, self.scalar_groups, self.parameters
         )
 
+    def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+class _SeriesRows(NamedTuple):
+    """The value rows of one version that a selection's own series can be among: none of
+    its components, no scalar, and no series number."""
+
+    found: VersionAt
+    parameters: list[Row[Any]]
+    record: Row[Any]
+
+    def build_record(self, key: NetworkKey) -> NetworkRecord:
+        return build_network_record(key, self.record)
+
     def list_series(self, *, are_outputs: bool) -> list[Row[Any]]:
-        """``is_output`` was fixed when each row was written, from the framework registered
-        then."""
-        return [
-            row
-            for row in self.parameters
-            if row.value_kind == SERIES and row.is_output is are_outputs
-        ]
+        return _list_series_rows(self.parameters, are_outputs=are_outputs)
 
     def list_held_series(self, *, are_outputs: bool) -> tuple[HeldSeries, ...]:
-        return tuple(
-            sorted(
-                HeldSeries(_build_series_identity(row), row.length)
-                for row in self.list_series(are_outputs=are_outputs)
-                if row.length
-            )
+        return _build_held_series(self.parameters, are_outputs=are_outputs)
+
+
+def _list_series_rows(parameters: list[Row[Any]], *, are_outputs: bool) -> list[Row[Any]]:
+    """``is_output`` was fixed when each row was written, from the framework registered
+    then."""
+    return [row for row in parameters if row.value_kind == SERIES and row.is_output is are_outputs]
+
+
+def _build_held_series(parameters: list[Row[Any]], *, are_outputs: bool) -> tuple[HeldSeries, ...]:
+    return tuple(
+        sorted(
+            HeldSeries(_build_series_identity(row), row.length)
+            for row in _list_series_rows(parameters, are_outputs=are_outputs)
+            if row.length
         )
+    )
 
 
 class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
@@ -549,6 +584,29 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
             key, target, version_id, selection, are_outputs=False
         )
 
+    async def read_expression_aggregate(
+        self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
+    ) -> ExpressionAggregate:
+        """The arrays are unnested in the attached database, so none of a stored number
+        becomes a Python object. This warehouse keeps no measure, so a plan that names one
+        is refused rather than answered as a formula holding no cell, after the read that
+        says whether the network and the version are there at all."""
+        rows = await self._read_series_rows(key, version_id, None)
+        if any(leaf.is_measure for leaf in plan.stored):
+            raise_logged(logger, RunValuesNotKeptError(key))
+        wanted = build_series_components(plan)
+        selected = [
+            row.row_id
+            for row in (*rows.list_series(are_outputs=False), *rows.list_series(are_outputs=True))
+            if _is_read_by(wanted, _build_series_identity(row))
+        ]
+        answer = await asyncio.to_thread(
+            read_expression_aggregate, self._attachment, plan, selected
+        )
+        await self._validate_still_held(key, rows.found)
+        validate_no_zero_divisor(plan, answer)
+        return ExpressionAggregate(rows.build_record(key), answer.value, answer.is_held)
+
     async def write_output_series(
         self,
         key: NetworkKey,
@@ -570,7 +628,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         *,
         are_outputs: bool,
     ) -> NetworkRecord:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=are_outputs)
         if not are_outputs and selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -612,7 +670,7 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
         version_id: VersionId | None = None,
         selection: SeriesSelection | None = None,
     ) -> SeriesAggregates:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, selection)
         held = rows.list_series(are_outputs=False)
         if selection is not None and selection.includes_results:
             held = [*held, *rows.list_series(are_outputs=True)]
@@ -647,14 +705,27 @@ class PostgresqlNetworkWarehouse(AsyncNetworkWarehouse):
     async def get_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=False))
 
     async def get_output_series_index(
         self, key: NetworkKey, *, version_id: VersionId | None = None
     ) -> SeriesIndex:
-        rows = await self._read_version_without_series(key, version_id)
+        rows = await self._read_series_rows(key, version_id, None)
         return SeriesIndex(rows.build_record(key), rows.list_held_series(are_outputs=True))
+
+    async def _read_series_rows(
+        self, key: NetworkKey, version_id: VersionId | None, selection: SeriesSelection | None
+    ) -> _SeriesRows:
+        async with self._engine.begin() as connection:
+            network = await _lock_network_for_read(connection, key)
+            found = await _get_version_at(connection, key, network, version_id)
+            record = await _get_record_row(connection, key, network, version_id)
+            narrowed = _build_value_selection(selection, build_network_record(key, record))
+            parameters = await connection.execute(
+                build_parameter_values_query(found.lineage, narrowed)
+            )
+            return _SeriesRows(found, list(parameters), record)
 
     async def _read_version_without_series(
         self, key: NetworkKey, version_id: VersionId | None
@@ -1055,6 +1126,77 @@ def _build_series_identity(row: Row[Any]) -> SeriesIdentity:
     return SeriesIdentity(row.component_type, row.component_name, row.attribute)
 
 
+_UNCOUNTED_COMPONENT_TYPE = ""
+"""``build_component_count_query`` counts no component of the empty type, so a record's
+counts name every stored type but that one."""
+
+
+def _build_value_selection(
+    selection: SeriesSelection | None, record: NetworkRecord
+) -> ValueSelection:
+    """The value rows a ``SeriesSelection``'s own series can be among, as the rows to read.
+    It narrows to no fewer rows than the selection keeps, and the caller's own
+    ``is_selected`` still decides what the read answers.
+    """
+    if selection is None or _holds_text_no_stored_row_holds(selection):
+        return ValueSelection()
+    stored = _list_selected_types(selection, record)
+    return ValueSelection(
+        frozenset(stored) if selection.component_types else None,
+        _list_selected_components(selection, stored) if selection.component_names else None,
+        _build_selected_columns(selection, stored) if selection.attributes else None,
+    )
+
+
+def _holds_text_no_stored_row_holds(selection: SeriesSelection) -> bool:
+    """Whether a name or an attribute holds text no stored row can hold, which PostgreSQL
+    refuses as a bound value. Such a read asks for every row instead, and the caller's own
+    filter leaves out the series that text names."""
+    return not all(
+        _is_storable_text(text) for text in (*selection.component_names, *selection.attributes)
+    )
+
+
+def _is_storable_text(text: str) -> bool:
+    if NUL_CHARACTER in text:
+        return False
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+
+def _list_selected_types(selection: SeriesSelection, record: NetworkRecord) -> list[str]:
+    counted = [
+        component_type
+        for component_type in record.component_counts
+        if selection.is_type_selected(component_type)
+    ]
+    if not selection.is_type_selected(_UNCOUNTED_COMPONENT_TYPE):
+        return counted
+    return [*counted, _UNCOUNTED_COMPONENT_TYPE]
+
+
+def _list_selected_components(
+    selection: SeriesSelection, stored_types: list[str]
+) -> list[ComponentKey]:
+    return [
+        ComponentKey(component_name, component_type)
+        for component_type in stored_types
+        for component_name in selection.component_names
+    ]
+
+
+def _build_selected_columns(
+    selection: SeriesSelection, stored_types: list[str]
+) -> dict[str, TypeColumns]:
+    return {
+        component_type: TypeColumns(component_type, selection.attributes)
+        for component_type in stored_types
+    }
+
+
 async def _read_values(
     connection: AsyncConnection, found: VersionAt, selection: ValueSelection
 ) -> tuple[list[Row[Any]], list[Row[Any]]]:
@@ -1386,3 +1528,11 @@ async def _create_first_version(
         .returning(*VERSION.c)
     )
     return (await connection.execute(statement)).one()
+
+
+def _is_read_by(wanted: Mapping[tuple[str, str], frozenset[str]], identity: SeriesIdentity) -> bool:
+    """Whether a leaf of the plan reads this series, by its component as well as its type
+    and attribute. The component matters here: a formula over one generator of thousands
+    would otherwise send the database every generator's array to answer over one."""
+    names = wanted.get((identity.component_type.strip().lower(), identity.attribute))
+    return names is not None and identity.component_name in names

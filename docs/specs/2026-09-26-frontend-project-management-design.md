@@ -12,9 +12,8 @@ pages and the generator that drew them are in the history of that folder.
 The frontend is a scaffold: a placeholder route, two shadcn components, a generated SDK
 and the layer rules. This part turns it into an app a modeller can open: the projects
 they hold, the networks each holds, and the ways to create, describe and delete them,
-against the REST API as it stands. It is also the seed of the next Scenario Builder, so
-its shell, tokens and conventions are Scenario Builder's, and the screens are the first
-place those conventions are applied here.
+against the REST API as it stands. Its shell, tokens and conventions are Scenario
+Builder's, and the screens are the first place those conventions are applied here.
 
 The product spec (17 Aug 2026, screens 4.1 and 4.2) and the mockups ("Composer Mockups
 v2") say what the screens hold. Scenario Builder's frontend says how they look. Where the

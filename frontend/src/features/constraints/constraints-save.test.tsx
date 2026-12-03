@@ -453,21 +453,21 @@ test("Re-apply lists an edit of a constraint the new version deleted, and an add
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		within(
-			await screen.findByRole("region", { name: "Stale draft" }),
-		).getByRole("button", { name: /^Re-apply on/ }),
+			await screen.findByRole("region", { name: "Draft behind" }),
+		).getByRole("button", { name: /^Move changes to/ }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	);
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Assert
 	expect(changes.getByText("gas_cap")).toBeVisible();
 	expect(changes.getByRole("button", { name: "Drop gas_cap" })).toBeVisible();
 	expect(changes.getByRole("button", { name: "Drop coal_out" })).toBeVisible();
-	const reapply = dialog.getByRole("button", { name: /^Re-apply on/ });
+	const reapply = dialog.getByRole("button", { name: /^Move to/ });
 	expect(reapply).toBeDisabled();
 
 	// Act
@@ -495,24 +495,24 @@ test("the stale band names the version a draft of constraint changes alone sits 
 
 	// Assert
 	expect(
-		await screen.findByRole("region", { name: "Stale draft" }),
-	).toHaveTextContent("Your 1 change sits on v3.");
+		await screen.findByRole("region", { name: "Draft behind" }),
+	).toHaveTextContent("Your 1 change is on v3.");
 });
 
 async function openReapply() {
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		within(
-			await screen.findByRole("region", { name: "Stale draft" }),
-		).getByRole("button", { name: /^Re-apply on/ }),
+			await screen.findByRole("region", { name: "Draft behind" }),
+		).getByRole("button", { name: /^Move changes to/ }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	);
 	return {
 		dialog,
 		changes: within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		),
 	};
 }
@@ -528,7 +528,7 @@ test("Re-apply takes an add whose name the new version holds in another case as 
 	await userEvent.click(
 		await changes.findByRole("button", { name: "Use Coal_Out 2 for Coal_Out" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
@@ -869,7 +869,7 @@ test("Re-apply finds no clash in a rename of a constraint's own saved name to an
 	expect(
 		changes.queryByRole("button", { name: "Keep the old name of gas_cap" }),
 	).not.toBeInTheDocument();
-	expect(dialog.getByRole("button", { name: /^Re-apply on/ })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: /^Move to/ })).toBeEnabled();
 });
 
 test("Re-apply suggests a free name past a suffix too large for a number to hold exactly", async () => {
@@ -909,8 +909,8 @@ test("the stale band names constraint edits as such when they sit on another ver
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	const band = await screen.findByRole("region", { name: "Stale draft" });
-	expect(band).toHaveTextContent("Your constraint edits sit on");
+	const band = await screen.findByRole("region", { name: "Draft behind" });
+	expect(band).toHaveTextContent("Your constraint edits are on");
 	expect(band).not.toHaveTextContent("component edits");
 });
 
@@ -938,7 +938,7 @@ test("Re-apply carries an edit of a constraint the new version holds", async () 
 	// Act
 	const { dialog, changes } = await openReapply();
 	await changes.findByText("coal_out");
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
@@ -975,7 +975,7 @@ test("Re-apply takes an edited constraint's saved value from the new version", a
 	// Act
 	const { dialog, changes } = await openReapply();
 	await changes.findByText("gas_cap");
-	await userEvent.click(dialog.getByRole("button", { name: /^Re-apply on/ }));
+	await userEvent.click(dialog.getByRole("button", { name: /^Move to/ }));
 
 	// Assert
 	await waitFor(async () =>
