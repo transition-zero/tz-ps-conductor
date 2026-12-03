@@ -94,6 +94,7 @@ import {
 	TriangleAlertIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 export function VisualisationTab({
 	project,
@@ -725,10 +726,29 @@ function VisualisationTabCharts({
 						const next = shown[index + 1];
 						const { id } = card;
 						const remove = () => {
+							const at = cards.findIndex((each) => each.id === id);
+							const removed = cards[at];
+							if (removed === undefined) return;
 							onChange((held) => held.filter((each) => each.id !== id));
 							setFocus(
 								[next, previous].flatMap((each) => (each ? [each.id] : [])),
 							);
+							const title = titled(card);
+							const toastId: string = toast.add({
+								title: t`Removed ${title}`,
+								actionProps: {
+									children: t`Undo`,
+									onClick: () => {
+										toast.close(toastId);
+										onChange((held) =>
+											held.some((each) => each.id === id)
+												? [...held]
+												: [...held.slice(0, at), removed, ...held.slice(at)],
+										);
+										setFocus([id]);
+									},
+								},
+							});
 						};
 						if ("kind" in card)
 							return (

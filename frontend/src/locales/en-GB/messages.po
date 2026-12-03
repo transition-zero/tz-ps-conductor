@@ -6912,6 +6912,10 @@ msgstr "Removed"
 msgid "removed · {note}"
 msgstr "removed · {note}"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Removed {title}"
+msgstr "Removed {title}"
+
 #: src/features/map/map-legend.tsx
 msgid "Removed in your draft, drawn where it was saved"
 msgstr "Removed in your draft, drawn where it was saved"
@@ -9070,6 +9074,7 @@ msgstr "under {value}"
 #: src/features/components/use-saved-views.ts
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Undo"
 msgstr "Undo"
 

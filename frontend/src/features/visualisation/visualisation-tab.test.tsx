@@ -2834,6 +2834,52 @@ test("Remove moves focus to the next card's menu", async () => {
 	);
 });
 
+test("Remove says which card went, and Undo puts it back in its place with its id and size", async () => {
+	// Arrange
+	serve([
+		presetCard("installed-capacity"),
+		presetCard("marginal-cost", { id: "kept", cols: 4, rows: 9 }),
+		presetCard("capital-cost"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
+
+	// Act
+	await choose("Marginal cost by carrier", "Remove");
+	await waitFor(() =>
+		expect(savedIds()).toEqual(["installed-capacity", "capital-cost"]),
+	);
+	expect(
+		await screen.findByText("Removed Marginal cost by carrier"),
+	).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	expect(titles()).toEqual([
+		"Installed capacity by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
+	await waitFor(() =>
+		expect(
+			dashboards.state.dashboards[0]?.cards.map(({ id, cols, rows }) => [
+				id,
+				cols,
+				rows,
+			]),
+		).toEqual([
+			["installed-capacity", 6, 7],
+			["kept", 4, 9],
+			["capital-cost", 6, 7],
+		]),
+	);
+	await waitFor(() =>
+		expect(
+			screen.getByRole("button", { name: "Marginal cost by carrier actions" }),
+		).toHaveFocus(),
+	);
+});
+
 test("a card is drawn at its own width only where the grid is wide enough, and keeps it", async () => {
 	// Arrange
 	const resizeGrid = stubGridWidth(1240);
