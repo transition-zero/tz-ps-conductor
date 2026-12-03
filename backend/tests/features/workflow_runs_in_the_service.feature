@@ -12,7 +12,7 @@ Feature: Running the proving workflow of milestone 1 in the service
   Background:
     Given a running API against an empty versioned warehouse
     And the proving networks "short-of-supply" and "short-of-supply-again" in project "Demo"
-    And the proving workflow of milestone 1 is stored in project "Demo"
+    And the proving workflow of milestone 1 is stored as "raise-gas" in project "Demo"
 
   Scenario: The run in the service gives the answer the run from a notebook gives
     When the workflow runs through the HTTP API on "short-of-supply" to its end

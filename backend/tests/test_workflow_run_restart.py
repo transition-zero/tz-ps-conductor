@@ -1,8 +1,12 @@
 """A workflow run continues after the service restarts, and repeats no step that ended.
 
-Three "Done when" lines of milestone 5 of #817 need a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while pass 3 solves, and starts it
-again on the same storage. Decision 10 of #1439 chose it.
+The test runs `tz-ps-conductor serve` in a child process, stops it while pass 3 solves, and
+starts it again on the same storage.
+
+The design also asks for a stop after the save step ends and before the run ends. The save
+is the last step, so that window is a few milliseconds wide and the HTTP API offers no hold
+on it. A test of it needs a workflow with work after the save, which the proving workflow
+has not.
 """
 
 from __future__ import annotations
@@ -15,8 +19,18 @@ from typing import Any, Final
 import httpx
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse import StorageConfig, WarehouseDependencies, build_persistence
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+from tz_ps_models import StepStatus, WorkflowRunStatus
+from tz_ps_testing.workflow_runs import (
+    PROVING_BASE_MW,
+    PROVING_FIRST_GAS_MW,
+    PROVING_GAS_PRICE,
+    PROVING_HOURS,
+    PROVING_PEAK_HOUR,
+    PROVING_PEAK_MW,
+    build_raise_gas_workflow,
+)
 
 from tests.acceptance.support.server import (
     ConductorServer,
@@ -24,6 +38,7 @@ from tests.acceptance.support.server import (
     start_server,
 )
 from tests.support.waits import wait_until
+from tz_ps_conductor.dependencies import build_object_store
 
 pytestmark = pytest.mark.slow
 
@@ -33,19 +48,16 @@ _NETWORK: Final = "short-of-supply"
 
 _WORKFLOW: Final = "raise-gas"
 
-_HOURS: Final = 24
-
-_PEAK_HOUR: Final = 18
-
 _PASS_THAT_IS_STOPPED: Final = 3
 
 _EARLIER_PASSES: Final = (1, 2)
 
 
 @pytest.fixture
-def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, str]:
-    """A versioned warehouse, so the one version the save writes can be counted."""
-    return {"root_path": str(tmp_path), **{k: str(v) for k, v in versioned_storage.items()}}
+def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """A versioned warehouse, so the one version the save writes can be counted. The
+    settings stay a mapping: on PostgreSQL they carry the warehouse URL under ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
 
 
 @contextmanager
@@ -65,7 +77,7 @@ def _create_the_proving_network(client: httpx.Client) -> None:
     raises it over several passes."""
     _post(client, "/projects", {"name": _PROJECT})
     networks = f"/projects/{_PROJECT}/networks"
-    timesteps = [f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS)]
+    timesteps = [f"2030-01-01T{hour:02d}:00" for hour in range(PROVING_HOURS)]
     _post(
         client,
         networks,
@@ -82,15 +94,16 @@ def _create_the_proving_network(client: httpx.Client) -> None:
             "component_type": "Generator",
             "name": "gas",
             "bus": "bus",
-            "p_nom": 30.0,
-            "marginal_cost": 50.0,
+            "p_nom": PROVING_FIRST_GAS_MW,
+            "marginal_cost": PROVING_GAS_PRICE,
         },
     )
 
 
 def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
     """A component body carries no series; a series travels in the network's series PATCH."""
-    load = [60.0 + 40.0 * (hour == _PEAK_HOUR) for hour in range(_HOURS)]
+    peak = PROVING_PEAK_MW - PROVING_BASE_MW
+    load = [PROVING_BASE_MW + peak * (hour == PROVING_PEAK_HOUR) for hour in range(PROVING_HOURS)]
     answered = client.patch(
         f"{networks}/{_NETWORK}/series", json={"loads": {"p_set": {"demand": load}}}
     )
@@ -135,6 +148,23 @@ def _count_versions(client: httpx.Client) -> int:
     return len(answered.json()["items"])
 
 
+def _read_the_stopped_run(
+    storage: Mapping[str, object], run_id: str
+) -> tuple[WorkflowRunStatus, dict[str, StepStatus]]:
+    """Reads the storage with no server running. The connections close again, because a
+    PostgreSQL warehouse opens a pool and a loop thread that nothing else here ends."""
+    settings = StorageConfig.model_validate(dict(storage))
+    persistence = build_persistence(
+        WarehouseDependencies(storage=settings, object_store=build_object_store(settings))
+    )
+    try:
+        store = persistence.workflow_run_store
+        steps = {step.step_key: step.status for step in store.list_steps(run_id)}
+        return store.get(run_id).status, steps
+    finally:
+        persistence.stop()
+
+
 def _count_runs(client: httpx.Client) -> int:
     answered = client.get("/runs", params={"limit": 200})
     assert answered.status_code == 200, answered.text
@@ -142,7 +172,7 @@ def _count_runs(client: httpx.Client) -> int:
 
 
 def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass(
-    storage: Mapping[str, str],
+    storage: Mapping[str, object],
 ) -> None:
     # Arrange
     with start_server(storage) as first, _build_client(first) as client:
@@ -156,6 +186,17 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
             f"pass {_PASS_THAT_IS_STOPPED} to start solving",
         )
         before = _read_steps(client, run_id)
+        # Without this the solve can end, and the whole run with it, before the stop below.
+        # Every assertion then passes on a run that no restart ever touched.
+        assert before[_build_solve_key(_PASS_THAT_IS_STOPPED)]["status"] == "running", before
+        assert _read_status(client, run_id) == "running"
+
+    # The first server is gone, so this state cannot change. A run that ended in it, or a
+    # pass that ended, would make every assertion below pass with no restart behind them.
+    status, step_statuses = _read_the_stopped_run(storage, run_id)
+    assert not status.is_terminal, status
+    stopped_key = _build_solve_key(_PASS_THAT_IS_STOPPED)
+    assert step_statuses[stopped_key] is StepStatus.RUNNING, step_statuses
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:
