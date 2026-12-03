@@ -2903,6 +2903,7 @@ test("Shorter is off at 5 rows, and Width lists the six widths with the card's o
 		within(shortest).getByRole("menuitem", { name: "Shorter" }),
 	).toHaveAttribute("aria-disabled", "true");
 	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 	expect(
 		within(await cardMenu("Marginal cost by carrier")).getByRole("menuitem", {
 			name: "Shorter",
