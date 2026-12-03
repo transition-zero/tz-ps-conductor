@@ -6897,10 +6897,6 @@ msgstr "Project name"
 msgid "Projects"
 msgstr "Projects"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "PyPSA and Calliope networks, with every version kept."
-msgstr "PyPSA and Calliope networks, with every version kept."
-
 #: src/features/networks/import-network-panel.tsx
 msgid "PyPSA netCDF (.nc)"
 msgstr "PyPSA netCDF (.nc)"
@@ -6908,6 +6904,10 @@ msgstr "PyPSA netCDF (.nc)"
 #: src/features/networks/network-file-drop.tsx
 msgid "PyPSA netCDF (.nc) files"
 msgstr "PyPSA netCDF (.nc) files"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "PyPSA networks, with every version kept."
+msgstr "PyPSA networks, with every version kept."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "quarterly"

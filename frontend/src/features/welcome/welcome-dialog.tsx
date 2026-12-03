@@ -180,7 +180,7 @@ function DesktopSteps({
 	}
 	return (
 		<>
-			<Steps step={step} />
+			<StepsHeader step={step} />
 			{step === SOLVER && <SolverStep welcome={welcome} view={view} />}
 			{step === DATA && (
 				<DataStep view={view} welcome={welcome} onChange={onChange} />
@@ -230,6 +230,15 @@ function DesktopSteps({
 				)}
 			</StepFooter>
 		</>
+	);
+}
+
+function StepsHeader({ step }: { step: number | undefined }) {
+	return (
+		<div className="flex items-center gap-8">
+			<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
+			{step !== undefined && <Steps step={step} />}
+		</div>
 	);
 }
 
@@ -321,7 +330,7 @@ function WelcomeStep({
 		{
 			icon: <MapIcon />,
 			title: t`Model on a map or in a table`,
-			text: t`PyPSA and Calliope networks, with every version kept.`,
+			text: t`PyPSA networks, with every version kept.`,
 		},
 		desktop
 			? {
@@ -342,10 +351,7 @@ function WelcomeStep({
 	];
 	return (
 		<>
-			<div className="flex items-center gap-8">
-				<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
-				{desktop && <Steps step={0} />}
-			</div>
+			<StepsHeader step={desktop ? 0 : undefined} />
 			<StepHeading title={t`Welcome to Conductor`}>
 				{desktop
 					? t`Build energy-system models, solve them on this computer and compare the results. A few quick choices, and you can change any of them later.`
