@@ -513,11 +513,11 @@ def test_a_built_in_is_counted_by_each_value_its_formula_reads(
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
     # Each reads one capacity besides its grids over time.
     count = generators * (grids_over_time * snapshots + 1)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", count)
 
     # Act
     held = _query(client, {"expression": expression})
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", count - 1)
     refused = _query(client, {"expression": expression})
 
     # Assert
@@ -716,7 +716,7 @@ def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
     )
     monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (operating_cost,)))
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 5 * generators * snapshots - 1)
 
     # Act
     response = _query(client, {"expression": "mean(operating_cost(Generator), over=time)"})
@@ -1355,7 +1355,7 @@ def test_a_filtered_plain_measure_is_grouped_in_storage_as_the_same_selection(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 1)
     body = {"group_by": ["carrier"]}
     value_filter = _filter(("bus", "in", ["SA"]))
 
@@ -1374,7 +1374,7 @@ def test_a_filter_brings_a_formula_under_the_cell_limit(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+    monkeypatch.setattr(grouped_values, "MAX_EXPRESSION_CELLS", 4 + 4 * 4 - 1)
     value_filter = _filter(("carrier", "in", ["wind"]))
 
     # Act

@@ -16,6 +16,11 @@ export type StoredFigure = {
 	rows: FigureRow[] | null;
 	/** What the stored row cap dropped, or null where it dropped none. */
 	otherRows: OtherRows | null;
+	/**
+	 * Whether the write held no reader for a series or a measure the figure names, so the
+	 * filling job still answers it. False for a figure no later pass changes.
+	 */
+	isFillable: boolean;
 };
 
 /** One row of a grouped figure. A key of null is a group the key read nothing for. */
@@ -38,10 +43,6 @@ export function findStoredFigure(
 	if (parsed === null || parsed.hash !== figure.hash) return null;
 	const { hash: _hash, ...stored } = parsed;
 	return stored;
-}
-
-export function readFigureNumber(stored: StoredFigure): number | null {
-	return stored.heldCells === 0 ? null : stored.value;
 }
 
 type Parsed = StoredFigure & { hash: string };
@@ -91,6 +92,7 @@ function parse(held: string, figure: FigureDescription): Parsed | null {
 		hash,
 		rows: held_rows,
 		other_rows,
+		fillable,
 	} = parsed as Record<string, unknown>;
 	if (typeof hash !== "string" || !Number.isInteger(heldCells)) return null;
 	if (value !== null && !isNumber(value)) return null;
@@ -109,5 +111,6 @@ function parse(held: string, figure: FigureDescription): Parsed | null {
 		hash,
 		rows,
 		otherRows,
+		isFillable: fillable === true,
 	};
 }

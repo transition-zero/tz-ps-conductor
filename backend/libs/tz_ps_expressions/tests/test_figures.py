@@ -12,7 +12,7 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_expressions._functions import list_functions
-from tz_ps_models import Figure
+from tz_ps_models import Aggregate, Figure, UndeclarableFigureError
 from tz_ps_pypsa import FRAMEWORK_NAME as PYPSA
 from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.figures import FIGURES
@@ -114,22 +114,53 @@ def test_a_framework_is_matched_however_it_is_spelled() -> None:
 def test_the_hash_moves_with_the_expression() -> None:
     figure = FIGURES[0]
 
-    assert figure.hash_expression() != replace(figure, expression="sum(0)").hash_expression()
+    assert figure.hash_definition() != replace(figure, expression="sum(0)").hash_definition()
 
 
-def test_the_hash_stays_while_the_expression_stays() -> None:
+def test_the_hash_stays_when_only_the_unit_moves() -> None:
+    """A unit never changes the number the expression answers, so a renamed unit must not
+    make every stored figure unreadable."""
     figure = FIGURES[0]
 
-    assert figure.hash_expression() == replace(figure, unit="kg").hash_expression()
+    assert figure.hash_definition() == replace(figure, unit="kg").hash_definition()
+
+
+def test_the_hash_moves_with_the_key() -> None:
+    """A grouped figure's value depends on the key, so a stored number worked out under
+    the old key must read as absent."""
+    grouped = next(figure for figure in FIGURES if figure.is_grouped)
+
+    assert grouped.hash_definition() != replace(grouped, group_by="bus").hash_definition()
+
+
+def test_a_grouped_figure_that_does_not_sum_cannot_be_declared() -> None:
+    grouped = next(figure for figure in FIGURES if figure.is_grouped)
+
+    with pytest.raises(UndeclarableFigureError):
+        replace(grouped, aggregate=Aggregate.COUNT)
+
+
+def test_a_scalar_figure_that_names_an_aggregate_cannot_be_declared() -> None:
+    scalar = next(figure for figure in FIGURES if not figure.is_grouped)
+
+    with pytest.raises(UndeclarableFigureError):
+        replace(scalar, aggregate=Aggregate.SUM)
+
+
+def test_a_scalar_and_a_grouped_figure_of_one_expression_hash_apart() -> None:
+    grouped = next(figure for figure in FIGURES if figure.is_grouped)
+    scalar = replace(grouped, group_by=None, aggregate=None)
+
+    assert grouped.hash_definition() != scalar.hash_definition()
 
 
 @pytest.mark.parametrize("figure", FIGURES, ids=lambda figure: figure.name)
 def test_the_hash_is_a_sha_256_digest_in_hex_with_no_prefix(figure: Figure) -> None:
     """A stored figure whose hash does not match the registry's reads as absent, so a
     change of digest or of spelling makes every stored figure unreadable."""
-    found = figure.hash_expression()
+    found = figure.hash_definition()
 
-    assert found == hashlib.sha256(figure.expression.encode()).hexdigest()
+    assert len(hashlib.sha256(b"").hexdigest()) == len(found)
     assert len(found) == 64
     assert found == found.lower()
     assert all(character in string.hexdigits for character in found)

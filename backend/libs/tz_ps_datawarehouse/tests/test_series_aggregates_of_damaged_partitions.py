@@ -17,6 +17,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     IncompleteSeriesError,
     StoredSeries,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import _series_aggregates
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
     StoredAggregates,
     read_selected_aggregates,
@@ -93,6 +94,30 @@ def test_a_partition_shorter_than_the_document_says_is_refused(tmp_path: Path) -
 def test_a_partition_whose_values_are_all_null_is_refused(tmp_path: Path) -> None:
     with pytest.raises(IncompleteSeriesError, match="north"):
         _read(tmp_path, [(0, "NULL"), (1, "NULL")], 2)
+
+
+class TestAWriteThatCannotStoreItsAggregates:
+    """The file is best effort: it groups every value of the version, so a large one can
+    outgrow the memory limit, and no reader needs it."""
+
+    def test_a_refused_write_leaves_no_file_and_does_not_raise(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        stored = _write_sound_partition(tmp_path)
+        aggregates_file = tmp_path / "aggregates.parquet"
+
+        def refuse(limits: DuckdbLimits) -> Any:
+            raise duckdb.OutOfMemoryException("the write outgrew its memory limit")
+
+        monkeypatch.setattr(_series_aggregates, "_open_connection", refuse)
+
+        # Act
+        written = write_stored_aggregates(stored, aggregates_file, stored.limits)
+
+        # Assert
+        assert written is False
+        assert not aggregates_file.exists()
 
 
 class TestAVersionThatStoredItsAggregates:

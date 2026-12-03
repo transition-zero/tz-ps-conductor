@@ -21,7 +21,6 @@ from tz_ps_expressions import (
     list_framework_figures,
     parse_derived_value,
 )
-from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -45,6 +44,13 @@ from tz_ps_pypsa import PyPSAFramework
 
 from tz_ps_conductor.expression_checks import list_derived_value_problems
 from tz_ps_conductor.network import Network
+
+
+def _declare(monkeypatch: pytest.MonkeyPatch, *held: Figure) -> None:
+    """What the framework declares while a test runs. A figure is declared on the
+    framework, so the patch goes on the class every lookup reads."""
+    monkeypatch.setattr(PyPSAFramework, "figures", property(lambda _: tuple(held)))
+
 
 _TIMESTEPS = ("t0", "t1")
 _GENERATOR_NAME = "ccgt"
@@ -334,7 +340,7 @@ def test_a_grouped_figure_keeps_the_largest_rows_and_sums_the_rest(
     # Arrange
     carriers = MAX_FIGURE_ROWS + 6
     network = _build_network_with_a_carrier_for_each_generator(carriers)
-    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+    _declare(monkeypatch, BY_CARRIER)
 
     # Act
     stored = find_stored_figure(
@@ -368,7 +374,7 @@ def test_a_grouped_figure_leaves_out_a_capacity_no_stored_figure_holds(
     network.add_component("Carrier", "wind")
     network.add_component("Generator", "wind1", bus="b0", carrier="wind", p_nom=40.0)
     network.add_component("Generator", "wind2", bus="b0", carrier="wind", p_nom=float("inf"))
-    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+    _declare(monkeypatch, BY_CARRIER)
 
     # Act
     stored = find_stored_figure(
@@ -394,7 +400,7 @@ def test_a_grouped_figure_coalesces_the_components_that_share_a_key(
     # Arrange
     network = _build_pypsa_network()
     network.add_component("Generator", "ccgt2", bus="b0", carrier="gas", p_nom=25.0)
-    monkeypatch.setattr(figures_registry, "FIGURES", (BY_CARRIER,))
+    _declare(monkeypatch, BY_CARRIER)
 
     # Act
     stored = find_stored_figure(
@@ -419,7 +425,7 @@ def test_a_grouped_figure_over_nothing_answers_an_empty_sum_not_a_refusal(
     of the figure's component type answers the first, so a reader says which it is."""
     # Arrange
     network = _build_pypsa_network()
-    monkeypatch.setattr(figures_registry, "FIGURES", (BY_STORAGE,))
+    _declare(monkeypatch, BY_STORAGE)
 
     # Act
     stored = find_stored_figure(

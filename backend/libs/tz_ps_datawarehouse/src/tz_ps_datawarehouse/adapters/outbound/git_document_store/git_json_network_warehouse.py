@@ -211,6 +211,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     VersionContent,
     build_network_as_written,
+    build_whole_network_to_write,
     list_selected_versions,
     validate_network_name,
     validate_update_arguments,
@@ -1322,7 +1323,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         content = write_request.content
         network = write_request.whole_network
         if network is not None:
-            written = build_network_as_written(write_request.key, network, write_request.status)
+            written = build_whole_network_to_write(write_request.key, network, write_request.status)
             return written.serialize_with_series_lengths()
         parent = self._read_document_at_commit(name_segment, parent_sha)
         if isinstance(content, SolveResult) and content.handover is not None:
@@ -1503,9 +1504,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         if mirrored is None:
             return None
         selected = select(mirrored.document)
+        stored_aggregates = StoredAggregates.read(
+            selected, mirrored.aggregates, aggregates, self._limits
+        )
         return find_the_mirrors_answer(
             mirrored,
-            lambda stored: read_selected_aggregates(selected, stored, aggregates, self._limits),
+            lambda stored: read_selected_aggregates(
+                selected, stored, aggregates, self._limits, stored_aggregates
+            ),
         )
 
     def _read_the_committed_aggregates(

@@ -4,20 +4,33 @@ alone can answer neither, so a caller asks these before it reads."""
 
 from __future__ import annotations
 
+from itertools import chain
+
 from tz_ps_models.expressions import Quantity
 from tz_ps_models.framework import Framework
 
-from tz_ps_expressions._checks import find_declared
+from tz_ps_expressions._checks import (
+    find_declared,
+    is_measure,
+    iterate_built_in_expansions,
+    iterate_formula_references,
+)
 from tz_ps_expressions._tree import Expression, iterate_calls, iterate_references
 from tz_ps_expressions.evaluation import ValueSource, find_attribute_facts
 
 
 def has_a_series_read(expression: Expression, source: ValueSource) -> bool:
-    """Whether any quantity it names varies over time, which a version keeps apart from
-    its document once the series is long enough."""
+    """Whether any quantity it reads varies over time, which a version keeps apart from
+    its document once the series is long enough. A quantity the formula of a built-in
+    names counts: ``curtailment`` reads ``p_max_pu`` and ``p``, which no caller sees in
+    the expression itself."""
+    written = iterate_references(expression)
+    through_a_formula = (
+        reference for _, reference in iterate_formula_references(expression, source.framework)
+    )
     return any(
         isinstance(reference, Quantity) and is_over_time(reference, source)
-        for reference in iterate_references(expression)
+        for reference in chain(written, through_a_formula)
     )
 
 
@@ -33,12 +46,19 @@ def has_a_measure_read(expression: Expression, framework: Framework) -> bool:
 
 
 def list_measure_reads(expression: Expression, framework: Framework) -> frozenset[str]:
-    """Each measure it calls by name. A built-in is left out: a solver records the measures
-    it computed, never the built-ins an engine works out from them."""
+    """Each measure it reads by name, through the formula of a built-in as well as through
+    a call written in the expression. A built-in's own name is left out: a solver records
+    the measures it computed, never the built-ins an engine works out from them, so a set
+    holding one would refuse a figure whose measures the run did compute."""
+    expanded = (
+        call
+        for _, expansion in iterate_built_in_expansions(expression, framework)
+        for call in iterate_calls(expansion)
+    )
     return frozenset(
         call.function
-        for call in iterate_calls(expression)
-        if find_declared(framework, call.function) is not None
+        for call in chain(iterate_calls(expression), expanded)
+        if is_measure(framework, call.function)
     )
 
 

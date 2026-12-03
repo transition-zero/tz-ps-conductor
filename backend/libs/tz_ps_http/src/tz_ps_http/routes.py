@@ -3795,7 +3795,7 @@ def _build_figure_description(figure: Figure, framework: Framework) -> schemas.F
         is_result_figure=figure.is_result_figure,
         group_by=figure.group_by,
         aggregate=figure.aggregate,
-        hash=figure.hash_expression(),
+        hash=figure.hash_definition(),
         component_tokens=_list_component_tokens(figure, framework),
     )
 

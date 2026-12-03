@@ -19,7 +19,7 @@ _FIGURES_URL = "/api/frameworks/pypsa/figures"
 def _hash_of(name: str) -> str:
     figure = PyPSAFramework().find_figure(name)
     assert figure is not None
-    return figure.hash_expression()
+    return figure.hash_definition()
 
 
 def _read_figures(client: httpx.Client, framework: str) -> httpx.Response:

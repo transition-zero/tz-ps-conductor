@@ -12,9 +12,6 @@ from typing import Any
 
 import numpy as np
 import pytest
-
-# Registers the framework the components and the expressions below need.
-import tz_ps_pypsa  # noqa: F401
 from tz_ps_datawarehouse import (
     ComponentsChange,
     DerivedValuesChange,
@@ -35,7 +32,6 @@ from tz_ps_expressions import (
     stored_figures,
     version_values,
 )
-from tz_ps_expressions import figures as figures_registry
 from tz_ps_models import (
     Aggregate,
     ComponentKey,
@@ -54,6 +50,9 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells
 from tz_ps_ports import StoredObject
+
+# Registers the framework the components and the expressions below need.
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.series_parquet import write_series_parquet
 
@@ -99,12 +98,12 @@ DECLARED = (CAPACITY, DISPATCH, AVAILABILITY)
 
 @pytest.fixture(autouse=True)
 def declare(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """What the framework provides while a test runs, the three above by default.
-    `list_framework_figures` reads `FIGURES` at each call, so one patch reaches every
-    caller."""
+    """What the framework declares while a test runs, the three above by default. A
+    figure is declared on the framework, so the patch goes on the class every lookup
+    reads."""
 
     def declare(*held: Figure) -> None:
-        monkeypatch.setattr(figures_registry, "FIGURES", tuple(held))
+        monkeypatch.setattr(PyPSAFramework, "figures", property(lambda _: tuple(held)))
 
     declare(*DECLARED)
     return declare
@@ -191,8 +190,8 @@ class TestTheWriteThatStoresAFigure:
         stored = _read_figures(warehouse)
 
         # Assert
-        assert stored["capacity"]["hash"] == CAPACITY.hash_expression()
-        assert stored["dispatch"]["hash"] == DISPATCH.hash_expression()
+        assert stored["capacity"]["hash"] == CAPACITY.hash_definition()
+        assert stored["dispatch"]["hash"] == DISPATCH.hash_definition()
 
     def test_the_held_cell_count_is_the_grid_the_reduction_read(
         self, warehouse: NetworkWarehouse, count: int
@@ -288,7 +287,7 @@ class TestTheWriteThatStoresAFigure:
         assert stored["capacity"] == {
             "value": None,
             "held_cells": 0,
-            "hash": CAPACITY.hash_expression(),
+            "hash": CAPACITY.hash_definition(),
             "rows": None,
         }
 
@@ -375,7 +374,7 @@ class TestTheWriteThatStoresAFigure:
         assert _read_figures(warehouse)["capacity"] == {
             "value": None,
             "held_cells": 0,
-            "hash": CAPACITY.hash_expression(),
+            "hash": CAPACITY.hash_definition(),
             "rows": None,
         }
 
@@ -569,7 +568,7 @@ class TestTheFiguresAFillingJobWrites:
     ) -> None:
         # Arrange
         version = warehouse.get_record(KEY).version.version_id
-        filled = StoredFigure(42.0, 7, CAPACITY.hash_expression()).serialize()
+        filled = StoredFigure(42.0, 7, CAPACITY.hash_definition()).serialize()
 
         # Act
         warehouse.write_figures(KEY, {build_figure_key("capacity"): filled}, version_id=version)
@@ -578,7 +577,7 @@ class TestTheFiguresAFillingJobWrites:
         assert _read_figures(warehouse)["capacity"] == {
             "value": 42.0,
             "held_cells": 7,
-            "hash": CAPACITY.hash_expression(),
+            "hash": CAPACITY.hash_definition(),
             "rows": None,
         }
         assert (

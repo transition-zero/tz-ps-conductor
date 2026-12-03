@@ -279,13 +279,6 @@ const PYPSA: readonly Preset[] = [
 	},
 ];
 
-/** A figure whose name is missing here draws no tile. */
-export const FIGURE_LABELS: ReadonlyMap<string, MessageDescriptor> = new Map([
-	["co2_emissions", msg`CO₂`],
-	["curtailment", msg`Curtailment`],
-	["peak_line_loading", msg`Peak line loading`],
-]);
-
 // The words of the preset formulas the app names itself, by formula id.
 export const FORMULA_NAMES: ReadonlyMap<string, MessageDescriptor> = new Map([
 	["calculated:emissions", msg`Emissions`],

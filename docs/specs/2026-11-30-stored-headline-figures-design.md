@@ -18,12 +18,16 @@ starting a calculation.
   - a **result figure**, worked out when a run's version is written;
   - one hook on the warehouse's write methods that both kinds reach;
   - where a figure is stored, and how a version written before the figure existed gains it;
-  - the readers: the four tiles on the Visualisation tab, and the installed capacity on
-    the Network overview.
+  - **the stored series aggregates,** one small parquet beside the version holding each
+    series' length and its aggregates, which decision 32 settles;
+  - the reader: the installed capacity on the Network overview. #2982 removed the
+    Visualisation tiles, and this work does not bring them back; "The readers" says what
+    that leaves.
 - **Out:**
   - **a per-component figure, and the Map's read.** Decision 11 of the epic is open, and
     the epic records that its one reader may be removed. The section "What this leaves to
-    later" sizes it;
+    later" sizes it. The stored aggregates file above is the write side of it; filling one
+    for a version written before this work is still out;
   - **figures a user defines.** Every figure here is declared in code;
   - **a change to the expression language's syntax or meaning;**
   - **the `values:query` route,** which the charts keep using as they do today;
@@ -122,11 +126,15 @@ A figure the write refused for its size stores `value: null` and `held_cells: 0`
 hash. That is the "not worked out" marker of decision 10: the hash says which definition
 was refused, so the filling job knows the figure is still wanted.
 
-### 13. The hash is the SHA-256 of the expression text, in hex
+### 13. The hash is the SHA-256 of the figure's definition, in hex
 
 No prefix, and not truncated. The repository has one hash convention already, the
 workflow code hash, which is "the SHA-256 of the generated text, in hex, with no `sha256:`
-prefix". A figure takes the same. `Figure.hash_expression()` is the one implementation.
+prefix". A figure takes the same. `Figure.hash_definition()` is the one implementation.
+
+It digests the expression, and for a grouped figure the key and the reduction too, because
+the stored value depends on all three. `unit` is left out: it never changes a value, so a
+reworded unit must not make every stored figure unreadable.
 
 A stored figure whose hash does not match the registry's reads as absent. A release that
 reworded nothing therefore works no figure out again.
@@ -265,16 +273,21 @@ the figure's total stays exact whatever the cap drops.
 
 `MAX_FIGURE_ROWS` names the number, beside the figure type.
 
-### 19. The registry lives in `tz_ps_expressions.figures`
+### 19. A framework declares its own figures, as it declares its own measures
 
 The hook sits in the warehouse's write methods, so the registry must sit at or below
-`tz_ps_datawarehouse`. `tz_ps_expressions` already holds the framework-keyed vocabulary of
-the language, in `measures.py`, with the same shape: a frozen dataclass for each declared
-thing, a tuple of them, `find_x(name)` and `list_framework_x(framework)`. A figure takes
-that shape.
+`tz_ps_datawarehouse`. #2920 moved the measures out of `tz_ps_expressions` and onto the
+framework: `Framework.measures` and `Framework.find_measure`, with each framework package
+declaring its own. A figure takes that same shape, so the two vocabularies are read one
+way: `Framework.figures` and `Framework.find_figure`, with `tz_ps_pypsa.figures.FIGURES`
+holding what PyPSA declares.
 
-`tz_ps_models` would be lower still, but a figure is an expression before it is a domain
-object, and nothing below `tz_ps_expressions` can parse one.
+The `Figure` type therefore lives in `tz_ps_models`, not in `tz_ps_expressions`: an
+import-linter contract forbids a framework package from importing `tz_ps_expressions`, so
+the type a framework declares must sit below it. What needs the parser stays in
+`tz_ps_expressions.figures`: `list_framework_figures(framework)`, which reads
+`Framework.figures` by name, and `list_figure_component_types(figure)`, which parses the
+expression for the component types it names.
 
 ### 20. `VersionValues` moves below the warehouse, rather than a second copy in it
 
@@ -401,17 +414,22 @@ true zero.
 
 ## The figure registry
 
+`Figure` is declared in `tz_ps_models`, and each framework answers its own under
+`Framework.figures`.
+
 ```python
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Figure:
     name: str
     expression: str
     unit: str
-    frameworks: frozenset[str]
     is_result_figure: bool
     group_by: str | None = None
     aggregate: Aggregate | None = None
 ```
+
+It carries no framework name: the framework that declares it is the framework it is
+declared for.
 
 `name` names the stored value and reaches a client, so it is a contract: a change to it
 makes every stored figure of the old name unreadable, and the filling job writes the new
@@ -424,6 +442,12 @@ measure's is not; a client scales it for display, so the peak line loading figur
 `group_by` is the one key a grouped figure groups by, and `aggregate` is how it reduces
 each group. Both are None for a scalar figure, whose own expression reduces its cells.
 Decision 17 says why a grouped figure cannot reduce its own.
+
+`aggregate` must be `Aggregate.SUM`, and `Figure` refuses any other with
+`UndeclarableFigureError`. The stored rows, the total of the rows the row cap of decision
+18 drops, and the answer over no rows are all written as sums, so another reduction would
+store a wrong number under them. A figure that needs another reduction makes all three
+read the aggregate first.
 
 The figures PyPSA provides:
 
@@ -637,12 +661,30 @@ again.
 
 ## The readers
 
-**The four tiles on the Visualisation tab** read `network.metadata`, which every route that
-answers a network already carries, and the figure list from the framework read of decision
-14. A tile starts no calculation, so it leaves the client queue and never meets the cell
-limit or the evaluation lock. A tile with no stored figure shows a dash and a reason, and
-the reason says that the figure is not worked out yet, never that the network holds no
-data.
+**The Network overview's installed capacity** adds the two grouped figures of decision 17
+by carrier, and reads no components. It keeps the carrier colours it reads from the carrier
+components, which is a small read it needs for the colours whatever the numbers come from.
+It reads `network.metadata`, which every route that answers a network already carries, and
+the figure list from the framework read of decision 14. It starts no calculation, so it
+leaves the client queue and never meets the cell limit or the evaluation lock.
+
+The bar draws a carrier whose capacity is above zero, and the headline beside the title is
+each stored figure's own value, which sums every cell the write read. The two can differ:
+a storage unit of -20 MW beside a 100 MW generator draws a 100 MW bar under an 80 MW
+headline.
+
+**The three result figures have no reader.** #2982 removed the CO₂, curtailment and peak
+line loading tiles from the Visualisation run summary, which now shows the objective
+alone, and this work does not bring them back. Each is still worked out and stored by the
+write of a solved version, so a reader costs the client nothing when it arrives. Whether
+they should go on being worked out with no reader is a question for the owner, raised on
+the epic.
+
+The paragraphs below are what the tiles were to draw, kept because a reader of these
+figures starts from them.
+
+**A tile with no stored figure** shows a dash and a reason, and the reason says that the
+figure is not worked out yet, never that the network holds no data.
 
 **Peak line loading draws no tile when the network holds no Line components.** The
 component counts the network body already carries say whether to draw it.
@@ -654,16 +696,27 @@ shows that sentence as the reason. A user reading it learns nothing, because the
 holds no lines and the sentence talks about rows of a constraint. The PyPSA network of
 `tz_ps_testing.three_node` is such a network: it models transmission as Links.
 
-**The Network overview's installed capacity** adds the two grouped figures of decision 17
-by carrier, and reads no components. It keeps the carrier colours it reads from the carrier
-components, which is a small read it needs for the colours whatever the numbers come from.
-
 ## Changes by package
+
+### `tz_ps_models`
+
+`figures.py`: the `Figure` type and `MAX_FIGURE_ROWS`. It sits here, not in
+`tz_ps_expressions`, because a framework package declares its figures and may not import
+`tz_ps_expressions`.
+
+`framework.py`: `Framework.figures` and `Framework.find_figure`, beside `measures` and
+`find_measure`.
+
+`errors.py`: `UndeclarableFigureError`, for a figure this release cannot store.
+
+### `tz_ps_pypsa`
+
+`figures.py`: `FIGURES`, what PyPSA declares, read through `PyPSAFramework.figures`.
 
 ### `tz_ps_expressions`
 
-`figures.py`: the `Figure` type, `FIGURES`, `find_figure`, `list_framework_figures`,
-`MAX_FIGURE_ROWS`.
+`figures.py`: `list_framework_figures(framework)` and `list_figure_component_types(figure)`,
+the two reads that need the parser.
 
 `version_values.py`: the `ValueSource` over a stored version, moved down by decision 20.
 
@@ -941,15 +994,17 @@ states.
   recorded where the built-in is declared, and getting it wrong stores a number worked out
   from a measure that read nothing. The safe answer is the one in place. Size: one field on
   `Measure`, its three built-in declarations and the predicate: about 30 lines.
-- **An empty answer and "not worked out" are stored the same way, for a reduction that
-  marks an empty answer unheld.** `sum` over nothing answers a held zero, which decision 7
-  tells from a true zero by `held_cells`. `max` and `mean` over nothing answer unheld, so
-  the hook stores `{value: null, held_cells: 0}`, which is the marker of decision 10. A
-  version with no lines therefore has its `peak_line_loading` worked out again on every
-  pass of the filling job, and records no failure. Telling the two apart needs a third
-  state in the stored object, which decision 12 settles, so it is the owner's call. The
-  filling job of part 3 is where it is seen. Size: one field on the stored object, its
-  reader on each side, and the job's selection: about 70 lines.
+- **An empty answer and a refusal are stored the same way, for a reduction that marks an
+  empty answer unheld.** `sum` over nothing answers a held zero, which decision 7 tells
+  from a true zero by `held_cells`. `max` and `mean` over nothing answer unheld, so the
+  hook stores `{value: null, held_cells: 0}`, the same shape a refusal takes. The stored
+  object's `fillable` marker tells a write that held no reader from both of these, so the
+  filling job comes back only to the first; it does not tell an empty answer from a
+  refusal. A version with no lines therefore shows the refusal sentence for
+  `peak_line_loading` where "the network holds no values" is the true answer. Telling the
+  two apart needs a fourth state in the stored object, which decision 12 settles, so it is
+  the owner's call. Size: one field on the stored object and its reader on each side,
+  about 40 lines.
 - **The cell cap bounds what a figure's grid holds, not what the read materialises.** A
   timestep slice is counted at its new width while the parent's parquet series is read at
   its full width, and the inline fallback builds an array for each series in the document
@@ -1035,6 +1090,26 @@ states.
   added today has no value on any version stored yesterday.
 - **Raising or removing the cell limit for the charts,** which #2800 would make possible for
   a small answer but does not do.
+- **The filling job holds the one-worker queue for a whole pass.**
+  `write_missing_figures_durably` lists every network and fills them all in one workflow,
+  on `MEASURES_QUEUE_NAME`, which `EXPORT_QUEUE_NAME` shares and which is registered with
+  `worker_concurrency=1`. An export submitted after the job starts waits for the pass. The
+  measures backfill has the same shape, and `backend/CLAUDE.md` sizes the machine's memory
+  from the queues there are, so a queue of its own changes that budget. The fix is bounded
+  batches that free the queue between them, as `MAX_PARTS_PER_SCHEDULED_RUN` does for the
+  scheduled jobs, applied to both jobs together. Size: about 40 lines in `runtime.py` and
+  `executor.py`, plus a test for each job, and it changes what
+  `get_figures_backfill_result` answers, so it needs the owner.
+- **Every document read of the git backend starts a `git rev-parse`.**
+  `read_document_with_added_figures` resolves the version's figures ref after the cached
+  document read, plus a `cat-file` where the version has one, so a cache hit that started
+  no process now starts one. That costs most on the Windows desktop build. `CachedReads`
+  cannot hold it: its docstring forbids caching a read that resolves a ref, because
+  another process moves this one when the filling job writes. The two answers are a cache
+  cleared by `write_figures` that a second process's job would not reach, and one
+  `for-each-ref` per read in place of the `rev-parse`. Which to take is the owner's, since
+  the first trades staleness for speed. Size: about 50 lines in `_git.py` and
+  `git_json_network_warehouse.py`, plus a timing test.
 - **A migration writes no stored aggregates file.** `_git._migrate_network_file` commits
   through `_commit_network`, which calls `write_network_tree` with no `aggregates`
   argument, so the version it writes carries the partitions but no sidecar. The read of
@@ -1045,6 +1120,14 @@ states.
 - **The git mirror's republication works the aggregates out again** rather than carrying
   the file the previous commit held. The numbers are the same either way. Size: about 20
   lines in `_json_mirror.py` and its test.
+- **The cost the stored aggregates write adds is not measured.** Every write that
+  produces partitions now groups every value of the version to write the file, and every
+  save now parses the typed model for the figures where only a whole-model write did. Both
+  are bounded in failure, not in cost: the aggregates write is best effort, so a refusal
+  logs and the save goes on, and a figure the parse refuses stores nothing. The numbers
+  that would settle the cost are a one-component edit and a one-series write on the
+  epic's PyPSA-Eur network, about 110 million series values, before and after. No machine
+  here holds that network, so they are not measured.
 - **The stored aggregates file is not reproducible, and nothing may depend on its bytes.**
   DuckDB works each aggregate out from parallel partial aggregates and merges them in a
   free order. Adding floats in another order answers another number in the last bits, so

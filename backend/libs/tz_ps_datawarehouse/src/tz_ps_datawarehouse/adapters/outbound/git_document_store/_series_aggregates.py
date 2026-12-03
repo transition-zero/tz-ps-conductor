@@ -139,16 +139,29 @@ def write_stored_aggregates(
     produced the partitions runs this, so the file and the partitions are one version's
     (#2801, decision 32), and the aggregates read answers 3,000 rows rather than scanning
     26 million values.
+
+    The write is best effort. It groups every value of the version, so a large one can
+    outgrow the memory limit, and no reader needs the file: a version without it reads
+    its partitions, as every version did before decision 32. A failure therefore logs,
+    discards what the statement left behind, and answers False, so the save goes on.
     """
     if not partitions.list_files():
         return False
+    # duckdb is imported here, never at module level: building a warehouse must load no
+    # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
+    import duckdb
     from tz_ps_duckdb_filesystem import PARQUET_COPY_OPTIONS
 
-    with _open_connection(limits) as connection:
-        connection.execute(
-            f"COPY ({_build_stored_aggregates_query(partitions)}) "
-            f"TO {encode_sql_literal(destination.as_posix())} ({PARQUET_COPY_OPTIONS})"
-        )
+    try:
+        with _open_connection(limits) as connection:
+            connection.execute(
+                f"COPY ({_build_stored_aggregates_query(partitions)}) "
+                f"TO {encode_sql_literal(destination.as_posix())} ({PARQUET_COPY_OPTIONS})"
+            )
+    except (duckdb.Error, OSError) as unwritable:
+        logger.warning("the series aggregates of this version are not written: %s", unwritable)
+        destination.unlink(missing_ok=True)
+        return False
     return destination.is_file()
 
 
@@ -164,7 +177,7 @@ def read_stored_aggregates(
     for other partitions than these answers nothing rather than a wrong number.
     """
     # duckdb is imported here, never at module level: building a warehouse must load no
-    # driver, which `tests/test_import_isolation.py` holds.
+    # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
     import duckdb
 
     if aggregates_file is None or not lengths or not aggregates or not aggregates_file.is_file():

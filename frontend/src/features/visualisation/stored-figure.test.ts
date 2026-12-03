@@ -3,10 +3,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
-import {
-	findStoredFigure,
-	readFigureNumber,
-} from "@/features/visualisation/stored-figure";
+import { findStoredFigure } from "@/features/visualisation/stored-figure";
 
 const HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08";
 
@@ -45,6 +42,7 @@ test("a figure under this release's hash reads as the version's own", () => {
 		heldCells: 3,
 		rows: null,
 		otherRows: null,
+		isFillable: false,
 	});
 });
 
@@ -92,7 +90,7 @@ test.each([
 	],
 	[
 		"an infinite value",
-		buildNetwork('{"value":1e400,"held_cells":1,"hash":"' + HASH + '"}'),
+		buildNetwork(`{"value":1e400,"held_cells":1,"hash":"${HASH}"}`),
 	],
 	[
 		"rows that are not a list",
@@ -139,13 +137,23 @@ test("a grouped figure the write refused stays readable, and carries no rows", (
 		heldCells: 0,
 		rows: null,
 		otherRows: null,
+		isFillable: false,
 	});
 });
 
-test("a figure with no held cell holds no number, and a true zero holds zero", () => {
+test("a figure the write could not read reads as one the filling job still answers", () => {
+	const found = findStoredFigure(
+		store({ value: null, held_cells: 0, rows: null, fillable: true }),
+		FIGURE,
+	);
+
+	expect(found?.isFillable).toBe(true);
+});
+
+test("a figure with no held cell carries the count that tells it from a true zero", () => {
 	const empty = findStoredFigure(store({ value: 0, held_cells: 0 }), SCALAR);
 	const zero = findStoredFigure(store({ value: 0, held_cells: 4 }), SCALAR);
 
-	expect(empty && readFigureNumber(empty)).toBeNull();
-	expect(zero && readFigureNumber(zero)).toBe(0);
+	expect(empty?.heldCells).toBe(0);
+	expect(zero?.heldCells).toBe(4);
 });

@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 
+from tz_ps_models.errors import UndeclarableFigureError
 from tz_ps_models.grouped_values import Aggregate
 
 MAX_FIGURE_ROWS = 64
@@ -36,9 +37,28 @@ class Figure:
     aggregate: Aggregate | None = None
     """How a grouped figure reduces each group. None for a scalar figure."""
 
+    def __post_init__(self) -> None:
+        if self.group_by is not None and self.aggregate is not Aggregate.SUM:
+            # The stored rows, the row cap's total and the answer over no rows are all
+            # written as sums; another reduction would store a wrong number under them.
+            raise UndeclarableFigureError(
+                f"figure {self.name!r} groups by {self.group_by!r} under "
+                f"{self.aggregate}, and a grouped figure reduces each group by "
+                f"{Aggregate.SUM}"
+            )
+        if self.group_by is None and self.aggregate is not None:
+            raise UndeclarableFigureError(
+                f"figure {self.name!r} names no key to group by, so it takes no aggregate"
+            )
+
     @property
     def is_grouped(self) -> bool:
         return self.group_by is not None
 
-    def hash_expression(self) -> str:
-        return hashlib.sha256(self.expression.encode()).hexdigest()
+    def hash_definition(self) -> str:
+        """A digest of everything the stored value depends on: the expression, and for a
+        grouped figure the key and the reduction. A stored figure under another digest
+        reads as absent, so a change to the grouping is worked out again rather than
+        serving the old number. ``unit`` is left out: it never changes a value."""
+        grouped = "" if self.group_by is None else f"{self.group_by}\x00{self.aggregate}"
+        return hashlib.sha256(f"{self.expression}\x00{grouped}".encode()).hexdigest()

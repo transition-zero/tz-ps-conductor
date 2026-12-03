@@ -11,6 +11,7 @@ import type {
 import { getGetFrameworkFiguresQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
+import { useRefreshUnfilled } from "@/features/networks/use-refresh-unfilled";
 import { calmColour, cssColour } from "@/features/networks/utils";
 import { tabLinks } from "@/features/shell/tab-links";
 import type {
@@ -126,10 +127,6 @@ export function InstalledCapacity({
 			isApiNotFound(read.error) &&
 			problemOf(read.error)?.type === "/problems/network-not-found",
 	);
-	if (gone) throw notFound();
-	if (!shown) return null;
-
-	const failed = refreshing ? [] : reads.filter((query) => query.isError);
 	const [carriers, declared] = [
 		reads[0]?.data as ComponentPage | undefined,
 		reads[1]?.data as FrameworkFigures | undefined,
@@ -142,10 +139,18 @@ export function InstalledCapacity({
 		: [];
 	// Decision 30 of #2801: the three states a reader tells apart. A number from part of
 	// the pair is no headline, so each of these hides the total as well as saying why.
-	const unfilled = loaded && stored.some((figure) => figure === null);
 	const held = stored.filter(
 		(figure): figure is StoredFigure => figure !== null,
 	);
+	const unfilled =
+		loaded &&
+		(stored.some((figure) => figure === null) ||
+			held.some((figure) => figure.isFillable));
+	useRefreshUnfilled(project, name, version, shown && unfilled);
+	if (gone) throw notFound();
+	if (!shown) return null;
+
+	const failed = refreshing ? [] : reads.filter((query) => query.isError);
 	const refused =
 		!unfilled && loaded && held.some((figure) => figure.value === null);
 	// An empty figure keeps the section hidden, as a network with no capacity always has:
@@ -158,9 +163,15 @@ export function InstalledCapacity({
 					carriers.items,
 				)
 			: { parts: [], dropped: { count: 0, value: 0 } };
-	const total =
+	// What the bar draws, which is the denominator of each part's share of it.
+	const drawnMw =
 		parts.reduce((sum, part) => sum + part.mw, 0) + Math.max(dropped.value, 0);
-	if (failed.length === 0 && loaded && !explained && total === 0) return null;
+	// The headline is each figure's own stored value, which sums every cell the write
+	// read, negative ones included. The bar leaves a carrier of zero or less out, so the
+	// two can differ: a storage unit of -20 MW beside a 100 MW generator draws a 100 MW
+	// bar under an 80 MW headline.
+	const total = held.reduce((sum, figure) => sum + (figure.value ?? 0), 0);
+	if (failed.length === 0 && loaded && !explained && drawnMw === 0) return null;
 
 	const power = (mw: number) =>
 		mw >= 1000
@@ -238,7 +249,7 @@ export function InstalledCapacity({
 							key={part.key}
 							title={tip(part)}
 							style={{
-								flexGrow: (part.mw / total) * 100,
+								flexGrow: (part.mw / drawnMw) * 100,
 								backgroundColor: part.colour,
 							}}
 						/>
@@ -272,7 +283,7 @@ export function InstalledCapacity({
 								{power(part.mw)}
 							</span>
 							<span className="w-9 text-end text-muted-foreground tabular-nums">
-								{i18n.number(part.mw / total, {
+								{i18n.number(part.mw / drawnMw, {
 									style: "percent",
 									maximumFractionDigits: 0,
 								})}
@@ -291,7 +302,7 @@ export function InstalledCapacity({
 					<h3 className="text-sm font-semibold text-foreground">
 						{t`Installed capacity`}
 					</h3>
-					{total > 0 && !explained && (
+					{total !== 0 && !explained && (
 						<span className="text-sm text-foreground-secondary tabular-nums">
 							{power(total)}
 						</span>

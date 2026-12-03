@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -282,6 +283,23 @@ def build_network_as_written(
     if status is not None and network.status is not status:
         changed["status"] = status
     return network.model_copy(update=changed) if changed else network
+
+
+def build_whole_network_to_write(
+    key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
+) -> NetworkModel:
+    """``build_network_as_written``, less every figure the caller's copy carries.
+
+    A caller that read a version, changed a value on the model and saved the whole model
+    back would otherwise store the figure of the value it replaced, under the same digest,
+    so the write would keep it rather than work it out again.
+    """
+    written = build_network_as_written(key, network, status)
+    kept = {name: value for name, value in written.metadata.items() if not is_a_figure_key(name)}
+    if len(kept) == len(written.metadata):
+        return written
+    without_figures: NetworkModel = written.model_copy(update={"metadata": kept})
+    return without_figures
 
 
 def list_selected_versions(

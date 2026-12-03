@@ -14,7 +14,12 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from pytest_bdd import given, parsers, then, when
 from tz_ps_datawarehouse import DurableRunStore, StorageConfig, build_solved_network_writer
-from tz_ps_expressions import is_a_figure_key
+from tz_ps_expressions import (
+    build_figure_key,
+    find_stored_figure,
+    is_a_figure_key,
+    list_framework_figures,
+)
 from tz_ps_http.routes import get_runner_dependency
 from tz_ps_models import OBJECTIVE as RUN_OBJECTIVE
 from tz_ps_models import FailureReason, RunInput, RunTarget, SeriesIdentity
@@ -732,13 +737,21 @@ def _(lifecycle_context: LifecycleContext) -> None:
 @then(parsers.parse('the network reports status "{status}" and no metadata from a solve'))
 def _(lifecycle_context: LifecycleContext, status: str) -> None:
     """A write stores each figure it works out under a metadata key of its own, whatever
-    the network's status, so only the keys a solve wrote say whether results are held."""
+    the network's status, so only the keys a solve wrote say whether results are held. A
+    result figure reads what only a solve gives, so this version must hold no number for
+    one; an input figure may hold its own."""
     body = _body(lifecycle_context)
     assert body["status"] == status, body
-    from_a_solve = {
-        name: value for name, value in body["metadata"].items() if not is_a_figure_key(name)
-    }
+    metadata = body["metadata"]
+    from_a_solve = {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
     assert from_a_solve == {}, body
+    for figure in list_framework_figures(body["framework"]):
+        if not figure.is_result_figure:
+            continue
+        held = find_stored_figure(
+            metadata.get(build_figure_key(figure.name), ""), is_grouped=figure.is_grouped
+        )
+        assert held is None or held.value is None, (figure.name, metadata)
 
 
 @when(parsers.parse('the versions of network "{network}" of "{project}" are listed'))

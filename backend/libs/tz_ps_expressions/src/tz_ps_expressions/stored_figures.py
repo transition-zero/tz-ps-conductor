@@ -8,6 +8,7 @@ import logging
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
+from enum import StrEnum
 from math import isfinite
 from typing import Any, TypeIs
 
@@ -57,9 +58,10 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
     fails the write.
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
-    which `tests/test_import_isolation.py` holds. An `except` clause reads this only when
-    something raises. This package declares no driver, so a deployment without one still
-    refuses a figure rather than raising while Python resolves that clause.
+    which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds. An `except`
+    clause reads this only when something raises. This package declares no driver, so a
+    deployment without one still refuses a figure rather than raising while Python
+    resolves that clause.
     """
     try:
         import duckdb
@@ -112,13 +114,21 @@ def find_stored_figure(text: str, *, is_grouped: bool = False) -> StoredFigure |
         str(held["hash"]),
         _find_rows(rows),
         _find_other_rows(other_rows),
+        held.get("fillable") is True,
     )
 
 
 def _is_number(held: object) -> TypeIs[float]:
     """A number this release can store and show: JSON holds no infinity, and a bool is an
     int to Python and not a number to the reader on the other side of the wire."""
-    return isinstance(held, (int, float)) and not isinstance(held, bool) and isfinite(held)
+    if not isinstance(held, (int, float)) or isinstance(held, bool):
+        return False
+    try:
+        return isfinite(held)
+    except OverflowError:
+        # JSON carries an integer of any size, and `isfinite` raises on one no double
+        # holds. A read outside the figure guard must answer "nothing stored", not raise.
+        return False
 
 
 @dataclass(frozen=True)
@@ -145,17 +155,22 @@ class StoredFigure:
 
     value: float | None
     held_cells: int
-    expression_hash: str
+    definition_hash: str
     rows: tuple[FigureRow, ...] | None = None
     """None for a scalar figure. A list, not an object: a row's key may be absent, and a
     JSON object's key cannot be null."""
     other_rows: OtherRows | None = None
+    is_fillable: bool = False
+    """Whether a later pass that reads more than this write did would answer it. True only
+    where the write held no reader for a series or a measure the figure names, so the
+    filling job must come back to it; False for a refusal no reader changes, such as an
+    expression the version's own values refuse."""
 
     def serialize(self) -> str:
         held: dict[str, Any] = {
             "value": self.value,
             "held_cells": self.held_cells,
-            "hash": self.expression_hash,
+            "hash": self.definition_hash,
             # Null rather than absent on a scalar figure, as decision 12 of #2801 settles.
             "rows": None
             if self.rows is None
@@ -166,6 +181,10 @@ class StoredFigure:
                 "count": self.other_rows.count,
                 "value": self.other_rows.value,
             }
+        if self.is_fillable:
+            # Absent rather than false, so a figure a write answered keeps the shape every
+            # release before this one wrote.
+            held["fillable"] = True
         return json.dumps(held, allow_nan=False)
 
 
@@ -276,7 +295,7 @@ def build_figure_metadata(
         # decision 24 asks; the rest are marked, or the caller reads this version for ever.
         return {
             build_figure_key(figure.name): StoredFigure(
-                None, 0, figure.hash_expression()
+                None, 0, figure.hash_definition()
             ).serialize()
             for figure in wanted
             if fills_results or not figure.is_result_figure
@@ -306,11 +325,18 @@ def build_figure_metadata(
 
 
 def _holds_figure(document: Mapping[str, Any], figure: Figure) -> bool:
+    """Whether the document already answers the figure, so this write keeps its entry.
+
+    A marker left by a write that could not read the figure's inputs is not an answer: a
+    write that can read them works it out instead of carrying the marker forward.
+    """
     held = (document.get(_METADATA) or {}).get(build_figure_key(figure.name))
     if not isinstance(held, str):
         return False
-    stored = find_stored_figure(held)
-    return stored is not None and stored.expression_hash == figure.hash_expression()
+    stored = find_stored_figure(held, is_grouped=figure.is_grouped)
+    if stored is None or stored.is_fillable:
+        return False
+    return stored.definition_hash == figure.hash_definition()
 
 
 def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArray]:
@@ -319,6 +345,18 @@ def _read_no_series(selection: SeriesSelection) -> dict[SeriesIdentity, FloatArr
 
 def _read_no_run_values(query: RunValuesQuery) -> RunValueTable:
     return RunValueTable("", (), ())
+
+
+class _Unread(StrEnum):
+    """Why a write cannot answer a figure, which decides whether the filling job comes
+    back to it."""
+
+    NO_READER_HERE = "no_reader_here"
+    """This write holds no reader for a series or a measure the figure names. The filling
+    job holds both, so it answers the figure later."""
+    NEVER_COMPUTED = "never_computed"
+    """The run that wrote this version's values computed none of a measure the figure
+    names. No later pass changes that, so the figure stays unanswered."""
 
 
 @dataclass(frozen=True)
@@ -332,17 +370,22 @@ class _FigureSources:
     """The measures the write's run values record as computed, or None where the write
     cannot say. A measure outside the set read nothing."""
 
-    def can_answer(self, expression: Expression, figure: Figure) -> bool:
-        """Whether this write reads everything the figure names. A write that holds the
-        document alone answers a figure over the document alone."""
+    def find_unread(self, expression: Expression, figure: Figure) -> _Unread | None:
+        """What this write cannot read of everything the figure names, or None where it
+        reads it all. A write that holds the document alone answers a figure over the
+        document alone."""
         source = self.solved if figure.is_result_figure else self.without_results
         if not self.has_series and has_a_series_read(expression, source):
-            return False
+            return _Unread.NO_READER_HERE
         if not self.has_measures:
-            return not has_a_measure_read(expression, source.framework)
+            if has_a_measure_read(expression, source.framework):
+                return _Unread.NO_READER_HERE
+            return None
         if self.computed_measures is None:
-            return True
-        return list_measure_reads(expression, source.framework) <= self.computed_measures
+            return None
+        if list_measure_reads(expression, source.framework) <= self.computed_measures:
+            return None
+        return _Unread.NEVER_COMPUTED
 
 
 def _calculate_figure_entry(
@@ -352,17 +395,19 @@ def _calculate_figure_entry(
     timestep_count: int,
     component_counts: Mapping[str, int],
 ) -> StoredFigure:
-    digest = figure.hash_expression()
+    digest = figure.hash_definition()
     source = sources.solved if figure.is_result_figure else sources.without_results
     try:
         expression = parse_derived_value(figure.expression)
-        if not sources.can_answer(expression, figure):
+        unread = sources.find_unread(expression, figure)
+        if unread is not None:
             logger.info(
                 "figure %r reads a series or a measure that this write cannot, so it is not "
-                "worked out",
+                "worked out (%s)",
                 figure.name,
+                unread.value,
             )
-            return StoredFigure(None, 0, digest)
+            return StoredFigure(None, 0, digest, is_fillable=unread is _Unread.NO_READER_HERE)
         count = calculate_cell_count(
             expression, source, timestep_count=timestep_count, component_counts=component_counts
         )

@@ -6,16 +6,15 @@ import json
 from collections.abc import Callable
 
 import pytest
+from tz_ps_expressions import build_figure_key
+from tz_ps_models import Aggregate, Figure, NetworkKey, Parameter, ValueKind
 
 # Discovery is off in the test process, so without this import the framework is registered
 # only if another test imported it first.
-import tz_ps_pypsa  # noqa: F401
-from tz_ps_expressions import build_figure_key
-from tz_ps_expressions import figures as figures_registry
-from tz_ps_models import Aggregate, Figure, NetworkKey, Parameter, ValueKind
+from tz_ps_pypsa import PyPSAFramework
 
 from tz_ps_conductor.dependencies import get_series_staging_space, get_warehouse
-from tz_ps_conductor.figures_backfill import FiguresBackfill, list_missing_figure_names
+from tz_ps_conductor.figures_backfill import FiguresBackfill
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
@@ -50,11 +49,11 @@ SUPPLIED = Figure(
 
 @pytest.fixture()
 def declare(monkeypatch: pytest.MonkeyPatch) -> Callable[..., None]:
-    """What the framework provides while a test runs. `list_framework_figures` reads
-    `FIGURES` at each call, so one patch reaches every caller."""
+    """What the framework declares while a test runs. A figure is declared on the
+    framework, so the patch goes on the class every lookup reads."""
 
     def declare(*held: Figure) -> None:
-        monkeypatch.setattr(figures_registry, "FIGURES", tuple(held))
+        monkeypatch.setattr(PyPSAFramework, "figures", property(lambda _: tuple(held)))
 
     return declare
 
@@ -108,7 +107,7 @@ class TestTheFiguresFillingJob:
         assert _read_figure("capacity") == {
             "value": 70.0,
             "held_cells": 1,
-            "hash": CAPACITY.hash_expression(),
+            "hash": CAPACITY.hash_definition(),
             "rows": None,
         }
 
@@ -127,7 +126,6 @@ class TestTheFiguresFillingJob:
         # Assert
         assert (written.figure_count, written.failure) == (1, None)
         assert _read_figure("dispatched") is None
-        assert list_missing_figure_names(get_warehouse().networks.get_record(KEY)) == []
         assert backfill.list_networks_missing_figures() == []
 
     def test_a_figure_over_a_measure_the_version_holds_none_of_is_not_a_zero(
@@ -146,7 +144,7 @@ class TestTheFiguresFillingJob:
         assert _read_figure("supplied") == {
             "value": None,
             "held_cells": 0,
-            "hash": SUPPLIED.hash_expression(),
+            "hash": SUPPLIED.hash_definition(),
             "rows": None,
         }
 
@@ -165,7 +163,7 @@ class TestTheFiguresFillingJob:
         assert _read_figure("capacity_by_carrier") == {
             "value": 70.0,
             "held_cells": 1,
-            "hash": BY_CARRIER.hash_expression(),
+            "hash": BY_CARRIER.hash_definition(),
             "rows": [{"key": None, "value": 70.0}],
         }
 
@@ -212,7 +210,7 @@ class TestTheFiguresFillingJob:
         assert _read_figure("refused") == {
             "value": None,
             "held_cells": 0,
-            "hash": REFUSED.hash_expression(),
+            "hash": REFUSED.hash_definition(),
             "rows": None,
         }
         assert backfill.list_networks_missing_figures() == []
@@ -239,21 +237,42 @@ class TestTheFiguresFillingJob:
         assert _read_figure("capacity") == {
             "value": 140.0,
             "held_cells": 1,
-            "hash": moved.hash_expression(),
+            "hash": moved.hash_definition(),
             "rows": None,
         }
 
-    def test_the_status_read_names_each_figure_a_version_is_still_to_gain(
+    def test_a_version_a_write_could_not_read_is_filled_rather_than_left_alone(
         self, declare: Callable[..., None]
     ) -> None:
+        """A write that held no series reader stores a marker rather than a number. The
+        job holds the reader, so it must work the figure out instead of reading the marker
+        as an answer."""
         # Arrange
         declare(CAPACITY)
+        marker = json.dumps(
+            {
+                "value": None,
+                "held_cells": 0,
+                "hash": CAPACITY.hash_definition(),
+                "rows": None,
+                "fillable": True,
+            }
+        )
+        networks = get_warehouse().networks
+        version = networks.get_record(KEY).version.version_id
+        networks.write_figures(KEY, {build_figure_key("capacity"): marker}, version_id=version)
 
         # Act
-        missing = list_missing_figure_names(get_warehouse().networks.get_record(KEY))
+        written = _build_backfill().write_missing_figures(KEY.project, KEY.name)
 
         # Assert
-        assert missing == ["capacity"]
+        assert written.figure_count == 1
+        assert _read_figure("capacity") == {
+            "value": 70.0,
+            "held_cells": 1,
+            "hash": CAPACITY.hash_definition(),
+            "rows": None,
+        }
 
     def test_a_network_it_cannot_read_does_not_stop_the_job(
         self, declare: Callable[..., None], monkeypatch: pytest.MonkeyPatch

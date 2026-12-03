@@ -180,8 +180,14 @@ class VersionValues:
             group = by_key.get(key)
             if group is None:
                 continue
-            values[row] = group.total if group.values is None else group.values
-            is_held[row] = True
+            if group.values is None:
+                values[row] = group.total
+                is_held[row] = True
+            else:
+                # A timestep no component of the group holds a row for reads None, which
+                # numpy stores as NaN. Holding it would count a cell the run never wrote.
+                values[row] = group.values
+                is_held[row] = [value is not None for value in group.values]
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 

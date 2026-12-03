@@ -155,14 +155,26 @@ class FiguresBackfill:
         return [version.version_id for version in self._networks.list_versions(key)]
 
     def _is_missing_any(self, key: NetworkKey) -> bool:
-        """False for a network no read can reach, which the job cannot fill either."""
+        """False for a network no read can reach, which the job cannot fill either. One
+        version the read refuses must not hide the figures another version is missing, so
+        each version is read on its own."""
         try:
-            return any(
-                _list_missing_figures(self._networks.get_record(key, version_id=version))
-                for version in self._list_versions(key)
-            )
+            versions = self._list_versions(key)
         except Exception:
-            logger.warning("could not read which figures network %r holds", key.name, exc_info=True)
+            logger.warning("could not list the versions of network %r", key.name, exc_info=True)
+            return False
+        return any(self._is_missing_in(key, version) for version in versions)
+
+    def _is_missing_in(self, key: NetworkKey, version: VersionId) -> bool:
+        try:
+            return bool(_list_missing_figures(self._networks.get_record(key, version_id=version)))
+        except Exception:
+            logger.warning(
+                "could not read which figures version %s of network %r holds",
+                version,
+                key.name,
+                exc_info=True,
+            )
             return False
 
 
@@ -183,13 +195,11 @@ def _list_missing_figures(record: NetworkRecord) -> list[Figure]:
 
 
 def _is_missing(held: MetadataValue | None, figure: Figure) -> bool:
+    """A marker a write left because it held no reader for the figure's inputs counts as
+    missing: this job holds both readers, so it is the pass that answers it."""
     if not isinstance(held, str):
         return True
     stored = find_stored_figure(held, is_grouped=figure.is_grouped)
-    return stored is None or stored.expression_hash != figure.hash_expression()
-
-
-def list_missing_figure_names(record: NetworkRecord) -> list[str]:
-    """The name of each figure the version is still to gain, for a reader that shows a
-    dash and a reason until the job reaches it."""
-    return [figure.name for figure in _list_missing_figures(record)]
+    if stored is None or stored.is_fillable:
+        return True
+    return stored.definition_hash != figure.hash_definition()

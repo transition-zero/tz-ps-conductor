@@ -213,6 +213,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     VersionContent,
     build_network_as_written,
+    build_whole_network_to_write,
     list_selected_versions,
     validate_network_name,
     validate_update_arguments,
@@ -757,7 +758,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         other forms read the parent document and never make one."""
         network = new.whole_network
         if network is not None:
-            written = build_network_as_written(new.key, network, new.status)
+            written = build_whole_network_to_write(new.key, network, new.status)
             return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content

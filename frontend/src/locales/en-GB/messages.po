@@ -2960,10 +2960,6 @@ msgstr "Close the solver logs"
 msgid "Close toast"
 msgstr "Close toast"
 
-#: src/features/visualisation/constants.ts
-msgid "CO₂"
-msgstr "CO₂"
-
 #: src/features/visualisation/customise.tsx
 msgid "Colour by"
 msgstr "Colour by"
@@ -3616,7 +3612,6 @@ msgid "Current version"
 msgstr "Current version"
 
 #: src/features/components/use-statistic-fields.ts
-#: src/features/visualisation/constants.ts
 msgid "Curtailment"
 msgstr "Curtailment"
 
@@ -6592,10 +6587,6 @@ msgstr "Paste"
 #: src/features/series/series-hover-card.tsx
 msgid "Peak"
 msgstr "Peak"
-
-#: src/features/visualisation/constants.ts
-msgid "Peak line loading"
-msgstr "Peak line loading"
 
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
