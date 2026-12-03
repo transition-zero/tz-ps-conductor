@@ -341,7 +341,7 @@ def _record_the_save_of_a_step(
 
 
 async def _solve_unless_cancelled(run: SolveRun, current: CurrentStep) -> None:
-    """Waits for the network run, and stops it when the workflow run is cancelled, so a
+    """Waits for the network run, and cancels it when the workflow run is cancelled, so a
     cancel does not wait out a long solve (decision 6 of #1439)."""
     solving = asyncio.ensure_future(_run_to_its_end(run))
     try:

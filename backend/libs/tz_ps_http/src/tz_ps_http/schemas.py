@@ -915,6 +915,7 @@ class Capabilities(BaseModel):
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 

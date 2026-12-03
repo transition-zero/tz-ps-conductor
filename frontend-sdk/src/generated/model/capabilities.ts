@@ -65,6 +65,8 @@ export interface Capabilities {
   run_measures: Capability;
   /** Which network file formats the server can import or export. A format comes from an installed file package, so a server without that package does not list it. */
   network_files: NetworkFilesCapability;
+  /** Whether this server installs a workflow engine. When it does not, no workflow run can run here: a start is accepted and the run then fails. The run routes still answer for the runs that the server holds. */
+  workflow_runs: Capability;
   /** Whether this server serves MCP at `/api/mcp`. It does so when `mcp.enabled` is true: on the API's port when that host is loopback, or on port 8081 when `mcp.own_port` is true, as in the Docker image. When it does not, `is_available` is false and `reason` is `configured`. */
   mcp_server: Capability;
 }

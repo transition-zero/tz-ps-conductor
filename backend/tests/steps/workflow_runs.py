@@ -18,7 +18,12 @@ from tz_ps_models import (
     VersionId,
     WorkflowRunStatus,
 )
-from tz_ps_testing.workflow_runs import get_finished_run
+from tz_ps_testing.workflow_runs import (
+    PROVING_FIRST_GAS_MW,
+    PROVING_GAS_PRICE,
+    get_finished_run,
+    save_proving_network,
+)
 from tz_ps_workflow import Branch, LoopBody, LoopInput, Output, Var, Workflow, WorkflowRun
 from tz_ps_workflow.steps import (
     Add,
@@ -39,10 +44,6 @@ from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "short-of-supply"
-_HOURS: Final = 24
-_PEAK_HOUR: Final = 18
-_GAS_PRICE: Final = 50.0
-_FIRST_GAS_MW: Final = 30.0
 _STEP_MW: Final = 20.0
 _GAS: Final = ComponentKey(component_type="Generator", name="gas")
 _LOG_LINES: Final = 1000
@@ -69,14 +70,9 @@ def _get_run(context: WorkflowRunContext) -> WorkflowRun:
 
 def _save_proving_network(gas_mw: float, generator: str) -> VersionId:
     Project.create(_PROJECT)
-    network = Network(name=_NETWORK, framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.project_name = _PROJECT
-    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS))
-    network.add_component("Bus", "bus")
-    load_mw = [60.0 + 40.0 * (hour == _PEAK_HOUR) for hour in range(_HOURS)]
-    network.add_component("Load", "demand", bus="bus", p_set=load_mw)
-    network.add_component("Generator", generator, bus="bus", p_nom=gas_mw, marginal_cost=_GAS_PRICE)
-    return network.save(title="v1").version_id
+    return save_proving_network(
+        _NETWORK, tz_ps_pypsa.FRAMEWORK_NAME, gas_mw=gas_mw, generator=generator
+    )
 
 
 def _build_raise_gas() -> Workflow:
@@ -128,14 +124,14 @@ def _build_price_check() -> Workflow:
         )
         .add_condition(
             "if-expensive",
-            Var("gas_price") > _GAS_PRICE,
+            Var("gas_price") > PROVING_GAS_PRICE,
             then=Branch().add_step(
                 "cap-gas",
                 update_component,
                 Output("set-price"),
                 "Generator",
                 "gas",
-                marginal_cost=Set(_GAS_PRICE),
+                marginal_cost=Set(PROVING_GAS_PRICE),
             ),
             otherwise=Branch(),
         )
@@ -189,7 +185,7 @@ def _list_pass_numbers(first: int, last: int) -> list[int]:
 
 
 def _calculate_gas_mw_of_pass(pass_number: int) -> float:
-    return _FIRST_GAS_MW + _STEP_MW * (pass_number - 1)
+    return PROVING_FIRST_GAS_MW + _STEP_MW * (pass_number - 1)
 
 
 def _build_gas_and_status(network: Network) -> tuple[object, NetworkStatus]:

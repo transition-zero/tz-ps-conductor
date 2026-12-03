@@ -15,6 +15,7 @@ class CapabilityReason(StrEnum):
     CONFIGURED = "configured"
     GIT_NOT_INSTALLED = "git-not-installed"
     STORAGE_KEEPS_NO_MEASURES = "storage-keeps-no-measures"
+    WORKFLOW_ENGINE_NOT_INSTALLED = "workflow-engine-not-installed"
 
 
 @dataclass(frozen=True)
@@ -46,6 +47,7 @@ class Capabilities:
     network_history: Capability
     run_measures: Capability
     network_files: NetworkFilesCapability
+    workflow_runs: Capability
     mcp_server: Capability
 
 
@@ -132,4 +134,20 @@ def _build_supported_file_format(file_format: NetworkFileFormat) -> SupportedFil
         file_extension=file_format.file_extension,
         can_import=can_import_over_http(file_format),
         can_export=can_export(file_format),
+    )
+
+
+def build_workflow_runs(has_an_engine: bool) -> Capability:
+    """One capability covers the read and the start (decision 8 of #1439)."""
+    if has_an_engine:
+        return Capability(
+            True,
+            CapabilityReason.CONFIGURED,
+            "This server shows workflow runs, and starts them with the steps that it installs.",
+        )
+    return Capability(
+        False,
+        CapabilityReason.WORKFLOW_ENGINE_NOT_INSTALLED,
+        "This server installs no workflow engine, so a run that starts here fails. Install "
+        "the 'tz-ps-workflow' package.",
     )
