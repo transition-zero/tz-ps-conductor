@@ -296,6 +296,7 @@ export function arrange({
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);

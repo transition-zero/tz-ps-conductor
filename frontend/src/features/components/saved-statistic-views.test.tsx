@@ -224,6 +224,7 @@ test("where the server keeps no run measures, a saved view of statistics cannot 
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -429,6 +430,7 @@ test("on a Calliope tech where the server keeps no run measures, a saved view of
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);

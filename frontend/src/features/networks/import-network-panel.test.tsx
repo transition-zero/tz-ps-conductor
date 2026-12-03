@@ -149,6 +149,7 @@ const available = {
 const importsPyPSANetCDF = getGetCapabilitiesMockHandler({
 	network_history: available,
 	run_measures: available,
+	workflow_runs: { is_available: true, reason: "configured", detail: "" },
 	mcp_server: available,
 	network_files: {
 		...available,

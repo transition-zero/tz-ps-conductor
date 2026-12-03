@@ -860,6 +860,7 @@ test("a server that keeps no run measures offers and reads no built-in statistic
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
