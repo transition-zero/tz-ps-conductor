@@ -163,15 +163,13 @@ function DesktopSteps({
 	});
 	const onChange: Stage = (action) => stage.mutate(action);
 	const result = apply.data;
-	// One with a `message` the desktop app says natively, as the page has usually been
-	// replaced by then.
 	const refusal =
 		result === undefined ||
 		result.outcome === "cancelled" ||
-		CLOSING.has(result.outcome) ||
-		result.message !== undefined
+		CLOSING.has(result.outcome)
 			? undefined
-			: (Object.values(result.errors ?? {})[0] ??
+			: (result.message ??
+				Object.values(result.errors ?? {})[0] ??
 				(result.outcome === "read-only"
 					? t`The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file.`
 					: result.outcome === "installing"
@@ -604,13 +602,17 @@ function DataStep({
 					<Button
 						variant="outline"
 						size="lg"
-						disabled={busy}
+						disabled={busy || view.folderFixedBy !== undefined}
 						onClick={() => onChange(() => welcome.chooseFolder())}
 					>
 						{t`Change…`}
 					</Button>
 				</div>
-				{view.folder !== view.defaultFolder ? (
+				{view.folderFixedBy !== undefined ? (
+					<p className="text-sm text-muted-foreground">
+						{t`The environment variable ${view.folderFixedBy} sets this folder, so you cannot change it here.`}
+					</p>
+				) : view.folder !== view.defaultFolder ? (
 					<p className="text-sm text-muted-foreground">
 						{t`Default:`} <code>{view.defaultFolder}</code> ·{" "}
 						<Button

@@ -282,7 +282,6 @@ export class SettingsController {
 			: `This downloads Gurobi (gurobipy ${pin.version}, about ${Math.round(pin.sizeBytes / 1e6)} MB) from PyPI. Your Gurobi licence and Gurobi's terms apply.`;
 	}
 
-	/** Asks for Gurobi's terms and a licence file, then installs it. */
 	async addGurobi(
 		prompts: GurobiPrompts,
 		signal: AbortSignal,
@@ -290,6 +289,18 @@ export class SettingsController {
 		if (this.#installing) {
 			return ALREADY_INSTALLING;
 		}
+		this.#installing = true;
+		try {
+			return await this.#addGurobi(prompts, signal);
+		} finally {
+			this.#installing = false;
+		}
+	}
+
+	async #addGurobi(
+		prompts: GurobiPrompts,
+		signal: AbortSignal,
+	): Promise<GurobiInstall> {
 		const terms = this.gurobiTerms();
 		if (terms === undefined) {
 			return { outcome: "refused", message: CANNOT_ADD };
@@ -313,7 +324,7 @@ export class SettingsController {
 		if (refusal !== undefined) {
 			return { outcome: "refused", message: refusal };
 		}
-		const result = await this.installGurobi(prompts.onProgress, signal);
+		const result = await this.#install(prompts.onProgress, signal);
 		return result.outcome === "installed" ? { ...result, licenceFile } : result;
 	}
 
@@ -324,6 +335,18 @@ export class SettingsController {
 		if (this.#installing) {
 			return ALREADY_INSTALLING;
 		}
+		this.#installing = true;
+		try {
+			return await this.#install(onProgress, signal);
+		} finally {
+			this.#installing = false;
+		}
+	}
+
+	async #install(
+		onProgress: (progress: InstallProgress) => void,
+		signal: AbortSignal,
+	): Promise<InstallResult> {
 		const gurobi = this.#installable();
 		if (gurobi === undefined) {
 			return { outcome: "refused", message: CANNOT_ADD };
@@ -331,20 +354,15 @@ export class SettingsController {
 		if (this.#saves > 0 || this.#pending !== undefined) {
 			return { outcome: "refused", message: APPLY_FIRST };
 		}
-		this.#installing = true;
-		try {
-			onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
-			return await gurobi.install({
-				pin: gurobi.pin,
-				solversFolder: gurobi.solversFolder,
-				python: gurobi.python,
-				fetch: globalThis.fetch,
-				signal,
-				onProgress,
-			});
-		} finally {
-			this.#installing = false;
-		}
+		onProgress({ receivedBytes: 0, totalBytes: gurobi.pin.sizeBytes });
+		return gurobi.install({
+			pin: gurobi.pin,
+			solversFolder: gurobi.solversFolder,
+			python: gurobi.python,
+			fetch: globalThis.fetch,
+			signal,
+			onProgress,
+		});
 	}
 
 	/** Refused unless Gurobi is installed at a version other than the pinned one. */

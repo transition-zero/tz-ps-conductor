@@ -5,6 +5,7 @@ export interface WelcomeChoices {
 	readonly shown: false;
 	readonly folder: string;
 	readonly defaultFolder: string;
+	readonly folderFixedBy?: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
 	readonly history?: boolean;
 	readonly gitFound: boolean;

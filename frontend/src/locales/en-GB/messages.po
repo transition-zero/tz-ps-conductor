@@ -8529,6 +8529,11 @@ msgstr "The end date is before the start."
 msgid "The end is before the start."
 msgstr "The end is before the start."
 
+#. placeholder {0}: view.folderFixedBy
+#: src/features/welcome/welcome-dialog.tsx
+msgid "The environment variable {0} sets this folder, so you cannot change it here."
+msgstr "The environment variable {0} sets this folder, so you cannot change it here."
+
 #: src/features/networks/utils.ts
 msgid "The export failed. The server log says why."
 msgstr "The export failed. The server log says why."

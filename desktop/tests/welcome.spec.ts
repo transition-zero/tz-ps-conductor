@@ -1,4 +1,5 @@
 import {
+	chmodSync,
 	existsSync,
 	mkdirSync,
 	mkdtempSync,
@@ -68,6 +69,7 @@ function setUp({
 	chooseFolder,
 	answer,
 	config = {},
+	env = {},
 	gitInstalled = true,
 	offered = false,
 	offersGurobi,
@@ -84,6 +86,7 @@ function setUp({
 	answers?: number[];
 	folder?: string;
 	config?: unknown;
+	env?: Record<string, string>;
 	gitInstalled?: boolean;
 	offered?: boolean;
 	offersGurobi?: () => Promise<boolean>;
@@ -98,7 +101,7 @@ function setUp({
 	writeFileSync(configFile(), JSON.stringify(config));
 	const restarts: string[] = [];
 	const controller = new SettingsController({
-		env: {},
+		env,
 		home,
 		platform: process.platform,
 		machine: { cpus: 8, memoryBytes: 32 * 1024 ** 3 },
@@ -344,6 +347,30 @@ test("asks again while solves run, and with Apply when they finish writes the fi
 	expect(restarts).toEqual([]);
 });
 
+test("leaves a config file that cannot be written with Apply when they finish to the page, not a message box", async () => {
+	test.skip(
+		process.platform === "win32",
+		"Windows ignores the POSIX mode bits that make the folder read-only",
+	);
+	// Arrange
+	const { call, asked, preferences } = setUp({
+		runs: 1,
+		answers: [RESTART, 1],
+	});
+	await call("set", { aiClients: true });
+	chmodSync(path.dirname(configFile()), 0o500);
+
+	// Act
+	const result = await call("apply").finally(() =>
+		chmodSync(path.dirname(configFile()), 0o700),
+	);
+
+	// Assert
+	expect(result).toMatchObject({ outcome: "not written" });
+	expect(asked).toHaveLength(2);
+	expect(preferences.welcomeShown).toBe(false);
+});
+
 test("applies nothing when the user cancels the question about running solves", async () => {
 	// Arrange
 	const { call, restarts, preferences } = setUp({
@@ -499,6 +526,31 @@ test("refuses before any prompt while the Settings window installs Gurobi, and i
 	await running;
 });
 
+test("refuses a second add while the first one's licence picker is open", async () => {
+	// Arrange
+	let pick: (file: string) => void = () => {};
+	const { call, controller } = setUp({ answers: [1] });
+	const first = controller.addGurobi(
+		{
+			ask: async () => 1,
+			chooseLicence: () => new Promise((resolve) => (pick = resolve)),
+			onProgress: () => {},
+		},
+		new AbortController().signal,
+	);
+
+	// Act
+	const second = await call("add-gurobi");
+	pick(licenceFile());
+
+	// Assert
+	expect(second).toEqual({
+		outcome: "refused",
+		message: "Gurobi is already being installed",
+	});
+	expect(await first).toMatchObject({ outcome: "installed" });
+});
+
 test("Cancel stops the download the welcome started", async () => {
 	// Arrange
 	let signal: AbortSignal | undefined;
@@ -522,6 +574,28 @@ test("Cancel stops the download the welcome started", async () => {
 	// Assert
 	expect(await adding).toEqual({ outcome: "cancelled" });
 	expect(await call("view")).toMatchObject({ gurobi: "available" });
+});
+
+test("stages no folder when an environment variable sets it", async () => {
+	// Arrange
+	const fixed = path.join(scratch, "fixed");
+	const { call, pickers } = setUp({
+		env: { TZ_PS_CONDUCTOR_DESKTOP_ROOT: fixed },
+		folder: path.join(home, "Elsewhere"),
+	});
+
+	// Act
+	await call("choose-folder");
+	await call("choose-folder", true);
+	const view = await call("view");
+
+	// Assert
+	expect(view).toMatchObject({
+		folderFixedBy: "TZ_PS_CONDUCTOR_DESKTOP_ROOT",
+		folderChanged: false,
+		changes: [],
+	});
+	expect(pickers).toEqual([]);
 });
 
 test("Use the default stages the default folder over a custom one already saved", async () => {

@@ -18,6 +18,8 @@ export interface WelcomeChoices {
 	/** Starts `~` when it is in the home folder; for display only, as is `defaultFolder`. */
 	readonly folder: string;
 	readonly defaultFolder: string;
+	/** The environment variable that sets the folder; `chooseFolder` does nothing then. */
+	readonly folderFixedBy?: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
 	readonly history?: boolean;
 	readonly gitFound: boolean;
@@ -141,6 +143,9 @@ export class Welcome {
 			shown: false,
 			folder: this.#display(this.#staged.folder ?? storage.folder),
 			defaultFolder: this.#display(storage.defaultFolder),
+			...(storage.fixedBy === undefined
+				? {}
+				: { folderFixedBy: storage.fixedBy }),
 			...(isHistoryKind(settings["storage.warehouse_kind"])
 				? {
 						history:
@@ -168,7 +173,10 @@ export class Welcome {
 
 	async #chooseFolder(useDefault: unknown): Promise<void> {
 		const { storage } = await this.#options.controller.view();
-		if (this.#options.preferences.welcomeShown) {
+		if (
+			this.#options.preferences.welcomeShown ||
+			storage.fixedBy !== undefined
+		) {
 			return;
 		}
 		const chosen =
@@ -251,9 +259,10 @@ export class Welcome {
 			return { outcome: "cancelled" };
 		}
 		let result: WelcomeApply;
+		let replaced: boolean;
 		try {
 			preferences.welcomeShown = true;
-			result = await this.#save(settings);
+			({ result, replaced } = await this.#save(settings));
 		} catch (error) {
 			try {
 				// Resets in memory even when the file cannot be written.
@@ -272,8 +281,8 @@ export class Welcome {
 				preferences.welcomeShown = false;
 			} catch {}
 		}
-		// The page is usually replaced by "Applying settings…" by now, so it cannot show it.
-		if ("message" in result) {
+		// A replaced page cannot show it; one still on W5 shows it there.
+		if (replaced && "message" in result) {
 			await ask({
 				type: "warning",
 				message: "Conductor could not apply the settings",
@@ -283,7 +292,11 @@ export class Welcome {
 		return result;
 	}
 
-	async #save(settings: Partial<OwnedSettings>): Promise<WelcomeApply> {
+	/** `replaced` is whether "Applying settings…" has replaced the page. Only Apply when
+	 * they finish leaves it, as every other save that gets as far as writing restarts. */
+	async #save(
+		settings: Partial<OwnedSettings>,
+	): Promise<{ result: WelcomeApply; replaced: boolean }> {
 		const { controller, ask } = this.#options;
 		const result = await controller.save(settings);
 		if (
@@ -305,12 +318,15 @@ export class Welcome {
 				cancelId: 0,
 			});
 			return when === 2
-				? controller.saveNow(settings)
+				? { result: await controller.saveNow(settings), replaced: true }
 				: when === 1
-					? controller.saveWhenFinished(settings)
-					: { outcome: "cancelled" };
+					? {
+							result: await controller.saveWhenFinished(settings),
+							replaced: false,
+						}
+					: { result: { outcome: "cancelled" }, replaced: false };
 		}
-		return result;
+		return { result, replaced: true };
 	}
 
 	#changes({ settings, storage }: SettingsView): {

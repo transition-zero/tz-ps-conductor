@@ -418,6 +418,40 @@ test("a first launch shows the welcome over Home, and Skip setup keeps it closed
 	await app.close();
 });
 
+test("answers the welcome only in the main window, not in a window the page opens on the same server", async () => {
+	// Arrange
+	const { app, page } = await launch({}, { welcomeShown: false });
+	await expect(
+		page.getByRole("dialog", { name: "Welcome to Conductor" }),
+	).toBeVisible();
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => {
+		window.open(window.location.origin, "_blank");
+	});
+	const popup = await opened;
+	await popup.waitForLoadState("domcontentloaded");
+	const view = (target: typeof page) =>
+		target.evaluate(() =>
+			(
+				window as { desktop?: { welcome?: { view(): Promise<unknown> } } }
+			).desktop?.welcome
+				?.view()
+				.then(
+					() => "answered",
+					(error: Error) => error.message,
+				),
+		);
+
+	// Act
+	const inPopup = await view(popup);
+	const inMain = await view(page);
+
+	// Assert
+	expect(inPopup).toContain("Only Conductor's main window may use the welcome");
+	expect(inMain).toBe("answered");
+	await app.close();
+});
+
 test("gives the page the desktop bridge and no Node", async () => {
 	// Arrange
 	const { app, page } = await launch();

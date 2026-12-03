@@ -416,6 +416,36 @@ test("shows why the app could not apply the settings", async () => {
 	expect(screen.getByRole("dialog")).toBeVisible();
 });
 
+test("shows the message of a save that did not restart, such as one the config file refused", async () => {
+	// Arrange
+	inDesktopApp(
+		{},
+		{
+			apply: {
+				outcome: "not written",
+				message:
+					"Conductor could not write config.json, so it kept the previous settings.",
+			},
+		},
+	);
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	await user.click(screen.getByRole("button", { name: "Change…" }));
+	await goToStep("You're set up", user);
+
+	// Act
+	await user.click(
+		screen.getByRole("button", { name: "Restart and go to Home" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"Conductor could not write config.json, so it kept the previous settings.",
+		),
+	).toBeVisible();
+});
+
 test("turning AI clients on shows the address and the Settings window's snippet for each client", async () => {
 	// Arrange
 	const { welcome } = inDesktopApp();
@@ -510,6 +540,27 @@ test("a custom folder already saved says nothing of a restart until Use the defa
 	expect(notedBefore).toBe(false);
 	expect(
 		await screen.findByText(/restarts its server to use a new folder/),
+	).toBeVisible();
+});
+
+test("a folder an environment variable sets cannot be changed, and says why", async () => {
+	// Arrange
+	inDesktopApp({
+		folder: "/srv/conductor",
+		folderFixedBy: "TZ_PS_CONDUCTOR_DESKTOP_ROOT",
+	});
+	await openWelcome();
+
+	// Act
+	await goToStep("Where Conductor keeps your work");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Change…" })).toBeDisabled();
+	expect(screen.queryByRole("button", { name: "Use the default" })).toBeNull();
+	expect(
+		screen.getByText(
+			"The environment variable TZ_PS_CONDUCTOR_DESKTOP_ROOT sets this folder, so you cannot change it here.",
+		),
 	).toBeVisible();
 });
 
