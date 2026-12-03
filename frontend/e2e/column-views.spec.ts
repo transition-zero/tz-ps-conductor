@@ -104,6 +104,7 @@ async function pick(page: Page, view: RegExp) {
 	const views = await menu(page);
 	await views.getByRole("menuitemcheckbox", { name: view }).click();
 	await expect(views).toBeHidden();
+	await expect(panel(page)).toBeVisible();
 	await closeColumns(page);
 }
 
@@ -136,6 +137,7 @@ async function expectChecked(page: Page, view: RegExp) {
 	).toHaveAttribute("aria-checked", "true");
 	await page.keyboard.press("Escape");
 	await expect(views).toBeHidden();
+	await expect(panel(page)).toBeVisible();
 	await closeColumns(page);
 }
 
