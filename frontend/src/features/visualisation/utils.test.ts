@@ -8,7 +8,7 @@ import type {
 	MeasureDescription,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { calmColour } from "@/features/networks/utils";
 import { chartPresets } from "@/features/visualisation/cards";
 import { filterCaption } from "@/features/visualisation/filters";
@@ -29,6 +29,37 @@ import {
 import { i18n } from "@/i18n";
 import { field } from "@/test/components";
 import { PRESETS } from "@/test/dashboards";
+
+const parses = vi.hoisted(() => ({
+	names: [] as string[],
+	calls: [] as string[],
+}));
+vi.mock("@tz-ps-conductor/sdk/expressions/names", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@tz-ps-conductor/sdk/expressions/names")
+		>();
+	return {
+		...actual,
+		namedReferences: (expression: string) => {
+			parses.names.push(expression);
+			return actual.namedReferences(expression);
+		},
+	};
+});
+vi.mock("@tz-ps-conductor/sdk/expressions/calls", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@tz-ps-conductor/sdk/expressions/calls")
+		>();
+	return {
+		...actual,
+		calledFunctions: (expression: string) => {
+			parses.calls.push(expression);
+			return actual.calledFunctions(expression);
+		},
+	};
+});
 
 const CHARTS = chartPresets(PRESETS);
 
@@ -1401,4 +1432,33 @@ test("a built-in named like an inherited property is readable and offered", () =
 			items.map(({ formula }) => formula.expression),
 		),
 	).toEqual(["constructor(Generator)"]);
+});
+
+// Every card checks and captions its formula on every render, and a dashboard draws
+// every card again on each change: parsing each formula each time held the page.
+test("a formula is parsed once, however often the charts that read it are checked", () => {
+	// Arrange
+	const chart = preset("availability", {
+		componentType: "Link",
+		value: {
+			id: "statistic:once",
+			name: "once",
+			expression: "Link.p_nom_once",
+			unit: null,
+		},
+	});
+
+	// Act
+	for (let render = 0; render < 3; render++) {
+		availableCharts([chart], true, [], []);
+		readsResults("Link.p_nom_once", []);
+	}
+
+	// Assert
+	expect(
+		parses.names.filter((each) => each === "Link.p_nom_once"),
+	).toHaveLength(1);
+	expect(
+		parses.calls.filter((each) => each === "Link.p_nom_once"),
+	).toHaveLength(1);
 });
