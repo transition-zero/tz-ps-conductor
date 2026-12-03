@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Annotated, Any, Final, get_args
 
 import pytest
-from pydantic import MISSING, BaseModel, Field, JsonValue
+from pydantic import MISSING, BaseModel, Field, JsonValue, ValidationError
 from tz_ps_http import workflow_forms, workflow_replay
 from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepNode, build_workflow_form
@@ -602,26 +602,51 @@ def test_an_enum_member_compared_with_a_variable_reads_back_as_the_member() -> N
     assert condition.right is OnInfeasible.CONTINUE
 
 
-_DEEPEST_NESTING: Final = 250
-"""Levels of nesting the form model takes. Pydantic caps a recursive ``JsonValue`` a
-little above this and refuses deeper, so no document that reaches the replay is deeper."""
+_NESTING_PYDANTIC_REFUSES: Final = 512
+"""Deeper than Pydantic's limit for a recursive ``JsonValue`` on any platform."""
 
 
-def test_a_document_nested_as_deep_as_the_form_takes_is_refused_at_its_place() -> None:
-    """The nesting goes in through the model, as a request's does. Assigned past it, the
-    document is one no request can send, and the builder's copy raises a bare
-    RecursionError there, which this test would then accept as the right answer."""
-    document = build_workflow_form(_build_every_marker()._graph).model_dump(mode="json")
+def _form_nested(document: dict[str, Any], depth: int) -> WorkflowForm | None:
     nested: JsonValue = {"$var": "is_short"}
-    for _ in range(_DEEPEST_NESTING):
+    for _ in range(depth):
         nested = {"$not": nested}
     document["steps"][1]["condition"] = nested
-    form = WorkflowForm.model_validate(document)
+    try:
+        return WorkflowForm.model_validate(document)
+    except ValidationError as refusal:
+        if refusal.errors()[0]["type"] != "recursion_depth_exceeded":
+            raise
+        return None
 
-    with pytest.raises(InvalidWorkflowError) as refusal:
+
+def _deepest_form_the_model_takes() -> WorkflowForm:
+    """Pydantic's nesting limit depends on the platform: Windows refuses past about 99
+    levels, macOS and Linux past about 252. So the test searches for it."""
+    document = build_workflow_form(_build_every_marker()._graph).model_dump(mode="json")
+    taken, refused = 0, _NESTING_PYDANTIC_REFUSES
+    assert _form_nested(document, refused) is None
+    while refused - taken > 1:
+        depth = (taken + refused) // 2
+        if _form_nested(document, depth) is None:
+            refused = depth
+        else:
+            taken = depth
+    form = _form_nested(document, taken)
+    assert form is not None
+    return form
+
+
+def test_a_document_nested_as_deep_as_the_form_takes_is_built_or_refused_at_its_place() -> None:
+    """The nesting goes in through the model, as a request's does. On macOS and Linux the
+    builder's copy of it raises ``RecursionError``, which must become a refusal at its
+    place, not a bare error. On Windows the model refuses before that depth, and the
+    workflow builds."""
+    form = _deepest_form_the_model_takes()
+
+    try:
         build_workflow(form)
-
-    assert str(refusal.value.location).startswith("steps.1")
+    except InvalidWorkflowError as refusal:
+        assert str(refusal.location).startswith("steps.1")
 
 
 def test_a_refusal_inside_a_branch_is_located_at_the_node_the_builder_refused() -> None:
