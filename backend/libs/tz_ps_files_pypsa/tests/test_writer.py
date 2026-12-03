@@ -271,7 +271,8 @@ _UNMAPPED = {"tags": '"oid"=>"33729"', "x_coord": 7.5, "era": 3, "under_construc
 """One value of each type ``unmapped`` can hold, on one bus of two.
 
 A netCDF variable holds one dtype and no per-row "unset", so a value one component of a
-type carries and another does not is the case a bare column cannot give back.
+type carries and another does not is the case a bare column cannot give back. The writer
+therefore leaves ``unmapped`` out, which ``TestWhatAFileDoesNotGiveBack`` pins.
 """
 
 _DERIVED_VALUE = {
@@ -372,6 +373,16 @@ def _build_whole_document() -> dict[str, Any]:
     }
 
 
+def _build_whole_document_without_unmapped() -> dict[str, Any]:
+    """What a file gives back: the whole document, less the one field the writer leaves out."""
+    document = _build_whole_document()
+    document["components"] = [
+        {name: value for name, value in component.items() if name != "unmapped"}
+        for component in document["components"]
+    ]
+    return document
+
+
 def _write_the_whole_network(tmp_path: Path) -> NetworkModel:
     path = tmp_path / "island.nc"
     PyPSANetCDF().write(NetworkModel.model_validate(_build_whole_document()), path)
@@ -433,20 +444,12 @@ class TestTheWholeDocumentCoversTheModel:
 
 
 class TestTheRoundTripGivesTheWholeNetworkBack:
-    def test_the_imported_network_is_the_network_that_was_written(self, tmp_path: Path) -> None:
+    def test_the_imported_network_is_the_network_that_was_written_less_the_unmapped_values(
+        self, tmp_path: Path
+    ) -> None:
         imported = _write_the_whole_network(tmp_path)
 
-        assert imported == NetworkModel.model_validate(_build_whole_document())
-
-    def test_an_unmapped_value_comes_back(self, tmp_path: Path) -> None:
-        imported = _write_the_whole_network(tmp_path)
-
-        assert _find_unmapped(imported, "Bus", "zone") == _UNMAPPED
-
-    def test_a_bus_that_set_no_unmapped_value_comes_back_with_none(self, tmp_path: Path) -> None:
-        imported = _write_the_whole_network(tmp_path)
-
-        assert _find_unmapped(imported, "Bus", "far") == {}
+        assert imported == NetworkModel.model_validate(_build_whole_document_without_unmapped())
 
     def test_the_description_comes_back(self, tmp_path: Path) -> None:
         imported = _write_the_whole_network(tmp_path)
@@ -462,6 +465,16 @@ class TestTheRoundTripGivesTheWholeNetworkBack:
 class TestWhatAFileDoesNotGiveBack:
     """A file holds a network's inputs. What a solve made of them belongs to its run, and
     an attribute left at its framework's default is written as that default."""
+
+    def test_an_unmapped_value_does_not_come_back(self, tmp_path: Path) -> None:
+        imported = _write_the_whole_network(tmp_path)
+
+        assert _find_unmapped(imported, "Bus", "zone") == {}
+
+    def test_a_component_that_set_no_unmapped_value_gains_none(self, tmp_path: Path) -> None:
+        imported = _write_the_whole_network(tmp_path)
+
+        assert _find_unmapped(imported, "Bus", "far") == {}
 
     def test_the_project_name_does_not_come_back(self, tmp_path: Path) -> None:
         path = tmp_path / "island.nc"
