@@ -66,6 +66,10 @@ class VersionValues:
     def lookup(self) -> ValueLookup:
         return self._lookup
 
+    @property
+    def timestep_count(self) -> int:
+        return self._timestep_count
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
         if self._hides_results and facts is not None and facts.kind is AttributeKind.RESULT:
@@ -180,14 +184,10 @@ class VersionValues:
             group = by_key.get(key)
             if group is None:
                 continue
-            if group.values is None:
-                values[row] = group.total
-                is_held[row] = True
-            else:
-                # A timestep no component of the group holds a row for reads None, which
-                # numpy stores as NaN. Holding it would count a cell the run never wrote.
-                values[row] = group.values
-                is_held[row] = [value is not None for value in group.values]
+            # A timestep no component of the group holds a row for reads None, which
+            # numpy stores as NaN. Holding it would count a cell the run never wrote.
+            values[row] = group.total if group.values is None else group.values
+            is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 

@@ -21,6 +21,7 @@ from tz_ps_datawarehouse.errors import (
     IdempotencyConflictError,
     ImportNotFoundError,
     LastVersionError,
+    MisindexedMeasureError,
     NetworkAlreadyExistsError,
     NetworkNotFoundError,
     NetworkRenameNotSupportedError,
@@ -44,6 +45,7 @@ from tz_ps_datawarehouse.errors import (
     WorkflowChangedError,
     WorkflowNotFoundError,
     WorkflowRunAlreadyExistsError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_datawarehouse.export_store import AsyncExportStore, ExportStore
@@ -86,6 +88,7 @@ from tz_ps_datawarehouse.warehouse import (
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
+    ExpressionAggregate,
     InputsChange,
     NetworkWarehouse,
     ProjectWarehouse,
@@ -154,6 +157,7 @@ __all__ = [
     "ComponentsChange",
     "ConstraintsChange",
     "DerivedValuesChange",
+    "ExpressionAggregate",
     "InputsChange",
     "PutComponent",
     "SolveResult",
@@ -174,6 +178,7 @@ __all__ = [
     "LastVersionError",
     "NetworkAlreadyExistsError",
     "NetworkRenameNotSupportedError",
+    "MisindexedMeasureError",
     "RunValuesNotKeptError",
     "ProjectAlreadyExistsError",
     "ProjectHasNetworksError",
@@ -199,6 +204,7 @@ __all__ = [
     "WorkflowNotFoundError",
     "WorkflowWarehouse",
     "WorkflowRunAlreadyExistsError",
+    "WorkflowRunInProgressError",
     "WorkflowRunNotFoundError",
     # factories
     "build_async_export_store",

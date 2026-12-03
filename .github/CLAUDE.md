@@ -35,7 +35,7 @@ what it does.
   so a draft onto a feature branch runs nothing. A called suite sees the caller's
   `pull_request` event, so the guard works there unchanged. `ready_for_review` must be in
   `types:`, as it is not a default type; without it a PR opened as a draft never runs the
-  guard again. `pr-steward-promote.yml` exists to act on a draft.
+  guard again.
 - **A PR runs the backend's tests on Linux with the floor Python only.** Windows, macOS
   and the newer Pythons run nightly, and gate the nightly release (owner, 2026-10-26). A
   PR from this repository labelled `windows` or `macos` adds that leg, beside the Linux

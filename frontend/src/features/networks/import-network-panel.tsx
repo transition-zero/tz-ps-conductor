@@ -254,11 +254,9 @@ function TrackedImport({
 					names,
 				);
 				const shown = toast.add({
+					// Every problem and every warning sit in the Activity tray.
 					title: t`Couldn't import ${name}`,
-					description: <ImportFailureNotice imported={imported} />,
 					type: "error",
-					// The notice lists every problem, so the toast waits to be closed.
-					timeout: 0,
 					actionProps: {
 						children: action.label,
 						onClick: () => {

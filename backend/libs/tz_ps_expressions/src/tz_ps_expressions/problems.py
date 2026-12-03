@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from dataclasses import replace
 
-from tz_ps_models import Framework
+from tz_ps_models import ConstraintCheckError, ConstraintSyntaxError, Framework
 from tz_ps_models.constraints import ConstraintProblem, CustomConstraint, QuantityMatchCount
 from tz_ps_models.derived_values import DerivedValue
 from tz_ps_models.expressions import (
@@ -31,7 +31,6 @@ from tz_ps_expressions._checks import (
 )
 from tz_ps_expressions._parser import parse_constraint, parse_derived_value
 from tz_ps_expressions._tree import Call, Expression, ParsedConstraint, iterate_references
-from tz_ps_expressions.errors import ConstraintCheckError, ConstraintSyntaxError
 
 
 def list_constraint_problems(

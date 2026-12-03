@@ -1,15 +1,16 @@
 name: Build the desktop app
 description: >-
-  Builds, tests and packages the desktop app for the runner's OS, and signs and notarizes
-  the macOS app when sign is true. The caller checks out the repository and sets
-  APP_VERSION and WHEEL_VERSION in the job's env; both are empty on a push or
-  pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
+  Builds, tests and packages the desktop app for the runner's OS, and when sign is true
+  signs the Windows app with Artifact Signing or signs and notarizes the macOS app. The
+  caller checks out the repository and sets APP_VERSION and WHEEL_VERSION in the job's
+  env; both are empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev
+  wheel.
 
 # Every input is a string, so sign is compared with 'true'. Only a job with
 # `environment: release` passes the signing secrets.
 inputs:
   sign:
-    description: "true to sign and notarize the macOS app"
+    description: "true to sign the Windows app, or sign and notarize the macOS app"
     required: false
     default: "false"
   tz_highs_token:
@@ -32,6 +33,15 @@ inputs:
     required: false
   apple_team_id:
     description: The Apple developer team of the csc_link certificate
+    required: false
+  azure_tenant_id:
+    description: The Entra tenant of the app registration that signs the Windows app
+    required: false
+  azure_client_id:
+    description: The client id of that app registration
+    required: false
+  azure_client_secret:
+    description: A client secret of that app registration
     required: false
 
 runs:
@@ -102,7 +112,7 @@ runs:
     # holding a Mach-O without a Developer ID signature. Without the folder the backend
     # installs the extension on first use.
     - name: Leave the DuckDB extensions out of the signed app
-      if: inputs.sign == 'true'
+      if: inputs.sign == 'true' && runner.os == 'macOS'
       shell: bash
       working-directory: desktop
       run: rm -rf payload/python/duckdb-extensions
@@ -113,7 +123,7 @@ runs:
     # it electron-builder signs ad hoc and skips notarization. Valid until 2031-09-17.
     # The caller removes the keychain in a step that always runs.
     - name: Add Apple's Developer ID intermediate to the keychain search list
-      if: inputs.sign == 'true'
+      if: inputs.sign == 'true' && runner.os == 'macOS'
       shell: bash
       working-directory: desktop
       env:
@@ -142,21 +152,44 @@ runs:
     # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
+    # On Windows the Artifact Signing options are passed only when signing: in
+    # electron-builder.yml they would make every unsigned build try to sign. The
+    # publisher name goes into the app's app-update.yml, and electron-updater then
+    # refuses any later installer not signed by it.
     - name: Build the installer
       shell: bash
       working-directory: desktop
       env:
         CSC_FOR_PULL_REQUEST: "true"
-        SIGN_MAC: ${{ inputs.sign }}
+        SIGN: ${{ inputs.sign }}
         USER_PILOT_TOKEN: ${{ inputs.user_pilot_token }}
         CSC_LINK: ${{ inputs.sign == 'true' && inputs.csc_link || '' }}
         CSC_KEY_PASSWORD: ${{ inputs.sign == 'true' && inputs.csc_key_password || '' }}
         APPLE_ID: ${{ inputs.sign == 'true' && inputs.apple_id || '' }}
         APPLE_APP_SPECIFIC_PASSWORD: ${{ inputs.sign == 'true' && inputs.apple_app_specific_password || '' }}
         APPLE_TEAM_ID: ${{ inputs.sign == 'true' && inputs.apple_team_id || '' }}
+        AZURE_TENANT_ID: ${{ inputs.sign == 'true' && inputs.azure_tenant_id || '' }}
+        AZURE_CLIENT_ID: ${{ inputs.sign == 'true' && inputs.azure_client_id || '' }}
+        AZURE_CLIENT_SECRET: ${{ inputs.sign == 'true' && inputs.azure_client_secret || '' }}
+        WIN_PUBLISHER: TransitionZero
       run: |
         signing=()
-        if [[ $SIGN_MAC == true ]]; then
+        if [[ $SIGN == true && $RUNNER_OS == Windows ]]; then
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET; do
+            if [[ -z ${!name} ]]; then
+              echo "::error::$name is not set, so the Windows app cannot be signed."
+              exit 1
+            fi
+          done
+          unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+          signing=(
+            -c.win.azureSignOptions.publisherName="$WIN_PUBLISHER"
+            -c.win.azureSignOptions.endpoint=https://neu.codesigning.azure.net/
+            -c.win.azureSignOptions.codeSigningAccountName=transitionzero
+            -c.win.azureSignOptions.certificateProfileName=transitionzero-conductor
+            -c.forceCodeSigning=true
+          )
+        elif [[ $SIGN == true ]]; then
           for name in CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID; do
             if [[ -z ${!name} ]]; then
               echo "::error::$name is not set, so the macOS app cannot be signed and notarized."
@@ -167,6 +200,9 @@ runs:
         else
           # An empty value is not unset: electron-builder would read an empty CSC_LINK.
           unset CSC_LINK CSC_KEY_PASSWORD APPLE_ID APPLE_APP_SPECIFIC_PASSWORD APPLE_TEAM_ID
+        fi
+        if [[ $SIGN != true || $RUNNER_OS != Windows ]]; then
+          unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
         fi
         pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
@@ -227,6 +263,19 @@ runs:
           echo '```'
         } | tee -a "$GITHUB_STEP_SUMMARY"
 
+    - name: Check the app carries the licence and the notice
+      shell: bash
+      working-directory: desktop
+      run: |
+        resources=${APP%%-unpacked/*}-unpacked/resources
+        [[ $RUNNER_OS == macOS ]] && resources=release/mac-arm64/Conductor.app/Contents/Resources
+        for file in LICENSE NOTICE; do
+          if [[ ! -f "$resources/$file" ]]; then
+            echo "::error::$resources/$file is missing. Apache-2.0 needs it with every copy of the app."
+            exit 1
+          fi
+        done
+
     # An ad-hoc signature that does not verify makes Gatekeeper call a downloaded copy
     # damaged.
     - name: Check the app's signature
@@ -235,8 +284,42 @@ runs:
       working-directory: desktop
       run: codesign --verify --deep --strict "release/mac-arm64/Conductor.app"
 
+    # A script piped to `pwsh -Command -` runs line by line, as at a prompt, so a block
+    # with no blank line after it never runs and the step passes. The CN is read from the
+    # subject and compared with case, as electron-updater compares it.
+    - name: Check the Windows app and installer are signed by the publisher
+      if: inputs.sign == 'true' && runner.os == 'Windows'
+      shell: bash
+      working-directory: desktop
+      env:
+        WIN_PUBLISHER: TransitionZero
+      run: |
+        pwsh -NoProfile -NonInteractive -Command '
+        $ErrorActionPreference = "Stop"
+        $installers = @(Get-ChildItem release/*.exe)
+        if ($installers.Count -eq 0) {
+          Write-Output "::error::electron-builder wrote no installer."
+          exit 1
+        }
+        foreach ($file in @(Get-Item release/win-unpacked/Conductor.exe) + $installers) {
+          $signature = Get-AuthenticodeSignature -FilePath $file.FullName
+          $signer = $signature.SignerCertificate
+          $name = if ($signer -and $signer.Subject -cmatch "(?:^|,\s*)CN=([^,]+)") { $Matches[1] } else { "" }
+          if ($signature.Status -ne "Valid" -or $name -cne $env:WIN_PUBLISHER) {
+            Write-Output "::error::$($file.Name) is not validly signed by $env:WIN_PUBLISHER ($($signature.Status), $name)."
+            exit 1
+          }
+          Write-Output "$($file.Name): $($signer.Subject)"
+        }
+        $config = Get-Content -Raw release/win-unpacked/resources/app-update.yml
+        if ($config -cnotmatch "(?m)^publisherName:(\s*\n\s*-)?\s*$([regex]::Escape($env:WIN_PUBLISHER))\s*$") {
+          Write-Output "::error::app-update.yml does not name $env:WIN_PUBLISHER as the publisher, so updates would not be checked."
+          exit 1
+        }
+        '
+
     - name: Check Gatekeeper accepts the notarized app
-      if: inputs.sign == 'true'
+      if: inputs.sign == 'true' && runner.os == 'macOS'
       shell: bash
       working-directory: desktop
       run: |

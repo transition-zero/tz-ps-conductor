@@ -1983,8 +1983,10 @@ export const getGetFrameworkFiguresUrl = (framework: string,) => {
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export const getFrameworkFigures = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<FrameworkFigures> => {
@@ -2038,8 +2040,10 @@ export type GetFrameworkFiguresQueryError = ErrorType<void | Error>
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2059,8 +2063,10 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2080,8 +2086,10 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2095,8 +2103,10 @@ export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFram
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFigures<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2145,8 +2155,10 @@ export type GetFrameworkFiguresSuspenseQueryError = ErrorType<void | Error>
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2160,8 +2172,10 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2175,8 +2189,10 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(
@@ -2190,8 +2206,10 @@ export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof
  * named number the app shows as a headline, such as the emissions of a solved
  * network. Empty for a framework that carries none.
  *
- * This read answers what each figure is, never a value. To get a value, send the
- * figure's `expression` to `…/values:query`, as `expression` describes.
+ * This read answers what each figure is, never a value. A value comes from the
+ * version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+ * figure's `expression` to `…/values:query` only to work the number out again, for
+ * example over a window the stored figure does not cover.
  * @summary Read the headline figures a network of this framework carries.
  */
 export function useGetFrameworkFiguresSuspense<TData = Awaited<ReturnType<typeof getFrameworkFigures>>, TError = ErrorType<void | Error>>(

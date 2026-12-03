@@ -56,7 +56,9 @@
 /**
  * How the figure reduces each group, to send as the `aggregate` of the query.
  * Null where `group_by` is null, because the formula then reduces its own
- * cells.
+ * cells. A grouped figure sums each group: the stored rows, the total of the
+ * rows a row cap dropped and the answer over no rows are all written as sums,
+ * so this release declares no other reduction.
  * @nullable
  */
 export type FigureDescriptionAggregate = typeof FigureDescriptionAggregate[keyof typeof FigureDescriptionAggregate] | null;
@@ -64,7 +66,4 @@ export type FigureDescriptionAggregate = typeof FigureDescriptionAggregate[keyof
 
 export const FigureDescriptionAggregate = {
   sum: 'sum',
-  mean: 'mean',
-  max: 'max',
-  min: 'min',
 } as const;

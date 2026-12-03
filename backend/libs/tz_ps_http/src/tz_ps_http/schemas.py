@@ -55,6 +55,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     WorkflowRunStatus,
+    WorkflowVersionInfo,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -71,6 +72,7 @@ from tz_ps_workflow.graph import NodeStatus
 from tz_ps_conductor.capabilities import CapabilityReason
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_conductor.release import ReleaseChannel
+from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -122,6 +124,28 @@ def build_problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     ``build_problem_schemas`` is what puts the target in the document."""
     content = {PROBLEM_JSON: {"schema": {"$ref": _COMPONENT_REF.format(model="Error")}}}
     return {status: {"content": content} for status in statuses}
+
+
+def build_stored_workflow_version(version: WorkflowVersionInfo) -> StoredWorkflowVersion:
+    copied = version.copied_from
+    return StoredWorkflowVersion(
+        version_id=version.version_id,
+        version_number=version.version_number,
+        title=version.title,
+        description=version.description,
+        author=version.author,
+        code_hash=version.code_hash,
+        created_at=version.created_at,
+        parent_version_id=version.parent_version_id,
+        restored_from=version.restored_from,
+        copied_from=(
+            None
+            if copied is None
+            else WorkflowCopiedFrom(
+                project=copied.project, workflow=copied.workflow, version_id=copied.version_id
+            )
+        ),
+    )
 
 
 def build_problem_schemas() -> dict[str, Any]:
@@ -1134,13 +1158,97 @@ class WorkflowRunPage(BaseModel):
     offset: int
 
 
+class WorkflowCopiedFrom(BaseModel):
+    project: str
+    workflow: str
+    version_id: str
+
+
+class StoredWorkflowVersion(BaseModel):
+    """One version of a stored workflow. ``author`` is always null until the service has
+    log-in: decision 9 of #1438."""
+
+    version_id: str
+    version_number: int
+    title: str
+    description: str
+    author: str | None
+    code_hash: str
+    created_at: datetime
+    parent_version_id: str | None
+    restored_from: str | None
+    copied_from: WorkflowCopiedFrom | None
+
+
+class StoredWorkflowVersionPage(BaseModel):
+    items: list[StoredWorkflowVersion]
+
+
 class Workflow(BaseModel):
+    """One workflow of a project, stored or run or both.
+
+    ``version`` is the current stored version, and is null for a workflow the server stores
+    no version of: a run started from Python names its workflow, and the server stores
+    nothing of it. ``latest_run`` is null for a stored workflow no run has started.
+    """
+
     name: str
-    latest_run: WorkflowRun
+    version: StoredWorkflowVersion | None
+    latest_run: WorkflowRun | None
 
 
 class WorkflowPage(BaseModel):
     items: list[Workflow]
+
+
+class StoredWorkflow(BaseModel):
+    """A stored workflow read at one version.
+
+    ``code`` is the Python module the fluent API generates, and is the source of truth.
+    ``workflow`` is that module read back into the JSON form, and is null when the stored
+    code no longer reads back, with ``unreadable_reason`` saying why: decision 11 of
+    #1438. ``code`` answers either way.
+    """
+
+    project: str
+    name: str
+    version: StoredWorkflowVersion
+    version_count: int
+    code: str
+    workflow: WorkflowForm | None
+    unreadable_reason: str | None
+
+
+class StoredWorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText | None = None
+
+
+class StoredWorkflowCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    # The same pattern the restore segment and the version query carry: `@latest` here
+    # would copy the current version with no `If-Match`, which answers 428.
+    version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None
+    title: StorableText | None = None
 
 
 class WorkflowRunStep(BaseModel):

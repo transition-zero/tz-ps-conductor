@@ -62,17 +62,19 @@ export interface FigureDescription {
   name: string;
   /**
      * The formula, in the expression language a derived value is written in. It
-     * says what the number means.
+     * says what the number means. To read a value, read the version's stored
+     * figure, as `hash` describes: a write works it out, so no client has to.
      *
-     * Where `group_by` is null, send this expression to `…/values:query` with an
-     * empty `group_by` and read the one number it answers. That query can still be
-     * refused: a figure is declared for a framework, not for one network, and a
-     * network may hold nothing the formula names. A network that models
-     * transmission as Links holds no `Line`, so the peak line loading figure
-     * answers 422 rather than a number. Where `group_by` names
-     * a key, send this expression with that key and this figure's `aggregate`.
-     * The formula then reduces nothing itself. A reduction removes the component
-     * axis, and the query needs that axis to group the values.
+     * To work the number out again, send this expression to `…/values:query`. Where
+     * `group_by` is null, send it with an empty `group_by` and read the one number
+     * it answers. Where `group_by` names a key, send it with that key and this
+     * figure's `aggregate`; the formula then reduces nothing itself, because a
+     * reduction removes the component axis and the query needs that axis to group
+     * the values. That query can be refused where the stored figure is not: a
+     * figure is declared for a framework, not for one network, and a network may
+     * hold nothing the formula names. A network that models transmission as Links
+     * holds no `Line`, so the peak line loading figure answers 422 rather than a
+     * number.
      */
   expression: string;
   /**
@@ -94,23 +96,32 @@ export interface FigureDescription {
   /**
      * How the figure reduces each group, to send as the `aggregate` of the query.
      * Null where `group_by` is null, because the formula then reduces its own
-     * cells.
+     * cells. A grouped figure sums each group: the stored rows, the total of the
+     * rows a row cap dropped and the answer over no rows are all written as sums,
+     * so this release declares no other reduction.
      * @nullable
      */
   aggregate: FigureDescriptionAggregate;
   /**
-     * The digest of `expression`, as the stored figure carries it. A version's
-     * metadata answers each figure it holds under the key `figure:<name>`, as the
-     * JSON text of an object holding `value`, `held_cells`, `hash` and `rows`, and
-     * `other_rows` where a row cap dropped any. `rows` is null for a figure with no
-     * `group_by`, and otherwise one object of `key` and `value` for each key value
-     * the figure holds; `other_rows` holds the `count` the cap dropped and their
-     * `value`. A `value` of null is a figure that was not worked out, whatever
-     * `held_cells` says; a `value` with a `held_cells` of 0 is a figure the network
-     * holds no values for, which is not a value of 0. Read the
-     * stored figure rather than sending the expression, and treat one whose `hash`
-     * is not this as absent: it was worked out from a definition this release has
-     * moved, and a background job fills it again.
+     * The digest of the figure's definition, as the stored figure carries it: of
+     * `expression`, and of `group_by` and `aggregate` where the figure is grouped.
+     * `unit` is left out, because it never changes the value.
+     *
+     * A version's metadata answers each figure it holds under the key
+     * `figure:<name>`, as the JSON text of an object holding `value`, `held_cells`,
+     * `hash` and `rows`, with `other_rows` where a row cap dropped any and
+     * `fillable` where a write could not read the figure. `rows` is null for a
+     * figure with no `group_by`, and otherwise one object of `key` and `value` for
+     * each key value the figure holds; `other_rows` holds the `count` the cap
+     * dropped and their `value`. A `value` of null is a figure that was not worked
+     * out, whatever `held_cells` says; a `value` with a `held_cells` of 0 is a
+     * figure the network holds no values for, which is not a value of 0. A
+     * `fillable` of true says a background job still answers that figure, so show
+     * "not worked out yet" rather than "could not be worked out".
+     *
+     * Read the stored figure rather than sending the expression, and treat one
+     * whose `hash` is not this as absent: it was worked out from a definition this
+     * release has moved, and a background job fills it again.
      */
   hash: string;
   /**
