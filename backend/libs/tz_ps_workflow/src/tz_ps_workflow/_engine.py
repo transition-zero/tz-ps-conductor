@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from typing import Final, cast
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import RecordResult, WorkflowRunState, WorkflowRunStatus
+from tz_ps_models import WorkflowRunState, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_workflow._condition_names import ConditionNames
@@ -479,19 +479,7 @@ async def _run_entry(run: EngineRun) -> None:
     except BaseException as error:
         _log_failure(run, error)
     # Ended whatever else escapes, or an await of the run never returns.
-    recorded = await asyncio.to_thread(run.report.record_run_ended, state)
-    if recorded is RecordResult.APPLIED:
-        await asyncio.to_thread(_discard_networks_not_kept, run)
-
-
-def _discard_networks_not_kept(run: EngineRun) -> None:
-    """Only the process whose end the store took discards, so an executor that lost the run
-    leaves the networks for the one that replays it. A store that cannot be written leaves
-    them for the sweep rather than losing the run's end."""
-    try:
-        run.outputs.discard_networks_not_kept()
-    except Exception as error:
-        logger.warning("workflow run %s kept its networks: %s", run.run_id, error)
+    await asyncio.to_thread(run.report.record_run_ended, state)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunState:
