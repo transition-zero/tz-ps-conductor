@@ -1,8 +1,12 @@
 """A workflow run continues after the service restarts, and repeats no step that ended.
 
-Three "Done when" lines of milestone 5 of #817 need a real restart, so this test runs
-`tz-ps-composer serve` in a child process, stops it while pass 3 solves, and starts it
-again on the same storage. Decision 10 of #1439 chose it.
+The test runs `tz-ps-conductor serve` in a child process, stops it while pass 3 solves, and
+starts it again on the same storage.
+
+The design also asks for a stop after the save step ends and before the run ends. The save
+is the last step, so that window is a few milliseconds wide and the HTTP API offers no hold
+on it. A test of it needs a workflow with work after the save, which the proving workflow
+has not.
 """
 
 from __future__ import annotations
@@ -43,9 +47,10 @@ _EARLIER_PASSES: Final = (1, 2)
 
 
 @pytest.fixture
-def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, str]:
-    """A versioned warehouse, so the one version the save writes can be counted."""
-    return {"root_path": str(tmp_path), **{k: str(v) for k, v in versioned_storage.items()}}
+def storage(tmp_path: Path, versioned_storage: dict[str, object]) -> Mapping[str, object]:
+    """A versioned warehouse, so the one version the save writes can be counted. The
+    settings stay a mapping: on PostgreSQL they carry the warehouse URL under ``url``."""
+    return {"root_path": str(tmp_path), **versioned_storage}
 
 
 @contextmanager
@@ -142,7 +147,7 @@ def _count_runs(client: httpx.Client) -> int:
 
 
 def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass(
-    storage: Mapping[str, str],
+    storage: Mapping[str, object],
 ) -> None:
     # Arrange
     with start_server(storage) as first, _build_client(first) as client:
@@ -156,6 +161,10 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
             f"pass {_PASS_THAT_IS_STOPPED} to start solving",
         )
         before = _read_steps(client, run_id)
+        # Without this the solve can end, and the whole run with it, before the stop below.
+        # Every assertion then passes on a run that no restart ever touched.
+        assert before[_build_solve_key(_PASS_THAT_IS_STOPPED)]["status"] == "running", before
+        assert _read_status(client, run_id) == "running"
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:

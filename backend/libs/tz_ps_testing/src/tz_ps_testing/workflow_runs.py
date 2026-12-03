@@ -5,7 +5,7 @@ import hashlib
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import ObjectKey, StepStatus
+from tz_ps_models import ObjectKey, StepStatus, VersionId
 from tz_ps_ports import ObjectStore
 from tz_ps_workflow import (
     All,
@@ -37,7 +37,7 @@ from tz_ps_workflow.steps import (
     update_constraint,
 )
 
-from tz_ps_conductor import Project
+from tz_ps_conductor import Network, Project
 
 RUN_SECONDS: Final = 30.0
 
@@ -105,6 +105,44 @@ RAISE_GAS_FORM: Final[dict[str, JsonValue]] = {
 
 def create_run_project() -> Project:
     return Project.create(RUN_PROJECT)
+
+
+PROVING_HOURS: Final = 24
+
+PROVING_PEAK_HOUR: Final = 18
+
+PROVING_PEAK_MW: Final = 100.0
+
+PROVING_BASE_MW: Final = 60.0
+
+PROVING_GAS_PRICE: Final = 50.0
+
+PROVING_FIRST_GAS_MW: Final = 30.0
+
+
+def save_proving_network(
+    name: str,
+    framework: str,
+    *,
+    gas_mw: float = PROVING_FIRST_GAS_MW,
+    generator: str = "gas",
+) -> VersionId:
+    """The network of the milestone 1 workflow: one bus, a day of hours, a load that peaks
+    above the gas generator, so the first solve is infeasible and the loop raises the gas.
+    The caller creates the project, because a scenario may already hold it."""
+    network = Network(name=name, framework=framework)
+    network.project_name = RUN_PROJECT
+    network.timesteps = tuple(f"2030-01-01T{hour:02d}:00" for hour in range(PROVING_HOURS))
+    network.add_component("Bus", "bus")
+    peak = PROVING_PEAK_MW - PROVING_BASE_MW
+    load_mw = [
+        PROVING_BASE_MW + peak * (hour == PROVING_PEAK_HOUR) for hour in range(PROVING_HOURS)
+    ]
+    network.add_component("Load", "demand", bus="bus", p_set=load_mw)
+    network.add_component(
+        "Generator", generator, bus="bus", p_nom=gas_mw, marginal_cost=PROVING_GAS_PRICE
+    )
+    return network.save(title="v1").version_id
 
 
 def get_finished_run(run: WorkflowRun, seconds: float = RUN_SECONDS) -> WorkflowRun:

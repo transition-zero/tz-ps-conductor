@@ -110,6 +110,8 @@ _object_store: ObjectStore | None = None
 _evaluation_lock: threading.Lock | None = None
 _root_lock: RootLock | None = None
 _network_file_formats: tuple[NetworkFileFormat, ...] | None = None
+_workflow_engine: WorkflowRuns | None = None
+_workflow_engine_discovered = False
 
 
 FRAMEWORK_ENTRY_POINT_GROUP = "tz_ps_conductor.frameworks"
@@ -172,6 +174,18 @@ def _register_installed_frameworks() -> None:
             "installs the default one.",
             FRAMEWORK_ENTRY_POINT_GROUP,
         )
+
+
+def get_workflow_engine() -> WorkflowRuns | None:
+    """The one engine of this process, so the runner and the capability cannot answer
+    differently, and a package that fails to load is reported once rather than on each read.
+    ``None`` when no package announces one."""
+    global _workflow_engine, _workflow_engine_discovered
+    with _lock:
+        if not _workflow_engine_discovered:
+            _workflow_engine = discover_workflow_runs(get_workflow_run_store(), get_object_store())
+            _workflow_engine_discovered = True
+        return _workflow_engine
 
 
 def discover_workflow_runs(
@@ -372,7 +386,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats
-    global _evaluation_lock
+    global _evaluation_lock, _workflow_engine, _workflow_engine_discovered
     with _lock:
         try:
             stop_runner()
@@ -387,6 +401,8 @@ def clear_dependencies() -> None:
                 _sections = None
                 _object_store = None
                 _evaluation_lock = None
+                _workflow_engine = None
+                _workflow_engine_discovered = False
 
 
 def build_logging_config() -> LoggingConfig:
@@ -490,7 +506,7 @@ def _build_durable_runner_dependencies(
         exports=build_network_exports(DbosExportExecutor(get_export_store())),
         export_store=get_export_store(),
         export_space=get_export_space(),
-        workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
+        workflow_runs=get_workflow_engine(),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
         figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
@@ -598,9 +614,7 @@ def build_capabilities(
 
 
 def _has_a_workflow_engine() -> bool:
-    """Read through ``discover_workflow_runs``, the call the runner uses, so the capability
-    and the runner cannot disagree about what this server installs."""
-    return discover_workflow_runs(get_workflow_run_store(), get_object_store()) is not None
+    return get_workflow_engine() is not None
 
 
 def _read_raw_sections() -> dict[str, object]:

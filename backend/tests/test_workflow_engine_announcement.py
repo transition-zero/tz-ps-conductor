@@ -20,6 +20,7 @@ from tz_ps_conductor.dependencies import (
     build_object_store,
     discover_workflow_runs,
     get_runner,
+    get_workflow_engine,
 )
 
 
@@ -63,3 +64,9 @@ def test_the_durable_runtime_that_get_runner_starts_runs_a_workflow_run_with_the
     handle: WorkflowHandle[None] = DBOS.retrieve_workflow(build_run_workflow_id("no-such-run"))
     with pytest.raises(WorkflowRunNotFoundError):
         handle.get_result()
+
+
+def test_the_root_builds_one_engine_for_the_process() -> None:
+    """The runner takes its engine at its start and the capabilities route reads one on each
+    request, so a second engine would let the two answer differently."""
+    assert get_workflow_engine() is get_workflow_engine()
