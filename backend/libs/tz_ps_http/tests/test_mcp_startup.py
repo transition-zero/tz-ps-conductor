@@ -203,7 +203,9 @@ def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
 
 def _is_listening(port: int) -> bool:
     try:
-        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+        # Windows retries a refused connect for about two seconds before it refuses, so a
+        # shorter timeout raises TimeoutError for a closed port.
+        socket.create_connection(("127.0.0.1", port), timeout=5).close()
     except ConnectionRefusedError:
         return False
     return True
