@@ -378,18 +378,17 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 		"GeneratorWind 3 · p_max_pu",
 		"+2 more",
 	]);
+	expect(dialog.queryByText(/^Each series holds one value/)).toBeNull();
 	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
 	expect(dialog.getByLabelText("From")).toHaveValue("2019-01-01 00:00");
-	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
-		"2019-01-01 23:00",
-	);
+	expect(dialog.getByLabelText("Until")).toHaveValue("2019-01-01 23:00");
 	expect(
 		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
 	).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 
 	// Act
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 11:00");
 
 	// Assert
@@ -445,7 +444,7 @@ test.each([
 
 		// Act
 		if (slicing) {
-			const to = await dialog.findByLabelText("To (inclusive)");
+			const to = await dialog.findByLabelText("Until");
 			await typeLabel(user, to, "2019-01-01 11:00");
 			await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 		} else {
@@ -489,7 +488,7 @@ test("a range that ends before it starts, or names a label off the axis, is refu
 	series = held(1);
 	const { user, dialog } = await openDialog();
 	const from = dialog.getByLabelText("From");
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 
 	// Act
 	await typeLabel(user, to, "2019-01-01 03:00");
@@ -707,7 +706,7 @@ test("a failed Reload shows the problem and keeps Reload", async () => {
 		}),
 	);
 	const { user, dialog } = await openDialog();
-	const to = await dialog.findByLabelText("To (inclusive)");
+	const to = await dialog.findByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 	const alert = await dialog.findByRole("alert");
@@ -798,7 +797,7 @@ test("labels that read as the same time are told apart, and Slice keeps each exa
 
 	// Act
 	await typeLabel(user, from, "2019-01-01T00:00:00");
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
@@ -811,7 +810,7 @@ test("Slice keeps from the axis it opened on when the network is read again", as
 	// Arrange
 	series = held(1);
 	const { user, dialog, queryClient } = await openDialog();
-	await dialog.findByLabelText("To (inclusive)");
+	await dialog.findByLabelText("Until");
 	current = {
 		...current,
 		timesteps: hourly(24).map((label) => label.replace("2019", "2020")),
@@ -819,7 +818,7 @@ test("Slice keeps from the axis it opened on when the network is read again", as
 	await act(() => queryClient.refetchQueries());
 
 	// Act
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 11:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 
@@ -863,7 +862,6 @@ test("one snapshot with series held cannot be sliced, and says only what it keep
 		await dialog.findByText("Keeps the only snapshot."),
 	).toBeInTheDocument();
 	expect(dialog.queryByText(/Choose a shorter range/)).toBeNull();
-	expect(dialog.getByText(/Remove the series first/)).toBeInTheDocument();
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });
 
@@ -871,7 +869,7 @@ test("a range being typed stays when the series are read again and none are held
 	// Arrange
 	series = held(1);
 	const { user, dialog, queryClient } = await openDialog();
-	const to = await dialog.findByLabelText("To (inclusive)");
+	const to = await dialog.findByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 05:00");
 
 	// Act
@@ -880,9 +878,7 @@ test("a range being typed stays when the series are read again and none are held
 	await waitFor(() => expect(indexReads).toBe(2));
 
 	// Assert
-	expect(dialog.getByLabelText("To (inclusive)")).toHaveValue(
-		"2019-01-01 05:00",
-	);
+	expect(dialog.getByLabelText("Until")).toHaveValue("2019-01-01 05:00");
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeEnabled();
 	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
 });
@@ -939,7 +935,7 @@ test("Reload reads the series again with the axis, so a series removed elsewhere
 		}),
 	);
 	const { user, dialog } = await openDialog();
-	const to = await dialog.findByLabelText("To (inclusive)");
+	const to = await dialog.findByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 01:00");
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
 	const alert = await dialog.findByRole("alert");
@@ -952,7 +948,7 @@ test("Reload reads the series again with the axis, so a series removed elsewhere
 	expect(
 		await dialog.findByRole("button", { name: "Save time axis" }),
 	).toBeInTheDocument();
-	expect(dialog.queryByLabelText("To (inclusive)")).toBeNull();
+	expect(dialog.queryByLabelText("Until")).toBeNull();
 });
 
 test("a stored label with spaces at either end keeps its own place in the range", async () => {
@@ -976,7 +972,7 @@ test("a range holding a label the slice cannot keep says so before it is sent", 
 	current = { ...current, timesteps: [" peak", "peak", "off-peak"] };
 	series = held(1);
 	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 
 	// Act
 	await typeLabel(user, to, "peak");
@@ -1343,7 +1339,7 @@ test("Slice's From and To are pickers that filter the axis as typed and set the 
 	series = held(5);
 	const { user, dialog } = await openDialog();
 	const from = dialog.getByRole("combobox", { name: "From" });
-	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
+	const to = dialog.getByRole("combobox", { name: "Until" });
 
 	// Act
 	await user.clear(from);
@@ -1390,7 +1386,7 @@ test("a year of hourly snapshots lists only the first matches as typed", async (
 		),
 	};
 	const { user, dialog } = await openDialog(/^Snapshots 8,760 snapshots/);
-	const to = dialog.getByRole("combobox", { name: "To (inclusive)" });
+	const to = dialog.getByRole("combobox", { name: "Until" });
 
 	// Act
 	await user.clear(to);
@@ -1439,7 +1435,7 @@ test("a slice the server warns about lists each warning in the toast", async () 
 		}),
 	);
 	const { user, dialog } = await openDialog();
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 	await typeLabel(user, to, "2019-01-01 11:00");
 
 	// Act
@@ -1476,7 +1472,7 @@ test("the picker's options scroll in a scroll area", async () => {
 	const { user, dialog } = await openDialog();
 
 	// Act
-	await user.click(dialog.getByRole("combobox", { name: "To (inclusive)" }));
+	await user.click(dialog.getByRole("combobox", { name: "Until" }));
 
 	// Assert
 	expect(
@@ -1636,7 +1632,7 @@ test("a range holding an empty label says so before it is sent", async () => {
 	current = { ...current, timesteps: ["start", "", "end"] };
 	series = held(1);
 	const { user, dialog } = await openDialog(/^Snapshots 3 snapshots/);
-	const to = dialog.getByLabelText("To (inclusive)");
+	const to = dialog.getByLabelText("Until");
 
 	// Act
 	await user.clear(to);
@@ -1666,11 +1662,7 @@ test("reopening at once after a slice opens on the sliced axis and its version",
 	);
 	series = held(1);
 	const { user, dialog } = await openDialog();
-	await typeLabel(
-		user,
-		dialog.getByLabelText("To (inclusive)"),
-		"2019-01-01 11:00",
-	);
+	await typeLabel(user, dialog.getByLabelText("Until"), "2019-01-01 11:00");
 
 	// Act
 	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
@@ -1687,7 +1679,7 @@ test("reopening at once after a slice opens on the sliced axis and its version",
 	const reopened = within(
 		await screen.findByRole("dialog", { name: "Edit time axis" }),
 	);
-	const to = await reopened.findByLabelText("To (inclusive)");
+	const to = await reopened.findByLabelText("Until");
 
 	// Assert
 	expect(to).toHaveValue("2019-01-01 11:00");
@@ -1746,7 +1738,7 @@ test("slicing a time axis sends network_edited with the snapshots kept", async (
 	const { user, dialog } = await openDialog();
 	await typeLabel(
 		user,
-		await dialog.findByLabelText("To (inclusive)"),
+		await dialog.findByLabelText("Until"),
 		"2019-01-01 11:00",
 	);
 
@@ -1759,4 +1751,185 @@ test("slicing a time axis sends network_edited with the snapshots kept", async (
 		what: "time_axis_slice",
 		timesteps: 12,
 	});
+});
+
+async function choose(
+	user: ReturnType<typeof userEvent.setup>,
+	dialog: ReturnType<typeof within>,
+	name: string,
+	option: RegExp | string,
+) {
+	await user.click(dialog.getByRole("combobox", { name }));
+	await user.click(await screen.findByRole("option", { name: option }));
+}
+
+async function sliceFor(
+	user: ReturnType<typeof userEvent.setup>,
+	dialog: ReturnType<typeof within>,
+	length: string,
+	unit: RegExp,
+) {
+	await choose(user, dialog, "End", "for");
+	const field = dialog.getByRole("textbox", { name: "Length" });
+	await user.clear(field);
+	await user.type(field, length);
+	await choose(user, dialog, "Length unit", unit);
+}
+
+function daily(count: number) {
+	return Array.from({ length: count }, (_, day) =>
+		new Date(Date.UTC(2019, 0, 1 + day)).toISOString().slice(0, 19),
+	);
+}
+
+test("Slice's end is until a snapshot or for a length from From, and the line says where it ends", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await sliceFor(user, dialog, "6", /^hours?$/);
+
+	// Assert
+	expect(dialog.getByText("Ends 2019-01-01 05:00.")).toBeInTheDocument();
+	expect(
+		dialog.getByText(
+			"Keeps 6 of 24 snapshots and cuts all 5 series to match, in one version. The network will need to be run again.",
+		),
+	).toBeInTheDocument();
+
+	// Act
+	await user.click(dialog.getByRole("button", { name: "Slice to range" }));
+
+	// Assert
+	await waitFor(() => expect(sliced).toHaveLength(1));
+	expect(sliced[0]?.body.keep).toEqual(hourly(24).slice(0, 6));
+});
+
+test("switching to for keeps the range, in the largest whole unit", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+	await typeLabel(user, dialog.getByLabelText("Until"), "2019-01-01 11:00");
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("12");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^hours/);
+
+	// Act
+	await choose(user, dialog, "End", "until");
+	await typeLabel(user, dialog.getByLabelText("Until"), "2019-01-01 23:00");
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("1");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^day(?!s)/);
+});
+
+test("a for length past the last snapshot stops at it", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await sliceFor(user, dialog, "2", /^days?$/);
+
+	// Assert
+	expect(dialog.getByText("Ends 2019-01-01 23:00.")).toBeInTheDocument();
+	expect(
+		dialog.getByText("Keeps all 24 snapshots. Choose a shorter range."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("a length that is not a whole number of at least 1 is refused", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await sliceFor(user, dialog, "0", /^hours?$/);
+
+	// Assert
+	expect(
+		dialog.getByText("Enter a whole number of at least 1."),
+	).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("labels that are not dates slice until a snapshot only", async () => {
+	// Arrange
+	series = held(5);
+	current = { ...current, timesteps: ["a", "b", "c", "d"] };
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+
+	// Act
+	await user.click(dialog.getByRole("combobox", { name: "End" }));
+
+	// Assert
+	expect(
+		(await screen.findAllByRole("option")).map((option) => option.textContent),
+	).toEqual(["until"]);
+	expect(
+		dialog.getByRole("slider", { name: "End of the time window" }),
+	).toBeInTheDocument();
+});
+
+test("for a month follows the calendar", async () => {
+	// Arrange
+	series = held(5);
+	current = { ...current, timesteps: daily(90) };
+	const { user, dialog } = await openDialog(/^Snapshots 90 snapshots/);
+
+	// Act
+	await sliceFor(user, dialog, "1", /^months?$/);
+
+	// Assert
+	expect(dialog.getByText("Ends 2019-01-31 00:00.")).toBeInTheDocument();
+});
+
+test("the strip moves with the fields, and a drag on it picks an until end", async () => {
+	// Arrange
+	series = held(5);
+	current = { ...current, timesteps: hourly(72) };
+	const { user, dialog } = await openDialog(/^Snapshots 72 snapshots/);
+	await sliceFor(user, dialog, "1", /^days?$/);
+	const end = dialog.getByRole("slider", { name: "End of the time window" });
+
+	// Assert
+	expect(end).toHaveAttribute("aria-valuenow", "23");
+
+	// Act
+	end.focus();
+	await user.keyboard("{ArrowRight}");
+
+	// Assert
+	expect(dialog.getByRole("combobox", { name: "End" })).toHaveTextContent(
+		/^until/,
+	);
+	expect(dialog.getByLabelText("Until")).toHaveValue("2019-01-02 23:00");
+});
+
+test("the strip names the months the axis runs through", async () => {
+	// Arrange
+	series = held(5);
+	current = { ...current, timesteps: daily(90) };
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 90 snapshots/);
+
+	// Assert
+	const months = dialog.getByRole("list", { name: "Months" });
+	expect(
+		within(months)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["Jan", "Feb", "Mar"]);
 });

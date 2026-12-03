@@ -52,7 +52,7 @@ const ROW = "flex flex-wrap items-center gap-2";
 const ROW_LABEL = "w-11 shrink-0 font-normal text-muted-foreground";
 const CONTROL = "bg-card";
 
-function unitWord(unit: LengthUnit, count: number) {
+export function unitWord(unit: LengthUnit, count: number) {
 	switch (unit) {
 		case "minutes":
 			return plural(count, { one: "minute", other: "minutes" });
@@ -77,7 +77,7 @@ function FieldError({ id, children }: { id: string; children?: string }) {
 	);
 }
 
-function Choice<T extends string>({
+export function Choice<T extends string>({
 	value,
 	items,
 	onChange,

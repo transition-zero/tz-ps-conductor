@@ -294,7 +294,7 @@ function monthsApart(first: number, second: number): number {
 	);
 }
 
-function addLength(start: number, n: number, unit: LengthUnit): number {
+export function addLength(start: number, n: number, unit: LengthUnit): number {
 	switch (unit) {
 		case "minutes":
 			return start + n * MINUTE;

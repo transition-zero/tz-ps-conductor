@@ -25,10 +25,23 @@ import {
 	useWriteNetworkTimesteps,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChartOverviewStrip } from "@/components/chart/overview-strip";
+import { ChartStoreContext, createChartStore } from "@/components/chart/store";
+import { parseLabels, spanWindow, windowBounds } from "@/components/chart/time";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
-import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
+import {
+	endFor,
+	lengthFor,
+	type SliceUnit,
+	sliceUnits,
+} from "@/features/networks/slice-range";
+import {
+	Choice,
+	TimeAxisFields,
+	unitWord,
+} from "@/features/networks/time-axis/time-axis-fields";
 import {
 	isSameAxis,
 	spanOf,
@@ -70,6 +83,7 @@ import {
 	DialogTitle,
 } from "@/ui/dialog";
 import { TriangleAlert } from "@/ui/icons";
+import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
@@ -326,17 +340,12 @@ function SeriesInTheWay({
 		<>
 			<div className="flex gap-2.5 rounded-xl border px-4 py-3">
 				<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-				<div className="grid gap-1">
-					<p className="font-semibold">
-						{t`${plural(total, {
-							one: "# input series uses this axis, so it cannot be replaced",
-							other: "# input series use this axis, so it cannot be replaced",
-						})}`}
-					</p>
-					<p className="text-foreground-secondary">
-						{t`Each series holds one value per snapshot. New labels would leave them without a match. Remove the series first, or keep a range of the snapshots you have.`}
-					</p>
-				</div>
+				<p className="font-semibold">
+					{t`${plural(total, {
+						one: "# input series uses this axis, so it cannot be replaced",
+						other: "# input series use this axis, so it cannot be replaced",
+					})}`}
+				</p>
 			</div>
 			<div className="grid gap-1.5">
 				<SectionLabel>{listName}</SectionLabel>
@@ -501,6 +510,16 @@ function axisLookup(labels: readonly string[]) {
 	return { labels, indices, at, shown };
 }
 
+type Connector = "until" | "for";
+
+interface SliceValues {
+	from: string;
+	connector: Connector;
+	to: string;
+	length: string;
+	unit: SliceUnit;
+}
+
 function SliceForm({
 	network,
 	version,
@@ -517,18 +536,44 @@ function SliceForm({
 		request: { headers: ifMatch(version) },
 	});
 	const { project, name } = network;
-	const [{ labels, indices, at, shown }] = useState(() =>
-		axisLookup(timesteps),
-	);
+	const [{ labels, indices, at, shown, times, units, flat }] = useState(() => {
+		const lookup = axisLookup(timesteps);
+		const parsed = parseLabels(lookup.labels);
+		return {
+			...lookup,
+			times: parsed,
+			units: sliceUnits(parsed),
+			flat: lookup.labels.map(() => 0),
+		};
+	});
+	const count = labels.length;
 	const offAxis = t`Not a snapshot on this axis.`;
+	const wholeLength = (length: string) =>
+		/^\d+$/.test(length) && Number(length) >= 1 ? Number(length) : undefined;
+	const rangeOf = (value: SliceValues) => {
+		const from = at(value.from);
+		if (value.connector === "until") return { from, to: at(value.to) };
+		const length = wholeLength(value.length);
+		return {
+			from,
+			to:
+				from === undefined || length === undefined || times === undefined
+					? undefined
+					: endFor(times, from, length, value.unit),
+		};
+	};
 
 	const form = useForm({
 		defaultValues: {
 			from: shown(0),
-			to: shown(labels.length - 1),
-		},
+			connector: "until",
+			to: shown(count - 1),
+			length: "1",
+			unit: units[0] ?? "hours",
+		} as SliceValues,
 		onSubmit: async ({ value }) => {
-			const keep = labels.slice(at(value.from), (at(value.to) ?? -1) + 1);
+			const { from, to } = rangeOf(value);
+			const keep = labels.slice(from, (to ?? -1) + 1);
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
@@ -568,15 +613,20 @@ function SliceForm({
 	});
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const from = at(values.from);
-	const to = at(values.to);
+	const { from, to } = rangeOf(values);
 	const fromError = from === undefined ? offAxis : undefined;
 	const toError =
-		to === undefined
-			? offAxis
-			: from !== undefined && to < from
-				? t`The end is before the start.`
-				: undefined;
+		values.connector !== "until"
+			? undefined
+			: to === undefined
+				? offAxis
+				: from !== undefined && to < from
+					? t`The end is before the start.`
+					: undefined;
+	const lengthError =
+		values.connector === "for" && wholeLength(values.length) === undefined
+			? t`Enter a whole number of at least 1.`
+			: undefined;
 	const kept =
 		from !== undefined && to !== undefined && to >= from
 			? to - from + 1
@@ -589,6 +639,40 @@ function SliceForm({
 					.slice(from, (to ?? 0) + 1)
 					.find((label) => label === "" || label.trim() !== label);
 
+	const [store] = useState(() =>
+		createChartStore(spanWindow(from ?? 0, (to ?? count - 1) + 1, count)),
+	);
+	const range = useRef({ from, to });
+	range.current = { from, to };
+	useEffect(() => {
+		if (from !== undefined && to !== undefined && to >= from)
+			store.getState().zoom(spanWindow(from, to + 1, count));
+	}, [store, from, to, count]);
+	useEffect(
+		() =>
+			store.subscribe((state, previous) => {
+				if (state.window === previous.window) return;
+				const [start, end] = windowBounds(state.window, count);
+				if (start === range.current.from && end - 1 === range.current.to)
+					return;
+				form.setFieldValue("from", shown(start));
+				form.setFieldValue("to", shown(end - 1));
+				form.setFieldValue("connector", "until");
+			}),
+		[store, form, shown, count],
+	);
+
+	const changeConnector = (next: Connector) => {
+		if (next === "for" && times !== undefined && kept !== undefined) {
+			const fit = lengthFor(times, from ?? 0, to ?? 0, units);
+			form.setFieldValue("length", String(fit.length));
+			form.setFieldValue("unit", fit.unit);
+		}
+		if (next === "until" && kept !== undefined)
+			form.setFieldValue("to", shown(to ?? 0));
+		form.setFieldValue("connector", next);
+	};
+
 	const picker = (
 		field: "from" | "to",
 		label: string,
@@ -596,7 +680,7 @@ function SliceForm({
 	) => (
 		<form.Field name={field}>
 			{(state) => (
-				<div className="grid gap-1.5">
+				<div className="grid min-w-0 flex-1 gap-1.5">
 					<Label htmlFor={`slice-${field}`}>{label}</Label>
 					<Combobox<number>
 						items={indices}
@@ -649,6 +733,7 @@ function SliceForm({
 		</form.Field>
 	);
 
+	const length = Number(values.length) || 0;
 	return (
 		<form
 			noValidate
@@ -656,28 +741,92 @@ function SliceForm({
 				event.preventDefault();
 				void form.handleSubmit();
 			}}
-			className="grid gap-3"
+			className="grid min-w-0 gap-3"
 		>
-			<fieldset className="grid gap-1.5">
+			<fieldset className="grid min-w-0 gap-3">
 				<legend className="mb-1.5">
 					<SectionLabel>{t`Slice to a range`}</SectionLabel>
 				</legend>
-				<div className="grid grid-cols-2 gap-4">
+				<ChartStoreContext value={store}>
+					<SliceStrip labels={labels} times={times} flat={flat} />
+				</ChartStoreContext>
+				<div className="flex items-start gap-3">
 					{picker("from", t`From`, fromError)}
-					{picker("to", t`To (inclusive)`, toError)}
+					<div className="grid gap-1.5">
+						<Label htmlFor="slice-end">{t`End`}</Label>
+						<Choice<Connector>
+							id="slice-end"
+							className="w-22"
+							value={values.connector}
+							items={[
+								{ value: "until", label: t`until` },
+								...(units.length > 0
+									? [{ value: "for" as const, label: t`for` }]
+									: []),
+							]}
+							onChange={changeConnector}
+						/>
+					</div>
+					{values.connector === "until" ? (
+						picker("to", t`Until`, toError)
+					) : (
+						<div className="grid min-w-0 flex-1 gap-1.5">
+							<Label htmlFor="slice-length">{t`Length`}</Label>
+							<div className="flex gap-2">
+								<form.Field name="length">
+									{(state) => (
+										<Input
+											id="slice-length"
+											inputMode="numeric"
+											className="w-16 text-center"
+											value={state.state.value}
+											aria-invalid={lengthError !== undefined}
+											aria-describedby={
+												lengthError ? "slice-length-error" : undefined
+											}
+											onChange={(event) =>
+												state.handleChange(event.target.value.trim())
+											}
+										/>
+									)}
+								</form.Field>
+								<Choice<SliceUnit>
+									aria-label={t`Length unit`}
+									className="min-w-0 flex-1"
+									value={values.unit}
+									items={units.map((unit) => ({
+										value: unit,
+										label: unitWord(unit, length),
+									}))}
+									onChange={(unit) => form.setFieldValue("unit", unit)}
+								/>
+							</div>
+							{lengthError !== undefined && (
+								<span
+									id="slice-length-error"
+									className="text-xs text-destructive"
+								>
+									{lengthError}
+								</span>
+							)}
+						</div>
+					)}
 				</div>
 			</fieldset>
 			{kept !== undefined && (
-				<p className="text-foreground-secondary">
-					{kept === labels.length
-						? t`${plural(labels.length, {
-								one: "Keeps the only snapshot.",
-								other: "Keeps all # snapshots. Choose a shorter range.",
-							})}`
-						: seriesTotal === 1
-							? t`Keeps ${i18n.number(kept)} of ${plural(labels.length, { one: "# snapshot", other: "# snapshots" })} and cuts the series to match, in one version. The network will need to be run again.`
-							: t`Keeps ${i18n.number(kept)} of ${plural(labels.length, { one: "# snapshot", other: "# snapshots" })} and cuts ${plural(seriesTotal, { one: "the # series", other: "all # series" })} to match, in one version. The network will need to be run again.`}
-				</p>
+				<div className="grid gap-1 text-foreground-secondary">
+					<p>{t`Ends ${shown(to ?? 0)}.`}</p>
+					<p>
+						{kept === count
+							? t`${plural(count, {
+									one: "Keeps the only snapshot.",
+									other: "Keeps all # snapshots. Choose a shorter range.",
+								})}`
+							: seriesTotal === 1
+								? t`Keeps ${i18n.number(kept)} of ${plural(count, { one: "# snapshot", other: "# snapshots" })} and cuts the series to match, in one version. The network will need to be run again.`
+								: t`Keeps ${i18n.number(kept)} of ${plural(count, { one: "# snapshot", other: "# snapshots" })} and cuts ${plural(seriesTotal, { one: "the # series", other: "all # series" })} to match, in one version. The network will need to be run again.`}
+					</p>
+				</div>
 			)}
 			{unkeepable !== undefined && (
 				<p className="text-destructive">
@@ -690,7 +839,7 @@ function SliceForm({
 				submitting={submitting}
 				disabled={
 					kept === undefined ||
-					kept === labels.length ||
+					kept === count ||
 					unkeepable !== undefined ||
 					reloading
 				}
@@ -698,5 +847,55 @@ function SliceForm({
 				onCancel={onDone}
 			/>
 		</form>
+	);
+}
+
+// Labels at most twelve months, so a multi-year axis does not crowd them.
+function SliceStrip({
+	labels,
+	times,
+	flat,
+}: {
+	labels: readonly string[];
+	times: readonly number[] | undefined;
+	flat: readonly number[];
+}) {
+	const { t, i18n } = useLingui();
+	const starts =
+		times?.flatMap((time, index) => {
+			const previous = times[index - 1];
+			return previous === undefined ||
+				new Date(previous).getUTCMonth() !== new Date(time).getUTCMonth()
+				? [index]
+				: [];
+		}) ?? [];
+	const every = Math.ceil(starts.length / 12);
+	const months =
+		starts.length > 1 ? starts.filter((_, at) => at % every === 0) : [];
+	return (
+		<div className="grid gap-1">
+			<div className="rounded-sm border bg-muted">
+				<ChartOverviewStrip labels={labels} silhouette={flat} minLength={1} />
+			</div>
+			{months.length > 0 && (
+				<ul
+					aria-label={t`Months`}
+					className="relative m-0 h-4 list-none p-0 text-xs text-foreground-secondary"
+				>
+					{months.map((index) => (
+						<li
+							key={index}
+							className="absolute"
+							style={{ insetInlineStart: `${(index / labels.length) * 100}%` }}
+						>
+							{i18n.date(new Date(times?.[index] ?? 0), {
+								month: "short",
+								timeZone: "UTC",
+							})}
+						</li>
+					))}
+				</ul>
+			)}
+		</div>
 	);
 }
