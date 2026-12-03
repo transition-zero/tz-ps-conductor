@@ -1282,6 +1282,8 @@ class WorkflowRunStep(BaseModel):
     started_at: datetime
     finished_at: datetime | None
     detail: str | None
+    item: JsonValue
+    reused_from_run_id: str | None
 
 
 class WorkflowRunStepPage(BaseModel):
@@ -1314,6 +1316,7 @@ class WorkflowRunPass(BaseModel):
     passes: list[int]
     status: NodeStatus
     detail: str | None
+    item: JsonValue
 
 
 class WorkflowRunNodes(BaseModel):

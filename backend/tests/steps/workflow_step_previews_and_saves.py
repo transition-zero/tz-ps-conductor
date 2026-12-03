@@ -7,7 +7,7 @@ from datetime import timedelta
 from typing import Any, Final
 
 from pytest_bdd import given, parsers, then, when
-from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, PreviewTable, StepPreview
+from tz_ps_models import UNASSIGNED_PROJECT_TOKEN, ObjectKey, PreviewTable, StepPreview
 from tz_ps_workflow._durable_runs import WorkflowEngine
 from tz_ps_workflow._step_previews import StepPreviews
 
@@ -55,7 +55,7 @@ def _(workflow_run_reads_context: WorkflowRunReadsContext, label: str, step_key:
     previews = StepPreviews(run_id, get_object_store())
     previews.write_preview(step_key, None)
     # The builder reads the output in memory, so the preview is written in its final form.
-    key = previews._build_key(step_key)  # noqa: SLF001
+    key = previews._build_key(run_id, step_key)  # noqa: SLF001
     with get_object_store().open_for_write(key) as stream:
         stream.write(_build_preview(step_key).model_dump_json().encode("utf-8"))
 
@@ -78,6 +78,16 @@ def _(workflow_run_context: WorkflowRunContext) -> None:
     assert used_at is not None, "the run has not ended, so its outputs have no last use"
     engine = WorkflowEngine(store, get_object_store())
     assert engine.discard_unused_outputs(used_at + _ONE_SECOND) == [run_id]
+
+
+@when(parsers.parse('the network of the step "{step_key}" of the run is gone'))
+def _(workflow_run_context: WorkflowRunContext, step_key: str) -> None:
+    """What the end of a run deleted before this release."""
+    run_id = _get_run(workflow_run_context).run_id
+    object_store = get_object_store()
+    prefix = ObjectKey(f"workflow-run/{run_id}/{step_key}/recorded/value")
+    for key in list(object_store.iterate_keys_under(prefix)):
+        object_store.discard(key)
 
 
 @when(parsers.parse('the preview of the step "{step_key}" of workflow run "{label}" is read'))

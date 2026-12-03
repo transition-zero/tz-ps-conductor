@@ -110,7 +110,9 @@ MAX_PARTS_PER_SCHEDULED_RUN = 100
 # 25: ImportOutcome, the recorded result of import_durably's steps, gains problems.
 # 26: ExportOutcome, the recorded result of export_durably's steps, gains problems.
 # 27: write_missing_figures_durably joins, which a process on 26 has not registered.
-APPLICATION_VERSION = "27"
+# 28: run_workflow_durably records the output of each pass and each loop, as a step
+#     of its own.
+APPLICATION_VERSION = "28"
 
 _SUFFIX_LENGTH = 8
 

@@ -63,6 +63,12 @@ def list_component_names(net: Network, component_type: str) -> list[str]:
     return [component.name for component in net.list_components(component_type)]
 
 
+@step(name="testing.list_amounts", version=1, recovery=Recovery.RECOMPUTE)
+def list_amounts(net: Network, amounts: list[float]) -> tuple[float, ...]:
+    """A step argument holds a list, and a loop over a list reads a tuple."""
+    return tuple(amounts)
+
+
 @step(name="testing.find_component_id", version=1, recovery=Recovery.RECOMPUTE)
 def find_component_id(net: Network, component_type: str, name: str) -> ComponentId | None:
     if net.find_component(component_type, name) is None:

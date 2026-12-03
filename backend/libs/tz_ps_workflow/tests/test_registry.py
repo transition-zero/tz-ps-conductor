@@ -179,6 +179,9 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         "add_constraint",
         "update_constraint",
         "remove_constraint",
+        "list_years",
+        "slice_year",
+        "add_built_assets",
         "calculate",
         "save",
     )
@@ -190,6 +193,9 @@ def test_the_built_in_steps_are_listed_as_the_steps_of_a_package() -> None:
         ("Add constraint", "Model", Recovery.RECOMPUTE),
         ("Change constraint", "Model", Recovery.RECOMPUTE),
         ("Remove constraint", "Model", Recovery.RECOMPUTE),
+        ("List years", "Model", Recovery.RECOMPUTE),
+        ("Slice year", "Model", Recovery.RECOMPUTE),
+        ("Add built assets", "Model", Recovery.RECOMPUTE),
         ("Calculate", "Calculate", Recovery.RECORD),
         ("Save", "Storage", Recovery.RECORD),
     ]
@@ -207,6 +213,9 @@ def test_each_built_in_step_has_a_description() -> None:
         "workflow.add_constraint",
         "workflow.update_constraint",
         "workflow.remove_constraint",
+        "workflow.list_years",
+        "workflow.slice_year",
+        "workflow.add_built_assets",
         "workflow.calculate",
         "workflow.save",
     }

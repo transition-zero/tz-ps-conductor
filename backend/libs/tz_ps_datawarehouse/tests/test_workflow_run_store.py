@@ -117,6 +117,33 @@ def test_a_created_run_reads_back_its_project_and_its_workflow_name(
     assert (read.project, read.workflow_name) == ("Demo", "raise-gas")
 
 
+def test_a_created_run_reads_back_the_step_key_that_it_stops_after(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"up_to_step_key": "years/7/solve"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    assert store.get(_RUN).request.up_to_step_key == "years/7/solve"
+
+
+def test_a_created_run_reads_back_the_earlier_run_and_the_step_key_that_it_starts_from(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    request = _REQUEST.model_copy(update={"from_run_id": "run-0", "from_step_key": "years/8"})
+
+    # Act
+    store.create(_RUN, request, executor_id="executor-1")
+
+    # Assert
+    read = store.get(_RUN).request
+    assert (read.from_run_id, read.from_step_key) == ("run-0", "years/8")
+
+
 def test_a_second_run_with_one_id_is_refused(store: WorkflowRunStore) -> None:
     store.create(_RUN, _REQUEST, executor_id="executor-1")
 
@@ -215,6 +242,25 @@ def test_an_ended_run_reads_its_status_and_when_it_ended(store: WorkflowRunStore
     assert run.finished_at is not None
 
 
+def test_a_stopped_run_reads_stopped_with_its_note_and_when_it_ended(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.mark_running(_RUN)
+
+    # Act
+    result = store.record_outcome(
+        _RUN, "executor-1", WorkflowRunStatus.STOPPED, note="after 'years/7'"
+    )
+
+    # Assert
+    run = store.get(_RUN)
+    assert result is RecordResult.APPLIED
+    assert (run.status, run.note) == (WorkflowRunStatus.STOPPED, "after 'years/7'")
+    assert run.finished_at is not None
+
+
 @pytest.mark.parametrize("status", [WorkflowRunStatus.QUEUED, WorkflowRunStatus.RUNNING])
 def test_a_status_that_is_not_an_end_is_refused_and_writes_nothing(
     store: WorkflowRunStore, status: WorkflowRunStatus
@@ -305,6 +351,56 @@ def test_a_step_record_reads_back_with_every_field(store: WorkflowRunStore) -> N
     assert store.list_steps(_RUN) == [failed, infeasible]
 
 
+def test_a_stopped_row_reads_back_stopped(store: WorkflowRunStore) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    stopped = _build_ended("years/7", StepStatus.STOPPED)
+
+    # Act
+    store.record_steps(_RUN, [stopped])
+
+    # Assert
+    assert store.list_steps(_RUN) == [stopped]
+
+
+def test_a_reused_row_reads_back_with_the_run_whose_output_it_reads(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    reused = _build_ended("years/7", StepStatus.REUSED, item=2031, reused_from_run_id="run-0")
+
+    # Act
+    store.record_steps(_RUN, [reused])
+
+    # Assert
+    assert store.list_steps(_RUN) == [reused]
+
+
+@pytest.mark.parametrize(
+    "item",
+    [
+        pytest.param(2025, id="int"),
+        pytest.param(0.5, id="float"),
+        pytest.param("2025", id="text of a number"),
+        pytest.param(True, id="bool"),
+        pytest.param({"project": "Demo", "name": "short-of-supply"}, id="object"),
+    ],
+)
+def test_the_row_of_a_pass_reads_back_with_its_item(store: WorkflowRunStore, item: object) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    running = _build_running("years/1").model_copy(update={"item": item})
+    store.record_steps(_RUN, [running])
+    ended = running.model_copy(update={"status": StepStatus.SUCCEEDED, "finished_at": _ENDED})
+
+    # Act
+    store.record_steps(_RUN, [ended])
+
+    # Assert
+    assert store.list_steps(_RUN) == [ended]
+
+
 def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
     store: WorkflowRunStore,
 ) -> None:
@@ -320,6 +416,21 @@ def test_a_running_step_is_replaced_and_keeps_when_it_first_started(
 
     # Assert
     assert store.list_steps(_RUN) == [replayed.model_copy(update={"started_at": _STARTED})]
+
+
+def test_a_running_pass_is_replaced_with_the_item_of_the_later_row(
+    store: WorkflowRunStore,
+) -> None:
+    # Arrange
+    store.create(_RUN, _REQUEST, executor_id="executor-1")
+    store.record_steps(_RUN, [_build_running("years/1").model_copy(update={"item": 2025})])
+    replayed = _build_ended("years/1", StepStatus.SUCCEEDED, item=2026)
+
+    # Act
+    store.record_steps(_RUN, [replayed])
+
+    # Assert
+    assert store.list_steps(_RUN) == [replayed]
 
 
 def test_a_step_that_ended_is_never_replaced(store: WorkflowRunStore) -> None:
@@ -370,7 +481,7 @@ def test_a_batch_larger_than_one_statement_takes_is_recorded_in_order(
     store: WorkflowRunStore,
 ) -> None:
     """SQLite takes 32766 bound values in one statement, asyncpg 32767, and a step row binds
-    8."""
+    10."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     steps = [_build_running(f"raise-loop/{number}/raise") for number in range(1, 5001)]
@@ -1192,6 +1303,71 @@ def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunS
 
     assert store.list_runs_with_unused_outputs(unused_since) == []
     assert store.get(_RUN).outputs_deleted_at is not None
+
+
+def _start_from_a_step_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader is created and nothing of it has run, as a run waiting in the queue is."""
+    _end_run(store, earlier)
+    store.create(reader, _REQUEST.model_copy(update={"from_run_id": earlier}), executor_id="e-1")
+
+
+def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    """The reader has ended, and one of its steps reused an output of the earlier run."""
+    _end_run(store, earlier)
+    _end_run(store, reader)
+    store.record_steps(
+        reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
+    )
+
+
+def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:
+    """A run from a step reads the outputs of the run it continues where they are, and its
+    start moves no use of that run, so the clock alone would take them from it."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_is_listed_again_once_the_run_that_reads_it_loses_its_own_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """Each run of a chain of runs from a step holds the run below it until its own outputs
+    go, so the chain goes from its newest run down."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+    used_at = store.get(_RUN).outputs_used_at
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == ["run-0"]
+
+
+def test_a_run_that_only_names_the_earlier_run_in_its_start_still_holds_it(
+    store: WorkflowRunStore,
+) -> None:
+    """A run from a step writes no reused row until a step reuses an output, and it can wait
+    in the queue for a long time first, so its start is what holds the earlier run."""
+    _start_from_a_step_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert listed == []
+
+
+def test_a_run_that_starts_from_a_step_after_the_listing_refuses_the_deletion(
+    store: WorkflowRunStore,
+) -> None:
+    """The sweep marks after it lists, so a run from a step that starts in between must
+    refuse the mark rather than lose the outputs that it reads."""
+    _end_run(store, "run-0")
+    used_at = store.get("run-0").outputs_used_at
+    store.create(_RUN, _REQUEST.model_copy(update={"from_run_id": "run-0"}), executor_id="e-1")
+
+    assert store.mark_outputs_deleted("run-0", used_at) is RecordResult.CONFLICT
+
+    assert store.get("run-0").outputs_deleted_at is None
 
 
 def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:

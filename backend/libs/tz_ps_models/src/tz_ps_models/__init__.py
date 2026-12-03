@@ -1,5 +1,6 @@
 import logging
 
+from tz_ps_models.build_years import CarriedAsset
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
     ComponentChangeMark,
@@ -347,6 +348,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "CarriedAsset",
     "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",

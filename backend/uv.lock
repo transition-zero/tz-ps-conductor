@@ -3738,6 +3738,7 @@ dependencies = [
 [package.dev-dependencies]
 dev = [
     { name = "numpy" },
+    { name = "tz-ps-expressions" },
 ]
 
 [package.metadata]
@@ -3749,7 +3750,10 @@ requires-dist = [
 ]
 
 [package.metadata.requires-dev]
-dev = [{ name = "numpy", specifier = ">=2" }]
+dev = [
+    { name = "numpy", specifier = ">=2" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
+]
 
 [[package]]
 name = "tz-ps-conductor-backend"

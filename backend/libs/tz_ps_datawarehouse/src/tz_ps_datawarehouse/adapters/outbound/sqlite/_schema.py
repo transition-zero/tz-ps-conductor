@@ -196,12 +196,16 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
+    Column("up_to_step_key", String, nullable=True),
+    Column("from_run_id", String, nullable=True),
+    Column("from_step_key", String, nullable=True),
     Column("workflow_version_id", String, nullable=True),
     Column("idempotency_key", String, nullable=True),
     # The least-recently-used cache of step outputs: a read moves the use, and the sweep
     # marks the deletion with a write guarded on the use it read.
     Column("outputs_used_at", String, nullable=True),
     Column("outputs_deleted_at", String, nullable=True),
+    Index("ix_workflow_runs_from_run", "from_run_id"),
     Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
@@ -245,5 +249,8 @@ WORKFLOW_STEPS = Table(
     Column("error_type", String, nullable=True),
     Column("error_message", Text, nullable=True),
     Column("detail", Text, nullable=True),
+    Column("item", Text, nullable=True),
+    Column("reused_from_run_id", String, nullable=True),
     UniqueConstraint("run_id", "step_key"),
+    Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )

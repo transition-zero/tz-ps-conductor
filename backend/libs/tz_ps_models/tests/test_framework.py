@@ -421,6 +421,27 @@ def test_a_type_its_framework_gives_no_display_is_always_listed_at_rank_0_as_gen
 
 
 # ---------------------------------------------------------------------------
+# Framework build years
+# ---------------------------------------------------------------------------
+
+
+def test_a_framework_with_no_build_years_retires_nothing_and_carries_nothing() -> None:
+    # Arrange
+    framework = MockFramework("stub")
+    network = NetworkModel(name="years", framework_name="stub")
+
+    # Act
+    answers = (
+        framework.supports_build_years,
+        framework.list_retired_assets(network, 2025),
+        framework.build_carried_assets(network, 2025),
+    )
+
+    # Assert
+    assert answers == (False, [], [])
+
+
+# ---------------------------------------------------------------------------
 # get_series_fields — capability resolution
 # ---------------------------------------------------------------------------
 

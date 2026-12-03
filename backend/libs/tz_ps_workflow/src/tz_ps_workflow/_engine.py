@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -10,13 +11,16 @@ from dataclasses import dataclass
 from typing import Final, cast
 
 from tz_ps_datawarehouse import WorkflowRunStore
-from tz_ps_models import RecordResult, WorkflowRunState, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+from tz_ps_models import WorkflowRunState, WorkflowRunStatus
+from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder, set_log_context
 
 from tz_ps_workflow._condition_names import ConditionNames
 from tz_ps_workflow._feasibility import FeasibilityReport
+from tz_ps_workflow._progress_logs import build_failure_place, log_row_reused, log_step_ended
 from tz_ps_workflow._run_report import RunReport
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
+from tz_ps_workflow._run_starts import ReusedOutput, RunStart
+from tz_ps_workflow._run_stops import RunStop, RunStoppedError
 from tz_ps_workflow._step_definition import Recovery, StepDefinition
 from tz_ps_workflow._step_errors import build_recordable_error
 from tz_ps_workflow._step_keys import build_pass_key, build_step_key_in_pass
@@ -86,6 +90,8 @@ class EngineRun:
     module: EngineModule
     values: Mapping[str, object]
     solve_params: SolveParamsByFramework
+    stop: RunStop
+    start: RunStart
     object_store: ObjectStore
     workflow_run_store: WorkflowRunStore
 
@@ -99,14 +105,35 @@ class _ActiveRun:
     previews: StepPreviews
     conditions: ConditionNames
     solve_params: SolveParamsByFramework
+    stop: RunStop
+    start: RunStart
     object_store: ObjectStore
     workflow_run_store: WorkflowRunStore
     loop: asyncio.AbstractEventLoop
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
-        """Called on the thread that runs the generated module, never on the loop."""
-        running = asyncio.run_coroutine_threadsafe(self._run_step(invocation, step_key), self.loop)
-        return running.result()
+        """Called on the thread that runs the generated module, never on the loop. The step's
+        task takes a copy of this thread's context, so each record of the step names its key."""
+        with set_log_context(step=step_key):
+            running = asyncio.run_coroutine_threadsafe(
+                self._run_step(invocation, step_key), self.loop
+            )
+            return running.result()
+
+    def record_output_from_module(self, row_key: str, output: object) -> None:
+        """Called on the thread that runs the generated module, as each pass and each loop ends,
+        before a later step can change ``output`` in place."""
+        running = asyncio.run_coroutine_threadsafe(self._record_output(row_key, output), self.loop)
+        running.result()
+
+    async def _record_output(self, row_key: str, output: object) -> None:
+        """A replay answers the record and writes nothing, and the engine goes on with the output
+        that the replay of the pass or the loop gave."""
+        write = functools.partial(self.outputs.write_output, row_key, output)
+        await asyncio.to_thread(self.recorder.run_step, row_key, write)
+
+    def read_reused_output(self, row_key: str) -> ReusedOutput:
+        return self.start.read_reused_output(self.outputs, row_key)
 
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
@@ -122,7 +149,10 @@ class _ActiveRun:
                 self.report.is_cancel_requested,
             )
         )
+        if invocation.definition.recovery is Recovery.RECORD and self.start.is_reused(step_key):
+            return await self._run_reused_step(step_key)
         write_steps = self._build_step_writer(invocation.definition)
+        write_end = self._build_end_writer(invocation.definition, step_key)
         self.report.record_step_started(step_key)
         try:
             await write_steps()
@@ -140,16 +170,32 @@ class _ActiveRun:
             raise
         except Exception as error:
             self.report.record_step_failed(step_key, error)
-            await write_steps()
+            await write_end()
             raise
         except BaseException as error:
             self.report.record_step_failed(step_key, error)
-            message = f"the step {step_key!r} raised {type(error).__name__}: {error}"
-            raise StepExitedError(message) from error
+            await write_end()
+            raise _build_step_exited_error(step_key, error) from error
         self._record_step_ended(step_key, output)
         await asyncio.to_thread(self._write_preview, step_key, output)
-        await write_steps()
+        await write_end()
+        await self._validate_not_stop(step_key)
         return self.outputs.normalise_output(step_key, output)
+
+    async def _validate_not_stop(self, step_key: str) -> None:
+        if self.stop.is_stop(step_key):
+            await asyncio.to_thread(validate_run_not_cancelled, self.report)
+        self.stop.validate_not_stop(step_key)
+
+    async def _run_reused_step(self, step_key: str) -> object:
+        """Calls no function, and writes no object."""
+        self.report.record_step_started(step_key)
+        with record_reused_read_error_end(self.report, step_key):
+            reused = await asyncio.to_thread(self.read_reused_output, step_key)
+        self.report.record_row_reused(step_key, reused.run_id)
+        log_row_reused("step", self.report.get_step(step_key))
+        await self._validate_not_stop(step_key)
+        return self.outputs.normalise_output(step_key, reused.output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
         """A step that runs when the cancel comes keeps its output, and the run stops before
@@ -162,8 +208,19 @@ class _ActiveRun:
             return self._write_steps
         return _write_no_steps
 
+    def _build_end_writer(
+        self, definition: StepDefinition, step_key: str
+    ) -> Callable[[], Awaitable[None]]:
+        if definition.recovery is Recovery.RECORD:
+            return functools.partial(self._write_step_end, step_key)
+        return _write_no_steps
+
     async def _write_steps(self) -> None:
         await asyncio.to_thread(self.report.write_steps)
+
+    async def _write_step_end(self, step_key: str) -> None:
+        log_step_ended(self.report.get_step(step_key))
+        await self._write_steps()
 
     def _write_preview(self, step_key: str, output: object) -> None:
         """A step that answered must not fail because its preview could not be built or
@@ -218,6 +275,25 @@ class _ActiveRun:
         record = self.outputs.write_output(step_key, output)
         attempt.set_output(output)
         return record
+
+
+@contextmanager
+def record_reused_read_error_end(report: RunReport, row_key: str) -> Iterator[None]:
+    try:
+        yield
+    except asyncio.CancelledError:
+        report.record_step_cancelled(row_key)
+        raise
+    except Exception as error:
+        report.record_step_failed(row_key, error)
+        raise
+    except BaseException as error:
+        report.record_step_failed(row_key, error)
+        raise _build_step_exited_error(row_key, error) from error
+
+
+def _build_step_exited_error(step_key: str, error: BaseException) -> StepExitedError:
+    return StepExitedError(f"the step {step_key!r} raised {type(error).__name__}: {error}")
 
 
 class _ThisAttempt:
@@ -302,6 +378,29 @@ def get_active_outputs(caller: str) -> StepOutputs:
     return _get_active_run(caller).outputs
 
 
+def get_active_stop(caller: str) -> RunStop:
+    return _get_active_run(caller).stop
+
+
+def get_active_output_recorder(caller: str) -> Callable[[str, object], None]:
+    return _get_active_run(caller).record_output_from_module
+
+
+def get_active_start(caller: str) -> RunStart:
+    return _get_active_run(caller).start
+
+
+def get_active_reused_output_reader(caller: str) -> Callable[[str], ReusedOutput]:
+    return _get_active_run(caller).read_reused_output
+
+
+def validate_run_not_cancelled(report: RunReport) -> None:
+    """Called at the end of the run and after the row that it stops after, because a cancel
+    that comes during the last step meets no check before a next step."""
+    if report.is_cancel_requested():
+        raise RunCancelledError("the run was cancelled before its end")
+
+
 def run_module_function[T](
     function: Callable[..., T], /, *arguments: object, **keywords: object
 ) -> T:
@@ -360,6 +459,8 @@ async def _run_entry(run: EngineRun) -> None:
         run.previews,
         run.module.conditions,
         run.solve_params,
+        run.stop,
+        run.start,
         run.object_store,
         run.workflow_run_store,
         asyncio.get_running_loop(),
@@ -376,21 +477,9 @@ async def _run_entry(run: EngineRun) -> None:
         state = WorkflowRunState(status=WorkflowRunStatus.CANCELLED)
         logger.warning("workflow run %s was cancelled", run.run_id)
     except BaseException as error:
-        logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
+        _log_failure(run, error)
     # Ended whatever else escapes, or an await of the run never returns.
-    recorded = await asyncio.to_thread(run.report.record_run_ended, state)
-    if recorded is RecordResult.APPLIED:
-        await asyncio.to_thread(_discard_networks_not_kept, run)
-
-
-def _discard_networks_not_kept(run: EngineRun) -> None:
-    """Only the process whose end the store took discards, so an executor that lost the run
-    leaves the networks for the one that replays it. A store that cannot be written leaves
-    them for the sweep rather than losing the run's end."""
-    try:
-        run.outputs.discard_networks_not_kept()
-    except Exception as error:
-        logger.warning("workflow run %s kept its networks: %s", run.run_id, error)
+    await asyncio.to_thread(run.report.record_run_ended, state)
 
 
 async def _run_module(run: EngineRun) -> WorkflowRunState:
@@ -398,8 +487,7 @@ async def _run_module(run: EngineRun) -> WorkflowRunState:
     try:
         await asyncio.to_thread(run.report.record_run_started)
         await asyncio.to_thread(run_module_function, run.module.entry, **run.values)
-        if await asyncio.to_thread(run.report.is_cancel_requested):
-            raise RunCancelledError("the run was cancelled before its end")
+        await asyncio.to_thread(validate_run_not_cancelled, run.report)
     except StepNotRecordedError:
         raise
     except PassLimitReachedError as reached:
@@ -408,10 +496,21 @@ async def _run_module(run: EngineRun) -> WorkflowRunState:
     except RunCancelledError as cancelled:
         logger.info("workflow run %s stopped: %s", run.run_id, cancelled)
         return WorkflowRunState(status=WorkflowRunStatus.CANCELLED)
+    except RunStoppedError:
+        stop_key = run.stop.step_key
+        logger.info("workflow run %s stopped after the step key %r", run.run_id, stop_key)
+        return WorkflowRunState(status=WorkflowRunStatus.STOPPED, note=f"after {stop_key!r}")
     except ConditionDivisionByZeroError as divided:
-        logger.warning("workflow run %s failed: %s", run.run_id, divided)
+        place = build_failure_place(run.report.list_failed_steps())
+        logger.warning("workflow run %s failed%s: %s", run.run_id, place, divided)
         return WorkflowRunState(status=WorkflowRunStatus.FAILED, note=str(divided))
     except Exception as error:
-        logger.warning("workflow run %s failed: %s: %s", run.run_id, type(error).__name__, error)
+        _log_failure(run, error)
         return WorkflowRunState(status=WorkflowRunStatus.FAILED)
     return WorkflowRunState(status=WorkflowRunStatus.SUCCEEDED)
+
+
+def _log_failure(run: EngineRun, error: BaseException) -> None:
+    place = build_failure_place(run.report.list_failed_steps())
+    name = type(error).__name__
+    logger.warning("workflow run %s failed%s: %s: %s", run.run_id, place, name, error)

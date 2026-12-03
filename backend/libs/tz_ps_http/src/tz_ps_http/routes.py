@@ -4841,9 +4841,9 @@ def cancel_workflow_run(
     responses={**schemas.build_problem_responses(404, 422), **_NOT_MODIFIED},
     tags=["workflow-runs"],
     description=(
-        "One page of the steps and the loops that the run started, in the order that the run "
-        "first recorded each. The ETag is a digest of the page, so a poll with `If-None-Match` "
-        "answers 304 while nothing on the page changed."
+        "One page of the steps, the loops and the passes that the run started, in the order "
+        "that the run first recorded each. The ETag is a digest of the page, so a poll with "
+        "`If-None-Match` answers 304 while nothing on the page changed."
     ),
 )
 def list_workflow_run_steps(
@@ -4959,8 +4959,9 @@ def get_workflow_run_step_preview(
         "`as_new_version_of` with no `version_id` takes the version that is current when the "
         "save starts. A second save of one output to one name answers the first version. An "
         "output that holds no network, or more than one, answers 422 "
-        "(`network-not-in-output`); an output that the run did not keep answers 409 "
-        "(`step-output-not-kept`); a run whose outputs the cache has deleted answers 410 "
+        "(`network-not-in-output`); a step of an older run, which kept the network of a "
+        "solve alone, answers 409 (`step-output-not-kept`); a run whose outputs the cache "
+        "has deleted answers 410 "
         "(`step-output-expired`). The Location header points at the network it saved."
     ),
 )
@@ -5126,6 +5127,7 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
         passes=list(loop_pass.passes),
         status=loop_pass.status,
         detail=loop_pass.detail,
+        item=loop_pass.item,
     )
 
 
@@ -5176,6 +5178,8 @@ def _build_workflow_run_step(step: StepRecord) -> schemas.WorkflowRunStep:
         started_at=step.started_at,
         finished_at=step.finished_at,
         detail=step.reason,
+        item=step.item,
+        reused_from_run_id=step.reused_from_run_id,
     )
 
 

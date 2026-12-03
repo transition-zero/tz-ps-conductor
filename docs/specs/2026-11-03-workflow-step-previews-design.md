@@ -336,12 +336,29 @@ decision 14.
 
 ## Decisions
 
-### 1. What a step keeps once its run ends: **Decided**
+### 1. What a step keeps once its run ends: **Superseded**
 
-**Decided:** option A. At the end of a run the engine keeps the network of each solve, and
-the output of each pass and each loop, and deletes each other network handover. Every JSON
-record stays whole. Decided by Claude on the owner's instruction of 2026-11-13, not by the
-owner. Ledger entry D1 in `.context/super-epic-817/epic-1441-ledger.md`.
+**Decided on 2026-12-03 by the owner: option B.** The end of a run deletes no network. A
+run keeps the recorded network of every step until the sweep of decision 6 deletes the
+run, a cache time after its last use. The owner accepts the storage cost that option B
+names below.
+
+Option A and decision 9 of
+`docs/specs/2026-11-11-workflow-loop-over-a-list-design.md` cannot both hold. Decision 9
+says that a run from a step names the objects of the earlier run and copies none. The
+first step such a run reuses is often a `load`, which is not a solve, so option A had
+already deleted its network when the earlier run ended. A run from a step then failed with
+`StepOutputNotKeptError` before it ran anything.
+
+`StepOutputNotKeptError`, and the HTTP problem `step-output-not-kept`, stay. A run that a
+release before this one ended kept the network of its solve alone, so a read of another
+step of such a run still answers that error.
+
+**The earlier decision, now superseded:** option A. At the end of a run the engine keeps
+the network of each solve, and the output of each pass and each loop, and deletes each
+other network handover. Every JSON record stays whole. Decided by Claude on the owner's
+instruction of 2026-11-13, not by the owner. Ledger entry D1 in
+`.context/super-epic-817/epic-1441-ledger.md`.
 
 The meeting rule says that a solve keeps its full output, and each other step keeps a
 preview. Recovery needs the full output of each RECORD step while the run is live
@@ -466,11 +483,16 @@ of a `Network` names an existing handover in place of a second copy **only when 
 are under the same step's own prefix**, `workflow-run/<this run id>/<this step key>/`.
 Without that rule a run from a step would record its output as a reference into the earlier
 run's objects, and the deletion of the earlier run would break it. The step's prefix, and
-not the run's, because the end of the run deletes the handovers of each step that is not a
-solve: under the run's prefix a later step could record the handover of an earlier step of
-the same run, and the end of the run would then delete a handover its record still names.
-Decided by Claude on the owner's instruction of 2026-11-13, not by the owner. Ledger entry
-D4 in `.context/super-epic-817/epic-1441-ledger.md`.
+not the run's, because a step frees objects under its own prefix while the run is live: the
+solve step frees its input once the solve has an outcome. Under the run's prefix a later
+step could record that input, which is then gone. Decided by Claude on the owner's
+instruction of 2026-11-13, not by the owner. Ledger entry D4 in
+`.context/super-epic-817/epic-1441-ledger.md`.
+
+**The supersession of decision 1 on 2026-12-03 removes the second reason this rule once
+had,** that the end of the run deleted the handover of each step that is not a solve. The
+rule stays, for the reason above. Its cost is that a step which records a network it read
+from an earlier step of the same run writes a second copy of it.
 
 A solve keeps its input handover, its target handover and a second copy of the solved
 network in its record (`_solve_handovers.py:18-25`, `_step_outputs.py:91-105`, milestone 1
@@ -647,7 +669,8 @@ instruction of 2026-11-13, not by the owner. Ledger entry D9 in
   for example `SolveResult.network`. Each read and each save records a use (decision 5).
   New errors in `tz_ps_workflow.errors`:
   - `StepOutputExpiredError`: the cache deleted the run's outputs;
-  - `StepOutputNotKeptError`: the run ended, and only the preview stays (decision 1);
+  - `StepOutputNotKeptError`: the network of the step is gone, which a run that an
+    older release ended answers for every step but its solve (decision 1);
   - `StepPreviewNotFoundError`: the step did not end with an output, for example it
     failed or did not run;
   - `NetworkNotInOutputError`: the output holds no `Network`, or more than one.
@@ -899,11 +922,11 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
 | A report of 12 rows previews 10 rows and a row count of 12 | the same, with the collect step of milestone 3 |
 | A list of 8760 numbers previews 10, marked as cut | the same |
 | A failed step has no preview, and the read raises `StepPreviewNotFoundError` | the same |
-| At the end of a run, only the networks of solves, passes and loops stay, and every JSON record stays whole | engine tests that list keys through `ObjectStore.iterate_keys_under` |
+| The end of a run keeps the network of every step, and every JSON record stays whole | engine tests that list keys through `ObjectStore.iterate_keys_under` |
 | A run from `years/8` of the ten-year workflow, after the first run ends, reads the output of pass 7 | engine tests through the run from a step of milestone 2 |
 | A run killed during a pass, and recovered, reads every recorded output in full | durable tests, in a child process that is killed and started again |
 | A solve keeps one copy of its network, and no input handover, when its step ends | engine tests that list keys under the step's prefix |
-| The output of a `load` step after the run raises `StepOutputNotKeptError` | engine tests |
+| The output of a `load` step reads back after the run, and a read of one whose network is gone raises `StepOutputNotKeptError` | engine tests |
 | The sweep deletes the outputs of a run 7 days after its last use | engine tests through `WorkflowRuns.discard_unused_outputs` with a given time |
 | A read moves the last use, so the outputs stay 7 days more | the same |
 | The sweep never deletes the outputs of a live run, of any age | the same, with a run that waits for a step package |

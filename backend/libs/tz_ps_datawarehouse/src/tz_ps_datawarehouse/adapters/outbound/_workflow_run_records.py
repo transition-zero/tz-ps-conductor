@@ -41,6 +41,8 @@ _SOLVE_PARAMS: Final = TypeAdapter(dict[str, dict[str, JsonValue]])
 
 _STEP_FIELDS: Final = frozenset(StepRecord.model_fields)
 
+_ITEM: Final = TypeAdapter(JsonValue)
+
 
 def serialize_values(values: Mapping[str, JsonValue]) -> str:
     return _VALUES.dump_json(dict(values)).decode()
@@ -48,6 +50,10 @@ def serialize_values(values: Mapping[str, JsonValue]) -> str:
 
 def serialize_steps(steps: tuple[RequiredStep, ...]) -> str:
     return _STEPS.dump_json(steps).decode()
+
+
+def serialize_item(item: JsonValue) -> str | None:
+    return None if item is None else _ITEM.dump_json(item).decode()
 
 
 def serialize_solve_params(solve_params: Mapping[str, Mapping[str, JsonValue]]) -> str:
@@ -64,6 +70,9 @@ def build_workflow_run(row: Row[Any]) -> WorkflowRunRecord:
         values=_VALUES.validate_json(row.values_json),
         steps=_STEPS.validate_json(row.steps_json),
         solve_params=_SOLVE_PARAMS.validate_json(row.solve_params_json),
+        up_to_step_key=row.up_to_step_key,
+        from_run_id=row.from_run_id,
+        from_step_key=row.from_step_key,
     )
     return WorkflowRunRecord(
         run_id=row.run_id,
@@ -172,10 +181,14 @@ def parse_step_or_none(row: Row[Any]) -> StepRecord | None:
     the listing."""
     fields = {field: value for field, value in row._mapping.items() if field in _STEP_FIELDS}
     try:
-        return StepRecord.model_validate(fields)
+        return StepRecord.model_validate({**fields, "item": _parse_item(row.item)})
     except ValidationError:
         logger.error("workflow run %r has an unreadable step: %s", row.run_id, fields)
         return None
+
+
+def _parse_item(text: str | None) -> JsonValue:
+    return None if text is None else _ITEM.validate_json(text)
 
 
 def log_refused_end(

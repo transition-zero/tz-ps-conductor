@@ -30,6 +30,7 @@ from tz_ps_workflow import (
     Branch,
     LoopBody,
     LoopInput,
+    LoopItem,
     Not,
     Output,
     PassNumber,
@@ -56,6 +57,7 @@ from tz_ps_http.errors import InvalidWorkflowError
 from tz_ps_http.workflow_forms import (
     WorkflowConditionNode,
     WorkflowFinishedWhenNode,
+    WorkflowForEachNode,
     WorkflowForm,
     WorkflowLoopUntilNode,
     WorkflowNode,
@@ -193,6 +195,8 @@ def _replay_node(
             _replay_loop(block, node, catalog, place)
         case WorkflowFinishedWhenNode():
             _replay_finished_when(block, node, catalog, place)
+        case WorkflowForEachNode():
+            _replay_for_each(block, node, catalog, place)
         case _:
             assert_never(node)
 
@@ -313,6 +317,23 @@ def _replay_loop(
             node.id, body=body, max_passes=max_passes, on_limit=node.on_limit
         ),
         place,
+    )
+
+
+def _replay_for_each(
+    block: Workflow | Branch | LoopBody,
+    node: WorkflowForEachNode,
+    catalog: _StepCatalog,
+    place: str,
+) -> None:
+    items = _build_value(node.items, Any, f"{place}.items", catalog)
+    start = (
+        None if node.start is MISSING else _build_value(node.start, Any, f"{place}.start", catalog)
+    )
+    body = LoopBody()
+    _replay_block(body, node.body, catalog, f"{place}.body")
+    _run_builder_call(
+        lambda: block.add_for_each(node.id, items=items, body=body, start=start), place
     )
 
 
@@ -571,6 +592,8 @@ def _build_marked_value(
             return _build_output(given, place)
         case "$loop_input":
             return LoopInput()
+        case "$loop_item":
+            return LoopItem()
         case "$pass_number":
             return PassNumber()
         case "$previous":

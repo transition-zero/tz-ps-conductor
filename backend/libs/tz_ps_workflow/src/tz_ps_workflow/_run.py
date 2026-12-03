@@ -24,6 +24,7 @@ from tz_ps_models import (
 from tz_ps_conductor import Network
 from tz_ps_conductor.project import ProjectFactory
 from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._loops import LoopResult
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
@@ -70,8 +71,12 @@ def _find_the_one_network(output: object, step_key: str) -> Network:
 
 
 def _iterate_networks(value: object) -> Iterator[Network]:
+    """A ``LoopResult`` is walked through, because a ``CONTINUE`` loop answers one for every
+    end, converged or not, and its network is the one a save takes."""
     if isinstance(value, Network):
         yield value
+    elif isinstance(value, LoopResult):
+        yield from _iterate_networks(value.value)
     elif isinstance(value, BaseModel):
         for name in type(value).model_fields:
             yield from _iterate_networks(getattr(value, name))
@@ -150,12 +155,13 @@ class WorkflowRun:
         return list_pass_statuses(*self._read_status_inputs())
 
     def get_step_output(self, step_key: str) -> object:
-        """The output of a RECORD step that answered, read from storage. A RECOMPUTE step
+        """The output of a RECORD step that answered, of a pass that ended, by its pass key
+        as ``years/7``, or of a loop that ended, by its loop key, read from storage. A pass of
+        ``loop_until`` keeps the value that it gives to the next pass. A RECOMPUTE step
         keeps none, so it raises StepOutputNotRecordedError, and a sweep that reached the
-        run while this read ran raises StepOutputExpiredError. Once the run has ended, a
-        step that is not a solve raises StepOutputNotKeptError, and the discard of its
-        network can still be under way, so a read straight after the end can answer
-        either."""
+        run while this read ran raises StepOutputExpiredError. A run of a release before
+        this one kept only the network of a solve once it ended, so a step of such a run
+        raises StepOutputNotKeptError."""
         self._record_outputs_used()
         try:
             return self._get_contents().outputs.read_output(step_key)

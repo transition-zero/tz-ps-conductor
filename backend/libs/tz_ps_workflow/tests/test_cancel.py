@@ -104,6 +104,48 @@ def test_a_cancel_during_the_last_step_ends_the_run_as_cancelled(held: types.Mod
     assert run.get_step_output("hold") == 2.0
 
 
+@pytest.mark.parametrize(
+    ("up_to", "loop_status", "pass_status"),
+    [
+        pytest.param("raise-loop/1/hold", StepStatus.CANCELLED, StepStatus.CANCELLED, id="step"),
+        pytest.param("raise-loop/1", StepStatus.CANCELLED, StepStatus.SUCCEEDED, id="pass"),
+        pytest.param("raise-loop", StepStatus.SUCCEEDED, StepStatus.SUCCEEDED, id="loop"),
+    ],
+)
+def test_a_cancel_during_the_row_the_run_stops_after_ends_the_run_as_cancelled(
+    held: types.ModuleType, up_to: str, loop_status: StepStatus, pass_status: StepStatus
+) -> None:
+    # Arrange
+    body = (
+        LoopBody()
+        .add_step("hold", held.hold, LoopInput())
+        .set_finished_when(Output("hold") > 0.0, value=Output("hold"))
+    )
+    workflow = (
+        Workflow("held")
+        .add_variable("start", float)
+        .add_step("add", held.add_one, Var("start"))
+        .add_loop_until("raise-loop", max_passes=5, body=body)
+        .add_step("after", held.add_one, Output("raise-loop"))
+    )
+    run = workflow.run(project=RUN_PROJECT, start=1.0, up_to=up_to)
+    assert held.started.wait(timeout=RUN_SECONDS)
+
+    # Act
+    run.cancel()
+    held.released.set()
+    get_finished_run(run)
+
+    # Assert
+    assert str(run.get_status()) == "cancelled"
+    assert list_step_keys_and_statuses(run) == [
+        ("add", StepStatus.SUCCEEDED),
+        ("raise-loop", loop_status),
+        ("raise-loop/1", pass_status),
+        ("raise-loop/1/hold", StepStatus.SUCCEEDED),
+    ]
+
+
 def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -> None:
     # Arrange
     body = (
@@ -131,6 +173,7 @@ def test_a_cancel_in_a_pass_ends_the_loop_as_cancelled(held: types.ModuleType) -
     assert list_step_keys_and_statuses(run) == [
         ("add", StepStatus.SUCCEEDED),
         ("raise-loop", StepStatus.CANCELLED),
+        ("raise-loop/1", StepStatus.CANCELLED),
         ("raise-loop/1/hold", StepStatus.SUCCEEDED),
     ]
 
