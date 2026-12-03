@@ -176,8 +176,9 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: >-
-        The view's `id`, as the server set it. `default` and `results` name the
-        two views a network of a framework that declares both starts with.
+        The view's `id`, as the server set it when the view was created. A network
+        that has saved no view holds none on the server; the frontend builds any
+        starting layout itself.
     ViewIfMatch:
       name: If-Match
       in: header
@@ -6262,7 +6263,8 @@ paths:
 
         The copy also takes the views its source has saved, with the same ids, as
         a second step after the network is written. A copy whose source has saved none
-        follows its framework's default, as the source does.
+        holds none either; the frontend builds its starting layout, as it does for the
+        source.
       requestBody:
         required: true
         content:
