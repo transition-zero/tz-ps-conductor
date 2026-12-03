@@ -2715,6 +2715,51 @@ test("a text card is as tall as its heading and note: no top or bottom handle, a
 	).toBeNull();
 });
 
+test("a right-click on a text card opens its menu, with no height items", async () => {
+	// Arrange
+	serve([
+		{
+			kind: "text",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			heading: "Context",
+			note: "One line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	fireEvent.contextMenu(await card("Context"), { clientX: 120, clientY: 60 });
+
+	// Assert
+	expect(
+		within(await screen.findByRole("menu"))
+			.getAllByRole("menuitem")
+			.map((each) => each.textContent),
+	).toEqual(["Customise", "Width", "Duplicate", "Remove"]);
+});
+
+test("a right-click on a metric card opens its menu, and an item acts on it", async () => {
+	// Arrange
+	withFacts();
+	serve([OBJECTIVE_CARD, presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const objective = await screen.findByRole("figure", { name: "Objective" });
+
+	// Act
+	fireEvent.contextMenu(objective, { clientX: 60, clientY: 60 });
+	const menu = await screen.findByRole("menu");
+	expect(within(menu).getAllByRole("menuitem")[0]).toHaveTextContent(
+		"Customise",
+	);
+	await userEvent.click(within(menu).getByRole("menuitem", { name: "Taller" }));
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("objective")?.rows).toBe(OBJECTIVE_CARD.rows + 1);
+});
+
 test("a text card's corner changes its width only, and saves only the width", async () => {
 	// Arrange
 	stubResizable(0);
@@ -2966,6 +3011,93 @@ test("moving a card past one the version hides leaves the hidden card in its slo
 			"installed-capacity",
 		]),
 	);
+});
+
+test("a right-click on a card opens its menu there, with the header's actions first", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const installed = await card("Installed capacity by carrier");
+	await card("Marginal cost by carrier");
+
+	// Act
+	fireEvent.contextMenu(
+		within(installed).getByRole("heading", {
+			name: "Installed capacity by carrier",
+		}),
+		{ clientX: 200, clientY: 120 },
+	);
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu)
+			.getAllByRole("menuitem")
+			.map((each) => each.textContent),
+	).toEqual([
+		"Customise",
+		"Show data",
+		"Export",
+		"Full view",
+		"Width",
+		"Taller",
+		"Shorter",
+		"Fit height",
+		"Duplicate",
+		"Remove",
+	]);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});
+
+test.each([
+	["Shift+F10", "{Shift>}{F10}{/Shift}"],
+	["the context menu key", "{ContextMenu}"],
+])("%s on a card's focused control opens its menu", async (_, keys) => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const installed = await card("Installed capacity by carrier");
+	act(() =>
+		within(installed)
+			.getByRole("button", { name: "Drag Installed capacity by carrier" })
+			.focus(),
+	);
+
+	// Act
+	await userEvent.keyboard(keys);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Fit height",
+		}),
+	).toBeVisible();
+});
+
+test("an item of a card's right-click menu acts on that card", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const marginal = await card("Marginal cost by carrier");
+
+	// Act
+	fireEvent.contextMenu(marginal, { clientX: 700, clientY: 300 });
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Remove",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Marginal cost by carrier" }),
+		).toBeNull(),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+	await pastSavePause();
+	expect(savedIds()).toEqual(["installed-capacity"]);
 });
 
 test("Shorter is off at 5 rows, and Width lists the six widths with the card's own checked", async () => {

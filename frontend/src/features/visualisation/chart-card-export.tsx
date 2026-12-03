@@ -1,5 +1,9 @@
 import { useLingui } from "@lingui/react/macro";
 import {
+	CardMenuItem,
+	CardMenuSub,
+} from "@/features/visualisation/card-menu-parts";
+import {
 	HEADER_LABEL,
 	HEADER_TOGGLE,
 } from "@/features/visualisation/constants";
@@ -8,10 +12,6 @@ import { cn } from "@/lib/utils";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
-	DropdownMenuItem,
-	DropdownMenuSub,
-	DropdownMenuSubContent,
-	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { Download } from "@/ui/icons";
@@ -38,17 +38,17 @@ function ChartCardExportItems({
 		<>
 			{!csvOnly && (
 				<>
-					<DropdownMenuItem disabled={noImage} onClick={() => onExport("png")}>
+					<CardMenuItem disabled={noImage} onClick={() => onExport("png")}>
 						{t`Download PNG`}
-					</DropdownMenuItem>
-					<DropdownMenuItem disabled={noImage} onClick={() => onExport("svg")}>
+					</CardMenuItem>
+					<CardMenuItem disabled={noImage} onClick={() => onExport("svg")}>
 						{t`Download SVG`}
-					</DropdownMenuItem>
+					</CardMenuItem>
 				</>
 			)}
-			<DropdownMenuItem onClick={() => onExport("csv")}>
+			<CardMenuItem onClick={() => onExport("csv")}>
 				{t`Download CSV`}
-			</DropdownMenuItem>
+			</CardMenuItem>
 		</>
 	);
 }
@@ -96,13 +96,8 @@ export function ChartCardExportSubmenu({
 }: Pick<ChartCardExportProps, "disabled" | "noImage" | "onExport">) {
 	const { t } = useLingui();
 	return (
-		<DropdownMenuSub>
-			<DropdownMenuSubTrigger disabled={disabled}>
-				{t`Export`}
-			</DropdownMenuSubTrigger>
-			<DropdownMenuSubContent>
-				<ChartCardExportItems noImage={noImage} onExport={onExport} />
-			</DropdownMenuSubContent>
-		</DropdownMenuSub>
+		<CardMenuSub label={t`Export`} disabled={disabled}>
+			<ChartCardExportItems noImage={noImage} onExport={onExport} />
+		</CardMenuSub>
 	);
 }

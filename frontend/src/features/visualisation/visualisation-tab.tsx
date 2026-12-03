@@ -57,6 +57,11 @@ import {
 	type CardFrameProps,
 } from "@/features/visualisation/card-frame";
 import {
+	CardContextMenu,
+	CardMenuItem,
+	CardMenuSeparator,
+} from "@/features/visualisation/card-menu-parts";
+import {
 	chartPresets,
 	duplicateCard,
 	metricLabel,
@@ -74,6 +79,7 @@ import {
 } from "@/features/visualisation/chart-card";
 import {
 	ChartCardMenu,
+	ChartCardMenuItems,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
 import { SMALLEST_CHART } from "@/features/visualisation/constants";
@@ -111,7 +117,6 @@ import {
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Button } from "@/ui/button";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	GripVerticalIcon,
 	InfoIcon,
@@ -1031,29 +1036,32 @@ function VisualisationTabCharts({
 												title={title}
 											/>
 										);
-										const menu = (
-											<ChartCardMenu
-												title={title}
-												{...sizing(card, least)}
-												leastCols={leastCols}
-												onDuplicate={() =>
-													onChange((held) => duplicateCard(held, id))
-												}
-												onRemove={remove}
-												moved={
-													card.kind !== "table" && (
-														<>
-															<DropdownMenuItem onClick={() => edit(id)}>
-																{t`Customise`}
-															</DropdownMenuItem>
-															<DropdownMenuSeparator />
-														</>
-													)
-												}
+										const menuProps: ChartCardMenuProps = {
+											title,
+											...sizing(card, least),
+											leastCols,
+											onDuplicate: () =>
+												onChange((held) => duplicateCard(held, id)),
+											onRemove: remove,
+											moved: card.kind !== "table" && (
+												<>
+													<CardMenuItem onClick={() => edit(id)}>
+														{t`Customise`}
+													</CardMenuItem>
+													<CardMenuSeparator />
+												</>
+											),
+										};
+										const menu = <ChartCardMenu {...menuProps} />;
+										// A right-click on the card opens the same menu.
+										const withMenu = (body: ReactNode) => (
+											<CardContextMenu
+												items={<ChartCardMenuItems {...menuProps} />}
+												render={<div className="size-full">{body}</div>}
 											/>
 										);
 										if (card.kind === "metric")
-											return (
+											return withMenu(
 												<MetricCard
 													network={network}
 													card={card}
@@ -1065,10 +1073,10 @@ function VisualisationTabCharts({
 															{menu}
 														</>
 													}
-												/>
+												/>,
 											);
 										if (card.kind === "text")
-											return (
+											return withMenu(
 												<TextCard
 													card={card}
 													actions={
@@ -1077,10 +1085,10 @@ function VisualisationTabCharts({
 															{menu}
 														</>
 													}
-												/>
+												/>,
 											);
 										if (card.kind !== "table") return null;
-										return (
+										return withMenu(
 											<TableCard
 												key={`${network.version_id}/${network.results_run_id}`}
 												network={network}
@@ -1097,7 +1105,7 @@ function VisualisationTabCharts({
 														),
 													)
 												}
-											/>
+											/>,
 										);
 									}}
 								</CardFrame>
@@ -1253,17 +1261,12 @@ function VisualisationTabChart({
 						handle={
 							<VisualisationTabGrip handleRef={handleRef} title={title} />
 						}
-						menu={(onReset, moved) => (
-							<ChartCardMenu
-								title={title}
-								{...actions}
-								onFit={fit}
-								onReset={
-									canReset(props.settings, presets) ? onReset : undefined
-								}
-								moved={moved}
-							/>
-						)}
+						menu={(onReset) => ({
+							title,
+							...actions,
+							onFit: fit,
+							onReset: canReset(props.settings, presets) ? onReset : undefined,
+						})}
 					/>
 				)
 			}
