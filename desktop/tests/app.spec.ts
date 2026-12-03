@@ -408,7 +408,7 @@ test("a quit called off after the backend's page moved again puts that page back
 	expect(restored).toBe(true);
 });
 
-test("a quit called off while the backend restarts puts each page back on its own address once the backend is ready", async () => {
+test("quits called off while the backend restarts keep it restartable and put each page back on its own address once the backend is ready", async () => {
 	// Arrange
 	const { app, page, backendPids, output } = await launchOnFakeBackend({});
 	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
@@ -448,11 +448,27 @@ test("a quit called off while the backend restarts puts each page back on its ow
 	await app.evaluate(({ app }) => app.quit());
 	await expect.poll(() => moved.url()).toMatch(/^data:/);
 	process.kill(backendPids()[0] ?? 0);
-	await expect
-		.poll(output)
-		.toContain("A page is still saving, so Conductor did not quit");
+	const calledOff = () =>
+		output().split("A page is still saving, so Conductor did not quit").length -
+		1;
+	await expect.poll(calledOff).toBe(1);
 	const whileRestarting = moved.url().startsWith("data:");
+	await app.evaluate(({ app }) => app.quit());
+	const calledOffAgain = await expect
+		.poll(calledOff, { timeout: 10_000 })
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
 	rmSync(hold);
+	const restarted = await expect
+		.poll(() => backendPids().length)
+		.toBe(2)
+		.then(
+			() => true,
+			() => false,
+		);
 	const restored = await expect
 		.poll(() => moved.url())
 		.toBe(route)
@@ -463,8 +479,10 @@ test("a quit called off while the backend restarts puts each page back on its ow
 	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
 
 	// Assert
-	expect({ whileRestarting, restored }).toEqual({
+	expect({ whileRestarting, calledOffAgain, restarted, restored }).toEqual({
 		whileRestarting: true,
+		calledOffAgain: true,
+		restarted: true,
 		restored: true,
 	});
 });

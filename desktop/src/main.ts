@@ -117,6 +117,8 @@ function run(): void {
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
 	let backendUrl: string | undefined;
+	// Kept while the backend restarts, so a quit still finds the pages it served.
+	let lastBackendOrigin: string | undefined;
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
@@ -173,6 +175,7 @@ function run(): void {
 		showStatus,
 		restorePages,
 		stopBackend: async () => {
+			pendingPages = [];
 			backendOrigin = undefined;
 			settingsController.dropPending();
 			updates.dispose();
@@ -253,6 +256,7 @@ function run(): void {
 	function showBackend({ url, pid }: ReadyBackend): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
+		lastBackendOrigin = backendOrigin;
 		backendUrl = url;
 		if (!pendingPages.some(({ page }) => page === window)) {
 			void window?.loadURL(url);
@@ -705,9 +709,11 @@ function run(): void {
 
 	async function leavePages(message: string): Promise<boolean> {
 		movedPages = [];
-		pendingPages = [];
 		const pages = BrowserWindow.getAllWindows().filter(
-			(shown) => !shown.isDestroyed() && isBackend(shown.webContents.getURL()),
+			(shown) =>
+				!shown.isDestroyed() &&
+				lastBackendOrigin !== undefined &&
+				shown.webContents.getURL().startsWith(`${lastBackendOrigin}/`),
 		);
 		for (const page of pages) {
 			if (page.isDestroyed()) {
@@ -744,7 +750,12 @@ function run(): void {
 
 	function restorePages(): void {
 		// Not goBack(): a backend crash or restart during the quit navigates the pages too.
-		pendingPages = movedPages;
+		pendingPages = [
+			...pendingPages.filter(
+				({ page }) => !movedPages.some((moved) => moved.page === page),
+			),
+			...movedPages,
+		];
 		movedPages = [];
 		if (backendOrigin !== undefined) {
 			loadPendingPages(backendOrigin);
