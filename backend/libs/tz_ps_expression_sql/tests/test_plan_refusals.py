@@ -11,7 +11,6 @@ BuildPlan = Callable[[str], "AggregatePlan | UnsupportedPart"]
 
 REFUSED = [
     pytest.param("sum(2)", "reads no component", id="no-component"),
-    pytest.param("sum(Generator.bus.marginal_price)", "varies over time", id="step-over-time"),
 ]
 
 

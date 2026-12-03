@@ -36,6 +36,9 @@ GENERATORS = ("g0", "g1", "g2", "g3")
 
 CARRIER_BY_GENERATOR = {"g0": "gas", "g1": "coal", "g2": "wind", "g3": "wind"}
 
+# g3 names no bus, so a step from it reaches nothing and every cell of it is a gap.
+BUS_BY_GENERATOR = {"g0": "north", "g1": "south", "g2": "north"}
+
 TIMESTEPS = 4
 
 ENERGY_WEIGHTING = "generators"
@@ -67,6 +70,7 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g2", "p"): [0.0, 20.0, 7.5, 1.0],
     ("Generator", "g3", "p"): [4.0, 4.0, 4.0, 4.0],
     ("Bus", "north", "marginal_price"): [30.0, 45.0, 0.0, 60.0],
+    ("Bus", "south", "marginal_price"): [10.0, 20.0, 30.0, 40.0],
     ("Link", "g0", "p"): [2.0, 3.0, 4.0, 5.0],
     ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
     ("Generator", "g1", "p_max_pu"): [math.nan, math.nan, math.nan, math.nan],
@@ -149,7 +153,7 @@ class ConformanceSource:
             # across two component types.
             return ["g0", "line"]
         if reference.component_type == "Bus":
-            return ["north"]
+            return ["north", "south"]
         named = next((held for held in reference.filters if held.key == "name"), None)
         if named is not None:
             return [name for name in GENERATORS if name in named.values]
@@ -209,7 +213,8 @@ class ConformanceSource:
     def read_references(
         self, component_type: str, attribute: str, names: Sequence[str]
     ) -> list[str | None]:
-        return [CARRIER_BY_GENERATOR.get(name) for name in names]
+        held = BUS_BY_GENERATOR if attribute == "bus" else CARRIER_BY_GENERATOR
+        return [held.get(name) for name in names]
 
     def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
         return [("Generator", name) for name in self._list_holders(measure)]

@@ -195,14 +195,35 @@ def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart 
 
 
 def _find_unsupported_where(node: Call, framework: Framework) -> UnsupportedPart | None:
-    if len(node.arguments) > _WHERE_ARGUMENTS:
-        return _build_part(f"a where with its own otherwise value, {_NOT_YET}", node)
     condition = node.arguments[0]
     if not isinstance(condition, Comparison | LogicalOperation | LogicalNot):
         return _build_part("the first value of a where must be a condition", condition)
-    return _find_unsupported_condition(condition, framework) or _find_unsupported_operand(
-        node.arguments[1], framework
+    refusal = _find_unsupported_condition(condition, framework)
+    for value in node.arguments[1:]:
+        refusal = refusal or _find_unsupported_operand(value, framework)
+    if refusal is not None or len(node.arguments) == _WHERE_ARGUMENTS:
+        return refusal
+    return next(
+        (found for found in map(_find_nested_where, node.arguments[1:]) if found is not None), None
     )
+
+
+def _find_nested_where(node: Expression) -> UnsupportedPart | None:
+    """A ``where`` with no otherwise value takes its cell away from the whole formula,
+    which is wrong inside a branch the formula still answers a value for."""
+    match node:
+        case Negation(operand=operand):
+            return _find_nested_where(operand)
+        case Operation():
+            return _find_nested_where(node.left) or _find_nested_where(node.right)
+        case Call() if node.function == _WHERE:
+            return _build_part(f"a where inside the values of another where, {_NOT_YET}", node)
+        case Call(arguments=arguments):
+            return next(
+                (found for found in map(_find_nested_where, arguments) if found is not None), None
+            )
+        case _:
+            return None
 
 
 def _find_unsupported_condition(node: Condition, framework: Framework) -> UnsupportedPart | None:

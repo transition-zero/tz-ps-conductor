@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, Protocol, TypeVar
 
 from tz_ps_expressions import (
     OBJECTIVE_WEIGHTING,
@@ -53,6 +53,10 @@ _SUM_HOURS = (None, _POWER_HOURS, _ENERGY_HOURS)
 _ABSOLUTE = "abs"
 
 _WHERE = "where"
+
+_WHERE_ARGUMENTS = 2
+"""A where with no otherwise value, whose cells the condition leaves out of the whole
+formula."""
 
 _OBJECTIVE = "objective"
 
@@ -113,6 +117,14 @@ class StoredLeaf:
     series the version stores is read as it is, however many of its values are gaps, so
     the fallback reaches only a component that stores no series at all. A measure has no
     such form, so it has no fallback.
+    """
+    targets: tuple[str | None, ...] | None = None
+    """Where a step through a reference reads this leaf, the component each one of
+    ``components`` steps to, in the same order, and None where it steps to nothing.
+
+    ``component_type`` and ``name`` then name the target's type and attribute, so the rows
+    the warehouse must cover are the targets, not the components. The statement maps one
+    to the other, which is what keeps a step from reading a row for every pair.
     """
 
 
@@ -426,6 +438,53 @@ def _iterate_nodes(node: Expression) -> Iterator[Expression]:
                 yield from _iterate_nodes(argument)
 
 
+_Leaf = TypeVar("_Leaf", StoredLeaf, GivenLeaf, TimestepLeaf)
+
+
+def _add_once(held: list[_Leaf], leaf: _Leaf) -> str:
+    """The alias of ``leaf``, or of the one already there that reads the same thing. A
+    formula names the same value in a condition and in the value it keeps, and two leaves
+    of one value would make the statement join its rows twice."""
+    found = next((other for other in held if replace(leaf, alias=other.alias) == other), None)
+    if found is not None:
+        return found.alias
+    held.append(leaf)
+    return leaf.alias
+
+
+def _build_chosen_where(condition: _Built, chosen: _Built, held: tuple[str, ...]) -> _Built:
+    """A ``where`` with no otherwise value: a cell the condition does not hold for is left
+    out of the whole formula, which the condition in the plan's own list does."""
+    return _Built(
+        chosen.sql,
+        condition.hours if chosen.hours is None else chosen.hours,
+        # A value that varies over time carries a weighting of its own, even where that
+        # weighting has no name and counts 1 at every timestep, so only a value with no
+        # time dimension takes the condition's.
+        chosen.weighting if chosen.has_time else condition.weighting,
+        has_time=chosen.has_time or condition.has_time,
+        aliases=condition.aliases | chosen.aliases,
+        conditions=_build_joined_conditions(held, chosen.conditions),
+    )
+
+
+def _build_either_where(condition: _Built, chosen: _Built, otherwise: _Built) -> _Built:
+    """A ``where`` with its own otherwise value: every cell the condition holds a value
+    for answers, one branch or the other, so nothing is left out."""
+    hours = calculate_hours(Operator.ADD, chosen.hours, otherwise.hours)
+    weighting = _build_combined_weighting(chosen.weighting, otherwise.weighting)
+    return _Built(
+        f"(CASE WHEN {condition.sql} THEN {chosen.sql} ELSE {otherwise.sql} END)",
+        condition.hours if hours is None else hours,
+        condition.weighting if weighting is None else weighting,
+        has_time=condition.has_time or chosen.has_time or otherwise.has_time,
+        aliases=condition.aliases | chosen.aliases | otherwise.aliases,
+        conditions=_build_joined_conditions(
+            condition.conditions, chosen.conditions, otherwise.conditions
+        ),
+    )
+
+
 def _build_row(
     values: npt.NDArray[np.float64], is_held: npt.NDArray[np.bool_]
 ) -> tuple[float | None, ...]:
@@ -574,22 +633,44 @@ class _Walk:
     def _build_where(self, node: Call) -> _Built:
         condition = self.build(node.arguments[0])
         held = _build_joined_conditions((condition.sql,), condition.conditions)
-        self.conditions.append(condition.sql)
-        self.in_force.append(_InForce(condition.aliases, held))
+        if len(node.arguments) == _WHERE_ARGUMENTS:
+            self.conditions.append(condition.sql)
+            chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+            return _build_chosen_where(condition, chosen, held)
+        chosen = self._build_branch(node.arguments[1], condition.aliases, held)
+        otherwise = self._build_branch(
+            node.arguments[2],
+            condition.aliases,
+            _build_joined_conditions((f"NOT ({condition.sql})",), condition.conditions),
+        )
+        self._validate_branches_read_alike(condition, chosen, otherwise, node)
+        return _build_either_where(condition, chosen, otherwise)
+
+    def _build_branch(
+        self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
+    ) -> _Built:
+        self.in_force.append(_InForce(aliases, held))
         try:
-            chosen = self.build(node.arguments[1])
+            return self.build(node)
         finally:
             self.in_force.pop()
-        return _Built(
-            chosen.sql,
-            condition.hours if chosen.hours is None else chosen.hours,
-            # A value that varies over time carries a weighting of its own, even where that
-            # weighting has no name and counts 1 at every timestep, so only a value with no
-            # time dimension takes the condition's.
-            chosen.weighting if chosen.has_time else condition.weighting,
-            has_time=chosen.has_time or condition.has_time,
-            aliases=condition.aliases | chosen.aliases,
-            conditions=_build_joined_conditions(held, chosen.conditions),
+
+    def _validate_branches_read_alike(
+        self, condition: _Built, chosen: _Built, otherwise: _Built, node: Call
+    ) -> None:
+        """One aggregate reads a cell only where every value the cell names is held, so a
+        value one branch alone reads would take the cell away from the other branch too.
+        Where both branches read the same values, and where either reads only what the
+        condition already reads, the two agree."""
+        if chosen.aliases - condition.aliases == otherwise.aliases - condition.aliases:
+            return
+        raise _RefusedError(
+            UnsupportedPart(
+                "a where whose two values read different stored values, which one "
+                "aggregate does not do yet",
+                node.position,
+                node.end,
+            )
         )
 
     def _build_measure(self, node: Call) -> _Built:
@@ -648,7 +729,6 @@ class _Walk:
         if not facts.is_over_time:
             alias = self._add_given(owner, attribute, targets, names)
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        self._validate_no_step_over_time(node)
         fallback = self._add_given(owner, attribute, targets, names)
         alias = self._add_stored(
             StoredLeaf(
@@ -659,6 +739,7 @@ class _Walk:
                 is_measure=False,
                 is_over_time=True,
                 fallback=fallback,
+                targets=None if node.step is None else tuple(targets),
             )
         )
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
@@ -680,28 +761,14 @@ class _Walk:
         if not facts.is_over_time:
             values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
             return self._build_given_number(_build_row(values[0], is_held[0])[0], node)
-        self._validate_no_step_over_time(node)
         values, is_held = self.facts.read_values(owner, attribute, list(targets), True)
         alias = self._add_by_timestep(_build_row(values[0], is_held[0]))
         name = OBJECTIVE_WEIGHTING if (owner, attribute) == PRICE else self._read_energy_weighting()
         return _Built(alias, _POWER_HOURS, name, has_time=True, aliases=frozenset({alias}))
 
-    def _validate_no_step_over_time(self, node: Quantity) -> None:
-        if node.step is None:
-            return
-        raise _RefusedError(
-            UnsupportedPart(
-                "a step through a reference to a value that varies over time, which one "
-                "aggregate does not do yet",
-                node.position,
-                node.end,
-            )
-        )
-
     def _add_by_timestep(self, numbers: tuple[float | None, ...]) -> str:
         leaf = TimestepLeaf(f"by_timestep_{len(self.by_timestep)}", numbers)
-        self.by_timestep.append(leaf)
-        return leaf.alias
+        return _add_once(self.by_timestep, leaf)
 
     def _read_targets(self, node: Quantity, names: Sequence[str]) -> tuple[str, list[str | None]]:
         if node.step is None:
@@ -715,8 +782,7 @@ class _Walk:
         return f"stored_{len(self.stored)}"
 
     def _add_stored(self, leaf: StoredLeaf) -> str:
-        self.stored.append(leaf)
-        return leaf.alias
+        return _add_once(self.stored, leaf)
 
     def _add_given(
         self,
@@ -734,8 +800,7 @@ class _Walk:
                 for value, held in zip(values[:, 0], is_held[:, 0], strict=True)
             ),
         )
-        self.given.append(leaf)
-        return leaf.alias
+        return _add_once(self.given, leaf)
 
     def _read_energy_weighting(self) -> str | None:
         return self.facts.energy_weighting_name
@@ -763,8 +828,16 @@ def build_series_components(plan: AggregatePlan) -> dict[tuple[str, str], frozen
         if leaf.is_measure:
             continue
         pair = (leaf.component_type.strip().lower(), leaf.name)
-        held.setdefault(pair, set()).update(leaf.components)
+        held.setdefault(pair, set()).update(_list_read_names(leaf))
     return {pair: frozenset(names) for pair, names in held.items()}
+
+
+def _list_read_names(leaf: StoredLeaf) -> list[str]:
+    """A leaf a step reads holds the target's series, so the names to read are the
+    components the step reaches, not the ones it starts from."""
+    if leaf.targets is None:
+        return list(leaf.components)
+    return [name for name in leaf.targets if name is not None]
 
 
 def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:

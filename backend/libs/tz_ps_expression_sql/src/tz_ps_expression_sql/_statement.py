@@ -51,6 +51,8 @@ _COMPONENT = "component_name"
 
 _TIMESTEP = "timestep_index"
 
+_TARGET = "target_name"
+
 _CELLS = "cells"
 
 _WEIGHTS = "weights"
@@ -177,11 +179,33 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
     held = f"WHERE lower(component_type) = lower(?) AND {column} = ? AND {step}"
     parameters.extend([leaf.component_type, leaf.name])
-    rows = f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"
-    if leaf.fallback is None:
-        return rows
-    parameters.extend([leaf.component_type, leaf.name])
-    return f"{rows}, {_build_names(leaf)} AS (SELECT DISTINCT {_COMPONENT} FROM {table} {held})"
+    parts = [f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"]
+    if leaf.targets is not None:
+        parameters.extend([list(leaf.components), list(leaf.targets)])
+        parts.append(
+            f"{_build_targets(leaf)} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
+            f"unnest(?::VARCHAR[]) AS {_TARGET})"
+        )
+    if leaf.fallback is not None:
+        parameters.extend([leaf.component_type, leaf.name])
+        parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
+    return ", ".join(parts)
+
+
+def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:
+    """The components the version stores this leaf's series for, which a step reads
+    through its targets: a component whose target stores one does not fall back."""
+    stored = f"SELECT DISTINCT {_COMPONENT} FROM {table} {held}"
+    if leaf.targets is None:
+        return stored
+    return (
+        f"SELECT DISTINCT targets.{_COMPONENT} FROM ({stored}) AS stored "
+        f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = stored.{_COMPONENT}"
+    )
+
+
+def _build_targets(leaf: StoredLeaf) -> str:
+    return f"{leaf.alias}_targets"
 
 
 def _build_names(leaf: StoredLeaf) -> str:
@@ -335,24 +359,37 @@ def _build_leaf_join(leaf: StoredLeaf | GivenLeaf) -> str:
 
 def _build_leaf_subquery(leaf: StoredLeaf | GivenLeaf) -> str:
     if isinstance(leaf, StoredLeaf) and leaf.fallback is not None:
-        return _build_leaf_with_fallback(leaf, leaf.fallback)
+        return f"({_build_stored_rows(leaf)} {_build_fallback_rows(leaf, leaf.fallback)})"
+    if isinstance(leaf, StoredLeaf):
+        return f"({_build_stored_rows(leaf)})"
+    return f"(SELECT {_COMPONENT}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
+
+
+def _build_stored_rows(leaf: StoredLeaf) -> str:
+    """The rows the version stores for this leaf, under the components that read them. A
+    step reads the target's rows, so it joins the one mapping of component to target, and
+    never a row for every pair of components."""
     columns = _build_leaf_columns(leaf)
-    held = _HELD if isinstance(leaf, StoredLeaf) else "value IS NOT NULL"
-    return f"(SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {held})"
+    if leaf.targets is None:
+        return f"SELECT {columns}, value AS {leaf.alias} FROM {leaf.alias} WHERE {_HELD}"
+    stepped = columns.replace(_COMPONENT, f"targets.{_COMPONENT}", 1)
+    return (
+        f"SELECT {stepped}, value AS {leaf.alias} FROM {leaf.alias} "
+        f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = {leaf.alias}.{_COMPONENT} "
+        f"WHERE {_HELD}"
+    )
 
 
-def _build_leaf_with_fallback(leaf: StoredLeaf, fallback: str) -> str:
+def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
     """A component that stores no series takes its one number at every timestep. Only a
     component with no row at all takes it, gap rows included, so a stored series of
     nothing but gaps holds nothing, as the engine reads it. The stored rows stream as they
     are, and the count of components bounds what the fallback adds."""
     return (
-        f"(SELECT {_COMPONENT}, {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} "
-        f"WHERE {_HELD} "
         f"UNION ALL SELECT {fallback}.{_COMPONENT}, axis.{_TIMESTEP}, {fallback}.value "
         f"FROM {fallback} CROSS JOIN {_WEIGHTS} AS axis "
         f"WHERE {fallback}.value IS NOT NULL AND {fallback}.{_COMPONENT} NOT IN "
-        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)}))"
+        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)})"
     )
 
 

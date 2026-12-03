@@ -124,6 +124,7 @@ REFUSED_BY_BOTH = [
     "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))",
     "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)",
     "sum(supply(Generator) / supply(Generator['g0']))",
+    "sum(Generator.p / Generator.bus.marginal_price)",
 ]
 """A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
 one of these: the generator whose efficiency is zero holds no dispatch, so neither path
@@ -160,6 +161,62 @@ and each row is named for the first reference written."""
 
 @pytest.mark.parametrize("text", TWO_TYPE_FORMULAS)
 def test_a_formula_over_two_component_types_pairs_its_rows_by_name(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+EITHER_WAY_FORMULAS = [
+    "sum(where(Generator.p > 5, Generator.p, 0))",
+    "mean(where(Generator.p > 5, Generator.p, 0))",
+    "max(where(Generator.p > 5, Generator.p, -Generator.p))",
+    "min(where(Generator.p > 5, Generator.p, -Generator.p))",
+    "sum(where(Generator.p > 5, Generator.p * 2, Generator.p))",
+    "sum(where(Generator.p_nom > 60, Generator.p_nom, 0))",
+    "sum(where(Generator.efficiency > 0, Generator.p_nom / Generator.efficiency, Generator.p_nom))",
+    "mean(where(Generator.p > 5, 1, 0))",
+    "sum(where(Generator.p > 5, Generator.p, 0) + Generator.p_nom)",
+    "sum(where(supply(Generator) > 1, supply(Generator), 0))",
+    "sum(where(Generator.bus.marginal_price > 40, Generator.bus.marginal_price, 0))",
+    "sum(where(1 > 2, 1, 2) + Generator.p_nom)",
+]
+"""A ``where`` with its own otherwise value answers every cell the condition holds a value
+for, one branch or the other, so it leaves no cell out.
+
+The seventh divides by a number the condition keeps away from zero, and the division is
+read only where the condition holds, so neither path refuses it.
+"""
+
+
+@pytest.mark.parametrize("text", EITHER_WAY_FORMULAS)
+def test_a_where_with_an_otherwise_value_answers_every_cell(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+STEPPED_FORMULAS = [
+    "sum(Generator.bus.marginal_price)",
+    "mean(Generator.bus.marginal_price)",
+    "max(Generator.bus.marginal_price)",
+    "min(Generator.bus.marginal_price)",
+    "sum(Generator.p * Generator.bus.marginal_price)",
+    "mean(Generator.bus.marginal_price > 40)",
+    "sum(where(Generator.bus.marginal_price > 40, Generator.p))",
+    "sum(Generator['g0'].bus.marginal_price)",
+    "sum(Generator.carrier.co2_emissions * Generator.bus.marginal_price)",
+]
+"""A step through a reference to a value that varies over time. Every generator steps to
+the one bus, so the statement reads the bus's own series once and maps it onto the
+generators, rather than reading a row for every pair.
+
+``sum(Generator.p / Generator.bus.marginal_price)`` divides by a price that is zero at the
+third timestep, so both paths refuse it; it sits in ``REFUSED_BY_BOTH`` instead.
+"""
+
+
+@pytest.mark.parametrize("text", STEPPED_FORMULAS)
+def test_a_step_to_a_value_over_time_reads_the_target_series(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)

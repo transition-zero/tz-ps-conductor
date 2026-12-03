@@ -40,6 +40,8 @@ COMPILED = [
     "sum(Generator.p / Generator['g0'].p_nom)",
     "sum(supply(Generator['g0']))",
     "sum(supply())",
+    "sum(where(Generator.p > 0, Generator.p, 0))",
+    "sum(where(Generator.p > 0, Generator.p, -Generator.p))",
     "mean(supply() * 2)",
 ]
 
@@ -65,7 +67,10 @@ REFUSED = [
         "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
         "a mean of opex, which charges a start-up once",
     ),
-    ("sum(where(Generator.p > 0, Generator.p, 0))", "a where with its own otherwise value"),
+    (
+        "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+        "a where inside the values of another where",
+    ),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
         "and, or and not join conditions alone",
