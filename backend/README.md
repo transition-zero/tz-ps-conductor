@@ -58,10 +58,11 @@ and ignores the rest; a key no package claims is ignored.
 }
 ```
 
-Every `tz-ps-conductor` command exits with:
+A `tz-ps-conductor` command exits with:
 
 - **2** when the config or the flags are refused;
-- **4** when another process holds the storage root.
+- **4** when another process holds the storage root, for `serve`, `seed` and
+  `backfill-measures`, which open it.
 
 ### Checking for a newer release
 

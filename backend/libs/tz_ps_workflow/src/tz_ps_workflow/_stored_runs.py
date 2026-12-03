@@ -46,9 +46,8 @@ class StoredRun:
 
 def load_stored_run(record: WorkflowRunRecord, object_store: ObjectStore) -> StoredRun:
     """Accepts the stored module only when it is the exact text that the generator writes for
-    its graph, in either call form, with the old import line rewritten, so no other Python from
-    storage runs. Raises StoredModuleNotFoundError, StoredModuleChangedError or
-    NotGeneratedCodeError."""
+    its graph, in either call form, so no other Python from storage runs. Raises
+    StoredModuleNotFoundError, StoredModuleChangedError or NotGeneratedCodeError."""
     code = _load_stored_code(record, object_store)
     values = parse_run_values(code.graph, record.request.values)
     return StoredRun(record, code.graph, code.text, values, record.request.solve_params)

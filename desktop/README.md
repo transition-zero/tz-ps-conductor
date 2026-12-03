@@ -28,6 +28,7 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which
   another app could share: `~/Library/Application Support/tz-ps-conductor` on macOS,
   `%APPDATA%\tz-ps-conductor` on Windows and `~/.config/tz-ps-conductor` on Linux.
+
 ### Product tips and surveys
 
 A release build loads [Userpilot](https://userpilot.com) through its anonymous flow, to

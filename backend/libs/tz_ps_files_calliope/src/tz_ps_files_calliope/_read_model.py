@@ -67,7 +67,7 @@ def build_read_model(inputs: xr.Dataset, decoded: Mapping[str, Any], fallback: s
         # are then not the ones the file solves under.
         _log_conductor_attribute_left_out()
         conductor = None
-    inputs = _remove_constraint_lookups(inputs, math, CONSTRAINTS_MATH_NAME)
+    inputs = _remove_constraint_lookups(inputs, math)
     applied = _build_math(init, math)
     custom = _list_custom_inputs(applied)
     validate_inputs(inputs, custom.keys())
@@ -111,11 +111,9 @@ def _log_constraints_math_left_out() -> None:
     )
 
 
-def _remove_constraint_lookups(
-    inputs: xr.Dataset, files: Mapping[str, Any], name: str
-) -> xr.Dataset:
-    path = f"math.init.{name}"
-    maths = _read_mapping(files, name, path)
+def _remove_constraint_lookups(inputs: xr.Dataset, files: Mapping[str, Any]) -> xr.Dataset:
+    path = f"math.init.{CONSTRAINTS_MATH_NAME}"
+    maths = _read_mapping(files, CONSTRAINTS_MATH_NAME, path)
     declared = _read_mapping(maths, "lookups", f"{path}.lookups")
     return inputs.drop_vars([name for name in inputs.data_vars if name in declared])
 
