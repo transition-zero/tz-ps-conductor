@@ -403,7 +403,7 @@ test("Add series on an empty cell opens the panel on a series of the static valu
 	expect(reads).toHaveLength(0);
 });
 
-test("a number in a cell that can start a series stays at the end of its cell, with Add series before it", async () => {
+test("a number in a cell that can start a series stays at the end of its cell, with Add series at its start where a series pill sits", async () => {
 	// Act
 	await open();
 
@@ -412,9 +412,10 @@ test("a number in a cell that can start a series stays at the end of its cell, w
 		name: "Add series for p_max_pu of Z1 gas",
 	});
 	const row = add.parentElement;
-	expect(row).toHaveClass("justify-end");
+	expect(row?.firstElementChild).toBe(add);
 	expect(row?.lastElementChild).toHaveTextContent("1");
-	expect(add).not.toHaveClass("ms-auto");
+	expect(row?.lastElementChild).toHaveClass("ms-auto");
+	expect(row).not.toHaveClass("justify-end");
 });
 
 test("Add series the browser refuses to store says the series was not added, not that the draft is kept", async () => {
@@ -488,7 +489,8 @@ test("the column header counts the series the attribute holds, and a field that 
 	expect(within(none).queryByText(/series$/)).toBeNull();
 });
 
-test("a header's series count and its help sit centred on one line", async () => {
+// The theme orders the slots: the name, the badge, the column's filter, then the help.
+test("a header's series count and its help sit in their own slots, so the column's filter falls between them", async () => {
 	// Act
 	await open();
 
@@ -496,13 +498,11 @@ test("a header's series count and its help sit centred on one line", async () =>
 	const header = await screen.findByRole("columnheader", {
 		name: /^p_max_pu/,
 	});
-	const badge = within(header)
-		.getByText("1 series")
-		.closest('[data-slot="badge"]');
-	const help = within(header).getAllByRole("button")[0] ?? null;
-	expect(badge?.parentElement).toHaveClass("items-center");
-	expect(badge?.parentElement).toContainElement(help);
-	expect(badge).not.toHaveClass("ms-auto");
+	const badge = within(header).getByRole("link", { name: "1 series" });
+	const help = within(header).getByRole("button", { name: /^About / });
+	expect(badge.closest(".column-header-badge")).not.toBeNull();
+	expect(help.closest(".column-header-help")).not.toBeNull();
+	expect(badge.closest(".column-header-help")).toBeNull();
 });
 
 test("a series only the draft holds counts in the header", async () => {
