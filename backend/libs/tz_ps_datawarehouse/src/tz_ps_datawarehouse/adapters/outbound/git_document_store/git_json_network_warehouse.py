@@ -1096,11 +1096,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         """
         project, name = _build_segments(key)
         record = build_network_record_path_from_segments(self._root, project, name)
+        marker = _git.build_network_mirror_ref(project, name)
+        # Read before the record, so a publish landing in between keeps its own marker.
+        stale = _git.find_ref_sha(self._root, marker)
         if record.exists() or self.is_a_rename_pending(key) or not self.exists(key):
             return
-        marker = _git.build_network_mirror_ref(project, name)
-        if _git.find_ref_sha(self._root, marker) is not None:
-            _git.delete_refs(self._root, [marker])
+        if stale is not None:
+            _git.delete_ref_unless_moved(self._root, marker, stale)
         with self._mirror.hold(key):
             if not record.exists() and self.exists(key):
                 self._publish_version(key, project, name, self._get_commit_sha(key, None))

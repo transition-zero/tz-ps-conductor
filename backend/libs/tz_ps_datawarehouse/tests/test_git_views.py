@@ -31,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
     JsonViewWarehouse,
 )
+from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import (
     NetworkKey,
     NetworkModel,
@@ -311,6 +312,48 @@ def test_a_save_stopped_as_it_writes_the_lost_mirror_again_keeps_the_network_thr
 
     # Assert
     assert GitJsonNetworkWarehouse(tmp_path).exists(_KEY)
+
+
+def test_a_lost_record_written_again_by_another_save_meanwhile_keeps_that_save_s_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks, _, _ = _store_a_network_with_views(tmp_path)
+    _lose_the_record(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
+    marker = _git.build_network_mirror_ref(*git_json_network_warehouse._build_segments(_KEY))
+    is_a_rename_pending = networks.is_a_rename_pending
+
+    def publish_meanwhile(key: NetworkKey) -> bool:
+        monkeypatch.setattr(networks, "is_a_rename_pending", is_a_rename_pending)
+        networks.publish_missing_record(key)
+        return is_a_rename_pending(key)
+
+    monkeypatch.setattr(networks, "is_a_rename_pending", publish_meanwhile)
+
+    # Act
+    networks.publish_missing_record(_KEY)
+
+    # Assert
+    assert build_network_record_path(tmp_path, _KEY.project, _KEY.name).exists()
+    assert _git.find_ref_sha(tmp_path, marker) is not None
+
+
+def test_a_marker_git_fails_to_delete_where_no_one_moved_it_stops_the_publish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks, _, _ = _store_a_network_with_views(tmp_path)
+    _lose_the_record(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
+    monkeypatch.setattr(_git, "_run_ref_transaction", _refuse)
+
+    # Act / Assert
+    with pytest.raises(GitCommandError):
+        networks.publish_missing_record(_KEY)
+    assert not build_network_record_path(tmp_path, _KEY.project, _KEY.name).exists()
+
+
+def _refuse(root: Path, commands: list[str]) -> None:
+    raise GitCommandError(["update-ref"], 1, "refused")
 
 
 def test_a_project_rename_of_a_network_whose_mirror_directory_is_lost_keeps_it_through_a_reopening(
