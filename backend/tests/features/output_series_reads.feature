@@ -62,6 +62,20 @@ Feature: Reading the output series a solve wrote
       | series item "generators/p/gas"      |
       | CSV of generators "gas" p           |
 
+  Scenario Outline: The output <read> of a network no solve wrote is refused, star or not
+    Given a running API against an empty warehouse
+    And project "acme" holds network "baseline" over 2 timesteps
+    When the output <read> is requested, naming a star
+    Then the API answers 409
+    And the problem is a "network-not-solved"
+
+    Examples:
+      | read                                |
+      | series                              |
+      | index                               |
+      | series item "generators/p/gas"      |
+      | CSV of generators "gas" p           |
+
   Scenario Outline: With no version, the output <read> answers the current version, which an edit leaves unsolved
     Given a running API whose solver reports a p series with a gap for generator "gas"
     And project "acme" holds network "baseline" with the dispatch components

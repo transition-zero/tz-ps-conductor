@@ -1285,6 +1285,7 @@ def get_network_series(
         read,
         read.iterate_json(),
         _build_series_etag(read.record, wanted),
+        if_none_match,
         immutable=_is_cacheable_for_good(holder, version),
     )
 
@@ -1375,19 +1376,28 @@ def _find_unchanged_series_response(
     """The 304 a conditional series read answers, and None where the read must run. An
     unconditional read reads no record here, so it pays nothing for this.
 
-    A ``*``, alone or among other tags, reads the body instead of answering 304, because
-    the checks that refuse an unsolved version and a series the version does not hold run
-    inside that read.
+    A ``*`` runs the read rather than answering here, because the checks that refuse an
+    unsolved version and a series the version does not hold run inside it. The read that
+    holds a representation answers 304 where it builds its body.
     """
-    if if_none_match is None or "*" in _list_offered_tags(if_none_match):
+    if if_none_match is None or _offers_any_tag(if_none_match):
         return None
     etag = _build_series_etag(read_record(), wanted)
     return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
 
 
 def _build_series_json_response(
-    read: NetworkSeriesRead, body: Iterator[bytes], etag: str, *, immutable: bool = False
-) -> StreamingResponse:
+    read: NetworkSeriesRead,
+    body: Iterator[bytes],
+    etag: str,
+    if_none_match: str | None = None,
+    *,
+    immutable: bool = False,
+) -> Response:
+    """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
+    if _offers_any_tag(if_none_match):
+        read.discard()
+        return _build_not_modified(etag)
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
     first_chunk = next(body)
@@ -1443,13 +1453,22 @@ def get_network_series_index(
         index,
         response,
         _build_series_etag(index.record, wanted),
+        if_none_match,
         immutable=_is_cacheable_for_good(holder, version),
     )
 
 
 def _build_series_index_resource(
-    index: SeriesIndex, response: Response, etag: str, *, immutable: bool = False
-) -> schemas.NetworkSeriesIndex:
+    index: SeriesIndex,
+    response: Response,
+    etag: str,
+    if_none_match: str | None = None,
+    *,
+    immutable: bool = False,
+) -> schemas.NetworkSeriesIndex | Response:
+    """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
+    if _offers_any_tag(if_none_match):
+        return _build_not_modified(etag)
     version_id = index.record.version.version_id
     response.headers.update(_build_validators(etag))
     if immutable:
@@ -1671,6 +1690,7 @@ def get_network_series_item(
             read,
             read.iterate_item_json(),
             _build_series_etag(read.record, wanted),
+            if_none_match,
             immutable=_is_cacheable_for_good(holder, version),
         )
 
@@ -3424,6 +3444,7 @@ def get_network_output_series(
         read,
         read.iterate_json(),
         _build_series_etag(read.record, wanted),
+        if_none_match,
         immutable=_is_cacheable_for_good(holder, version),
     )
 
@@ -3469,6 +3490,7 @@ def get_network_output_series_index(
         index,
         response,
         _build_series_etag(index.record, wanted),
+        if_none_match,
         immutable=_is_cacheable_for_good(holder, version),
     )
 
@@ -3554,6 +3576,7 @@ def get_network_output_series_item(
             read,
             read.iterate_item_json(),
             _build_series_etag(read.record, wanted),
+            if_none_match,
             immutable=_is_cacheable_for_good(holder, version),
         )
 
@@ -3733,12 +3756,18 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     the body hands the client back a ``W/`` form of the tag."""
     if if_none_match is None:
         return False
-    offered = _list_offered_tags(if_none_match)
+    offered = _parse_offered_tags(if_none_match)
     return "*" in offered or etag in offered
 
 
-def _list_offered_tags(if_none_match: str) -> set[str]:
+def _parse_offered_tags(if_none_match: str) -> set[str]:
     return {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+
+
+def _offers_any_tag(if_none_match: str | None) -> bool:
+    """Whether the request offers ``*``, which RFC 9110 has match every representation the
+    server holds."""
+    return if_none_match is not None and "*" in _parse_offered_tags(if_none_match)
 
 
 @router.get(

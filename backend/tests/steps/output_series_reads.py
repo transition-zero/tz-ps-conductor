@@ -179,6 +179,11 @@ def _(
     )
 
 
+@when(parsers.re(_READ_PATTERN + r" is requested, naming a star"))
+def _(lifecycle_context: LifecycleContext, read: str) -> None:
+    lifecycle_context.response = _request(lifecycle_context, read, if_none_match="*")
+
+
 @when("the response is kept as the earlier output read")
 def _(lifecycle_context: LifecycleContext, output_series_context: OutputSeriesContext) -> None:
     assert lifecycle_context.response is not None, "no request has been sent"

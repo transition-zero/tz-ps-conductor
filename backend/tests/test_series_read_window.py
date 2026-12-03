@@ -1,9 +1,9 @@
 """How a series read turns ``offset`` and ``limit`` into a pair of timestep indexes.
 
-The pair reaches the warehouse, which narrows its copy to it. Neither bound is cut back to
-the axis the read started from: a save can lengthen that axis before the copy runs, and a
-bound cut to the shorter axis would answer the newer version short. Only a pair counting
-back from the end reads that axis, because nothing else says where it starts.
+The pair reaches the warehouse, which narrows its copy to it. Both bounds are resolved
+against the axis the record holds, as a slice of ``timesteps`` resolves them, and a read
+that narrows names that version too, so its values and its timesteps come from one axis.
+A read that narrows nothing names no version and takes the whole axis of whatever it reads.
 """
 
 from __future__ import annotations
@@ -40,13 +40,14 @@ def test_a_limit_counts_from_the_start_it_resolved() -> None:
     assert _build_timestep_window(_build_record(8_760), 24, 168) == (24, 192)
 
 
-def test_a_limit_past_the_axis_is_not_cut_back_to_it() -> None:
-    """The copy answers the rows it holds, and a longer axis answers more of them."""
-    assert _build_timestep_window(_build_record(3), 0, 10) == (0, 10)
+def test_a_limit_past_the_axis_is_cut_back_to_it() -> None:
+    """A row the version holds past its own last timestep is no answer: the body names a
+    timestep for each value it carries."""
+    assert _build_timestep_window(_build_record(3), 0, 10) == (0, 3)
 
 
-def test_a_start_past_the_axis_is_not_cut_back_to_it() -> None:
-    assert _build_timestep_window(_build_record(3), 10, None) == (10, None)
+def test_a_start_past_the_axis_answers_nothing() -> None:
+    assert _build_timestep_window(_build_record(3), 10, None) == (3, 3)
 
 
 def test_a_negative_offset_counts_back_from_the_end_of_the_axis() -> None:
@@ -80,18 +81,25 @@ def test_a_window_counting_back_answers_what_a_slice_does(
 _ANOTHER = VersionId("7")
 
 
-def test_a_window_counting_forward_copies_the_version_the_caller_named() -> None:
-    assert _build_version_to_copy(_build_record(3), _ANOTHER, 0, 2) == _ANOTHER
+def test_a_read_of_the_whole_axis_copies_the_version_the_caller_named() -> None:
+    assert _build_version_to_copy(_build_record(3), _ANOTHER, 0, None) == _ANOTHER
 
 
-def test_a_read_of_the_current_version_counting_forward_names_no_version() -> None:
+def test_a_read_of_the_whole_axis_of_the_current_version_names_no_version() -> None:
     """The copy takes whatever is current, so a save in between answers the newer version."""
-    assert _build_version_to_copy(_build_record(3), None, 0, 2) is None
+    assert _build_version_to_copy(_build_record(3), None, 0, None) is None
 
 
-def test_a_window_counting_back_copies_the_version_whose_axis_resolved_it() -> None:
+@pytest.mark.parametrize(
+    ("offset", "limit"),
+    [(0, 2), (1, None), (-1, None), (0, -1)],
+    ids=["limit", "start", "back", "negative limit"],
+)
+def test_a_narrowed_read_copies_the_version_whose_axis_resolved_it(
+    offset: int, limit: int | None
+) -> None:
     """The bounds are indexes into that version's axis, so another version's rows would sit
     at other timesteps."""
     record = _build_record(3)
 
-    assert _build_version_to_copy(record, None, -1, None) == record.version.version_id
+    assert _build_version_to_copy(record, None, offset, limit) == record.version.version_id

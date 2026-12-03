@@ -30,6 +30,7 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
+    WHOLE_AXIS,
     AuthoringStep,
     ColumnSelection,
     ComponentKey,
@@ -1391,9 +1392,7 @@ class Project:
 
         ``index`` is the version's output series index, as ``get_output_series_index``
         answers it, narrowed however the caller narrowed it: the series it lists that hold
-        one value are the series this reads. One staging write covers every attribute, and
-        its window keeps the first timestep alone, so this reads one number for each series
-        the write touches and loads no network.
+        one value are the series this reads.
         """
         return self._read_single_value_outputs(index, NetworkSeriesRead.read_finite_single_values)
 
@@ -2088,41 +2087,29 @@ def _build_wanted_single_values[Value](
 
 
 def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None) -> TimestepWindow:
-    """``offset`` and ``limit`` as a half-open pair of timestep indexes, as a slice of
-    ``timesteps`` takes them.
-
-    A pair that counts back from the end needs the axis to say where it starts, so it is
-    resolved against the axis ``record`` holds. A pair that counts forward is left uncut,
-    so a save that lengthens the axis before the copy runs cannot cut the answer short: the
-    values and the timesteps then both come from the version the copy read.
-    """
-    if _is_counting_back(offset, limit):
-        return _build_window_counting_back(record, offset, limit)
-    return TimestepWindow(offset, None if limit is None else offset + limit)
+    """What ``timesteps[offset : offset + limit]`` resolves to, against the axis ``record``
+    holds. A read that narrows names that version too (``_build_version_to_copy``), so the
+    values and the timesteps it answers come from one axis."""
+    if _is_the_whole_axis(offset, limit):
+        return WHOLE_AXIS
+    stop = None if limit is None else offset + limit
+    start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
+    return TimestepWindow(start, max(start, resolved))
 
 
-def _is_counting_back(offset: int, limit: int | None) -> bool:
-    return offset < 0 or (limit is not None and limit < 0)
+def _is_the_whole_axis(offset: int, limit: int | None) -> bool:
+    return offset == 0 and limit is None
 
 
 def _build_version_to_copy(
     record: NetworkRecord, version_id: VersionId | None, offset: int, limit: int | None
 ) -> VersionId | None:
-    """The version the copy reads. A window that counts back is resolved against the axis
+    """The version the copy reads. A narrowed read's bounds are indexes into the axis
     ``record`` holds, so the copy names that version rather than reading whatever is current
     when it runs, which a save in between would make another axis."""
-    if _is_counting_back(offset, limit):
-        return record.version.version_id
-    return version_id
-
-
-def _build_window_counting_back(
-    record: NetworkRecord, offset: int, limit: int | None
-) -> TimestepWindow:
-    """What ``timesteps[offset : offset + limit]`` resolves to, which needs the axis."""
-    stop = None if limit is None else offset + limit
-    start, resolved, _ = slice(offset, stop).indices(len(record.timesteps))
-    return TimestepWindow(start, max(start, resolved))
+    if _is_the_whole_axis(offset, limit):
+        return version_id
+    return record.version.version_id
 
 
 def _build_wide_series_csv(

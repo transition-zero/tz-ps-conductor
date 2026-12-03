@@ -104,15 +104,22 @@ Feature: Revalidating a series read with the ETag it was served
     Then the API answers 200
     And the series read's ETag differs from the remembered ETag
 
-  Scenario: A revalidation that offers a star beside its ETag reads the body
+  Scenario Outline: A <read> that offers a star is answered 304, whatever else it offers
     Given a running API against an empty warehouse
     And project "acme" holds the read network over 3 timesteps
     When every series of the read network is written
-    And the series of the read network is read
+    And the <read> of the read network is read
     And the ETag the series read was served is remembered
-    And the series of the read network is read, offering the remembered ETag and a star
-    Then the API answers 200
-    And the read holds every series as written
+    And the <read> of the read network is read, offering the remembered ETag and a star
+    Then the API answers 304
+    And the response carries no body
+    And the ETag is the one the first read was served
+
+    Examples:
+      | read         |
+      | series       |
+      | series index |
+      | series item  |
 
   Scenario: A window does not match the ETag of another window
     Given a running API against an empty warehouse
