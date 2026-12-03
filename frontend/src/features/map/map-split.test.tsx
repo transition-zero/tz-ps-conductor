@@ -1100,7 +1100,7 @@ test("unticking every column the table lists leaves it without them", async () =
 	const header = (name: RegExp) =>
 		within(grid).queryByRole("columnheader", { name });
 	await waitFor(() => expect(header(/^v_nom/)).toBeInTheDocument());
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1120,7 +1120,7 @@ test("a column toggled on the table's defaults keeps the outputs the Components 
 	await openSplit();
 	const grid = await screen.findByRole("grid", { name: "Buses" });
 	await within(grid).findByRole("columnheader", { name: /^x/ });
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1147,7 +1147,7 @@ test("unticking every column the table lists over the Components grid's Results 
 	const header = (name: RegExp) =>
 		within(grid).queryByRole("columnheader", { name });
 	await waitFor(() => expect(header(/^x/)).toBeInTheDocument());
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Act
 	await userEvent.click(
@@ -1171,7 +1171,7 @@ test("Columns hides and shows a column", async () => {
 	await waitFor(() => expect(vNom()).toBeInTheDocument());
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	await userEvent.click(
 		await screen.findByRole("checkbox", { name: "Show v_nom" }),
 	);
