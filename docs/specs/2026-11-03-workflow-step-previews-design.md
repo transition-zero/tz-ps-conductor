@@ -669,7 +669,8 @@ instruction of 2026-11-13, not by the owner. Ledger entry D9 in
   for example `SolveResult.network`. Each read and each save records a use (decision 5).
   New errors in `tz_ps_workflow.errors`:
   - `StepOutputExpiredError`: the cache deleted the run's outputs;
-  - `StepOutputNotKeptError`: the run ended, and only the preview stays (decision 1);
+  - `StepOutputNotKeptError`: the network of the step is gone, which a run that an
+    older release ended answers for every step but its solve (decision 1);
   - `StepPreviewNotFoundError`: the step did not end with an output, for example it
     failed or did not run;
   - `NetworkNotInOutputError`: the output holds no `Network`, or more than one.
@@ -921,11 +922,11 @@ then says "#<n>" and not "Closes #<n>". Milestone 2 set that pattern in pull req
 | A report of 12 rows previews 10 rows and a row count of 12 | the same, with the collect step of milestone 3 |
 | A list of 8760 numbers previews 10, marked as cut | the same |
 | A failed step has no preview, and the read raises `StepPreviewNotFoundError` | the same |
-| At the end of a run, only the networks of solves, passes and loops stay, and every JSON record stays whole | engine tests that list keys through `ObjectStore.iterate_keys_under` |
+| The end of a run keeps the network of every step, and every JSON record stays whole | engine tests that list keys through `ObjectStore.iterate_keys_under` |
 | A run from `years/8` of the ten-year workflow, after the first run ends, reads the output of pass 7 | engine tests through the run from a step of milestone 2 |
 | A run killed during a pass, and recovered, reads every recorded output in full | durable tests, in a child process that is killed and started again |
 | A solve keeps one copy of its network, and no input handover, when its step ends | engine tests that list keys under the step's prefix |
-| The output of a `load` step after the run raises `StepOutputNotKeptError` | engine tests |
+| The output of a `load` step reads back after the run, and a read of one whose network is gone raises `StepOutputNotKeptError` | engine tests |
 | The sweep deletes the outputs of a run 7 days after its last use | engine tests through `WorkflowRuns.discard_unused_outputs` with a given time |
 | A read moves the last use, so the outputs stay 7 days more | the same |
 | The sweep never deletes the outputs of a live run, of any age | the same, with a run that waits for a step package |
