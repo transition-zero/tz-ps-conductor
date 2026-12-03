@@ -2698,6 +2698,10 @@ test.each([
 		"a cancelled pointer",
 		(handle: HTMLElement) => fireEvent.pointerCancel(handle),
 	],
+	[
+		"a pointer the handle lost",
+		(handle: HTMLElement) => fireEvent.lostPointerCapture(handle),
+	],
 ])(
 	"%s during a resize puts the card back and saves nothing",
 	async (_, stop) => {
