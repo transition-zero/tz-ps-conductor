@@ -24,6 +24,7 @@ from tz_ps_models import (
 from tz_ps_conductor import Network
 from tz_ps_conductor.project import ProjectFactory
 from tz_ps_workflow._graph import WorkflowGraph
+from tz_ps_workflow._loops import LoopResult
 from tz_ps_workflow._node_statuses import NodeState, list_node_statuses
 from tz_ps_workflow._pass_statuses import PassState, list_pass_statuses
 from tz_ps_workflow._run_solve_params import SolveParamsByFramework
@@ -70,8 +71,12 @@ def _find_the_one_network(output: object, step_key: str) -> Network:
 
 
 def _iterate_networks(value: object) -> Iterator[Network]:
+    """A ``LoopResult`` is walked through, because a ``CONTINUE`` loop answers one for every
+    end, converged or not, and its network is the one a save takes."""
     if isinstance(value, Network):
         yield value
+    elif isinstance(value, LoopResult):
+        yield from _iterate_networks(value.value)
     elif isinstance(value, BaseModel):
         for name in type(value).model_fields:
             yield from _iterate_networks(getattr(value, name))

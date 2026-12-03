@@ -24,9 +24,11 @@ from tz_ps_workflow._step_objects import (
     build_handover_keys_with_run_values,
     build_step_prefix,
 )
+from tz_ps_workflow._types import build_type_text
 from tz_ps_workflow.errors import (
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
+    TypeMismatchError,
     UnreadableOutputError,
     UnsupportedValueError,
 )
@@ -134,7 +136,21 @@ class StepOutputs:
         return self.load_output(step_key, self._read_record(run_id, step_key))
 
     def has_output_of_run(self, run_id: str, step_key: str) -> bool:
-        return self._object_store.exists(_build_record_key(run_id, step_key))
+        """The record and every object that it names, because a run of a release that kept the
+        network of a solve alone holds a record whose network is gone, and a start that read
+        the record alone would fail at its first reuse."""
+        try:
+            record = self._read_record(run_id, step_key)
+        except StepOutputNotRecordedError:
+            return False
+        return self._has_every_network(json.loads(record)[_VALUE])
+
+    def _has_every_network(self, node: JsonValue) -> bool:
+        return all(
+            self._object_store.exists(key)
+            for keys in _iterate_network_keys(node)
+            for key in (keys.topology, keys.series)
+        )
 
     def load_output(self, step_key: str, record: str) -> object:
         node = json.loads(record)[_VALUE]
@@ -371,6 +387,7 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
     assert isinstance(node, Mapping)
     ((kind, held),) = node.items()
     if kind == _NETWORK:
+        _validate_the_type_takes_a_network(output_type)
         return _load_network(HandoverKeys.model_validate(held))
     if kind == _MODEL:
         assert isinstance(held, Mapping)
@@ -379,6 +396,17 @@ def _load_value(node: JsonValue, output_type: Any) -> object:
         return _load_loop_result(held, output_type)
     (plain,) = _build_adapter(output_type).validate_python((held,))
     return plain
+
+
+def _validate_the_type_takes_a_network(output_type: Any) -> None:
+    """A run from a step reads the earlier run's record through the type that the new code
+    gives the step, so a step replaced by one that answers something else would otherwise
+    hand a network to a condition that reads a bool."""
+    if Network not in _list_type_members(output_type):
+        raise TypeMismatchError(
+            f"the recorded output is a network, and the step that reads it answers "
+            f"{build_type_text(output_type)}"
+        )
 
 
 def _load_loop_result(held: JsonValue, output_type: Any) -> LoopResult[object]:
@@ -466,9 +494,12 @@ def _build_unreadable_error(
 
 
 def _list_model_classes(output_type: Any) -> dict[str, type[BaseModel]]:
-    members = get_args(output_type) if get_origin(output_type) in _UNION_ORIGINS else (output_type,)
     return {
         _build_class_name(member): member
-        for member in members
+        for member in _list_type_members(output_type)
         if isinstance(member, type) and issubclass(member, BaseModel)
     }
+
+
+def _list_type_members(output_type: Any) -> tuple[Any, ...]:
+    return get_args(output_type) if get_origin(output_type) in _UNION_ORIGINS else (output_type,)
