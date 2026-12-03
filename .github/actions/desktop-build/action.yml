@@ -150,6 +150,8 @@ runs:
     # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
     # secrets reaching a fork's code; no pull_request run is given them.
     # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
+    # `signed` in the packaged package.json is what src/signed-build.ts reads; only a
+    # signing build stamps it, so a push or pull_request build reads as unsigned.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
     # On Windows the Artifact Signing options are passed only when signing: in
@@ -204,6 +206,9 @@ runs:
         if [[ $SIGN != true || $RUNNER_OS != Windows ]]; then
           unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
         fi
+        if [[ $SIGN == true ]]; then
+          signing+=(-c.extraMetadata.signed=true)
+        fi
         pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
           "${signing[@]}"
@@ -234,6 +239,25 @@ runs:
         done
         echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
+    # MacUpdater installs only a zip the metadata lists; it ignores the dmg.
+    - name: Check the Mac's update metadata names the zip
+      if: runner.os == 'macOS'
+      shell: bash
+      working-directory: desktop
+      run: |
+        version=$(sed -n 's/^version: //p' "release/$CHANNEL-mac.yml")
+        zip="tz-ps-conductor-$version-mac-arm64.zip"
+        for file in "release/$zip" "release/$zip.blockmap"; do
+          if [[ ! -f $file ]]; then
+            echo "::error::electron-builder wrote no $file."
+            exit 1
+          fi
+        done
+        if ! grep -qx "path: $zip" "release/$CHANNEL-mac.yml"; then
+          echo "::error::release/$CHANNEL-mac.yml does not name $zip."
+          exit 1
+        fi
+
     # A nightly also carries its metadata as latest*.yml for apps that predate the
     # release candidate and beta channels: their private-feed updater reads only those
     # names, from the newest pre-release of any label. Either choice fails such an app
@@ -257,7 +281,7 @@ runs:
         {
           echo "### ${RUNNER_OS} sizes"
           echo '```'
-          ls -l release/*.exe release/*.dmg release/*.AppImage 2>/dev/null || true
+          ls -l release/*.exe release/*.dmg release/*.zip release/*.AppImage 2>/dev/null || true
           echo "installed (KiB): $(du -sk "$unpacked" | cut -f1)"
           cat payload-build/sizes.json
           echo '```'

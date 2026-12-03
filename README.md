@@ -499,6 +499,7 @@ keeps as the artifact `desktop-app-<OS>`:
 | Windows | `tz-ps-conductor-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
 | Linux | `tz-ps-conductor-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
 | macOS | `tz-ps-conductor-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
+| macOS, the updater's copy | `tz-ps-conductor-X.Y.Z-mac-arm64.zip` | `….zip.blockmap` | `latest-mac.yml`, which names the zip first |
 
 The updater in the app reads these files, so the release is the update feed. A
 pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
@@ -521,8 +522,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 
 **After a release,** check that:
 
-- the release page lists the wheel, the sdist, and the three installers, two blockmaps and
-  three `latest*.yml` files above, and is marked Latest;
+- the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
+  three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
 - an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
   Mac offers the page of the new `.dmg`.
