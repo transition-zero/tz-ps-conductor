@@ -145,7 +145,7 @@ async function customise(page: Page, id: string) {
 	await card(page, id)
 		.getByRole("button", { name: /^Customise/ })
 		.click();
-	return page.getByRole("dialog", { name: "Customise" });
+	return page.getByRole("complementary", { name: "Customise" });
 }
 
 async function choose(
@@ -159,8 +159,10 @@ async function choose(
 }
 
 async function close(page: Page) {
-	await page.keyboard.press("Escape");
-	await expect(page.getByRole("dialog", { name: "Customise" })).toBeHidden();
+	await page.getByRole("button", { name: "Done" }).click();
+	await expect(
+		page.getByRole("complementary", { name: "Customise" }),
+	).toBeHidden();
 }
 
 test("the Visualisation tab charts a network before and after a real solve, and keeps what the modeller changes", async ({
@@ -196,10 +198,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		const summary = page.getByRole("region", { name: "Run summary" });
 		await expect(summary.getByText("Succeeded")).toBeVisible();
 		await expect(summary.getByText("48 snapshots")).toBeVisible();
-		await expect(
-			summary.getByRole("figure", { name: "Objective" }),
-		).toContainText(/\d/);
 		await page.getByRole("tab", { name: "Results" }).click();
+		await expect(page.getByRole("figure", { name: "Objective" })).toContainText(
+			/\d/,
+		);
 		const dispatch = card(page, "dispatch");
 		await expect(
 			dispatch.getByRole("heading", { name: "Dispatch over time by carrier" }),
@@ -220,6 +222,8 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 				name: "Customise, changed from its preset",
 			}),
 		).toBeVisible();
+		// A change saves once changes pause, the first one after the starting views.
+		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
 
 		await page.reload();
 
@@ -312,17 +316,15 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		const target = page.locator(`[data-chart-id="${first}"]`);
 		await target.scrollIntoViewIfNeeded();
 		await expect(handle).toBeInViewport();
-		const from = await handle.boundingBox();
-		const to = await target.boundingBox();
-		if (!from || !to) throw new Error("The cards are not laid out.");
-		await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-		await page.mouse.down();
-		await page.mouse.move(to.x + 40, to.y + 10, { steps: 20 });
-		await page.mouse.up();
+		await handle.focus();
+		await page.keyboard.press("Space");
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("Space");
 
 		await expect
 			.poll(() => order(page))
 			.toEqual([second, first, ...before.slice(2)]);
+		await expect(page.getByText(/cards · Saved$/)).toBeVisible();
 		await page.reload();
 		await expect
 			.poll(() => order(page))
@@ -330,19 +332,21 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 	});
 
 	await test.step("a written formula", async () => {
-		await page.getByRole("button", { name: "Add chart" }).click();
-		const options = page.getByRole("dialog", { name: "Customise" });
+		await page.getByRole("button", { name: "Add card" }).first().click();
+		await page.getByRole("menuitem", { name: /^Chart/ }).click();
+		const options = page.getByRole("complementary", { name: "Customise" });
 		await choose(page, options, "Component", "Generators");
 		await options.getByLabel("Value", { exact: true }).click();
 		await page.getByRole("button", { name: "Write a formula…" }).click();
-		const formula = page.getByRole("dialog", { name: "Write a formula" });
+		const formula = options;
 		await formula
 			.getByRole("textbox", { name: "Expression" })
 			.fill("Generator.p_nom * 2");
 		await expect(formula.getByText("Checks out")).toBeVisible();
 		await formula.getByRole("button", { name: "Apply" }).click();
 		await expect(options.getByLabel("Value", { exact: true })).toBeFocused();
-		await close(page);
+		await page.getByRole("button", { name: "Add to Results" }).click();
+		await expect(options).toBeHidden();
 
 		const added = page.locator("[data-chart-id]").last().getByRole("region");
 		await expect(added.getByText("ƒ Generator.p_nom * 2")).toBeVisible();
@@ -357,12 +361,12 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			.getByRole("button", { name: "Full view" })
 			.click();
 
-		const full = page.getByRole("dialog", { name: "Loads · Demand over time" });
+		const full = page.getByRole("region", { name: "Loads · Demand over time" });
 		await expect(full).toBeVisible();
 		await expect(
 			full.getByRole("img", { name: "Demand over time" }),
 		).toBeVisible();
-		await full.getByRole("button", { name: "Exit full view" }).click();
+		await full.getByRole("button", { name: "Done" }).click();
 		await expect(full).toBeHidden();
 	});
 
