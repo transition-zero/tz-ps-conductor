@@ -3,7 +3,7 @@
 **What**: the macOS app updates itself in place, as the Windows and Linux apps do, and all three take a delta (differential) download. Nothing in Conductor reaches GitHub through `gh` any more.
 
 **Why**:
-- The repository is public. The update checks, in the backend and the desktop app, still ask the user's `gh` login for a token, and a token sends the desktop app through electron-updater's private GitHub provider. That provider builds its blockmap URLs from `…/releases/assets/<id>`, which holds no file name or version, so every update is a full download (about 425 MB on Windows).
+- The repository is public. The update checks, in the backend and the desktop app, still ask the user's `gh` login for a token, and a token sends the desktop app through electron-updater's private GitHub provider. That provider builds its blockmap URLs from `…/releases/assets/<id>`, which holds no file name or version, so a Windows update is a full download (about 425 MB). Measured on Linux, the private feed also downloaded the whole AppImage, though an AppImage reads its old blockmap from itself.
 - Since #2440, a release's macOS app is signed and notarized. It still updates by download: Conductor opens the release page and the user replaces the app by hand. electron-updater's `MacUpdater` needs a signed app, so that blocker has gone.
 
 ## Decisions
@@ -22,7 +22,7 @@ So the private provider, the `gh` token and every message about `gh auth login` 
 
 ### 2. The backend's release lookup reads GitHub's REST API without a token. **Decided**
 
-`update_check.py` tries `gh api` first. Unauthenticated REST allows 60 requests an hour per address; the lookup is cached for an hour (`FOUND_CACHE_SECONDS`), so one process makes about one an hour.
+`update_check.py` tried `gh api` first. Unauthenticated REST allows 60 requests an hour per address; the lookup is cached for an hour (`FOUND_CACHE_SECONDS`), so one process makes about one an hour.
 
 ### 3. The signing account. **Decided: ship on the personal account**
 

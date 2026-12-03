@@ -30,10 +30,6 @@ const NOTHING_ON_CHANNEL = new Set([
 	"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
 	"ERR_UPDATER_NO_PUBLISHED_VERSIONS",
 ]);
-// The GitHub provider gives this code for any failure to read the releases, a refused
-// connection or a 401 among them, with the cause only in the message.
-const LATEST_NOT_FOUND = "ERR_UPDATER_LATEST_VERSION_NOT_FOUND";
-const HTTP_404 = /: 404\b/;
 
 export type UpdateStatus =
 	| "idle"
@@ -259,6 +255,8 @@ export class UpdateController {
 			if (result == null) {
 				this.#setState({ status: "idle" });
 			} else if (result.cancellationToken !== undefined) {
+				// The updater also emits `error` for a failed download, which ends the state.
+				result.downloadPromise?.catch(() => {});
 				this.#download = result;
 			}
 		} catch (error) {
@@ -373,11 +371,7 @@ export class UpdateController {
 			return;
 		}
 		const code = (error as { code?: unknown } | null)?.code;
-		const nothingOnChannel =
-			typeof code === "string" &&
-			(NOTHING_ON_CHANNEL.has(code) ||
-				(code === LATEST_NOT_FOUND && HTTP_404.test(message)));
-		if (checking && nothingOnChannel) {
+		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
 			this.#nothingOnChannel(message);
 			return;
 		}

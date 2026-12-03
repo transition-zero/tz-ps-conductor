@@ -13,10 +13,10 @@ Feature: The app says when a newer version exists on its channel
 
   Scenario: A stable install is never offered a nightly
     Given the tz-ps-conductor distribution is installed at version "1.2.3"
-    And GitHub's REST API lists the releases "v1.2.3, v1.2.4-nightly.20261019"
+    And GitHub's REST API lists the releases "v1.2.3, v1.2.4, v1.2.5-nightly.20261019"
     And a running API against an empty warehouse
     When the version is read once the lookup has finished
-    Then there is no newer release
+    Then the newer release is version "1.2.4" tagged "v1.2.4"
 
   Scenario: A nightly install is offered the newest nightly by version, not by position
     Given the tz-ps-conductor distribution is installed at version "1.2.4.dev20261001"
