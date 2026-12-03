@@ -32,7 +32,7 @@ axis, drag it, and still type and filter a snapshot in a dropdown.
 - A strip that disagrees with the fields. Every way of changing the range moves all
   three: the strip, the From dropdown, and the end.
 - An end that silently runs off the axis. A `for` length past the last snapshot is cut
-  at the last snapshot, and the line under the fields says where it ends.
+  at the last snapshot, and the "Ends …" line under the length says where it ends.
 
 ## Constraints
 
@@ -63,11 +63,13 @@ axis, drag it, and still type and filter a snapshot in a dropdown.
  └──────────────────────────────────────────────────────────────┘
   Jan   Feb   Mar   Apr   May   Jun   Jul   Aug   Sep   Oct   Nov   Dec
 
- From [ 2013-02-01 00:00 ▾ ]  [ until ▾ ]  [ 2013-02-28 23:00 ▾ ]
- From [ 2013-02-01 00:00 ▾ ]  [ for ▾ ]  [ 4 ]  [ weeks ▾ ]
+ From                        End          Until
+ [ 2013-02-01 00:00 ▾ ]      [ until ▾ ]  [ 2013-02-28 23:00 ▾ ]
+ 672 of 8,760 snapshots
 
- Ends 28 Feb 2013 23:00 · keeps 672 of 8,760 snapshots and cuts all 14 series to
- match, in one version. The network will need to be run again.
+ From                        End          Length
+ [ 2013-02-01 00:00 ▾ ]      [ for ▾ ]    [ 1 ]  [ month ▾ ]
+ 672 of 8,760 snapshots                   Ends 2013-02-28 23:00
 ```
 
 Decided with the owner:
@@ -93,9 +95,11 @@ Decided with the owner:
 - **Switching `for` to `until`** keeps the end the length reached.
 - **A `for` end** is the last snapshot before the start plus the length. A length past
   the end of the axis stops at the last snapshot.
-- **The line under the fields** states the end and the count, in every mode, along with
-  the existing note about cutting the series. The slice button stays disabled while the
-  range keeps every snapshot, as now.
+- **Under From**, only the count: "672 of 8,760 snapshots", in every mode. The owner
+  dropped the note about cutting the series and running again as text the form does
+  not need. The slice button stays disabled while the range keeps every snapshot.
+- **"Ends …"** shows only for a `for` length, under it and to the right. Under `until`
+  the Until field already names the end.
 
 ## Reuse
 
