@@ -2,9 +2,11 @@
 ``held-steps``, which the test process does not have.
 
 Run: python workflow_package_child.py start <state_dir>
+     python workflow_package_child.py stop-cleanly <state_dir>
      python workflow_package_child.py continue <state_dir> <run_id>
 
 ``start`` runs a workflow whose one step holds until the parent kills this process;
+``stop-cleanly`` holds in the same step and then stops the runtime itself;
 ``continue`` starts the durable runtime, which takes the run over, and waits for its end.
 """
 
@@ -56,7 +58,7 @@ def write_step_package(site: Path) -> None:
     )
 
 
-def _start(state_dir: Path) -> None:
+def _start_the_held_run(state_dir: Path) -> None:
     from held_steps.steps import hold  # type: ignore[import-not-found]
     from tz_ps_testing.workflow_runs import RUN_PROJECT, create_run_project
     from tz_ps_workflow import Var, Workflow
@@ -66,7 +68,30 @@ def _start(state_dir: Path) -> None:
     workflow.add_step("hold", hold, Var("start"), sentinel=Var("sentinel"))
     run = workflow.run(project=RUN_PROJECT, start=1.0, sentinel=str(state_dir / SENTINEL))
     (state_dir / RUN_ID).write_text(run.run_id, encoding="utf-8")
+
+
+def _start(state_dir: Path) -> None:
+    _start_the_held_run(state_dir)
     time.sleep(_HOLD_SECONDS)
+
+
+def _stop_cleanly(state_dir: Path) -> None:
+    """Leaves through ``os._exit``, because the held step holds a worker thread that the stop
+    does not end, and a normal exit waits for that thread."""
+    from tz_ps_conductor.dependencies import stop_runner
+
+    _start_the_held_run(state_dir)
+    _wait_for_the_step(state_dir)
+    stop_runner()
+    os._exit(0)
+
+
+def _wait_for_the_step(state_dir: Path) -> None:
+    deadline = time.monotonic() + _RUN_SECONDS
+    while not (state_dir / SENTINEL).exists():
+        if time.monotonic() > deadline:
+            raise AssertionError("the step did not start within the time limit")
+        time.sleep(0.05)
 
 
 def _continue(run_id: str) -> None:
@@ -81,8 +106,9 @@ def _continue(run_id: str) -> None:
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "start":
-        os.environ[HOLD_VARIABLE] = "1"
-        _start(Path(sys.argv[2]))
-    else:
+    if sys.argv[1] == "continue":
         _continue(sys.argv[3])
+    else:
+        os.environ[HOLD_VARIABLE] = "1"
+        _hold_the_step = _start if sys.argv[1] == "start" else _stop_cleanly
+        _hold_the_step(Path(sys.argv[2]))

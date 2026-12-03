@@ -50,13 +50,23 @@ pytestmark = pytest.mark.slow
 @pytest.fixture
 def state_dir(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """The children and this process read one config, so they share one storage root."""
-    sections = {
-        "storage": {"root_path": str(tmp_path / "root")},
-        "durable": {
-            "heartbeat_seconds": _HEARTBEAT_SECONDS,
-            "takeover_seconds": _TAKEOVER_SECONDS,
-        },
-    }
+    durable = {"heartbeat_seconds": _HEARTBEAT_SECONDS, "takeover_seconds": _TAKEOVER_SECONDS}
+    return _use_one_config(tmp_path, monkeypatch, durable)
+
+
+@pytest.fixture
+def state_dir_on_the_default_take_over_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> Path:
+    """The same one storage root, with no ``takeover_seconds``, so the limit is the 300
+    seconds of the default."""
+    return _use_one_config(tmp_path, monkeypatch, {"heartbeat_seconds": _HEARTBEAT_SECONDS})
+
+
+def _use_one_config(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, durable: dict[str, float]
+) -> Path:
+    sections = {"storage": {"root_path": str(tmp_path / "root")}, "durable": durable}
     monkeypatch.setenv(ENV_VAR, json.dumps(sections))
     clear_dependencies()
     return tmp_path
@@ -226,3 +236,31 @@ def test_a_process_without_a_step_package_leaves_the_run_and_a_process_with_it_c
         started_by,
         dependencies.get_workflow_run_executor().executor_id,
     )
+
+
+def test_a_run_of_a_cleanly_stopped_child_continues_on_the_default_take_over_limit(
+    state_dir_on_the_default_take_over_limit: Path,
+) -> None:
+    """The default limit is 300 seconds, well past the time limit of the wait below, so the
+    second child can only continue the run because the clean stop left no beat."""
+    # Arrange
+    state_dir = state_dir_on_the_default_take_over_limit
+    site = state_dir / "site-packages"
+    workflow_package_child.write_step_package(site)
+    environment = _build_environment_with(site)
+    stop = [sys.executable, str(_PACKAGE_CHILD), "stop-cleanly", str(state_dir)]
+    subprocess.run(stop, env=environment, check=True, timeout=_TIMEOUT_SECONDS)
+    run_id = (state_dir / workflow_package_child.RUN_ID).read_text(encoding="utf-8")
+    store = get_workflow_run_store()
+    stopped = store.get(run_id)
+    assert not stopped.status.is_terminal, stopped.status
+
+    # Act
+    resume = [sys.executable, str(_PACKAGE_CHILD), "continue", str(state_dir), run_id]
+    with _run_child(resume, environment):
+        _wait_until(lambda: store.get(run_id).status.is_terminal)
+
+    # Assert
+    ended = store.get(run_id)
+    assert (ended.status, ended.note) == (WorkflowRunStatus.SUCCEEDED, None)
+    assert ended.executor_id != stopped.executor_id
