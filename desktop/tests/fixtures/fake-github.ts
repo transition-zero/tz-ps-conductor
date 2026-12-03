@@ -1,8 +1,7 @@
 // Stands in for github.com and its API, as a GitHub Enterprise host would: the API under
-// /api/v3, release pages and downloads under /<owner>/<repo>/releases. A private
-// repository answers 404 to any request without its token, as GitHub does, and serves an
-// asset only through the API, redirecting to storage that refuses an Authorization
-// header, as S3 does.
+// /api/v3, release pages and downloads under /<owner>/<repo>/releases. A download
+// redirects to storage on another origin, which honours one range a request and answers
+// 501 to several, as GitHub's does.
 import { readFileSync, statSync } from "node:fs";
 import {
 	createServer,
@@ -25,15 +24,14 @@ export interface FakeRelease {
 export interface FakeGitHubOptions {
 	/** Newest first, as GitHub lists them. */
 	readonly releases: readonly FakeRelease[];
-	/** Set, the repository is private and every request needs it. */
-	readonly token?: string;
 }
 
 export interface ServedRequest {
 	readonly path: string;
 	readonly status: number;
 	readonly range?: string;
-	readonly authorized: boolean;
+	/** The asset whose content storage served. */
+	readonly asset?: string;
 	readonly bytes: number;
 }
 
@@ -75,15 +73,6 @@ export async function startFakeGitHub(
 	const repoPath = `/${OWNER}/${REPO}`;
 	const apiPath = `/api/v3/repos/${OWNER}/${REPO}`;
 
-	function authorized(request: IncomingMessage): boolean {
-		const header = request.headers.authorization;
-		return (
-			header !== undefined &&
-			options.token !== undefined &&
-			header.replace(/^(token|Bearer) /, "") === options.token
-		);
-	}
-
 	function releaseJson(release: FakeRelease) {
 		return {
 			id: releases.length - releases.indexOf(release),
@@ -123,7 +112,12 @@ export async function startFakeGitHub(
 		request: IncomingMessage,
 		response: ServerResponse,
 		asset: Asset,
-	): number {
+	): { status: number; bytes: number; asset?: string } {
+		if ((request.headers.range ?? "").includes(",")) {
+			response.statusCode = 501;
+			response.end();
+			return { status: 501, bytes: 0, asset: asset.name };
+		}
 		const content = readFileSync(asset.file);
 		const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");
 		response.setHeader("accept-ranges", "bytes");
@@ -142,13 +136,17 @@ export async function startFakeGitHub(
 		response.setHeader("content-length", body.length);
 		response.end(request.method === "HEAD" ? undefined : body);
 		served.set(asset.name, (served.get(asset.name) ?? 0) + body.length);
-		return body.length;
+		return {
+			status: response.statusCode,
+			bytes: body.length,
+			asset: asset.name,
+		};
 	}
 
 	function answer(
 		request: IncomingMessage,
 		response: ServerResponse,
-	): { status: number; bytes: number } {
+	): { status: number; bytes: number; asset?: string } {
 		const pathname = new URL(request.url ?? "/", url).pathname;
 		const json = (status: number, body: unknown) => {
 			response.statusCode = status;
@@ -157,24 +155,14 @@ export async function startFakeGitHub(
 			return { status, bytes: 0 };
 		};
 		const notFound = () => json(404, { message: "Not Found" });
-		const isPrivate = options.token !== undefined;
 		if (pathname.startsWith("/__storage/")) {
 			const asset = assets.find(
 				(candidate) =>
 					String(candidate.id) === pathname.slice("/__storage/".length),
 			);
-			if (asset === undefined) {
-				return notFound();
-			}
-			if (request.headers.authorization !== undefined) {
-				return json(400, {
-					message: "Only one auth mechanism allowed",
-				});
-			}
-			return { status: 200, bytes: sendFile(request, response, asset) };
-		}
-		if (isPrivate && !authorized(request)) {
-			return notFound();
+			return asset === undefined
+				? notFound()
+				: sendFile(request, response, asset);
 		}
 		if (pathname === `${apiPath}/releases`) {
 			const query = new URL(request.url ?? "/", url).searchParams;
@@ -186,27 +174,6 @@ export async function startFakeGitHub(
 			const latest = releases.find((release) => !release.prerelease);
 			return latest === undefined ? notFound() : json(200, releaseJson(latest));
 		}
-		const assetMatch = new RegExp(`^${apiPath}/releases/assets/(\\d+)$`).exec(
-			pathname,
-		);
-		if (assetMatch !== null) {
-			const asset = assets.find(
-				(candidate) => String(candidate.id) === assetMatch[1],
-			);
-			if (asset === undefined) {
-				return notFound();
-			}
-			if ((request.headers.accept ?? "").includes("application/octet-stream")) {
-				response.statusCode = 302;
-				response.setHeader(
-					"location",
-					`${storageUrl}/__storage/${asset.id}?signature=fake`,
-				);
-				response.end();
-				return { status: 302, bytes: 0 };
-			}
-			return json(200, assetJson(asset));
-		}
 		if (pathname === `${repoPath}/releases.atom`) {
 			response.setHeader("content-type", "application/atom+xml");
 			response.end(atomFeed());
@@ -215,7 +182,7 @@ export async function startFakeGitHub(
 		const downloadMatch = new RegExp(
 			`^${repoPath}/releases/download/([^/]+)/([^/]+)$`,
 		).exec(pathname);
-		if (downloadMatch !== null && !isPrivate) {
+		if (downloadMatch !== null) {
 			const asset = assets.find(
 				(candidate) =>
 					candidate.release.tag ===
@@ -223,24 +190,28 @@ export async function startFakeGitHub(
 					candidate.name === decodeURIComponent(downloadMatch[2] ?? ""),
 			);
 			if (asset !== undefined) {
-				return { status: 200, bytes: sendFile(request, response, asset) };
+				response.statusCode = 302;
+				response.setHeader(
+					"location",
+					`${storageUrl}/__storage/${asset.id}?signature=fake`,
+				);
+				response.end();
+				return { status: 302, bytes: 0 };
 			}
 		}
 		return notFound();
 	}
 
 	const handle = (request: IncomingMessage, response: ServerResponse) => {
-		const { status, bytes } = answer(request, response);
+		const { status, bytes, asset } = answer(request, response);
 		requests.push({
 			path: request.url ?? "",
 			status,
 			range: request.headers.range,
-			authorized: authorized(request),
+			asset,
 			bytes,
 		});
 	};
-	// Storage has an origin of its own, as GitHub's does, so a client drops the token on
-	// the redirect to it.
 	const servers = [createServer(handle), createServer(handle)];
 	const [site, storage] = await Promise.all(
 		servers.map(

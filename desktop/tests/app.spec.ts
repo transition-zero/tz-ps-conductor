@@ -67,7 +67,6 @@ const backend =
 			)
 		: undefined);
 const LISTENING = /Backend (\d+) listening at (\S+)/g;
-const TOKEN = "gho_fakeTokenForTheAppTests";
 // Nothing listens on the discard port, so a test's update check reaches no GitHub.
 const NO_GITHUB = "http://127.0.0.1:9";
 
@@ -136,12 +135,10 @@ function environment(
 	root: string,
 	extra: NodeJS.ProcessEnv = {},
 ): NodeJS.ProcessEnv {
-	// GH_TOKEN, which gh prefers to its own login, keeps a real token out of the tests.
 	const env: NodeJS.ProcessEnv = {
 		...process.env,
 		[ROOT_VARIABLE]: root,
 		[GITHUB_VARIABLE]: NO_GITHUB,
-		GH_TOKEN: TOKEN,
 		// Off: the backend writes a demo project into an empty storage root, which costs
 		// each launch two network saves these tests do not read.
 		TZ_PS_CONDUCTOR_SEED: "0",
@@ -819,7 +816,7 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 		"Only macOS looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page, userData } = await launch({
 		[GITHUB_VARIABLE]: github.url,
 	});
@@ -887,7 +884,7 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 		"Only macOS looks for a download rather than installing in place",
 	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
+	github = await startFakeGitHub({ releases: [] });
 	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
 	await expectHomePage(page);
 	await recordDialogs(app);
@@ -945,14 +942,15 @@ test("Help → Open Logs opens the log folder", async () => {
 	await app.close();
 });
 
-test("with no gh, does not fail and links the releases page", async () => {
+test("a build that cannot update itself says so on Check for Updates and links the releases page", async () => {
+	test.skip(
+		process.platform === "darwin" ||
+			(process.platform === "win32" && packaged !== undefined),
+		"A packaged Windows app installs in place, and macOS looks for a download",
+	);
 	// Arrange
-	github = await startFakeGitHub({ releases: [], token: TOKEN });
-	const { app, page } = await launch({
-		[GITHUB_VARIABLE]: github.url,
-		GH_TOKEN: undefined,
-		...withoutTools(["gh"]),
-	});
+	github = await startFakeGitHub({ releases: [] });
+	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
 	await expectHomePage(page);
 	await recordDialogs(app);
 
@@ -969,7 +967,6 @@ test("with no gh, does not fail and links the releases page", async () => {
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
-	expect(github.requests.some((request) => request.authorized)).toBe(false);
 	await expectHomePage(page);
 	await app.close();
 });
