@@ -1965,3 +1965,46 @@ test("a yearly axis names the month of each year", async () => {
 	const months = dialog.getByRole("list", { name: "Months" });
 	expect(within(months).getAllByRole("listitem")).toHaveLength(3);
 });
+
+test("switching a quarterly axis to for reads in months", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: [
+			"2018-03-01T00:00:00",
+			"2018-06-01T00:00:00",
+			"2018-09-01T00:00:00",
+			"2018-12-01T00:00:00",
+		],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 4 snapshots/);
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("12");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^months/);
+});
+
+test("a monthly axis from the 30th steps by months past a short February", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: ["2024-01-30T00:00:00", "2024-02-29T00:00:00"],
+	};
+	const { user, dialog } = await openDialog(/^Snapshots 2 snapshots/);
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("2");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^months/);
+});

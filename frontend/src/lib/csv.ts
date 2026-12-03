@@ -116,9 +116,9 @@ function isLabelsHeader(first: string, second: string | undefined): boolean {
  * `readLabels` skips it by, whether or not the labels under it are kept.
  */
 export function hasLabelsHeader(table: CsvTable, column: number): boolean {
-	const [first, second] = table.rows.map(({ cells }) =>
-		unguardFormula((cells[column] ?? "").trim()),
-	);
+	const [first, second] = table.rows
+		.slice(0, 2)
+		.map(({ cells }) => unguardFormula((cells[column] ?? "").trim()));
 	return first !== undefined && isLabelsHeader(first, second);
 }
 
@@ -127,11 +127,7 @@ export function readLabels(table: CsvTable, column: number): LabelsRead {
 		row,
 		label: unguardFormula((cells[column] ?? "").trim()),
 	}));
-	const first = cells[0]?.label;
-	const header =
-		first !== undefined && isLabelsHeader(first, cells[1]?.label)
-			? first
-			: undefined;
+	const header = hasLabelsHeader(table, column) ? cells[0]?.label : undefined;
 	const body = header === undefined ? cells : cells.slice(1);
 	if (body.length === 0) {
 		return { problem: t(i18n)`The file holds no labels.` };
