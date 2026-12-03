@@ -9,11 +9,21 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel, SeriesIndex
+from tz_ps_models import (
+    ComponentModel,
+    HeldSeries,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    SeriesIdentity,
+    SeriesIndex,
+)
 
 from tests.support.solved_versions import write_solved_version
 from tz_ps_conductor import Project
+from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import get_warehouse
+from tz_ps_conductor.project import _build_single_value_keys
 
 _PROJECT = "acme"
 
@@ -147,3 +157,43 @@ def test_a_read_narrowed_to_one_component_answers_that_component_alone(
 
     # Assert
     assert found == {"generators": {attribute: {"gen_0": _VALUE} for attribute in _SCALARS}}
+
+
+def _build_spellings(index: SeriesIndex) -> ComponentTypeSpellings:
+    return ComponentTypeSpellings.build_for_framework(index.record.framework_name)
+
+
+def _build_index_of_two_spellings(solved: SeriesIndex, other_length: int) -> SeriesIndex:
+    """One attribute of one component, stored under two spellings of its type, as a
+    document written in another case leaves it."""
+    return SeriesIndex(
+        solved.record,
+        (
+            HeldSeries(SeriesIdentity("Generator", "gen_0", "mu_lower"), 1),
+            HeldSeries(SeriesIdentity("generator", "gen_0", "mu_lower"), other_length),
+        ),
+    )
+
+
+def test_a_key_two_spellings_hold_at_different_lengths_is_left_out(solved: SeriesIndex) -> None:
+    """A read answers the declared spelling alone, and the key cannot say which spelling it
+    came from, so the window would take the longer series' first value as its only one."""
+    # Arrange
+    index = _build_index_of_two_spellings(solved, len(_TIMESTEPS))
+
+    # Act
+    found = _build_single_value_keys(index, _build_spellings(index))
+
+    # Assert
+    assert found == set()
+
+
+def test_a_key_two_spellings_both_hold_as_one_value_is_kept(solved: SeriesIndex) -> None:
+    # Arrange
+    index = _build_index_of_two_spellings(solved, 1)
+
+    # Act
+    found = _build_single_value_keys(index, _build_spellings(index))
+
+    # Assert
+    assert found == {("generators", "mu_lower", "gen_0")}

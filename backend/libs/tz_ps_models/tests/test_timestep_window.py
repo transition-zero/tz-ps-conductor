@@ -26,7 +26,7 @@ def test_a_window_that_starts_past_the_first_timestep_is_not_the_whole_axis() ->
 )
 def test_a_window_a_caller_has_not_resolved_is_refused(start: int, stop: int | None) -> None:
     with pytest.raises(InvalidTimestepWindowError):
-        TimestepWindow(start, stop).validate()
+        TimestepWindow(start, stop).validate_bounds()
 
 
 @pytest.mark.parametrize(
@@ -35,7 +35,7 @@ def test_a_window_a_caller_has_not_resolved_is_refused(start: int, stop: int | N
     ids=["whole axis", "empty at the start", "empty past the start", "a year", "past the end"],
 )
 def test_a_resolved_window_is_kept(start: int, stop: int | None) -> None:
-    TimestepWindow(start, stop).validate()
+    TimestepWindow(start, stop).validate_bounds()
 
 
 def test_a_selection_refuses_a_window_its_caller_has_not_resolved() -> None:

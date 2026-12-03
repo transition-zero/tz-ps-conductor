@@ -1375,10 +1375,11 @@ def _find_unchanged_series_response(
     """The 304 a conditional series read answers, and None where the read must run. An
     unconditional read reads no record here, so it pays nothing for this.
 
-    A bare ``*`` reads the body instead of answering 304, because the checks that refuse an
-    unsolved version and a series the version does not hold run inside that read.
+    A ``*``, alone or among other tags, reads the body instead of answering 304, because
+    the checks that refuse an unsolved version and a series the version does not hold run
+    inside that read.
     """
-    if if_none_match is None or if_none_match.strip() == "*":
+    if if_none_match is None or "*" in _list_offered_tags(if_none_match):
         return None
     etag = _build_series_etag(read_record(), wanted)
     return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
@@ -3270,12 +3271,15 @@ def _build_component_page_etag(
     record: NetworkRecord, outputs: bool, selection: ComponentSelection
 ) -> str:
     """The page moves with the component type it lists, with the name prefix that narrows
-    it and with the page's own bounds, so the tag digests each of them."""
+    it, with the page's own bounds and with the framework, which declares the attributes
+    each component is answered under, so the tag digests each of them."""
     marker = "outputs" if outputs else "no-outputs"
+    revision = get_framework_or_fallback(record.framework_name).revision
     return _build_etag(
         _hash_revisions(
             [
                 _build_version_revision(record),
+                revision,
                 marker,
                 selection.component_type,
                 *_build_digest_parts([selection.name_prefix]),
@@ -3729,8 +3733,12 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     the body hands the client back a ``W/`` form of the tag."""
     if if_none_match is None:
         return False
-    offered = {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+    offered = _list_offered_tags(if_none_match)
     return "*" in offered or etag in offered
+
+
+def _list_offered_tags(if_none_match: str) -> set[str]:
+    return {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
 
 
 @router.get(

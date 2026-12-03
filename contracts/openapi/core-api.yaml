@@ -82,10 +82,13 @@ components:
     ConditionalETag:
       description: >-
         A digest of everything the body depends on, as a strong entity-tag: the
-        version, the time the network was first written, the version's status, and
-        every parameter that shapes the body. Send it back as `If-None-Match` to be
-        answered 304 while the body would not change. It is not the `version_id`, so
-        an `If-Match` on a later write takes the `version_id` from the body instead.
+        version, the time the network was first written, the version's status, the
+        read that answers it, the network's framework where the body names what the
+        framework declares, and every parameter that shapes the body. Two reads of
+        one version therefore carry different tags where their bodies differ. Send
+        it back as `If-None-Match` to be answered 304 while the body would not
+        change. It is not the `version_id`, so an `If-Match` on a later write takes
+        the `version_id` from the body instead.
       schema: {type: string}
 
   parameters:

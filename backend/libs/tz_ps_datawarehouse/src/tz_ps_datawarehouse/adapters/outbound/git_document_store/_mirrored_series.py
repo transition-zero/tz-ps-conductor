@@ -193,12 +193,20 @@ def _build_mirrored_series(
     )
 
 
-def holds_every_partition_named(stored: StoredSeries, document: dict[str, Any]) -> bool:
-    """Whether ``stored`` holds a file for each partition ``document`` sends to parquet.
+def holds_every_series_named(
+    stored: StoredSeries, payload: dict[str, Any], document: dict[str, Any]
+) -> bool:
+    """Whether the record ``payload`` holds every series ``document`` sends to parquet: a
+    file for each partition, and its own document sends each of those series to parquet too.
 
-    A pair says it for every series in it: each series of a version is as long as that
-    version's timesteps, and the inline limit reads that one length, so one partition's
-    series are all inline or all in parquet."""
+    A series can be shorter than the version's timesteps, so one partition can hold a series
+    inline and another in parquet. The partitions alone would then say yes for a record that
+    holds inline what ``document`` sends to parquet, and that series reads as no values."""
+    held = payload.get(_NETWORK_KEY)
+    if not isinstance(held, dict):
+        return False
+    if not set(list_parquet_series(document)) <= set(list_parquet_series(held)):
+        return False
     return _list_partitions_named(document) <= _list_partitions_held(stored, stored.list_files())
 
 

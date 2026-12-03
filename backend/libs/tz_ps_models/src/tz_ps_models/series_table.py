@@ -80,7 +80,7 @@ class TimestepWindow(NamedTuple):
     def is_whole_axis(self) -> bool:
         return self.start == 0 and self.stop is None
 
-    def validate(self) -> None:
+    def validate_bounds(self) -> None:
         """A negative start reads as an offset from the end in Python but not in SQL, so
         the two storage backends would answer different numbers for one."""
         if self.start < 0 or (self.stop is not None and self.stop < self.start):
@@ -132,7 +132,7 @@ class SeriesSelection:
         return TimestepWindow(self.start, self.stop)
 
     def __post_init__(self) -> None:
-        self.window.validate()
+        self.window.validate_bounds()
 
     def is_selected(self, identity: SeriesIdentity) -> bool:
         return (

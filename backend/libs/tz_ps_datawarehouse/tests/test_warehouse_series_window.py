@@ -1,7 +1,7 @@
 """A read that keeps a window of the time axis, against each adapter.
 
 Each test below runs over a short axis and over one of 513 timesteps, so a window that
-reads one row group of the stored parquet and one that reads several both run.
+keeps most of a series and one that keeps a small part of a long series both run.
 """
 
 from __future__ import annotations

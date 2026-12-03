@@ -183,10 +183,11 @@ class NetworkSeriesRead:
             self.discard()
 
     def read_summary_page(self, limit: int, offset: int) -> SeriesSummaryPage:
-        """Each series' statistics over its whole length, whatever the window, sorted by url
-        token, attribute and component, and cut to the page. A series two stored spellings
-        of its type both hold is summarised once, as ``_build_staged_rows`` picks it, and
-        one of a type the framework does not declare is left out. No value becomes a Python
+        """Each series' statistics over the timesteps the read staged, which its window
+        narrows, sorted by url token, attribute and component, and cut to the page. A series
+        two stored spellings of its type both hold is summarised once, as
+        ``_build_staged_rows`` picks it, and one of a type the framework does not declare is
+        left out. No value becomes a Python
         float but the five each series on the page answers."""
         try:
             with open_limited_connection(self.staging.limits) as connection:

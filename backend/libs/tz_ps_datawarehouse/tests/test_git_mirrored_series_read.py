@@ -443,6 +443,48 @@ def test_a_save_over_a_mirror_holding_the_series_inline_writes_the_partition(
     assert _list_the_mirrors_partitions(tmp_path)
 
 
+_WIND: dict[str, Any] = {"name": "wind", "component_type": "Generator", "bus": "north"}
+
+WIND_P_MAX = SeriesIdentity("Generator", "wind", "p_max_pu")
+
+_SHORT_VALUES = (0.1, 0.2)
+"""Two values whatever the axis, so one inline limit keeps ``wind`` in the mirror's own
+document while ``gas`` holds the same attribute in parquet."""
+
+
+def _build_network_holding_a_short_series(count: int) -> NetworkModel:
+    network = _build_longer_network(count)
+    wind = ComponentModel(**_WIND)
+    wind.set_parameter(
+        Parameter(attribute="p_max_pu", values=_SHORT_VALUES), capable=frozenset({"p_max_pu"})
+    )
+    network.add_or_replace(wind)
+    return network
+
+
+@_NEEDS_THE_MIRROR
+def test_a_save_over_a_mirror_holding_one_series_of_a_partition_inline_writes_the_partition(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One partition can hold a series inline and another in parquet, because a series can
+    be shorter than the axis. The mirror then holds a file for that partition, and a save
+    that kept it would leave the shorter series naming a parquet that holds no row for it."""
+    # Arrange
+    written = JsonNetworkWarehouse(tmp_path, _INLINE_IN_THE_MIRROR + 1)
+    JsonProjectWarehouse(tmp_path, written).create(ProjectModel(name=KEY.project))
+    written.add(_build_network_holding_a_short_series(_INLINE_IN_THE_MIRROR + 2), "create network")
+    warehouse = GitJsonNetworkWarehouse(tmp_path, _HELD_APART)
+    warehouse.update(KEY, ConstraintsChange((_CAP,)), "a constraints edit")
+    target = _build_target()
+    _refuse_every_extract(monkeypatch)
+
+    # Act
+    warehouse.write_input_series(KEY, target)
+
+    # Assert
+    assert _read_series(target)[WIND_P_MAX] == list(_SHORT_VALUES)
+
+
 @_NEEDS_THE_MIRROR
 def test_a_read_after_that_save_runs_no_git_extract(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch

@@ -1502,6 +1502,7 @@ class Project:
         are_outputs: bool = False,
     ) -> NetworkSeriesRead:
         window = _build_timestep_window(record, offset, limit)
+        version = _build_version_to_copy(record, version_id, offset, limit)
         staging = self._build_staging(record.framework_name, staging_id)
         networks = self._warehouse.networks
         write = networks.write_output_series if are_outputs else networks.write_input_series
@@ -1509,7 +1510,7 @@ class Project:
             selection = build_selection(
                 staging.spellings, url_tokens, attributes, component_names, window=window
             )
-            index = write(key, staging.staged_parquet, version_id=version_id, selection=selection)
+            index = write(key, staging.staged_parquet, version_id=version, selection=selection)
         except BaseException:
             staging.discard()
             raise
@@ -2095,9 +2096,24 @@ def _build_timestep_window(record: NetworkRecord, offset: int, limit: int | None
     so a save that lengthens the axis before the copy runs cannot cut the answer short: the
     values and the timesteps then both come from the version the copy read.
     """
-    if offset < 0 or (limit is not None and limit < 0):
+    if _is_counting_back(offset, limit):
         return _build_window_counting_back(record, offset, limit)
     return TimestepWindow(offset, None if limit is None else offset + limit)
+
+
+def _is_counting_back(offset: int, limit: int | None) -> bool:
+    return offset < 0 or (limit is not None and limit < 0)
+
+
+def _build_version_to_copy(
+    record: NetworkRecord, version_id: VersionId | None, offset: int, limit: int | None
+) -> VersionId | None:
+    """The version the copy reads. A window that counts back is resolved against the axis
+    ``record`` holds, so the copy names that version rather than reading whatever is current
+    when it runs, which a save in between would make another axis."""
+    if _is_counting_back(offset, limit):
+        return record.version.version_id
+    return version_id
 
 
 def _build_window_counting_back(

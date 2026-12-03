@@ -67,6 +67,16 @@ def _(
     _send(lifecycle_context, _build_url("series", query), _first_etag(framework_read_context))
 
 
+@when(
+    parsers.parse("the {read} of the read network is read, offering the remembered ETag and a star")
+)
+def _(
+    lifecycle_context: LifecycleContext, framework_read_context: FrameworkReadContext, read: str
+) -> None:
+    offered = f"{_first_etag(framework_read_context)}, *"
+    _send(lifecycle_context, _build_url(read), offered)
+
+
 @when('the p_set of load "demand" is changed')
 def _(lifecycle_context: LifecycleContext, series_read_context: SeriesReadContext) -> None:
     count = len(series_read_context.timesteps)

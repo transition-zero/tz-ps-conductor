@@ -31,7 +31,7 @@ from tz_ps_models import AuthoringStep, NetworkKey, SeriesIdentity
 from tz_ps_datawarehouse.adapters.outbound._series_codec import SeriesReader, StoredSeries
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
-    holds_every_partition_named,
+    holds_every_series_named,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
@@ -174,7 +174,7 @@ class NetworkMirror:
     ) -> int | None:
         """Call under ``hold(key)``, and only while the mirror record holds the version
         ``document`` was built from, whose partitions it keeps. Returns as ``save_network``
-        does, and None where the record holds no file for a partition ``document`` names.
+        does, and None where the record holds no parquet for a series ``document`` names.
 
         None rather than a write, because a record written under another inline limit holds
         inline what ``document`` sends to parquet, and such a record reads as a series of no
@@ -184,8 +184,8 @@ class NetworkMirror:
         path = build_network_record_path(self._root, key.project, key.name)
         with record_lock(path):
             payload = StoredNetwork.payload_in(path)
-            if not holds_every_partition_named(
-                self._warehouse._build_stored_series(payload, path), document
+            if not holds_every_series_named(
+                self._warehouse._build_stored_series(payload, path), payload, document
             ):
                 return None
             self._warehouse._write_document_onto_held_partitions(

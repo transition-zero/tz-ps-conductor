@@ -14,7 +14,7 @@ import pytest
 import tz_ps_pypsa
 from tz_ps_models import NetworkKey, NetworkRecord, VersionId, VersionInfo
 
-from tz_ps_conductor.project import _build_timestep_window
+from tz_ps_conductor.project import _build_timestep_window, _build_version_to_copy
 
 _WHEN = datetime(2026, 12, 2, tzinfo=UTC)
 
@@ -62,7 +62,7 @@ def test_a_negative_offset_below_the_whole_axis_starts_at_the_first_timestep() -
 @pytest.mark.parametrize("limit", [None, 1, 2, -1])
 def test_every_window_it_builds_is_one_a_selection_keeps(offset: int, limit: int | None) -> None:
     """``SeriesSelection`` refuses an unresolved pair, so this must never build one."""
-    _build_timestep_window(_build_record(3), offset, limit).validate()
+    _build_timestep_window(_build_record(3), offset, limit).validate_bounds()
 
 
 @pytest.mark.parametrize(
@@ -75,3 +75,23 @@ def test_a_window_counting_back_answers_what_a_slice_does(
 ) -> None:
     """``timesteps[offset : offset + limit]`` over ten timesteps, index for index."""
     assert _build_timestep_window(_build_record(10), offset, limit) == expected
+
+
+_ANOTHER = VersionId("7")
+
+
+def test_a_window_counting_forward_copies_the_version_the_caller_named() -> None:
+    assert _build_version_to_copy(_build_record(3), _ANOTHER, 0, 2) == _ANOTHER
+
+
+def test_a_read_of_the_current_version_counting_forward_names_no_version() -> None:
+    """The copy takes whatever is current, so a save in between answers the newer version."""
+    assert _build_version_to_copy(_build_record(3), None, 0, 2) is None
+
+
+def test_a_window_counting_back_copies_the_version_whose_axis_resolved_it() -> None:
+    """The bounds are indexes into that version's axis, so another version's rows would sit
+    at other timesteps."""
+    record = _build_record(3)
+
+    assert _build_version_to_copy(record, None, -1, None) == record.version.version_id

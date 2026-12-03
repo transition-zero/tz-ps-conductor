@@ -3,7 +3,8 @@
 # tests/test_features.py.
 #
 # A series read's ETag digests the version it was read at, the time the network was first
-# written, the version's status and every parameter that narrows the body.
+# written, the version's status, which of the six series reads answers it, the network's
+# framework and every parameter that narrows the body.
 
 Feature: Revalidating a series read with the ETag it was served
 
@@ -82,6 +83,36 @@ Feature: Revalidating a series read with the ETag it was served
     Then the API answers 200
     And the series read's ETag differs from the remembered ETag
     And the read holds exactly "loads.p_set.demand, loads.p_set.spare"
+
+  Scenario: A series index read does not match the ETag of the whole series read
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network is read
+    And the ETag the series read was served is remembered
+    And the series index of the read network is read with the strong remembered ETag
+    Then the API answers 200
+    And the series read's ETag differs from the remembered ETag
+
+  Scenario: A read narrowed by two component names does not match the ETag of one name holding both
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network are read with "component=demand%0Aspare"
+    And the ETag the series read was served is remembered
+    And the series of the read network are read with "component=demand&component=spare" and the remembered ETag
+    Then the API answers 200
+    And the series read's ETag differs from the remembered ETag
+
+  Scenario: A revalidation that offers a star beside its ETag reads the body
+    Given a running API against an empty warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the series of the read network is read
+    And the ETag the series read was served is remembered
+    And the series of the read network is read, offering the remembered ETag and a star
+    Then the API answers 200
+    And the read holds every series as written
 
   Scenario: A window does not match the ETag of another window
     Given a running API against an empty warehouse
