@@ -1487,6 +1487,31 @@ test("a view another tab saves while the menu is open can be deleted from it", a
 	);
 });
 
+test("Delete of a view another tab saved and then replaced while the menu is open deletes nothing", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [] });
+	await open();
+	const menu = await openMenu();
+	otherTab({ "pypsa:generators": [{ name: "Costs", columns: ["bus"] }] });
+	notifyOtherTab();
+	await menu.findByRole("menuitem", { name: "Delete Costs" });
+	otherTab({
+		"pypsa:generators": [{ name: "Costs", columns: ["bus", "carrier"] }],
+	});
+	notifyOtherTab();
+
+	// Act
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete Costs" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Costs no longer exists, so it was not deleted."),
+	).toBeVisible();
+	expect(stored()["pypsa:generators"]).toEqual([
+		{ name: "Costs", columns: ["bus", "carrier"] },
+	]);
+});
+
 test("a saved view another tab deletes while the menu is open drops out of the open menu", async () => {
 	// Arrange
 	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });

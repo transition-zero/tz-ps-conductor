@@ -1,6 +1,6 @@
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import { useContext, useId, useState } from "react";
+import { useContext, useEffect, useId, useState } from "react";
 import { PopupContainer } from "@/components/popup-container";
 import {
 	type ColumnView,
@@ -70,10 +70,19 @@ export function ViewPicker({
 	const { labelOf } = useViewLabels();
 	const name = matched && labelOf(matched[0] ?? "custom");
 	const title = name === undefined ? t`View` : t`View: ${name}`;
-	// The saved views as the open menu lists them, so Rename and Delete refuse a view
-	// another tab changes meanwhile rather than act on it in its new form. A name the
-	// menu has not listed yet is new, so it acts on that view as it is.
+	// Each saved view as the open menu first listed it, so Rename and Delete refuse a
+	// view another tab changes meanwhile rather than act on it in its new form.
 	const [listed, setListed] = useState(saved);
+	useEffect(
+		() =>
+			setListed((before) => {
+				const added = saved.filter(
+					(each) => !before.some((had) => had.name === each.name),
+				);
+				return added.length === 0 ? before : [...before, ...added];
+			}),
+		[saved],
+	);
 	const item = (entry: ViewPickerEntry) => {
 		const { view, count, reason } = entry;
 		const label = labelOf(view);
@@ -83,8 +92,7 @@ export function ViewPicker({
 		const own =
 			named === undefined
 				? undefined
-				: (listed.find((each) => each.name === named) ??
-					saved.find((each) => each.name === named));
+				: listed.find((each) => each.name === named);
 		const choice =
 			count === undefined ? (
 				<DropdownMenuCheckboxItem
