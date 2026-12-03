@@ -467,6 +467,33 @@ def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answers(
     validate_same_answer(text)
 
 
+BRANCH_ONLY_FORMULAS = [
+    "sum(where(Generator.p > 0, Generator.p, Generator.p_nom))",
+    "mean(where(Generator.p > 0, Generator.p, Generator.p_nom))",
+    "min(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu))",
+    "sum(where(Generator.p_max_pu > 0.5, Generator.p, Generator.p_nom))",
+    "mean(where(Generator.p > 0, Generator.p_max_pu, Generator.efficiency))",
+    "sum(where(Generator.p > 0, supply(Generator), opex(Generator)))",
+    "sum(where(Generator.p > 0, Generator.p, where(Generator.p_max_pu > 0.5, Generator.p_nom)))",
+    "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+    "sum(where(Generator.p > 0, Generator.p * 2, Generator.p_nom + 1))",
+    "sum(where(Generator.p > 0, Generator.p, Generator['g0'].p_nom))",
+    "mean(where(Generator.p > 0, Generator.p, Generator.p_nom) / 2)",
+    "sum(abs(where(Generator.p > 0, Generator.p, Generator.p_nom)))",
+    "sum(where(Generator.p > 0, Generator.p, 0) + where(Generator.p_nom > 0, Generator.p_nom, 0))",
+]
+"""Each branch of the ``where`` reads a value the other does not. The cell stands wherever
+the branch the condition picks holds its own value, so a gap in the branch the condition
+does not pick takes nothing away."""
+
+
+@pytest.mark.parametrize("text", BRANCH_ONLY_FORMULAS)
+def test_a_where_whose_branches_read_apart_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 NESTED_WHERE_FORMULAS = [
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p) * 2))",

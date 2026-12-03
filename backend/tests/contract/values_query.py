@@ -833,6 +833,29 @@ def test_a_share_of_hours_is_worked_out_in_storage(
     assert shares == pytest.approx([0.75])
 
 
+def test_a_where_whose_two_values_read_apart_is_answered_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Each branch reads a value the other does not, so each one joins its value on the
+    left and a gap in the branch the condition does not pick takes no cell away.
+
+    Where its p_max_pu is above 0.5 a generator reads that number, and anywhere else it
+    reads its marginal cost. Over the four snapshots, which weigh 1, 2, 3 and 2 hours, the
+    four generators add up to 71, 65, 182 and 8. The mean divides that 326 by the hours of
+    every cell it read, which is four generators over eight hours.
+    """
+    # Arrange
+    text = "mean(where(Generator.p_max_pu > 0.5, Generator.p_max_pu, Generator.marginal_cost))"
+
+    # Act
+    answer = _query_in_storage(inputs, {"expression": text}, monkeypatch)
+
+    # Assert
+    assert answer.status_code == 200, answer.text
+    ((_, values),) = _series(answer.json())
+    assert values == pytest.approx([326.0 / 32.0])
+
+
 def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

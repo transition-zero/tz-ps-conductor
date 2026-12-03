@@ -436,19 +436,20 @@ def _build_sources(
     timestep and crossing it with the components is the widest join there is."""
     ordered = _list_leaves_widest_first(leaves)
     shared = list(by_timestep)
-    leads_with_time = _has_time(ordered) or (not ordered and bool(shared))
-    if ordered:
-        sources = [f"{_build_leaf_subquery(ordered[0])} AS {ordered[0].alias}_held"]
-        sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
-        sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    if ordered and not _is_optional(ordered[0]):
+        sources = _build_led_sources(ordered, components, weights, has_time=has_time)
+    elif ordered:
+        sources = _build_crossed_sources(ordered, components, weights, has_time=has_time)
     elif shared:
         sources = [f"{_build_shared_subquery(shared[0])} AS {shared[0].alias}_held"]
         shared = shared[1:]
         sources.append(f"CROSS JOIN {components}")
+        if has_time:
+            sources.append(_build_weights_join(weights, leading=True))
     else:
         sources = [components]
-    if has_time:
-        sources.append(_build_weights_join(weights, leading=leads_with_time))
+        if has_time:
+            sources.append(_build_weights_join(weights, leading=False))
     sources.extend(
         f"JOIN {_build_shared_subquery(leaf)} AS {leaf.alias}_held USING ({_TIMESTEP})"
         for leaf in shared
@@ -459,6 +460,35 @@ def _build_sources(
         for leaf in scalars
     )
     return " ".join(sources)
+
+
+def _build_led_sources(
+    ordered: Sequence[_ComponentLeaf], components: str, weights: str, *, has_time: bool
+) -> list[str]:
+    """The rows the leading leaf holds, which every other leaf narrows or widens. The
+    weighting comes first where the leading leaf carries no timestep axis, because a leaf
+    after it may still need one."""
+    lead = ordered[0]
+    sources = [f"{_build_leaf_subquery(lead)} AS {lead.alias}_held"]
+    if has_time and not _is_over_time(lead):
+        sources.append(_build_weights_join(weights, leading=False))
+    sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
+    sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    if has_time and _is_over_time(lead):
+        sources.append(_build_weights_join(weights, leading=True))
+    return sources
+
+
+def _build_crossed_sources(
+    ordered: Sequence[_ComponentLeaf], components: str, weights: str, *, has_time: bool
+) -> list[str]:
+    """Every leaf is optional, so none of them holds a row of its own: the components and
+    the weighting make the rows and each leaf joins onto them on the left."""
+    sources = [components]
+    if has_time:
+        sources.append(_build_weights_join(weights, leading=False))
+    sources.extend(_build_leaf_join(leaf) for leaf in ordered)
+    return sources
 
 
 def _build_weights_join(weights: str, *, leading: bool) -> str:
