@@ -5,7 +5,6 @@ import logging
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
@@ -30,7 +29,6 @@ from tz_ps_datawarehouse import (
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
-    StorageConfig,
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
@@ -118,7 +116,6 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
     QueryTooLargeError,
 )
-from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
     TelemetryConfig,
@@ -144,16 +141,14 @@ from tz_ps_http.errors import (
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.mcp import (
-    EXPORT_FOLDER_NAME,
-    IMPORT_FOLDER_NAME,
-    McpConfig,
     McpEncodingMiddleware,
     McpSettings,
     build_mcp_app,
-    discard_unfinished_export_files,
+    build_mcp_settings,
+    find_mcp_own_port,
     log_unserved_mcp,
-    validate_export_folder,
-    validate_import_folder,
+    start_mcp_listener,
+    stop_mcp_listener,
 )
 from tz_ps_http.routes import API_PREFIX, router
 from tz_ps_http.schemas import (
@@ -943,6 +938,7 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
     # Start telemetry first so invalid configuration or a provider conflict aborts
     # startup before the warehouse opens or the runner recovers jobs.
     start_telemetry(get_config(TelemetryConfig))
+    listener = None
     try:
         # Before anything opens the root, so a second process on it touches nothing.
         start_root_lock()
@@ -954,16 +950,28 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         log_unserved_mcp(get_config(HttpServerConfig).host)
+        own_address = _app.state.mcp_own_address
+        _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
         await asyncio.to_thread(get_runner)
+        if _app.state.mcp_own_address is not None:
+            listener = await start_mcp_listener(
+                *_app.state.mcp_own_address, chart_view=_app.state.mcp_chart_view
+            )
         yield
     except BaseException:
+        if listener is not None:
+            await stop_mcp_listener(listener)
         await _stop_dependencies_after_a_failure()
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
-    await _stop_dependencies()
+    try:
+        if listener is not None:
+            await stop_mcp_listener(listener)
+    finally:
+        await _stop_dependencies()
 
 
 def _write_the_demo_project() -> None:
@@ -1011,14 +1019,17 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
+    mcp_own_address: tuple[str, int] | None = None,
     chart_view: str | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
     module-level ``app`` is built at import, before ``tz-ps-conductor serve`` has put its
     flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
-    them from the config when ``mcp`` is absent, with ``chart_view`` as the HTML of the
-    view show_chart binds."""
+    them from the config when ``mcp`` is absent. ``mcp_own_address`` serves MCP on a
+    listener of its own, opened by the lifespan, and leaves its routes off this app, so
+    publishing the API's port does not publish MCP. ``chart_view`` is the HTML of the view
+    show_chart binds, on either of the two."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -1053,39 +1064,14 @@ def build_app(
     app.add_exception_handler(StarletteHTTPException, _handle_http_exception)
     app.add_exception_handler(Exception, _handle_unexpected)
     _set_openapi_description(app)
-    settings = mcp if mcp is not None else (_build_mcp_settings(chart_view) if serves_mcp else None)
-    app.state.serves_mcp = settings is not None
+    settings = mcp if mcp is not None else (build_mcp_settings(chart_view) if serves_mcp else None)
+    app.state.serves_mcp = settings is not None or mcp_own_address is not None
+    app.state.mcp_own_address = mcp_own_address
+    app.state.mcp_own_port = None
+    app.state.mcp_chart_view = chart_view
     if settings is not None:
         _add_mcp(app, settings)
     return app
-
-
-def _build_mcp_settings(chart_view: str | None) -> McpSettings:
-    config = get_config(McpConfig)
-    root = get_config(StorageConfig).resolved_root_path
-    staging = root / IMPORT_STAGING_DIRECTORY
-    import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
-    validate_import_folder(import_folder, staging)
-    export_folder = _build_mcp_folder(config.export_folder, root / EXPORT_FOLDER_NAME)
-    validate_export_folder(export_folder, (staging, import_folder))
-    for configured, folder in (
-        (config.import_folder, import_folder),
-        (config.export_folder, export_folder),
-    ):
-        # Only the default: a mistyped path must not become an empty folder that looks right.
-        if configured is None:
-            folder.mkdir(parents=True, exist_ok=True)
-    discard_unfinished_export_files(export_folder)
-    return McpSettings(
-        import_folder=import_folder,
-        export_folder=export_folder,
-        max_response_bytes=config.max_response_bytes,
-        chart_view=chart_view,
-    )
-
-
-def _build_mcp_folder(configured: str | None, default: Path) -> Path:
-    return default if configured is None else Path(configured).expanduser()
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

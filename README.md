@@ -270,6 +270,8 @@ the shared SDK in `frontend-sdk/`, then the app's packages. Run the whole thing 
 you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :5173, and Ctrl-C stops both.
+It does not read `config.json`, so MCP stays off. [docs/mcp/quickstart.md](docs/mcp/quickstart.md)
+says how to turn it on and keep the checkout's own data folder.
 A second `make dev` on the same machine finds those ports taken, so run `make
 servers-stop` first: it stops an earlier `make dev` and the `make docker-postgresql`
 containers, and leaves a port alone when another program holds it.
@@ -341,7 +343,12 @@ their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches tha
 `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
-console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. MCP
+stays off until `/data/config.json` sets `mcp.enabled`; the entrypoint takes only that
+key from it. The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP then listens on
+`0.0.0.0:8081` inside the container.
+Publish that port on this computer only (`-p 127.0.0.1:8081:8081`).
+[docs/mcp/quickstart.md](docs/mcp/quickstart.md) has the whole setup. To
 change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
@@ -473,6 +480,14 @@ on the self-hosted Mac. It names the `release` environment, which holds the sign
 secrets and admits only `main`. A dry run from `main` signs and notarizes the
 macOS app but publishes nothing. A dry run from another branch builds it unsigned on
 GitHub's macOS runner.
+
+**Release tags.** A ruleset lets only the release app and the `admin` team create, move or
+delete a `v*` tag. The four jobs that write one (`release` and `prune` in `release.yml`,
+`publish` and `prune` in `nightly-release.yml`) name the `release` environment and write as the app, with a short-lived token minted from
+the environment's `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret.
+The app has "Contents: Read and write" alone and is installed on this repository only. Its
+key is never a repository or organisation secret, because a workflow on any branch could
+read one.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved

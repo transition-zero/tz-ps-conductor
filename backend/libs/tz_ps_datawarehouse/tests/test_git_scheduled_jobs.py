@@ -20,6 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
     GitJsonProjectWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.scheduled_jobs import (
+    COLLECT_GARBAGE_JOB,
     PACK_REFS_JOB,
     REPAIR_INDEX_JOB,
     GitScheduledJobs,
@@ -47,7 +48,7 @@ def build_current_ref() -> str:
     )
 
 
-def test_git_lists_both_jobs_with_their_crons(tmp_path: Path) -> None:
+def test_git_lists_its_jobs_with_their_crons(tmp_path: Path) -> None:
     # Arrange
     jobs = GitScheduledJobs(GitJsonNetworkWarehouse(tmp_path))
 
@@ -58,6 +59,7 @@ def test_git_lists_both_jobs_with_their_crons(tmp_path: Path) -> None:
     assert listed == [
         ScheduledJob("pack-warehouse-refs", "0 0 * * * *"),
         ScheduledJob("repair-network-index", "0 */5 * * * *"),
+        ScheduledJob("collect-warehouse-garbage", "0 30 * * * *"),
     ]
 
 
@@ -74,6 +76,19 @@ def test_the_pack_job_packs_a_loose_ref(tmp_path: Path) -> None:
     assert is_more_to_run is False
     assert not loose_ref.exists()
     assert build_current_ref() in (tmp_path / ".git" / "packed-refs").read_text()
+
+
+def test_the_garbage_job_collects_when_due(tmp_path: Path) -> None:
+    # Arrange
+    networks = build_networks_with_one_network(tmp_path)
+    marker = tmp_path / STATE_DIRECTORY / _git.GARBAGE_COLLECTION_MARKER
+
+    # Act
+    is_more_to_run = GitScheduledJobs(networks).run_scheduled_job(COLLECT_GARBAGE_JOB)
+
+    # Assert
+    assert is_more_to_run is False
+    assert marker.exists()
 
 
 def test_the_repair_job_repairs_a_stale_row(tmp_path: Path) -> None:

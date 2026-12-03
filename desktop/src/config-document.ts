@@ -14,7 +14,7 @@ import { isDeepStrictEqual } from "node:util";
 export const CONFIG_VARIABLE = "TZ_PS_CONDUCTOR_CONFIG";
 export const DEFAULT_ROOT = "~/tz-ps-conductor";
 const DEFAULT_CONFIG_FILE = "config.json";
-const MAPPING_SECTIONS = ["storage", "http_server"];
+const MAPPING_SECTIONS = ["storage", "http_server", "mcp"];
 const GIB = 1024 ** 3;
 // The backend's SOLVE_LIMIT_FLOOR_BYTES, SMALLEST_DERIVED_SOLVE_LIMIT_BYTES,
 // MAXIMUM_QUERY_LIMIT_BYTES, QUERY_LIMITS_PER_SOLVE_LIMIT and
@@ -66,6 +66,7 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	readonly "mcp.enabled": boolean;
 	/** `null` is the document's own, which the backend refuses. */
 	readonly "gurobi.package_path": string | null | undefined;
 	readonly "gurobi.licence_file": string | null | undefined;
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"mcp.enabled": false,
 	"gurobi.package_path": undefined,
 	"gurobi.licence_file": undefined,
 };
@@ -432,6 +434,9 @@ export function validateSettings(
 	}
 	if (settings["telemetry.enabled"] === true && endpoint === undefined) {
 		errors["telemetry.enabled"] = "Set an endpoint under Advanced first";
+	}
+	if (typeof settings["mcp.enabled"] !== "boolean") {
+		errors["mcp.enabled"] = "Use true or false";
 	}
 	if (
 		settings["storage.warehouse_settings.git_path"] !== undefined &&

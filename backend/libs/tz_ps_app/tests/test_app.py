@@ -136,14 +136,20 @@ def test_the_openapi_document_is_the_api_apps_alone(built_client: TestClient) ->
 
 
 @pytest.mark.parametrize(
-    ("is_built", "serves_mcp", "expected"),
-    [(True, True, "<!doctype html><title>view</title>"), (False, True, None), (True, False, None)],
+    ("is_built", "serves_mcp", "mcp_own_address", "expected"),
+    [
+        (True, True, None, "<!doctype html><title>view</title>"),
+        (True, False, ("0.0.0.0", 8081), "<!doctype html><title>view</title>"),
+        (False, True, None, None),
+        (True, False, None, None),
+    ],
 )
 def test_the_chart_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
     is_built: bool,
     serves_mcp: bool,
+    mcp_own_address: tuple[str, int] | None,
     expected: str | None,
 ) -> None:
     # Arrange
@@ -162,7 +168,7 @@ def test_the_chart_view_built_beside_the_frontend_reaches_an_api_that_serves_mcp
     monkeypatch.setattr(app_module, "build_api_app", capture)
 
     # Act
-    build_app(static_dir=static_dir, serves_mcp=serves_mcp)
+    build_app(static_dir=static_dir, serves_mcp=serves_mcp, mcp_own_address=mcp_own_address)
 
     # Assert
     assert seen == [expected]

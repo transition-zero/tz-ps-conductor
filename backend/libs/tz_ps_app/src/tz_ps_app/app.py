@@ -58,13 +58,15 @@ def build_app(
     static_dir: Path | None = None,
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
+    mcp_own_address: tuple[str, int] | None = None,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     static = static_dir or _build_packaged_static_dir()
     app = build_api_app(
         allowed_origins=allowed_origins,
         serves_mcp=serves_mcp,
-        chart_view=_find_chart_view(static) if serves_mcp else None,
+        mcp_own_address=mcp_own_address,
+        chart_view=_find_chart_view(static) if serves_mcp or mcp_own_address is not None else None,
         cross_site=cross_site,
     )
     if (static / "index.html").is_file():

@@ -85,6 +85,7 @@ An MCP client loads a view as one resource, so the view is one HTML file with it
 `make bundle` then copies it into `tz_ps_app/static` with the rest of the frontend, so the wheel, the image and the desktop app carry it with no change to their packaging.
 
 `tz_ps_app.build_app` reads `static/mcp-chart.html` when the server serves MCP, and passes its text to `tz_ps_http.build_app(chart_view=...)`.
+MCP on the API's port and MCP on a port of its own, as the image serves it, take the same text.
 `tz_ps_http` never looks for the file, so the layers stay as they are.
 No config key names the view.
 A server with no built frontend, such as `make -C backend serve`, has the tool and no view.
@@ -131,6 +132,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
   - `chart_tools.py` (new): the tool and the view's resource.
   - `server.py`: registers both, `McpSettings.chart_view`, and the instructions.
 - `backend/libs/tz_ps_http/src/tz_ps_http/app.py`: `build_app(chart_view=...)`.
+- `backend/libs/tz_ps_http/src/tz_ps_http/mcp/listener.py`: `build_mcp_settings` and the listener on MCP's own port take the view.
 - `backend/libs/tz_ps_app/src/tz_ps_app/app.py`: reads `static/mcp-chart.html`.
 - `frontend/`: `src/features/mcp-chart/`, `src/mcp-chart.tsx`, `mcp-chart.html`, `vite.mcp-view.config.ts`, and the two dev dependencies. `scripts/third-party-notices.ts` takes the name of the file it writes.
 - `docs/specs/2026-11-03-mcp-server-design.md`: the tool.
@@ -139,7 +141,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 ## Validation
 
 - `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the count refusal, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
-- `libs/tz_ps_app/tests/test_app.py` and `tests/contract/mcp_endpoint.py`: how the view reaches the server.
+- `libs/tz_ps_app/tests/test_app.py`, `tests/contract/mcp_endpoint.py` and `libs/tz_ps_http/tests/test_mcp_startup.py`: how the view reaches the server, on the API's port and on MCP's own.
 - `frontend/src/features/mcp-chart/mcp-chart-view.test.tsx`: the wait, the title, the caption, the notes, the failures and the theme.
 - By hand in Claude Code: text, chart, text, chart on a solved network of 8,760 timesteps, in the light and the dark theme.
 

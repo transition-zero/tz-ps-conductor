@@ -26,6 +26,7 @@ import {
 	SOLVERS_FOLDER,
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
+import { isMcpServed } from "./mcp.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
 import { Preferences } from "./preferences.ts";
@@ -185,6 +186,11 @@ function run(): void {
 				? undefined
 				: await isGurobiOffered(backendOrigin),
 		isGitInstalled: () => settings.isGitInstalled(),
+		backendOrigin: () => backendOrigin,
+		servesMcp: async () =>
+			backendOrigin === undefined
+				? undefined
+				: await isMcpServed(backendOrigin),
 		gurobi: gurobiOptions(installation, solversFolder),
 		onApplying: () => {
 			backendOrigin = undefined;
