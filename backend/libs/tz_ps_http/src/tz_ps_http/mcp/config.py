@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
 
+from pydantic import Field
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
@@ -13,6 +15,8 @@ logger = logging.getLogger(__name__)
 
 IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_PORT = 8081
+EXPORT_FOLDER_NAME = "mcp-exports"
+DEFAULT_MAX_RESPONSE_BYTES = 60_000
 
 
 class McpConfig(Config):
@@ -33,6 +37,17 @@ class McpConfig(Config):
     """The one folder the tools read a file from. None is the storage root's
     ``mcp-imports`` folder."""
 
+    export_folder: str | None = None
+    """The one folder the tools write an export to. None is the storage root's
+    ``mcp-exports`` folder."""
+
+    max_response_bytes: int = Field(default=DEFAULT_MAX_RESPONSE_BYTES, gt=0)
+    """The most the text of one capped tool response holds. A response must fit the
+    tool-output limit of the MCP client in use: the default fits the smallest limit of
+    the clients tested so far, which is 25,000 tokens, Claude Code's default, at about 2.5
+    characters of numeric JSON for each token. Lower it for a client with a smaller
+    limit."""
+
 
 class ImportFolderOverlapsStagingError(InvalidConfigError):
     def __init__(self, folder: Path, staging: Path) -> None:
@@ -42,13 +57,38 @@ class ImportFolderOverlapsStagingError(InvalidConfigError):
         )
 
 
+class ExportFolderOverlapsError(InvalidConfigError):
+    def __init__(self, folder: Path, other: Path) -> None:
+        super().__init__(
+            f"mcp.export_folder {folder} overlaps {other}, which the server stages uploads "
+            "in or reads imports from; name a folder outside it"
+        )
+
+
 def validate_import_folder(folder: Path, staging: Path) -> None:
     """The server writes and deletes its staged files in ``staging``, so a tool must not
     read there, and a user tidying the import folder must not delete them."""
-    resolved = folder.expanduser().resolve()
-    resolved_staging = staging.expanduser().resolve()
-    if resolved.is_relative_to(resolved_staging) or resolved_staging.is_relative_to(resolved):
-        raise ImportFolderOverlapsStagingError(resolved, resolved_staging)
+    if _is_overlap(folder, staging):
+        raise ImportFolderOverlapsStagingError(
+            _normalise_folder(folder), _normalise_folder(staging)
+        )
+
+
+def validate_export_folder(folder: Path, others: Sequence[Path]) -> None:
+    """A tool writes files into ``folder``, so it is none of ``others``, the folders the
+    server stages uploads in and reads imports from, nor holds or sits inside one."""
+    for other in others:
+        if _is_overlap(folder, other):
+            raise ExportFolderOverlapsError(_normalise_folder(folder), _normalise_folder(other))
+
+
+def _is_overlap(folder: Path, other: Path) -> bool:
+    resolved, resolved_other = _normalise_folder(folder), _normalise_folder(other)
+    return resolved.is_relative_to(resolved_other) or resolved_other.is_relative_to(resolved)
+
+
+def _normalise_folder(folder: Path) -> Path:
+    return folder.expanduser().resolve()
 
 
 def is_mcp_served(host: str) -> bool:

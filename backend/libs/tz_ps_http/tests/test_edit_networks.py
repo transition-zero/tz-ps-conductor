@@ -8,7 +8,7 @@ import pytest
 import tz_ps_pypsa
 from mcp import Client
 from mcp.types import CallToolResult, TextContent
-from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_http.mcp import McpSettings, build_mcp_server, tool_support
 from tz_ps_models import ComponentKey, ComponentModel, NetworkModel, Parameter, ValueKind
 
 from tz_ps_conductor import Network, Project
@@ -282,6 +282,7 @@ def test_list_components_pages_the_names_a_prefix_keeps(
 
     # Assert
     assert (first["total"], second["total"]) == (2, 2)
+    assert (first["next_offset"], second["next_offset"]) == (1, None)
     assert [component["name"] for component in first["components"]] == ["solar"]
     assert [component["name"] for component in second["components"]] == ["wind"]
     assert [component["name"] for component in kept["components"]] == ["wind"]
@@ -478,6 +479,7 @@ def test_summarise_series_answers_each_series_statistics_without_its_values(
     assert by_component["demand"]["mean"] == pytest.approx(1.5)
     assert [entry["component"] for entry in generators["series"]] == ["solar"]
     assert (first["total"], len(first["series"])) == (2, 1)
+    assert (first["next_offset"], everything["next_offset"]) == (1, None)
 
 
 def test_summarise_series_on_a_network_with_no_series_answers_none(
@@ -605,6 +607,41 @@ def test_remove_components_removes_a_component_stored_under_another_casing_of_it
     # Assert
     assert [gone["name"] for gone in removed["removed"]] == ["madrid"]
     assert Project.get("iberia").get_network_record("zonal").component_counts == {}
+
+
+def test_list_components_answers_only_the_components_whose_page_fits_the_byte_cap(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "type": "Generator"}
+    whole = _content(call_tool("list_components", arguments))
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    capped = _content(call_tool("list_components", arguments, max_response_bytes=cap))
+
+    # Assert
+    assert [component["name"] for component in whole["components"]] == ["solar", "wind"]
+    assert [component["name"] for component in capped["components"]] == ["solar"]
+    assert (capped["next_offset"], capped["total"]) == (1, 2)
+
+
+def test_summarise_series_answers_only_the_series_whose_page_fits_the_byte_cap(
+    call_tool: CallTool, held_network: Project
+) -> None:
+    # Arrange
+    _write_series(call_tool, "Generator", "p_max_pu", "solar", [0.1, 0.5, 0.9])
+    _write_series(call_tool, "Load", "p_set", "demand", [1.0, 2.0, 3.0])
+    whole = _content(call_tool("summarise_series", _NETWORK))
+    cap = tool_support.calculate_response_bytes(whole) - 1
+
+    # Act
+    capped = _content(call_tool("summarise_series", _NETWORK, max_response_bytes=cap))
+
+    # Assert
+    assert len(whole["series"]) == 2
+    assert capped["series"] == whole["series"][:1]
+    assert (capped["next_offset"], capped["total"]) == (1, 2)
 
 
 def _store_bus_typed_in_lower_case() -> None:

@@ -9,6 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_http.mcp import is_mcp_on_its_own_port, is_mcp_served
@@ -213,3 +214,12 @@ def _free_port() -> int:
         probe.bind(("127.0.0.1", 0))
         port: int = probe.getsockname()[1]
         return port
+
+
+def test_a_response_cap_that_is_not_positive_is_refused() -> None:
+    # Act
+    with pytest.raises(ValidationError) as refused:
+        mcp_settings.McpConfig(max_response_bytes=0)
+
+    # Assert
+    assert "max_response_bytes" in str(refused.value)
