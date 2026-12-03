@@ -1,9 +1,8 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-/** The desktop-build action stamps `signed: true` into the packaged `package.json`
- * only when it signs, which only release.yml and nightly-release.yml ask it to. A push,
- * pull request or local build is signed ad hoc on macOS, and reads as unsigned. */
+/** True only when the desktop-build action stamped `signed: true`, which it does only
+ * when it signs. Pass `app.getAppPath()`. */
 export function isSignedBuild(appPath: string): boolean {
 	try {
 		const { signed } = JSON.parse(

@@ -150,8 +150,7 @@ runs:
     # GITHUB_BASE_REF, as on every pull_request run. Its warning is about signing
     # secrets reaching a fork's code; no pull_request run is given them.
     # Stamped, the app shows its first-run notice, which the smoke tests do not expect.
-    # `signed` in the packaged package.json is what src/signed-build.ts reads; only a
-    # signing build stamps it, so a push or pull_request build reads as unsigned.
+    # Only a signing build stamps `signed` into the packaged package.json.
     # The identity is matched as a substring of the keychain's names, so the team id
     # picks the certificate. electron-builder notarizes when APPLE_ID is set.
     # On Windows the Artifact Signing options are passed only when signing: in
@@ -239,11 +238,15 @@ runs:
         done
         echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
-    # MacUpdater installs only a zip the metadata lists; it ignores the dmg.
-    - name: Check the Mac's update metadata names the zip
+    # MacUpdater installs only a zip in the metadata's `files`; it ignores `path` and the
+    # dmg. The stamp is checked in the asar because a reader of `signed === true` relies
+    # on electron-builder coercing the extraMetadata string to a boolean.
+    - name: Check the Mac's update metadata names the zip, and the signed stamp
       if: runner.os == 'macOS'
       shell: bash
       working-directory: desktop
+      env:
+        SIGN: ${{ inputs.sign }}
       run: |
         version=$(sed -n 's/^version: //p' "release/$CHANNEL-mac.yml")
         zip="tz-ps-conductor-$version-mac-arm64.zip"
@@ -253,8 +256,14 @@ runs:
             exit 1
           fi
         done
-        if ! grep -qx "path: $zip" "release/$CHANNEL-mac.yml"; then
-          echo "::error::release/$CHANNEL-mac.yml does not name $zip."
+        if ! grep -Eq "^ *- url: ${zip//./\\.}$" "release/$CHANNEL-mac.yml"; then
+          echo "::error::release/$CHANNEL-mac.yml lists no $zip in its files."
+          exit 1
+        fi
+        asar=release/mac-arm64/Conductor.app/Contents/Resources/app.asar
+        if grep -qa '"signed": true' "$asar"; then stamped=true; else stamped=false; fi
+        if [[ $stamped != "$SIGN" ]]; then
+          echo "::error::$asar is stamped signed=$stamped, but the build's sign is $SIGN."
           exit 1
         fi
 

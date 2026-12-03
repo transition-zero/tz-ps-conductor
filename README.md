@@ -507,7 +507,8 @@ pre-release carries its label's names instead (`rc.yml`, `beta-linux.yml`,
 channel. A nightly also carries copies named `latest*.yml` for apps from before the release
 candidate and beta channels, which read only those names from the newest pre-release of any
 label. A release candidate or a beta never carries them, so such an app never installs one. `desktop.yml` fails a build whose metadata is missing or names another
-version.
+version, and a Mac build whose metadata lists no zip or whose `signed` stamp does not match
+whether it signed.
 
 **Dry run.** Both workflows take `dry_run`, and a dry run may start from any branch. It
 builds and smoke-tests the wheel and every desktop target, and creates no release, tag,

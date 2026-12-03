@@ -18,7 +18,7 @@ function write(body: object) {
 	writeFileSync(path.join(scratch, "package.json"), JSON.stringify(body));
 }
 
-test("a build the release workflows stamped as signed reads as signed", () => {
+test("a package.json stamped signed: true reads as signed", () => {
 	// Arrange
 	write({ name: "tz-ps-composer-desktop", signed: true });
 
@@ -29,8 +29,8 @@ test("a build the release workflows stamped as signed reads as signed", () => {
 	expect(signed).toBe(true);
 });
 
-test("an unstamped build, as a push or pull request builds, reads as unsigned", () => {
-	// Act
+test("a package.json with no stamp, or any stamp but the boolean true, reads as unsigned", () => {
+	// Arrange, Act
 	write({ name: "tz-ps-composer-desktop" });
 	const absent = isSignedBuild(scratch);
 	write({ signed: "true" });
@@ -42,8 +42,8 @@ test("an unstamped build, as a push or pull request builds, reads as unsigned", 
 	expect([absent, text, stampedFalse]).toEqual([false, false, false]);
 });
 
-test("a build with no readable package.json reads as unsigned", () => {
-	// Act
+test("a missing or malformed package.json reads as unsigned", () => {
+	// Arrange, Act
 	const missing = isSignedBuild(scratch);
 	writeFileSync(path.join(scratch, "package.json"), "{");
 	const broken = isSignedBuild(scratch);
