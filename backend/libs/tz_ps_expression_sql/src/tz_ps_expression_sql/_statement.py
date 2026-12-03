@@ -473,7 +473,7 @@ def _build_sources(
     component shares leads only where no other leaf can, because it holds one row per
     timestep and crossing it with the components is the widest join there is."""
     ordered = _list_leaves_widest_first(leaves)
-    shared = list(by_timestep)
+    shared = _list_shared_required_first(by_timestep)
     if ordered and not _is_optional(ordered[0]):
         sources = _build_led_sources(ordered, components, weights, has_time=has_time)
     elif ordered:
@@ -489,14 +489,11 @@ def _build_sources(
         if has_time:
             sources.append(_build_weights_join(weights, leading=False))
     sources.extend(
-        f"JOIN {_build_shared_subquery(leaf)} AS {leaf.alias}_held USING ({_TIMESTEP})"
+        f"{_build_shared_join(leaf)} {_build_shared_subquery(leaf)} AS {leaf.alias}_held "
+        f"USING ({_TIMESTEP})"
         for leaf in shared
     )
-    sources.extend(
-        f"CROSS JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL) "
-        f"AS {leaf.alias}_held"
-        for leaf in scalars
-    )
+    sources.extend(_build_scalar_join(leaf) for leaf in scalars)
     return " ".join(sources)
 
 
@@ -541,6 +538,36 @@ def _build_shared_subquery(leaf: _SharedLeaf) -> str:
     return f"(SELECT {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
 
 
+def _build_scalar_join(leaf: ReducedLeaf) -> str:
+    """One number the whole formula reads. An optional one joins on the left and keeps no
+    row of its own, so the cell stands and the branch that reads it holds no value."""
+    if leaf.is_optional:
+        return (
+            f"LEFT JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias}) "
+            f"AS {leaf.alias}_held ON TRUE"
+        )
+    return (
+        f"CROSS JOIN (SELECT value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL) "
+        f"AS {leaf.alias}_held"
+    )
+
+
+def _build_shared_join(leaf: _SharedLeaf) -> str:
+    return "LEFT JOIN" if _is_shared_optional(leaf) else "JOIN"
+
+
+def _is_shared_optional(leaf: _SharedLeaf) -> bool:
+    return leaf.is_optional
+
+
+def _list_shared_required_first(leaves: Sequence[_SharedLeaf]) -> list[_SharedLeaf]:
+    """An optional shared leaf never leads, because it adds no timestep of its own: the
+    timesteps it keeps are the ones the leaves before it hold."""
+    return [leaf for leaf in leaves if not _is_shared_optional(leaf)] + [
+        leaf for leaf in leaves if _is_shared_optional(leaf)
+    ]
+
+
 def _list_leaves_widest_first(leaves: Sequence[_ComponentLeaf]) -> list[_ComponentLeaf]:
     """An optional leaf never leads, because it adds no row of its own: the rows it keeps
     are the rows the leaves before it hold."""
@@ -573,7 +600,7 @@ def _build_leaf_join(leaf: _ComponentLeaf) -> str:
 
 
 def _is_optional(leaf: _ComponentLeaf) -> bool:
-    return isinstance(leaf, StoredLeaf | GivenLeaf) and leaf.is_optional
+    return leaf.is_optional
 
 
 def _build_leaf_subquery(leaf: _ComponentLeaf) -> str:

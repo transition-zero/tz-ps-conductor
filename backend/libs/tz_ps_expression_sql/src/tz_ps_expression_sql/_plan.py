@@ -191,6 +191,9 @@ class TimestepLeaf:
     alias: str
     numbers: tuple[float | None, ...]
     """One per timestep, None where that timestep holds no number."""
+    is_optional: bool = False
+    """A leaf whose absent number leaves the cell standing rather than taking that timestep
+    away from every component, which a value one branch of a ``where`` alone reads needs."""
 
 
 @dataclass(frozen=True)
@@ -219,6 +222,9 @@ class ReducedLeaf:
     once: str | None = None
     """What each of its cells charges once, where a mean of them divides that part by the
     number of cells instead of by the weighting."""
+    is_optional: bool = False
+    """A leaf whose absent value leaves the cell standing rather than taking that timestep
+    away from every component, which a value one branch of a ``where`` alone reads needs."""
 
     @property
     def is_by_component(self) -> bool:
@@ -387,7 +393,6 @@ class _BranchOnly:
     """The leaves one branch of a ``where`` reads and the other does not."""
 
     aliases: frozenset[str]
-    node: Call
 
 
 @dataclass(frozen=True)
@@ -614,7 +619,7 @@ def _is_built_in(framework: Framework, function: str) -> bool:
 
 
 _Leaf = TypeVar("_Leaf", StoredLeaf, GivenLeaf, TimestepLeaf, ReducedLeaf)
-_JoinedLeaf = TypeVar("_JoinedLeaf", StoredLeaf, GivenLeaf)
+_JoinedLeaf = TypeVar("_JoinedLeaf", StoredLeaf, GivenLeaf, TimestepLeaf, ReducedLeaf)
 
 
 def _build_optional(leaf: _JoinedLeaf, optional: frozenset[str]) -> _JoinedLeaf:
@@ -624,18 +629,6 @@ def _build_optional(leaf: _JoinedLeaf, optional: frozenset[str]) -> _JoinedLeaf:
 def _list_component_types(components: Sequence[ComponentKey]) -> list[str]:
     """Each component type the components name, in the order they first name it."""
     return list(dict.fromkeys(key.component_type for key in components))
-
-
-def _build_shared_branch_part(node: Call) -> UnsupportedPart:
-    """Only a value read for each component can be read on the left. A value every
-    component shares, or one a reduction inside the formula works out, holds one row for
-    each timestep, so a gap in it takes that timestep from every component."""
-    return UnsupportedPart(
-        "a where one value of which reads a value every component shares, which one "
-        "aggregate does not do yet",
-        node.position,
-        node.end,
-    )
 
 
 def _add_once(held: list[_Leaf], leaf: _Leaf) -> str:
@@ -1109,7 +1102,7 @@ class _Walk:
             return
         for aliases in (kept - outside, outside - kept):
             if aliases:
-                self.branch_only.append(_BranchOnly(aliases, node))
+                self.branch_only.append(_BranchOnly(aliases))
 
     def _list_fallback_aliases(self) -> frozenset[str]:
         """A fallback is read inside its own leaf's rows, not joined beside them, so it
@@ -1120,16 +1113,13 @@ class _Walk:
         optional = self._build_optional_aliases()
         self.stored[:] = [_build_optional(leaf, optional) for leaf in self.stored]
         self.given[:] = [_build_optional(leaf, optional) for leaf in self.given]
+        self.by_timestep[:] = [_build_optional(leaf, optional) for leaf in self.by_timestep]
+        self.reduced[:] = [_build_optional(leaf, optional) for leaf in self.reduced]
 
     def _build_optional_aliases(self) -> frozenset[str]:
-        """Every leaf a ``where`` reads in one branch alone."""
-        optional = set()
-        for held in self.branch_only:
-            for alias in held.aliases:
-                if alias not in self.reads:
-                    raise _RefusedError(_build_shared_branch_part(held.node))
-                optional.add(alias)
-        return frozenset(optional)
+        """Every leaf a ``where`` reads in one branch alone. Every kind of leaf can be made
+        optional, so no shape of ``where`` is refused here."""
+        return frozenset(alias for held in self.branch_only for alias in held.aliases)
 
     def _build_measure(self, node: Call) -> _Built:
         measure = find_declared(self.facts.framework, node.function)
