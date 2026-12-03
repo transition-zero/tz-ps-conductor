@@ -70,7 +70,7 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
             return mcp_config
         raise AssertionError(config_type)
 
-    def capture(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
+    def capture(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         seen.append(serves_mcp)
         raise RuntimeError("stop")
 
@@ -101,6 +101,42 @@ def test_serve_mounts_mcp_only_when_it_is_enabled_on_a_loopback_host(
 
     # Assert
     assert seen[-1] is False
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_marks_mcp_for_its_own_port_when_the_config_asks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Arrange
+    http = HttpServerConfig(host="0.0.0.0")
+    mcp_config = McpConfig(enabled=True, own_port=True)
+
+    built: list[object] = []
+
+    def get_config(config_type: type[object]) -> object:
+        if config_type is HttpServerConfig:
+            return http
+        if config_type is McpConfig:
+            return mcp_config
+        raise AssertionError(config_type)
+
+    def build(*, serves_mcp: object, mcp_own_address: object, **_: object) -> object:
+        assert serves_mcp is False
+        built.append(mcp_own_address)
+        return object()
+
+    monkeypatch.setattr(app_main, "get_config", get_config)
+    monkeypatch.setattr(mcp_settings, "get_config", get_config)
+    monkeypatch.setattr(app_main, "start_root_lock", lambda: None)
+    monkeypatch.setattr(app_main, "build_app", build)
+    monkeypatch.setattr(app_main, "_set_lifespan_startup_reporting", lambda app: None)
+    monkeypatch.setattr(uvicorn.Server, "run", lambda self: setattr(self, "started", True))
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    assert built == [("127.0.0.1", 8081)]
 
 
 def test_serve_accepts_its_options(tmp_path: Path) -> None:
@@ -846,7 +882,7 @@ def test_a_build_app_failure_is_reported_as_a_startup_failed_event(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
     # Arrange
-    def _refuse(*, allowed_origins: object, serves_mcp: object, cross_site: object) -> None:
+    def _refuse(*, allowed_origins: object, serves_mcp: object, **_: object) -> None:
         raise RuntimeError("no app today")
 
     monkeypatch.setattr(app_main, "build_app", _refuse)

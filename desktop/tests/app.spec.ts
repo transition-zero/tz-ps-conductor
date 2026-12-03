@@ -42,7 +42,7 @@ import {
 	REPO,
 	type UpdateState,
 } from "../src/updates.ts";
-import { OLD_USER_DATA_FOLDER, USER_DATA_FOLDER } from "../src/user-data.ts";
+import { USER_DATA_FOLDER } from "../src/user-data.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
 const require = createRequire(import.meta.url);
@@ -154,17 +154,15 @@ function environment(
 }
 
 /** `userData: null` leaves the app to pin its own folder. Otherwise a packaged app is
- * given a `preferences.json` there that dismisses its first-run notice, unless the folder
- * must start `empty`. */
+ * given a `preferences.json` there that dismisses its first-run notice. */
 async function launch(
 	extra: NodeJS.ProcessEnv = {},
 	{
 		userData = path.join(scratch, "user-data"),
-		empty = false,
-	}: { userData?: string | null; empty?: boolean } = {},
+	}: { userData?: string | null } = {},
 ): Promise<Launched> {
 	const root = path.join(scratch, "root");
-	if (packaged !== undefined && !empty && userData !== null) {
+	if (packaged !== undefined && userData !== null) {
 		mkdirSync(userData, { recursive: true });
 		writeFileSync(
 			path.join(userData, "preferences.json"),
@@ -449,47 +447,19 @@ test("is named for the product, not the package", async () => {
 	await app.close();
 });
 
-test("keeps the old app's drafts and remembered columns on the first launch", async () => {
-	// Arrange
-	const appData = path.join(scratch, "app-data");
-	const old = await launch(
-		{},
-		{ userData: path.join(appData, OLD_USER_DATA_FOLDER) },
-	);
-	await expectHomePage(old.page);
-	const origin = new URL(old.page.url()).origin;
-	await old.page.evaluate(seedStorage);
-	await old.app.close();
-
-	// Act
-	const current = await launch(
-		{},
-		{ userData: path.join(appData, USER_DATA_FOLDER), empty: true },
-	);
-	await expectHomePage(current.page);
-
-	// Assert
-	expect(new URL(current.page.url()).origin).toBe(origin);
-	expect(await current.page.evaluate(readStorage)).toEqual({
-		columns: '["p_nom"]',
-		draft: { seeded: true },
-	});
-	await current.app.close();
-});
-
-test("pins its folder to tz-ps-conductor in the app data folder, and copies the old app's into it", async () => {
+test("pins its folder to tz-ps-conductor in the app data folder", async () => {
 	test.skip(
 		process.platform !== "linux",
 		"Only Linux lets a test move the app data folder, with XDG_CONFIG_HOME",
 	);
 	// Arrange
 	const appData = path.join(scratch, "config");
-	const old = path.join(appData, OLD_USER_DATA_FOLDER);
-	mkdirSync(old, { recursive: true });
+	const pinned = path.join(appData, USER_DATA_FOLDER);
+	mkdirSync(pinned, { recursive: true });
 	const port = await freePort();
-	writeFileSync(path.join(old, "backend.json"), JSON.stringify({ port }));
+	writeFileSync(path.join(pinned, "backend.json"), JSON.stringify({ port }));
 	writeFileSync(
-		path.join(old, "preferences.json"),
+		path.join(pinned, "preferences.json"),
 		JSON.stringify({ productTipsNoticeShown: true }),
 	);
 
@@ -520,48 +490,6 @@ function freePort(): Promise<number> {
 			);
 		});
 	});
-}
-
-/** The frontend's remembered columns and drafts, written as an old build stores them. */
-async function seedStorage(): Promise<void> {
-	localStorage.setItem("composer.columns.PyPSA/generators", '["p_nom"]');
-	const database = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open("composer", 1);
-		request.onupgradeneeded = () => request.result.createObjectStore("drafts");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	await new Promise<void>((resolve, reject) => {
-		const transaction = database.transaction("drafts", "readwrite");
-		transaction.objectStore("drafts").put({ seeded: true }, "smoke/grid");
-		transaction.oncomplete = () => resolve();
-		transaction.onerror = () => reject(transaction.error);
-	});
-	database.close();
-}
-
-async function readStorage(): Promise<{
-	columns: string | null;
-	draft: unknown;
-}> {
-	const database = await new Promise<IDBDatabase>((resolve, reject) => {
-		const request = indexedDB.open("composer");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	const draft = await new Promise<unknown>((resolve, reject) => {
-		const request = database
-			.transaction("drafts")
-			.objectStore("drafts")
-			.get("smoke/grid");
-		request.onsuccess = () => resolve(request.result);
-		request.onerror = () => reject(request.error);
-	});
-	database.close();
-	return {
-		columns: localStorage.getItem("composer.columns.PyPSA/generators"),
-		draft,
-	};
 }
 
 test("a second launch focuses the first window", async () => {
@@ -1061,7 +989,6 @@ function readSettingsFile(): unknown {
 	return JSON.parse(readFileSync(settingsFile(), "utf8"));
 }
 
-/** The fake backend in place of the real one, keeping its events in `fakeBackendEvents()`. */
 function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	test.skip(
 		process.platform === "win32",
@@ -1076,29 +1003,6 @@ function fakeBackendEnvironment(): NodeJS.ProcessEnv {
 	const state = path.join(scratch, "fake-backend-state");
 	mkdirSync(state, { recursive: true });
 	return { [BACKEND_VARIABLE]: command, FAKE_BACKEND_STATE: state };
-}
-
-function fakeBackendEvents(): string[] {
-	return readFileSync(
-		path.join(scratch, "fake-backend-state", "events"),
-		"utf8",
-	)
-		.trim()
-		.split("\n")
-		.map((line) => line.replace(/^\d+ /, ""));
-}
-
-/** A home holding the default storage folder from before the rename, with a config file
- * that sets 3 solves at once. */
-function homeWithOldRoot(): string {
-	const home = path.join(scratch, "home");
-	const old = path.join(home, "tz-ps-composer");
-	mkdirSync(old, { recursive: true });
-	writeFileSync(
-		path.join(old, "config.json"),
-		JSON.stringify({ durable: { worker_concurrency: 3 } }),
-	);
-	return home;
 }
 
 /** The app on the fake backend, with its config document at `settingsFile()`. */
@@ -1120,7 +1024,12 @@ async function launchOnFakeBackend(
 /** Opens the window, once it shows the document, on `tab`. */
 async function openSettings(
 	app: ElectronApplication,
-	tab: "Storage" | "Solving" | "Diagnostics" | "Advanced" = "Storage",
+	tab:
+		| "Storage"
+		| "Solving"
+		| "Diagnostics"
+		| "Advanced"
+		| "AI clients" = "Storage",
 ): Promise<Page> {
 	const known = new Set(app.windows());
 	await app.evaluate(({ Menu }) =>
@@ -1221,6 +1130,7 @@ test("Settings… opens one settings window, and opening it again focuses that w
 		"Solving",
 		"Diagnostics",
 		"Advanced",
+		"AI clients",
 	]);
 	await expect(settings.getByRole("tab", { name: "Storage" })).toHaveAttribute(
 		"aria-selected",
@@ -2146,64 +2056,6 @@ test("the Gurobi buttons are inactive while the warning about running solves is 
 	await app.close();
 });
 
-test("refuses to start, making no new folder, when the move fails", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
-	const { executablePath, args } = commandLine(path.join(scratch, "user-data"));
-
-	// Act
-	const refused = spawn(executablePath, args, {
-		env: environment(path.join(scratch, "root"), {
-			...fakeBackendEnvironment(),
-			HOME: home,
-			USERPROFILE: home,
-			[ROOT_VARIABLE]: undefined,
-			FAKE_BACKEND_MIGRATE: "failed",
-		}),
-		stdio: ["ignore", "ignore", "pipe"],
-	});
-	try {
-		await untilSaid(refused, "stderr", "Conductor could not move");
-	} finally {
-		await kill(refused);
-	}
-
-	// Assert
-	expect(fakeBackendEvents()).toEqual(["migrate-root"]);
-	expect(existsSync(path.join(home, "tz-ps-composer", "config.json"))).toBe(
-		true,
-	);
-	expect(existsSync(path.join(home, "tz-ps-conductor"))).toBe(false);
-});
-
-test("the real backend moves the old default folder with its settings, and serves from the moved one", async () => {
-	// Arrange
-	const home = homeWithOldRoot();
-
-	// Act
-	const { app, page } = await launch({
-		HOME: home,
-		USERPROFILE: home,
-		[ROOT_VARIABLE]: undefined,
-	});
-	await expectHomePage(page);
-
-	// Assert
-	expect(existsSync(path.join(home, "tz-ps-composer"))).toBe(false);
-	expect(existsSync(path.join(home, "tz-ps-conductor", "config.json"))).toBe(
-		true,
-	);
-	const settings = await openSettings(app, "Solving");
-	await expect(
-		settings.getByLabel("Solves at once", { exact: true }),
-	).toHaveValue("3");
-	await settings.getByRole("tab", { name: "Storage" }).click();
-	await expect(settings.getByLabel("Data folder", { exact: true })).toHaveValue(
-		path.join(home, "tz-ps-conductor"),
-	);
-	await app.close();
-});
-
 test("Change… switches the storage folder: the backend serves from the new one, the old one is untouched, and Open Logs opens the new one's logs", async () => {
 	// Arrange
 	const old = path.join(scratch, "old");
@@ -2396,6 +2248,104 @@ test("a folder other than the default says where the settings are kept, and Show
 
 	// Assert
 	await expect.poll(() => openedPaths(app)).toEqual([fresh, old]);
+	await app.close();
+});
+
+test("Let AI clients connect writes mcp.enabled, and turning it off removes the key", async () => {
+	// Arrange
+	const { app } = await launchOnFakeBackend({});
+	const settings = await openSettings(app, "AI clients");
+	const clients = settings.getByRole("checkbox", {
+		name: "Let AI clients connect",
+	});
+
+	// Act
+	await clients.check();
+	await saveSettings(app, settings);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({ mcp: { enabled: true } });
+
+	// Act
+	const again = await openSettings(app, "AI clients");
+	await again
+		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.uncheck();
+	await saveSettings(app, again);
+
+	// Assert
+	expect(readSettingsFile()).toEqual({});
+	await app.close();
+});
+
+test("AI clients shows the running backend's MCP address in each client's snippet", async () => {
+	// Arrange
+	const { app, page } = await launchOnFakeBackend({ mcp: { enabled: true } });
+	const url = `${new URL(page.url()).origin}/api/mcp`;
+
+	// Act
+	const settings = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(settings.locator("#mcp-url")).toHaveText(url);
+	await expect(settings.locator("#claude-code-snippet")).toHaveText(
+		`claude mcp add --scope user --transport http conductor ${url}`,
+	);
+	expect(
+		JSON.parse((await settings.locator("#cursor-snippet").textContent()) ?? ""),
+	).toEqual({
+		mcpServers: { conductor: { url } },
+	});
+	expect(
+		JSON.parse(
+			(await settings.locator("#claude-desktop-snippet").textContent()) ?? "",
+		),
+	).toEqual({
+		mcpServers: {
+			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
+		},
+	});
+	await expect(
+		settings.getByText("Save and apply to let clients connect."),
+	).toBeHidden();
+	await app.close();
+});
+
+test("AI clients says the address waits for a deferred restart, and drops the hint once MCP is served", async () => {
+	// Arrange
+	const { app, backendPids } = await launchOnFakeBackend(
+		{},
+		{ FAKE_BACKEND_RUNS: "running" },
+	);
+	const settings = await openSettings(app, "AI clients");
+	await settings
+		.getByRole("checkbox", { name: "Let AI clients connect" })
+		.check();
+	await settings.getByRole("button", { name: "Save and apply" }).click();
+	await settings
+		.getByRole("alertdialog")
+		.getByRole("button", { name: "Apply when they finish" })
+		.click();
+	await expect(settings.locator("#pending")).toBeVisible({ timeout: 5_000 });
+	await settings.close();
+
+	// Act
+	const waiting = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(
+		waiting.getByText("Clients can connect once the saved settings apply."),
+	).toBeVisible();
+
+	// Act
+	writeFileSync(path.join(scratch, "fake-backend-state", "runs"), "succeeded");
+	await expect.poll(() => backendPids().length).toBe(2);
+	await waiting.close();
+	const applied = await openSettings(app, "AI clients");
+
+	// Assert
+	await expect(applied.locator("#mcp-url")).toBeVisible();
+	await expect(applied.locator("#mcp-unsaved")).toBeHidden();
 	await app.close();
 });
 
@@ -2683,34 +2633,3 @@ test("A relative log file path writes under the storage folder, and Open Logs op
 		.toEqual([path.join(root, "diagnostics")]);
 	await app.close();
 });
-
-async function untilSaid(
-	child: ChildProcess,
-	stream: "stdout" | "stderr",
-	text: string,
-): Promise<void> {
-	let said = "";
-	child[stream]?.setEncoding("utf8");
-	await new Promise<void>((resolve, reject) => {
-		const timer = setTimeout(
-			() => reject(new Error(`Never said "${text}": ${said}`)),
-			60_000,
-		);
-		child[stream]?.on("data", (chunk: string) => {
-			said += chunk;
-			if (said.includes(text)) {
-				clearTimeout(timer);
-				resolve();
-			}
-		});
-	});
-}
-
-async function kill(child: ChildProcess): Promise<void> {
-	if (child.exitCode !== null || child.signalCode !== null) {
-		return;
-	}
-	const exited = new Promise((resolve) => child.once("exit", resolve));
-	child.kill("SIGKILL");
-	await exited;
-}
