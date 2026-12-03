@@ -311,8 +311,8 @@ def _find_grouped_plan(
     keys = _list_keys(query)
     if not plan.has_components:
         return _build_shared_read(plan, query, keys)
-    names = plan.components
-    component_types = (plan.component_type,) * len(names)
+    names = tuple(key.name for key in plan.components)
+    component_types = tuple(key.component_type for key in plan.components)
     if not names:
         _validate_keys_of_references(expression, values, query, framework)
     rows = _build_key_rows(keys, names, component_types, values, framework)

@@ -507,6 +507,34 @@ def test_a_where_whose_branches_read_apart_answers_what_the_engine_answers(
     validate_same_answer(text)
 
 
+SEVERAL_TYPE_FORMULAS = [
+    "sum(supply())",
+    "mean(supply())",
+    "max(supply())",
+    "min(supply())",
+    "sum(supply() * 2)",
+    "mean(supply() * 2)",
+    "max(supply() / 2)",
+    "sum(where(supply() > 1, supply()))",
+    "sum(where(supply() > 1, supply(), 0))",
+    "sum(opex())",
+    "sum(supply() * Generator.p_nom)",
+    "sum(supply() * Generator.efficiency)",
+    "mean(supply() / Generator.p_nom_opt)",
+    "sum(where(Generator.p_nom > 0, supply(), 0))",
+    "sum(abs(supply()))",
+]
+"""A measure with no selection reads every type that holds it. One link carries a
+generator's name, so the two rows stay apart only where the type travels with the name."""
+
+
+@pytest.mark.parametrize("text", SEVERAL_TYPE_FORMULAS)
+def test_a_measure_of_several_types_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 NESTED_WHERE_FORMULAS = [
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p) * 2))",

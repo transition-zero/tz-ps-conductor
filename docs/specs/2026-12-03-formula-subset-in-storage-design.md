@@ -82,14 +82,12 @@ it answers one row, and the grouped path refuses it.
 **Option A: let the statement read every row of the measure. Option B: ask the version
 which components hold the measure, before the statement runs.**
 
-**Decided: B, a new call on the values port, `list_measure_components`.** The statement's
-rows carry one component type, and the plan must know the component list to build the
-grouping codes and the alignment. The call answers the component type and the name of each
-component the version holds the measure for, in the order a read with no selection gives
-them.
+**Decided: B, a new call on the values port, `list_measure_components`.** The plan must
+know the component list to build the grouping codes and the alignment. The call answers the
+component type and the name of each component the version holds the measure for, in the
+order a read with no selection gives them.
 
-A measure more than one component type holds is refused, because one statement's rows
-carry one type.
+A measure several types hold reads each of them. See decision 11.
 
 ### 5. How a stepped reference over time is read
 
@@ -285,13 +283,35 @@ grouped plan and the query reduces what is left.
   are written into the tests as literals. It also proves that a compiled read takes no
   evaluation lock, and that a read past the DuckDB cap fails the request.
 
+### 11. How a row is named where a formula reads several component types
+
+A measure with no selection, such as `supply()`, reads every type that holds it. A name is
+unique inside its type and not across types, so a PyPSA network can hold a generator and a
+link both called `main`.
+
+**Option A: one statement for each type, folded by the caller. Option B: one statement that
+carries the component type beside the name.**
+
+**Decided: B, owner, 2026-12-03.** Each component of a plan is a `ComponentKey`, the name
+and the type together. A leaf that reads one type keeps its type in its own `WHERE` and
+joins on the name alone, because a name is unique there. A leaf that reads several drops
+that `WHERE` and joins on the type and the name together, and the components the statement
+binds then carry a type column.
+
+The engine decides the same way, in `_list_row_keys`: it pairs rows by name alone unless
+one operand holds rows of several types, which is what makes `Generator.p_nom_opt -
+Link.p_nom_opt` pair the generator and the link of one name.
+
 ## What this part leaves to a later one
 
-- **A measure or a built-in with no selection that several component types hold,** such as
-  `supply()` where four types hold a supply. One statement's rows carry one component type,
-  so the call is refused by name. Answering it means either one statement for each type,
-  folded by the caller, or one statement over a union of the types: 150 to 400 lines
-  depending on which, and which one is a decision the owner must take.
+- **A value reading several component types beside two values each reading one.** The plan
+  lines every part of a formula up on one axis, where the engine lines up each operation on
+  its own, so it cannot pair two single types by name and a third part by type and name at
+  once. The call is refused by name: about 120 to 200 lines in the planner to give each
+  operation its own axis.
+- **A mean of `opex` with no selection.** A start-up charge is declared by one component
+  type, so a measure several types hold has no one pair of attributes to read it from. The
+  call is refused by name: about 60 lines to read a pair for each type and add them.
 - **A mean over the components of `opex`.** Each timestep's mean would have to carry a
   start-up part of its own, which the reduced leaf does not yet hold: 60 to 120 lines over
   the planner and the statement, plus the conformance rows.

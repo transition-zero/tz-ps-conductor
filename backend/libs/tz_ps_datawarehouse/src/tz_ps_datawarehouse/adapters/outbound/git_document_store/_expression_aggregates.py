@@ -330,10 +330,10 @@ def _create_measure_keys(connection: duckdb.DuckDBPyConnection, plan: AggregateP
     )
     held = sorted(
         {
-            (leaf.component_type.strip().lower(), leaf.name, name)
+            (key.component_type.strip().lower(), leaf.name, key.name)
             for leaf in plan.stored
             if leaf.is_measure
-            for name in leaf.components
+            for key in leaf.components
         }
     )
     if not held:

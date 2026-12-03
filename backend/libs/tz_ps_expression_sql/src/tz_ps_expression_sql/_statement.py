@@ -7,6 +7,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from tz_ps_models import ComponentKey
+
 from tz_ps_expression_sql._plan import (
     MEASURE_TOTAL,
     AggregateGrouping,
@@ -56,6 +58,8 @@ together adds a repeated row the same way, and nothing is left to refuse.
 """
 
 _COMPONENT = "component_name"
+
+_COMPONENT_TYPE = "component_type"
 
 _TIMESTEP = "timestep_index"
 
@@ -130,6 +134,7 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
             plan.components if plan.has_components else None,
             parameters,
             plan.grouping,
+            is_typed=_is_read_typed(plan),
         ),
         _build_weights(_WEIGHTS, plan.weighting, parameters),
         _build_cells(plan),
@@ -145,13 +150,13 @@ def build_aggregate_statement(plan: AggregatePlan) -> AggregateStatement:
 def build_empty_series_select() -> str:
     """An empty stand-in for ``SERIES_TABLE``, for a version holding none of the series the
     plan names."""
-    return _build_empty_select(("component_type", _COMPONENT, "attribute"))
+    return _build_empty_select((_COMPONENT_TYPE, _COMPONENT, "attribute"))
 
 
 def build_empty_measures_select() -> str:
     """An empty stand-in for ``MEASURES_TABLE``, for a version that holds no measure, a
     warehouse that keeps none, or a formula that names none."""
-    return _build_empty_select(("component_type", _COMPONENT, "name"))
+    return _build_empty_select((_COMPONENT_TYPE, _COMPONENT, "name"))
 
 
 def _build_empty_select(names: Sequence[str]) -> str:
@@ -162,13 +167,18 @@ def _build_empty_select(names: Sequence[str]) -> str:
 
 def _build_components(
     alias: str,
-    components: Sequence[str] | None,
+    components: Sequence[ComponentKey] | None,
     parameters: list[object],
     grouping: AggregateGrouping | None = None,
+    *,
+    is_typed: bool = False,
 ) -> str:
     """The components the answer covers, with the group each one belongs to where the
     caller reduces the formula itself. There is one row per component, not one per cell,
     so the whole column is small.
+
+    ``is_typed`` carries the component type beside the name, which a leaf reading several
+    types at once joins on: a name is unique inside its type and not across types.
 
     None is the formula whose every reference names one component: it answers one value
     the components share, so it carries one anonymous row and no leaf joins on it. The
@@ -177,24 +187,29 @@ def _build_components(
     if components is None:
         group = "" if grouping is None else f", 0::INTEGER AS {_GROUP}"
         return f"{alias} AS (SELECT NULL::VARCHAR AS {_COMPONENT}{group})"
-    parameters.append(list(components))
-    if grouping is None:
-        return f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT})"
-    parameters.append(list(grouping.codes))
-    return (
-        f"{alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
-        f"unnest(?::INTEGER[]) AS {_GROUP})"
-    )
+    columns = []
+    if is_typed:
+        columns.append(f"unnest(?::VARCHAR[]) AS {_COMPONENT_TYPE}")
+        parameters.append([key.component_type for key in components])
+    columns.append(f"unnest(?::VARCHAR[]) AS {_COMPONENT}")
+    parameters.append([key.name for key in components])
+    if grouping is not None:
+        columns.append(f"unnest(?::INTEGER[]) AS {_GROUP}")
+        parameters.append(list(grouping.codes))
+    return f"{alias} AS (SELECT {', '.join(columns)})"
 
 
 def _build_given(leaf: GivenLeaf, parameters: list[object]) -> str:
     """A number the component already holds travels with the statement: there is one per
     component, not one per cell, so the whole column is small."""
-    parameters.extend([list(leaf.components), list(leaf.numbers)])
-    return (
-        f"{leaf.alias} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
-        f"unnest(?::DOUBLE[]) AS value)"
-    )
+    columns = []
+    if _is_typed(leaf):
+        columns.append(f"unnest(?::VARCHAR[]) AS {_COMPONENT_TYPE}")
+        parameters.append([key.component_type for key in leaf.components])
+    columns.append(f"unnest(?::VARCHAR[]) AS {_COMPONENT}")
+    parameters.extend([[key.name for key in leaf.components], list(leaf.numbers)])
+    columns.append("unnest(?::DOUBLE[]) AS value")
+    return f"{leaf.alias} AS (SELECT {', '.join(columns)})"
 
 
 def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
@@ -204,16 +219,22 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
     DuckDB hold every one of them."""
     table, column = (MEASURES_TABLE, "name") if leaf.is_measure else (SERIES_TABLE, "attribute")
     step = f"{_TIMESTEP} IS NOT NULL" if leaf.is_over_time else f"{_TIMESTEP} IS NULL"
-    held = f"WHERE lower(component_type) = lower(?) AND {column} = ? AND {step}"
-    parameters.extend([leaf.component_type, leaf.name])
-    parts = [f"{leaf.alias} AS (SELECT {_COMPONENT}, {_TIMESTEP}, value FROM {table} {held})"]
+    if leaf.component_type is None:
+        held = f"WHERE {column} = ? AND {step}"
+        parameters.append(leaf.name)
+    else:
+        held = f"WHERE lower({_COMPONENT_TYPE}) = lower(?) AND {column} = ? AND {step}"
+        parameters.extend([leaf.component_type, leaf.name])
+    columns = f"{_build_component_columns(leaf)}, {_TIMESTEP}"
+    parts = [f"{leaf.alias} AS (SELECT {columns}, value FROM {table} {held})"]
     if leaf.targets is not None:
-        parameters.extend([list(leaf.components), list(leaf.targets)])
+        parameters.extend([[key.name for key in leaf.components], list(leaf.targets)])
         parts.append(
             f"{_build_targets(leaf)} AS (SELECT unnest(?::VARCHAR[]) AS {_COMPONENT}, "
             f"unnest(?::VARCHAR[]) AS {_TARGET})"
         )
     if leaf.fallback is not None:
+        assert leaf.component_type is not None, "a measure has no fallback"
         parameters.extend([leaf.component_type, leaf.name])
         parts.append(f"{_build_names(leaf)} AS ({_build_stored_names(leaf, table, held)})")
     return ", ".join(parts)
@@ -277,7 +298,12 @@ def _build_reduced(leaf: ReducedLeaf, plan: AggregatePlan, parameters: list[obje
     components = f"{leaf.alias}_components"
     weights = f"{leaf.alias}_weights"
     parts = [
-        _build_components(components, leaf.components if leaf.has_components else None, parameters),
+        _build_components(
+            components,
+            leaf.components if leaf.has_components else None,
+            parameters,
+            is_typed=_has_typed_leaf(_list_read_leaves(plan, leaf.aliases)),
+        ),
         _build_weights(weights, leaf.weighting, parameters),
         _build_reduced_cells(leaf, plan, components, weights),
         f"{leaf.alias} AS ({_build_reduced_rows(leaf, components)})",
@@ -296,7 +322,7 @@ def _build_reduced_cells(
     if leaf.once is not None:
         columns.append(f"({leaf.once}) AS {_ONCE}")
     if leaf.is_by_component:
-        columns.insert(0, _COMPONENT)
+        columns.insert(0, _build_component_columns(leaf))
     elif leaf.is_by_timestep:
         columns.insert(0, _TIMESTEP)
     sources = _build_sources(
@@ -321,8 +347,9 @@ def _build_reduced_rows(leaf: ReducedLeaf, components: str) -> str:
     value = f"{_build_reduction(leaf.reduction, hours, leaf.once)} AS value"
     held = f"HAVING {_build_held(leaf.reduction)}"
     if leaf.is_by_component:
-        source = f"{components} LEFT JOIN {leaf.alias}_cells USING ({_COMPONENT})"
-        return f"SELECT {_COMPONENT}, {value} FROM {source} GROUP BY {_COMPONENT} {held}"
+        named = _build_component_columns(leaf)
+        source = f"{components} LEFT JOIN {leaf.alias}_cells USING ({named})"
+        return f"SELECT {named}, {value} FROM {source} GROUP BY {named} {held}"
     if leaf.is_by_timestep:
         source = f"{_AXIS} LEFT JOIN {leaf.alias}_cells USING ({_TIMESTEP})"
         return f"SELECT {_TIMESTEP}, {value} FROM {source} GROUP BY {_TIMESTEP} {held}"
@@ -342,7 +369,7 @@ def _build_cells(plan: AggregatePlan) -> str:
             columns.insert(1, _TIMESTEP)
         if plan.grouping.aggregate == _COUNT:
             # A count answers how many components a group holds, so the cell names its own.
-            columns.append(_COMPONENT)
+            columns.append(_build_counted_columns(plan))
     sources = _build_sources(
         _list_read_leaves(plan, plan.aliases),
         _COMPONENTS,
@@ -367,7 +394,9 @@ def _build_divisor_cells(
     if not leaves and not shared and not scalars:
         return _build_scalar_divisor_cells(divisor)
     components = f"{divisor.alias}_components"
-    held = _build_components(components, divisor.components, parameters)
+    held = _build_components(
+        components, divisor.components, parameters, is_typed=_has_typed_leaf(leaves)
+    )
     sources = _build_sources(
         leaves, components, _has_time(leaves) or bool(shared), shared, _WEIGHTS, scalars
     )
@@ -479,10 +508,10 @@ def _build_led_sources(
     sources = [f"{_build_leaf_subquery(lead)} AS {lead.alias}_held"]
     if has_time and not _is_over_time(lead):
         sources.append(_build_weights_join(weights, leading=False))
-    sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
-    sources.append(f"JOIN {components} USING ({_COMPONENT})")
+    sources.append(f"JOIN {components} USING ({_build_component_columns(lead)})")
     if has_time and _is_over_time(lead):
         sources.append(_build_weights_join(weights, leading=True))
+    sources.extend(_build_leaf_join(leaf) for leaf in ordered[1:])
     return sources
 
 
@@ -516,8 +545,9 @@ def _list_leaves_widest_first(leaves: Sequence[_ComponentLeaf]) -> list[_Compone
     required = [leaf for leaf in leaves if not _is_optional(leaf)]
     optional = [leaf for leaf in leaves if _is_optional(leaf)]
     return (
-        [leaf for leaf in required if _is_over_time(leaf)]
-        + [leaf for leaf in required if not _is_over_time(leaf)]
+        [leaf for leaf in required if _is_typed(leaf)]
+        + [leaf for leaf in required if not _is_typed(leaf) and _is_over_time(leaf)]
+        + [leaf for leaf in required if not _is_typed(leaf) and not _is_over_time(leaf)]
         + optional
     )
 
@@ -549,7 +579,10 @@ def _build_leaf_subquery(leaf: _ComponentLeaf) -> str:
         return f"({_build_stored_rows(leaf)} {_build_fallback_rows(leaf, leaf.fallback)})"
     if isinstance(leaf, StoredLeaf):
         return f"({_build_stored_rows(leaf)})"
-    return f"(SELECT {_COMPONENT}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
+    return (
+        f"(SELECT {_build_leaf_columns(leaf)}, value AS {leaf.alias} "
+        f"FROM {leaf.alias} WHERE value IS NOT NULL)"
+    )
 
 
 def _build_stored_rows(leaf: StoredLeaf) -> str:
@@ -581,7 +614,24 @@ def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
 
 
 def _build_leaf_columns(leaf: _ComponentLeaf) -> str:
-    return f"{_COMPONENT}, {_TIMESTEP}" if _is_over_time(leaf) else _COMPONENT
+    """The columns that name one row of ``leaf``, which every join of it uses."""
+    named = _build_component_columns(leaf)
+    return f"{named}, {_TIMESTEP}" if _is_over_time(leaf) else named
+
+
+def _build_component_columns(leaf: _ComponentLeaf) -> str:
+    """The columns that name one component of ``leaf``. A leaf holding components of
+    several types names each by its type and its name together, because a name is unique
+    inside its type and not across types."""
+    return f"{_COMPONENT_TYPE}, {_COMPONENT}" if _is_typed(leaf) else _COMPONENT
+
+
+def _is_typed(leaf: _ComponentLeaf) -> bool:
+    return len({key.component_type for key in leaf.components}) > 1
+
+
+def _has_typed_leaf(leaves: Sequence[_ComponentLeaf]) -> bool:
+    return any(_is_typed(leaf) for leaf in leaves)
 
 
 def _build_answer(plan: AggregatePlan) -> str:
@@ -628,7 +678,7 @@ def _build_answered(plan: AggregatePlan) -> str:
     grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
     return (
         f"SELECT {_GROUP} AS {GROUP_COLUMN}, {step}, "
-        f"{_build_combined(grouping.aggregate)} AS {ANSWER_COLUMN}, "
+        f"{_build_combined(grouping.aggregate, _build_counted_columns(plan))} AS {ANSWER_COLUMN}, "
         f"true AS {HELD_COLUMN}, count(*) AS {COUNT_COLUMN}, "
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
@@ -644,7 +694,21 @@ def _build_negative(grouping: AggregateGrouping) -> str:
     return f"sum(CASE WHEN {_VALUE} < 0 THEN {_VALUE} ELSE 0 END)"
 
 
-def _build_combined(aggregate: str) -> str:
+def _is_read_typed(plan: AggregatePlan) -> bool:
+    """Whether the cells of the formula itself name each component by its type and its
+    name, which they do where one leaf they read holds components of several types."""
+    return _has_typed_leaf(_list_read_leaves(plan, plan.aliases))
+
+
+def _build_counted_columns(plan: AggregatePlan) -> str:
+    """What names one component of a count. Two types can hold one name, so a formula
+    reading several types counts the type and the name together."""
+    if _is_read_typed(plan):
+        return f"{_COMPONENT_TYPE}, {_COMPONENT}"
+    return _COMPONENT
+
+
+def _build_combined(aggregate: str, counted: str) -> str:
     """What the caller's own aggregate makes of the components of one group, at one
     timestep. Only held cells reach here, so nothing scales by the weighting: the caller
     reduces over time itself."""
@@ -653,7 +717,7 @@ def _build_combined(aggregate: str) -> str:
             return f"sum({_VALUE})"
         case "count":
             # A component counts once however many of its timesteps hold a cell.
-            return f"count(DISTINCT {_COMPONENT})::DOUBLE"
+            return f"count(DISTINCT ({counted}))::DOUBLE"
         case "min":
             # numpy answers a NaN wherever it reads one; DuckDB orders a NaN above every
             # number, so its own min skips it and its max already answers it.
