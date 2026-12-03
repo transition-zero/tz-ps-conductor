@@ -7,7 +7,7 @@ from typing import Final
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import NetworkAlreadyExistsError, SavedStepOutputFilter
-from tz_ps_models import AuthoringStep, NetworkRef, SavedStepOutput
+from tz_ps_models import AuthoringStep, NetworkRef, ObjectKey, SavedStepOutput
 from tz_ps_testing.workflow_runs import RUN_PROJECT, get_finished_run
 from tz_ps_testing.workflow_steps import append_solve_result
 from tz_ps_workflow import Output, Var, Workflow, WorkflowRun
@@ -93,6 +93,13 @@ def _list_saves(run_id: str) -> list[SavedStepOutput]:
     )
 
 
+def _discard_the_network_of(run: WorkflowRun, step_key: str) -> None:
+    """What the end of a run deleted before this release."""
+    prefix = ObjectKey(f"workflow-run/{run.run_id}/{step_key}/recorded/value")
+    for key in list(get_object_store().iterate_keys_under(prefix)):
+        get_object_store().discard(key)
+
+
 def _expire_the_outputs(run_id: str) -> None:
     store = get_workflow_run_store()
     used_at = store.get(run_id).outputs_used_at
@@ -153,11 +160,24 @@ def test_a_save_of_an_output_that_holds_no_network_raises(tmp_path: Path) -> Non
         run.save_step_output("keep", as_new_network=_new_network())
 
 
-def test_a_save_of_an_output_the_run_did_not_keep_raises(tmp_path: Path) -> None:
+def test_a_save_of_the_output_of_a_step_that_is_not_a_solve_writes_a_version(
+    tmp_path: Path,
+) -> None:
     _save_one_bus()
     run = _run_solve(tmp_path)
 
-    with pytest.raises(StepOutputNotKeptError, match="only a solve"):
+    saved = run.save_step_output("load", as_new_network=_new_network())
+
+    assert saved.name == _SAVED
+
+
+def test_a_save_of_an_output_whose_network_is_gone_raises(tmp_path: Path) -> None:
+    """A run of a release before this one kept only the network of a solve once it ended."""
+    _save_one_bus()
+    run = _run_solve(tmp_path)
+    _discard_the_network_of(run, "load")
+
+    with pytest.raises(StepOutputNotKeptError, match="is gone"):
         run.save_step_output("load", as_new_network=_new_network())
 
 

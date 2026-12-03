@@ -10177,10 +10177,10 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The run kept no network of this step, because only a solve keeps one once
-            a run ends (`step-output-not-kept`); another network already holds the
-            name (`network-exists`); or this server cannot read the code the run
-            stored (`workflow-run-unreadable`).
+            The run kept no network of this step, because a run of an older release
+            kept the network of a solve alone once it ended (`step-output-not-kept`);
+            another network already holds the name (`network-exists`); or this server
+            cannot read the code the run stored (`workflow-run-unreadable`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}

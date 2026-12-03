@@ -261,7 +261,7 @@ def _network_not_solved(exc: Exception) -> str:
 def _build_output_not_kept_detail(exc: Exception) -> str:
     # ``str(exc)`` names an object store key, which is server layout, and tells a Python
     # caller to save an output; the request already names the run and the step.
-    return "the run kept no network of this step, so there is none to save"
+    return "the run kept no network of this step, so there is none to read"
 
 
 def _build_outputs_expired_detail(exc: Exception) -> str:
