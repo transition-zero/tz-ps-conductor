@@ -614,12 +614,34 @@ class TestTheFilesAReadOpens:
 
         assert dataset.list_files_holding({self._NORTH: 2}) == [held]
 
-    def test_a_row_no_read_counts_does_not_make_a_group_file_whole(
-        self, dataset: StoredSeries
+    @pytest.mark.parametrize(
+        "damaged_row",
+        [
+            pytest.param("('north', NULL::BIGINT, 99.0)", id="no index"),
+            pytest.param("('north', 1, NULL::DOUBLE)", id="no value"),
+            pytest.param("('north', 2, 99.0)", id="past its length"),
+        ],
+    )
+    def test_a_group_file_without_every_index_of_the_series_is_not_read_alone(
+        self, dataset: StoredSeries, damaged_row: str
     ) -> None:
-        damaged = self._write_group_file(
-            dataset, 1, "('north', 0, 1.0), ('north', NULL::BIGINT, 99.0)"
-        )
+        damaged = self._write_group_file(dataset, 1, f"('north', 0, 1.0), {damaged_row}")
         other = self._write_group_file(dataset, 0, "('north', 1, 3.0), ('west', 0, 5.0)")
 
         assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([damaged, other])
+
+    def test_a_group_file_outside_the_partition_folders_is_read(
+        self, dataset: StoredSeries
+    ) -> None:
+        """A file outside the hive layout names no partition, so a read cannot tell which
+        series it holds."""
+        flat = dataset.location / "group_0_of_2_0.parquet"
+        flat.parent.mkdir(parents=True, exist_ok=True)
+        with duckdb.connect() as connection:
+            connection.execute(
+                "COPY (SELECT 'Load' AS component_type, 'north' AS component_name, "
+                "'p_set' AS attribute, range AS timestep_index, 1.0 AS value FROM range(2)) "
+                f"TO '{flat.as_posix()}' (FORMAT parquet)"
+            )
+
+        assert dataset.list_files_holding({self._NORTH: 2}) == [flat]

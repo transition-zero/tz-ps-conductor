@@ -1586,8 +1586,8 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
         """A commit holds the partitions and the run values as blobs, so the query reads
-        them from one extraction of the partitions the plan names, and of the run values
-        only where the plan reads a measure."""
+        them from an extraction of the files that hold the series the plan names, and of
+        the run values only where the plan reads a measure."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)

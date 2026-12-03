@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import datetime
@@ -36,6 +37,7 @@ from tz_ps_datawarehouse import (
     build_warehouse,
     build_workflow_run_store,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -911,3 +913,42 @@ def build_solved_handover() -> Callable[..., SolvedFixture]:
     the bare module ``tests``.
     """
     return _build_solved_handover
+
+
+@pytest.fixture()
+def extracted(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Every entry the git backend extracts out of a commit from now on."""
+    names: list[str] = []
+    extract = _git.extract_blobs
+
+    def _record(root: Path, commit_sha: str, destinations: dict[str, Path]) -> None:
+        names.extend(destinations)
+        extract(root, commit_sha, destinations)
+
+    monkeypatch.setattr(_git, "extract_blobs", _record)
+    return names
+
+
+def _is_in_the_group_of(file: str, component_name: str) -> bool:
+    found = find_group_file(file)
+    return found is not None and found.group == calculate_group(component_name, found.count)
+
+
+@pytest.fixture()
+def corrupt_every_file_of_another_group(tmp_path: Path) -> Callable[[str, str], int]:
+    """Writes over each file of an attribute's partition that the component's group does not
+    name, and answers how many. Each file keeps its mtime, so the git mirror still holds the
+    version it published."""
+
+    def _corrupt(attribute: str, component_name: str) -> int:
+        corrupted = 0
+        for file in tmp_path.rglob(f"attribute={attribute}/*.parquet"):
+            if ".git" in file.parts or _is_in_the_group_of(file.name, component_name):
+                continue
+            held = file.stat()
+            file.write_bytes(b"not a parquet file")
+            os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
+            corrupted += 1
+        return corrupted
+
+    return _corrupt

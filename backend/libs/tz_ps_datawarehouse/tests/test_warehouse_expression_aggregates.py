@@ -8,8 +8,7 @@ over one version; here each backend is held to the same numbers.
 from __future__ import annotations
 
 import math
-import os
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -25,7 +24,6 @@ from tz_ps_datawarehouse import (
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
 from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -419,28 +417,15 @@ def _is_in_the_group_of(file: str, component_name: str) -> bool:
     return found is not None and found.group == calculate_group(component_name, found.count)
 
 
-def _corrupt_every_file_of_another_group(root: Path, component_name: str) -> int:
-    """Keeps each file's mtime, so the git mirror still holds the version it published."""
-    corrupted = 0
-    for file in root.rglob("attribute=p_set/*.parquet"):
-        if ".git" in file.parts or _is_in_the_group_of(file.name, component_name):
-            continue
-        held = file.stat()
-        file.write_bytes(b"not a parquet file")
-        os.utime(file, ns=(held.st_atime_ns, held.st_mtime_ns))
-        corrupted += 1
-    return corrupted
-
-
 def test_a_formula_over_one_component_opens_no_file_of_another_group(
     split_stored: NetworkWarehouse,
-    tmp_path: Path,
     writes_json_records: bool,
     keeps_every_version: bool,
+    corrupt_every_file_of_another_group: Callable[[str, str], int],
 ) -> None:
     if not writes_json_records or keeps_every_version:
         pytest.skip("only NON_VERSIONED reads a formula from files on disk")
-    corrupted = _corrupt_every_file_of_another_group(tmp_path, "north")
+    corrupted = corrupt_every_file_of_another_group("p_set", "north")
 
     answer = split_stored.read_expression_aggregate(
         KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
@@ -454,18 +439,11 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     split_stored: NetworkWarehouse,
     writes_json_records: bool,
     keeps_every_version: bool,
-    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
 ) -> None:
     if not (writes_json_records and keeps_every_version):
         pytest.skip("only the git backend extracts a version's files")
-    extracted: list[str] = []
-    extract = _git.extract_blobs
-
-    def _record(root: Path, commit_sha: str, destinations: dict[str, Path]) -> None:
-        extracted.extend(destinations)
-        extract(root, commit_sha, destinations)
-
-    monkeypatch.setattr(_git, "extract_blobs", _record)
+    extracted = request.getfixturevalue("extracted")
 
     answer = split_stored.read_expression_aggregate(
         KEY, _build_plan("sum(Load.p_set)", LONG, ("north",))
@@ -474,6 +452,20 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
     assert extracted
     assert all(_is_in_the_group_of(name, "north") for name in extracted)
+
+
+def test_the_network_writes_its_series_partition_as_two_files(
+    split_stored: NetworkWarehouse, tmp_path: Path, writes_json_records: bool
+) -> None:
+    """The split must happen, or the tests of a formula over a split partition pass over
+    one file."""
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+
+    found = [find_group_file(file.name) for file in tmp_path.rglob("attribute=p_set/*.parquet")]
+
+    assert found
+    assert {file.count for file in found if file is not None} == {2}
 
 
 def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(

@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 from shutil import copytree, rmtree
 from tempfile import TemporaryDirectory
-from typing import TYPE_CHECKING, Any, Generic, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, NamedTuple, Protocol, TypeVar
 from urllib.parse import unquote
 
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
@@ -500,28 +500,27 @@ class StoredSeries:
         partitions: Mapping[tuple[str, str], PartitionFiles],
         lengths: Mapping[SeriesIdentity, int],
     ) -> list[tuple[str, str]]:
-        """Each narrowed partition whose narrowed files, read from this directory, hold a
-        series ``lengths`` names in a row count other than its length. DuckDB reads only the
-        name column."""
+        """Each narrowed partition whose narrowed files, read from this directory, do not
+        hold each index from 0 to its length less one of a series ``lengths`` names."""
         narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
         checked = [identity for identity in lengths if build_partition_of(identity) in narrowed]
         if not checked:
             return []
         files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
-        held = self._read_row_counts(checked, files) if files else {}
+        held = self._read_held_indexes(checked, files) if files else {}
         short = {
             build_partition_of(identity)
             for identity in checked
-            if held.get(identity, 0) != lengths[identity]
+            if held.get(identity) != _HeldIndexes.build_whole(lengths[identity])
         }
         return sorted(short)
 
-    def _read_row_counts(
+    def _read_held_indexes(
         self, wanted: Sequence[SeriesIdentity], files: Sequence[Path]
-    ) -> dict[SeriesIdentity, int]:
+    ) -> dict[SeriesIdentity, _HeldIndexes]:
         with _open_connection(self.limits) as connection:
             _create_wanted_table(connection, wanted, _WANTED_FROM_THE_PREVIOUS_VERSION)
-            return _read_row_counts_of_wanted_series(connection, files)
+            return _read_held_indexes_of_wanted_series(connection, files)
 
     def build_path(self, relative: str) -> Path:
         return self.location / relative
@@ -549,19 +548,24 @@ def build_partition_files(
     for relative in relatives:
         by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
     return {
-        pair: PartitionFiles(
+        pair: _build_partition_files_of(
             files,
-            list_group_files_holding(
-                files,
-                [
-                    identity.component_name
-                    for identity in wanted
-                    if build_partition_of(identity) == pair
-                ],
-            ),
+            [
+                identity.component_name
+                for identity in wanted
+                if build_partition_of(identity) == pair
+            ],
         )
         for pair, files in by_pair.items()
     }
+
+
+def _build_partition_files_of(files: list[str], component_names: list[str]) -> PartitionFiles:
+    """Files that name no wanted series' partition, such as those outside the hive layout,
+    are all kept, because a read cannot tell which series they hold."""
+    if not component_names:
+        return PartitionFiles(files, files)
+    return PartitionFiles(files, list_group_files_holding(files, component_names))
 
 
 def list_files_to_read(
@@ -578,18 +582,34 @@ def build_partition_of(identity: SeriesIdentity) -> tuple[str, str]:
     return identity.component_type, identity.attribute
 
 
-def _read_row_counts_of_wanted_series(
+class _HeldIndexes(NamedTuple):
+    distinct: int
+    lowest: int
+    highest: int
+
+    @classmethod
+    def build_whole(cls, length: int) -> _HeldIndexes:
+        return cls(length, 0, length - 1)
+
+
+def _read_held_indexes_of_wanted_series(
     connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
-) -> dict[SeriesIdentity, int]:
+) -> dict[SeriesIdentity, _HeldIndexes]:
     identity = ", ".join(_IDENTITY_COLUMNS)
     found = connection.execute(
-        f"SELECT {identity}, count(*) "
+        f"SELECT {identity}, count(DISTINCT timestep_index), min(timestep_index), "
+        "max(timestep_index) "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
         f"SEMI JOIN {_WANTED_FROM_THE_PREVIOUS_VERSION} USING ({identity}) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL"
     ).fetchall()
-    return {SeriesIdentity(*(str(column) for column in row[:3])): int(row[3]) for row in found}
+    return {
+        SeriesIdentity(*(str(column) for column in row[:3])): _HeldIndexes(
+            *(int(number) for number in row[3:])
+        )
+        for row in found
+    }
 
 
 @contextmanager
