@@ -420,6 +420,74 @@ INNER_REDUCTION_FORMULAS = [
 value per component, ``over=components`` one per timestep, and neither one value for the
 whole version."""
 
+NO_COMPONENT_FORMULAS = [
+    "mean(0.5)",
+    "sum(2)",
+    "max(2 * 3)",
+    "sum(objective())",
+    "mean(objective() / 2)",
+    "sum(total_timestep_weight())",
+    "mean(where(1 > 2, 1))",
+    "sum(where(1 < 2, 3, 4))",
+]
+"""A formula that reads no component answers one anonymous row, as a formula of constants
+does."""
+
+
+@pytest.mark.parametrize("text", NO_COMPONENT_FORMULAS)
+def test_a_formula_that_reads_no_component_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+ONCE_CHARGED_FORMULAS = [
+    "mean(opex(Generator))",
+    "mean(opex(Generator) / 2)",
+    "mean(opex(Generator) * 2)",
+    "mean(-opex(Generator))",
+    "mean(opex(Generator) + Generator.marginal_cost)",
+    "mean(opex(Generator) - opex(Generator))",
+    "mean(abs(opex(Generator)))",
+    "mean(where(Generator.p > 0, opex(Generator)))",
+    "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
+    "mean(opex(Generator[carrier = 'gas']))",
+    "sum(mean(opex(Generator), over=time))",
+    "mean(opex(Generator) > 0)",
+]
+"""``opex`` charges each start-up and each shut-down once, whatever its timestep stands
+for, so a mean of it divides that part by the number of cells and the rest by the
+weighting."""
+
+
+@pytest.mark.parametrize("text", ONCE_CHARGED_FORMULAS)
+def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+NESTED_WHERE_FORMULAS = [
+    "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
+    "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p) * 2))",
+    "sum(where(Generator.p > 0, abs(where(Generator.p_nom > 0, Generator.p))))",
+    "mean(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
+    "max(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
+    "sum(where(Generator.p > 0, where(Generator.efficiency > 0, Generator.p), "
+    "where(Generator.efficiency > 0, Generator.p) * 2))",
+    "sum(where(Generator.p > 0, Generator.p + where(Generator.p_nom > 0, Generator.p)))",
+]
+"""A ``where`` with no otherwise value, written inside the value of another one, takes its
+cell away from the branch around it alone."""
+
+
+@pytest.mark.parametrize("text", NESTED_WHERE_FORMULAS)
+def test_a_where_inside_a_where_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 GENERIC_BUILT_IN_FORMULAS = [
     "sum(capacity_factor(Generator))",
     "mean(capacity_factor(Generator))",

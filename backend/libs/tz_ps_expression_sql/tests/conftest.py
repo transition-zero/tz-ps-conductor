@@ -63,6 +63,10 @@ FACTS = {
     "Carrier.co2_emissions": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.bus": AttributeFacts(AttributeKind.INPUT, False, "Bus"),
     "Bus.marginal_price": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.start_up": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.start_up_cost": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.shut_down": AttributeFacts(AttributeKind.RESULT, True),
+    "Generator.shut_down_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Link.p": AttributeFacts(AttributeKind.VARIABLE, True),
     "Link.p_nom": AttributeFacts(AttributeKind.VARIABLE, False),
 }
@@ -78,6 +82,12 @@ SERIES: dict[tuple[str, str, str], list[float]] = {
     ("Generator", "g0", "p_max_pu"): [1.0, 1.0, 0.5, 1.0],
     ("Generator", "g1", "p_max_pu"): [math.nan, math.nan, math.nan, math.nan],
     ("Generator", "g2", "p_max_pu"): [0.25, 0.5, 1.0, 1.0],
+    # A start-up and a shut-down are charged once, whatever their timestep stands for, so
+    # a mean of opex divides that part by the number of cells. g2 counts a start-up it
+    # holds no cost for, and holds a gap at the third timestep.
+    ("Generator", "g0", "start_up"): [1.0, 0.0, 0.0, 1.0],
+    ("Generator", "g2", "start_up"): [0.0, 1.0, math.nan, 0.0],
+    ("Generator", "g0", "shut_down"): [0.0, 1.0, 0.0, 0.0],
 }
 """Two components stand for the two ways a value that can vary over time is absent.
 
@@ -113,6 +123,9 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Generator", "g1", "marginal_cost"): 25.0,
     ("Generator", "g2", "marginal_cost"): 0.0,
     ("Generator", "g3", "marginal_cost"): 10.0,
+    ("Generator", "g0", "start_up_cost"): 10.0,
+    ("Generator", "g1", "start_up_cost"): 5.0,
+    ("Generator", "g0", "shut_down_cost"): 3.0,
     ("Carrier", "gas", "co2_emissions"): 0.4,
     ("Carrier", "coal", "co2_emissions"): 0.9,
     ("Carrier", "wind", "co2_emissions"): 0.0,

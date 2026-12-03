@@ -65,6 +65,15 @@ _WHERE = "where"
 
 _COUNT = "count"
 
+_MEAN = "mean"
+
+_OPEX = "opex"
+
+_ONCE_CHARGES = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
+"""Each event a version counts and what it charges for one. A start-up or a shut-down is
+charged once, however many hours its snapshot stands for, so the solve stores that part of
+``opex`` unweighted and a mean of ``opex`` divides it by the number of snapshots."""
+
 MEASURE_TOTAL = "measure_total"
 """The reduction a generic built-in reads a measure over the horizon with: it answers no
 value for a component that holds no number of the measure, where a sum of nothing is 0."""
@@ -124,6 +133,10 @@ class StoredLeaf:
     engine gives it. Another leaf of the same formula can match more or fewer."""
     is_measure: bool
     is_over_time: bool
+    is_optional: bool = False
+    """A leaf whose absent value reads 0 rather than taking the cell away. Only the
+    once-charged part of ``opex`` reads one, because a component that never starts up
+    charges nothing for starting up and still holds its other costs."""
     fallback: str | None = None
     """The given leaf a component with no stored series takes instead, at every timestep.
 
@@ -152,6 +165,8 @@ class GivenLeaf:
     components: tuple[str, ...]
     numbers: tuple[float | None, ...]
     """One per component of this leaf, None where the component holds no value."""
+    is_optional: bool = False
+    """As ``StoredLeaf.is_optional``: an absent value reads 0."""
     is_fallback: bool = False
     """Whether a stored leaf reads this leaf inside its own rows, rather than the
     statement reading it beside them. Two leaves of one role and the same numbers are one
@@ -194,6 +209,9 @@ class ReducedLeaf:
     has_time: bool
     weighting: tuple[float, ...]
     hours: int | None
+    once: str | None = None
+    """What each of its cells charges once, where a mean of them divides that part by the
+    number of cells instead of by the weighting."""
 
     @property
     def is_by_component(self) -> bool:
@@ -294,6 +312,8 @@ class AggregatePlan:
     """How many times each value counts the hours its timestep stands for: 0 a power, 1 an
     energy, None no time dimension. A sum scales a power by ``weighting`` and leaves an
     energy as it is."""
+    once: str | None = None
+    """As ``ReducedLeaf.once``, for the cells of the formula itself."""
 
 
 GROUPED_AGGREGATES = frozenset({"sum", "max", "min", "count"})
@@ -331,6 +351,17 @@ class _Built:
     conditions: tuple[str, ...] = ()
     """Each ``where`` condition inside this part of the formula, which leaves a cell of it
     out."""
+    once: str | None = None
+    """The part of this value a mean of it divides by the number of cells rather than by
+    the weighting, None where it holds no such part."""
+
+
+@dataclass(frozen=True)
+class _Charged:
+    """The once-charged part of a value, and the leaves it reads."""
+
+    sql: str
+    aliases: frozenset[str]
 
 
 @dataclass(frozen=True)
@@ -392,8 +423,15 @@ def _build_plan(
     reduction: str | None, value: Expression, root: Expression, facts: AggregateFacts
 ) -> AggregatePlan:
     axes = _MeasureAxes(facts)
-    found = _build_alignment(value, facts, axes, root)
-    walk = _Walk(facts, axes, found.component_type, list(found.components), found.has_components)
+    found = _build_alignment(value, facts, axes)
+    walk = _Walk(
+        facts,
+        axes,
+        found.component_type,
+        list(found.components),
+        found.has_components,
+        is_in_mean=reduction == _MEAN,
+    )
     built = walk.build(value)
     if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
@@ -423,6 +461,7 @@ def _build_plan(
         weighting=_read_weighting(facts, built.weighting),
         weighting_name=built.weighting,
         hours=built.hours,
+        once=built.once,
     )
 
 
@@ -463,12 +502,7 @@ class _MeasureAxes:
         return found
 
 
-def _build_alignment(
-    root: Expression,
-    facts: AggregateFacts,
-    axes: _MeasureAxes,
-    refused: Expression | None = None,
-) -> _Alignment:
+def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
     """The component type the answer's rows carry, and the components every reference
     matches, which is the axis the engine's alignment leaves: it keeps each operation to
     the components both its sides hold.
@@ -479,22 +513,13 @@ def _build_alignment(
     reads. Both are what this answers.
 
     A reference naming one component is left out, because the engine drops the component
-    dimension there and every component of the answer reads the same value.
+    dimension there and every component of the answer reads the same value. A formula that
+    reads no component at all answers one anonymous row, as a formula of constants does.
     """
     axis = _list_component_axes(root, facts, axes)
     if axis:
         return _Alignment(axis[0][0], _build_shared([names for _, names in axis]), True)
-    named = next(_iterate_read_types(root), None)
-    if named is None:
-        marked = refused if refused is not None else root
-        raise _RefusedError(
-            UnsupportedPart(
-                "a formula that reads no component answers without reading storage",
-                marked.position,
-                marked.end,
-            )
-        )
-    return _Alignment(named, [], False)
+    return _Alignment(next(_iterate_read_types(root), ""), [], False)
 
 
 def _list_component_axes(
@@ -601,6 +626,7 @@ def _build_chosen_where(condition: _Built, chosen: _Built, held: tuple[str, ...]
         has_time=chosen.has_time or condition.has_time,
         aliases=condition.aliases | chosen.aliases,
         conditions=_build_joined_conditions(held, chosen.conditions),
+        once=chosen.once,
     )
 
 
@@ -618,6 +644,7 @@ def _build_either_where(condition: _Built, chosen: _Built, otherwise: _Built) ->
         conditions=_build_joined_conditions(
             condition.conditions, chosen.conditions, otherwise.conditions
         ),
+        once=_build_either_once(condition, chosen, otherwise),
     )
 
 
@@ -647,6 +674,7 @@ class _Walk:
     component_type: str
     components: list[str]
     has_components: bool
+    is_in_mean: bool = False
     stored: list[StoredLeaf] = field(default_factory=list)
     given: list[GivenLeaf] = field(default_factory=list)
     by_timestep: list[TimestepLeaf] = field(default_factory=list)
@@ -661,7 +689,8 @@ class _Walk:
                 return _Built(self._encode_number(value), None, None, has_time=False)
             case Negation(operand=operand):
                 built = self.build(operand)
-                return _build_with_sql(built, f"-({built.sql})")
+                once = None if built.once is None else f"-({built.once})"
+                return replace(_build_with_sql(built, f"-({built.sql})"), once=once)
             case Operation():
                 return self._build_operation(node)
             case Quantity():
@@ -678,13 +707,17 @@ class _Walk:
         conditions = _build_joined_conditions(left.conditions, right.conditions)
         if node.operator is Operator.DIVIDE:
             self._add_divisor(right.sql, aliases, conditions, node)
+        hours = calculate_hours(node.operator, left.hours, right.hours)
         return _Built(
             f"({left.sql} {node.operator.value} {right.sql})",
-            calculate_hours(node.operator, left.hours, right.hours),
+            hours,
             _build_combined_weighting(left.weighting, right.weighting),
             has_time=left.has_time or right.has_time,
             aliases=aliases,
             conditions=conditions,
+            once=_build_combined_once(node.operator, left, right)
+            if hours == _ENERGY_HOURS
+            else None,
         )
 
     def _add_divisor(
@@ -750,7 +783,8 @@ class _Walk:
             return self._build_given_number(self._calculate_total_timestep_weight(), node)
         if node.function == _ABSOLUTE:
             built = self.build(node.arguments[0])
-            return _build_with_sql(built, f"abs({built.sql})")
+            once = None if built.once is None else f"(sign({built.sql}) * {built.once})"
+            return replace(_build_with_sql(built, f"abs({built.sql})"), once=once)
         if node.function == _WHERE:
             return self._build_where(node)
         if node.function in INNER_REDUCTIONS:
@@ -766,17 +800,34 @@ class _Walk:
         alone, so they travel with it and not with the formula around it."""
         value = node.arguments[0]
         inner = _build_alignment(value, self.facts, self.axes)
-        built, conditions = self._build_inside(value, inner)
+        built, conditions = self._build_inside(value, inner, node)
         self._validate_reduced_sum(node, built)
+        self._validate_reduced_once(node, built)
         reduction = _Reduction(
             node.function,
             node.over,
             _build_counted(value, built.sql),
             (*conditions, *_build_counting_conditions(node, value, built.sql)),
         )
-        return self._add_reduced(reduction, inner, built)
+        return self._add_reduced(reduction, inner, built, built.once)
 
-    def _add_reduced(self, reduction: _Reduction, inner: _Alignment, built: _Built) -> _Built:
+    def _validate_reduced_once(self, node: Call, built: _Built) -> None:
+        """Only the mean that collapses the time axis reads a once-charged part. Any other
+        reduction would have to answer one of its own for the cells around it."""
+        if built.once is None or _is_collapsing_mean(node):
+            return
+        raise _RefusedError(
+            UnsupportedPart(
+                f"a {node.function} of {_OPEX}, which charges a start-up once, inside a "
+                "mean, which one aggregate does not do yet",
+                node.position,
+                node.end,
+            )
+        )
+
+    def _add_reduced(
+        self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
+    ) -> _Built:
         leaf = ReducedLeaf(
             alias=f"reduced_{len(self.reduced)}",
             reduction=reduction.name,
@@ -789,6 +840,7 @@ class _Walk:
             has_time=built.has_time,
             weighting=_read_weighting(self.facts, built.weighting),
             hours=built.hours,
+            once=once,
         )
         alias = _add_once(self.reduced, leaf)
         if reduction.over == COMPONENTS:
@@ -801,19 +853,24 @@ class _Walk:
             )
         return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
 
-    def _build_inside(self, value: Expression, inner: _Alignment) -> tuple[_Built, tuple[str, ...]]:
+    def _build_inside(
+        self, value: Expression, inner: _Alignment, node: Call | None = None
+    ) -> tuple[_Built, tuple[str, ...]]:
         """``value`` built over ``inner``'s own component axis, with the conditions it
         states. The leaves stay in the plan's one list, so two reductions that read the
         same value read one leaf."""
         held = self.component_type, self.components, self.has_components, self.conditions
+        was_in_mean = self.is_in_mean
         self.component_type = inner.component_type
         self.components = inner.components
         self.has_components = inner.has_components
         self.conditions = []
+        self.is_in_mean = was_in_mean or (node is not None and _is_collapsing_mean(node))
         try:
             return self.build(value), tuple(self.conditions)
         finally:
             self.component_type, self.components, self.has_components, self.conditions = held
+            self.is_in_mean = was_in_mean
 
     def _validate_reduced_sum(self, node: Call, built: _Built) -> None:
         if node.function == "sum" and node.over != COMPONENTS and built.hours not in _SUM_HOURS:
@@ -909,7 +966,7 @@ class _Walk:
         """A zero divisor leaves the cell out, where a quotient in the language refuses
         the formula."""
         held = f"({divisor.sql}) <> 0"
-        self.conditions.append(held)
+        self._add_condition(held)
         return _Built(
             f"({dividend.sql} / nullif({divisor.sql}, 0))",
             None,
@@ -954,7 +1011,7 @@ class _Walk:
         condition = self.build(node.arguments[0])
         held = _build_joined_conditions((condition.sql,), condition.conditions)
         if len(node.arguments) == _WHERE_ARGUMENTS:
-            self.conditions.append(condition.sql)
+            self._add_condition(condition.sql)
             chosen = self._build_branch(node.arguments[1], condition.aliases, held)
             return _build_chosen_where(condition, chosen, held)
         chosen = self._build_branch(node.arguments[1], condition.aliases, held)
@@ -965,6 +1022,16 @@ class _Walk:
         )
         self._validate_branches_read_alike(condition, chosen, otherwise, node)
         return _build_either_where(condition, chosen, otherwise)
+
+    def _add_condition(self, sql: str) -> None:
+        """A condition that leaves a cell out of the whole formula. Inside the value of an
+        enclosing ``where`` it leaves out only the cells that branch answers, so the cells
+        the other branch answers keep their value."""
+        held = tuple(condition for force in self.in_force for condition in force.conditions)
+        if not held:
+            self.conditions.append(sql)
+            return
+        self.conditions.append(f"(NOT ({' AND '.join(held)}) OR {sql})")
 
     def _build_branch(
         self, node: Expression, aliases: frozenset[str], held: tuple[str, ...]
@@ -1011,7 +1078,65 @@ class _Walk:
                 is_over_time=measure.is_over_time,
             )
         )
-        return self._build_measure_cell(measure, alias)
+        built = self._build_measure_cell(measure, alias)
+        if measure.name != _OPEX or not self.is_in_mean:
+            return built
+        charged = self._build_once_charges(component_type, names)
+        if charged is None:
+            return built
+        return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
+
+    def _build_once_charges(self, component_type: str, names: tuple[str, ...]) -> _Charged | None:
+        """What each cell of ``opex`` charges once: each event the version counts, times
+        what it charges for one. None where the type declares no such pair."""
+        built = [self._build_once_charge(component_type, charge, names) for charge in _ONCE_CHARGES]
+        held = [part for part in built if part is not None]
+        if not held:
+            return None
+        return _Charged(
+            f"({' + '.join(part.sql for part in held)})",
+            frozenset().union(*(part.aliases for part in held)),
+        )
+
+    def _build_once_charge(
+        self, component_type: str, charge: tuple[str, str], names: tuple[str, ...]
+    ) -> _Charged | None:
+        if any(self.facts.find_attribute(component_type, held) is None for held in charge):
+            return None
+        event, cost = (self._add_optional(component_type, held, names) for held in charge)
+        return _Charged(f"({event.sql} * {cost.sql})", event.aliases | cost.aliases)
+
+    def _add_optional(
+        self, component_type: str, attribute: str, names: tuple[str, ...]
+    ) -> _Charged:
+        """A value that reads 0 where the version holds none, rather than taking the cell
+        away: a component that never starts up still holds its other costs."""
+        facts = self.facts.find_attribute(component_type, attribute)
+        assert facts is not None, "the caller has read the declaration"
+        numbers = self._read_given_numbers(component_type, attribute, names)
+        if not facts.is_over_time:
+            leaf = GivenLeaf(f"given_{len(self.given)}", names, numbers, is_optional=True)
+            alias = _add_once(self.given, leaf)
+            return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias}))
+        fallback = _add_once(
+            self.given,
+            GivenLeaf(
+                f"fallback_{len(self.given)}", names, numbers, is_optional=True, is_fallback=True
+            ),
+        )
+        alias = self._add_stored(
+            StoredLeaf(
+                self._build_stored_alias(),
+                component_type,
+                attribute,
+                names,
+                is_measure=False,
+                is_over_time=True,
+                is_optional=True,
+                fallback=fallback,
+            )
+        )
+        return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias, fallback}))
 
     def _read_measure_axis(
         self, measure: Measure, selection: Selection | None, node: Call
@@ -1030,6 +1155,15 @@ class _Walk:
         """A measure of one named component answers without the component dimension, so
         every component of the answer reads the same number. A name no component holds
         makes every cell a gap."""
+        if measure.name == _OPEX and self.is_in_mean:
+            raise _RefusedError(
+                UnsupportedPart(
+                    f"a mean of {_OPEX} of one named component, which charges a start-up "
+                    f"once, which one aggregate does not do yet",
+                    node.position,
+                    node.end,
+                )
+            )
         cells = self.facts.read_measure(measure, selection)
         if len(cells.values) != 1:
             return self._build_given_number(None, node)
@@ -1175,6 +1309,37 @@ def _build_joined_conditions(*parts: Sequence[str]) -> tuple[str, ...]:
     return tuple(dict.fromkeys(held for part in parts for held in part))
 
 
+def _read_once(built: _Built) -> str:
+    """A value with no once-charged part charges nothing once."""
+    return "0.0" if built.once is None else built.once
+
+
+def _build_combined_once(operator: Operator, left: _Built, right: _Built) -> str | None:
+    """The once-charged part of an operation that counts the hours once. It follows the
+    value, so a sum keeps it and a product or a quotient scales it by the other side."""
+    if left.once is None and right.once is None:
+        return None
+    match operator:
+        case Operator.ADD:
+            return f"({_read_once(left)} + {_read_once(right)})"
+        case Operator.SUBTRACT:
+            return f"({_read_once(left)} - {_read_once(right)})"
+        case Operator.MULTIPLY if right.once is None:
+            return f"({left.once} * {right.sql})"
+        case Operator.MULTIPLY if left.once is None:
+            return f"({left.sql} * {right.once})"
+        case Operator.DIVIDE if right.once is None:
+            divisor = right.sql
+            return f"(CASE WHEN {divisor} = 0 THEN 0.0 ELSE {left.once} / {divisor} END)"
+    return None
+
+
+def _build_either_once(condition: _Built, chosen: _Built, otherwise: _Built) -> str | None:
+    if chosen.once is None and otherwise.once is None:
+        return None
+    return f"(CASE WHEN {condition.sql} THEN {_read_once(chosen)} ELSE {_read_once(otherwise)} END)"
+
+
 def _build_combined_weighting(left: str | None, right: str | None) -> str | None:
     """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
     does. The engine applies this rule to its weighting objects; a plan carries the name,
@@ -1190,6 +1355,12 @@ def _calculate_generic(dividend: float | None, divisor: float | None) -> float |
     if dividend is None or divisor is None or divisor == 0:
         return None
     return dividend / divisor
+
+
+def _is_collapsing_mean(node: Call) -> bool:
+    """A mean that removes the time axis, which is the one reduction that reads a
+    once-charged part."""
+    return node.function == _MEAN and node.over != COMPONENTS
 
 
 def _build_measure_call(name: str, selection: Selection | None, node: Call) -> Call:

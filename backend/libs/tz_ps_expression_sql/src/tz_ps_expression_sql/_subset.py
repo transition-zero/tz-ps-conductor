@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tz_ps_expressions import (
+    COMPONENTS,
     Call,
     Comparison,
     Condition,
@@ -46,9 +47,10 @@ _COUNTING = frozenset({_MEAN, "count"})
 is how a share of hours is written."""
 
 _OPEX = "opex"
-"""A mean of opex charges each start-up and shut-down once, however many hours its
-snapshot stands for, so the engine divides that part of the value by the number of
-snapshots instead of by the weighting. One aggregate does not carry that part."""
+"""A start-up and a shut-down are charged once, however many hours their snapshot stands
+for, so a mean of opex divides that part of the value by the number of snapshots instead
+of by the weighting. A mean over the components keeps the time axis, and the cells it
+leaves would each have to carry that part of their own."""
 
 _NOT_YET = "which one aggregate does not do yet"
 
@@ -115,14 +117,14 @@ def find_unsupported_value_part(
 
 
 def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
-    """A mean of ``opex`` divides the start-up and shut-down part by the snapshot count and
-    the rest by the weighting, which one aggregate does not carry.
+    """A mean over the components leaves one value per timestep, and each of those would
+    have to carry a start-up and shut-down part of its own.
 
     Only the value a mean reads carries that part. A condition answers 1 or 0, and a
     ``where`` reads its condition for which cells to keep and nothing else, so ``opex``
     inside either one reaches the mean as neither a cost nor a count.
     """
-    if root.function != _MEAN:
+    if root.function != _MEAN or root.over != COMPONENTS:
         return None
     return _find_once_charged_value(root.arguments[0])
 
@@ -144,7 +146,10 @@ def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
 
 def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
     if node.function == _OPEX:
-        return _build_part(f"a mean of {_OPEX}, which charges a start-up once, {_NOT_YET}", node)
+        return _build_part(
+            f"a mean over the components of {_OPEX}, which charges a start-up once, {_NOT_YET}",
+            node,
+        )
     read = node.arguments[1:_WHERE_ARGUMENTS] if node.function == _WHERE else node.arguments
     return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
 
@@ -246,29 +251,7 @@ def _find_unsupported_where(node: Call, framework: Framework) -> UnsupportedPart
     refusal = _find_unsupported_condition(condition, framework)
     for value in node.arguments[1:]:
         refusal = refusal or _find_unsupported_operand(value, framework)
-    if refusal is not None or len(node.arguments) == _WHERE_ARGUMENTS:
-        return refusal
-    return next(
-        (found for found in map(_find_nested_where, node.arguments[1:]) if found is not None), None
-    )
-
-
-def _find_nested_where(node: Expression) -> UnsupportedPart | None:
-    """A ``where`` with no otherwise value takes its cell away from the whole formula,
-    which is wrong inside a branch the formula still answers a value for."""
-    match node:
-        case Negation(operand=operand):
-            return _find_nested_where(operand)
-        case Operation():
-            return _find_nested_where(node.left) or _find_nested_where(node.right)
-        case Call() if node.function == _WHERE:
-            return _build_part(f"a where inside the values of another where, {_NOT_YET}", node)
-        case Call(arguments=arguments):
-            return next(
-                (found for found in map(_find_nested_where, arguments) if found is not None), None
-            )
-        case _:
-            return None
+    return refusal
 
 
 def _find_unsupported_condition(node: Condition, framework: Framework) -> UnsupportedPart | None:

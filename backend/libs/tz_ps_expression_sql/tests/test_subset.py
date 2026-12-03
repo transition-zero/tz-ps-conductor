@@ -51,6 +51,13 @@ COMPILED = [
     "mean(capacity_factor(Generator[carrier = 'wind']))",
     "sum(capacity_factor(Generator['g0']))",
     "sum(capacity_factor())",
+    "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
+    "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+    "mean(opex(Generator))",
+    "mean(opex(Generator) / 2)",
+    "mean(where(Generator.p > 0, opex(Generator)))",
+    "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
+    "sum(mean(opex(Generator), over=time))",
 ]
 
 REFUSED = [
@@ -61,19 +68,9 @@ REFUSED = [
     ("objective()", "answers one number only"),
     ("count(Generator.p > 0)", "answers one number only"),
     ("sum(curtailment())", "curtailment with no selection reads 2 component types"),
-    ("mean(opex(Generator))", "a mean of opex, which charges a start-up once"),
-    ("mean(opex(Generator) / 2)", "a mean of opex, which charges a start-up once"),
     (
-        "mean(where(Generator.p > 0, opex(Generator)))",
-        "a mean of opex, which charges a start-up once",
-    ),
-    (
-        "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)",
-        "a mean of opex, which charges a start-up once",
-    ),
-    (
-        "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
-        "a where inside the values of another where",
+        "sum(mean(opex(Generator), over=components))",
+        "a mean over the components of opex, which charges a start-up once",
     ),
     (
         "sum(where(Generator.p and Generator.p_nom, Generator.p))",
@@ -97,7 +94,7 @@ def test_a_formula_outside_the_subset_names_what_stops_it(text: str, reason: str
 
 
 def test_the_refused_part_is_located_in_the_formula() -> None:
-    text = "mean(opex(Generator) / 2)"
+    text = "sum(mean(opex(Generator), over=components))"
 
     found = find_unsupported_part(parse_derived_value(text), FRAMEWORK)
 

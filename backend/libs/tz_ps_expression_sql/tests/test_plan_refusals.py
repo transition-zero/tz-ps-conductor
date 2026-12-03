@@ -10,7 +10,16 @@ from tz_ps_expression_sql import AggregatePlan, UnsupportedPart
 BuildPlan = Callable[[str], "AggregatePlan | UnsupportedPart"]
 
 REFUSED = [
-    pytest.param("sum(2)", "reads no component", id="no-component"),
+    pytest.param(
+        "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))",
+        "a where whose two values read different stored values",
+        id="branches-read-differently",
+    ),
+    pytest.param(
+        "mean(opex(Generator['g0']))",
+        "a mean of opex of one named component",
+        id="once-charged-one-name",
+    ),
 ]
 
 

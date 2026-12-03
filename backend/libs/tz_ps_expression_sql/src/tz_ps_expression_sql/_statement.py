@@ -66,6 +66,8 @@ _CELLS = "cells"
 _WEIGHTS = "weights"
 
 _AXIS = "timesteps"
+
+_ONCE = "once_charged"
 """The time axis every leaf and every weighting is indexed by."""
 
 _COMPONENTS = "components"
@@ -291,6 +293,8 @@ def _build_reduced_cells(
     stands for, as the engine counts one."""
     weight = _WEIGHT if leaf.has_time and not leaf.is_by_timestep else "1.0"
     columns = [f"({leaf.sql}) AS {_VALUE}", f"{weight} AS {_WEIGHT}"]
+    if leaf.once is not None:
+        columns.append(f"({leaf.once}) AS {_ONCE}")
     if leaf.is_by_component:
         columns.insert(0, _COMPONENT)
     elif leaf.is_by_timestep:
@@ -313,7 +317,7 @@ def _build_reduced_rows(leaf: ReducedLeaf, components: str) -> str:
     """The time axis leads a reduction over the components, rather than the weighting,
     because both the weighting and the cells carry a ``weight`` column."""
     hours = None if leaf.is_by_timestep else leaf.hours
-    value = f"{_build_reduction(leaf.reduction, hours)} AS value"
+    value = f"{_build_reduction(leaf.reduction, hours, leaf.once)} AS value"
     held = f"HAVING {_build_held(leaf.reduction)}"
     if leaf.is_by_component:
         source = f"{components} LEFT JOIN {leaf.alias}_cells USING ({_COMPONENT})"
@@ -328,6 +332,8 @@ def _build_cells(plan: AggregatePlan) -> str:
     """One row per held cell. Every join is an inner join, so a cell survives only where
     every value it reads is held, which is how the engine marks a gap."""
     columns = [f"({plan.sql}) AS {_VALUE}", f"{_WEIGHT if plan.has_time else '1.0'} AS {_WEIGHT}"]
+    if plan.once is not None:
+        columns.append(f"({plan.once}) AS {_ONCE}")
     if plan.grouping is not None:
         columns.insert(0, _GROUP)
         if plan.has_time:
@@ -468,9 +474,15 @@ def _build_shared_subquery(leaf: _SharedLeaf) -> str:
 
 
 def _list_leaves_widest_first(leaves: Sequence[_ComponentLeaf]) -> list[_ComponentLeaf]:
-    return [leaf for leaf in leaves if _is_over_time(leaf)] + [
-        leaf for leaf in leaves if not _is_over_time(leaf)
-    ]
+    """An optional leaf never leads, because it adds no row of its own: the rows it keeps
+    are the rows the leaves before it hold."""
+    required = [leaf for leaf in leaves if not _is_optional(leaf)]
+    optional = [leaf for leaf in leaves if _is_optional(leaf)]
+    return (
+        [leaf for leaf in required if _is_over_time(leaf)]
+        + [leaf for leaf in required if not _is_over_time(leaf)]
+        + optional
+    )
 
 
 def _is_over_time(leaf: _ComponentLeaf) -> bool:
@@ -482,10 +494,17 @@ def _has_time(leaves: Sequence[_ComponentLeaf]) -> bool:
 
 
 def _build_leaf_join(leaf: _ComponentLeaf) -> str:
+    """An optional leaf joins on the left, so a component the version holds no value for
+    keeps its cell and reads 0 there."""
+    joiner = "LEFT JOIN" if _is_optional(leaf) else "JOIN"
     return (
-        f"JOIN {_build_leaf_subquery(leaf)} AS {leaf.alias}_held "
+        f"{joiner} {_build_leaf_subquery(leaf)} AS {leaf.alias}_held "
         f"USING ({_build_leaf_columns(leaf)})"
     )
+
+
+def _is_optional(leaf: _ComponentLeaf) -> bool:
+    return isinstance(leaf, StoredLeaf | GivenLeaf) and leaf.is_optional
 
 
 def _build_leaf_subquery(leaf: _ComponentLeaf) -> str:
@@ -562,7 +581,7 @@ def _build_answered(plan: AggregatePlan) -> str:
     if plan.grouping is None:
         return (
             f"SELECT NULL::INTEGER AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
-            f"{_build_reduction(plan.reduction, plan.hours)} AS {ANSWER_COLUMN}, "
+            f"{_build_reduction(plan.reduction, plan.hours, plan.once)} AS {ANSWER_COLUMN}, "
             f"{_build_held(plan.reduction)} AS {HELD_COLUMN}, "
             f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
@@ -606,16 +625,25 @@ def _build_combined(aggregate: str) -> str:
             return f"{aggregate}({_VALUE})"
 
 
-def _build_reduction(reduction: str | None, hours: int | None) -> str:
+def _build_reduction(reduction: str | None, hours: int | None, once: str | None = None) -> str:
     """A sum scales a power by its timestep's weighting and leaves an energy as it is. A
     mean divides that sum by the weight of every cell it counted, as the engine does, and
-    a count answers that weight itself."""
+    a count answers that weight itself.
+
+    A once-charged part is charged whatever its timestep stands for, so a mean divides
+    that part by the number of cells and the rest by the weight.
+    """
     scaled = f"{_VALUE} * {_WEIGHT}" if hours == 0 else _VALUE
     if reduction == MEASURE_TOTAL:
         return f"sum({scaled})"
     match reduction:
         case "sum":
             return f"coalesce(sum({scaled}), 0.0)"
+        case "mean" if once is not None:
+            return (
+                f"(sum({scaled}) - sum({_ONCE})) / nullif(sum({_WEIGHT}), 0) "
+                f"+ sum({_ONCE}) / nullif(count(*), 0)"
+            )
         case "mean":
             return f"sum({scaled}) / nullif(sum({_WEIGHT}), 0)"
         case "count":
