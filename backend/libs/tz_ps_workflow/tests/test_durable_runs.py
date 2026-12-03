@@ -783,7 +783,7 @@ def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the
         ended.result()
 
 
-def test_a_clean_stop_leaves_no_beat_so_the_next_process_takes_its_runs_at_once() -> None:
+def test_a_clean_stop_leaves_no_beat() -> None:
     """Decision 5 of #1439: a deploy does not hold a run for the take-over limit."""
     # Arrange
     get_runner()
@@ -804,8 +804,10 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     # Arrange
     get_runner()
     heartbeats = get_persistence().heartbeat_store
+    refused: list[str] = []
 
     def refuse(executor_id: str) -> None:
+        refused.append(executor_id)
         raise RuntimeError("database is locked")
 
     monkeypatch.setattr(heartbeats, "discard_beat", refuse)
@@ -814,4 +816,5 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     stop_runner()
 
     # Assert
+    assert refused != []
     assert heartbeats.list_live_executor_ids(since=0.0) != []
