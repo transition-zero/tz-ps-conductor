@@ -113,9 +113,13 @@ const chip = (row: string) =>
 const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
 
 const card = () =>
-	screen
-		.getByText("Click to open")
-		.closest<HTMLElement>("[data-slot=series-card]");
+	document.querySelector<HTMLElement>("[data-slot=series-card]");
+const findCard = () =>
+	waitFor(() => {
+		const found = card();
+		expect(found).not.toBeNull();
+		return found as HTMLElement;
+	});
 
 test("a chip hovered for 350 ms opens a card with its name, figures and chart, and reads the series once", async () => {
 	// Arrange
@@ -126,23 +130,23 @@ test("a chip hovered for 350 ms opens a card with its name, figures and chart, a
 	// Act
 	await user.hover(chip("Z2 wind"));
 	await pass(200);
-	const early = screen.queryByText("Click to open");
+	const early = card();
 	await pass(200);
 
 	// Assert
 	expect(early).toBeNull();
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	expect(within(shown).getByText("Z2 wind")).toBeVisible();
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	await within(shown).findByText("Mean");
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		"0.5",
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"0.8",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/^0\.2 – 0\.8$/,
 	);
 	expect(
 		within(shown).getByRole("img", { name: /p_max_pu of Z2 wind/ }),
@@ -164,7 +168,7 @@ test("in Full view, the card opens inside it", async () => {
 	await pass(350);
 
 	// Assert
-	expect(full).toContainElement(await screen.findByText("Click to open"));
+	expect(full).toContainElement(await findCard());
 });
 
 test("no read is sent before the card opens", async () => {
@@ -181,7 +185,7 @@ test("no read is sent before the card opens", async () => {
 
 	// Assert
 	expect(reads).toHaveLength(0);
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("keyboard focus opens the card, and Escape closes it", async () => {
@@ -194,11 +198,11 @@ test("keyboard focus opens the card, and Escape closes it", async () => {
 	await user.tab();
 	act(() => chip("Z2 wind").focus());
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("leaving the chip closes the card", async () => {
@@ -208,14 +212,14 @@ test("leaving the chip closes the card", async () => {
 	await open();
 	await user.hover(chip("Z2 wind"));
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 
 	// Act
 	await user.unhover(chip("Z2 wind"));
 	await pass(2000);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 test("while the series reads, the card shows what it knows and skeletons for the rest", async () => {
@@ -236,7 +240,7 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	// Act
 	await user.hover(chip("Z2 wind"));
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 
 	// Assert
 	const shown = card();
@@ -245,7 +249,7 @@ test("while the series reads, the card shows what it knows and skeletons for the
 	const busy = shown.closest("[aria-busy]");
 	expect(busy).toHaveAttribute("aria-busy", "true");
 	expect(within(shown).getByText("Z2 wind")).toBeVisible();
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	expect(within(shown).queryByRole("img")).toBeNull();
 	const blocks = shown.querySelectorAll('[data-slot="skeleton"]');
 	expect(blocks).toHaveLength(3);
@@ -277,7 +281,7 @@ test("opening the panel of a chip that was hovered sends no second read", async 
 	await within(panel).findByRole("grid", { name: "Values of p_max_pu" });
 	expect(reads).toHaveLength(1);
 	await pass(1000);
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("a series only the draft holds shows the draft's figures on its card and reads nothing", async () => {
@@ -301,15 +305,15 @@ test("a series only the draft holds shows the draft's figures on its card and re
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		"0.5",
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"0.75",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/– 0\.75$/,
 	);
 	expect(reads).toHaveLength(0);
 });
@@ -335,11 +339,11 @@ test("a series only the draft holds, on another version, says so on its card wit
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
-	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
+	expect(within(shown).queryByText(/steps/)).toBeNull();
 	expect(
 		within(shown).getByText(
 			"Your draft holds this series on another version. Move your changes to the latest version to see it.",
@@ -359,7 +363,7 @@ test("the card names the unit once, in its line under the name, not again on the
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card();
 	expect(shown).not.toBeNull();
 	if (shown === null) return;
@@ -548,24 +552,24 @@ test("arrowing onto a series cell previews it, and moving on or Escape closes th
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	await waitFor(() => expect(reads).toHaveLength(1));
 
 	// Act
 	await user.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 
 	// Act
 	await user.keyboard("{ArrowLeft}{ArrowRight}");
 	await pass(350);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{ArrowLeft}");
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("Enter on an empty series-capable cell still edits it", async () => {
@@ -793,11 +797,11 @@ test("a draft's edit made on another time axis is left out of the card's figures
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
-	await within(shown).findByText("Peak");
+	await within(shown).findByText("Range");
 	expect(
-		await within(shown).findByText("0.8", { selector: "dd" }),
+		await within(shown).findByText(/– 0\.8$/, { selector: "dd" }),
 	).toBeVisible();
 });
 
@@ -817,13 +821,13 @@ test("a series only the draft holds as typed cells shows the same figures the pa
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
 	expect(within(shown).getByText("Mean").nextElementSibling).toHaveTextContent(
 		/^0\.833$/,
 	);
-	expect(within(shown).getByText("Peak").nextElementSibling).toHaveTextContent(
-		"1",
+	expect(within(shown).getByText("Range").nextElementSibling).toHaveTextContent(
+		/– 1$/,
 	);
 });
 
@@ -1226,7 +1230,24 @@ test("the card does not open when focus returns to the cell from the closed pane
 
 	// Assert
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
+});
+
+test("the card's title opens the series, as the chip does, and closes the card", async () => {
+	// Arrange
+	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+	countReads([0.2, "NaN", 0.8]);
+	await open();
+	await user.hover(chip("Z2 wind"));
+	await pass(350);
+	const shown = await findCard();
+
+	// Act
+	await user.click(within(shown).getByRole("button", { name: "Z2 wind" }));
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Z2 wind" })).toBeVisible();
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 test("an Add series the draft's version refuses says so and writes nothing", async () => {
@@ -1315,7 +1336,7 @@ test("a Tab out of the grid does not leave the card ready to open when focus ret
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("Escape before the card opens cancels it", async () => {
@@ -1332,7 +1353,7 @@ test("Escape before the card opens cancels it", async () => {
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 	expect(reads).toHaveLength(0);
 });
 
@@ -1448,7 +1469,7 @@ test("focus returned to the cell right after a navigation key's release does not
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
+	expect(card()).toBeNull();
 });
 
 test("leaving the chip cancels a keyboard preview that was still pending", async () => {
@@ -1459,7 +1480,7 @@ test("leaving the chip cancels a keyboard preview that was still pending", async
 	await user.click(cell("Z2 wind", "p_nom"));
 	await user.hover(chip("Z2 wind"));
 	await pass(400);
-	await screen.findByText("Click to open");
+	await findCard();
 	await user.keyboard("{ArrowRight}");
 
 	// Act
@@ -1467,7 +1488,7 @@ test("leaving the chip cancels a keyboard preview that was still pending", async
 	await pass(3000);
 
 	// Assert
-	await waitFor(() => expect(screen.queryByText("Click to open")).toBeNull());
+	await waitFor(() => expect(card()).toBeNull());
 });
 
 async function typeInto(
@@ -1614,33 +1635,7 @@ test("Escape on the chip itself cancels the preview its focus began", async () =
 	await pass(1000);
 
 	// Assert
-	expect(screen.queryByText("Click to open")).toBeNull();
-});
-
-test("a one-step series reads '1 step' on its card", async () => {
-	// Arrange
-	const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
-	arrange({
-		fields: { generators: FIELDS },
-		rows: { generators: GENERATORS },
-		series: { generators: { p_max_pu: { "Z2 wind": 1 } } },
-		timesteps: [LABELS[0] as string],
-	});
-	server.use(
-		getGetNetworkSeriesMockHandler(() => ({
-			version_id: "v7",
-			timesteps: [LABELS[0] as string],
-			series: { generators: { p_max_pu: { "Z2 wind": [0.4] } } },
-		})),
-	);
-	await open();
-
-	// Act
-	await user.hover(chip("Z2 wind"));
-	await pass(350);
-
-	// Assert
-	expect(await screen.findByText("p_max_pu · 1 step · p.u.")).toBeVisible();
+	expect(card()).toBeNull();
 });
 
 test("a legacy draft's edit whose axis has another length is left out of the card, though its fingerprint has no digest", async () => {
@@ -1660,10 +1655,10 @@ test("a legacy draft's edit whose axis has another length is left out of the car
 	await pass(350);
 
 	// Assert
-	await screen.findByText("Click to open");
+	await findCard();
 	const shown = card() as HTMLElement;
 	expect(
-		await within(shown).findByText("0.8", { selector: "dd" }),
+		await within(shown).findByText(/– 0\.8$/, { selector: "dd" }),
 	).toBeVisible();
 });
 

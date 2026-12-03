@@ -1,4 +1,3 @@
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { FieldDescription } from "@tz-ps-conductor/sdk/generated/model";
 import {
@@ -39,6 +38,8 @@ export interface SeriesHoverCardProps {
 	row: DraftRow;
 	// The series' length at the shown version; undefined for a series only the draft holds.
 	savedSteps: number | undefined;
+	// Opens the series, as a click on the chip does; the card's title calls it.
+	onOpen: () => void;
 	// The chip, which the card opens from on hover and on focus.
 	children: ReactElement;
 }
@@ -68,6 +69,7 @@ export function SeriesHoverCard({
 	field,
 	row,
 	savedSteps,
+	onOpen,
 	children,
 }: SeriesHoverCardProps) {
 	const id = useId();
@@ -156,13 +158,17 @@ export function SeriesHoverCard({
 				container={container}
 				side="bottom"
 				align="start"
-				className="w-70 p-4"
+				className="w-70 p-3"
 			>
 				<SeriesCard
 					context={context}
 					field={field}
 					row={row}
 					savedSteps={savedSteps}
+					onOpen={() => {
+						close();
+						onOpen();
+					}}
 				/>
 			</HoverCardContent>
 		</HoverCard>
@@ -174,6 +180,7 @@ function SeriesCard({
 	field,
 	row,
 	savedSteps,
+	onOpen,
 }: Omit<SeriesHoverCardProps, "children">) {
 	const { t, i18n } = useLingui();
 	const { project, network, version, earlier, type, timesteps, axisError } =
@@ -200,14 +207,6 @@ function SeriesCard({
 		readOnly: earlier || field.is_output,
 	});
 	const stale = draft !== undefined && savedSteps === undefined && !applies;
-	const steps = stale
-		? (draft.values?.length ?? draft.axis?.count ?? timesteps?.length ?? 0)
-		: (shown?.length ?? savedSteps ?? timesteps?.length ?? 0);
-	const meta = [
-		field.name,
-		plural(steps, { one: "# step", other: "# steps" }),
-		...(field.unit === null ? [] : [field.unit]),
-	].join(" · ");
 	const figure = (value: number | undefined) =>
 		value === undefined
 			? "—"
@@ -226,8 +225,41 @@ function SeriesCard({
 			aria-busy={loading || undefined}
 			className="flex flex-col"
 		>
-			<div className="font-medium text-sm">{name}</div>
-			<div className="mt-0.5 text-foreground-secondary text-xs">{meta}</div>
+			<button
+				type="button"
+				onClick={(event) => {
+					// The card renders inside the grid cell's tree, which a click would reach.
+					event.stopPropagation();
+					onOpen();
+				}}
+				className="self-start rounded-sm text-start font-medium text-primary text-sm underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+			>
+				{name}
+			</button>
+			{!failed && !stale && (
+				<dl className="m-0 mt-0.5 flex items-center gap-3 text-xs">
+					<div className="flex items-center gap-1">
+						<dt className="text-foreground-secondary">{t`Mean`}</dt>
+						<dd className="m-0 tabular-nums">
+							{loading ? (
+								<Skeleton shimmer className="h-3 w-8 bg-foreground/10" />
+							) : (
+								figure(statistics?.mean)
+							)}
+						</dd>
+					</div>
+					<div className="flex items-center gap-1">
+						<dt className="text-foreground-secondary">{t`Range`}</dt>
+						<dd className="m-0 tabular-nums">
+							{loading ? (
+								<Skeleton shimmer className="h-3 w-12 bg-foreground/10" />
+							) : (
+								`${figure(statistics?.min)} – ${figure(statistics?.max)}`
+							)}
+						</dd>
+					</div>
+				</dl>
+			)}
 			{failed ? (
 				<div className="mt-3 text-destructive text-xs">
 					{t`Could not read the series.`}
@@ -238,57 +270,24 @@ function SeriesCard({
 						? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
 						: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 				</p>
+			) : loading ? (
+				<Skeleton shimmer className="mt-2 h-24 w-64 bg-foreground/10" />
 			) : (
-				<>
-					{loading ? (
-						<Skeleton shimmer className="mt-3 h-16 w-62 bg-foreground/10" />
-					) : (
-						shown !== undefined &&
-						labels !== undefined && (
-							<div className="mt-3">
-								<SeriesChart
-									title={t`${field.name} of ${name}`}
-									unit={null}
-									labels={labels}
-									series={chartSeries}
-									width={248}
-									height={64}
-									compact
-								/>
-							</div>
-						)
-					)}
-					<dl className="m-0 mt-3 flex gap-8 text-xs">
-						<div>
-							<dt className="text-foreground-secondary">{t`Mean`}</dt>
-							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
-								{loading ? (
-									<Skeleton
-										shimmer
-										className="mt-1 h-3.5 w-10 bg-foreground/10"
-									/>
-								) : (
-									figure(statistics?.mean)
-								)}
-							</dd>
-						</div>
-						<div>
-							<dt className="text-foreground-secondary">{t`Peak`}</dt>
-							<dd className="m-0 mt-px min-h-4 text-sm tabular-nums">
-								{loading ? (
-									<Skeleton
-										shimmer
-										className="mt-1 h-3.5 w-10 bg-foreground/10"
-									/>
-								) : (
-									figure(statistics?.max)
-								)}
-							</dd>
-						</div>
-					</dl>
-				</>
+				shown !== undefined &&
+				labels !== undefined && (
+					<div className="mt-2">
+						<SeriesChart
+							title={t`${field.name} of ${name}`}
+							unit={null}
+							labels={labels}
+							series={chartSeries}
+							width={256}
+							height={96}
+							compact
+						/>
+					</div>
+				)
 			)}
-			<div className="mt-3 text-foreground-faint text-xs">{t`Click to open`}</div>
 		</div>
 	);
 }

@@ -347,6 +347,7 @@ function SeriesChip({
 			field={field}
 			row={row}
 			savedSteps={savedSteps}
+			onOpen={onOpen}
 		>
 			{chip}
 		</SeriesHoverCard>
