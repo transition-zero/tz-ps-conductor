@@ -340,6 +340,33 @@ test("the steps follow the import, and success opens the network", async () => {
 	).toBeNull();
 });
 
+test("an imported network's page opens from the import, without reading the network again", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	let reads = 0;
+	server.use(
+		getGetNetworkMockHandler(({ params }) => {
+			if (String(params.name) === "scigrid-de 2") reads += 1;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+			});
+		}),
+	);
+	const { router } = await startImport();
+
+	// Act
+	current = succeeded();
+	await poll();
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2"),
+	);
+	expect(reads).toBe(0);
+	expect(screen.queryByText("Something went wrong!")).toBeNull();
+});
+
 test("a finished import forgets what was cached under its name", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });

@@ -223,6 +223,39 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 	expect(networkReads).toBeGreaterThan(networksBefore);
 });
 
+test("a created network's page opens from what Create answered, without reading the network again", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getCreateNetworkMockHandler(async ({ params, request }) => {
+			const data = (await request.json()) as NetworkCreate;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: data.name,
+			});
+		}),
+		getGetNetworkMockHandler(({ params }) => {
+			if (String(params.name) === "Zonal 2030") reads += 1;
+			return getGetNetworkResponseMock({
+				project: String(params.project),
+				name: String(params.name),
+			});
+		}),
+	);
+	const { dialog, router } = await openDialog();
+	await userEvent.type(nameOf(dialog), "{Control>}a{/Control}Zonal 2030");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Create network" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030"),
+	);
+	expect(reads).toBe(0);
+	expect(screen.queryByText("Something went wrong!")).toBeNull();
+});
+
 test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {
 	// Arrange
 	server.use(

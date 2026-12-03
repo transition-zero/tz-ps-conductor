@@ -5,6 +5,7 @@ import { waitFor } from "@/test/render";
 import {
 	createQueryClient,
 	invalidatePath,
+	queryAgainIfCancelled,
 	removeListItems,
 	resetPath,
 } from "./query-client";
@@ -104,4 +105,41 @@ test("a reset reads again a mounted read that never goes stale", async () => {
 	// Assert
 	expect(observer.getCurrentResult().data).toBe("new network's");
 	unsubscribe();
+});
+
+test("a read a reset cancels is asked again, and answers", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let served = "deleted network's";
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () =>
+			new Promise((resolve) => setTimeout(() => resolve(served), 1)),
+		staleTime: "static",
+	});
+
+	// Act
+	await resetPath(queryClient, "/projects/gb/networks/x");
+	served = "new network's";
+
+	// Assert
+	expect(await read).toBe("new network's");
+});
+
+test("a read that fails for another reason is not asked again", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let asked = 0;
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () => {
+			asked += 1;
+			return Promise.reject(new ApiError(500, null));
+		},
+		retry: false,
+	});
+
+	// Assert
+	await expect(read).rejects.toBeInstanceOf(ApiError);
+	expect(asked).toBe(1);
 });

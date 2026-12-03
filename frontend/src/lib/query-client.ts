@@ -1,4 +1,10 @@
-import { QueryClient } from "@tanstack/react-query";
+import {
+	type DefaultError,
+	isCancelledError,
+	QueryClient,
+	type QueryExecuteOptions,
+	type QueryKey,
+} from "@tanstack/react-query";
 import { isClientError } from "@/lib/errors";
 
 export function createQueryClient() {
@@ -11,6 +17,37 @@ export function createQueryClient() {
 			},
 		},
 	});
+}
+
+/**
+ * Reads through `queryClient.query`, and asks once more when something cancels the
+ * read. A cache reset cancels a read in flight, and the `CancelledError` that answers
+ * it reaches the router as a bare error screen.
+ */
+export async function queryAgainIfCancelled<
+	TQueryFnData,
+	TError = DefaultError,
+	TData = TQueryFnData,
+	TQueryData = TQueryFnData,
+	TQueryKey extends QueryKey = QueryKey,
+	TPageParam = never,
+>(
+	queryClient: QueryClient,
+	options: QueryExecuteOptions<
+		TQueryFnData,
+		TError,
+		TData,
+		TQueryData,
+		TQueryKey,
+		TPageParam
+	>,
+): Promise<TData> {
+	try {
+		return await queryClient.query(options);
+	} catch (error) {
+		if (!isCancelledError(error)) throw error;
+		return await queryClient.query(options);
+	}
 }
 
 // Orval keys start with the request path, so a path prefix covers a resource and everything under it.
