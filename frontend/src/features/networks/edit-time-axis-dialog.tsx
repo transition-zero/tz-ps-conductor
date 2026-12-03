@@ -850,7 +850,6 @@ function SliceForm({
 	);
 }
 
-// Labels at most twelve months, so a multi-year axis does not crowd them.
 function SliceStrip({
 	labels,
 	times,
@@ -869,6 +868,7 @@ function SliceStrip({
 				? [index]
 				: [];
 		}) ?? [];
+	// At most twelve labels, so a multi-year axis does not crowd them.
 	const every = Math.ceil(starts.length / 12);
 	const months =
 		starts.length > 1 ? starts.filter((_, at) => at % every === 0) : [];

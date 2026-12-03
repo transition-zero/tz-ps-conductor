@@ -41,7 +41,7 @@ axis, drag it, and still type and filter a snapshot in a dropdown.
 - The slice API refuses a label that is empty or has spaces at either end. The current
   refusal message stays.
 - Labels that are not dates have no length. The `for` choice is not offered, and the
-  strip is marked in snapshot numbers.
+  strip shows the range without month labels.
 
 ## Approaches
 

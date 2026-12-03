@@ -5,7 +5,6 @@ export type SliceUnit = "hours" | "days" | "weeks" | "months";
 const DAY = 86_400_000;
 const UNITS: readonly SliceUnit[] = ["hours", "days", "weeks", "months"];
 
-// No units for labels that are not dates: such an axis has no length to measure.
 export function sliceUnits(times: readonly number[] | undefined): SliceUnit[] {
 	if (times === undefined) return [];
 	const [first, second] = times;
