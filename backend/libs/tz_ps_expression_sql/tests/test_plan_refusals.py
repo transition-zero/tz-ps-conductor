@@ -11,9 +11,9 @@ BuildPlan = Callable[[str], "AggregatePlan | UnsupportedPart"]
 
 REFUSED = [
     pytest.param(
-        "sum(supply() + Generator.p_nom - Link.p_nom)",
-        "reading several component types beside 2 values reading one each",
-        id="several-types-beside-two-single-ones",
+        "sum(supply(Generator) * supply(Generator))",
+        "neither a power nor an energy",
+        id="an-energy-times-an-energy",
     ),
 ]
 
