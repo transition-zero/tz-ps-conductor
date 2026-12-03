@@ -1,6 +1,6 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import { calledFunctions } from "@tz-ps-conductor/sdk/expressions/calls";
+import { calledFunctions as parseCalls } from "@tz-ps-conductor/sdk/expressions/calls";
 import {
 	checkDerived,
 	type Shape,
@@ -11,7 +11,7 @@ import {
 	resolveAlias,
 } from "@tz-ps-conductor/sdk/expressions/functions";
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
-import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
+import { namedReferences as parseReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
 	ChartCardCols,
 	ComponentBody,
@@ -53,6 +53,24 @@ import {
 	filterTitle,
 	valueFilter,
 } from "@/features/visualisation/filters";
+
+// Every card checks and captions its formula on every render, and a dashboard draws every
+// card again on each change: each formula is parsed once.
+// shortcut: a formula typed letter by letter adds one entry per letter, so the cache
+// empties at 500; make it least-recently-used if typing ever evicts the dashboard's.
+const PARSED_LIMIT = 500;
+function parsedOnce<T>(parse: (expression: string) => T) {
+	const held = new Map<string, T>();
+	return (expression: string): T => {
+		if (held.has(expression)) return held.get(expression) as T;
+		if (held.size >= PARSED_LIMIT) held.clear();
+		const parsed = parse(expression);
+		held.set(expression, parsed);
+		return parsed;
+	};
+}
+const namedReferences = parsedOnce(parseReferences);
+const calledFunctions = parsedOnce(parseCalls);
 
 export interface Formula {
 	// Which Value list entry it is: two entries can share an expression.

@@ -26,8 +26,8 @@ export interface CardResize {
  * Resizes a card by its edges and corners. A card's place comes from its order, so every
  * edge changes its size only; while a left or top one is dragged the card is drawn from
  * its right or bottom edge, and a left one stops at the grid's left edge.
- * `onResize` is called once, on release, and only for a new size; Escape or a cancelled
- * pointer puts the card back.
+ * `onResize` is called once, on release, and only for a new size; Escape, a cancelled
+ * pointer or a lost pointer capture puts the card back.
  */
 export function useCardResize({
 	card,
@@ -171,6 +171,10 @@ export function useCardResize({
 			if (start.current) end(true);
 		},
 		onPointerCancel() {
+			if (start.current) end(false);
+		},
+		// The handle unmounted or its capture was taken: no pointerup will reach it.
+		onLostPointerCapture() {
 			if (start.current) end(false);
 		},
 	});
