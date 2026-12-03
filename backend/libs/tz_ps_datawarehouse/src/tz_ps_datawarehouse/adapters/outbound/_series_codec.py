@@ -597,10 +597,11 @@ class _HeldIndexes(NamedTuple):
     indexes: int
     lowest: int
     highest: int
+    fractional_indexes: int
 
     @classmethod
     def build_whole(cls, length: int) -> _HeldIndexes:
-        return cls(length, length, 0, length - 1)
+        return cls(length, length, 0, length - 1, 0)
 
 
 def _read_held_indexes_of_wanted_series(
@@ -609,9 +610,11 @@ def _read_held_indexes_of_wanted_series(
     identity = ", ".join(_IDENTITY_COLUMNS)
     # The distinct count holds every index of every wanted series, so it outgrows a small
     # memory limit where the count alone fits; its caller then reads the whole partition.
+    # The fractional count is there because the rest read 0, 0.5, 2 as a whole series of 3.
     found = connection.execute(
         f"SELECT {identity}, count(*), count(DISTINCT timestep_index), "
-        "min(timestep_index), max(timestep_index) "
+        "min(timestep_index), max(timestep_index), "
+        "count(*) FILTER (WHERE timestep_index <> floor(timestep_index)) "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
         "hive_types_autocast=false) "
         f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "

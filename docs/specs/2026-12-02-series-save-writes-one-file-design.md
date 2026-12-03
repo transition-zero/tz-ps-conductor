@@ -132,8 +132,8 @@ because no partition names it.
 
 A read checks the narrowed files before it trusts them. For each wanted series, they must
 hold as many rows with a value as the length the document gives, under as many indexes,
-from index 0 to that length less one. Those four numbers prove that the narrowed files
-hold every index of the series. If they do not match, that partition's read goes to every
+from index 0 to that length less one, and no index that is not a whole number. Those five
+numbers prove that the narrowed files hold every index of the series. If they do not match, that partition's read goes to every
 file of the partition. The check reads the name, index and value columns of the narrowed
 files.
 

@@ -654,6 +654,18 @@ class TestTheFilesAReadOpens:
 
         assert sorted(dataset.list_files_holding({self._NORTH: length})) == sorted([damaged, other])
 
+    def test_a_group_file_whose_index_is_not_a_whole_number_is_not_read_alone(
+        self, dataset: StoredSeries
+    ) -> None:
+        """0, 0.5 and 2 count as three rows over three indexes, and the lowest and the
+        highest read as a whole series of 3 once rounded."""
+        damaged = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', 0.5, 5.0), ('north', 2, 3.0)"
+        )
+        other = self._write_group_file(dataset, 0, "('north', 1, 9.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 3})) == sorted([damaged, other])
+
     def test_a_check_that_outgrows_its_memory_reads_the_whole_partition(
         self, dataset: StoredSeries, monkeypatch: pytest.MonkeyPatch
     ) -> None:
