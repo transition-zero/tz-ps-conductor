@@ -152,6 +152,7 @@ export class Welcome {
 			folderChanged: changes.settings["storage.root_path"] !== undefined,
 			gurobi:
 				this.#staged.gurobi !== undefined ||
+				gurobi.kind === "hand-set" ||
 				(gurobi.kind !== "unavailable" &&
 					(gurobi.offered === "yes" || gurobi.offered === "pending"))
 					? "ready"

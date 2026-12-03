@@ -557,6 +557,19 @@ test("shows Gurobi as ready only when the server offers it", async () => {
 	expect(view).toMatchObject({ gurobi: "ready" });
 });
 
+test("shows a Gurobi set up by hand as ready, even when the server does not offer it", async () => {
+	// Arrange
+	const { call } = setUp({
+		config: { gurobi: { package_path: path.join(scratch, "own-gurobi") } },
+	});
+
+	// Act
+	const view = await call("view");
+
+	// Assert
+	expect(view).toMatchObject({ gurobi: "ready" });
+});
+
 test("shows version history off when Git is missing, as the server falls back", async () => {
 	// Arrange
 	const { call } = setUp({ gitInstalled: false });
