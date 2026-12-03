@@ -93,7 +93,7 @@ export interface TableCard {
      * @maxItems 6
      */
   columns: Formula[];
-  /** The column the rows are ordered by, or null for the order they are answered in. */
+  /** What the rows are ordered by, a column or their names, or null for the order they are answered in. */
   sort: TableSort | null;
   /** Whether the table ends with a row of totals. */
   total: boolean;

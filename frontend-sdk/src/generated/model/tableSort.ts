@@ -54,11 +54,8 @@
  */
 
 export interface TableSort {
-  /**
-     * The index of the column in the table's `columns`.
-     * @minimum 0
-     */
-  column: number;
-  /** Whether the largest value comes first. */
+  /** The index of the column in the table's `columns`, or null for the rows' names, in natural order with empty names last. */
+  column: number | null;
+  /** Whether the largest value, or the last name, comes first. */
   descending: boolean;
 }
