@@ -1,8 +1,7 @@
-"""The ``conductor`` attribute of a Calliope file's ``inputs`` group: JSON text of
-``{"constraints": [{name, expression, description?}], "timesteps": [label, ...]}``, the
-network's custom constraints and the labels its timesteps carry, as Conductor writes them.
-The file also holds the constraints as the ``conductor_constraints`` maths, which an import
-leaves out."""
+"""The ``conductor`` attribute of a Calliope file's ``inputs`` group: JSON text of the
+network's own facts, as Conductor writes them. It holds the custom constraints, the labels
+the timesteps carry, the network's description and its derived values. The file also holds
+the constraints as the ``conductor_constraints`` maths, which an import leaves out."""
 
 from __future__ import annotations
 
@@ -13,7 +12,8 @@ from typing import Any, Final
 
 import pandas as pd
 from pydantic import ValidationError
-from tz_ps_models import CustomConstraint, NetworkFileWarning, NetworkModel
+from tz_ps_models import CustomConstraint, DerivedValue, NetworkFileWarning, NetworkModel
+from tz_ps_models.derived_values import serialize_derived_values
 from tz_ps_models.values import normalise_timestep
 
 CONDUCTOR_ATTRIBUTE: Final = "conductor"
@@ -21,12 +21,21 @@ CONDUCTOR_ATTRIBUTE: Final = "conductor"
 logger = logging.getLogger(__name__)
 
 _CONSTRAINTS: Final = "constraints"
+_DERIVED_VALUES: Final = "derived_values"
+_DESCRIPTION: Final = "description"
 _TIMESTEPS: Final = "timesteps"
 
 
 def serialize_conductor_attribute(model: NetworkModel) -> str:
     constraints = [constraint.model_dump() for constraint in model.constraints]
-    return json.dumps({_CONSTRAINTS: constraints, _TIMESTEPS: list(model.timesteps)})
+    return json.dumps(
+        {
+            _CONSTRAINTS: constraints,
+            _TIMESTEPS: list(model.timesteps),
+            _DESCRIPTION: model.description,
+            _DERIVED_VALUES: serialize_derived_values(model.derived_values),
+        }
+    )
 
 
 def read_kept_timesteps(held: Any, written: tuple[str, ...]) -> tuple[str, ...]:
@@ -45,13 +54,18 @@ def read_kept_timesteps(held: Any, written: tuple[str, ...]) -> tuple[str, ...]:
 
 
 def _read_quietly(held: Any, key: str) -> Any:
-    """What the attribute holds under ``key``, without a word about its shape: a reader of the
+    block = _find_conductor_block(held)
+    return None if block is None else block.get(key)
+
+
+def _find_conductor_block(held: Any) -> Mapping[str, Any] | None:
+    """The attribute as an object, without a word about its shape: a reader of the
     constraints reports that."""
     try:
         conductor = json.loads(held)
     except (TypeError, ValueError):
         return None
-    return conductor.get(key) if isinstance(conductor, Mapping) else None
+    return conductor if isinstance(conductor, Mapping) else None
 
 
 def _is_the_same_date(label: str, date: str) -> bool:
@@ -97,6 +111,65 @@ def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
     return conductor
 
 
+def import_description(model: NetworkModel, held: Any) -> None:
+    """``held`` is the attribute as the file holds it, or None. A description the model
+    refuses is reported and left out."""
+    block = _find_conductor_block(held)
+    if block is None or _DESCRIPTION not in block:
+        return
+    try:
+        model.description = block[_DESCRIPTION]
+    except ValidationError as refusal:
+        _log_warning(f"{_build_refusal_detail(refusal)}, so it was left out.", _DESCRIPTION)
+
+
+def import_derived_values(model: NetworkModel, held: Any) -> None:
+    """``held`` is the attribute as the file holds it, or None. A derived value of the
+    wrong shape, or whose name an earlier one holds in any case, is reported and left out.
+    The expression itself is checked once, by the caller of the import."""
+    block = _find_conductor_block(held)
+    if block is None or _DERIVED_VALUES not in block:
+        return
+    listed = block[_DERIVED_VALUES]
+    if not isinstance(listed, list):
+        _log_warning(
+            f"`{CONDUCTOR_ATTRIBUTE}.{_DERIVED_VALUES}` must be a list of derived value objects.",
+            _DERIVED_VALUES,
+        )
+        return
+    model.derived_values = tuple(_read_derived_value_candidates(listed))
+
+
+def _read_derived_value_candidates(listed: list[Any]) -> list[DerivedValue]:
+    candidates: list[DerivedValue] = []
+    names: set[str] = set()
+    for number, item in enumerate(listed, start=1):
+        derived_value = _build_derived_value_candidate(number, item)
+        if derived_value is None:
+            continue
+        if derived_value.name.lower() in names:
+            _log_warning(
+                f"Derived value {number} repeats the name `{derived_value.name}`, "
+                "so it is left out.",
+                _DERIVED_VALUES,
+            )
+            continue
+        names.add(derived_value.name.lower())
+        candidates.append(derived_value)
+    return candidates
+
+
+def _build_derived_value_candidate(number: int, item: Any) -> DerivedValue | None:
+    try:
+        return DerivedValue.model_validate(item)
+    except ValidationError as refusal:
+        _log_warning(
+            f"Derived value {number} was left out: {_build_refusal_detail(refusal)}.",
+            _DERIVED_VALUES,
+        )
+        return None
+
+
 def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
     candidates: list[CustomConstraint] = []
     names: set[str] = set()
@@ -130,7 +203,5 @@ def _log_unreadable_attribute() -> None:
     )
 
 
-def _log_warning(message: str, name: str | None = None, attribute: str | None = None) -> None:
-    logger.warning(
-        "%s", message, extra=NetworkFileWarning.build_log_extra(_CONSTRAINTS, name, attribute)
-    )
+def _log_warning(message: str, location: str = _CONSTRAINTS) -> None:
+    logger.warning("%s", message, extra=NetworkFileWarning.build_log_extra(location))

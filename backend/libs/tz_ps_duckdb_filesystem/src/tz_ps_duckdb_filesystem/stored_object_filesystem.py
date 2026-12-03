@@ -131,9 +131,9 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _open_for_write(self, name: str) -> Any:
         writing = self._get_object(name).open_for_write()
-        return _WriteThroughStream(writing, on_close=partial(self._forget_size, name))
+        return _WriteThroughStream(writing, on_close=partial(self._remove_size, name))
 
-    def _forget_size(self, name: str) -> None:
+    def _remove_size(self, name: str) -> None:
         """The write commits as its stream closes, so a size measured before that, or
         measured while the write was open, is the size of the object it replaced."""
         self._size_by_name.pop(name, None)
