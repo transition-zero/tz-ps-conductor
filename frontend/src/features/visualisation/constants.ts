@@ -35,13 +35,14 @@ export const SMALLEST_PLOT = 140;
 export const PREFERRED_PLOT = 280;
 // A chart over time with fewer rows than this drops its zoom strip.
 export const ZOOM_STRIP_ROWS = 7;
-// How many groups a chart by a category keeps at each width; full view keeps X_LIMIT.
+// How many groups a chart by a category keeps at each width, in proportion to it
+// (100 × cols / 12, rounded); full view keeps X_LIMIT.
 export const GROUPS_KEPT = {
-	3: 12,
-	4: 16,
-	6: 25,
-	8: 35,
-	9: 40,
+	3: 25,
+	4: 33,
+	6: 50,
+	8: 67,
+	9: 75,
 	12: 100,
 } as const;
 export const SMALLEST_CHART = { cols: 3, rows: 5 } as const;
