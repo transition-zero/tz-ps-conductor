@@ -66,15 +66,7 @@ same root exits with an error naming it.
 The first start on an empty storage root writes a demo project; see
 [The demo project](#the-demo-project) below.
 
-Everything is kept under `~/tz-ps-conductor`. Before the rename to Conductor it was
-`~/tz-ps-composer`; the first start of a newer version moves that folder, with its
-`config.json`, unless `TZ_PS_CONDUCTOR_CONFIG` or `--root` names a root of its own; a
-`storage.root_path` in the old folder's own `config.json` moves with it. When both folders
-exist, the new one is used and the log says that the old one remains. Nothing moves while
-another Conductor runs on the old folder: the start refuses, and the next one moves it.
-Close every notebook and every older `serve` before you upgrade: a process that takes no
-lock on the folder, as a notebook does not, is not seen, and the move goes ahead under it.
-
+Everything is kept under `~/tz-ps-conductor`.
 
 | Path | Holds |
 | --- | --- |
@@ -85,7 +77,7 @@ lock on the folder, as a notebook does not, is not seen, and the move goes ahead
 | `solve-spill/` | Scratch space for a running solve, including the solver's log file under `solver-logs/`. See [The solver log](backend/README.md#the-solver-log). |
 | `imports/` | Each uploaded network file while its import waits or runs. The file is deleted when the import ends. See [Import a network file](#import-a-network-file). |
 | `logs/tz-ps-conductor.log` | The log, at INFO, rotated at midnight, with 14 days kept. |
-| `config.json` | Optional. Conductor writes it only when it moves `~/tz-ps-composer`, to rewrite a `storage.root_path` or `logging.file.path` under the old folder, through a link if `config.json` is one. See [Configuration](backend/README.md#configuration). |
+| `config.json` | Optional. See [Configuration](backend/README.md#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
 `storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
@@ -93,26 +85,6 @@ network, has no `.git/`, and logs a warning saying so. A config that sets
 `warehouse_kind` to `GIT` needs git, and Conductor will not start without it.
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
-
-**Upgrading from `tz-ps-composer`.** The package was renamed, and both distributions provide `tz-ps-http`, so uv will not
-install a `tz_ps_conductor` wheel while the old tool is installed. Remove the old one first:
-
-```bash
-uv tool uninstall tz-ps-composer
-uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
-```
-
-The uninstall removes the old tool's PostgreSQL driver too, so a PostgreSQL deployment
-installs the new wheel with its extra:
-`uv tool install './tz_ps_conductor-X.Y.Z-py3-none-any.whl[postgresql]'`.
-
-The command is now `tz-ps-conductor`. An older update banner still prints
-`tz_ps_composer-<version>` as the wheel's file name; the file is named
-`tz_ps_conductor-<version>` from the first release under the new name.
-
-In a virtualenv, run `pip uninstall tz-ps-composer` before installing the new wheel, or use a
-fresh virtualenv: both distributions install the same module paths, so uninstalling the old one
-after the new one is in place deletes the new one's files.
 
 **Nightly builds.** When `main` has moved, a nightly pre-release is built from it. It
 follows the newest release `X.Y.Z` (`0.0.0` before the first), so its tag is
@@ -212,15 +184,6 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.A
   then `./tz-ps-conductor-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
-**Upgrading from TZ Power System Composer.** The desktop app was renamed Conductor. Quit
-the old app before you first open Conductor: on that first launch Conductor copies the old
-app's settings, port and browser storage, so your remembered columns and unsaved drafts
-carry over, and it asks you to quit the old app if it is still open. On Windows the new
-installer replaces the old app. On Linux an update from within the app
-replaces the AppImage; an AppImage you download yourself sits beside the old one. On
-macOS `Conductor.app` installs beside `TZ Power System Composer.app`: once Conductor has
-opened and shows your data, delete `TZ Power System Composer.app` from Applications.
-
 **Git.** Conductor keeps every version of a network in git, and the app carries none: it
 uses the git you have installed. Windows needs [Git for Windows](https://gitforwindows.org),
 and a Linux machine almost always has git. On macOS, `/usr/bin/git` is only a stub until the
@@ -307,6 +270,8 @@ the shared SDK in `frontend-sdk/`, then the app's packages. Run the whole thing 
 you only intend to work on one side — the backend is what wires up the shared git hooks.
 
 `make dev` starts the API on :8080 and the frontend on :5173, and Ctrl-C stops both.
+It does not read `config.json`, so MCP stays off. [docs/mcp/quickstart.md](docs/mcp/quickstart.md)
+says how to turn it on and keep the checkout's own data folder.
 A second `make dev` on the same machine finds those ports taken, so run `make
 servers-stop` first: it stops an earlier `make dev` and the `make docker-postgresql`
 containers, and leaves a port alone when another program holds it.
@@ -378,7 +343,12 @@ their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches tha
 `deploy/config.git.json`: storage under
 `/data` with every version kept in git, listening on `0.0.0.0:8080`, and logs to the
 console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
-console, so `docker logs` shows it; each run's own copy is on its page's Log tab. To
+console, so `docker logs` shows it; each run's own copy is on its page's Log tab. MCP
+stays off until `/data/config.json` sets `mcp.enabled`; the entrypoint takes only that
+key from it. The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP then listens on
+`0.0.0.0:8081` inside the container.
+Publish that port on this computer only (`-p 127.0.0.1:8081:8081`).
+[docs/mcp/quickstart.md](docs/mcp/quickstart.md) has the whole setup. To
 change the config, for example to the
 non-versioned warehouse, mount a replacement and point `TZ_PS_CONDUCTOR_CONFIG` at it
 (`-v ./my-config.json:/app/my-config.json -e TZ_PS_CONDUCTOR_CONFIG=/app/my-config.json`),
@@ -510,6 +480,14 @@ on the self-hosted Mac. It names the `release` environment, which holds the sign
 secrets and admits only `main`. A dry run from `main` signs and notarizes the
 macOS app but publishes nothing. A dry run from another branch builds it unsigned on
 GitHub's macOS runner.
+
+**Release tags.** A ruleset lets only the release app and the `admin` team create, move or
+delete a `v*` tag. The four jobs that write one (`release` and `prune` in `release.yml`,
+`publish` and `prune` in `nightly-release.yml`) name the `release` environment and write as the app, with a short-lived token minted from
+the environment's `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret.
+The app has "Contents: Read and write" alone and is installed on this repository only. Its
+key is never a repository or organisation secret, because a workflow on any branch could
+read one.
 
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved

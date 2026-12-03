@@ -278,15 +278,9 @@ class TestImportDynamics:
 
     def test_one_snapshot_marked_as_no_timesteps_imports_no_timesteps(self) -> None:
         network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
-        network.meta = {"composer": {"has_timesteps": False}}
+        network.meta = {"conductor": {"has_timesteps": False}}
 
         assert _import(network).timesteps == ()
-
-    def test_the_newer_meta_key_wins_over_the_older_one_for_the_no_timesteps_mark(self) -> None:
-        network = _network([_gen_group({"solar": {"bus": "z1"}})], snapshots=pd.Index(["now"]))
-        network.meta = {"conductor": {"has_timesteps": True}, "composer": {"has_timesteps": False}}
-
-        assert _import(network).timesteps == ("now",)
 
     def test_snapshots_marked_as_no_timesteps_still_import_when_there_is_more_than_one(
         self,
@@ -295,7 +289,7 @@ class TestImportDynamics:
             {"solar": {"bus": "z1"}}, {"p_max_pu": _frame({"solar": [0.1, 0.2, 0.3]})}
         )
         network = _network([group])
-        network.meta = {"composer": {"has_timesteps": False}}
+        network.meta = {"conductor": {"has_timesteps": False}}
 
         model = _import(network)
 

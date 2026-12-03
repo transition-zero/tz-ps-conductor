@@ -5,6 +5,7 @@ import type { ExtendedFloat } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { seriesPart } from "@/features/drafts/record";
 import {
+	axisFingerprint,
 	changedSeries,
 	type SeriesAddress,
 } from "@/features/drafts/series-draft";
@@ -171,6 +172,9 @@ function LoadSeriesContent({
 	const form = useForm({
 		defaultValues,
 		onSubmit: async ({ value }) => {
+			// The form counts as submitting before this runs, so the reset below skips a
+			// move made in that gap; this catches it.
+			if (readOn.current !== basis) return;
 			const column = fittedColumn(value);
 			if (column === undefined) return;
 			if (onTake !== undefined) {
@@ -234,10 +238,29 @@ function LoadSeriesContent({
 	};
 
 	const [refused, setRefused] = useState<{
-		kind: "drop" | "write";
+		kind: "file" | "write";
 		message: string;
 		at: LoadValues;
 	}>();
+	const basis = useMemo(
+		() => JSON.stringify([version, axisFingerprint(timesteps)]),
+		[version, timesteps],
+	);
+	const readOn = useRef(basis);
+	const submittingNow = useStore(form.store, (each) => each.isSubmitting);
+	// Not while submitting: reset() clears isSubmitting, which would unlock the dialog
+	// while its write is still pending.
+	useEffect(() => {
+		if (readOn.current === basis || submittingNow) return;
+		readOn.current = basis;
+		if (form.state.values.file === undefined) return;
+		form.reset();
+		setRefused({
+			kind: "file",
+			message: t`The network moved to another version or time axis, so the file was cleared. Choose it again.`,
+			at: form.state.values,
+		});
+	}, [basis, submittingNow, form, t]);
 	const load = (file: File | undefined) => {
 		if (file === undefined || form.state.isSubmitting) return;
 		setRefused(undefined);
@@ -291,7 +314,7 @@ function LoadSeriesContent({
 							drop.entries.some((entry) => entry.isDirectory)
 						)
 							setRefused({
-								kind: "drop",
+								kind: "file",
 								message: t`Drop one .csv file at a time.`,
 								at: form.state.values,
 							});
@@ -303,7 +326,6 @@ function LoadSeriesContent({
 	usePastedText(scope, (text) => load(pastedFile(text)));
 
 	const state = useStore(form.store, (each) => each.values);
-	const submittingNow = useStore(form.store, (each) => each.isSubmitting);
 	const { file, table, time, value } = state;
 	const { read, positional, parsed, fit, fitted, column, good } =
 		computed(state);
@@ -464,7 +486,7 @@ function LoadSeriesContent({
 						)}
 					</div>
 				)}
-				{pending?.kind === "drop" && (
+				{pending?.kind === "file" && (
 					<p role="alert" className="m-0 text-sm text-destructive">
 						{pending.message}
 					</p>

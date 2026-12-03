@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 import tz_ps_pypsa  # noqa: F401  # registers the framework whose value lookup this reads
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -20,8 +21,6 @@ from tz_ps_models import (
     RunValuesQuery,
     RunValueTable,
 )
-
-from tz_ps_conductor.derived_value_results import VersionValues, build_version_values
 
 FRAMEWORK = "pypsa"
 

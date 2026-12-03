@@ -161,6 +161,10 @@ class StructuredTimestepsError(ModelsError):
 class GroupOrderError(ModelsError): ...
 
 
+class UndeclarableFigureError(ModelsError):
+    """A framework declares a figure this release cannot store."""
+
+
 class Inconsistency(NamedTuple):
     """A value, count or curve problem. A reference that names nothing is an
     ``UnresolvedReference`` instead."""
