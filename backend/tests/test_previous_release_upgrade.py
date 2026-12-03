@@ -34,7 +34,6 @@ pytestmark = [
 ]
 
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
-_LOG_LINE_LIMIT = 50
 
 
 @dataclass(frozen=True)
@@ -129,6 +128,22 @@ def test_each_network_opens_at_the_version_the_last_release_left_current(
         assert list(network.timesteps) == expected["timesteps"], where
 
 
+def test_every_version_the_last_release_left_still_opens(opened_root: _Seeded) -> None:
+    """A versioned warehouse keeps the version a solve wrote onto as well as the one its
+    parent saved, and a person reads either."""
+    for project_name, network_name, expected in _each_network(opened_root):
+        project = Project.get(project_name)
+
+        # Act
+        read = sorted(version.version_id for version in project.list_versions(network_name))
+
+        # Assert
+        where = f"{project_name}/{network_name}"
+        assert read == expected["version_ids"], where
+        for version_id in read:
+            assert project.get_network(network_name, version_id=version_id).components, version_id
+
+
 def test_each_component_reads_back_with_the_values_the_last_release_wrote(
     opened_root: _Seeded,
 ) -> None:
@@ -164,6 +179,19 @@ def test_the_inline_series_reads_back_with_the_values_the_last_release_wrote(
     assert values == expected["values"]
 
 
+def test_the_parquet_series_reads_back_whole_with_the_values_the_last_release_wrote(
+    opened_root: _Seeded,
+) -> None:
+    # Arrange
+    expected = opened_root.manifest["parquet_series"]
+
+    # Act
+    values = _read_series(opened_root, expected)
+
+    # Assert
+    assert values == expected["values"]
+
+
 def test_a_window_of_a_parquet_series_reads_back_with_the_values_of_that_window(
     opened_root: _Seeded,
 ) -> None:
@@ -184,7 +212,7 @@ def test_the_run_and_its_solver_log_read_back_from_the_run_store(opened_root: _S
 
     # Act
     view = runs.get_view(expected["run_id"])
-    log = runs.read_log(expected["run_id"], limit=_LOG_LINE_LIMIT)
+    log = runs.read_log(expected["run_id"], limit=len(expected["log_lines"]) + 1)
 
     # Assert
     assert view.run.run_id == expected["run_id"]

@@ -9,8 +9,6 @@ set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 seeder="$here/seed_previous_release.py"
 
-# The releases one page of the API answers. A wheel older than this reports a skip
-# rather than a failure.
 releases_per_page=100
 
 repo=""
@@ -36,7 +34,7 @@ main() {
   local tag
   tag=$(find_the_last_release_tag)
   if [[ -z "$tag" ]]; then
-    report_the_skip "no release in the newest $releases_per_page carries a wheel"
+    report_the_skip "no published release carries a wheel"
     return 0
   fi
   local wheel
@@ -91,17 +89,20 @@ validate_the_config_value() {
 
 # The release published most recently that is not a draft and carries a wheel. The
 # listing is ordered by the day a release was created, not the day it was published, so
-# the choice sorts rather than takes the first. A repository before its first release,
-# and a fork that has published none, answer nothing. gh fills in {owner}/{repo} from
-# the checkout the caller stands in.
+# the choice reads every page and sorts. gh runs the filter once for each page, so each
+# page answers its own newest and the sort picks between them. A repository before its
+# first release, and a fork that has published none, answer nothing. gh fills in
+# {owner}/{repo} from the checkout the caller stands in.
 find_the_last_release_tag() {
   local target='{owner}/{repo}'
   if [[ -n "$repo" ]]; then
     target="$repo"
   fi
-  gh api --method GET "repos/$target/releases" -f "per_page=$releases_per_page" --jq '
+  gh api --method GET "repos/$target/releases" -f "per_page=$releases_per_page" \
+    --paginate --jq '
     map(select(.draft | not) | select(any(.assets[]; .name | endswith(".whl"))))
-    | max_by(.published_at) | .tag_name // empty'
+    | max_by(.published_at) | select(. != null) | "\(.published_at)\t\(.tag_name)"' |
+    sort -r | awk -F'\t' 'NR == 1 { print $2 }'
 }
 
 download_the_wheel() {

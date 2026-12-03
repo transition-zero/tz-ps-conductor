@@ -26,7 +26,9 @@ INLINE_TIMESTEP_COUNT = 12
 PARQUET_TIMESTEP_COUNT = 600
 SLICE_OFFSET = 100
 SLICE_LIMIT = 24
-LOG_LINE_LIMIT = 50
+# Above the 10,000 lines of DEFAULT_LOG_HEAD_LINES and DEFAULT_LOG_TAIL_LINES together,
+# so the read answers every line the store kept rather than the last page of them.
+LOG_LINE_LIMIT = 10_001
 
 
 def main() -> None:
@@ -61,6 +63,13 @@ def _fill_the_root(project_class: object, arguments: argparse.Namespace) -> dict
             "attribute": "p_set",
             "component_name": "demand",
             "values": inline_values,
+        },
+        "parquet_series": {
+            "network": PARQUET_NETWORK,
+            "url_token": "loads",
+            "attribute": "p_set",
+            "component_name": "demand",
+            "values": parquet_values,
         },
         "sliced_series": {
             "network": PARQUET_NETWORK,
@@ -106,8 +115,14 @@ def _save_a_market(project: object, name: str, values: list[float]) -> None:
     network.set_timesteps(_build_timesteps(len(values)))
     network.add_component("Bus", "electricity")
     network.add_component("Load", "demand", bus="electricity", p_set=values)
+    # p_nom_extendable away from its default, so the comparison covers a boolean.
     network.add_component(
-        "Generator", "gas", bus="electricity", p_nom=1000.0, marginal_cost=50.0
+        "Generator",
+        "gas",
+        bus="electricity",
+        p_nom=1000.0,
+        marginal_cost=50.0,
+        p_nom_extendable=True,
     )
     project.save_network(network, title="created by the last release")
 
@@ -180,6 +195,7 @@ def _record_every_network(project: object) -> dict[str, object]:
     return {
         network.name: {
             "version_id": network.version,
+            "version_ids": sorted(version.version_id for version in project.list_versions(network.name)),
             "timesteps": list(network.timesteps),
             "components": _record_the_components(network),
         }
@@ -208,7 +224,7 @@ def _record_the_attributes(component: object) -> dict[str, object]:
     return {
         name: value
         for name, value in dumped.items()
-        if isinstance(value, (str, int, float)) and not isinstance(value, bool)
+        if isinstance(value, (str, int, float, bool))
     }
 
 

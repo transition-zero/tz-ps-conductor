@@ -33,10 +33,13 @@ with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
 if arguments[:1] == ["api"]:
     releases = os.environ.get("FAKE_RELEASES")
     if releases is None:
-        print(os.environ.get("FAKE_TAG", ""))
+        tag = os.environ.get("FAKE_TAG", "")
+        if tag:
+            print("2026-01-01T00:00:00Z\\t" + tag)
     else:
         program = arguments[arguments.index("--jq") + 1]
-        sys.exit(subprocess.run(["jq", "-r", program], input=releases, text=True).returncode)
+        jq = os.environ["FAKE_JQ"]
+        sys.exit(subprocess.run([jq, "-r", program], input=releases, text=True).returncode)
 if arguments[:2] == ["release", "download"]:
     directory = pathlib.Path(arguments[arguments.index("--dir") + 1])
     directory.mkdir(parents=True, exist_ok=True)
@@ -90,6 +93,7 @@ def _run_script(tmp_path: Path, environment: dict[str, str], *arguments: str) ->
             "FAKE_CALLS": str(calls),
             "FAKE_TAG": "v1.2.3",
             "FAKE_WHEEL": _WHEEL,
+            "FAKE_JQ": shutil.which("jq") or "jq",
             **environment,
         },
         cwd=tmp_path,
