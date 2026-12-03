@@ -143,8 +143,8 @@ def import_derived_values(model: NetworkModel, held: Any) -> None:
 def _read_derived_value_candidates(listed: list[Any]) -> list[DerivedValue]:
     candidates: list[DerivedValue] = []
     names: set[str] = set()
-    for number, item in enumerate(listed, start=1):
-        derived_value = _build_derived_value_candidate(number, item)
+    for number, entry in enumerate(listed, start=1):
+        derived_value = _build_derived_value_candidate(number, entry)
         if derived_value is None:
             continue
         if derived_value.name.lower() in names:
@@ -159,9 +159,9 @@ def _read_derived_value_candidates(listed: list[Any]) -> list[DerivedValue]:
     return candidates
 
 
-def _build_derived_value_candidate(number: int, item: Any) -> DerivedValue | None:
+def _build_derived_value_candidate(number: int, entry: Any) -> DerivedValue | None:
     try:
-        return DerivedValue.model_validate(item)
+        return DerivedValue.model_validate(entry)
     except ValidationError as refusal:
         _log_warning(
             f"Derived value {number} was left out: {_build_refusal_detail(refusal)}.",
@@ -173,9 +173,9 @@ def _build_derived_value_candidate(number: int, item: Any) -> DerivedValue | Non
 def _read_candidates(listed: list[Any]) -> list[CustomConstraint]:
     candidates: list[CustomConstraint] = []
     names: set[str] = set()
-    for number, item in enumerate(listed, start=1):
+    for number, entry in enumerate(listed, start=1):
         try:
-            constraint = CustomConstraint.model_validate(item)
+            constraint = CustomConstraint.model_validate(entry)
         except ValidationError as refusal:
             _log_warning(f"Constraint {number} was left out: {_build_refusal_detail(refusal)}.")
             continue

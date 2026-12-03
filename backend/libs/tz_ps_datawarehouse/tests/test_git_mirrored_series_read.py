@@ -617,6 +617,19 @@ def test_a_handover_of_an_earlier_version_holds_that_versions_values(tmp_path: P
     assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
 
 
+def test_a_handover_whose_mirror_was_edited_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _touch_the_mirror(tmp_path)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+
 def test_a_handover_whose_mirror_was_edited_still_holds_the_commits_series(tmp_path: Path) -> None:
     # Arrange
     warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
@@ -630,6 +643,7 @@ def test_a_handover_whose_mirror_was_edited_still_holds_the_commits_series(tmp_p
     assert _read_series(handover.series) == {GAS_P_MAX: list(_VALUES)}
 
 
+@_NEEDS_THE_MIRROR
 def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
     tmp_path: Path,
 ) -> None:

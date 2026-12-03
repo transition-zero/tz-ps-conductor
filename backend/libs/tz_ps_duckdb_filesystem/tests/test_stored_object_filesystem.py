@@ -370,3 +370,32 @@ def test_a_named_object_is_listed_after_the_series(store: _Store) -> None:
     )
 
     assert filesystem.ls(SERIES_URL, detail=False) == ["series", "first"]
+
+
+def test_a_size_measured_while_a_write_commits_is_not_kept(
+    handover: NetworkHandover, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The read opens the object the write is about to replace, so the size it measures is
+    the old one and must not outlive the write."""
+    # Arrange
+    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    with handover.open_series_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    writing = filesystem._open(SERIES_URL, mode="wb")
+    writing.write(b"PAR1")
+    open_for_read = filesystem._open_for_read
+
+    def _commit_the_write_after_opening(name: str) -> Any:
+        opened = open_for_read(name)
+        writing.close()
+        return opened
+
+    monkeypatch.setattr(filesystem, "_open_for_read", _commit_the_write_after_opening)
+
+    # Act
+    measured = filesystem.info(SERIES_URL)["size"]
+
+    # Assert
+    monkeypatch.undo()
+    assert measured == 8
+    assert filesystem.info(SERIES_URL)["size"] == 4

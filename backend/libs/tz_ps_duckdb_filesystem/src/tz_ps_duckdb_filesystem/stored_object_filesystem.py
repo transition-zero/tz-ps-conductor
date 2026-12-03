@@ -103,6 +103,7 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         self._optional = {_TOPOLOGY_PATH: topology, _RUN_VALUES_PATH: run_values}
         self._named = dict(named or {})
         self._size_by_name: dict[str, int] = {}
+        self._writes_by_name: dict[str, int] = {}
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
@@ -136,18 +137,23 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
     def _remove_size(self, name: str) -> None:
         """The write commits as its stream closes, so a size measured before that, or
         measured while the write was open, is the size of the object it replaced."""
+        self._writes_by_name[name] = self._writes_by_name.get(name, 0) + 1
         self._size_by_name.pop(name, None)
 
     def _read_size(self, name: str) -> int:
-        """The object's size, kept until the next write through this filesystem. DuckDB
-        asked for the size of one series object 111,401 times in one export, and the port
-        answers no size, so each call opened the object and seeked to its end."""
+        """The object's size, kept until the next write through this filesystem.
+
+        The count of writes is read again after the measure, because a write that closes
+        while this one reads pops an entry this one would otherwise put back.
+        """
         kept = self._size_by_name.get(name)
         if kept is not None:
             return kept
+        writes = self._writes_by_name.get(name, 0)
         with self._open_for_read(name) as stream:
             size = int(stream.seek(0, _FROM_THE_END))
-        self._size_by_name[name] = size
+        if self._writes_by_name.get(name, 0) == writes:
+            self._size_by_name[name] = size
         return size
 
     def _get_object(self, name: str) -> StoredObject:

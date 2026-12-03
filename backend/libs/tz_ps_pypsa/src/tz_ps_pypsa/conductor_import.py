@@ -51,8 +51,8 @@ def import_derived_values(model: NetworkModel, meta: Any) -> None:
 def _read_candidates(held: list[Any]) -> list[DerivedValue]:
     candidates: list[DerivedValue] = []
     names: set[str] = set()
-    for number, item in enumerate(held, start=1):
-        derived_value = _build_candidate(number, item)
+    for number, entry in enumerate(held, start=1):
+        derived_value = _build_candidate(number, entry)
         if derived_value is None:
             continue
         if derived_value.name.lower() in names:
@@ -67,9 +67,9 @@ def _read_candidates(held: list[Any]) -> list[DerivedValue]:
     return candidates
 
 
-def _build_candidate(number: int, item: Any) -> DerivedValue | None:
+def _build_candidate(number: int, entry: Any) -> DerivedValue | None:
     try:
-        return DerivedValue.model_validate(item)
+        return DerivedValue.model_validate(entry)
     except ValidationError as refusal:
         _log_warning(
             f"Derived value {number} was left out: {build_refusal_detail(refusal)}.",
