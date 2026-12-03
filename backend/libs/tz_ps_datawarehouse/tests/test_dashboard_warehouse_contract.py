@@ -4,9 +4,8 @@ network's dashboards."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
-from threading import Barrier
+from collections.abc import Callable, Sequence
+from threading import Thread
 
 import pytest
 from tz_ps_datawarehouse import (
@@ -21,7 +20,10 @@ from tz_ps_datawarehouse import (
 from tz_ps_models import Dashboard, NetworkKey, NetworkModel, ProjectModel, TextCard
 
 _RACE_SECONDS = 30.0
-"""Upper bound on how long a saver waits at the barrier for the other."""
+"""Upper bound on how long a test waits for an overtaking save to end."""
+
+_OVERTAKE_SECONDS = 1.0
+"""How long a save waits, inside its change, for the one that overtakes it."""
 
 _KEY = NetworkKey(project="acme", name="baseline")
 _RENAMED = NetworkKey(project="acme", name="central")
@@ -270,28 +272,76 @@ def test_a_save_writes_no_version_of_the_network(
     assert (networks.get_record(_KEY).version, networks.list_versions(_KEY)) == before
 
 
-def test_two_overlapping_first_saves_both_land(dashboards: DashboardWarehouse) -> None:
-    """Each adds its own dashboard to the seed, so a save that read before the other wrote
-    and then replaced the list would lose one."""
-    both_ready = Barrier(2)
+def _overtake(overtaking: Callable[[], object]) -> Thread:
+    """Starts ``overtaking`` from inside a save's change, after that save has read and
+    before it writes, and waits for it. A store that lets one save in at a time holds the
+    overtaker out until the first has written, and the wait then runs out."""
+    thread = Thread(target=overtaking)
+    thread.start()
+    thread.join(timeout=_OVERTAKE_SECONDS)
+    return thread
 
-    def add(dashboard_id: str) -> None:
-        both_ready.wait(timeout=_RACE_SECONDS)
-        dashboards.save(
-            _KEY,
-            lambda held: [*held, _build_dashboard(dashboard_id, dashboard_id)],
-            seed=_SEED,
-        )
+
+def test_a_first_save_overtaken_between_its_read_and_its_write_loses_no_dashboard(
+    dashboards: DashboardWarehouse, open_dashboards_again: Callable[[], DashboardWarehouse]
+) -> None:
+    # Arrange
+    other = open_dashboards_again()
+    overtakers: list[Thread] = []
+
+    def add_second() -> None:
+        other.save(_KEY, lambda held: [*held, _build_dashboard("second", "Second")], seed=_SEED)
+
+    def add_first(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+        if not overtakers:
+            overtakers.append(_overtake(add_second))
+        return [*held, _build_dashboard("first", "First")]
 
     # Act
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        for attempt in [pool.submit(add, "first"), pool.submit(add, "second")]:
-            attempt.result()
+    dashboards.save(_KEY, add_first, seed=_SEED)
+    overtakers[0].join(timeout=_RACE_SECONDS)
 
     # Assert
     held = dashboards.find(_KEY)
     assert held is not None
     assert sorted(dashboard.id for dashboard in held) == ["default", "first", "second"]
+
+
+def test_only_one_of_two_overlapping_saves_that_name_one_revision_is_stored(
+    dashboards: DashboardWarehouse, open_dashboards_again: Callable[[], DashboardWarehouse]
+) -> None:
+    # Arrange
+    read = DashboardGuard("default", dashboards.save(_KEY, _keep, seed=_SEED)[0].revision)
+    other = open_dashboards_again()
+    overtakers: list[Thread] = []
+    refusals: list[DashboardChangedError] = []
+
+    def build_rename(name: str) -> Callable[[Sequence[Dashboard]], Sequence[Dashboard]]:
+        return lambda held: [held[0].model_copy(update={"name": name})]
+
+    def rename_to_second() -> None:
+        try:
+            other.save(_KEY, build_rename("Second"), seed=_SEED, guard=read)
+        except DashboardChangedError as refusal:
+            refusals.append(refusal)
+
+    def rename_to_first(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
+        if not overtakers:
+            overtakers.append(_overtake(rename_to_second))
+        return build_rename("First")(held)
+
+    # Act
+    try:
+        dashboards.save(_KEY, rename_to_first, seed=_SEED, guard=read)
+    except DashboardChangedError as refusal:
+        refusals.append(refusal)
+    overtakers[0].join(timeout=_RACE_SECONDS)
+
+    # Assert
+    held = dashboards.find(_KEY)
+    assert held is not None
+    assert len(refusals) == 1
+    assert [dashboard.name for dashboard in held] in (["First"], ["Second"])
 
 
 def test_a_renamed_network_keeps_its_dashboards(

@@ -41,6 +41,7 @@ from tests.steps.api_client import (
     build_client_on,
     create_network,
     create_project,
+    get,
     network_url,
     patch,
     poll_until_terminal,
@@ -2014,14 +2015,32 @@ def test_a_page_condition_that_leaves_two_sides_nothing_in_common_answers_no_row
     assert answer["component_types"] == []
 
 
-def test_a_query_with_neither_new_field_answers_no_column_and_no_ignored_key(
+def test_a_query_with_neither_new_field_answers_as_it_did_with_two_empty_lists_more(
     inputs: TestClient,
 ) -> None:
+    """Available power summed inside each snapshot and averaged over the 8 hours of the
+    four: wind 10, 16, 32 and 50, gas 10, 5, 5 and 0, and solar 5 throughout."""
     # Act
     answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["carrier"]})
 
     # Assert
-    assert (answer["columns"], answer["ignored_page_keys"]) == ([], [])
+    version_id = answer.pop("version_id")
+    assert version_id == get(inputs, network_url()).json()["version_id"]
+    assert answer == {
+        "results_run_id": None,
+        "expression": _AVAILABLE,
+        "unit": None,
+        "varies_over_time": True,
+        "component_types": ["Generator"],
+        "aggregate": "sum",
+        "time": {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        "keys": [
+            {"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}
+        ],
+        "series": [{"groups": [], "values": [29.75, 5.0, 4.375], "negative": None}],
+        "ignored_page_keys": [],
+        "columns": [],
+    }
 
 
 _GAS_CAPACITY = 'Generator[carrier="gas"].p_nom'

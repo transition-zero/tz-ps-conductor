@@ -509,6 +509,10 @@ class _Warehouses(NamedTuple):
     open_projects_again: Callable[[], ProjectWarehouse]
     """Opens the same warehouse again through its factory, as a new process would."""
 
+    open_dashboards_again: Callable[[], DashboardWarehouse]
+    """A second dashboard warehouse over the same storage, for a save that overtakes
+    another's."""
+
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
     the JSON record and parquet partitions that ``NON_VERSIONED`` reads."""
@@ -570,6 +574,7 @@ def _json_warehouses(root: Path) -> _Warehouses:
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
         dashboards=JsonDashboardWarehouse(root, networks),
+        open_dashboards_again=lambda: JsonDashboardWarehouse(root, networks),
     )
 
 
@@ -617,6 +622,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
         dashboards=JsonDashboardWarehouse(root, networks),
+        open_dashboards_again=lambda: JsonDashboardWarehouse(root, networks),
     )
 
 
@@ -641,7 +647,16 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         writes_series_inline=False,
         keeps_run_values=False,
         dashboards=warehouse.dashboards,
+        open_dashboards_again=partial(_open_postgresql_dashboards, storage, request),
     )
+
+
+def _open_postgresql_dashboards(
+    storage: StorageConfig, request: pytest.FixtureRequest
+) -> DashboardWarehouse:
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    request.addfinalizer(warehouse.stop)
+    return warehouse.dashboards
 
 
 def _open_postgresql_projects(
@@ -729,6 +744,11 @@ def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
 def dashboards(_both_warehouses: _Warehouses) -> DashboardWarehouse:
     """The dashboard warehouse matching `networks` and `projects`."""
     return _both_warehouses.dashboards
+
+
+@pytest.fixture()
+def open_dashboards_again(_both_warehouses: _Warehouses) -> Callable[[], DashboardWarehouse]:
+    return _both_warehouses.open_dashboards_again
 
 
 @pytest.fixture()
