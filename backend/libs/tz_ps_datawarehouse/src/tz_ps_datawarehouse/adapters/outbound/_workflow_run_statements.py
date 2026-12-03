@@ -168,6 +168,34 @@ class WorkflowRunStatements:
     def build_cancel_request(self, run_id: str) -> Update:
         return self._build_run_update(run_id, {"is_cancel_requested": True})
 
+    def build_unheld_cancel(self, run_id: str, since: float) -> Update:
+        """Ends a live run that no executor with a beat at or after ``since`` holds, so a
+        cancel of a run no process reads is not left waiting for one. It clears the note and
+        starts the output cache, as the end of a held run does: the note of such a run says
+        that it waits for a process with its step package."""
+        runs, beats = self._runs, self._heartbeats
+        has_a_live_owner = exists().where(
+            beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
+        )
+        now = self._build_now()
+        ended = {
+            "status": WorkflowRunStatus.CANCELLED.value,
+            "finished_at": now,
+            "note": None,
+            "outputs_used_at": self._build_later_use(now),
+        }
+        return self._build_run_update(run_id, ended, ~has_a_live_owner)
+
+    def build_running_steps_cancel(self, run_id: str) -> Update:
+        """Ends the steps of a run that ended with no process to end them, so no reader sees
+        a running step on an ended run."""
+        steps = self._steps
+        return (
+            steps.update()
+            .where(steps.c.run_id == run_id, steps.c.status == StepStatus.RUNNING.value)
+            .values(status=StepStatus.CANCELLED.value, finished_at=self._build_now())
+        )
+
     def build_takeover(self, run_id: str, held_by: str | None, executor_id: str) -> Update:
         return self._build_held_update(run_id, held_by, {"executor_id": executor_id, "note": None})
 

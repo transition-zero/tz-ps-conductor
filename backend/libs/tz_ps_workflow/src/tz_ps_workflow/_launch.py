@@ -20,6 +20,7 @@ from tz_ps_conductor.dependencies import (
     get_runner,
     get_workflow_run_executor,
     get_workflow_run_store,
+    read_takeover_seconds,
 )
 from tz_ps_conductor.project import ProjectFactory
 from tz_ps_workflow._generator import build_stored_module_text
@@ -99,7 +100,9 @@ def run_workflow(
     contents = RunContents(graph, values, run_params, outputs)
     previews = StepPreviews(run_id, get_object_store())
     projects = Project.build_default_factory()
-    return WorkflowRun(run_id, store, previews, projects, lambda: contents, ended)
+    return WorkflowRun(
+        run_id, store, previews, projects, lambda: contents, ended, read_takeover_seconds()
+    )
 
 
 def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
@@ -112,6 +115,7 @@ def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
         Project.build_default_factory(),
         lambda: _load_contents(store, run_id),
         find_run_end(run_id),
+        read_takeover_seconds(),
     )
 
 
@@ -123,16 +127,7 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     get_runner()
     store = get_workflow_run_store()
     store.get(run_id)
-    previews = StepPreviews(run_id, get_object_store())
-    projects = Project.build_default_factory()
-    return WorkflowRun(
-        run_id,
-        store,
-        previews,
-        projects,
-        lambda: _load_contents(store, run_id),
-        find_run_end(run_id),
-    )
+    return _build_handle(store, run_id)
 
 
 def build_run_handle(
@@ -152,6 +147,7 @@ def build_run_handle(
         projects,
         lambda: _build_contents(record, object_store),
         None,
+        read_takeover_seconds(),
     )
 
 

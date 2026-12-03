@@ -1,5 +1,4 @@
-"""A cancel during a solve: the solve runs to its end and keeps its result, and no later step
-runs (decision 5 of #966)."""
+"""A cancel during a solve stops the solve, and no later step runs (decision 6 of #1439)."""
 
 from __future__ import annotations
 
@@ -9,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, WorkflowRunStatus
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
@@ -20,7 +19,8 @@ from tz_ps_testing.workflow_runs import (
     list_step_keys_and_statuses,
 )
 from tz_ps_workflow import Output, Var, Workflow
-from tz_ps_workflow.steps import SolveResult, load, save, solve
+from tz_ps_workflow.errors import StepOutputNotRecordedError
+from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.network import Network
@@ -70,7 +70,7 @@ def _save_enough_supply() -> NetworkRef:
     return NetworkRef(project="Demo", name="enough-supply")
 
 
-def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step(
+def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
     gated_solver: _GatedSolver,
 ) -> None:
     # Arrange
@@ -86,18 +86,23 @@ def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step
     assert gated_solver.started.wait(timeout=RUN_SECONDS)
 
     # Act
+    # The gate stays shut, and the fixture opens it: a solver let go here can begin to write
+    # its results before the step's next poll, and the run then refuses the cancel.
     run.cancel()
-    waiting = str(run.get_status())
-    gated_solver.released.set()
     get_finished_run(run, seconds=4 * RUN_SECONDS)
 
     # Assert
-    assert waiting == "running, cancel requested"
     assert run.get_status().status is WorkflowRunStatus.CANCELLED
-    result = run.get_step_output("solve")
-    assert isinstance(result, SolveResult) and result.is_feasible
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
-        ("solve", StepStatus.SUCCEEDED),
+        ("solve", StepStatus.CANCELLED),
     ]
+    with pytest.raises(StepOutputNotRecordedError):
+        run.get_step_output("solve")
     assert len(Project.get("Demo").list_versions("enough-supply")) == 1
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") == []
+
+
+def _list_keys_under(prefix: str) -> list[str]:
+    object_store = dependencies.get_object_store()
+    return [str(key) for key in object_store.iterate_keys_under(ObjectKey(prefix))]
