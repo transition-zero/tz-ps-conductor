@@ -346,6 +346,16 @@ GARBAGE_COLLECTION_MARKER = "git-gc-ran"
 """A file under the storage root's `state/` directory; its mtime is when gc last ran."""
 
 
+_REPOSITORY_SELECTION_VARIABLES = (
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+)
+
+
 def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
     """`--prune=now` drops an unreachable object at once, so it also drops the loose
     objects of a save that has not yet published its ref: call it only while nothing else
@@ -357,7 +367,13 @@ def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
     logger.info("running git gc on %s", root)
     # GIT_DIR, so a root with no repository fails rather than gc collecting a parent's.
     # Relative to cwd: a relative root joined again would name `root/root/.git`.
-    _run_git(["gc", "--prune=now", "--quiet"], cwd=root, environment={"GIT_DIR": ".git"})
+    # Unset, so a variable inherited from a git hook cannot turn gc on another repository.
+    _run_git(
+        ["gc", "--prune=now", "--quiet"],
+        cwd=root,
+        environment={"GIT_DIR": ".git"},
+        unset=_REPOSITORY_SELECTION_VARIABLES,
+    )
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
 
@@ -432,6 +448,7 @@ def _run_git(
     cwd: Path,
     input_bytes: bytes | None = None,
     environment: Mapping[str, str] | None = None,
+    unset: Sequence[str] = (),
     on_error_raise: bool = True,
 ) -> bytes:
     """Run `git <args>` in `cwd`, returning stdout.
@@ -442,6 +459,12 @@ def _run_git(
     and everything else a subprocess needs.
     """
     full_environment = {**os.environ, **environment} if environment is not None else None
+    if unset:
+        full_environment = {
+            name: value
+            for name, value in (full_environment or os.environ).items()
+            if name not in unset
+        }
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(

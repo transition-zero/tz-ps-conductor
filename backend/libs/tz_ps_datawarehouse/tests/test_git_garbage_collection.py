@@ -200,6 +200,41 @@ def test_a_relative_root_collects_its_own_repository_and_no_other(
     assert is_stored(nested, dangling)
 
 
+@pytest.mark.parametrize("variable", ["GIT_OBJECT_DIRECTORY", "GIT_COMMON_DIR"])
+def test_an_inherited_repository_variable_does_not_turn_gc_on_another_repository(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, variable: str
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    commit = delete_a_network(root)
+    live = git(root, "for-each-ref", "--format=%(objectname)").split()
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "--quiet")
+    dangling = subprocess.run(
+        _git._build_git_command(["hash-object", "-w", "--stdin"]),
+        cwd=other,
+        input="nothing names this",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    elsewhere = {
+        "GIT_OBJECT_DIRECTORY": other / ".git" / "objects",
+        "GIT_COMMON_DIR": other / ".git",
+    }
+    monkeypatch.setenv(variable, str(elsewhere[variable]))
+
+    # Act
+    _git.run_garbage_collection_when_due(root, root / "state" / _git.GARBAGE_COLLECTION_MARKER)
+
+    # Assert
+    monkeypatch.delenv(variable)
+    assert not is_stored(root, commit)
+    assert all(is_stored(root, sha) for sha in live)
+    assert is_stored(other, dangling)
+
+
 def test_the_git_persistence_runs_gc_as_its_housekeeping(tmp_path: Path) -> None:
     # Arrange
     storage = StorageConfig(warehouse_kind=WarehouseKind.GIT, root_path=str(tmp_path))
