@@ -17,6 +17,8 @@ from tz_ps_http.routes import API_PREFIX
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
 _NO_CACHE = {"Cache-Control": "no-cache"}
+# The name frontend/vite.mcp-view.config.ts gives the view it builds beside the frontend.
+_CHART_VIEW_FILE_NAME = "mcp-chart.html"
 
 _Endpoint = Callable[[Request], Awaitable[Response]]
 
@@ -58,10 +60,13 @@ def build_app(
     serves_mcp: bool = False,
     cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    app = build_api_app(
-        allowed_origins=allowed_origins, serves_mcp=serves_mcp, cross_site=cross_site
-    )
     static = static_dir or _build_packaged_static_dir()
+    app = build_api_app(
+        allowed_origins=allowed_origins,
+        serves_mcp=serves_mcp,
+        chart_view=_find_chart_view(static) if serves_mcp else None,
+        cross_site=cross_site,
+    )
     if (static / "index.html").is_file():
         app.mount("/assets", _ImmutableStaticFiles(directory=static / "assets", check_dir=False))
         app.router.routes.append(
@@ -70,6 +75,11 @@ def build_app(
     else:
         app.add_route("/", _build_hint_response, methods=["GET"])
     return app
+
+
+def _find_chart_view(static: Path) -> str | None:
+    view = static / _CHART_VIEW_FILE_NAME
+    return view.read_text(encoding="utf-8") if view.is_file() else None
 
 
 def _build_packaged_static_dir() -> Path:

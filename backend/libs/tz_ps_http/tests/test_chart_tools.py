@@ -1,0 +1,366 @@
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any
+
+import anyio
+import pytest
+import tz_ps_pypsa
+from mcp import Client
+from mcp.client.extension import ClientExtension
+from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
+from mcp.types import CallToolResult, TextContent, TextResourceContents
+from tz_ps_http.mcp import McpSettings, build_mcp_server
+from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
+from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
+
+from tz_ps_conductor import Network, Project
+
+CallTool = Callable[..., CallToolResult]
+_NETWORK = {"project": "aus", "network": "grid"}
+_VIEW = "<!doctype html><title>view</title>"
+_GAS = {"color": "#e05b09", "nice_name": "Gas"}
+
+
+class _ShowsViews(ClientExtension):
+    identifier = EXTENSION_ID
+
+    def settings(self) -> dict[str, Any]:
+        return {"mimeTypes": [APP_MIME_TYPE]}
+
+
+def _text(result: CallToolResult) -> str:
+    return " ".join(block.text for block in result.content if isinstance(block, TextContent))
+
+
+def _content(result: CallToolResult) -> Any:
+    assert not result.is_error, _text(result)
+    return result.structured_content
+
+
+def _find_group_values(values: dict[str, Any]) -> dict[str | None, float]:
+    """Each group of the first key with its value, for an answer of one key."""
+    (key,) = values["keys"]
+    (series,) = values["series"]
+    return dict(zip(key["values"], series["values"], strict=True))
+
+
+@pytest.fixture
+def three_node() -> None:
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.timesteps = list(THREE_NODE_TIMESTEPS)
+    built.add_component("Carrier", "gas", **_GAS)
+    for body in build_three_node_components():
+        attributes = {
+            key: value for key, value in body.items() if key not in ("component_type", "name")
+        }
+        built.add_component(body["component_type"], body["name"], **attributes)
+    Project.create("aus").save_network(built, title="create network")
+
+
+def _call_with_view(
+    settings: McpSettings, arguments: dict[str, Any], *, shows_views: bool
+) -> CallToolResult:
+    async def run() -> CallToolResult:
+        extensions = [_ShowsViews()] if shows_views else None
+        async with Client(build_mcp_server(settings), extensions=extensions) as client:
+            return await client.call_tool("show_chart", arguments)
+
+    return anyio.run(run)
+
+
+@pytest.mark.usefixtures("three_node")
+def test_an_input_is_grouped_by_the_first_key(call_tool: CallTool) -> None:
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Generator.p_nom",
+                "chart_type": "column",
+                "group_by": ["carrier"],
+            },
+        )
+    )
+
+    # Assert
+    assert chart["values"]["unit"] == "MW"
+    assert chart["values"]["results_run_id"] is None
+    assert _find_group_values(chart["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
+    assert chart["timesteps"] is None
+    assert chart["notes"] == []
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_period_longer_than_max_points_is_cut_into_buckets_of_means(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Load.p_set",
+                "chart_type": "line",
+                "group_by": ["time"],
+                "over_time": "mean",
+                "max_points": 2,
+            },
+        )
+    )
+
+    # Assert
+    time = chart["values"]["time"]
+    assert time["starts"] == [0, 1]
+    assert time["reduced_by"] == "mean"
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 100.0]
+    assert chart["timesteps"] == ["t0", "t1"]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_period_no_longer_than_max_points_keeps_every_timestep(call_tool: CallTool) -> None:
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Load.p_set",
+                "chart_type": "line",
+                "group_by": ["time"],
+                "max_points": 3,
+            },
+        )
+    )
+
+    # Assert
+    (series,) = chart["values"]["series"]
+    assert series["values"] == [80.0, 120.0, 80.0]
+    assert chart["timesteps"] == list(THREE_NODE_TIMESTEPS)
+
+
+def test_a_result_is_read_from_the_version_named_not_the_current_one(
+    call_tool: CallTool, save_solved_network: Callable[..., str]
+) -> None:
+    # Arrange
+    solved = save_solved_network(timesteps=("t0", "t1"), p={"gas": [3.0, 4.0]})
+    project = Project.get("aus")
+    edited = project.get_network("grid")
+    edited.add_component("Bus", "south")
+    project.save_network(edited, title="add a bus")
+    arguments = {
+        **_NETWORK,
+        "expression": "Generator.p",
+        "chart_type": "stacked-area",
+        "group_by": ["time", "component"],
+    }
+
+    # Act
+    chart = _content(call_tool("show_chart", {**arguments, "version_id": solved}))
+    current = call_tool("show_chart", arguments)
+
+    # Assert
+    values = chart["values"]
+    assert values["version_id"] == solved
+    gas = values["keys"][0]["values"].index("gas")
+    (series,) = [held for held in values["series"] if held["groups"] == [gas]]
+    assert series["values"] == [3.0, 4.0]
+    assert current.is_error, "the edit left the current version with no results"
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_result_of_a_version_with_no_results_is_refused(call_tool: CallTool) -> None:
+    # Act
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "expression": "Generator.p",
+            "chart_type": "line",
+            "group_by": ["time"],
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "has no results to report" in _text(result)
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_stacked_sum_splits_its_values_by_sign_and_a_column_does_not(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "group_by": ["bus", "carrier"]}
+
+    # Act
+    stacked = _content(call_tool("show_chart", {**arguments, "chart_type": "stacked-column"}))
+    column = _content(call_tool("show_chart", {**arguments, "chart_type": "column"}))
+
+    # Assert
+    assert all(series["negative"] is not None for series in stacked["values"]["series"])
+    assert all(series["negative"] is None for series in column["values"]["series"])
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_key_no_component_holds_a_value_of_gets_a_note(call_tool: CallTool) -> None:
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Load.p_set",
+                "chart_type": "column",
+                "group_by": ["carrier"],
+            },
+        )
+    )
+
+    # Assert
+    (note,) = chart["notes"]
+    assert "'carrier'" in note
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_chart_grouped_by_carrier_answers_each_carrier_s_colour_and_name(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": "column"}
+
+    # Act
+    by_carrier = _content(call_tool("show_chart", {**arguments, "group_by": ["carrier"]}))
+    by_bus = _content(call_tool("show_chart", {**arguments, "group_by": ["bus"]}))
+
+    # Assert
+    assert by_carrier["carriers"] == [{"component_type": "Carrier", "name": "gas", **_GAS}]
+    assert by_bus["carriers"] == []
+
+
+@pytest.mark.usefixtures("three_node")
+def test_a_count_is_refused(call_tool: CallTool) -> None:
+    # Act
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "expression": "Generator.p_nom",
+            "chart_type": "column",
+            "aggregate": "count",
+        },
+    )
+
+    # Assert
+    assert result.is_error
+    assert "show_chart draws no count" in _text(result)
+
+
+def test_the_first_key_keeps_its_100_largest_groups(call_tool: CallTool) -> None:
+    # Arrange
+    built = Network(name="grid", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+    built.add_component("Bus", "north")
+    for index in range(101):
+        built.add_component("Generator", f"g{index}", bus="north", p_nom=float(index + 1))
+    Project.create("aus").save_network(built, title="create network")
+
+    # Act
+    chart = _content(
+        call_tool(
+            "show_chart",
+            {
+                **_NETWORK,
+                "expression": "Generator.p_nom",
+                "chart_type": "bar",
+                "group_by": ["component"],
+            },
+        )
+    )
+
+    # Assert
+    (key,) = chart["values"]["keys"]
+    assert len(key["values"]) == 100
+    assert key["total"] == 101
+    assert "g0" not in key["values"]
+
+
+@pytest.mark.usefixtures("three_node")
+def test_an_answer_over_the_response_cap_is_refused_and_names_what_to_send(
+    call_tool: CallTool,
+) -> None:
+    # Act
+    result = call_tool(
+        "show_chart",
+        {
+            **_NETWORK,
+            "expression": "Generator.p_nom",
+            "chart_type": "column",
+            "group_by": ["component"],
+        },
+        max_response_bytes=100,
+    )
+
+    # Assert
+    assert result.is_error
+    assert "over the 100 a response may hold" in _text(result)
+    assert "max_points" in _text(result)
+
+
+def test_the_tool_binds_the_view_only_on_a_server_that_holds_one(
+    mcp_settings: McpSettings,
+) -> None:
+    # Arrange
+    async def read(settings: McpSettings) -> tuple[Any, list[str]]:
+        async with Client(build_mcp_server(settings)) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            resources = [str(held.uri) for held in (await client.list_resources()).resources]
+            return tools["show_chart"].meta, resources
+
+    # Act
+    meta, resources = anyio.run(read, replace(mcp_settings, chart_view=_VIEW))
+    meta_without, resources_without = anyio.run(read, mcp_settings)
+
+    # Assert
+    assert meta == {"ui": {"resourceUri": CHART_VIEW_URI}}
+    assert CHART_VIEW_URI in resources
+    assert meta_without is None
+    assert CHART_VIEW_URI not in resources_without
+
+
+def test_the_view_is_read_as_an_mcp_app(mcp_settings: McpSettings) -> None:
+    # Arrange
+    async def read() -> Any:
+        server = build_mcp_server(replace(mcp_settings, chart_view=_VIEW))
+        async with Client(server) as client:
+            return (await client.read_resource(CHART_VIEW_URI)).contents
+
+    # Act
+    (held,) = anyio.run(read)
+
+    # Assert
+    assert isinstance(held, TextResourceContents)
+    assert held.text == _VIEW
+    assert held.mime_type == APP_MIME_TYPE
+
+
+@pytest.mark.usefixtures("three_node")
+@pytest.mark.parametrize(
+    ("holds_view", "shows_views", "expected"),
+    [(True, True, True), (True, False, False), (False, True, False)],
+)
+def test_client_shows_view_needs_a_view_and_a_client_that_declares_views(
+    mcp_settings: McpSettings, holds_view: bool, shows_views: bool, expected: bool
+) -> None:
+    # Arrange
+    settings = replace(mcp_settings, chart_view=_VIEW if holds_view else None)
+    arguments = {**_NETWORK, "expression": "Generator.p_nom", "chart_type": "column"}
+
+    # Act
+    chart = _content(_call_with_view(settings, arguments, shows_views=shows_views))
+
+    # Assert
+    assert chart["client_shows_view"] is expected

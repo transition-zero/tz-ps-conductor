@@ -1,0 +1,210 @@
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	type McpChartData,
+	McpChartView,
+} from "@/features/mcp-chart/mcp-chart-view";
+import { act, renderWithQuery as render, screen } from "@/test/render";
+
+interface Host {
+	theme: string | undefined;
+	refuses: boolean;
+	answer: (structuredContent: unknown) => void;
+	changeTheme: (theme: string) => void;
+}
+
+const host = vi.hoisted(
+	(): Host => ({
+		theme: "light",
+		refuses: false,
+		answer: () => {},
+		changeTheme: () => {},
+	}),
+);
+
+vi.mock("@modelcontextprotocol/ext-apps", () => ({
+	App: class {
+		ontoolresult?: (result: { structuredContent?: unknown }) => void;
+		onhostcontextchanged?: (context: { theme?: string }) => void;
+
+		connect() {
+			host.answer = (structuredContent) =>
+				this.ontoolresult?.({ structuredContent });
+			host.changeTheme = (theme) => this.onhostcontextchanged?.({ theme });
+			return host.refuses
+				? Promise.reject(new Error("no host answered"))
+				: Promise.resolve();
+		}
+
+		getHostContext() {
+			return { theme: host.theme };
+		}
+
+		close() {
+			return Promise.resolve();
+		}
+	},
+}));
+
+const STARTS = [0, 24, 48];
+const SUPPLY: McpChartData = {
+	project: "demo",
+	name: "three-node",
+	chart_type: "stacked-area",
+	group_by: ["time", "carrier"],
+	values: {
+		version_id: "v1",
+		results_run_id: "run-1",
+		expression: "supply(Generator)",
+		unit: "MWh",
+		varies_over_time: true,
+		component_types: ["Generator"],
+		aggregate: "sum",
+		time: { offset: 0, limit: 72, reduced_by: "mean", starts: STARTS },
+		keys: [
+			{ by: "carrier", values: ["solar", "gas"], total: 2, has_other: false },
+		],
+		series: [
+			{ groups: [0], values: [310, 420, 380], negative: null },
+			{ groups: [1], values: [240, 350, 90], negative: null },
+		],
+	},
+	timesteps: [
+		"2030-01-01T00:00:00",
+		"2030-01-02T00:00:00",
+		"2030-01-03T00:00:00",
+	],
+	carriers: [
+		{
+			component_type: "Carrier",
+			name: "solar",
+			color: "#f9d002",
+			nice_name: "Solar",
+		},
+	],
+	notes: [],
+};
+const CAPACITY: McpChartData = {
+	...SUPPLY,
+	chart_type: "column",
+	group_by: ["carrier"],
+	values: {
+		...SUPPLY.values,
+		results_run_id: null,
+		expression: "Generator.p_nom",
+		unit: "MW",
+		varies_over_time: false,
+		time: null,
+		series: [{ groups: [], values: [50, 200], negative: null }],
+	},
+	timesteps: null,
+};
+
+async function renderView(theme = "light") {
+	host.theme = theme;
+	render(<McpChartView />);
+	await act(async () => {});
+}
+
+beforeEach(() => {
+	host.refuses = false;
+});
+
+afterEach(() => {
+	document.documentElement.classList.remove("dark", "light");
+});
+
+test("says it waits until the tool's answer arrives", async () => {
+	await renderView();
+
+	expect(screen.getByText("Waiting for the chart's data")).toBeVisible();
+});
+
+test("titles a measure with its label, and names the project and the network", async () => {
+	await renderView();
+
+	act(() => host.answer(SUPPLY));
+
+	expect(
+		screen.getByRole("heading", {
+			name: "Supply over time, coloured by carrier",
+		}),
+	).toBeVisible();
+	expect(screen.getByText("demo / three-node")).toBeVisible();
+});
+
+test("titles one plain attribute with the attribute's name", async () => {
+	await renderView();
+
+	act(() => host.answer(CAPACITY));
+
+	expect(
+		screen.getByRole("heading", { name: "p_nom by carrier" }),
+	).toBeVisible();
+});
+
+test("says how a bucketed period is reduced, and does not call it as modelled", async () => {
+	await renderView();
+
+	act(() => host.answer(SUPPLY));
+
+	expect(
+		screen.getByText(
+			"Each point is the mean of one of 3 equal time buckets, over 72 time steps",
+		),
+	).toBeVisible();
+	expect(screen.queryByText(/as modelled/)).not.toBeInTheDocument();
+});
+
+test("calls a period with one point for each time step as modelled", async () => {
+	await renderView();
+
+	act(() =>
+		host.answer({
+			...SUPPLY,
+			values: {
+				...SUPPLY.values,
+				time: { offset: 0, limit: 3, reduced_by: "mean", starts: [0, 1, 2] },
+			},
+		}),
+	);
+
+	expect(screen.getByText(/as modelled/)).toBeVisible();
+	expect(screen.queryByText(/equal time buckets/)).not.toBeInTheDocument();
+});
+
+test("shows each note of the answer as the server wrote it", async () => {
+	await renderView();
+
+	act(() =>
+		host.answer({ ...CAPACITY, notes: ["no component holds 'carrier'"] }),
+	);
+
+	expect(screen.getByText("no component holds 'carrier'")).toBeVisible();
+});
+
+test("says so when the answer holds no chart data", async () => {
+	await renderView();
+
+	act(() => host.answer({ status: "succeeded" }));
+
+	expect(screen.getByText("The tool answered no chart data.")).toBeVisible();
+});
+
+test("shows the reason when no host answers", async () => {
+	host.refuses = true;
+
+	await renderView();
+
+	expect(screen.getByText("Error: no host answered")).toBeVisible();
+});
+
+test("takes the host's theme, and follows a change of it", async () => {
+	await renderView("dark");
+
+	expect(document.documentElement).toHaveClass("dark");
+
+	act(() => host.changeTheme("light"));
+
+	expect(document.documentElement).toHaveClass("light");
+	expect(document.documentElement).not.toHaveClass("dark");
+});

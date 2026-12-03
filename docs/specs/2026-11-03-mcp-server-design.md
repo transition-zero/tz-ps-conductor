@@ -242,6 +242,11 @@ are in `tz_ps_http.component_checks`, and the tools' own shared code is in
   component and bus, so each group is one row.
 - `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
   `get_export` waits for it and writes the file into the export folder (see below).
+- `show_chart` answers the grouped values of one formula, through
+  `Project.read_grouped_values`, and names an MCP Apps view that draws them with the
+  Visualisation tab's chart components. A client that shows views shows the chart at the
+  place of the call; any other client gets the same numbers. Its design is
+  [MCP: Show a chart](2026-12-03-mcp-chart-view-design.md).
 
 A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
 so one fits the smallest tool-output limit of the clients measured so far (Claude Code:

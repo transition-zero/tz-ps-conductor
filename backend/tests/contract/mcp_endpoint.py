@@ -222,6 +222,30 @@ def test_serving_mcp_reads_its_folder_from_the_config(
     )
 
 
+def test_serving_mcp_takes_the_chart_view_it_is_given_not_one_from_the_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(tmp_path)}}))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True, chart_view="<title>view</title>")
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert [settings.chart_view for settings in seen] == ["<title>view</title>", None]
+
+
 def test_serving_mcp_reads_its_response_cap_from_the_config(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
