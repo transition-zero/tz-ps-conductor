@@ -16,6 +16,11 @@ REFUSED = [
         id="a-branch-reads-a-shared-value",
     ),
     pytest.param(
+        "mean(sum(opex(Generator), over=components))",
+        "a sum over the components of opex",
+        id="once-charged-sum-over-components",
+    ),
+    pytest.param(
         "sum(supply() + Generator.p_nom - Link.p_nom)",
         "reading several component types beside 2 values reading one each",
         id="several-types-beside-two-single-ones",
