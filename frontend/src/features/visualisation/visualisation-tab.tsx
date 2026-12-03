@@ -28,12 +28,14 @@ import {
 	type ReactNode,
 	type Ref,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -85,6 +87,7 @@ import {
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Button } from "@/ui/button";
+import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import {
 	GripVerticalIcon,
 	InfoIcon,
@@ -206,6 +209,7 @@ function VisualisationTabDashboards({
 				editing={editing}
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
+				onRename={(next) => actions.rename(shown.id, next)}
 				notice={
 					conflicts.includes(shown.id) && (
 						<div
@@ -262,6 +266,7 @@ function VisualisationTabCharts({
 	editing,
 	saveState,
 	onChange,
+	onRename,
 	notice,
 	children,
 }: {
@@ -271,6 +276,7 @@ function VisualisationTabCharts({
 	editing?: CardEditing;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
+	onRename: (name: string) => Promise<void>;
 	/** Shown above the cards. */
 	notice: ReactNode;
 	children: ReactNode;
@@ -457,13 +463,19 @@ function VisualisationTabCharts({
 	};
 	const page = (body?: ReactNode) => (
 		<>
-			<div className="flex flex-wrap items-center justify-between gap-3">
-				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+			<div className="flex items-center justify-between gap-3">
+				<div className="flex min-w-0 items-center gap-2 text-2xl">
+					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
+					<span aria-hidden className="shrink-0 text-muted-foreground">
+						/
+					</span>
+					<VisualisationTabTitle name={dashboard.name} onRename={onRename} />
+				</div>
 				<Button
 					ref={addRef}
 					variant="outline"
 					onClick={add}
-					className="max-sm:px-2"
+					className="shrink-0 max-sm:px-2"
 				>
 					<PlusIcon />
 					<span className="max-sm:sr-only">{t`Add chart`}</span>
@@ -829,6 +841,63 @@ const placeholderLabel = (card: Card) =>
 
 // A placeholder is as short as a metric card, the smallest the default holds.
 const PLACEHOLDER_ROWS = 2;
+
+function VisualisationTabTitle({
+	name,
+	onRename,
+}: {
+	name: string;
+	onRename: (name: string) => Promise<void>;
+}) {
+	const { t } = useLingui();
+	const refusalId = useId();
+	const [refusal, setRefusal] = useState<string>();
+	return (
+		<Editable
+			value={name}
+			onEditingChange={(next) => {
+				if (!next) setRefusal(undefined);
+			}}
+			onCancel={() => setRefusal(undefined)}
+			onSubmit={async (next) => {
+				setRefusal(undefined);
+				try {
+					await onRename(next);
+				} catch (error) {
+					setRefusal(t`Another dashboard has this name`);
+					throw error;
+				}
+			}}
+			aria-label={t`Dashboard name`}
+			className="relative -ms-2 font-semibold"
+		>
+			<OverflowTooltip
+				text={name}
+				render={
+					<EditablePreview
+						aria-label={t`Rename dashboard`}
+						className="truncate whitespace-nowrap"
+					/>
+				}
+			/>
+			<EditableInput
+				maxLength={60}
+				aria-invalid={refusal !== undefined}
+				aria-describedby={refusal === undefined ? undefined : refusalId}
+				className="h-9 min-w-24"
+			/>
+			{refusal !== undefined && (
+				<p
+					id={refusalId}
+					role="alert"
+					className="absolute start-0 top-full mt-1.5 rounded-md border border-border-strong bg-popover px-2 py-1 font-normal text-destructive text-xs whitespace-nowrap shadow-float"
+				>
+					{refusal}
+				</p>
+			)}
+		</Editable>
+	);
+}
 
 function VisualisationTabGrip({
 	handleRef,

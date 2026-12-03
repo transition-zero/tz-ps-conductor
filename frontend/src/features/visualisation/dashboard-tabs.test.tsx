@@ -350,6 +350,112 @@ test("renaming to a name in use keeps the field open and says why", async () => 
 	expect(await tab("Overview")).toBeVisible();
 });
 
+const title = () => screen.findByRole("button", { name: "Rename dashboard" });
+
+test("the page title names the open dashboard, which a click renames: Enter saves, Escape cancels, and the tab follows", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	expect(await title()).toHaveTextContent("Overview");
+	expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(
+		"Visualisation",
+	);
+
+	// Act
+	await userEvent.click(await title());
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await waitFor(() => expect(field).toHaveFocus());
+	await userEvent.clear(field);
+	await userEvent.type(field, "  Summary {Enter}");
+
+	// Assert
+	expect(await tab("Summary")).toBeVisible();
+	expect(await title()).toHaveTextContent("Summary");
+	await waitFor(() =>
+		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
+	);
+
+	// Act
+	await userEvent.click(await title());
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Dashboard name" }),
+		"x{Escape}",
+	);
+
+	// Assert
+	expect(await title()).toHaveTextContent("Summary");
+	expect(dashboards.state.requests).toHaveLength(1);
+});
+
+test("a tab renamed shows its new name in the page title", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await renameTo("Overview", "Summary");
+
+	// Assert
+	expect(await title()).toHaveTextContent("Summary");
+});
+
+test("a title renamed to a name in use keeps the field open and says why", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await title());
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, "dispatch{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Another dashboard has this name",
+	);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveValue("dispatch");
+	expect(reopened).toBeInvalid();
+	expect(await tab("Overview")).toBeVisible();
+});
+
+test("a title rename the server refuses for another reason puts the old name back, with Retry", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	server.use(
+		getWriteNetworkDashboardMockHandler(
+			() => {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Down",
+						status: 503,
+						detail: "The store is away.",
+					},
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	await userEvent.click(await title());
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, "Summary{Enter}");
+
+	// Assert
+	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
+	expect(await title()).toHaveTextContent("Overview");
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	expect(await title()).toHaveTextContent("Summary");
+	await waitFor(() =>
+		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
+	);
+});
+
 test("Duplicate posts a copy named for the dashboard and opens it", async () => {
 	// Arrange
 	dashboards = dashboardsServer([

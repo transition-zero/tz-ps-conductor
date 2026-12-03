@@ -2440,6 +2440,7 @@ msgid "and {more} more"
 msgstr "and {more} more"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Another dashboard has this name"
 msgstr "Another dashboard has this name"
 
@@ -3752,6 +3753,7 @@ msgid "Dashboard {number}"
 msgstr "Dashboard {number}"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Dashboard name"
 msgstr "Dashboard name"
 
@@ -6926,6 +6928,10 @@ msgstr "Rename"
 #: src/features/components/view-picker.tsx
 msgid "Rename {name}"
 msgstr "Rename {name}"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Rename dashboard"
+msgstr "Rename dashboard"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"
