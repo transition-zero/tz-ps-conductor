@@ -36,10 +36,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_aliases_path,
     build_project_record_path,
     encode_project_segment,
-    holds_dashboards_alone,
+    holds_views_alone,
     list_network_record_paths,
     record_lock,
-    rename_dashboards_if_present,
+    rename_views_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
@@ -292,7 +292,7 @@ def rename(
         mtime_ns = _UNCHECKED_MTIME_NS
         if starting or not _has_the_mirror_moved(root, intent):
             mtime_ns = _move_the_mirror(root, mirror, intent, project, workflow_records)
-        _rename_the_dashboards(root, intent, held)
+        _rename_the_views(root, intent, held)
         _update_every_ref(
             root,
             [
@@ -310,19 +310,19 @@ def rename(
     return project.stored
 
 
-def _rename_the_dashboards(
+def _rename_the_views(
     root: Path, intent: RenameIntent, held: dict[tuple[str, str], _git.RecordRefs]
 ) -> None:
     """Call under ``hold_every_network``, before the refs move: once they have, no
-    intent is left to find these by. The JSON steps move the dashboards of a network
+    intent is left to find these by. The JSON steps move the views of a network
     whose mirror record they find, and git holds networks whose record is missing."""
     new_segment = encode_project_segment(intent.new)
     for old_segment, name in held:
         old_record = build_network_record_path_from_segments(root, old_segment, name)
         # A record here was made under the old name since the mirror moved, as
-        # NON_VERSIONED can while a rename is stopped, and the dashboards are its own.
+        # NON_VERSIONED can while a rename is stopped, and the views are its own.
         if not old_record.exists():
-            rename_dashboards_if_present(
+            rename_views_if_present(
                 old_record, build_network_record_path_from_segments(root, new_segment, name)
             )
 
@@ -527,7 +527,7 @@ def _build_network_ref_updates(
             updates.append(_git.RefUpdate(f"{old}/mirror", _git.UNBORN, move.refs.mirror))
             marker = markers.get((old_segment, move.name_segment))
             moved = build_network_record_path_from_segments(root, new_segment, move.name_segment)
-            if marker is not None and not holds_dashboards_alone(moved):
+            if marker is not None and not holds_views_alone(moved):
                 updates.append(
                     _git.RefUpdate(
                         f"{new}/mirror", _carry_the_marker(root, marker, move), _git.UNBORN

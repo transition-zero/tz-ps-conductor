@@ -1,11 +1,11 @@
-import { getWriteNetworkDashboardMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
-import { dashboardsServer } from "@/test/dashboards";
+import { dashboardsServer, INPUT_CARDS } from "@/test/dashboards";
 import { renderWithRouter, screen, userEvent, waitFor } from "@/test/render";
 import { server } from "@/test/server";
 
@@ -130,7 +130,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 test("a save refused for another reason keeps the change on screen and offers Retry", async () => {
 	// Arrange
 	server.use(
-		getWriteNetworkDashboardMockHandler(() => {
+		getWriteNetworkViewMockHandler(() => {
 			throw HttpResponse.json(
 				{
 					type: "about:blank",
@@ -159,4 +159,97 @@ test("a save refused for another reason keeps the change on screen and offers Re
 		expect(dashboards.state.dashboards[0]?.cards).toHaveLength(2),
 	);
 	expect(await screen.findByText("2 cards · Saved")).toBeVisible();
+});
+
+const STARTING = {
+	overview: { name: "Overview", needs_results: false, layout: "default" },
+	results: { name: "Results", needs_results: true, layout: "results" },
+};
+
+test("a network that has saved nothing shows its starting views and writes nothing", async () => {
+	// Arrange
+	dashboards = dashboardsServer([]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText(`${INPUT_CARDS.length} cards · Saved`),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(`${PAGE}/default`);
+	expect(
+		screen.getByRole("tab", { name: "Overview", selected: true }),
+	).toBeVisible();
+	expect(dashboards.state.requests).toEqual([]);
+});
+
+test("the first change saves the starting views in order, then the change, and the address follows", async () => {
+	// Arrange
+	dashboards = dashboardsServer([]);
+	server.use(...dashboards.handlers);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByText(`${INPUT_CARDS.length} cards · Saved`);
+
+	// Act
+	await addTwoCharts();
+
+	// Assert
+	expect(
+		await screen.findByText(`${INPUT_CARDS.length + 2} cards · Saved`),
+	).toBeVisible();
+	expect(dashboards.state.requests).toEqual([
+		expect.objectContaining({
+			method: "POST",
+			body: { ...STARTING.overview, cards: INPUT_CARDS },
+		}),
+		expect.objectContaining({
+			method: "POST",
+			body: expect.objectContaining(STARTING.results),
+		}),
+		expect.objectContaining({
+			method: "PUT",
+			dashboard: "d1",
+			ifMatch: '"r1"',
+		}),
+	]);
+	expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["d1", "d2"]);
+	expect(dashboards.state.dashboards[0]?.cards).toHaveLength(
+		INPUT_CARDS.length + 2,
+	);
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/d1`),
+	);
+	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
+});
+
+test("a link to a starting view, and to a card on it, opens the view saved from it", async () => {
+	// Arrange
+	dashboards = dashboardsServer([
+		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+		{ id: "d2", cards: [], ...STARTING.results },
+	]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/demand?tab=filters`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.href).toBe(
+			`${PAGE}/d1/cards/demand?tab=filters`,
+		),
+	);
+	// The editor is open over the dashboard, so its tabs are hidden from the tree.
+	expect(
+		await screen.findByRole("tab", {
+			name: "Summary",
+			selected: true,
+			hidden: true,
+		}),
+	).toBeInTheDocument();
+	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
 });

@@ -3,7 +3,6 @@ import {
 	getGetComponentColumnsMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import { getListNetworkDashboardsMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import type {
 	Capabilities,
 	FrameworkFigures,
@@ -25,13 +24,14 @@ import {
 	getGetFrameworkFiguresMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
-	getListFrameworkCardPresetsMockHandler,
 	getListFrameworkComponentTypesMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
 	getGetRunLogMockHandler,
 	getListRunsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { setupServer } from "msw/node";
 import { buildColumnsBody, networkMap } from "@/test/network-map";
 
@@ -148,26 +148,25 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
-	getListFrameworkCardPresetsMockHandler({ items: [] }),
-	getListNetworkDashboardsMockHandler({
+	getListFrameworkViewPresetsMockHandler({ items: [] }),
+	getListNetworkViewsMockHandler({
 		items: [
 			{
 				id: "default",
 				name: "Overview",
-				is_default: true,
-				needs_results: false,
 				revision: "r1",
-				cards: [],
+				display: { v: 1, needs_results: false, layout: "default" },
+				panels: [],
 			},
 			{
 				id: "results",
 				name: "Results",
-				is_default: true,
-				needs_results: true,
 				revision: "r1",
-				cards: [],
+				display: { v: 1, needs_results: true, layout: "results" },
+				panels: [],
 			},
 		],
+		total: 2,
 	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),

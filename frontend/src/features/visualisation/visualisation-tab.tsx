@@ -9,21 +9,15 @@ import {
 import { isSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { notFound, useNavigate } from "@tanstack/react-router";
+import { notFound, useLocation, useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import type {
-	Card,
-	ChartCardCols,
-	Dashboard,
-	Network,
-	TextCard as TextCardContent,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
-	getListFrameworkCardPresetsQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkViewPresetsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
@@ -88,6 +82,7 @@ import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import {
 	type CardEditing,
 	type PageSearch,
+	savedLink,
 	sayGone,
 } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
@@ -99,6 +94,12 @@ import {
 } from "@/features/visualisation/grid";
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
+import type {
+	Card,
+	ChartCardCols,
+	Dashboard,
+	TextCard as TextCardContent,
+} from "@/features/visualisation/model";
 import { PageFilter } from "@/features/visualisation/page-filter";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { TableCard } from "@/features/visualisation/table-card";
@@ -212,7 +213,7 @@ function VisualisationTabDashboards({
 		conflicts,
 		saving,
 		unsaved,
-	} = useDashboards(project, name);
+	} = useDashboards(project, name, network.framework);
 	// A version with no solve hides the dashboards that show results.
 	const solved = network.results_run_id != null;
 	const dashboards = all?.filter(
@@ -221,16 +222,39 @@ function VisualisationTabDashboards({
 	const shown = dashboards?.find(({ id }) => id === dashboard);
 	const first = dashboards?.[0]?.id;
 	const hidden = all?.some(({ id }) => id === dashboard) ?? false;
+	const saved = all?.find(({ layout }) => layout === dashboard)?.id;
+	const location = useLocation();
+	// A starting view saved under the id the server gave it.
+	useEffect(() => {
+		if (dashboard === undefined || saved === undefined || shown !== undefined)
+			return;
+		void navigate({
+			href: savedLink(location.href, dashboard, saved),
+			replace: true,
+			resetScroll: false,
+		});
+	}, [dashboard, saved, shown, navigate, location.href]);
 	// A dashboard deleted elsewhere or hidden on this version, or the dashboards read after
 	// the tab opened without one.
 	useEffect(() => {
-		if (first === undefined || shown !== undefined) return;
+		if (first === undefined || shown !== undefined || saved !== undefined)
+			return;
 		if (dashboard !== undefined && !hidden) sayGone();
 		void navigate({
 			...dashboardLink(project, name, version ?? null, first),
 			replace: true,
 		});
-	}, [first, shown, dashboard, hidden, navigate, project, name, version]);
+	}, [
+		first,
+		shown,
+		saved,
+		dashboard,
+		hidden,
+		navigate,
+		project,
+		name,
+		version,
+	]);
 	if (dashboards === undefined || shown === undefined)
 		return (
 			<>
@@ -252,8 +276,9 @@ function VisualisationTabDashboards({
 	return (
 		<>
 			<VisualisationTabCharts
-				// A card's focus and scroll belong to its dashboard.
-				key={shown.id}
+				// A card's focus and scroll belong to its dashboard, which keeps them when
+				// its starting view is first saved.
+				key={shown.layout ?? shown.id}
 				network={network}
 				version={version}
 				dashboard={shown}
@@ -506,7 +531,7 @@ function VisualisationTabCharts({
 		enabled: active,
 	});
 	const presetCards = useQuery({
-		...getListFrameworkCardPresetsQueryOptions(framework),
+		...getListFrameworkViewPresetsQueryOptions(framework),
 		enabled: active,
 	});
 	const presets = useMemo(

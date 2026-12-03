@@ -9,6 +9,7 @@ import {
 	cardSearch,
 	loadDashboards,
 	pageSearch,
+	savedLink,
 	sayGone,
 } from "@/features/visualisation/dashboards";
 import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
@@ -17,7 +18,7 @@ export const Route = createFileRoute(
 	"/_shell/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
 )({
 	validateSearch: pageSearch,
-	beforeLoad: async ({ context, params, preload }) => {
+	beforeLoad: async ({ context, params, preload, location }) => {
 		const dashboards = await loadDashboards(
 			context.queryClient,
 			params.project,
@@ -25,6 +26,12 @@ export const Route = createFileRoute(
 		);
 		const [first] = dashboards;
 		if (!first || dashboards.some(({ id }) => id === params.dashboard)) return;
+		const saved = dashboards.find(({ layout }) => layout === params.dashboard);
+		if (saved)
+			throw redirect({
+				href: savedLink(location.href, params.dashboard, saved.id),
+				replace: true,
+			});
 		if (!preload) sayGone();
 		throw redirect({
 			to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",

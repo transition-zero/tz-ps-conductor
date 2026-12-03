@@ -62,7 +62,6 @@ import type {
 } from 'msw';
 
 import type {
-  CardPresetPage,
   ComponentTypeDescription,
   ComponentTypeSummaryPage,
   ConstraintVocabulary,
@@ -72,7 +71,8 @@ import type {
   FrameworkPage,
   RunMethodPage,
   SolveOptionPage,
-  StandardTypePage
+  StandardTypePage,
+  ViewPresetPage
 } from '../model';
 
 import {
@@ -81,15 +81,15 @@ import {
   getGetFrameworkFiguresResponseMock,
   getGetFrameworkMeasuresResponseMock,
   getGetFrameworkResponseMock,
-  getListFrameworkCardPresetsResponseMock,
   getListFrameworkComponentTypesResponseMock,
   getListFrameworkMethodsResponseMock,
   getListFrameworkSolveOptionsResponseMock,
   getListFrameworkStandardTypesResponseMock,
+  getListFrameworkViewPresetsResponseMock,
   getListFrameworksResponseMock
 } from './registry.faker.ts';
 
-export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkCardPresetsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
+export { getListFrameworksResponseMock, getGetFrameworkResponseMock, getListFrameworkComponentTypesResponseMock, getGetFrameworkComponentTypeResponseMock, getListFrameworkStandardTypesResponseMock, getListFrameworkViewPresetsResponseMock, getListFrameworkSolveOptionsResponseMock, getListFrameworkMethodsResponseMock, getGetFrameworkConstraintVocabularyResponseMock, getGetFrameworkMeasuresResponseMock, getGetFrameworkFiguresResponseMock } from './registry.faker.ts';
 
 
 export const getListFrameworksMockHandler = (overrideResponse?: FrameworkPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<FrameworkPage> | FrameworkPage), options?: RequestHandlerOptions) => {
@@ -152,13 +152,13 @@ export const getListFrameworkStandardTypesMockHandler = (overrideResponse?: Stan
   }, options)
 }
 
-export const getListFrameworkCardPresetsMockHandler = (overrideResponse?: CardPresetPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<CardPresetPage> | CardPresetPage), options?: RequestHandlerOptions) => {
-  return http.get<{ framework: string }>('*/frameworks/:framework/card-presets', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
+export const getListFrameworkViewPresetsMockHandler = (overrideResponse?: ViewPresetPage | ((info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => Promise<ViewPresetPage> | ViewPresetPage), options?: RequestHandlerOptions) => {
+  return http.get<{ framework: string }>('*/frameworks/:framework/view-presets', async (info: Parameters<HttpResponseResolver<{ framework: string }>>[0]) => {
 
 
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getListFrameworkCardPresetsResponseMock(),
+    : getListFrameworkViewPresetsResponseMock(),
       { status: 200
       })
   }, options)
@@ -229,7 +229,7 @@ export const getRegistryMock = () => [
   getListFrameworkComponentTypesMockHandler(),
   getGetFrameworkComponentTypeMockHandler(),
   getListFrameworkStandardTypesMockHandler(),
-  getListFrameworkCardPresetsMockHandler(),
+  getListFrameworkViewPresetsMockHandler(),
   getListFrameworkSolveOptionsMockHandler(),
   getListFrameworkMethodsMockHandler(),
   getGetFrameworkConstraintVocabularyMockHandler(),

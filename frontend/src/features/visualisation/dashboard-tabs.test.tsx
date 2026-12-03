@@ -1,4 +1,3 @@
-import { getWriteNetworkDashboardMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
@@ -6,13 +5,16 @@ import {
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { dropLineSide } from "@/features/visualisation/dashboard-tabs";
 import {
+	DEFAULT_DASHBOARDS,
 	dashboardsServer,
 	INPUT_CARDS,
 	OBJECTIVE_CARD,
+	RESULT_CARDS,
 } from "@/test/dashboards";
 import {
 	act,
@@ -221,7 +223,7 @@ test("a double click renames a tab in place: Enter saves and Escape cancels", as
 		expect.objectContaining({
 			method: "PUT",
 			dashboard: "default",
-			body: { name: "Summary", cards: [] },
+			body: { name: "Summary", cards: [], needs_results: false },
 			ifMatch: '"r1"',
 		}),
 	]);
@@ -246,7 +248,7 @@ function holdWrites() {
 		release = resolve;
 	});
 	server.use(
-		http.put("*/projects/:project/networks/:name/dashboards/:dashboard", () =>
+		http.put("*/projects/:project/networks/:name/views/:view", () =>
 			gate.then(() => undefined),
 		),
 	);
@@ -282,7 +284,7 @@ test("a rename the server refuses for another reason puts the old name back, and
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(
-		getWriteNetworkDashboardMockHandler(
+		getWriteNetworkViewMockHandler(
 			() => {
 				throw HttpResponse.json(
 					{
@@ -427,7 +429,7 @@ test("a title rename the server refuses for another reason puts the old name bac
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	server.use(
-		getWriteNetworkDashboardMockHandler(
+		getWriteNetworkViewMockHandler(
 			() => {
 				throw HttpResponse.json(
 					{
@@ -598,14 +600,12 @@ test("the only dashboard cannot be deleted", async () => {
 	).toHaveAttribute("aria-disabled", "true");
 });
 
-test("Restore default shows only on the default once its cards were edited, and puts them back", async () => {
+test("Restore default shows only on a starting view once its cards were edited, and puts them back", async () => {
 	// Arrange
-	dashboards = dashboardsServer();
-	dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
-		...each,
-		cards: [],
-		is_default: false,
-	}));
+	dashboards = dashboardsServer([
+		...DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
+		{ id: "saved-1", name: "Mine", cards: [] },
+	]);
 	server.use(...dashboards.handlers);
 	await renderWithRouter({ initialLocation: PAGE });
 
@@ -619,7 +619,17 @@ test("Restore default shows only on the default once its cards were edited, and 
 		).toBeVisible(),
 	);
 	expect(dashboards.state.requests).toEqual([
-		expect.objectContaining({ method: "POST", dashboard: "default" }),
+		{
+			method: "PUT",
+			dashboard: "default",
+			body: {
+				name: "Overview",
+				cards: INPUT_CARDS,
+				needs_results: false,
+				layout: "default",
+			},
+			ifMatch: '"r1"',
+		},
 	]);
 	await userEvent.click(
 		screen.getByRole("button", { name: "Overview dashboard menu" }),
@@ -628,6 +638,45 @@ test("Restore default shows only on the default once its cards were edited, and 
 	expect(
 		screen.queryByRole("menuitem", { name: "Restore default" }),
 	).toBeNull();
+	await userEvent.keyboard("{Escape}");
+	await userEvent.click(await tab("Mine"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Mine dashboard menu" }),
+	);
+	await screen.findByRole("menuitem", { name: "Rename" });
+	expect(
+		screen.queryByRole("menuitem", { name: "Restore default" }),
+	).toBeNull();
+});
+
+test("Restore default on Results puts back its run facts, formula metrics and charts", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	dashboards = dashboardsServer(
+		DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
+	);
+	server.use(...dashboards.handlers, getGetRunMockHandler());
+	await renderWithRouter({ initialLocation: `${PAGE}/results` });
+
+	// Act
+	await menu("Results", "Restore default");
+
+	// Assert
+	await waitFor(() =>
+		expect(dashboards.state.requests.at(-1)?.body).toEqual(
+			expect.objectContaining({ name: "Results" }),
+		),
+	);
+	const restored = dashboards.state.dashboards.find(
+		({ id }) => id === "results",
+	);
+	expect(restored?.cards.map(({ id, kind }) => [id, kind])).toEqual([
+		["objective", "metric"],
+		["co2", "metric"],
+		["total-curtailment", "metric"],
+		["peak-line-loading", "metric"],
+		...RESULT_CARDS.map(({ id }) => [id, "chart"]),
+	]);
 });
 
 test("four buttons scroll the tabs once they do not fit", async () => {

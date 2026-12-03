@@ -10,12 +10,6 @@ from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
 from tz_ps_models.constraints import ConstraintVocabulary
-from tz_ps_models.dashboard import (
-    RUN_FACT_CARDS,
-    CardPreset,
-    DefaultDashboard,
-    build_default_dashboards,
-)
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -31,6 +25,7 @@ from tz_ps_models.run_method import MethodPrecondition, RunMethod
 from tz_ps_models.solve_options import SolveOptions
 from tz_ps_models.types import NamedModel
 from tz_ps_models.values import is_series_value
+from tz_ps_models.view import ViewPreset
 
 if TYPE_CHECKING:
     from tz_ps_models.network import NetworkModel
@@ -230,10 +225,7 @@ class Framework(Protocol):
             "measures": [measure.serialize() for measure in self.measures],
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
-            "card_presets": [preset.model_dump(mode="json") for preset in self.card_presets],
-            "default_dashboards": [
-                dashboard.model_dump(mode="json") for dashboard in self.default_dashboards
-            ],
+            "view_presets": [preset.model_dump(mode="json") for preset in self.view_presets],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -331,16 +323,9 @@ class Framework(Protocol):
         return None
 
     @property
-    def card_presets(self) -> tuple[CardPreset, ...]:
-        """The ready-made cards a dashboard of this framework's networks may add."""
+    def view_presets(self) -> tuple[ViewPreset, ...]:
+        """The ready-made panels a view of this framework's networks may add."""
         return ()
-
-    @property
-    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
-        """The dashboards a network of this framework starts with, in tab order. A restore
-        puts back the cards of the first whose ``needs_results`` matches the dashboard's, or
-        of the first where none does."""
-        return build_default_dashboards((), RUN_FACT_CARDS)
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)

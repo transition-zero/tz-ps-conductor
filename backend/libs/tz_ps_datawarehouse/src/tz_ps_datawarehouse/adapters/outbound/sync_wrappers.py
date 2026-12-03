@@ -10,7 +10,6 @@ from tz_ps_models import (
     ComponentKey,
     ComponentSelection,
     CopiedFrom,
-    Dashboard,
     ExportOutcome,
     ExportRequest,
     ExportStatus,
@@ -55,6 +54,7 @@ from tz_ps_models import (
     UnresolvedReference,
     VersionId,
     VersionInfo,
+    View,
     WorkflowCopiedFrom,
     WorkflowKey,
     WorkflowRecord,
@@ -68,11 +68,6 @@ from tz_ps_models.parameter import ReferenceStrength
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound.event_loop_thread import EventLoopThread
-from tz_ps_datawarehouse.dashboard_warehouse import (
-    AsyncDashboardWarehouse,
-    DashboardGuard,
-    DashboardsChange,
-)
 from tz_ps_datawarehouse.export_store import AsyncExportStore
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore
 from tz_ps_datawarehouse.import_store import AsyncImportStore
@@ -81,6 +76,11 @@ from tz_ps_datawarehouse.run_store import (
     RunFilter,
     RunRequest,
     RunSubmission,
+)
+from tz_ps_datawarehouse.view_warehouse import (
+    AsyncViewWarehouse,
+    ViewGuard,
+    ViewsChange,
 )
 from tz_ps_datawarehouse.warehouse import (
     AsyncNetworkWarehouse,
@@ -736,24 +736,24 @@ class SyncExecutorHeartbeatStore:
         self._loop_thread.run_until_complete(self._store.discard_beats_before(before))
 
 
-class SyncDashboardWarehouse:
-    def __init__(self, dashboards: AsyncDashboardWarehouse, loop_thread: EventLoopThread) -> None:
-        self._dashboards = dashboards
+class SyncViewWarehouse:
+    def __init__(self, views: AsyncViewWarehouse, loop_thread: EventLoopThread) -> None:
+        self._views = views
         self._loop_thread = loop_thread
 
-    def find(self, key: NetworkKey) -> Sequence[Dashboard] | None:
-        return self._loop_thread.run_until_complete(self._dashboards.find(key))
+    def find(self, key: NetworkKey) -> Sequence[View] | None:
+        return self._loop_thread.run_until_complete(self._views.find(key))
 
     def save(
         self,
         key: NetworkKey,
-        change: DashboardsChange,
+        change: ViewsChange,
         *,
-        seed: Sequence[Dashboard],
-        guard: DashboardGuard | None = None,
-    ) -> Sequence[Dashboard]:
+        seed: Sequence[View],
+        guard: ViewGuard | None = None,
+    ) -> Sequence[View]:
         return self._loop_thread.run_until_complete(
-            self._dashboards.save(key, change, seed=seed, guard=guard)
+            self._views.save(key, change, seed=seed, guard=guard)
         )
 
 

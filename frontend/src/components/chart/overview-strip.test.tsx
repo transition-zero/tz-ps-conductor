@@ -2,6 +2,8 @@ import axe from "axe-core";
 import { expect, test, vi } from "vitest";
 import type { ChartWindow } from "@/components/chart";
 import { Chart, type ChartProps } from "@/components/chart";
+import { ChartOverviewStrip } from "@/components/chart/overview-strip";
+import { ChartStoreContext, createChartStore } from "@/components/chart/store";
 import {
 	BUCKETS,
 	bucketProps,
@@ -150,6 +152,30 @@ test("the handles' bounds keep six snapshots between them", () => {
 	expect(end.getAttribute("aria-valuemin")).toBe("5");
 });
 
+test("a strip with a minimum of one lets its handles meet", () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 24 },
+		(_, hour) => `2019-01-01T${String(hour).padStart(2, "0")}:00:00`,
+	);
+
+	// Act
+	render(
+		<ChartStoreContext value={createChartStore({ offset: 5, length: 1 })}>
+			<ChartOverviewStrip
+				labels={labels}
+				silhouette={labels.map(() => 0)}
+				minLength={1}
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Assert
+	const { start, end } = handles();
+	expect(start.getAttribute("aria-valuemax")).toBe("5");
+	expect(end.getAttribute("aria-valuemin")).toBe("5");
+});
+
 test("a silhouette with fewer values than snapshots spans the whole strip", () => {
 	// Act
 	renderChart({ silhouette: [1, 3, 2, 4] });
@@ -285,4 +311,34 @@ test("the strip has no accessibility violations", async () => {
 
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
+});
+
+test("dragging a handle of a strip with a minimum of one stops a snapshot from the other", () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 24 },
+		(_, hour) => `2019-01-01T${String(hour).padStart(2, "0")}:00:00`,
+	);
+	const store = createChartStore({ offset: 5, length: 10 });
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+		DOMRect.fromRect({ width: 240, height: 34 }),
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<ChartOverviewStrip
+				labels={labels}
+				silhouette={labels.map(() => 0)}
+				minLength={1}
+			/>
+		</ChartStoreContext>,
+	);
+	const { end } = handles();
+
+	// Act
+	fireEvent.pointerDown(end, { clientX: 150, button: 0, pointerId: 1 });
+	fireEvent.pointerMove(end, { clientX: 0, pointerId: 1 });
+	fireEvent.pointerUp(end, { clientX: 0, pointerId: 1 });
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 5, length: 1 });
 });

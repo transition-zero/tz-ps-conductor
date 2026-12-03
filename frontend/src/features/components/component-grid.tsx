@@ -350,6 +350,7 @@ function SeriesChip({
 			field={field}
 			row={row}
 			savedSteps={savedSteps}
+			onOpen={onOpen}
 		>
 			{chip}
 		</SeriesHoverCard>
@@ -446,9 +447,13 @@ function exportValue(
 const headerOf = (field: FieldDescription) =>
 	isStatisticName(field.name) ? field.display_name : field.name;
 
-// The ⓘ and the series badge beside a field's name.
-const besideName = (field: FieldDescription, counted: boolean) =>
-	(hasFieldHelp(field) ? HELP_ROOM : 0) + (counted ? 36 : 0);
+// The ⓘ, and the series badge: 40px of icon, padding and border around a "1,234 series"
+// label.
+const besideName = (field: FieldDescription, counted: number) =>
+	(hasFieldHelp(field) ? HELP_ROOM : 0) +
+	(counted > 0
+		? 40 + `${counted.toLocaleString("en")} series`.length * 6.5
+		: 0);
 
 function DraftedCell({
 	row,
@@ -843,39 +848,33 @@ export function ComponentGrid({
 				headerName: headerOf(field),
 				headerHint: field.display_name,
 				exportHeader: field.name,
-				...((hasFieldHelp(field) || counted > 0) && {
+				...(counted > 0 && {
+					headerBadge: (
+						<Badge
+							variant="outline"
+							{...(seriesLink && {
+								render: (
+									<Link
+										{...seriesLink(field.name)}
+										// A grid header sorts on a click that reaches it.
+										onClick={(event) => event.stopPropagation()}
+									/>
+								),
+							})}
+						>
+							<ChartLineIcon />
+							{t`${i18n.number(counted)} series`}
+						</Badge>
+					),
+				}),
+				...(hasFieldHelp(field) && {
 					headerEnd: (
-						<span className="flex items-center gap-1.5">
-							{counted > 0 && (
-								<Badge
-									variant="outline"
-									title={t`${i18n.number(counted)} series`}
-									className="px-1"
-									{...(seriesLink && {
-										render: (
-											<Link
-												{...seriesLink(field.name)}
-												// A grid header sorts on a click that reaches it.
-												onClick={(event) => event.stopPropagation()}
-											/>
-										),
-									})}
-								>
-									<ChartLineIcon />
-									<span className="sr-only">{t`${i18n.number(counted)} series`}</span>
-								</Badge>
-							)}
-							{hasFieldHelp(field) && (
-								<FieldHelp
-									label={field.display_name}
-									attribute={
-										isStatisticName(field.name) ? undefined : field.name
-									}
-									unit={field.unit}
-									description={field.description}
-								/>
-							)}
-						</span>
+						<FieldHelp
+							label={field.display_name}
+							attribute={isStatisticName(field.name) ? undefined : field.name}
+							unit={field.unit}
+							description={field.description}
+						/>
 					),
 				}),
 				// Sort and the column filter take the number a numeric cell shows, and the
@@ -956,7 +955,9 @@ export function ComponentGrid({
 							<span
 								className={cn(
 									"min-w-0 truncate",
-									cell.kind === "default" && "text-foreground-faint italic",
+									// An italic glyph overhangs its box; the margin keeps it in line with numbers.
+									cell.kind === "default" &&
+										"-me-0.5 pe-0.5 text-foreground-faint italic",
 								)}
 							>
 								{cell.text}
@@ -977,12 +978,7 @@ export function ComponentGrid({
 								titled={refusalAt(refusals, data.key, field.name) === undefined}
 							>
 								{startable ? (
-									<span
-										className={cn(
-											"flex w-full min-w-0 items-center gap-2",
-											numeric && "justify-end",
-										)}
-									>
+									<span className="flex w-full min-w-0 items-center gap-2">
 										{!numeric && plain}
 										<button
 											type="button"
@@ -1000,7 +996,9 @@ export function ComponentGrid({
 											<PlusIcon className="size-3" />
 											{t`Add series`}
 										</button>
-										{numeric && plain}
+										{numeric && (
+											<span className="ms-auto flex min-w-0">{plain}</span>
+										)}
 									</span>
 								) : (
 									plain
@@ -1031,11 +1029,8 @@ export function ComponentGrid({
 				numeric: isNumeric(field),
 				nameAtStart: true,
 				hide: !visible.has(field.name),
-				initialWidth: columnWidth(
-					headerOf(field),
-					besideName(field, counted > 0),
-				),
-				minWidth: headerWidth(headerOf(field), besideName(field, counted > 0)),
+				initialWidth: columnWidth(headerOf(field), besideName(field, counted)),
+				minWidth: headerWidth(headerOf(field), besideName(field, counted)),
 				...(field.is_output && { cellClass: "text-foreground-secondary" }),
 				...(editable && {
 					editable: (row: DraftRow) =>

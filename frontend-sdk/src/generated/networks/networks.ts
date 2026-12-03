@@ -770,7 +770,7 @@ export const getUpdateNetworkUrl = (project: string,
  * first, guarded on the `If-Match`, and the description is then saved on the new
  * name, guarded on the renamed version when an `If-Match` was sent. A refused
  * rename (a taken name, or a warehouse that cannot rename) saves no description
- * either. A rename moves the network's dashboards with it.
+ * either. A rename moves the network's views with it.
  * @summary Rename a network, change its description, or both.
  */
 export const updateNetwork = async (project: string,
@@ -836,7 +836,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * first, guarded on the `If-Match`, and the description is then saved on the new
  * name, guarded on the renamed version when an `If-Match` was sent. A refused
  * rename (a taken name, or a warehouse that cannot rename) saves no description
- * either. A rename moves the network's dashboards with it.
+ * either. A rename moves the network's views with it.
  * @summary Rename a network, change its description, or both.
  */
 export const useUpdateNetwork = <TError = ErrorType<Error>,
@@ -859,7 +859,7 @@ export const useUpdateNetwork = <TError = ErrorType<Error>,
 }
 
 /**
- * Deletes the network and every version of it, and the dashboards it has saved.
+ * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
  * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
  * `results-expired`.
@@ -916,7 +916,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteNetworkMutationVariables = {project: string;name: string}
 
     /**
- * Deletes the network and every version of it, and the dashboards it has saved.
+ * Deletes the network and every version of it, and the views it has saved.
  * The name can then be used for a new network. Runs that solved it are kept:
  * `GET /runs/{id}` still reports them, and `GET /runs/{id}/results` answers 409
  * `results-expired`.
@@ -949,7 +949,7 @@ export const useDeleteNetwork = <TError = ErrorType<Error>,
  * written. A file-backed warehouse holds only the current version, so it copies
  * only that one.
  *
- * The copy also takes the dashboards its source has saved, with the same ids, as
+ * The copy also takes the views its source has saved, with the same ids, as
  * a second step after the network is written. A copy whose source has saved none
  * follows its framework's default, as the source does.
  * @summary Copy a network under a new name.
@@ -1013,7 +1013,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * written. A file-backed warehouse holds only the current version, so it copies
  * only that one.
  *
- * The copy also takes the dashboards its source has saved, with the same ids, as
+ * The copy also takes the views its source has saved, with the same ids, as
  * a second step after the network is written. A copy whose source has saved none
  * follows its framework's default, as the source does.
  * @summary Copy a network under a new name.

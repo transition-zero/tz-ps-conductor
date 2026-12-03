@@ -20,7 +20,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     list_network_rename_intent_paths,
     record_lock,
     record_lock_if_present,
-    rename_dashboards_if_present,
+    rename_views_if_present,
     write_atomically,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.stored_network import (
@@ -129,7 +129,7 @@ def validate_readable(path: Path) -> None:
 
 
 def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
-    """Call under ``build_rename_lock``. Moves nothing but the dashboards once the old
+    """Call under ``build_rename_lock``. Moves nothing but the views once the old
     record is gone: GIT renames a network whose mirror record is missing. The
     document is renamed in place and then moved in one rename, so no stop leaves the
     network under both names, where an edit to either would be lost. Keeps the document's
@@ -137,7 +137,7 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
     lock file."""
     old_path = build_network_record_path(root, intent.project, intent.old)
     new_path = build_network_record_path(root, intent.project, intent.new)
-    rename_dashboards_if_present(old_path, new_path)
+    rename_views_if_present(old_path, new_path)
     if not old_path.exists():
         return
     payload = StoredNetwork.payload_in(old_path)

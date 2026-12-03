@@ -1,5 +1,4 @@
 import { useLingui } from "@lingui/react/macro";
-import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode } from "react";
 import {
 	CardMenuItem,
@@ -9,6 +8,7 @@ import {
 	CardMenuSub,
 } from "@/features/visualisation/card-menu-parts";
 import { CARD_WIDTHS, widthName } from "@/features/visualisation/grid";
+import type { ChartCardCols } from "@/features/visualisation/model";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,

@@ -52,8 +52,8 @@ export function parseLabel(label: string): number | undefined {
 	return date.getTime();
 }
 
-// The real instant of a label: its wall-clock time less any offset it carries.
-function instantOf(label: string, wall: number): number {
+/** The real instant of a label: its wall-clock time less any offset it carries. */
+export function instantOf(label: string, wall: number): number {
 	const [, sign, hours, minutes] = LABEL.exec(label)?.slice(7) ?? [];
 	if (!sign) return wall;
 	const offset = (Number(hours) * 60 + Number(minutes)) * 60_000;

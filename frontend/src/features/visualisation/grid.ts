@@ -1,12 +1,12 @@
 import type { I18n, MessageDescriptor } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
-import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	CARD_GAP,
 	CARD_ROW,
 	GRID_HALVES,
 	GRID_SINGLE,
 } from "@/features/visualisation/constants";
+import type { ChartCardCols } from "@/features/visualisation/model";
 
 /** The widths a card may take, in twelfths: the grid, the resize snap and the Width menu read these. */
 export const CARD_WIDTHS: readonly ChartCardCols[] = [3, 4, 6, 8, 9, 12];

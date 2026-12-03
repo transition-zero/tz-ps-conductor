@@ -1,19 +1,11 @@
 import type { I18n } from "@lingui/core";
 import { msg } from "@lingui/core/macro";
 import type {
-	Card,
-	CardPreset,
-	ChartCard,
-	ChartCardCols,
 	ComponentTypeDescription,
 	FilterCondition,
-	Formula,
-	MetricCard,
 	RunFact,
-	TableCard,
-	TableRowCondition,
-	TableRowConditionOperator,
 	ValueQuery,
+	ViewPreset,
 } from "@tz-ps-conductor/sdk/generated/model";
 import type { ChartWindow } from "@/components/chart";
 import type {
@@ -21,11 +13,21 @@ import type {
 	DataGridFilters,
 } from "@/components/data-grid";
 import { NO_FILTER } from "@/features/visualisation/constants";
+import type {
+	Card,
+	ChartCard,
+	ChartCardCols,
+	Formula,
+	MetricCard,
+	TableCard,
+	TableRowCondition,
+} from "@/features/visualisation/model";
 import {
 	type ChartSettings,
 	groupingsOf,
 	nameOf,
 } from "@/features/visualisation/utils";
+import { presetContent } from "@/features/visualisation/views";
 
 export type ChartPreset = ChartSettings & { title: string };
 
@@ -94,15 +96,18 @@ export function cardOf(settings: ChartSettings): ChartCard {
 	return card;
 }
 
-const PRESETS = new WeakMap<readonly CardPreset[], ChartPreset[]>();
+const PRESETS = new WeakMap<readonly ViewPreset[], ChartPreset[]>();
 
 /** A framework's chart presets as settings, each under its preset's id. */
-export function chartPresets(presets: readonly CardPreset[]): ChartPreset[] {
+export function chartPresets(presets: readonly ViewPreset[]): ChartPreset[] {
 	let charts = PRESETS.get(presets);
 	if (!charts) {
-		charts = presets.flatMap(({ id, title, card }) =>
-			card.kind === "chart" ? [{ ...settingsOf({ ...card, id }), title }] : [],
-		);
+		charts = presets.flatMap((preset) => {
+			const card = presetContent(preset);
+			return card.kind === "chart"
+				? [{ ...settingsOf({ ...card, id: preset.id }), title: preset.title }]
+				: [];
+		});
 		PRESETS.set(presets, charts);
 	}
 	return charts;
@@ -445,7 +450,7 @@ export const VALUE_FILTER_OPTIONS = [
 /** The id of a table grid's rows column. */
 export const ROWS_COLUMN = "group";
 
-const COMPARED: Readonly<Record<string, TableRowConditionOperator>> = {
+const COMPARED: Readonly<Record<string, TableRowCondition["operator"]>> = {
 	equals: "=",
 	notEqual: "!=",
 	greaterThan: ">",

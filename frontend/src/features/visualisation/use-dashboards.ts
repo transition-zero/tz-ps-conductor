@@ -5,24 +5,34 @@ import {
 	useQueryClient,
 } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
+import type { ViewPresetPage } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	createNetworkDashboard,
-	deleteNetworkDashboard,
-	getListNetworkDashboardsQueryKey,
-	getNetworkDashboard,
-	reorderNetworkDashboards,
-	restoreDefaultNetworkDashboard,
-	writeNetworkDashboard,
-} from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
-import type {
-	Card,
-	Dashboard,
-	DashboardPage,
-} from "@tz-ps-conductor/sdk/generated/model";
+	getListFrameworkViewPresetsQueryKey,
+	getListFrameworkViewPresetsQueryOptions,
+} from "@tz-ps-conductor/sdk/generated/registry/registry";
+import {
+	createNetworkView,
+	deleteNetworkView,
+	getListNetworkViewsQueryKey,
+	getNetworkView,
+	reorderNetworkViews,
+	writeNetworkView,
+} from "@tz-ps-conductor/sdk/generated/views/views";
 import { useMemo } from "react";
 import { create } from "zustand";
 import { SAVE_PAUSE } from "@/features/visualisation/constants";
-import { dashboardsQueryOptions } from "@/features/visualisation/dashboards";
+import {
+	type DashboardList,
+	dashboardsQueryOptions,
+} from "@/features/visualisation/dashboards";
+import type { Card, Dashboard } from "@/features/visualisation/model";
+import {
+	defaultCards,
+	holdsDefault,
+	readView,
+	startingViews,
+	writeView,
+} from "@/features/visualisation/views";
 import { problemOf } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -44,6 +54,8 @@ const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // The save in flight for a dashboard, which a rename waits out: two writes on one
 // revision would refuse the second.
 const flights = new Map<string, Promise<void>>();
+// A network's starting views being written, which every change waits out.
+const storing = new Map<string, Promise<void>>();
 
 const ifMatch = ({ revision }: Dashboard) => ({
 	headers: { "If-Match": `"${revision}"` },
@@ -54,16 +66,31 @@ export function dashboardActions(
 	queryClient: QueryClient,
 	project: string,
 	name: string,
+	framework: string,
 ) {
 	const keyOf = (id: string) => JSON.stringify([project, name, id]);
-	const listKey = getListNetworkDashboardsQueryKey(project, name);
+	const listKey = getListNetworkViewsQueryKey(project, name);
+	const presets = () =>
+		queryClient.getQueryData<ViewPresetPage>(
+			getListFrameworkViewPresetsQueryKey(framework),
+		)?.items ?? [];
+	const stored = () => queryClient.getQueryData<DashboardList>(listKey)?.items;
+	// A network that has saved nothing shows the starting views, unsaved.
+	const local = () => stored()?.length === 0;
 	const served = () =>
-		queryClient.getQueryData<DashboardPage>(listKey)?.items ?? [];
+		local() ? startingViews(framework, presets()) : (stored() ?? []);
 	const serve = (change: (items: Dashboard[]) => Dashboard[]) =>
-		queryClient.setQueryData<DashboardPage>(
+		queryClient.setQueryData<DashboardList>(
 			listKey,
 			(page) => page && { items: change(page.items) },
 		);
+	// A starting view's id, once it is saved, names the view saved from it.
+	const real = (id: string) => {
+		const items = served();
+		return items.some((each) => each.id === id)
+			? id
+			: (items.find((each) => each.layout === id)?.id ?? id);
+	};
 	const unsavedOf = (id: string) =>
 		useDashboardSaves.getState().unsaved[keyOf(id)];
 	const hold = (id: string, unsaved: Unsaved | undefined) =>
@@ -73,6 +100,50 @@ export function dashboardActions(
 		});
 	const viewOf = (id: string) =>
 		unsavedOf(id)?.draft ?? served().find((each) => each.id === id);
+
+	/**
+	 * Writes the starting views, in order, the first time anything is saved; a change
+	 * made to one before then moves to the view saved from it and saves after.
+	 */
+	function store(): Promise<void> {
+		if (!local()) return Promise.resolve();
+		const key = JSON.stringify([project, name]);
+		const flight =
+			storing.get(key) ??
+			(async () => {
+				const made: Dashboard[] = [];
+				try {
+					for (const view of served())
+						made.push({
+							...readView(
+								await createNetworkView(project, name, writeView(view)),
+							),
+							cards: view.cards,
+						});
+				} catch (error) {
+					if (made.length > 0)
+						await queryClient.invalidateQueries({ queryKey: listKey });
+					throw error;
+				} finally {
+					storing.delete(key);
+				}
+				const starting = served();
+				serve(() => made);
+				starting.forEach((view, index) => {
+					const saved = made[index];
+					const now = unsavedOf(view.id);
+					if (!saved || !now) return;
+					hold(view.id, undefined);
+					hold(saved.id, {
+						draft: { ...now.draft, id: saved.id, revision: saved.revision },
+						state: "waiting",
+					});
+					wait(saved.id, 0);
+				});
+			})();
+		storing.set(key, flight);
+		return flight;
+	}
 	const wait = (id: string, pause = SAVE_PAUSE) => {
 		clearTimeout(timers.get(keyOf(id)));
 		timers.set(
@@ -130,12 +201,14 @@ export function dashboardActions(
 			landed(
 				id,
 				sent,
-				await writeNetworkDashboard(
-					project,
-					name,
-					id,
-					{ name: sent.name, cards: sent.cards },
-					ifMatch(sent),
+				readView(
+					await writeNetworkView(
+						project,
+						name,
+						id,
+						writeView(sent),
+						ifMatch(sent),
+					),
 				),
 			);
 		} catch (error) {
@@ -145,6 +218,10 @@ export function dashboardActions(
 
 	function save(id: string) {
 		clearTimeout(timers.get(keyOf(id)));
+		if (local()) {
+			store().catch((error: unknown) => refused(id, error));
+			return;
+		}
 		const unsaved = unsavedOf(id);
 		if (
 			unsaved === undefined ||
@@ -159,13 +236,15 @@ export function dashboardActions(
 		return flight;
 	}
 
-	async function reorder(ids: readonly string[]) {
+	async function reorder(order: readonly string[]) {
+		await store();
+		const ids = order.map(real);
 		const before = served();
 		serve((items) =>
 			ids.flatMap((id) => items.find((each) => each.id === id) ?? []),
 		);
 		try {
-			await reorderNetworkDashboards(project, name, { ids: [...ids] });
+			await reorderNetworkViews(project, name, { ids });
 		} catch (error) {
 			serve(() => before);
 			throw error;
@@ -176,7 +255,9 @@ export function dashboardActions(
 	 * Shows the name at once and saves the cards on screen with it. Rejects only where
 	 * the name is taken; on any other refusal the old name comes back with a toast.
 	 */
-	async function rename(id: string, next: string): Promise<void> {
+	async function rename(shown: string, next: string): Promise<void> {
+		await store();
+		const id = real(shown);
 		await flights.get(keyOf(id));
 		const view = viewOf(id);
 		if (view === undefined || unsavedOf(id)?.state === "conflict") return;
@@ -194,12 +275,14 @@ export function dashboardActions(
 			landed(
 				id,
 				sent,
-				await writeNetworkDashboard(
-					project,
-					name,
-					id,
-					{ name: next, cards: view.cards },
-					ifMatch(view),
+				readView(
+					await writeNetworkView(
+						project,
+						name,
+						id,
+						writeView({ ...view, name: next }),
+						ifMatch(view),
+					),
 				),
 			);
 		} catch (error) {
@@ -209,7 +292,7 @@ export function dashboardActions(
 			}
 			named(view.name);
 			if (unsavedOf(id)) wait(id);
-			if (problemOf(error)?.type === "/problems/dashboard-exists") throw error;
+			if (problemOf(error)?.type === "/problems/view-exists") throw error;
 			const toastId: string = toast.add({
 				title: t`The dashboard was not saved`,
 				description: problemOf(error)?.detail,
@@ -227,7 +310,8 @@ export function dashboardActions(
 
 	return {
 		/** Changes a dashboard's cards on screen now, and saves once the changes pause. */
-		change(id: string, change: (cards: readonly Card[]) => Card[]) {
+		change(shown: string, change: (cards: readonly Card[]) => Card[]) {
+			const id = real(shown);
 			const view = viewOf(id);
 			if (view === undefined) return;
 			const state = unsavedOf(id)?.state;
@@ -249,7 +333,7 @@ export function dashboardActions(
 			const unsaved = unsavedOf(id);
 			if (unsaved === undefined) return;
 			try {
-				const { revision } = await getNetworkDashboard(project, name, id);
+				const { revision } = await getNetworkView(project, name, id);
 				hold(id, { draft: { ...unsaved.draft, revision }, state: "waiting" });
 				await save(id);
 			} catch (error) {
@@ -269,13 +353,20 @@ export function dashboardActions(
 			{
 				at,
 				needsResults = false,
-			}: { at?: number; needsResults?: boolean } = {},
+				layout = null,
+			}: { at?: number; needsResults?: boolean; layout?: string | null } = {},
 		) {
-			const created = await createNetworkDashboard(project, name, {
+			await store();
+			const sent = {
 				name: named,
 				cards: [...cards],
 				needs_results: needsResults,
-			});
+				layout,
+			};
+			const created = {
+				...readView(await createNetworkView(project, name, writeView(sent))),
+				cards: sent.cards,
+			};
 			serve((items) => [...items, created]);
 			if (at !== undefined && at < served().length - 1) {
 				const ids = served()
@@ -289,19 +380,62 @@ export function dashboardActions(
 
 		reorder,
 
-		async restoreDefault(id: string) {
-			clearTimeout(timers.get(keyOf(id)));
-			const restored = await restoreDefaultNetworkDashboard(project, name, id);
-			hold(id, undefined);
-			serve((items) => items.map((each) => (each.id === id ? restored : each)));
+		/** Whether "Restore default" would change a view made from a starting one. */
+		canRestore(view: Dashboard) {
+			const page = queryClient.getQueryData<ViewPresetPage>(
+				getListFrameworkViewPresetsQueryKey(framework),
+			);
+			return (
+				view.layout !== null &&
+				page !== undefined &&
+				!holdsDefault(
+					view.cards,
+					defaultCards(framework, page.items, view.needs_results),
+				)
+			);
 		},
 
-		/** Deletes a dashboard, with this browser's unsaved changes to it. */
-		async remove(id: string) {
+		/** Puts back the cards of the starting view with the same need for results. */
+		async restoreDefault(shown: string) {
+			await store();
+			const id = real(shown);
 			const view = viewOf(id);
 			if (view === undefined) return;
 			clearTimeout(timers.get(keyOf(id)));
-			await deleteNetworkDashboard(project, name, id);
+			await flights.get(keyOf(id));
+			const { items } = await queryClient.fetchQuery(
+				getListFrameworkViewPresetsQueryOptions(framework),
+			);
+			const held = served().find((each) => each.id === id) ?? view;
+			const sent = {
+				...held,
+				cards: defaultCards(framework, items, view.needs_results),
+			};
+			const restored = readView(
+				await writeNetworkView(
+					project,
+					name,
+					id,
+					writeView(sent),
+					ifMatch(held),
+				),
+			);
+			hold(id, undefined);
+			serve((items) =>
+				items.map((each) =>
+					each.id === id ? { ...restored, cards: sent.cards } : each,
+				),
+			);
+		},
+
+		/** Deletes a dashboard, with this browser's unsaved changes to it. */
+		async remove(shown: string) {
+			await store();
+			const id = real(shown);
+			const view = viewOf(id);
+			if (view === undefined) return;
+			clearTimeout(timers.get(keyOf(id)));
+			await deleteNetworkView(project, name, id);
 			hold(id, undefined);
 			serve((items) => items.filter((each) => each.id !== id));
 		},
@@ -312,11 +446,19 @@ export function dashboardActions(
  * A network's dashboards as this browser shows them: the server's, each under the
  * changes made here that are not yet saved.
  */
-export function useDashboards(project: string, name: string) {
+export function useDashboards(
+	project: string,
+	name: string,
+	framework: string,
+) {
 	const queryClient = useQueryClient();
 	const query = useQuery(dashboardsQueryOptions(project, name));
+	const empty = query.data?.items.length === 0;
+	const presets = useQuery(getListFrameworkViewPresetsQueryOptions(framework));
 	const unsaved = useDashboardSaves((state) => state.unsaved);
-	const items = query.data?.items;
+	const items = empty
+		? presets.data && startingViews(framework, presets.data.items)
+		: query.data?.items;
 	const mine = useMemo(
 		() =>
 			(items ?? []).flatMap((each) => {
@@ -333,13 +475,14 @@ export function useDashboards(project: string, name: string) {
 		[items, mine],
 	);
 	const actions = useMemo(
-		() => dashboardActions(queryClient, project, name),
-		[queryClient, project, name],
+		() => dashboardActions(queryClient, project, name, framework),
+		[queryClient, project, name, framework],
 	);
 	return {
 		dashboards,
-		error: query.error,
-		refetch: query.refetch,
+		error: query.error ?? (empty ? presets.error : null),
+		refetch: () =>
+			Promise.all([query.refetch(), ...(empty ? [presets.refetch()] : [])]),
 		actions,
 		/** The dashboards a 412 stopped saving. */
 		conflicts: mine.flatMap(({ id, state }) =>

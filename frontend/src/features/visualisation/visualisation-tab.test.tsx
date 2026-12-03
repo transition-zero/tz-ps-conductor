@@ -1,11 +1,8 @@
 import { focusManager, type QueryClient } from "@tanstack/react-query";
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import { getListNetworkDashboardsQueryKey } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
 import type {
 	Capabilities,
-	Card,
-	ChartCard,
 	ComponentBody,
 	Formula,
 	GroupedValues,
@@ -30,6 +27,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import axe from "axe-core";
 import { delay, HttpResponse } from "msw";
 import {
@@ -54,6 +52,7 @@ import {
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
 import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
+import type { Card, ChartCard } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
 import {
@@ -165,7 +164,7 @@ function changeElsewhere(queryClient: QueryClient, cards: readonly Card[]) {
 	}));
 	return act(() =>
 		queryClient.invalidateQueries({
-			queryKey: getListNetworkDashboardsQueryKey("gb", "zonal"),
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
 		}),
 	);
 }

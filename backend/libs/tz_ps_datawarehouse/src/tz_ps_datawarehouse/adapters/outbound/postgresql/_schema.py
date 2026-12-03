@@ -188,8 +188,8 @@ def _removal(name: str, removed: str) -> Table:
     )
 
 
-NETWORK_DASHBOARDS = Table(
-    "network_dashboards",
+NETWORK_VIEWS = Table(
+    "network_views",
     METADATA,
     Column(
         "network_id",
@@ -198,7 +198,7 @@ NETWORK_DASHBOARDS = Table(
         primary_key=True,
     ),
     # Counts the saves. A save is guarded on the count it read.
-    Column("revision", Integer, nullable=False),
+    Column("write_count", Integer, nullable=False),
     Column("document", JSONB, nullable=False),
 )
 
