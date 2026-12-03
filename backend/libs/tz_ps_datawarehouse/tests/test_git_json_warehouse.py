@@ -1403,7 +1403,7 @@ class TestAWriteBetweenRunValuesMergeAndItsRef:
         # Arrange
         project_warehouse.create(_project())
         first = warehouse.add(_network(), "v1")
-        failure = MeasureFailure(measure="cost", reason="boom", application_version="1")
+        failure = MeasureFailure(measure="cost", reason="boom", retry_key="1")
         self._merge_then(
             monkeypatch,
             lambda: warehouse.record_measure_failures(KEY, [failure], version_id=first.version_id),

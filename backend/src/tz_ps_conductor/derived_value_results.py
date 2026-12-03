@@ -12,10 +12,6 @@ import numpy as np
 from tz_ps_datawarehouse import RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    ConstraintSyntaxError,
-    DivisionByZeroError,
-    Measure,
     Number,
     ParsedConstraint,
     Sense,
@@ -31,11 +27,16 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     OBJECTIVE,
     OBJECTIVE_CONSTANT,
+    ConstraintCheckError,
     ConstraintProblem,
+    ConstraintSyntaxError,
     DerivedValue,
     DerivedValueResult,
+    DivisionByZeroError,
     ExpressionMode,
     FloatArray,
+    Framework,
+    Measure,
     NetworkModel,
     RunValuesQuery,
     RunValueTable,
@@ -57,7 +58,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import RunValuesNotHeldError
-from tz_ps_conductor.series_patch import SeriesChangeStaging, _apply_limits
+from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
     import numpy.typing as npt
@@ -78,11 +79,13 @@ class VersionValues:
         read_series: SeriesReader,
         read_run_values: RunValuesReader,
         *,
+        framework: Framework,
         is_solved: bool = True,
         metadata: Mapping[str, object] | None = None,
         snapshot_weightings: Mapping[str, Sequence[float]] | None = None,
         energy_weighting_name: str | None = None,
     ) -> None:
+        self.framework = framework
         self.is_solved = is_solved
         """Whether the version holds a successful solve's results."""
         self._metadata = metadata or {}
@@ -99,6 +102,10 @@ class VersionValues:
     @property
     def lookup(self) -> ValueLookup:
         return self._lookup
+
+    @property
+    def timestep_count(self) -> int:
+        return self._timestep_count
 
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         facts = self._lookup.find_attribute(component_type, attribute)
@@ -214,7 +221,7 @@ class VersionValues:
             if group is None:
                 continue
             values[row] = group.total if group.values is None else group.values
-            is_held[row] = True
+            is_held[row] = ~np.isnan(values[row])
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
@@ -238,6 +245,7 @@ def build_version_values(
         len(model.timesteps),
         read_series,
         read_run_values,
+        framework=framework,
         is_solved=is_solved,
         metadata=model.metadata,
         snapshot_weightings=model.build_snapshot_weightings(),
@@ -312,7 +320,9 @@ def _build_result(
         return DerivedValueResult(held, None, ConstraintProblem(index, held.name, message))
     try:
         expression = parse_derived_value(held.expression)
-        return DerivedValueResult(held, calculate_derived_value(expression, values, framework_name))
+        return DerivedValueResult(
+            held, calculate_derived_value(expression, values, values.framework)
+        )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
             index, held.name, refusal.message, refusal.position, refusal.end
@@ -327,12 +337,10 @@ def read_staged_series(
 ) -> dict[SeriesIdentity, npt.NDArray[np.float64]]:
     """Each series the staged parquet holds, as one array of the time axis's length, with
     no number becoming a Python float. A timestep a series holds no value at is NaN."""
-    import duckdb
     from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 
     ordering = "component_type, component_name, attribute"
-    with duckdb.connect() as connection:
-        _apply_limits(connection, staging.limits)
+    with open_limited_connection(staging.limits) as connection:
         connection.register_filesystem(StoredObjectFileSystem(series=staging.staged_parquet))
         identities = connection.execute(
             f"SELECT {ordering} FROM read_parquet('{SERIES_URL}') GROUP BY ALL ORDER BY ALL"
@@ -344,9 +352,10 @@ def read_staged_series(
     arrays = np.full((len(identities), timestep_count), np.nan)
     indexes = np.asarray(found["timestep_index"], dtype=np.int64)
     kept = indexes < timestep_count
-    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = np.asarray(
-        found["value"], dtype=np.float64
-    )[kept]
+    # DuckDB answers a NULL in a masked array, and `asarray` drops the mask and leaves the
+    # 0.0 under it, which reads as a value the version does not hold.
+    values = np.ma.filled(found["value"], np.nan).astype(np.float64, copy=False)
+    arrays[np.asarray(found["series"], dtype=np.int64)[kept], indexes[kept]] = values[kept]
     return {
         SeriesIdentity(str(component_type), str(name), str(attribute)): arrays[row]
         for row, (component_type, name, attribute) in enumerate(identities)
@@ -375,10 +384,12 @@ def build_reference_preview(
     try:
         expression = parse_derived_value(reference)
         if mode is ExpressionMode.DERIVED:
-            build_derived_shape(expression, values, framework_name)
+            build_derived_shape(expression, values, values.framework)
         else:
             build_constraint_shape(
-                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0), values
+                ParsedConstraint(expression, Sense.LESS_EQUAL, Number(0.0, 0, end=0), 0),
+                values,
+                values.framework,
             )
     except (ConstraintSyntaxError, ConstraintCheckError) as refusal:
         problem = ConstraintProblem(0, "", refusal.message, refusal.position, refusal.end)
@@ -390,7 +401,7 @@ def build_reference_preview(
     shown = tuple((first.component_type, name) for name in names[:limit])
     cells = None
     if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, framework_name, limit)
+        cells = _build_first_cells(first, names[:limit], values, limit)
     return len(names), shown, cells, None
 
 
@@ -408,7 +419,7 @@ def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) 
 
 
 def _build_first_cells(
-    quantity: Quantity, names: list[str], values: VersionValues, framework_name: str, limit: int
+    quantity: Quantity, names: list[str], values: VersionValues, limit: int
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -424,7 +435,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = calculate_derived_value(quantity, values, framework_name)
+    cells = calculate_derived_value(quantity, values, values.framework)
     weighting = cells.weighting
     return replace(
         cells,

@@ -71,8 +71,8 @@ Mockups, drawn in `frontend-next/`'s tokens with this epic's **recommendations**
 | Fix optimal capacities: Open v8 → in View results' place (decision 11). | Calliope: Plan, its backend, one Advanced group (decision 5). |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/draft-light.png?raw=true" alt="Mockup: a draft" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/draftsave-light.png?raw=true" alt="Mockup: Save and solve" width="420"> |
 | A draft: the page's button reads Save and solve, with a line saying what happens (decision 7). | Save and solve carries the page's options as a summary (decision 7). |
-| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/stale-light.png?raw=true" alt="Mockup: a stale draft" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/older-light.png?raw=true" alt="Mockup: an earlier run" width="420"> |
-| A stale draft: Save and solve blocked until Re-apply or Discard. | `?run=`: an earlier run, with Show the latest run (decision 2). |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/stale-light.png?raw=true" alt="Mockup: a draft behind the latest version" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/older-light.png?raw=true" alt="Mockup: an earlier run" width="420"> |
+| A draft behind the latest version: Save and solve blocked until Move changes or Discard. | `?run=`: an earlier run, with Show the latest run (decision 2). |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/landing-light.png?raw=true" alt="Mockup: landing toasts" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/sheet-light.png?raw=true" alt="Mockup: logs sheet" width="420"> |
 | A run lands while on another tab: a toast with Open (decision 13). | The logs sheet over Components (decision 16). |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/norun-light.png?raw=true" alt="Mockup: no runs" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-solve-tab/mockups/loading-light.png?raw=true" alt="Mockup: loading" width="420"> |
@@ -162,7 +162,7 @@ The design's Advanced inset switches between HiGHS and PyPSA options. The API ha
 
 The design's page button keeps the label "Solve" and opens the Save and solve sheet, which repeats the whole options form (`DraftUi.tsx:209-267`). `frontend-next/` already has Save version and Save and solve (#2396, decision 9).
 
-- **Option A: the button reads Save and solve,** with the line "Your 3 changes are saved as v7 first, then v7 is solved."; the dialog shows the page's options as a summary, "Change them there" (mockups `draft`, `draftsave`). A stale draft blocks it, as the header does.
+- **Option A: the button reads Save and solve,** with the line "Your 3 changes are saved as v7 first, then v7 is solved."; the dialog shows the page's options as a summary, "Change them there" (mockups `draft`, `draftsave`). A draft behind the latest version blocks it, as the header does.
 - **Option B: as the design:** "Solve" opens the dialog with the full form again, prefilled from the page.
 
 **Recommendation:** A: one place edits the options, and the label matches the header's.

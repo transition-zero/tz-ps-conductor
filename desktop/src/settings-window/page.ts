@@ -1,5 +1,7 @@
 import type { OwnedKey, OwnedSettings } from "../config-document.ts";
+import type { InstallProgress } from "../gurobi.ts";
 import type {
+	GurobiInstall,
 	Pending,
 	SaveResult,
 	SettingsBridge,
@@ -7,6 +9,7 @@ import type {
 } from "./bridge.ts";
 
 const GB = 1e9;
+const MB = 1e6;
 const NO_LIMIT_WARNING = "A large solve may use swap and take a long time.";
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -73,9 +76,37 @@ let shownAttempts = "";
 let shownBackoff = "";
 let shownBackoffRate = "";
 let shownEndpoint = "";
+/** The Gurobi keys an install or a choice changed, waiting for Save. A key present as
+ * `undefined` is removed. */
+let stagedGurobi: Partial<Record<GurobiKey, string | undefined>> = {};
+let stagedBeforeRemove: typeof stagedGurobi = {};
+/** The document's Gurobi keys before a save wrote the staged ones, so the staged keys
+ * survive the save's rollback. */
+let gurobiBeforeSave: GurobiKeys | undefined;
+let gurobiBusy = false;
+let gurobiProgress: InstallProgress | undefined;
 let checked: SettingsCheck | undefined;
 let checks = 0;
 let saving = false;
+
+type GurobiKey = "gurobi.package_path" | "gurobi.licence_file";
+type GurobiKeys = Pick<OwnedSettings, GurobiKey>;
+const GUROBI_KEYS: readonly GurobiKey[] = [
+	"gurobi.package_path",
+	"gurobi.licence_file",
+];
+const LICENCE_MISSING = "The licence file is missing. Gurobi is not offered.";
+const NOT_OFFERED = "Gurobi is not offered.";
+
+function sameGurobiKeys(one: GurobiKeys, other: GurobiKeys): boolean {
+	return GUROBI_KEYS.every((key) => one[key] === other[key]);
+}
+
+function shownGurobi(key: GurobiKey): string | null | undefined {
+	return Object.hasOwn(stagedGurobi, key)
+		? stagedGurobi[key]
+		: view.settings[key];
+}
 
 function formatGigabytes(bytes: number): string {
 	return `${(bytes / GB).toFixed(1)} GB`;
@@ -157,6 +188,11 @@ function changes(): Partial<OwnedSettings> {
 	if (backoffRate.value !== shownBackoffRate) {
 		changed["durable.backoff_rate"] = backoffRate.valueAsNumber;
 	}
+	for (const [key, value] of Object.entries(stagedGurobi)) {
+		if (value !== view.settings[key as GurobiKey]) {
+			changed[key as GurobiKey] = value;
+		}
+	}
 	return changed as Partial<OwnedSettings>;
 }
 
@@ -230,6 +266,7 @@ function render(): void {
 	}
 	renderStorage(readOnly);
 	renderDiagnostics(readOnly);
+	renderGurobi(readOnly);
 	const errors = checked?.errors ?? {};
 	showMessage(
 		"solves-control",
@@ -268,6 +305,7 @@ function render(): void {
 	const configChanged = Object.keys(changes()).length > 0;
 	save.disabled =
 		saving ||
+		gurobiBusy ||
 		!warning.hidden ||
 		(configChanged
 			? readOnly || !valid
@@ -308,6 +346,89 @@ function renderStorage(readOnly: boolean): void {
 				? "Git is not installed, so Conductor keeps no history. Install git, or choose the program."
 				: undefined),
 		gitError === undefined ? "warning" : "error",
+	);
+}
+
+function joinShown(...parts: (string | null | undefined)[]): string {
+	return parts.filter((part) => typeof part === "string").join(" · ");
+}
+
+function renderGurobi(readOnly: boolean): void {
+	const { gurobi } = view;
+	element("gurobi-row").hidden = gurobi.kind === "unavailable";
+	if (gurobi.kind === "unavailable") {
+		element("gurobi-note").hidden = true;
+		return;
+	}
+	const packagePath = shownGurobi("gurobi.package_path");
+	const licence = shownGurobi("gurobi.licence_file");
+	const pinned = gurobi.kind === "managed" ? gurobi.pinnedVersion : undefined;
+	const installedVersion =
+		gurobi.kind !== "managed" || packagePath === undefined
+			? undefined
+			: Object.hasOwn(stagedGurobi, "gurobi.package_path")
+				? gurobi.pinnedVersion
+				: gurobi.installedVersion;
+	const progress = gurobiProgress;
+	const status = element("gurobi-status");
+	status.textContent =
+		progress !== undefined
+			? `Downloading… ${(progress.receivedBytes / MB).toFixed(1)} of ${(progress.totalBytes / MB).toFixed(1)} MB`
+			: gurobi.kind === "hand-set"
+				? joinShown(packagePath, licence)
+				: installedVersion === undefined
+					? "Not added"
+					: joinShown(installedVersion, licence);
+	status.title = status.textContent;
+	const managed = gurobi.kind === "managed" && progress === undefined;
+	const installed = managed && installedVersion !== undefined;
+	const idle = !readOnly && !saving && !gurobiBusy && warning.hidden;
+	const removing =
+		Object.hasOwn(stagedGurobi, "gurobi.package_path") &&
+		packagePath === undefined &&
+		typeof view.settings["gurobi.package_path"] === "string";
+	const shown: Record<string, boolean> = {
+		"add-gurobi": managed && installedVersion === undefined && !removing,
+		"undo-gurobi": managed && removing,
+		"update-gurobi": installed && installedVersion !== pinned,
+		"change-licence": installed,
+		"remove-gurobi": installed,
+		"cancel-gurobi": progress !== undefined,
+	};
+	for (const [id, visible] of Object.entries(shown)) {
+		const button = element<HTMLButtonElement>(id);
+		button.hidden = !visible;
+		button.disabled =
+			id !== "cancel-gurobi" &&
+			(!idle ||
+				(gurobi.kind === "managed" &&
+					gurobi.applyFirst === true &&
+					(id === "add-gurobi" || id === "update-gurobi")));
+	}
+	const staged = GUROBI_KEYS.some(
+		(key) =>
+			Object.hasOwn(stagedGurobi, key) &&
+			stagedGurobi[key] !== view.settings[key],
+	);
+	const offered = staged ? "pending" : gurobi.offered;
+	const licenceFound =
+		licence !== view.settings["gurobi.licence_file"] || gurobi.licenceFound;
+	const note =
+		!(installed || gurobi.kind === "hand-set") || offered === "yes"
+			? undefined
+			: !licenceFound
+				? LICENCE_MISSING
+				: offered === "no"
+					? NOT_OFFERED
+					: undefined;
+	const noteElement = element("gurobi-note");
+	noteElement.hidden = note === undefined;
+	noteElement.textContent = note ?? "";
+	const errors = checked?.errors ?? {};
+	showMessage(
+		"gurobi-control",
+		errors["gurobi.package_path"] ?? errors["gurobi.licence_file"],
+		"error",
 	);
 }
 
@@ -400,10 +521,26 @@ function showReadOnly(): void {
 }
 
 async function load(): Promise<void> {
+	const before = view as typeof view | undefined;
 	view = await bridge.view();
 	const { settings, machine } = view;
 	const { storage, fileManager, access } = view;
 	chosenFolder = undefined;
+	if (before === undefined) {
+		stagedGurobi = {};
+	} else if (!sameGurobiKeys(before.settings, settings)) {
+		const rolledBack =
+			gurobiBeforeSave !== undefined &&
+			sameGurobiKeys(settings, gurobiBeforeSave);
+		if (sameGurobiKeys(settings, { ...before.settings, ...stagedGurobi })) {
+			gurobiBeforeSave = before.settings;
+		} else {
+			gurobiBeforeSave = undefined;
+			if (!rolledBack) {
+				stagedGurobi = {};
+			}
+		}
+	}
 	const fixedBy = element("fixed-by");
 	fixedBy.hidden = storage.fixedBy === undefined;
 	fixedBy.textContent = `The environment variable ${storage.fixedBy} sets this folder, so you cannot change it here.`;
@@ -503,6 +640,9 @@ async function submit(when: "ask" | "now" | "when finished"): Promise<void> {
 		case "waiting":
 			await load();
 			break;
+		case "installing":
+			showRefusal("Gurobi is still downloading. Wait for it, or cancel it.");
+			break;
 		case "invalid":
 			checked = { ...(checked as SettingsCheck), errors: result.errors };
 			break;
@@ -573,6 +713,73 @@ element("show-old-folder").addEventListener(
 	"click",
 	() => void bridge.showFolder(view.storage.folder),
 );
+async function installGurobi(run: () => Promise<GurobiInstall>): Promise<void> {
+	gurobiBusy = true;
+	showRefusal(undefined);
+	render();
+	try {
+		const result = await run();
+		if (result.outcome === "installed") {
+			stagedGurobi = {
+				"gurobi.package_path": result.folder,
+				"gurobi.licence_file":
+					result.licenceFile ?? shownGurobi("gurobi.licence_file") ?? undefined,
+			};
+		} else if (result.outcome === "refused") {
+			showRefusal(result.message);
+		}
+	} catch (error) {
+		showRefusal((error as Error).message);
+	} finally {
+		gurobiBusy = false;
+		gurobiProgress = undefined;
+	}
+	render();
+	void recheck();
+}
+
+element("add-gurobi").addEventListener(
+	"click",
+	() => void installGurobi(() => bridge.addGurobi()),
+);
+element("update-gurobi").addEventListener(
+	"click",
+	() => void installGurobi(() => bridge.updateGurobi()),
+);
+element("cancel-gurobi").addEventListener(
+	"click",
+	() => void bridge.cancelGurobi(),
+);
+element("change-licence").addEventListener("click", async () => {
+	const chosen = await bridge.chooseLicence(
+		shownGurobi("gurobi.licence_file") ?? "",
+	);
+	if (chosen !== undefined) {
+		stagedGurobi = { ...stagedGurobi, "gurobi.licence_file": chosen };
+		render();
+		void recheck();
+	}
+});
+element("undo-gurobi").addEventListener("click", () => {
+	stagedGurobi = stagedBeforeRemove;
+	render();
+	void recheck();
+});
+element("remove-gurobi").addEventListener("click", () => {
+	stagedBeforeRemove = stagedGurobi;
+	stagedGurobi = {
+		"gurobi.package_path": undefined,
+		"gurobi.licence_file": undefined,
+	};
+	render();
+	void recheck();
+});
+bridge.onGurobiProgress((progress) => {
+	if (gurobiBusy) {
+		gurobiProgress = progress;
+		render();
+	}
+});
 history.addEventListener("change", () => void recheck());
 gitPath.addEventListener("input", () => void recheck());
 solves.addEventListener("input", () => void recheck());
@@ -617,10 +824,18 @@ element("apply-later").addEventListener(
 );
 bridge.onPending((pending, result) => {
 	showPending(pending);
+	if (pending !== undefined) {
+		return;
+	}
 	if (result !== undefined && "message" in result) {
 		showRefusal(result.message);
 		void load();
+		return;
 	}
+	void bridge.view().then((fresh) => {
+		view = fresh;
+		render();
+	});
 });
 element("warning-cancel").addEventListener("click", () => {
 	warning.hidden = true;

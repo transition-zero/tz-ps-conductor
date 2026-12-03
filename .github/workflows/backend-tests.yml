@@ -16,11 +16,14 @@ name: Backend tests
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
 # run in neither; mutation-tests.yml runs them weekly.
+#
+# `common`, `postgresql` and `calliope` let a pull request run only the jobs its change
+# needs; backend.yml says which. The nightly leaves them at their defaults and runs all.
 on:
   workflow_call:
     inputs:
       os:
-        description: ubuntu-latest, windows-latest or macos-self-hosted
+        description: ubuntu-latest, windows-latest, macos-15 (a PR) or macos-self-hosted (the nightly)
         type: string
         required: true
       pythons:
@@ -35,6 +38,18 @@ on:
         description: Whether to run the memory tests
         type: boolean
         default: false
+      common:
+        description: Whether to run the jobs every change runs, all but the three optional ones
+        type: boolean
+        default: true
+      postgresql:
+        description: Whether to run the scenarios on PostgreSQL
+        type: boolean
+        default: true
+      calliope:
+        description: Whether to run the Calliope tests on the `calliope_python` leg
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -49,6 +64,7 @@ defaults:
 
 jobs:
   test:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
     # A Linux leg runs its shard in well under 30 minutes, so 45 leaves it room. 60 leaves
     # each Windows shard room to slow down, and the Mac runs one job at a time, so its
@@ -106,6 +122,7 @@ jobs:
   # SQLite holding the runs. tests/acceptance runs each scenario against a
   # `tz-ps-conductor serve` of its worker's own, whose coverage --cov combines.
   bdd-git-sqlite:
+    if: inputs.common
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
     timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
     env:
@@ -145,7 +162,7 @@ jobs:
   # Linux only. A scenario runs under both unless it is tagged `@http_only` or
   # `@python_only`.
   bdd-python:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.common && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
@@ -179,7 +196,7 @@ jobs:
   # warehouse, on Linux only. A scenario that fails here only until a later part of the
   # PostgreSQL warehouse lands is listed in backend/tests/postgresql_expected_failures.txt.
   bdd-postgresql:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.postgresql && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -204,18 +221,18 @@ jobs:
       - name: Sync dependencies
         run: >-
           uv sync --locked --all-packages --all-groups --no-group registry --no-group calliope-registry --all-extras
-          ${{ matrix.python != inputs.calliope_python && '--no-install-package calliope' || '' }}
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '--no-install-package calliope' || '' }}
 
       - name: Test
         run: >-
           uv run pytest tests/test_features.py tests/acceptance --versioned-warehouse=postgresql -n logical
           --durations=30
           --shard=${{ matrix.shard }}
-          ${{ matrix.python != inputs.calliope_python && '-m "not calliope"' || '' }}
+          ${{ (!inputs.calliope || matrix.python != inputs.calliope_python) && '-m "not calliope"' || '' }}
 
   # Every Calliope test, on the one leg that installs Calliope.
   calliope:
-    if: inputs.calliope_python != ''
+    if: inputs.calliope && inputs.calliope_python != ''
     runs-on: ${{ inputs.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || inputs.os }}
     timeout-minutes: ${{ inputs.os == 'ubuntu-latest' && 45 || 60 }}
     env:
@@ -274,7 +291,7 @@ jobs:
   # tests/test_examples_notebooks.py says which and why. One leg catches a regression in
   # them, and one worker keeps two HiGHS solves from each taking every core.
   pypsa-weightings:
-    if: inputs.os == 'ubuntu-latest'
+    if: inputs.common && inputs.os == 'ubuntu-latest'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:

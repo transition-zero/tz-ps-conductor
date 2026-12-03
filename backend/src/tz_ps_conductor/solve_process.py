@@ -30,6 +30,7 @@ from tz_ps_conductor.dependencies import (
     discover_frameworks,
     get_config,
 )
+from tz_ps_conductor.gurobi_config import GurobiConfig
 from tz_ps_conductor.logging_config import configure_forwarded_logging
 
 SOLVE_RUNTIME_ENTRY_POINT_GROUP = "tz_ps_conductor.solve_runtimes"
@@ -99,4 +100,5 @@ def _build_solver_dependencies(storage: StorageConfig, directory: Path) -> Solve
         build_object_store(storage),
         build_memory_limits().build_limits_in(directory),
         get_config(DurableConfig).log_poll_seconds,
+        get_config(GurobiConfig).licence_file,
     )
