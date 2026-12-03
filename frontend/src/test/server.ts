@@ -3,6 +3,7 @@ import {
 	getGetComponentColumnsMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import { getListNetworkDashboardsMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
@@ -20,6 +21,7 @@ import {
 	getGetFrameworkComponentTypeMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
+	getListFrameworkCardPresetsMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
@@ -71,6 +73,18 @@ export const server = setupServer(
 	getListAllNetworksMockHandler(empty),
 	getListNetworkVersionsMockHandler({ items: [] }),
 	getListFrameworkComponentTypesMockHandler({ items: [] }),
+	getListFrameworkCardPresetsMockHandler({ items: [] }),
+	getListNetworkDashboardsMockHandler({
+		items: [
+			{
+				id: "default",
+				name: "Overview",
+				is_default: true,
+				revision: "r1",
+				cards: [],
+			},
+		],
+	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({
 		version_id: askedVersion(request),
 		weightings: {},

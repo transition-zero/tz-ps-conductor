@@ -1,6 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
 import type { ReactNode } from "react";
-import type { ChartSettings } from "@/features/visualisation/utils";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -13,8 +12,8 @@ import { EllipsisIcon } from "@/ui/icons";
 
 export interface ChartCardMenuProps {
 	title: string;
-	width: ChartSettings["width"];
-	onWidth: (width: ChartSettings["width"]) => void;
+	width: "full" | "half";
+	onWidth: (width: "full" | "half") => void;
 	onMoveUp?: () => void;
 	onMoveDown?: () => void;
 	onDuplicate: () => void;

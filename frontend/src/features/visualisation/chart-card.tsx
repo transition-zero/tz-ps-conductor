@@ -62,10 +62,6 @@ import {
 	isFilterable,
 } from "@/features/visualisation/filters";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
-import {
-	resetChart,
-	updateChart,
-} from "@/features/visualisation/use-chart-lists";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
 	answeredResolution,
@@ -159,6 +155,10 @@ export interface ChartCardProps {
 	 */
 	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
 	defaultOpen?: boolean;
+	/** Saves a change to the card's settings. */
+	onChange: (change: Partial<ChartSettings>) => void;
+	/** Puts the card's preset back. */
+	onReset: () => void;
 	/** The height a full view gives the card; left out, the card sits in the list. */
 	fullHeight?: number;
 	onStartOver?: () => void;
@@ -175,6 +175,8 @@ export function ChartCard({
 	handle,
 	menu,
 	defaultOpen = false,
+	onChange,
+	onReset: resetPreset,
 	fullHeight,
 	onStartOver,
 }: ChartCardProps) {
@@ -187,11 +189,17 @@ export function ChartCard({
 			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 			carriers,
 			framework: network.framework,
+			presets: catalogue.presets,
 		}),
-		[catalogue.descriptions, catalogue.referenced, carriers, network.framework],
+		[
+			catalogue.descriptions,
+			catalogue.referenced,
+			catalogue.presets,
+			carriers,
+			network.framework,
+		],
 	);
 	const title = titleOf(i18n, settings, words);
-	const { id } = settings;
 	const period = network.timesteps ?? [];
 	const overTime = settings.x === "time";
 	const [cardRef, near] = useNearViewport<HTMLElement>();
@@ -349,7 +357,7 @@ export function ChartCard({
 		current || settings.filter.conditions.length === 0
 			? () => {
 					startOver();
-					resetChart(network, id, !current);
+					resetPreset();
 				}
 			: undefined;
 	const onWindowChange = useCallback((window: ChartWindow | null) => {
@@ -477,9 +485,7 @@ export function ChartCard({
 							variant="ghost"
 							onClick={() => {
 								startOver();
-								updateChart(network, id, {
-									filter: { ...settings.filter, conditions: [] },
-								});
+								onChange({ filter: { ...settings.filter, conditions: [] } });
 								// The button goes with its state, so the focus goes to Customise.
 								customiseRef.current?.focus();
 							}}
@@ -557,8 +563,7 @@ export function ChartCard({
 			component_type === (read.length === 1 ? read[0] : settings.componentType),
 	);
 	const along = overTime ? undefined : chart?.keys[0];
-	const setLimit = (xLimit: ChartSettings["xLimit"]) =>
-		updateChart(network, id, { xLimit });
+	const setLimit = (xLimit: ChartSettings["xLimit"]) => onChange({ xLimit });
 	// What the x axis lays out, in the design's words: "lines" for each component, or
 	// the type a grouping names.
 	const groupType = catalogue.descriptions
@@ -721,7 +726,7 @@ export function ChartCard({
 						answer={answered}
 						onChange={(change) => {
 							startOver();
-							updateChart(network, id, change, !current);
+							onChange(change);
 						}}
 						onReset={onReset}
 						readOnly={!current}
@@ -768,6 +773,8 @@ export function ChartCard({
 							current={current}
 							carriers={carriers}
 							catalogue={catalogue}
+							onChange={onChange}
+							onReset={resetPreset}
 							onStartOver={startOver}
 							open={fullView}
 							onOpenChange={setFullView}
@@ -934,6 +941,7 @@ function ChartCardFullView({
 		],
 		carriers: props.carriers,
 		framework: props.network.framework,
+		presets: props.catalogue.presets,
 	});
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>

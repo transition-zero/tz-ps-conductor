@@ -16,6 +16,7 @@ import type {
 	FilterConditionOperator,
 	ValueFilter,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { ChartPreset } from "@/features/visualisation/cards";
 import { type ChartSettings, typesRead } from "@/features/visualisation/utils";
 
 /**
@@ -35,13 +36,14 @@ export interface ChartFilter {
 }
 
 /**
- * What the words need beyond the card: field names and units, carrier names, and the
- * network's framework.
+ * What the words need beyond the card: field names and units, carrier names, the
+ * network's framework and its presets, whose titles a card made from one takes.
  */
 export interface FilterWords {
 	descriptions: readonly ComponentTypeDescription[];
 	carriers: ReadonlyMap<string, { label?: string }>;
 	framework: string;
+	presets: readonly ChartPreset[];
 }
 
 const LOWER = new Set<FilterConditionOperator>([">", ">="]);

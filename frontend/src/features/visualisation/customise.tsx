@@ -33,6 +33,7 @@ import { networkPreview } from "@/features/expressions/preview";
 import { FloatingField } from "@/features/forms/floating-field";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { typeLabel, typeNounOne, typePlural } from "@/features/networks/utils";
+import type { ChartPreset } from "@/features/visualisation/cards";
 import { ChartFilters } from "@/features/visualisation/chart-filters";
 import {
 	APPLIED_TINT,
@@ -130,6 +131,8 @@ export interface CustomiseCatalogue {
 	// The measures and built-ins the server can read; no measure where it keeps none.
 	measures: readonly MeasureDescription[];
 	builtIns: ReadonlySet<string>;
+	// The framework's chart presets, for a preset card's title and Reset to preset.
+	presets: readonly ChartPreset[];
 }
 
 export interface CustomiseProps {
@@ -279,7 +282,7 @@ function CustomiseDrawer({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const { t } = useLingui();
-	const customised = isCustomised(props.settings);
+	const customised = isCustomised(props.settings, props.catalogue.presets);
 	const filters = appliedConditions(
 		props.settings,
 		props.network.framework,
@@ -462,6 +465,7 @@ function CustomiseOptions({
 		catalogue.builtIns,
 		network.derived_values ?? [],
 		solved,
+		catalogue.presets,
 	);
 	const picked = choices
 		.flatMap(({ items }) => items)

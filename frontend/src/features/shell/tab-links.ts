@@ -75,6 +75,24 @@ export function componentTypeLink(
 			});
 }
 
+/** One dashboard of the Visualisation tab, at `version` or the current one. */
+export function dashboardLink(
+	project: string,
+	name: string,
+	version: string | null,
+	dashboard: string,
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/visualisation/$dashboard",
+				params: { project, name, dashboard },
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard",
+				params: { project, name, version, dashboard },
+			});
+}
+
 /** The full series page for one attribute of a type, at `version` or the current one. */
 export function seriesPageLink(
 	project: string,

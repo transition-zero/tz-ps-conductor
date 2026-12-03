@@ -9,13 +9,18 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { notFound } from "@tanstack/react-router";
+import { notFound, useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Card,
+	Dashboard,
+	Network,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
+	getListFrameworkCardPresetsQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
@@ -24,6 +29,16 @@ import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import { dashboardLink } from "@/features/shell/tab-links";
+import {
+	blankChart,
+	chartPresets,
+	duplicateCard,
+	moveCard,
+	resetChart,
+	settingsOf,
+	updateChart,
+} from "@/features/visualisation/cards";
 import {
 	ChartCard,
 	type ChartCardProps,
@@ -32,20 +47,15 @@ import {
 	ChartCardMenu,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
+import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
+import { sayGone } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
+import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
-import {
-	addChart,
-	defaultsFor,
-	duplicateChart,
-	moveChart,
-	removeChart,
-	restoreDefaultCharts,
-	updateChart,
-	useChartList,
-} from "@/features/visualisation/use-chart-lists";
+import { useDashboards } from "@/features/visualisation/use-dashboards";
 import {
 	availableCharts,
+	type ChartSettings,
 	canReset,
 	carrierLooks,
 	readableMeasures,
@@ -54,17 +64,26 @@ import {
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
-import { GripVerticalIcon, InfoIcon, PlusIcon } from "@/ui/icons";
+import {
+	GripVerticalIcon,
+	InfoIcon,
+	LayoutDashboardIcon,
+	PlusIcon,
+	TriangleAlertIcon,
+} from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
 
 export function VisualisationTab({
 	project,
 	name,
 	version,
+	dashboard,
 }: {
 	project: string;
 	name: string;
 	version?: string;
+	/** The id of the dashboard shown; left out where the dashboards could not be read. */
+	dashboard?: string;
 }) {
 	const { t } = useLingui();
 	const { data: network, error } = useQuery(
@@ -79,7 +98,11 @@ export function VisualisationTab({
 	}
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
-			<VisualisationTabCharts network={network} current={version === undefined}>
+			<VisualisationTabDashboards
+				network={network}
+				version={version}
+				dashboard={dashboard}
+			>
 				{network.results_run_id != null && (
 					<RunSummary network={network} runId={network.results_run_id} />
 				)}
@@ -89,8 +112,105 @@ export function VisualisationTab({
 						{t`Charts show the saved version, not your unsaved changes.`}
 					</p>
 				)}
-			</VisualisationTabCharts>
+			</VisualisationTabDashboards>
 		</div>
+	);
+}
+
+function VisualisationTabDashboards({
+	network,
+	version,
+	dashboard,
+	children,
+}: {
+	network: Network;
+	version?: string;
+	dashboard?: string;
+	children: ReactNode;
+}) {
+	const { t } = useLingui();
+	const navigate = useNavigate();
+	const { project, name } = network;
+	const { dashboards, error, refetch, actions, conflicts, saving, unsaved } =
+		useDashboards(project, name);
+	const shown = dashboards?.find(({ id }) => id === dashboard);
+	const first = dashboards?.[0]?.id;
+	// A dashboard deleted elsewhere, or the dashboards read after the tab opened without one.
+	useEffect(() => {
+		if (first === undefined || shown !== undefined) return;
+		if (dashboard !== undefined) sayGone();
+		void navigate({
+			...dashboardLink(project, name, version ?? null, first),
+			replace: true,
+		});
+	}, [first, shown, dashboard, navigate, project, name, version]);
+	if (dashboards === undefined || shown === undefined)
+		return (
+			<>
+				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
+				{children}
+				{error && dashboards === undefined ? (
+					<ReadFailed
+						title={t`Could not load the dashboards`}
+						error={error}
+						onRetry={() => void refetch()}
+					/>
+				) : (
+					<div role="status" aria-label={t`Loading dashboards`}>
+						<Skeleton className="h-96 w-full rounded-xl bg-foreground/8" />
+					</div>
+				)}
+			</>
+		);
+	return (
+		<>
+			<VisualisationTabCharts
+				// A card's focus and scroll belong to its dashboard.
+				key={shown.id}
+				network={network}
+				current={version === undefined}
+				dashboard={shown}
+				onChange={(change) => actions.change(shown.id, change)}
+				notice={
+					conflicts.includes(shown.id) && (
+						<div
+							role="alert"
+							className="flex min-h-11 flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/8 py-1.5 ps-3 pe-2 text-sm"
+						>
+							<TriangleAlertIcon className="size-4 shrink-0 text-warning" />
+							<span className="flex-1 font-medium">
+								{t`This dashboard changed elsewhere.`}
+							</span>
+							<Button
+								variant="outline"
+								size="sm"
+								onClick={() => void actions.reload(shown.id)}
+							>
+								{t`Reload`}
+							</Button>
+							<Button
+								variant="ghost"
+								size="sm"
+								onClick={() => void actions.overwrite(shown.id)}
+							>
+								{t`Overwrite with mine`}
+							</Button>
+						</div>
+					)
+				}
+			>
+				{children}
+			</VisualisationTabCharts>
+			<DashboardTabs
+				project={project}
+				name={name}
+				version={version}
+				dashboards={dashboards}
+				active={shown.id}
+				actions={actions}
+				state={saving ? "saving" : unsaved ? "unsaved" : "saved"}
+			/>
+		</>
 	);
 }
 
@@ -103,16 +223,30 @@ interface Announcements {
 function VisualisationTabCharts({
 	network,
 	current,
+	dashboard,
+	onChange,
+	notice,
 	children,
 }: {
 	network: Network;
 	current: boolean;
+	dashboard: Dashboard;
+	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
+	/** Shown above the cards. */
+	notice: ReactNode;
 	children: ReactNode;
 }) {
 	const { t, i18n } = useLingui();
 	const { project, name, framework } = network;
 	const counts = network.component_counts ?? {};
-	const charts = useChartList(network);
+	const { cards } = dashboard;
+	const charts = useMemo(
+		() =>
+			cards.flatMap((card) =>
+				card.kind === "chart" ? [settingsOf(card)] : [],
+			),
+		[cards],
+	);
 	const [added, setAdded] = useState<string>();
 	// The cards, first match first, whose ⋯ menu takes focus once one mounts; with none
 	// showing, Add chart takes it.
@@ -150,10 +284,10 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
-	const holdsCarriers = charts.length > 0 && (counts.carriers ?? 0) > 0;
+	const holdsCarriers = cards.length > 0 && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: charts.length > 0,
+		enabled: cards.length > 0,
 	});
 	const tokens = (summaries.data?.items ?? [])
 		.filter(({ url_token }) => (counts[url_token] ?? 0) > 0)
@@ -183,12 +317,20 @@ function VisualisationTabCharts({
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
-		enabled: charts.length > 0,
+		enabled: cards.length > 0,
 	});
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: charts.length > 0,
+		enabled: cards.length > 0,
 	});
+	const presetCards = useQuery({
+		...getListFrameworkCardPresetsQueryOptions(framework),
+		enabled: cards.length > 0,
+	});
+	const presets = useMemo(
+		() => chartPresets(presetCards.data?.items ?? []),
+		[presetCards.data],
+	);
 	const carriers = useQuery({
 		...getListComponentsQueryOptions(
 			project,
@@ -206,6 +348,7 @@ function VisualisationTabCharts({
 
 	const reads = [
 		summaries,
+		presetCards,
 		...(solved ? [capabilities, measures] : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
@@ -215,42 +358,43 @@ function VisualisationTabCharts({
 	const undescribed = [...descriptions, ...referenced].filter(
 		(read) => read.isError,
 	);
-	const add = () => setAdded(addChart(network));
-	const listActions = (
-		<div className="flex flex-wrap items-center gap-2">
-			<Button ref={addRef} variant="outline" onClick={add}>
-				<PlusIcon />
-				{t`Add chart`}
-			</Button>
-			{defaultsFor(framework).some(
-				({ id }) => !charts.some((chart) => chart.id === id),
-			) && (
-				<Button
-					variant="ghost"
-					onClick={() => {
-						const missing = defaultsFor(framework)
-							.filter(({ id }) => !charts.some((chart) => chart.id === id))
-							.map(({ id }) => id);
-						restoreDefaultCharts(network);
-						setFocus(missing);
-					}}
-				>
-					{t`Restore default charts`}
-				</Button>
-			)}
-		</div>
-	);
+	const add = () => {
+		const chart = blankChart();
+		onChange((held) => [...held, chart]);
+		setAdded(chart.id);
+	};
 	const page = (body?: ReactNode) => (
 		<>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-				{listActions}
+				<Button ref={addRef} variant="outline" onClick={add}>
+					<PlusIcon />
+					{t`Add chart`}
+				</Button>
 			</div>
 			{children}
+			{notice}
 			{body}
 		</>
 	);
-	if (charts.length === 0) return page();
+	if (cards.length === 0)
+		return page(
+			<div className="flex h-75 flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed">
+				<LayoutDashboardIcon
+					aria-hidden
+					strokeWidth={1.75}
+					className="size-6 text-muted-foreground"
+				/>
+				<h2 className="mt-1.5 font-semibold text-base">{t`No cards yet`}</h2>
+				<p className="mb-2.5 text-muted-foreground text-sm">
+					{t`Add a card to start this dashboard.`}
+				</p>
+				<Button onClick={add}>
+					<PlusIcon />
+					{t`Add chart`}
+				</Button>
+			</div>,
+		);
 	if (failed.length > 0)
 		return page(
 			<ReadFailed
@@ -286,8 +430,9 @@ function VisualisationTabCharts({
 		),
 		measures: readableMeasures(kept, measures.data?.built_ins ?? []),
 		builtIns: new Set(measures.data?.built_ins.map(({ name }) => name)),
+		presets,
 	};
-	const shown = availableCharts(
+	const drawn = availableCharts(
 		charts,
 		solved,
 		catalogue.descriptions,
@@ -302,7 +447,7 @@ function VisualisationTabCharts({
 					true,
 					catalogue.descriptions,
 					catalogue.measures.map((measure) => measure.name),
-				).length - shown.length;
+				).length - drawn.length;
 	const hiddenNotice = hidden > 0 && (
 		<p className="text-muted-foreground text-sm">
 			{plural(hidden, {
@@ -319,6 +464,12 @@ function VisualisationTabCharts({
 			}}
 		/>
 	);
+	// A card of a kind this build does not draw keeps its place, as a placeholder.
+	const shown = cards.flatMap((card): (ChartSettings | Card)[] => {
+		if (card.kind !== "chart") return [card];
+		const settings = settingsOf(card);
+		return drawn.includes(settings) ? [settings] : [];
+	});
 	if (shown.length === 0)
 		return page(
 			<>
@@ -328,21 +479,22 @@ function VisualisationTabCharts({
 		);
 	const order = shown.map(({ id }) => id);
 	const total = i18n.number(shown.length);
+	const words = {
+		descriptions: [...catalogue.descriptions, ...catalogue.referenced],
+		carriers: looks,
+		framework,
+		presets,
+	};
+	const titled = (card: ChartSettings | Card) =>
+		"kind" in card ? placeholderLabel(card) : titleOf(i18n, card, words);
 	const said = (
 		source: Draggable | null,
 		at: number | undefined,
 		say: (title: string, at: string) => string,
 	) => {
-		const settings = shown.find(({ id }) => id === source?.id);
-		return settings && at !== undefined
-			? say(
-					titleOf(i18n, settings, {
-						descriptions: [...catalogue.descriptions, ...catalogue.referenced],
-						carriers: looks,
-						framework,
-					}),
-					i18n.number(at + 1),
-				)
+		const card = shown.find(({ id }) => id === source?.id);
+		return card && at !== undefined
+			? say(titled(card), i18n.number(at + 1))
 			: undefined;
 	};
 	announcements.current = {
@@ -385,7 +537,7 @@ function VisualisationTabCharts({
 					const from = shown[source.initialIndex];
 					const to = shown[source.index];
 					if (from && to && from !== to)
-						moveChart(network, from.id, to.id, order);
+						onChange((held) => moveCard(held, from.id, to.id, order));
 				}}
 			>
 				<div className="@container">
@@ -393,11 +545,23 @@ function VisualisationTabCharts({
 						{shown.map((settings, index) => {
 							const previous = shown[index - 1];
 							const next = shown[index + 1];
+							const { id } = settings;
+							if ("kind" in settings)
+								return (
+									<VisualisationTabCard
+										key={id}
+										id={id}
+										index={index}
+										wide={settings.cols === 12}
+									>
+										<PlaceholderCard label={placeholderLabel(settings)} />
+									</VisualisationTabCard>
+								);
 							return (
 								<VisualisationTabChart
-									key={`${network.version_id}/${network.results_run_id}/${settings.id}`}
+									key={`${network.version_id}/${network.results_run_id}/${id}`}
 									index={index}
-									added={settings.id === added}
+									added={id === added}
 									onOpened={() => setAdded(undefined)}
 									project={project}
 									name={name}
@@ -406,20 +570,34 @@ function VisualisationTabCharts({
 									carriers={looks}
 									catalogue={catalogue}
 									current={current}
+									onChange={(change) =>
+										onChange((held) => updateChart(held, id, change, !current))
+									}
+									onReset={() =>
+										onChange((held) => resetChart(held, id, presets, !current))
+									}
 									actions={{
-										width: settings.width,
+										width: settings.cols === 12 ? "full" : "half",
 										onWidth: (width) =>
-											updateChart(network, settings.id, { width }),
+											onChange((held) =>
+												updateChart(held, id, {
+													cols: width === "full" ? 12 : 6,
+												}),
+											),
 										onMoveUp:
 											previous &&
 											(() =>
-												moveChart(network, settings.id, previous.id, order)),
+												onChange((held) =>
+													moveCard(held, id, previous.id, order),
+												)),
 										onMoveDown:
 											next &&
-											(() => moveChart(network, settings.id, next.id, order)),
-										onDuplicate: () => duplicateChart(network, settings.id),
+											(() =>
+												onChange((held) => moveCard(held, id, next.id, order))),
+										onDuplicate: () =>
+											onChange((held) => duplicateCard(held, id)),
 										onRemove: () => {
-											removeChart(network, settings.id);
+											onChange((held) => held.filter((card) => card.id !== id));
 											setFocus(
 												[next, previous].flatMap((card) =>
 													card ? [card.id] : [],
@@ -438,6 +616,38 @@ function VisualisationTabCharts({
 	);
 }
 
+const placeholderLabel = (card: Card) =>
+	card.kind === "metric"
+		? card.label
+		: card.kind === "text"
+			? card.heading
+			: card.kind === "table"
+				? (card.title ?? "")
+				: "";
+
+function VisualisationTabCard({
+	id,
+	index,
+	wide,
+	children,
+}: {
+	id: string;
+	index: number;
+	wide: boolean;
+	children: ReactNode;
+}) {
+	const { ref } = useSortable({ id, index });
+	return (
+		<div
+			ref={ref}
+			data-chart-id={id}
+			className={cn("min-w-0", wide && "@3xl:col-span-2")}
+		>
+			{children}
+		</div>
+	);
+}
+
 function VisualisationTabChart({
 	index,
 	added,
@@ -451,7 +661,8 @@ function VisualisationTabChart({
 	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved">;
 }) {
 	const { t, i18n } = useLingui();
-	const { id, width } = props.settings;
+	const { id, cols } = props.settings;
+	const { presets } = props.catalogue;
 	const title = titleOf(i18n, props.settings, {
 		descriptions: [
 			...props.catalogue.descriptions,
@@ -459,6 +670,7 @@ function VisualisationTabChart({
 		],
 		carriers: props.carriers,
 		framework: props.network.framework,
+		presets,
 	});
 	const element = useRef<HTMLDivElement | null>(null);
 	const { ref, handleRef } = useSortable({ id, index });
@@ -474,7 +686,7 @@ function VisualisationTabChart({
 				ref(node);
 			}}
 			data-chart-id={id}
-			className={cn("min-w-0", width === "full" && "@3xl:col-span-2")}
+			className={cn("min-w-0", cols === 12 && "@3xl:col-span-2")}
 		>
 			<ChartCard
 				{...props}
@@ -495,7 +707,7 @@ function VisualisationTabChart({
 					<ChartCardMenu
 						title={title}
 						{...actions}
-						onReset={canReset(props.settings) ? onReset : undefined}
+						onReset={canReset(props.settings, presets) ? onReset : undefined}
 						moved={moved}
 					/>
 				)}

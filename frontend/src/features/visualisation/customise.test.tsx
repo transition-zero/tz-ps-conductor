@@ -1,6 +1,10 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
+import { getListNetworkDashboardsQueryKey } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
 import type {
+	Card,
+	DashboardPage,
+	DashboardWrite,
 	FieldDescription,
 	GroupedValues,
 	Network,
@@ -31,21 +35,13 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
-import {
-	moveDraftOnRename,
-	moveProjectDraftsOnRename,
-} from "@/features/drafts/move-on-rename";
-import {
-	DEFAULT_CHARTS,
-	FILTER_PAUSE,
-} from "@/features/visualisation/constants";
-import {
-	updateChart,
-	useChartLists,
-} from "@/features/visualisation/use-chart-lists";
+import { cardOf, settingsOf } from "@/features/visualisation/cards";
+import { FILTER_PAUSE, SAVE_PAUSE } from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { DEFAULT_CARDS, dashboardsServer, presetCard } from "@/test/dashboards";
 import {
 	act,
+	cleanup,
 	fireEvent,
 	renderWithRouter,
 	screen,
@@ -176,6 +172,7 @@ const FIELDS: Record<string, FieldDescription[]> = {
 };
 
 let current: Network;
+let dashboards: ReturnType<typeof dashboardsServer>;
 let bodies: ValueQuery[];
 let respond: (body: ValueQuery) => GroupedValues | Promise<GroupedValues>;
 
@@ -294,8 +291,38 @@ async function selectOptions(popover: HTMLElement, label: string) {
 	return options.map((option) => option.textContent);
 }
 
+function withCards(cards: Card[]) {
+	dashboards = dashboardsServer([{ id: "default", name: "Overview", cards }]);
+	server.use(...dashboards.handlers);
+}
+
+const changedPreset = (id: string, change: Partial<ChartSettings>) =>
+	cardOf({ ...settingsOf(presetCard(id)), ...change });
+
+function withChanged(id: string, change: Partial<ChartSettings>) {
+	withCards(
+		DEFAULT_CARDS.map((each) =>
+			each.id === id ? changedPreset(id, change) : each,
+		),
+	);
+}
+
+const puts = () =>
+	dashboards.state.requests.flatMap(({ method, body }) =>
+		method === "PUT" ? [body as DashboardWrite] : [],
+	);
+
+async function expectSaved(expected: object) {
+	await waitFor(() => {
+		expect(puts()).not.toHaveLength(0);
+		expect(dashboards.state.dashboards[0]?.cards).toContainEqual(
+			expect.objectContaining(expected),
+		);
+	});
+}
+
 beforeEach(() => {
-	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
+	dashboards = dashboardsServer();
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",
@@ -328,6 +355,7 @@ beforeEach(() => {
 		},
 	);
 	server.use(
+		...dashboards.handlers,
 		getPreviewNetworkExpressionMockHandler({
 			version_id: "v7",
 			timesteps: [],
@@ -614,34 +642,7 @@ test("a formula spanning types says Several types and offers Component type", as
 	]);
 });
 
-test("the list survives a reload, and two networks keep separate lists", async () => {
-	// Arrange
-	const first = await renderWithRouter({ initialLocation: PAGE });
-	await choose(
-		await customise("Installed capacity by carrier"),
-		"Chart type",
-		"Bar",
-	);
-	await card("p_nom by carrier");
-	first.unmount();
-	const stored = localStorage.getItem("conductor:chart-lists") ?? "";
-	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
-	localStorage.setItem("conductor:chart-lists", stored);
-
-	// Act
-	await act(() => useChartLists.persist.rehydrate());
-	const again = await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	expect(await card("p_nom by carrier")).toBeTruthy();
-	again.unmount();
-	await renderWithRouter({
-		initialLocation: "/projects/gb/networks/other/visualisation",
-	});
-	expect(await card("Installed capacity by carrier")).toBeTruthy();
-});
-
-test("a list follows its network's rename", async () => {
+test("the list survives a reload", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	await choose(
@@ -650,15 +651,14 @@ test("a list follows its network's rename", async () => {
 		"Bar",
 	);
 	await card("p_nom by carrier");
+	await expectSaved({ id: "installed-capacity", type: "bar" });
+	cleanup();
 
 	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
+	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
-		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
-	);
-	expect(useChartLists.getState().lists.gb?.zonal).toBeUndefined();
+	expect(await card("p_nom by carrier")).toBeTruthy();
 });
 
 test("Show all N changes the request and is saved with the card", async () => {
@@ -702,9 +702,7 @@ test("Show all N changes the request and is saved with the card", async () => {
 		),
 	);
 	await within(chart).findByText("All 852 lines, by s_nom");
-	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "line-capacity", xLimit: "all" }),
-	);
+	await expectSaved({ id: "line-capacity", x_limit: "all" });
 });
 
 test("Show all on a default chart offers Reset to preset in its menu, which brings back the largest 100", async () => {
@@ -749,9 +747,7 @@ test("Show all on a default chart offers Reset to preset in its menu, which brin
 	);
 
 	// Assert
-	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
-	);
+	await expectSaved({ id: "line-capacity", x_limit: "largest" });
 	expect(
 		within(chart).getByRole("heading", { name: "Line capacity" }),
 	).toBeTruthy();
@@ -770,6 +766,7 @@ test("Customise has no accessibility violations", async () => {
 test("a network whose framework has no default charts draws none", async () => {
 	// Arrange
 	current = { ...current, framework: "calliope" };
+	withCards([]);
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -777,7 +774,11 @@ test("a network whose framework has no default charts draws none", async () => {
 	// Assert
 	await screen.findByRole("heading", { name: "Visualisation" });
 	await settle();
-	expect(screen.queryByRole("heading", { level: 2 })).toBeNull();
+	expect(
+		screen
+			.getAllByRole("heading", { level: 2 })
+			.map((each) => each.textContent),
+	).toEqual(["No cards yet"]);
 });
 
 test("a project and network named like an object's own properties start from the defaults", async () => {
@@ -1118,33 +1119,7 @@ test("a failed Show all keeps the way back to the largest 100", async () => {
 
 	// Assert
 	await within(chart).findByRole("img", { name: "Line capacity" });
-	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "line-capacity", xLimit: "largest" }),
-	);
-});
-
-test("a renamed network's list replaces one left at its new name", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	await choose(
-		await customise("Installed capacity by carrier"),
-		"Chart type",
-		"Bar",
-	);
-	await card("p_nom by carrier");
-	act(() =>
-		useChartLists.setState(({ lists }) => ({
-			lists: { gb: { ...lists.gb, renamed: [] } },
-		})),
-	);
-
-	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
-
-	// Assert
-	expect(useChartLists.getState().lists.gb?.renamed).toContainEqual(
-		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
-	);
+	await expectSaved({ id: "line-capacity", x_limit: "largest" });
 });
 
 async function zoomIn(chart: HTMLElement) {
@@ -1339,9 +1314,7 @@ test("a value with no component axis turns a pie into the chart its shape takes,
 			expect.objectContaining({ group_by: ["time"] }),
 		),
 	);
-	expect(useChartLists.getState().lists.gb?.zonal).toContainEqual(
-		expect.objectContaining({ id: "installed-capacity", type: "line" }),
-	);
+	await expectSaved({ id: "installed-capacity", type: "line" });
 	await userEvent.click(within(popover).getByLabelText("Chart type"));
 	expect(await screen.findByRole("option", { name: "Pie" })).toHaveAttribute(
 		"aria-disabled",
@@ -1405,26 +1378,6 @@ test("a store is not offered the capacity measures a solve never writes for it",
 	expect(values).not.toContain("Optimal capacity· MWh");
 });
 
-test("a project rename moves its networks' lists", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	await choose(
-		await customise("Installed capacity by carrier"),
-		"Chart type",
-		"Bar",
-	);
-	await card("p_nom by carrier");
-
-	// Act
-	await moveProjectDraftsOnRename("gb", "renamed");
-
-	// Assert
-	expect(useChartLists.getState().lists.renamed?.zonal).toContainEqual(
-		expect.objectContaining({ id: "installed-capacity", type: "bar" }),
-	);
-	expect(useChartLists.getState().lists.gb).toBeUndefined();
-});
-
 test("a statistic that reads a type the network does not hold is not offered", async () => {
 	// Arrange
 	current = {
@@ -1449,28 +1402,15 @@ test("a saved card whose statistic was edited takes its axes from the formula it
 		...current,
 		derived_values: [{ name: "Fuel", expression: "Generator.p_nom * 2" }],
 	};
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: DEFAULT_CHARTS.map((chart) =>
-						chart.id === "installed-capacity"
-							? {
-									...chart,
-									value: {
-										id: "statistic:Fuel",
-										name: "Fuel",
-										expression: "sum(Generator.p_nom, over=components)",
-										unit: null,
-									},
-									x: "",
-								}
-							: chart,
-					),
-				},
-			},
-		}),
-	);
+	withChanged("installed-capacity", {
+		value: {
+			id: "statistic:Fuel",
+			name: "Fuel",
+			expression: "sum(Generator.p_nom, over=components)",
+			unit: null,
+		},
+		x: "",
+	});
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
@@ -1629,29 +1569,11 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 					series: [{ groups: [], values: [5, 7], negative: null }],
 				}
 			: answer(body);
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: DEFAULT_CHARTS.map((chart) =>
-						chart.id === "installed-capacity"
-							? {
-									...chart,
-									value: {
-										id: "statistic:Total",
-										name: "Total",
-										expression,
-										unit: null,
-									},
-									x: "",
-									colour: "carrier",
-								}
-							: chart,
-					),
-				},
-			},
-		}),
-	);
+	withChanged("installed-capacity", {
+		value: { id: "statistic:Total", name: "Total", expression, unit: null },
+		x: "",
+		colour: "carrier",
+	});
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1692,19 +1614,7 @@ test("a chart with no x axis colours by its first key rather than laying it alon
 
 test("before a solve no grouping a solve writes is offered, and a saved card grouped by one is left out", async () => {
 	// Arrange
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: DEFAULT_CHARTS.map((chart) =>
-						chart.id === "capital-cost"
-							? { ...chart, x: "sub_network" }
-							: chart,
-					),
-				},
-			},
-		}),
-	);
+	withChanged("capital-cost", { x: "sub_network" });
 	await renderWithRouter({ initialLocation: PAGE });
 	const popover = await customise("Installed capacity by carrier");
 
@@ -1787,19 +1697,9 @@ test("a statistic with a measure of no stated type offers Each component alone u
 
 test("a chart saved with the retired Others as one bar asks for its largest groups", async () => {
 	// Arrange
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: DEFAULT_CHARTS.map((chart) =>
-						chart.id === "line-capacity"
-							? { ...chart, xLimit: "other" as ChartSettings["xLimit"] }
-							: chart,
-					),
-				},
-			},
-		}),
-	);
+	withChanged("line-capacity", {
+		xLimit: "other" as ChartSettings["xLimit"],
+	});
 
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
@@ -1810,79 +1710,6 @@ test("a chart saved with the retired Others as one bar asks for its largest grou
 	expect(sent("Line.s_nom")).toContainEqual(
 		expect.objectContaining({ limits: { component: { count: 100 } } }),
 	);
-});
-
-test("a chart change the browser cannot save says so", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const popover = await customise("Installed capacity by carrier");
-	vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
-		throw new DOMException("Full", "QuotaExceededError");
-	});
-
-	// Act
-	await choose(popover, "Chart type", "Bar");
-
-	// Assert
-	expect(
-		await screen.findByText(
-			"This browser did not save the change to the chart.",
-		),
-	).toBeTruthy();
-});
-
-test("a change saved in another tab is kept when this tab saves its own", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	const elsewhere = {
-		state: {
-			lists: {
-				gb: {
-					other: DEFAULT_CHARTS.map((chart) =>
-						chart.id === "installed-capacity"
-							? { ...chart, type: "bar" }
-							: chart,
-					),
-				},
-			},
-		},
-		version: 1,
-	};
-	localStorage.setItem("conductor:chart-lists", JSON.stringify(elsewhere));
-	act(() => {
-		window.dispatchEvent(
-			new StorageEvent("storage", { key: "conductor:chart-lists" }),
-		);
-	});
-
-	// Act
-	await choose(
-		await customise("Installed capacity by carrier"),
-		"Chart type",
-		"Bar",
-	);
-
-	// Assert
-	const saved = JSON.parse(
-		localStorage.getItem("conductor:chart-lists") ?? "{}",
-	);
-	expect(saved.state.lists.gb.other).toBeDefined();
-	expect(saved.state.lists.gb.zonal).toBeDefined();
-});
-
-test("a rename to a name left with a list starts the network from its defaults", async () => {
-	// Arrange
-	act(() =>
-		useChartLists.setState({
-			lists: { gb: { renamed: [] } },
-		}),
-	);
-
-	// Act
-	await moveDraftOnRename("gb", "zonal", "renamed");
-
-	// Assert
-	expect(useChartLists.getState().lists.gb?.renamed).toBeUndefined();
 });
 
 test("an output another type holds under a grouping's name leaves a chart shown before a solve", async () => {
@@ -1957,7 +1784,7 @@ test("Edit formula under the Value list opens the card's formula in the formula 
 test("Apply changes the card as picking the value would, and survives a reload", async () => {
 	// Arrange
 	solved();
-	const first = await renderWithRouter({ initialLocation: PAGE });
+	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await writeFormula("Dispatch over time by carrier");
 
 	// Act
@@ -1972,12 +1799,12 @@ test("Apply changes the card as picking the value would, and survives a reload",
 	expect(
 		sent("Generator.p_nom").some(({ group_by }) => group_by?.includes("time")),
 	).toBe(false);
-	first.unmount();
-	const stored = localStorage.getItem("conductor:chart-lists") ?? "";
-	act(() => useChartLists.setState(useChartLists.getInitialState(), true));
-	localStorage.setItem("conductor:chart-lists", stored);
+	await expectSaved({
+		id: "dispatch",
+		value: expect.objectContaining({ expression: "Generator.p_nom" }),
+	});
+	cleanup();
 	bodies = [];
-	await act(() => useChartLists.persist.rehydrate());
 	await renderWithRouter({ initialLocation: PAGE });
 	await waitFor(() =>
 		expect(sent("Generator.p_nom")).toContainEqual(
@@ -2101,31 +1928,22 @@ test("a written formula that sums over components offers no Each component", asy
 
 test("a formula over time written on a pie keeps it off the time axis", async () => {
 	// Arrange
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [
-						{
-							...(DEFAULT_CHARTS[0] as ChartSettings),
-							id: "pie",
-							preset: null,
-							result: false,
-							value: {
-								id: "attribute:Generator.p_max_pu",
-								name: "Availability",
-								expression: "Generator.p_max_pu",
-								unit: null,
-							},
-							x: "time",
-							colour: null,
-							type: "pie",
-						},
-					],
-				},
+	withCards([
+		changedPreset("dispatch", {
+			id: "pie",
+			preset: null,
+			result: false,
+			value: {
+				id: "attribute:Generator.p_max_pu",
+				name: "Availability",
+				expression: "Generator.p_max_pu",
+				unit: null,
 			},
+			x: "time",
+			colour: null,
+			type: "pie",
 		}),
-	);
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const [heading] = await screen.findAllByRole("heading", { level: 2 });
 	const panel = await writeFormula(heading?.textContent ?? "");
@@ -2328,12 +2146,12 @@ test("a formula over several lines keeps its line breaks in the editor, and an u
 	await userEvent.click(button);
 
 	// Assert
-	expect(
-		useChartLists
-			.getState()
-			.lists.gb?.zonal?.find(({ value }) => value?.id === "statistic:Doubled")
-			?.value?.expression,
-	).toBe(multiline);
+	await expectSaved({
+		value: expect.objectContaining({
+			id: "statistic:Doubled",
+			expression: multiline,
+		}),
+	});
 });
 
 test("Write a formula… swaps the drawer to the formula view, with the expression focused and no other option", async () => {
@@ -2770,22 +2588,12 @@ function withFilter(
 	match: ChartSettings["filter"]["match"] = "all",
 	change: Partial<ChartSettings> = {},
 ) {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === "installed-capacity");
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [
-						{
-							...(preset as ChartSettings),
-							filter: { match, conditions },
-							...change,
-						},
-					],
-				},
-			},
+	withCards([
+		changedPreset("installed-capacity", {
+			filter: { match, conditions },
+			...change,
 		}),
-	);
+	]);
 }
 
 const row = (
@@ -3409,14 +3217,6 @@ test("a burst of ticks in the picker saves once and sends one chart request, 300
 	const drawer = await filtersTab("Installed capacity by carrier");
 	const dialog = await picker(drawer, "Carrier values");
 	await within(dialog).findByRole("checkbox", { name: "coal" });
-	let writes = 0;
-	const filterOf = ({ lists }: ReturnType<typeof useChartLists.getState>) =>
-		JSON.stringify(lists.gb?.zonal?.[0]?.filter);
-	onTestFinished(
-		useChartLists.subscribe((state, held) => {
-			if (filterOf(state) !== filterOf(held)) writes++;
-		}),
-	);
 	const counts = () =>
 		bodies.filter(
 			(body) =>
@@ -3435,26 +3235,29 @@ test("a burst of ticks in the picker saves once and sends one chart request, 300
 	await settle();
 	const early = {
 		ticked: within(dialog).getByRole("checkbox", { name: "solar" }),
-		writes,
+		saves: puts().length,
 		counts: counts(),
 		sent: sentFilters().filter(Boolean),
 	};
 	await act(() => vi.advanceTimersByTime(1));
 	await settle();
+	await act(() => vi.advanceTimersByTime(SAVE_PAUSE));
+	await settle();
 
 	// Assert
+	const filter = {
+		component_type: "Generator",
+		match: "all",
+		conditions: [{ key: "carrier", operator: "in", values: ["coal", "solar"] }],
+	};
 	expect(early.ticked).toBeChecked();
-	expect(early).toMatchObject({ writes: 0, counts: 0, sent: [] });
-	expect(writes).toBe(1);
+	expect(early).toMatchObject({ saves: 0, counts: 0, sent: [] });
 	expect(counts()).toBe(1);
-	expect(sentFilters().filter(Boolean)).toEqual([
-		{
-			component_type: "Generator",
-			match: "all",
-			conditions: [
-				{ key: "carrier", operator: "in", values: ["coal", "solar"] },
-			],
-		},
+	expect(sentFilters().filter(Boolean)).toEqual([filter]);
+	expect(puts()).toEqual([
+		expect.objectContaining({
+			cards: [expect.objectContaining({ filter })],
+		}),
 	]);
 });
 
@@ -3607,49 +3410,77 @@ test("the number box saves what is typed once typing pauses, not on each key", a
 	const drawer = await filtersTab("Installed capacity by carrier");
 	await addFilter(drawer, /^Capacity p_nom/);
 	const box = within(drawer).getByRole("textbox", { name: "Capacity" });
-	const saved = () =>
-		useChartLists
-			.getState()
-			.lists.gb?.zonal?.flatMap(({ filter }) => filter.conditions)[0]?.values;
+	const typed = () =>
+		sentFilters().flatMap((filter) => filter?.conditions?.[0]?.values ?? []);
 
 	// Act
 	await userEvent.type(box, "250");
 
 	// Assert
 	expect(box).toHaveValue("250");
-	expect(saved()).toEqual([]);
-	await waitFor(() => expect(saved()).toEqual(["250"]));
+	expect(typed()).toEqual([]);
+	await expectSaved({
+		id: "installed-capacity",
+		filter: expect.objectContaining({
+			conditions: [expect.objectContaining({ values: ["250"] })],
+		}),
+	});
+	expect(new Set(typed())).toEqual(new Set(["250"]));
 });
 
 test("the number box saves 300 ms after the last key, though its card redraws meanwhile", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
 	const drawer = await filtersTab("Installed capacity by carrier");
 	await addFilter(drawer, /^Capacity p_nom/);
+	// The new row's own save, left to land later, would take the redraw's place.
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await settle();
 	const box = within(drawer).getByRole("textbox", { name: "Capacity" });
-	const saved = () =>
-		useChartLists
-			.getState()
-			.lists.gb?.zonal?.flatMap(({ filter }) => filter.conditions)[0]?.values;
+	const applied = () =>
+		sentFilters().flatMap((filter) => filter?.conditions?.[0]?.values ?? []);
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 
 	// Act
 	fireEvent.change(box, { target: { value: "250" } });
 	await act(() => vi.advanceTimersByTime(200));
 	act(() =>
-		updateChart(
-			{ project: "gb", name: "zonal", framework: "pypsa" },
-			"installed-capacity",
-			{ type: "bar" },
+		queryClient.setQueryData<DashboardPage>(
+			getListNetworkDashboardsQueryKey("gb", "zonal"),
+			(page) =>
+				page && {
+					items: page.items.map((each) => ({
+						...each,
+						cards: each.cards.map((held) =>
+							held.id === "installed-capacity"
+								? { ...held, type: "bar" }
+								: held,
+						),
+					})),
+				},
 		),
 	);
 	await act(() => vi.advanceTimersByTime(99));
-	const early = saved();
+	await settle();
+	const early = applied();
 	await act(() => vi.advanceTimersByTime(1));
+	await settle();
+	const late = applied();
+	await act(() => vi.advanceTimersByTime(SAVE_PAUSE));
+	await settle();
 
 	// Assert
 	expect(early).toEqual([]);
-	expect(saved()).toEqual(["250"]);
+	expect(late).toContain("250");
+	expect(puts().at(-1)?.cards).toContainEqual(
+		expect.objectContaining({
+			id: "installed-capacity",
+			type: "bar",
+			filter: expect.objectContaining({
+				conditions: [expect.objectContaining({ values: ["250"] })],
+			}),
+		}),
+	);
 });
 
 test("each option announces its count, a spaced value, a value at 0 and a saved value the version lacks among them", async () => {
@@ -4150,10 +3981,9 @@ test("on a Calliope network Customise has no Filters tab, counts no saved row, a
 	current = { ...current, framework: "calliope" };
 	withFilter([row("carrier", ["solar"])]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const button = within(await card("Installed capacity by carrier")).getByRole(
-		"button",
-		{ name: "Customise" },
-	);
+	const button = within(await card("p_nom by carrier")).getByRole("button", {
+		name: "Customise",
+	});
 
 	// Act
 	await userEvent.click(button);
@@ -4184,33 +4014,23 @@ test("the Filters tab and its picker have no accessibility violations", async ()
 test("a change made on an earlier version keeps the filter another tab saved since", async () => {
 	// Arrange
 	withFilter([row("carrier", ["coal"])]);
-	await renderWithRouter({
+	const { queryClient } = await renderWithRouter({
 		initialLocation: "/projects/gb/networks/zonal/versions/v6/visualisation",
 	});
 	const drawer = await customise("Installed capacity by carrier for coal");
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === "installed-capacity");
-	localStorage.setItem(
-		"conductor:chart-lists",
-		JSON.stringify({
-			state: {
-				lists: {
-					gb: {
-						zonal: [
-							{
-								...preset,
-								filter: {
-									match: "all",
-									conditions: [row("carrier", ["solar"])],
-								},
-							},
-						],
-					},
-				},
-			},
-			version: 3,
+	dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+		...each,
+		cards: [
+			changedPreset("installed-capacity", {
+				filter: { match: "all", conditions: [row("carrier", ["solar"])] },
+			}),
+		],
+	}));
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getListNetworkDashboardsQueryKey("gb", "zonal"),
 		}),
 	);
-	onTestFinished(() => localStorage.removeItem("conductor:chart-lists"));
 
 	// Act
 	await choose(drawer, "Chart type", "Bar");
@@ -4218,6 +4038,12 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 	// Assert
 	await card(/ for solar$/);
 	expect(within(drawer).getByLabelText("Chart type")).toHaveTextContent("Bar");
+	await expectSaved({
+		type: "bar",
+		filter: expect.objectContaining({
+			conditions: [expect.objectContaining({ values: ["solar"] })],
+		}),
+	});
 });
 
 test("Full view sends the same saved filter as the card in the list", async () => {
@@ -4727,23 +4553,12 @@ test("both filtered card states have no accessibility violations", async () => {
 				}
 			: chart(body);
 	};
-	const preset = (id: string) =>
-		DEFAULT_CHARTS.find((chart) => chart.id === id) as ChartSettings;
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [
-						{
-							...preset("installed-capacity"),
-							filter: { match: "all", conditions: [row("carrier", ["coal"])] },
-						},
-						preset("marginal-cost"),
-					],
-				},
-			},
+	withCards([
+		changedPreset("installed-capacity", {
+			filter: { match: "all", conditions: [row("carrier", ["coal"])] },
 		}),
-	);
+		presetCard("marginal-cost"),
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await within(await card("Installed capacity by carrier for coal")).findByText(
 		"No generators match these filters",
@@ -4849,21 +4664,11 @@ test("a zoom on a filtered chart whose window holds no rows keeps the chart and 
 		body.aggregate !== "count" && body.filter && (body.time?.offset ?? 0) > 0
 			? { ...answer(body), keys: [], series: [] }
 			: chart(body);
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === "availability");
-	act(() =>
-		useChartLists.setState({
-			lists: {
-				gb: {
-					zonal: [
-						{
-							...(preset as ChartSettings),
-							filter: { match: "all", conditions: [row("carrier", ["coal"])] },
-						},
-					],
-				},
-			},
+	withCards([
+		changedPreset("availability", {
+			filter: { match: "all", conditions: [row("carrier", ["coal"])] },
 		}),
-	);
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const title = "Availability over time by carrier for coal";
 	const filtered = await card(title);

@@ -1,0 +1,439 @@
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getGetNetworkMockHandler,
+	getGetNetworkResponseMock,
+} from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { beforeEach, expect, test, vi } from "vitest";
+import { dashboardsServer, OBJECTIVE_CARD } from "@/test/dashboards";
+import {
+	act,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+	within,
+} from "@/test/render";
+import { server } from "@/test/server";
+
+const PAGE = "/projects/gb/networks/zonal/visualisation";
+
+let current: Network;
+let dashboards: ReturnType<typeof dashboardsServer>;
+
+function serve(...names: string[]) {
+	dashboards = dashboardsServer(
+		names.map((name, index) => ({
+			id: index === 0 ? "default" : `saved-${index}`,
+			name,
+			cards: [],
+		})),
+	);
+	server.use(...dashboards.handlers);
+}
+
+beforeEach(() => {
+	current = getGetNetworkResponseMock({
+		project: "gb",
+		name: "zonal",
+		framework: "pypsa",
+		version_id: "v7",
+		status: "not_run",
+		results_run_id: null,
+		timesteps: [],
+		component_counts: {},
+		constraints: [],
+		derived_values: [],
+	});
+	server.use(
+		getGetNetworkMockHandler(({ request }) => {
+			const asked = new URL(request.url).searchParams.get("version");
+			return asked === null ? current : { ...current, version_id: asked };
+		}),
+	);
+	serve("Overview", "Dispatch", "Storage");
+});
+
+test("the tab's own address lands on the first dashboard's", async () => {
+	// Act
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(
+		await screen.findByRole("tab", { name: "Overview", selected: true }),
+	).toBeVisible();
+});
+
+test("a dashboard's address opens that dashboard, on a version too", async () => {
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation:
+			"/projects/gb/networks/zonal/versions/v3/visualisation/saved-1",
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("tab", { name: "Dispatch", selected: true }),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(
+		"/projects/gb/networks/zonal/versions/v3/visualisation/saved-1",
+	);
+});
+
+test("an address that names no dashboard goes to the first and says so", async () => {
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/gone`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(
+		await screen.findByText("That dashboard no longer exists"),
+	).toBeVisible();
+});
+
+const tab = (name: string) => screen.findByRole("tab", { name });
+const tabNames = () =>
+	screen.getAllByRole("tab").map((each) => each.textContent);
+
+async function menu(name: string, item: string) {
+	await userEvent.click(
+		await screen.findByRole("button", { name: `${name} dashboard menu` }),
+	);
+	await userEvent.click(await screen.findByRole("menuitem", { name: item }));
+}
+
+test("the tabs are a tablist in the server's order, the open one with a menu", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: `${PAGE}/saved-1` });
+
+	// Assert
+	const list = await screen.findByRole("tablist", { name: "Dashboards" });
+	expect(
+		within(list)
+			.getAllByRole("tab")
+			.map((each) => each.textContent),
+	).toEqual(["Overview", "Dispatch", "Storage"]);
+	expect(
+		screen.getByRole("button", { name: "Dispatch dashboard menu" }),
+	).toBeVisible();
+	expect(
+		screen.queryByRole("button", { name: "Overview dashboard menu" }),
+	).toBeNull();
+});
+
+test("a click on a tab opens its dashboard", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(await tab("Storage"));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/saved-2`),
+	);
+	expect(await tab("Storage")).toHaveAttribute("aria-selected", "true");
+});
+
+test("Left, Right, Home and End move between the tabs", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	act(() => screen.getByRole("tab", { name: "Overview" }).focus());
+
+	// Act and assert
+	await userEvent.keyboard("{ArrowRight}");
+	expect(screen.getByRole("tab", { name: "Dispatch" })).toHaveFocus();
+	await userEvent.keyboard("{End}");
+	expect(screen.getByRole("tab", { name: "Storage" })).toHaveFocus();
+	await userEvent.keyboard("{ArrowLeft}");
+	expect(screen.getByRole("tab", { name: "Dispatch" })).toHaveFocus();
+	await userEvent.keyboard("{Home}");
+	expect(screen.getByRole("tab", { name: "Overview" })).toHaveFocus();
+});
+
+test("New dashboard adds Dashboard 2 with no cards, opens it and puts its name into rename", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New dashboard" }),
+	);
+
+	// Assert
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	expect(field).toHaveValue("Dashboard 2");
+	expect(field).toHaveFocus();
+	expect(dashboards.state.requests).toEqual([
+		expect.objectContaining({
+			method: "POST",
+			body: { name: "Dashboard 2", cards: [] },
+		}),
+	]);
+	expect(router.state.location.pathname).toBe(`${PAGE}/d1`);
+	expect(await screen.findByText("No cards yet")).toBeVisible();
+});
+
+test("a new dashboard takes the lowest number no dashboard holds", async () => {
+	// Arrange
+	serve("Overview", "dashboard 2", "Dashboard 4");
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "New dashboard" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("textbox", { name: "Dashboard name" }),
+	).toHaveValue("Dashboard 3");
+});
+
+test("a double click renames a tab in place: Enter saves and Escape cancels", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.dblClick(await tab("Overview"));
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, "  Summary {Enter}");
+
+	// Assert
+	expect(await tab("Summary")).toBeVisible();
+	expect(dashboards.state.requests).toEqual([
+		expect.objectContaining({
+			method: "PUT",
+			dashboard: "default",
+			body: { name: "Summary", cards: [] },
+			ifMatch: '"r1"',
+		}),
+	]);
+
+	// Act
+	await userEvent.dblClick(await tab("Summary"));
+	await userEvent.type(
+		await screen.findByRole("textbox", { name: "Dashboard name" }),
+		"x{Escape}",
+	);
+
+	// Assert
+	expect(await tab("Summary")).toBeVisible();
+	expect(dashboards.state.requests).toHaveLength(1);
+});
+
+test("renaming to a name in use keeps the field open and says why", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await menu("Overview", "Rename");
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await waitFor(() => expect(field).toHaveFocus());
+	await userEvent.clear(field);
+	await userEvent.type(field, "dispatch{Enter}");
+
+	// Assert
+	expect(await screen.findByRole("alert")).toHaveTextContent(
+		"Another dashboard has this name",
+	);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveValue("dispatch");
+	expect(reopened).toBeInvalid();
+	expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
+});
+
+test("Duplicate posts a copy named for the dashboard and opens it", async () => {
+	// Arrange
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [OBJECTIVE_CARD] },
+	]);
+	server.use(...dashboards.handlers);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await menu("Overview", "Duplicate");
+
+	// Assert
+	expect(
+		await screen.findByRole("tab", { name: "Overview copy", selected: true }),
+	).toBeVisible();
+	expect(dashboards.state.requests).toEqual([
+		expect.objectContaining({
+			method: "POST",
+			body: { name: "Overview copy", cards: [OBJECTIVE_CARD] },
+		}),
+	]);
+	expect(router.state.location.pathname).toBe(`${PAGE}/d1`);
+});
+
+test("Move left and Move right reorder the tabs, and are off at the ends", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: `${PAGE}/saved-1` });
+
+	// Act
+	await menu("Dispatch", "Move left");
+
+	// Assert
+	await waitFor(() =>
+		expect(tabNames()).toEqual(["Dispatch", "Overview", "Storage"]),
+	);
+	expect(dashboards.state.requests.at(-1)).toEqual(
+		expect.objectContaining({
+			method: "POST",
+			body: { ids: ["saved-1", "default", "saved-2"] },
+		}),
+	);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Dispatch dashboard menu" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Move left" }),
+	).toHaveAttribute("aria-disabled", "true");
+
+	// Act
+	await userEvent.click(screen.getByRole("menuitem", { name: "Move right" }));
+	await menu("Dispatch", "Move right");
+
+	// Assert
+	await waitFor(() =>
+		expect(tabNames()).toEqual(["Overview", "Storage", "Dispatch"]),
+	);
+	expect(dashboards.state.requests.at(-1)?.body).toEqual({
+		ids: ["default", "saved-2", "saved-1"],
+	});
+	await userEvent.click(
+		screen.getByRole("button", { name: "Dispatch dashboard menu" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Move right" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Delete removes the dashboard, moves to the tab on its left, and Undo brings it back in its place", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/saved-1`,
+	});
+
+	// Act
+	await menu("Dispatch", "Delete");
+
+	// Assert
+	await waitFor(() => expect(tabNames()).toEqual(["Overview", "Storage"]));
+	expect(router.state.location.pathname).toBe(`${PAGE}/default`);
+	expect(dashboards.state.dashboards.map(({ name }) => name)).toEqual([
+		"Overview",
+		"Storage",
+	]);
+	expect(await screen.findByText("Deleted Dispatch")).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(tabNames()).toEqual(["Overview", "Dispatch", "Storage"]),
+	);
+	expect(dashboards.state.dashboards.map(({ name }) => name)).toEqual([
+		"Overview",
+		"Dispatch",
+		"Storage",
+	]);
+	expect(
+		await screen.findByRole("tab", { name: "Dispatch", selected: true }),
+	).toBeVisible();
+});
+
+test("the only dashboard cannot be deleted", async () => {
+	// Arrange
+	serve("Overview");
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Overview dashboard menu" }),
+	);
+
+	// Assert
+	expect(
+		await screen.findByRole("menuitem", { name: "Delete" }),
+	).toHaveAttribute("aria-disabled", "true");
+});
+
+test("Restore default shows only on the default once its cards were edited, and puts them back", async () => {
+	// Arrange
+	dashboards = dashboardsServer();
+	dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+		...each,
+		cards: [],
+		is_default: false,
+	}));
+	server.use(...dashboards.handlers);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await menu("Overview", "Restore default");
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.getByText("19 cards · Saved")).toBeVisible(),
+	);
+	expect(dashboards.state.requests).toEqual([
+		expect.objectContaining({ method: "POST", dashboard: "default" }),
+	]);
+	await userEvent.click(
+		screen.getByRole("button", { name: "Overview dashboard menu" }),
+	);
+	await screen.findByRole("menuitem", { name: "Rename" });
+	expect(
+		screen.queryByRole("menuitem", { name: "Restore default" }),
+	).toBeNull();
+});
+
+test("four buttons scroll the tabs once they do not fit", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const list = await screen.findByRole("tablist", { name: "Dashboards" });
+	expect(screen.queryByRole("button", { name: "Next dashboard" })).toBeNull();
+	const scrolled = vi.fn();
+	list.scrollTo = scrolled as typeof list.scrollTo;
+	Object.defineProperties(list, {
+		scrollWidth: { value: 900, configurable: true },
+		clientWidth: { value: 300, configurable: true },
+		scrollLeft: { value: 200, configurable: true },
+	});
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "New dashboard" }));
+
+	// Assert
+	for (const [name, left] of [
+		["First dashboard", 0],
+		["Previous dashboard", 50],
+		["Next dashboard", 350],
+		["Last dashboard", 900],
+	] as const) {
+		await userEvent.click(await screen.findByRole("button", { name }));
+		expect(scrolled).toHaveBeenLastCalledWith(
+			expect.objectContaining({ left }),
+		);
+	}
+});
+
+test("the bar says Saved with the dashboard's card count", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(await screen.findByRole("status")).toHaveTextContent(
+		"0 cards · Saved",
+	);
+});

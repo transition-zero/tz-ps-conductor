@@ -593,6 +593,14 @@ msgstr "{attribute} of {subject}"
 msgid "{attribute} of the {step} of {subject}"
 msgstr "{attribute} of the {step} of {subject}"
 
+#: src/features/visualisation/dashboards.ts
+msgid "{base} copy"
+msgstr "{base} copy"
+
+#: src/features/visualisation/dashboards.ts
+msgid "{base} copy {number}"
+msgstr "{base} copy {number}"
+
 #: src/features/visualisation/filters.ts
 msgid "{base} where {all}"
 msgstr "{base} where {all}"
@@ -741,6 +749,10 @@ msgstr "{count, plural, one {# {one}} other {# {other}}}"
 #: src/features/visualisation/filters.ts
 msgid "{count, plural, one {# bus} other {# buses}}"
 msgstr "{count, plural, one {# bus} other {# buses}}"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "{count, plural, one {# card · Saved} other {# cards · Saved}}"
+msgstr "{count, plural, one {# card · Saved} other {# cards · Saved}}"
 
 #: src/features/series/series-problems.tsx
 msgid "{count, plural, one {# cell is not a number} other {# cells are not numbers}}"
@@ -1485,6 +1497,10 @@ msgstr "{name} changed since you opened this, so nothing was solved."
 msgid "{name} created"
 msgstr "{name} created"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "{name} dashboard menu"
+msgstr "{name} dashboard menu"
+
 #: src/features/runs/solve-form.tsx
 msgid "{name} gained a version just now, so nothing was solved."
 msgstr "{name} gained a version just now, so nothing was solved."
@@ -2172,6 +2188,10 @@ msgstr "Add {other}"
 msgid "add {parts}"
 msgstr "add {parts}"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Add a card to start this dashboard."
+msgstr "Add a card to start this dashboard."
+
 #: src/features/constraints/custom-constraints.tsx
 msgid "Add a constraint"
 msgstr "Add a constraint"
@@ -2401,6 +2421,10 @@ msgstr "and {0} more"
 msgid "and {more} more"
 msgstr "and {more} more"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Another dashboard has this name"
+msgstr "Another dashboard has this name"
+
 #: src/features/drafts/store.ts
 msgid "Another tab changed the draft, so Undo was not applied."
 msgstr "Another tab changed the draft, so Undo was not applied."
@@ -2506,10 +2530,6 @@ msgstr "At the cursor"
 #: src/features/series/series-page.tsx
 msgid "Attribute"
 msgstr "Attribute"
-
-#: src/features/visualisation/constants.ts
-msgid "Availability over time by carrier"
-msgstr "Availability over time by carrier"
 
 #: src/features/visualisation/utils.ts
 msgid "Average"
@@ -2722,10 +2742,6 @@ msgstr "Cancelled"
 msgid "Capacity"
 msgstr "Capacity"
 
-#: src/features/visualisation/constants.ts
-msgid "Capacity by bus, coloured by carrier"
-msgstr "Capacity by bus, coloured by carrier"
-
 #: src/features/components/use-statistic-fields.ts
 msgid "Capacity factor"
 msgstr "Capacity factor"
@@ -2733,10 +2749,6 @@ msgstr "Capacity factor"
 #: src/features/components/use-statistic-fields.ts
 msgid "Capex"
 msgstr "Capex"
-
-#: src/features/visualisation/constants.ts
-msgid "Capital cost by carrier"
-msgstr "Capital cost by carrier"
 
 #: src/features/projects/projects-page.tsx
 msgid "Cards"
@@ -3352,6 +3364,10 @@ msgstr "Could not import the series."
 msgid "Could not load projects"
 msgstr "Could not load projects"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Could not load the dashboards"
+msgstr "Could not load the dashboards"
+
 #: src/features/networks/copy-network-panel.tsx
 #: src/features/projects/project-page.tsx
 msgid "Could not load the networks. Try again."
@@ -3615,10 +3631,6 @@ msgstr "Current version"
 msgid "Curtailment"
 msgstr "Curtailment"
 
-#: src/features/visualisation/constants.ts
-msgid "Curtailment by carrier"
-msgstr "Curtailment by carrier"
-
 #. placeholder {0}: points.length
 #: src/features/history/compare-table.tsx
 msgid "curve · {0, plural, one {# point} other {# points}}"
@@ -3717,6 +3729,18 @@ msgstr "Daily"
 msgid "Dark"
 msgstr "Dark"
 
+#: src/features/visualisation/dashboards.ts
+msgid "Dashboard {number}"
+msgstr "Dashboard {number}"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Dashboard name"
+msgstr "Dashboard name"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Dashboards"
+msgstr "Dashboards"
+
 #: src/components/data-grid/locale-text.ts
 msgid "Date filter input"
 msgstr "Date filter input"
@@ -3759,6 +3783,7 @@ msgstr "Define"
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/networks/delete-networks-dialog.tsx
 #: src/features/projects/delete-projects-dialog.tsx
+#: src/features/visualisation/dashboard-tabs.tsx
 msgid "Delete"
 msgstr "Delete"
 
@@ -3811,6 +3836,10 @@ msgstr "Deleted"
 msgid "Deleted {deleted, plural, one {# network} other {# networks}}"
 msgstr "Deleted {deleted, plural, one {# network} other {# networks}}"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Deleted {deleted}"
+msgstr "Deleted {deleted}"
+
 #: src/features/networks/network-menu.tsx
 #: src/features/projects/project-menu.tsx
 #: src/features/shell/network-menu.tsx
@@ -3844,10 +3873,6 @@ msgstr "Delta"
 #: src/features/map/map-tooltip.tsx
 msgid "Demand"
 msgstr "Demand"
-
-#: src/features/visualisation/constants.ts
-msgid "Demand over time"
-msgstr "Demand over time"
 
 #: src/features/history/compare-table.tsx
 msgid "Derived values"
@@ -3930,10 +3955,6 @@ msgstr "dispatch error"
 #: src/features/runs/use-failure-words.ts
 msgid "Dispatch error"
 msgstr "Dispatch error"
-
-#: src/features/visualisation/constants.ts
-msgid "Dispatch over time by carrier"
-msgstr "Dispatch over time by carrier"
 
 #: src/features/shell/help-menu.tsx
 msgid "Documentation"
@@ -4112,6 +4133,7 @@ msgstr "Duals not stored"
 
 #: src/features/components/components-page.tsx
 #: src/features/visualisation/chart-card-menu.tsx
+#: src/features/visualisation/dashboard-tabs.tsx
 msgid "Duplicate"
 msgstr "Duplicate"
 
@@ -4245,13 +4267,8 @@ msgstr "Electrical"
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
-#: src/features/visualisation/constants.ts
 msgid "Emissions"
 msgstr "Emissions"
-
-#: src/features/visualisation/constants.ts
-msgid "Emissions by carrier"
-msgstr "Emissions by carrier"
 
 #: src/features/components/component-grid.tsx
 #: src/features/drafts/utils.ts
@@ -4289,10 +4306,6 @@ msgstr "Ends with"
 #: src/features/map/map-tooltip.tsx
 msgid "Energy"
 msgstr "Energy"
-
-#: src/features/visualisation/constants.ts
-msgid "Energy capacity"
-msgstr "Energy capacity"
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "Enter 1, 5, 10, 15, 20 or 30 minutes."
@@ -4616,6 +4629,10 @@ msgstr "Finished"
 msgid "First {0} of {1} rows"
 msgstr "First {0} of {1} rows"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "First dashboard"
+msgstr "First dashboard"
+
 #: src/features/networks/network-facts.tsx
 msgid "First snapshot"
 msgstr "First snapshot"
@@ -4704,10 +4721,6 @@ msgstr "Full width"
 msgctxt "a completion's kind"
 msgid "function"
 msgstr "function"
-
-#: src/features/visualisation/constants.ts
-msgid "Generation share by carrier"
-msgstr "Generation share by carrier"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5043,7 +5056,6 @@ msgid "Installed capacity"
 msgstr "Installed capacity"
 
 #: src/features/networks/installed-capacity.tsx
-#: src/features/visualisation/constants.ts
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
@@ -5078,10 +5090,6 @@ msgstr "invalid network"
 #: src/features/runs/use-failure-words.ts
 msgid "Invalid network"
 msgstr "Invalid network"
-
-#: src/features/visualisation/constants.ts
-msgid "Investment cost by carrier"
-msgstr "Investment cost by carrier"
 
 #: src/features/visualisation/chart-filters.tsx
 msgid "is any of"
@@ -5207,6 +5215,10 @@ msgstr "Largest {shown} of {total} by {by}"
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Last dashboard"
+msgstr "Last dashboard"
+
 #: src/features/networks/export-tray-row.tsx
 msgid "Last seen exporting, {ago}"
 msgstr "Last seen exporting, {ago}"
@@ -5304,14 +5316,6 @@ msgstr "line"
 msgid "Line"
 msgstr "Line"
 
-#: src/features/visualisation/constants.ts
-msgid "Line capacity"
-msgstr "Line capacity"
-
-#: src/features/visualisation/constants.ts
-msgid "Line loading"
-msgstr "Line loading"
-
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "line type"
@@ -5350,10 +5354,6 @@ msgstr "link"
 #: src/features/networks/utils.ts
 msgid "Link"
 msgstr "Link"
-
-#: src/features/visualisation/constants.ts
-msgid "Link capacity"
-msgstr "Link capacity"
 
 #: src/features/networks/utils.ts
 msgctxt "a component type inside a sentence"
@@ -5439,6 +5439,10 @@ msgstr "Loading constraints"
 msgid "Loading custom constraints"
 msgstr "Loading custom constraints"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Loading dashboards"
+msgstr "Loading dashboards"
+
 #: src/features/visualisation/chart-data.tsx
 msgid "Loading data"
 msgstr "Loading data"
@@ -5522,10 +5526,6 @@ msgstr "Map, full view"
 #: src/features/map/map-page.tsx
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
-
-#: src/features/visualisation/constants.ts
-msgid "Marginal cost by carrier"
-msgstr "Marginal cost by carrier"
 
 #: src/features/components/use-statistic-fields.ts
 msgid "Market value"
@@ -5663,6 +5663,14 @@ msgstr "Move changes…"
 #: src/features/visualisation/chart-card-menu.tsx
 msgid "Move down"
 msgstr "Move down"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Move left"
+msgstr "Move left"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Move right"
+msgstr "Move right"
 
 #: src/features/shell/crumbs.tsx
 msgid "Move them to the latest version, or discard them."
@@ -5836,6 +5844,10 @@ msgstr "New chart"
 msgid "New custom constraint"
 msgstr "New custom constraint"
 
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "New dashboard"
+msgstr "New dashboard"
+
 #: src/features/home/new-network-button.tsx
 #: src/features/networks/new-network-dialog.tsx
 #: src/features/palette/command-palette.tsx
@@ -5869,6 +5881,10 @@ msgstr "Newest versions"
 #: src/ui/pagination.tsx
 msgid "Next"
 msgstr "Next"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Next dashboard"
+msgstr "Next dashboard"
 
 #: src/ui/calendar.tsx
 msgid "Next month"
@@ -5929,6 +5945,10 @@ msgstr "No attribute of these {noun} takes a series."
 #: src/features/networks/network-card.tsx
 msgid "No buses yet."
 msgstr "No buses yet."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "No cards yet"
+msgstr "No cards yet"
 
 #: src/features/map/map-legend.tsx
 msgid "No carrier matches"
@@ -6121,10 +6141,6 @@ msgstr "No values on this network."
 msgid "No versions match “{0}”"
 msgstr "No versions match “{0}”"
 
-#: src/features/visualisation/constants.ts
-msgid "Nodal prices over time by bus"
-msgstr "Nodal prices over time by bus"
-
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "node"
@@ -6205,6 +6221,10 @@ msgstr "Not picked"
 #: src/features/runs/run-controls.tsx
 msgid "Not run"
 msgstr "Not run"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Not saved"
+msgstr "Not saved"
 
 #: src/features/component-panel/panel-control.tsx
 #: src/features/networks/network-facts.tsx
@@ -6449,10 +6469,6 @@ msgstr "Open v{solvedNumber}"
 msgid "opens Load CSV with the file"
 msgstr "opens Load CSV with the file"
 
-#: src/features/visualisation/constants.ts
-msgid "Operating cost by carrier"
-msgstr "Operating cost by carrier"
-
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
 msgid "Operation"
@@ -6550,6 +6566,10 @@ msgstr "overtaken"
 msgid "Overview"
 msgstr "Overview"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Overwrite with mine"
+msgstr "Overwrite with mine"
+
 #. placeholder {0}: i18n.number(page.page)
 #. placeholder {1}: i18n.number(page.pages)
 #: src/features/series/series-page.tsx
@@ -6639,6 +6659,10 @@ msgstr "Press Space to tick or untick this row"
 #: src/ui/pagination.tsx
 msgid "Previous"
 msgstr "Previous"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Previous dashboard"
+msgstr "Previous dashboard"
 
 #: src/ui/calendar.tsx
 msgid "Previous month"
@@ -6816,6 +6840,7 @@ msgstr "Refused: {message}"
 
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Reload"
 msgstr "Reload"
 
@@ -6869,6 +6894,7 @@ msgstr "Removed in your draft, drawn where it was saved"
 #: src/components/rename-dialog.tsx
 #: src/features/components/import-dialog.tsx
 #: src/features/components/save-view-dialog.tsx
+#: src/features/visualisation/dashboard-tabs.tsx
 msgid "Rename"
 msgstr "Rename"
 
@@ -6969,9 +6995,9 @@ msgstr "Resize the solver log"
 msgid "Restore"
 msgstr "Restore"
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "Restore default charts"
-msgstr "Restore default charts"
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Restore default"
+msgstr "Restore default"
 
 #: src/features/components/use-range-writes.tsx
 #: src/features/constraints/custom-constraints.tsx
@@ -7040,6 +7066,7 @@ msgstr "Retries exhausted"
 #: src/features/projects/projects-page.tsx
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/visualisation/use-dashboards.ts
 msgid "Retry"
 msgstr "Retry"
 
@@ -7280,6 +7307,10 @@ msgstr "Saving components"
 #: src/features/components/import-dialog.tsx
 msgid "Saving will warn"
 msgstr "Saving will warn"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "Saving…"
+msgstr "Saving…"
 
 #: src/features/palette/search-pill.tsx
 #: src/ui/command.tsx
@@ -7911,10 +7942,6 @@ msgstr "Stopping after this file"
 msgid "Storage"
 msgstr "Storage"
 
-#: src/features/visualisation/constants.ts
-msgid "Storage energy by carrier"
-msgstr "Storage energy by carrier"
-
 #: src/features/runs/use-failure-words.ts
 msgid "storage error"
 msgstr "storage error"
@@ -7922,14 +7949,6 @@ msgstr "storage error"
 #: src/features/runs/use-failure-words.ts
 msgid "Storage error"
 msgstr "Storage error"
-
-#: src/features/visualisation/constants.ts
-msgid "Storage power by carrier"
-msgstr "Storage power by carrier"
-
-#: src/features/visualisation/constants.ts
-msgid "Storage state of charge over time"
-msgstr "Storage state of charge over time"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -8085,6 +8104,10 @@ msgstr "techs"
 msgid "Techs"
 msgstr "Techs"
 
+#: src/features/visualisation/dashboards.ts
+msgid "That dashboard no longer exists"
+msgstr "That dashboard no longer exists"
+
 #: src/features/components/utils.ts
 msgid "That number is too large to keep exactly."
 msgstr "That number is too large to keep exactly."
@@ -8164,6 +8187,38 @@ msgstr "The count could not be read."
 #: src/features/visualisation/filter-values.tsx
 msgid "The counts could not be read."
 msgstr "The counts could not be read."
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboard was not added"
+msgstr "The dashboard was not added"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboard was not brought back"
+msgstr "The dashboard was not brought back"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboard was not deleted"
+msgstr "The dashboard was not deleted"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboard was not duplicated"
+msgstr "The dashboard was not duplicated"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboard was not renamed"
+msgstr "The dashboard was not renamed"
+
+#: src/features/visualisation/use-dashboards.ts
+msgid "The dashboard was not saved"
+msgstr "The dashboard was not saved"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The dashboards were not reordered"
+msgstr "The dashboards were not reordered"
+
+#: src/features/visualisation/dashboard-tabs.tsx
+msgid "The default was not restored"
+msgstr "The default was not restored"
 
 #: src/features/components/delete-dialog.tsx
 msgid "The delete goes to your draft. Undo brings it back."
@@ -8607,10 +8662,6 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
-#: src/features/visualisation/use-chart-lists.ts
-msgid "This browser did not save the change to the chart."
-msgstr "This browser did not save the change to the chart."
-
 #: src/features/components/use-saved-views.ts
 msgid "This browser did not save the view."
 msgstr "This browser did not save the view."
@@ -8646,6 +8697,14 @@ msgstr "This cannot be undone. The network and all its versions are removed."
 #: src/components/confirm-delete-dialog.tsx
 msgid "This cannot be undone. The project and its description are removed."
 msgstr "This cannot be undone. The project and its description are removed."
+
+#: src/features/visualisation/placeholder-card.tsx
+msgid "This card needs a newer version of Conductor."
+msgstr "This card needs a newer version of Conductor."
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "This dashboard changed elsewhere."
+msgstr "This dashboard changed elsewhere."
 
 #: src/components/confirm-delete-dialog.tsx
 msgid "This deletes {name} and its {networks, plural, one {# network} other {# networks}}, with all their versions. It cannot be undone."
@@ -8985,6 +9044,7 @@ msgstr "under {value}"
 #: src/features/components/use-range-writes.tsx
 #: src/features/components/use-saved-views.ts
 #: src/features/constraints/custom-constraints.tsx
+#: src/features/visualisation/dashboard-tabs.tsx
 msgid "Undo"
 msgstr "Undo"
 

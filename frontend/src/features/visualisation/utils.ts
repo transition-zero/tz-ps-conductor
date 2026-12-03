@@ -13,6 +13,7 @@ import {
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
+	ChartCardCols,
 	ComponentBody,
 	ComponentTypeDescription,
 	DerivedValue,
@@ -44,13 +45,8 @@ import {
 } from "@/features/components/use-statistic-fields";
 import { familyMember } from "@/features/components/utils";
 import { calmColour, cssColour } from "@/features/networks/utils";
-import {
-	DEFAULT_CHARTS,
-	FACET_LIMIT,
-	FORMULA_NAMES,
-	PRESET_TITLES,
-	X_LIMIT,
-} from "@/features/visualisation/constants";
+import type { ChartPreset } from "@/features/visualisation/cards";
+import { FACET_LIMIT, X_LIMIT } from "@/features/visualisation/constants";
 import {
 	type ChartFilter,
 	type FilterWords,
@@ -85,7 +81,8 @@ export interface ChartSettings {
 	aggregate: ChartAggregate;
 	resolution: Resolution;
 	type: ChartProps["type"];
-	width: "full" | "half";
+	cols: ChartCardCols;
+	rows: number;
 	xLimit: "largest" | "all";
 	filter: ChartFilter;
 }
@@ -636,40 +633,45 @@ const OPTIONS = [
 	"type",
 ] as const;
 
-/** A formula's name in the reader's language; a measure's and a preset's are the app's own words. */
+/** A formula's name in the reader's language; a measure's is the app's own words. */
 export function nameOf(i18n: I18n, formula: Formula): string {
-	if (formula.id.startsWith("measure:"))
-		return measureLabel(i18n, formula.expression.split("(")[0] ?? "");
-	const own = FORMULA_NAMES.get(formula.id);
-	return own ? i18n._(own) : formula.name;
+	return formula.id.startsWith("measure:")
+		? measureLabel(i18n, formula.expression.split("(")[0] ?? "")
+		: formula.name;
 }
 
-/** Whether a default chart's options differ from its preset's; its window does not count. */
-export function isCustomised(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+/** Whether a preset chart's options differ from its preset's; its window does not count. */
+export function isCustomised(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	if (preset === undefined) return false;
 	return (
-		settings.value?.id !== preset.value.id ||
+		settings.value?.id !== preset.value?.id ||
 		OPTIONS.some((option) => settings[option] !== preset[option])
 	);
 }
 
 /**
- * Whether Reset to preset changes a default chart: its options, its long x axis, or its
+ * Whether Reset to preset changes a preset chart: its options, its long x axis, or its
  * filter rows.
  */
-export function canReset(settings: ChartSettings): boolean {
-	const preset = DEFAULT_CHARTS.find(({ id }) => id === settings.preset);
+export function canReset(
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+): boolean {
+	const preset = presets.find(({ id }) => id === settings.preset);
 	return (
 		preset !== undefined &&
-		(isCustomised(settings) ||
+		(isCustomised(settings, presets) ||
 			settings.xLimit !== preset.xLimit ||
 			settings.filter.conditions.length > 0)
 	);
 }
 
 /**
- * A card's title: a default chart's own until it is customised, then written from the
+ * A card's title: a preset chart's own until it is customised, then written from the
  * options; then a clause for each filter row applied.
  *
  * @example titleOf(i18n, dispatchPerBus, words) // "p over time, coloured by carrier, per bus"
@@ -679,12 +681,21 @@ export function titleOf(
 	settings: ChartSettings,
 	words: FilterWords,
 ): string {
-	return filterTitle(i18n, baseTitle(i18n, settings), settings, words);
+	return filterTitle(
+		i18n,
+		baseTitle(i18n, settings, words.presets),
+		settings,
+		words,
+	);
 }
 
-function baseTitle(i18n: I18n, settings: ChartSettings) {
-	const own = settings.preset && PRESET_TITLES.get(settings.preset);
-	if (own && !isCustomised(settings)) return i18n._(own);
+function baseTitle(
+	i18n: I18n,
+	settings: ChartSettings,
+	presets: readonly ChartPreset[],
+) {
+	const own = presets.find(({ id }) => id === settings.preset)?.title;
+	if (own && !isCustomised(settings, presets)) return own;
 	if (settings.value === null) return i18n._(msg`New chart`);
 	const words = (key: string) =>
 		key === "component_type"
@@ -851,7 +862,7 @@ export function formulaChoice(
 
 /**
  * The Value list of a component type: its numeric attributes under their groups, then
- * its measures, the Calculated presets and the network's custom statistics. What only a
+ * its measures, the formulas of `presets` and the network's custom statistics. What only a
  * solve writes is offered only when `solved`; `measures` are those the server keeps.
  */
 export function valueChoices(
@@ -863,6 +874,7 @@ export function valueChoices(
 	builtIns: ReadonlySet<string>,
 	custom: readonly DerivedValue[],
 	solved: boolean,
+	presets: readonly ChartPreset[],
 ): ValueGroup[] {
 	const fields =
 		descriptions.find(({ component_type }) => component_type === type)
@@ -937,12 +949,14 @@ export function valueChoices(
 			? [{ ...choice, label, result }]
 			: [];
 	};
-	const presets = DEFAULT_CHARTS.filter(
-		({ componentType, value }) =>
-			componentType === type &&
-			plainAttribute(value.expression) === undefined &&
-			!listed.has(value.expression),
-	).flatMap(({ value, result }) => checked(nameOf(i18n, value), value, result));
+	const calculated = presets.flatMap(({ componentType, value, result }) =>
+		value !== null &&
+		componentType === type &&
+		plainAttribute(value.expression) === undefined &&
+		!listed.has(value.expression)
+			? checked(nameOf(i18n, value), value, result)
+			: [],
+	);
 	const statistics = custom.flatMap((statistic) =>
 		checked(
 			statistic.name,
@@ -958,7 +972,7 @@ export function valueChoices(
 	return [
 		...attributes,
 		{ value: i18n._(msg`Statistics`), items: offered },
-		{ value: i18n._(msg`Calculated`), items: presets },
+		{ value: i18n._(msg`Calculated`), items: calculated },
 		{ value: i18n._(msg`Custom statistics`), items: statistics },
 	].filter(({ items }) => items.length > 0);
 }

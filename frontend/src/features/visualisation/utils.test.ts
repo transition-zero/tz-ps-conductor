@@ -10,7 +10,7 @@ import type {
 import { getGetFrameworkComponentTypeResponseMock } from "@tz-ps-conductor/sdk/generated/registry/registry.faker";
 import { expect, test } from "vitest";
 import { calmColour } from "@/features/networks/utils";
-import { DEFAULT_CHARTS } from "@/features/visualisation/constants";
+import { chartPresets } from "@/features/visualisation/cards";
 import { filterCaption } from "@/features/visualisation/filters";
 import {
 	availableCharts,
@@ -28,13 +28,17 @@ import {
 } from "@/features/visualisation/utils";
 import { i18n } from "@/i18n";
 import { field } from "@/test/components";
+import { PRESETS } from "@/test/dashboards";
+
+const CHARTS = chartPresets(PRESETS);
 
 const PERIOD = ["2011-01-01 00:00", "2011-01-01 01:00"];
 
 function preset(id: string, changes: Partial<ChartSettings> = {}) {
-	const found = DEFAULT_CHARTS.find((chart) => chart.id === id);
+	const found = CHARTS.find((chart) => chart.id === id);
 	if (!found) throw new Error(`no preset ${id}`);
-	return { ...found, ...changes };
+	const { title: _, ...settings } = found;
+	return { ...settings, ...changes };
 }
 
 function key(by: string, values: string[], has_other = false): GroupKey {
@@ -661,6 +665,7 @@ const WORDS = {
 		{ component_type: "Carrier", name: "solar", nice_name: "Solar" },
 	]),
 	framework: "pypsa",
+	presets: CHARTS,
 };
 
 function reference(type: string): FieldDescription["references"] {
@@ -953,7 +958,10 @@ test("a card with no row applied sends no filter", () => {
 
 test("filters do not make a preset customised", () => {
 	// Act
-	const customised = isCustomised(filtered([["carrier", "in", "solar"]]));
+	const customised = isCustomised(
+		filtered([["carrier", "in", "solar"]]),
+		CHARTS,
+	);
 
 	// Assert
 	expect(customised).toBe(false);
@@ -1383,6 +1391,7 @@ test("a built-in named like an inherited property is readable and offered", () =
 		new Set(["constructor"]),
 		[],
 		true,
+		[],
 	);
 
 	// Assert
