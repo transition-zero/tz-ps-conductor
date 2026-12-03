@@ -1,6 +1,5 @@
 import type {
 	GroupedValues,
-	MetricCard as MetricCardContent,
 	Network,
 	Run,
 	ValueQuery,
@@ -16,6 +15,7 @@ import { delay } from "msw";
 import { beforeEach, expect, test } from "vitest";
 import { AREA_OPACITY } from "@/components/chart";
 import { MetricCard } from "@/features/visualisation/metric-card";
+import type { MetricCard as MetricCardContent } from "@/features/visualisation/model";
 import { OBJECTIVE_CARD } from "@/test/dashboards";
 import { renderWithQuery, screen, userEvent, waitFor } from "@/test/render";
 import { server } from "@/test/server";

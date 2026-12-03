@@ -96,11 +96,13 @@ import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
 import type {
 	Card,
+	CardContent,
 	ChartCardCols,
 	Dashboard,
 	TextCard as TextCardContent,
 } from "@/features/visualisation/model";
 import { PageFilter } from "@/features/visualisation/page-filter";
+import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { TableCard } from "@/features/visualisation/table-card";
 import { TableSettings } from "@/features/visualisation/table-settings";
@@ -408,7 +410,7 @@ function VisualisationTabCharts({
 	// A card being added lives here, unsaved, until Add.
 	const adding =
 		editing?.card === NEW_CARD ? (editing.kind ?? "chart") : undefined;
-	const [draft, setDraft] = useState<Card>();
+	const [draft, setDraft] = useState<ReturnType<typeof newCard>>();
 	if (adding !== undefined && draft?.kind !== adding) setDraft(newCard(adding));
 	if (adding === undefined && draft !== undefined) setDraft(undefined);
 	const added = useRef<string>(undefined);
@@ -569,7 +571,7 @@ function VisualisationTabCharts({
 		...referenced,
 		...(solved ? [] : results),
 	].filter((read) => read.isError);
-	const add = (kind: Card["kind"]) => edit(NEW_CARD, { kind });
+	const add = (kind: CardContent["kind"]) => edit(NEW_CARD, { kind });
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
 		() => ({
@@ -703,7 +705,9 @@ function VisualisationTabCharts({
 					? card.heading
 					: card.kind === "table"
 						? tableTitle(i18n, card, catalogue.descriptions)
-						: "";
+						: card.kind === "unreadable"
+							? card.label
+							: "";
 	const varies = (card: Card) =>
 		card.kind === "metric" &&
 		card.source.kind === "formula" &&
@@ -724,7 +728,9 @@ function VisualisationTabCharts({
 	const changeEdited = (change: (held: readonly Card[]) => Card[]) =>
 		adding === undefined
 			? onChange(change)
-			: setDraft((held) => held && change([held])[0]);
+			: setDraft(
+					(held) => held && (change([held])[0] as typeof held | undefined),
+				);
 	const replaced = (next: Card) =>
 		changeEdited((held) =>
 			held.map((card) => (card.id === next.id ? next : card)),
@@ -761,7 +767,7 @@ function VisualisationTabCharts({
 			</p>
 		</div>
 	);
-	const newHeadings: Record<Card["kind"], string> = {
+	const newHeadings: Record<CardContent["kind"], string> = {
 		chart: t`New chart`,
 		table: t`New table`,
 		metric: t`New metric`,
@@ -1109,14 +1115,15 @@ function VisualisationTabCharts({
 												onDuplicate: () =>
 													onChange((held) => duplicateCard(held, id)),
 												onRemove: remove,
-												moved: card.kind !== "table" && (
-													<>
-														<CardMenuItem onClick={() => edit(id)}>
-															{t`Customise`}
-														</CardMenuItem>
-														<CardMenuSeparator />
-													</>
-												),
+												moved: card.kind !== "table" &&
+													card.kind !== "unreadable" && (
+														<>
+															<CardMenuItem onClick={() => edit(id)}>
+																{t`Customise`}
+															</CardMenuItem>
+															<CardMenuSeparator />
+														</>
+													),
 											};
 											const menu = <ChartCardMenu {...menuProps} />;
 											// A right-click on the card opens the same menu.
@@ -1151,6 +1158,14 @@ function VisualisationTabCharts({
 																{menu}
 															</>
 														}
+													/>,
+												);
+											if (card.kind === "unreadable")
+												return withMenu(
+													<PlaceholderCard
+														label={title}
+														handle={grip}
+														menu={menu}
 													/>,
 												);
 											if (card.kind !== "table") return null;
@@ -1244,7 +1259,7 @@ function AddCardBox({
 }: {
 	heading: string;
 	className?: string;
-	onPick: (kind: Card["kind"]) => void;
+	onPick: (kind: CardContent["kind"]) => void;
 	children?: ReactNode;
 }) {
 	return (
@@ -1267,7 +1282,12 @@ function AddCardBox({
 }
 
 const NEW_CARD = "new";
-const KINDS: readonly Card["kind"][] = ["chart", "table", "metric", "text"];
+const KINDS: readonly CardContent["kind"][] = [
+	"chart",
+	"table",
+	"metric",
+	"text",
+];
 
 // A text card is as tall as its heading and note; the rows it stores are not read.
 const fitsContent = (card: Card | ChartSettings) =>
@@ -1285,6 +1305,7 @@ const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 	metric: 2,
 	text: 1,
 	table: 4,
+	unreadable: 2,
 };
 // A table is never narrower than half the grid.
 const TABLE_COLS = 6;

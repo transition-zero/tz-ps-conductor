@@ -4,10 +4,8 @@ import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/com
 import type {
 	Capabilities,
 	ComponentBody,
-	Formula,
 	GroupedValues,
 	Network,
-	TableCard,
 	TypeGlyph,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -52,7 +50,12 @@ import {
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
 import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
-import type { Card, ChartCard } from "@/features/visualisation/model";
+import type {
+	Card,
+	ChartCard,
+	Formula,
+	TableCard,
+} from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
 import {

@@ -1,15 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
-import type {
-	MetricCard as MetricCardContent,
-	Network,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useId } from "react";
 import { AREA_OPACITY, timeQuery } from "@/components/chart";
 import { FieldHelp } from "@/features/forms/field-help";
 import { metricQuery } from "@/features/visualisation/cards";
 import { TREND_POINTS } from "@/features/visualisation/constants";
+import type { MetricCard as MetricCardContent } from "@/features/visualisation/model";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";
 import { answeredNumber } from "@/features/visualisation/utils";

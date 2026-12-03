@@ -2,10 +2,8 @@ import { msg } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import type {
-	Formula,
 	GroupedValues,
 	Network,
-	TableCard as TableCardContent,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactNode,
@@ -50,6 +48,10 @@ import {
 	CustomiseButton,
 	type CustomiseCatalogue,
 } from "@/features/visualisation/customise";
+import type {
+	Formula,
+	TableCard as TableCardContent,
+} from "@/features/visualisation/model";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import { usePageFilter } from "@/features/visualisation/use-page-filter";

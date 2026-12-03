@@ -1,9 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import type {
-	MetricCard,
-	Network,
-	RunFact,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network, RunFact } from "@tz-ps-conductor/sdk/generated/model";
 import { useId, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
@@ -24,6 +20,7 @@ import {
 	CustomiseValue,
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
+import type { MetricCard } from "@/features/visualisation/model";
 import {
 	AGGREGATES,
 	nameOf,

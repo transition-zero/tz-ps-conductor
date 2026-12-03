@@ -1,8 +1,3 @@
-import type {
-	Formula,
-	TableCard,
-	TableRowCondition,
-} from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
 import {
 	keepsRow,
@@ -10,6 +5,11 @@ import {
 	tableGridFilters,
 	withGridFilters,
 } from "@/features/visualisation/cards";
+import type {
+	Formula,
+	TableCard,
+	TableRowCondition,
+} from "@/features/visualisation/model";
 
 const formula = (name: string): Formula => ({
 	id: `attribute:Generator.${name}`,

@@ -1,12 +1,7 @@
 import { DragDropProvider, DragOverlay } from "@dnd-kit/react";
 import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
-import type {
-	Formula,
-	Network,
-	TableCard,
-	TableRowCondition,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import { useId, useRef, useState } from "react";
 import { ColumnChecklist } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
@@ -29,6 +24,11 @@ import {
 	CustomiseTitle,
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
+import type {
+	Formula,
+	TableCard,
+	TableRowCondition,
+} from "@/features/visualisation/model";
 import {
 	authored,
 	groupingsOf,

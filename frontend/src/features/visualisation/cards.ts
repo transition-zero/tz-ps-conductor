@@ -15,12 +15,14 @@ import type {
 import { NO_FILTER } from "@/features/visualisation/constants";
 import type {
 	Card,
+	CardContent,
 	ChartCard,
 	ChartCardCols,
 	Formula,
 	MetricCard,
 	TableCard,
 	TableRowCondition,
+	UnreadableCard,
 } from "@/features/visualisation/model";
 import {
 	type ChartSettings,
@@ -196,7 +198,9 @@ export function blankChart(): ChartCard {
 }
 
 /** A card of `kind` with nothing picked, at the size a new one starts at. */
-export function newCard(kind: Card["kind"]): Card {
+export function newCard(
+	kind: CardContent["kind"],
+): Exclude<Card, UnreadableCard> {
 	const id = crypto.randomUUID();
 	switch (kind) {
 		case "chart":

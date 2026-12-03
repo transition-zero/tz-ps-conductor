@@ -8,7 +8,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/views/views";
 import type { ChartWindow } from "@/components/chart";
 import type { CardSearch } from "@/features/shell/tab-links";
-import type { Card, Dashboard } from "@/features/visualisation/model";
+import type { CardContent, Dashboard } from "@/features/visualisation/model";
 import { readView, STARTING_IDS } from "@/features/visualisation/views";
 import { isApiNotFound } from "@/lib/errors";
 import { toast } from "@/ui/toast";
@@ -98,7 +98,9 @@ const KINDS: readonly unknown[] = ["chart", "table", "metric", "text"];
 export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 	...(search.tab === "filters" && { tab: "filters" }),
 	...(search.panel === "hidden" && { panel: "hidden" }),
-	...(KINDS.includes(search.kind) && { kind: search.kind as Card["kind"] }),
+	...(KINDS.includes(search.kind) && {
+		kind: search.kind as CardContent["kind"],
+	}),
 });
 
 /** The card open in its editor, and what the editor opens on; `new` for one not yet added. */

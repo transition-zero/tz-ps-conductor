@@ -5,6 +5,7 @@ import {
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
 import { beforeEach, expect, test } from "vitest";
+import { readPanel } from "@/features/visualisation/views";
 import { dashboardsServer, INPUT_CARDS } from "@/test/dashboards";
 import { renderWithRouter, screen, userEvent, waitFor } from "@/test/render";
 import { server } from "@/test/server";
@@ -193,7 +194,7 @@ test("the first change saves the starting views in order, then the change, and t
 	await screen.findByText(`${INPUT_CARDS.length} cards · Saved`);
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(
@@ -252,4 +253,33 @@ test("a link to a starting view, and to a card on it, opens the view saved from 
 		}),
 	).toBeInTheDocument();
 	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
+});
+
+test("a card this build cannot read keeps its place and is saved back as it came", async () => {
+	// Arrange
+	const later = {
+		id: "later",
+		query: null,
+		display: { v: 2, kind: "map", cols: 6, rows: 3, title: "Buses" },
+	};
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [readPanel(later)] },
+	]);
+	server.use(...dashboards.handlers);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await addText("First");
+
+	// Assert
+	expect(
+		screen.getByText("This card needs a newer version of Conductor."),
+	).toBeVisible();
+	expect(screen.getByText("Buses")).toBeVisible();
+	await waitFor(() => expect(writes()).toHaveLength(1));
+	expect(
+		dashboards.state.dashboards[0]?.cards.map((card) =>
+			card.kind === "unreadable" ? card.panel : card.kind,
+		),
+	).toEqual([later, "text"]);
 });

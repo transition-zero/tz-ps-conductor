@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
-import type { Card } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode, Ref } from "react";
+import type { CardContent } from "@/features/visualisation/model";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
@@ -25,13 +25,13 @@ export function AddCardMenu({
 }: {
 	triggerRef?: Ref<HTMLButtonElement>;
 	/** The kinds offered, in the menu's order. */
-	kinds: readonly Card["kind"][];
+	kinds: readonly CardContent["kind"][];
 	variant?: "outline" | "default";
-	onPick: (kind: Card["kind"]) => void;
+	onPick: (kind: CardContent["kind"]) => void;
 }) {
 	const { t } = useLingui();
 	const items: Record<
-		Card["kind"],
+		CardContent["kind"],
 		{ icon: ReactNode; name: string; line: string }
 	> = {
 		chart: {

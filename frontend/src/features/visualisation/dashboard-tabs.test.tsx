@@ -3,6 +3,7 @@ import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/n
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
+	getQueryNetworkValuesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
@@ -655,7 +656,12 @@ test("Restore default on Results puts back its run facts, formula metrics and ch
 	dashboards = dashboardsServer(
 		DEFAULT_DASHBOARDS.map((each) => ({ ...each, cards: [] })),
 	);
-	server.use(...dashboards.handlers, getGetRunMockHandler());
+	// The restored cards draw; what they read is not under test.
+	server.use(
+		...dashboards.handlers,
+		getGetRunMockHandler(),
+		getQueryNetworkValuesMockHandler(),
+	);
 	await renderWithRouter({ initialLocation: `${PAGE}/results` });
 
 	// Act

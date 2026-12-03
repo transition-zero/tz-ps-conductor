@@ -1,5 +1,5 @@
-import type { TextCard as TextCardContent } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode } from "react";
+import type { TextCard as TextCardContent } from "@/features/visualisation/model";
 
 /** A heading and a plain note, shown as typed: no border, no background. */
 export function TextCard({

@@ -1,10 +1,10 @@
 import { useLingui } from "@lingui/react/macro";
-import type { TextCard } from "@tz-ps-conductor/sdk/generated/model";
 import { useId } from "react";
 import {
 	CustomiseHeader,
 	CustomiseTitle,
 } from "@/features/visualisation/customise";
+import type { TextCard } from "@/features/visualisation/model";
 import { Heading, Text } from "@/ui/icons";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
