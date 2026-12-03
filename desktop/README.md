@@ -85,23 +85,15 @@ background and installs when you quit with no run queued or running; **Restart t
 appears in the Help menu when one is ready. A Linux build that is not an AppImage cannot
 update itself.
 
-The feed is the GitHub Releases of this repository, and it is private, so a check needs the
-GitHub CLI:
-
-1. Install [`gh`](https://cli.github.com) and run `gh auth login`.
-2. Make sure `gh` is on the PATH the app sees. On macOS this is your login shell's PATH.
-
-At each check the app runs `gh auth token` and gives the token to the updater. It does not
-store or log the token. With no token, the check cannot read the releases: the app does not
-fail, **Check for Updates…** says so and offers the releases page, and the log notes it
-once.
+The feed is the GitHub Releases of this repository, read without a token. A check that
+fails does not stop the app: **Check for Updates…** says so and offers the releases page,
+and the log notes it.
 
 The app picks the newest release on its channel from the repository's list of releases
 (`src/update-providers.ts`), and electron-updater then reads and downloads that release.
-Windows and Linux updates download only the blocks that changed when the public feed is
-used. While the repository is private, the updater downloads the whole installer. On macOS
-the app finds the newest release on the channel that carries an arm64 dmg and offers its
-page; you replace the app by hand.
+Windows and Linux updates download only the blocks that changed, by single-range requests
+to `…/releases/download/<tag>/<name>`. On macOS the app finds the newest release on the
+channel that carries an arm64 dmg and offers its page; you replace the app by hand.
 
 ## Building the app
 
@@ -139,8 +131,7 @@ To test a packaged app, set `DESKTOP_APP_EXECUTABLE` to its executable (under
 update, build N and N+1 into two folders and set `DESKTOP_UPDATE_FROM` and
 `DESKTOP_UPDATE_TO` to them for the `update` project; `.github/workflows/desktop.yml` does
 this on Windows and Linux. The app tests never reach GitHub: they set
-`TZ_PS_CONDUCTOR_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`), and
-`GH_TOKEN` so `gh` does not hand them your own token.
+`TZ_PS_CONDUCTOR_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`).
 
 ### Environment variables
 

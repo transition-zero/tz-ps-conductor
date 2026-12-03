@@ -31,14 +31,13 @@ options for executing models.
 ## Try it
 
 Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository.
-The repository is private, so downloading one needs a GitHub account with read access
-and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
-it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+from one process. A release is a wheel attached to a GitHub release of this repository; the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
+versions. Download one, install it with
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
 
 ```bash
-gh release list --repo transition-zero/tz-ps-conductor          # the versions
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.whl'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
 uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
@@ -94,7 +93,7 @@ kept. A nightly is never the repository's latest release, and installs from its 
 example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
-gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-conductor --pattern '*.whl'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.2.4-nightly.20261019/tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
@@ -106,9 +105,7 @@ distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 `newer_release` is the newest release on that channel when it is newer than the running
 build, otherwise `null`: a stable install is offered releases, a pre-release install the
 pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it as a banner with the
-commands above. The server looks it up through `gh api` when the GitHub CLI is installed
-and logged in, otherwise through GitHub's REST API, which finds nothing while the
-repository is private. The lookup runs in the background, so the first answer after a start
+commands above. The server looks it up through GitHub's REST API, without a token. The lookup runs in the background, so the first answer after a start
 has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
 five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
 failed. To switch the check off, see
@@ -158,14 +155,7 @@ data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a
 `.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
 Windows and macOS warn on the first open (see below).
 
-Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases)
-while signed in to GitHub, or with the GitHub CLI after `gh auth login`:
-
-```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.exe'       # Windows
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.dmg'       # macOS
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.AppImage'  # Linux
-```
+Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
 - **Windows.** Run the `.exe`. It installs for your user only, with no administrator
   prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
@@ -198,10 +188,10 @@ already stored are taken into git.
 and in an AppImage it downloads the update in the background and installs it when you next
 quit, unless a run is queued or running; then the download waits for a later quit. macOS
 cannot update an unsigned app in place: the app tells you a newer release exists, and
-opens its page so you can download the new `.dmg` and replace the app. The repository is
-private, so the check uses your own GitHub CLI login (`gh auth login`); the app reads the
-token when it checks and never stores it. Without `gh`, or when logged out, the app does not
-fail: **Help → Releases Page** opens the releases for a manual download.
+opens its page so you can download the new `.dmg` and replace the app. On Windows and in an
+AppImage the download is a delta: only the blocks that changed since your version. The check
+needs no GitHub account. When it fails, the app does not: **Help → Releases Page** opens the
+releases for a manual download.
 
 **Channels.** The app follows stable releases. To follow a stream of pre-releases too,
 choose **Help → Update Channel → Release Candidate**, **Beta** or **Nightly**. Each channel
@@ -538,10 +528,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   Mac offers the page of the new `.dmg`.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
-While the repository is private every in-place update is a full download. Once it is
-public, a user who installed a nightly that has since been pruned gets one full download
-for their next update, since the updater needs the old release's blockmap for a partial
-one.
+A user who installed a nightly that has since been pruned gets one full download for their
+next update, since the updater needs the old release's blockmap for a partial one.
 
 ## Generated artefacts
 
