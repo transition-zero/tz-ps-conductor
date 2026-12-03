@@ -64,7 +64,13 @@ def _build_fixed_values(capacity: str, built: float, year: int) -> dict[str, Met
 
 
 def _is_extendable(asset: ComponentModel, capacity: str) -> bool:
-    return getattr(asset, _EXTENDABLE.format(capacity=capacity), None) is True
+    # A constant lives in the explicit parameter slot, and set_parameter empties the field
+    # beside it, so a read of the field alone calls an extendable asset fixed.
+    attribute = _EXTENDABLE.format(capacity=capacity)
+    parameter = asset.find_parameter(attribute)
+    if parameter is None:
+        return getattr(asset, attribute, None) is True
+    return bool(parameter.values[0])
 
 
 def _is_available(asset: ComponentModel, year: int) -> bool:
