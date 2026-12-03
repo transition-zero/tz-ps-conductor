@@ -1411,12 +1411,13 @@ def _build_series_json_response(
     cache_control: str = _NO_CACHE,
 ) -> Response:
     """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
+    # Taken here, while a failing query can still answer its problem status: once the
+    # StreamingResponse starts, it has sent 200. A ``*`` waits for it too, so a read that
+    # cannot answer a body answers that problem rather than 304.
+    first_chunk = next(body)
     if _is_any_tag_offered(if_none_match):
         read.discard()
         return _build_not_modified(etag, cache_control)
-    # Taken here, while a failing query can still answer its problem status: once the
-    # StreamingResponse starts, it has sent 200.
-    first_chunk = next(body)
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,

@@ -69,12 +69,12 @@ Feature: Reading the output series a solve wrote
     Then the API answers 409
     And the problem is a "network-not-solved"
 
+    # The CSV read takes no If-None-Match, so it has no star row of its own.
     Examples:
       | read                                |
       | series                              |
       | index                               |
       | series item "generators/p/gas"      |
-      | CSV of generators "gas" p           |
 
   Scenario Outline: With no version, the output <read> answers the current version, which an edit leaves unsolved
     Given a running API whose solver reports a p series with a gap for generator "gas"
