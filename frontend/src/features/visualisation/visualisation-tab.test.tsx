@@ -980,7 +980,7 @@ test("a card sends the request its settings describe, and prints its caption and
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
 	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
@@ -2906,7 +2906,7 @@ test("a chart by a category asks for as many groups as its width keeps, never fo
 						{
 							by: "bus",
 							values: Array.from(
-								{ length: body.limits?.bus?.count ?? 37 },
+								{ length: Math.min(body.limits?.bus?.count ?? 37, 37) },
 								(_, index) => `bus ${index}`,
 							),
 							total: 37,
@@ -2918,7 +2918,7 @@ test("a chart by a category asks for as many groups as its width keeps, never fo
 						{
 							groups: [0],
 							values: Array.from(
-								{ length: body.limits?.bus?.count ?? 37 },
+								{ length: Math.min(body.limits?.bus?.count ?? 37, 37) },
 								() => 5,
 							),
 							negative: null,
@@ -2929,7 +2929,7 @@ test("a chart by a category asks for as many groups as its width keeps, never fo
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 12 of 37",
+		"Sum of p_nom by bus, coloured by carrier · largest 25 of 37",
 	);
 
 	// Act
@@ -2941,12 +2941,11 @@ test("a chart by a category asks for as many groups as its width keeps, never fo
 	);
 
 	// Assert
-	await within(chart).findByText(
-		`Sum of p_nom by bus, coloured by carrier · largest ${GROUPS_KEPT[6]} of 37`,
-	);
+	// Half width keeps 50, so all 37 show and the caption says nothing of a limit.
+	await within(chart).findByText("Sum of p_nom by bus, coloured by carrier");
 	const limits = sent("Generator.p_nom").map(({ body }) => body.limits?.bus);
-	expect(limits).toContainEqual({ count: GROUPS_KEPT[3] });
-	expect(limits).toContainEqual({ count: GROUPS_KEPT[6] });
+	expect(limits).toContainEqual({ count: 25 });
+	expect(limits).toContainEqual({ count: 50 });
 	expect(limits).not.toContainEqual(expect.objectContaining({ other: true }));
 });
 
@@ -4194,7 +4193,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
 	await within(chart).findByText(
-		"Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
+		"Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
 	);
 
 	// Act
@@ -4211,7 +4210,7 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Generators · Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 50 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
