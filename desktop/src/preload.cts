@@ -39,9 +39,8 @@ const productTips: DesktopProductTips = {
 
 const welcome: DesktopWelcome = {
 	view: () => ipcRenderer.invoke("welcome:view"),
-	chooseFolder: () => ipcRenderer.invoke("welcome:choose-folder"),
-	chooseDefaultFolder: () =>
-		ipcRenderer.invoke("welcome:choose-default-folder"),
+	chooseFolder: (useDefault) =>
+		ipcRenderer.invoke("welcome:choose-folder", useDefault),
 	addGurobi: () => ipcRenderer.invoke("welcome:add-gurobi"),
 	cancelGurobi: () => ipcRenderer.invoke("welcome:cancel-gurobi"),
 	onGurobiProgress: (listener) => {
@@ -55,8 +54,7 @@ const welcome: DesktopWelcome = {
 			ipcRenderer.removeListener("welcome:gurobi-progress", forward);
 		};
 	},
-	setHistory: (on) => ipcRenderer.invoke("welcome:set-history", on),
-	setAiClients: (on) => ipcRenderer.invoke("welcome:set-ai-clients", on),
+	set: (choices) => ipcRenderer.invoke("welcome:set", choices),
 	apply: () => ipcRenderer.invoke("welcome:apply"),
 	dismiss: () => ipcRenderer.invoke("welcome:dismiss"),
 };

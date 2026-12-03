@@ -11,7 +11,6 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 import type { MessageBoxOptions } from "electron";
 import type { InstallProgress, WheelPin } from "../src/gurobi.ts";
-import { GurobiAdder } from "../src/gurobi-adder.ts";
 import { Preferences } from "../src/preferences.ts";
 import type { GurobiOptions } from "../src/settings-window/controller.ts";
 import { SettingsController } from "../src/settings-window/controller.ts";
@@ -127,7 +126,6 @@ function setUp({
 		servesMcp: async () => false,
 		pollMs: 5,
 	});
-	const gurobi = new GurobiAdder(controller);
 	const preferences = new Preferences(
 		path.join(scratch, "preferences.json"),
 		"1.2.0",
@@ -147,7 +145,6 @@ function setUp({
 		},
 		isMainWindow: (event) => (event as unknown as { main: boolean }).main,
 		controller,
-		gurobi,
 		preferences,
 		home,
 		ask: async (options) => {
@@ -181,7 +178,7 @@ function setUp({
 		progress,
 		restarts,
 		preferences,
-		gurobi,
+		controller,
 	};
 }
 
@@ -202,7 +199,7 @@ test("refuses every call from a page that is not the main window, and opens noth
 	);
 
 	// Assert
-	expect(handlers.size).toBe(9);
+	expect(handlers.size).toBe(7);
 	expect(new Set(refusals)).toEqual(
 		new Set(["Only Conductor's main window may use the welcome"]),
 	);
@@ -223,6 +220,7 @@ test("shows the saved settings, with nothing staged", async () => {
 		defaultFolder: path.join("~", "tz-ps-conductor"),
 		history: true,
 		gitFound: true,
+		folderChanged: false,
 		gurobi: "available",
 		aiClients: false,
 		aiClientsSaved: false,
@@ -237,19 +235,20 @@ test("stages a chosen folder until the default is chosen again, and keeps it whe
 	const { call } = setUp({ folder: chosen });
 
 	// Act
-	const shown = await call("choose-folder");
+	await call("choose-folder");
 	const staged = await call("view");
-	await call("choose-default-folder");
+	await call("choose-folder", true);
 	const reset = await call("view");
 
 	// Assert
-	expect(shown).toBe(path.join("~", "Documents", "Conductor"));
 	expect(staged).toMatchObject({
 		folder: path.join("~", "Documents", "Conductor"),
+		folderChanged: true,
 		changes: [`Data folder: ${path.join("~", "Documents", "Conductor")}`],
 	});
 	expect(reset).toMatchObject({
 		folder: path.join("~", "tz-ps-conductor"),
+		folderChanged: false,
 		changes: [],
 	});
 });
@@ -259,11 +258,11 @@ test("stages history and AI clients, ignores what is not a yes or no, and drops 
 	const { call } = setUp();
 
 	// Act
-	await call("set-history", false);
-	await call("set-ai-clients", true);
-	await call("set-ai-clients", "yes");
+	await call("set", { history: false, aiClients: true });
+	await call("set", { aiClients: "yes" });
+	await call("set", "yes");
 	const staged = await call("view");
-	await call("set-history", true);
+	await call("set", { history: true });
 	const back = await call("view");
 
 	// Assert
@@ -279,8 +278,8 @@ test("stages history and AI clients, ignores what is not a yes or no, and drops 
 test("asks before it applies, listing every change, and applies nothing when cancelled", async () => {
 	// Arrange
 	const { call, asked, restarts, preferences } = setUp({ answers: [CANCEL] });
-	await call("set-ai-clients", true);
-	await call("set-history", false);
+	await call("set", { aiClients: true });
+	await call("set", { history: false });
 
 	// Act
 	const result = await call("apply");
@@ -307,8 +306,7 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	const chosen = path.join(home, "Documents", "Conductor");
 	const { call, restarts, preferences } = setUp({ folder: chosen });
 	await call("choose-folder");
-	await call("set-history", false);
-	await call("set-ai-clients", true);
+	await call("set", { history: false, aiClients: true });
 
 	// Act
 	const result = await call("apply");
@@ -327,7 +325,7 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 test("asks again while solves run, and with Apply when they finish writes the file without restarting", async () => {
 	// Arrange
 	const { call, asked, restarts } = setUp({ runs: 2, answers: [RESTART, 1] });
-	await call("set-ai-clients", true);
+	await call("set", { aiClients: true });
 
 	// Act
 	const result = await call("apply");
@@ -348,7 +346,7 @@ test("applies nothing when the user cancels the question about running solves", 
 		runs: 1,
 		answers: [RESTART, CANCEL],
 	});
-	await call("set-ai-clients", true);
+	await call("set", { aiClients: true });
 
 	// Act
 	const result = await call("apply");
@@ -366,7 +364,7 @@ test("says natively when the server refuses the new settings, and leaves the wel
 		answers: [RESTART],
 		trial: { outcome: "refused", error: new Error("bad settings") },
 	});
-	await call("set-ai-clients", true);
+	await call("set", { aiClients: true });
 
 	// Act
 	const result = await call("apply");
@@ -388,7 +386,7 @@ test("answers only view once the welcome has been shown", async () => {
 
 	// Act
 	const refusals = await Promise.all(
-		["set-ai-clients", "apply", "add-gurobi", "dismiss"].map((channel) =>
+		["set", "apply", "add-gurobi", "dismiss"].map((channel) =>
 			call(channel, true).then(
 				() => "answered",
 				(error: Error) => error.message,
@@ -436,11 +434,11 @@ test("adds no Gurobi when the terms are declined", async () => {
 	expect(await call("view")).toMatchObject({ gurobi: "available" });
 });
 
-test("shares the install lock with the Settings window, whose install its Cancel cannot stop", async () => {
+test("refuses before any prompt while the Settings window installs Gurobi, and its Cancel leaves that install alone", async () => {
 	// Arrange
 	let finish: () => void = () => {};
 	let signal: AbortSignal | undefined;
-	const { call, gurobi } = setUp({
+	const { call, controller, asked } = setUp({
 		answers: [1],
 		install: (options) => {
 			signal = options.signal;
@@ -450,12 +448,14 @@ test("shares the install lock with the Settings window, whose install its Cancel
 			});
 		},
 	});
-	const settingsWindow = {};
-	const running = gurobi.add(settingsWindow, {
-		ask: async () => 1,
-		chooseLicence: async () => licenceFile(),
-		onProgress: () => {},
-	});
+	const running = controller.addGurobi(
+		{
+			ask: async () => 1,
+			chooseLicence: async () => licenceFile(),
+			onProgress: () => {},
+		},
+		new AbortController().signal,
+	);
 	await expect.poll(() => signal).toBeDefined();
 
 	// Act
@@ -467,6 +467,7 @@ test("shares the install lock with the Settings window, whose install its Cancel
 		outcome: "refused",
 		message: "Gurobi is already being installed",
 	});
+	expect(asked).toEqual([]);
 	expect(signal?.aborted).toBe(false);
 	finish();
 	await running;
@@ -504,11 +505,15 @@ test("Use the default stages the default folder over a custom one already saved"
 
 	// Act
 	const before = await call("view");
-	await call("choose-default-folder");
+	await call("choose-folder", true);
 	const after = await call("view");
 
 	// Assert
-	expect(before).toMatchObject({ folder: path.join("~", "Work"), changes: [] });
+	expect(before).toMatchObject({
+		folder: path.join("~", "Work"),
+		folderChanged: false,
+		changes: [],
+	});
 	expect(after).toMatchObject({
 		folder: path.join("~", "tz-ps-conductor"),
 		changes: [`Data folder: ${path.join("~", "tz-ps-conductor")}`],
@@ -544,7 +549,7 @@ test("lets the welcome show again when the save throws", async () => {
 			throw new Error("the backend would not stop");
 		},
 	});
-	await call("set-ai-clients", true);
+	await call("set", { aiClients: true });
 
 	// Act
 	const failed = await call("apply").then(
@@ -582,7 +587,7 @@ test("leaves version history alone when the config file sets another storage", a
 	});
 
 	// Act
-	await call("set-history", false);
+	await call("set", { history: false });
 	const view = await call("view");
 
 	// Assert
@@ -609,7 +614,7 @@ test("counts a configured Git program as Git found", async () => {
 test("dismissing marks the welcome shown and drops what was staged", async () => {
 	// Arrange
 	const { call, preferences } = setUp();
-	await call("set-ai-clients", true);
+	await call("set", { aiClients: true });
 
 	// Act
 	await call("dismiss");

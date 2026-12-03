@@ -24,6 +24,7 @@ const SAVED: WelcomeView = {
 	defaultFolder: "~/tz-ps-conductor",
 	history: true,
 	gitFound: true,
+	folderChanged: false,
 	gurobi: "available",
 	aiClients: false,
 	aiClientsSaved: false,
@@ -55,12 +56,18 @@ function inDesktopApp(
 	};
 	const welcome: DesktopWelcome = {
 		view: vi.fn(() => Promise.resolve(view)),
-		chooseFolder: vi.fn(async () => {
-			change({ folder }, `Data folder: ${folder}`);
-			return folder;
-		}),
-		chooseDefaultFolder: vi.fn(async () => {
-			view = { ...view, folder: view.defaultFolder, changes: [] };
+		chooseFolder: vi.fn(async (useDefault?: boolean) => {
+			const next = useDefault ? view.defaultFolder : folder;
+			const folderChanged = next !== (over.folder ?? SAVED.folder);
+			view = {
+				...view,
+				folder: next,
+				folderChanged,
+				changes: [
+					...view.changes.filter((label) => !label.startsWith("Data folder")),
+					...(folderChanged ? [`Data folder: ${next}`] : []),
+				],
+			};
 		}),
 		addGurobi: vi.fn(async () => {
 			const result = await gurobi();
@@ -74,11 +81,13 @@ function inDesktopApp(
 			progress = listener;
 			return () => {};
 		},
-		setHistory: vi.fn(async (on) => {
-			change({ history: on }, `Version history: ${on ? "on" : "off"}`);
-		}),
-		setAiClients: vi.fn(async (on) => {
-			change({ aiClients: on }, `AI clients: ${on ? "on" : "off"}`);
+		set: vi.fn(async ({ history, aiClients }) => {
+			if (history !== undefined) {
+				change({ history }, `Version history: ${history ? "on" : "off"}`);
+			}
+			if (aiClients !== undefined) {
+				change({ aiClients }, `AI clients: ${aiClients ? "on" : "off"}`);
+			}
 		}),
 		apply: vi.fn(() => Promise.resolve(apply)),
 		dismiss: vi.fn(() => Promise.resolve()),
@@ -130,26 +139,23 @@ test("in the browser, shows one Welcome step whose Go to Home closes it for good
 	expect(screen.queryByRole("dialog")).toBeNull();
 });
 
-test("in the browser, Escape closes it and marks it seen", async () => {
+test.each([
+	[
+		"Escape",
+		(user: ReturnType<typeof userEvent.setup>) => user.keyboard("{Escape}"),
+	],
+	[
+		"the close control",
+		(user: ReturnType<typeof userEvent.setup>) =>
+			user.click(screen.getByRole("button", { name: "Close" })),
+	],
+])("in the browser, %s closes it and marks it seen", async (_, closeWith) => {
 	// Arrange
 	const user = userEvent.setup();
 	await openWelcome();
 
 	// Act
-	await user.keyboard("{Escape}");
-
-	// Assert
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(localStorage.getItem(WELCOME_SEEN_KEY)).toBe("true");
-});
-
-test("in the browser, the close control closes it and marks it seen", async () => {
-	// Arrange
-	const user = userEvent.setup();
-	const { dialog } = await openWelcome();
-
-	// Act
-	await user.click(within(dialog).getByRole("button", { name: "Close" }));
+	await closeWith(user);
 
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -160,11 +166,11 @@ test("holds Continue until a choice has been staged, so the summary is never sta
 	// Arrange
 	const { welcome } = inDesktopApp();
 	let release: () => void = () => {};
-	const staged = welcome.setAiClients;
-	welcome.setAiClients = vi.fn(
-		(on: boolean) =>
+	const staged = welcome.set;
+	welcome.set = vi.fn(
+		(choices) =>
 			new Promise<void>((resolve) => {
-				release = () => void staged(on).then(resolve);
+				release = () => void staged(choices).then(resolve);
 			}),
 	);
 	await openWelcome();
@@ -387,7 +393,7 @@ test("turning AI clients on shows the address and the Settings window's snippet 
 	).querySelector("pre")?.textContent;
 
 	// Assert
-	expect(welcome.setAiClients).toHaveBeenCalledWith(true);
+	expect(welcome.set).toHaveBeenCalledWith({ aiClients: true });
 	expect(claudeCode).toBe(
 		"claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp",
 	);
@@ -440,11 +446,29 @@ test("a changed folder offers the default back and says the server restarts at t
 
 	// Assert
 	expect(noted).toBe(true);
-	expect(welcome.chooseDefaultFolder).toHaveBeenCalled();
+	expect(welcome.chooseFolder).toHaveBeenLastCalledWith(true);
 	expect(await screen.findByText("~/tz-ps-conductor")).toBeVisible();
 	expect(
 		screen.queryByText(/restarts its server to use a new folder/),
 	).toBeNull();
+});
+
+test("a custom folder already saved says nothing of a restart until Use the default stages a change", async () => {
+	// Arrange
+	inDesktopApp({ folder: "~/Work" });
+	await openWelcome();
+	const user = await goToStep("Where Conductor keeps your work");
+	const notedBefore =
+		screen.queryByText(/restarts its server to use a new folder/) !== null;
+
+	// Act
+	await user.click(screen.getByRole("button", { name: "Use the default" }));
+
+	// Assert
+	expect(notedBefore).toBe(false);
+	expect(
+		await screen.findByText(/restarts its server to use a new folder/),
+	).toBeVisible();
 });
 
 test("version history is staged from its checkbox, and disabled with the reason when Git is missing", async () => {
@@ -463,7 +487,7 @@ test("version history is staged from its checkbox, and disabled with the reason 
 	await goToStep("Where Conductor keeps your work");
 
 	// Assert
-	expect(welcome.setHistory).toHaveBeenCalledWith(false);
+	expect(welcome.set).toHaveBeenCalledWith({ history: false });
 	expect(
 		screen.getByRole("checkbox", { name: "Keep version history with Git" }),
 	).toHaveAttribute("aria-disabled", "true");
@@ -504,7 +528,9 @@ test("adding Gurobi shows the download, holds Continue until it ends, and Cancel
 	expect(screen.queryByText(/Downloading/)).toBeNull();
 	expect([continueDisabled, backDisabled]).toEqual([true, true]);
 	expect(welcome.cancelGurobi).toHaveBeenCalled();
-	expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled();
+	await waitFor(() =>
+		expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled(),
+	);
 	expect(screen.getByRole("button", { name: "Add licence…" })).toBeVisible();
 });
 

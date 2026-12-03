@@ -1,6 +1,13 @@
 import { Trans, useLingui } from "@lingui/react/macro";
+import {
+	skipToken,
+	useIsMutating,
+	useMutation,
+	useQuery,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Fragment, type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import conductorIcon from "@/features/shell/conductor-icon.svg";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
@@ -39,6 +46,11 @@ const DATA = 2;
 const AI_CLIENTS = 3;
 const START = 4;
 const CLOSING = new Set(["applied", "stopped", "waiting"]);
+const WELCOME = ["desktop", "welcome"] as const;
+const WELCOME_VIEW = [...WELCOME, "view"] as const;
+const WELCOME_APPLY = [...WELCOME, "apply"] as const;
+
+type Stage = (action: () => Promise<unknown>) => void;
 
 function isSeen(): boolean {
 	try {
@@ -54,30 +66,16 @@ export function WelcomeDialog() {
 	const bridge = window.desktop?.welcome;
 	const { t } = useLingui();
 	const navigate = useNavigate();
-	const [open, setOpen] = useState(() => bridge === undefined && !isSeen());
-	const [view, setView] = useState<WelcomeView>();
-	const [step, setStep] = useState(0);
-	const [refusal, setRefusal] = useState<string>();
-	const [applying, setApplying] = useState(false);
-	const [downloading, setDownloading] = useState(false);
-	const [changing, setChanging] = useState(0);
-	const busy = downloading || changing > 0 || applying;
-
-	useEffect(() => {
-		let live = true;
-		void bridge?.view().then((shown) => {
-			if (live) {
-				setView(shown);
-				setOpen(!shown.shown);
-			}
-		});
-		return () => {
-			live = false;
-		};
-	}, [bridge]);
+	const [closed, setClosed] = useState(() => bridge === undefined && isSeen());
+	const { data: view } = useQuery({
+		queryKey: WELCOME_VIEW,
+		queryFn: bridge === undefined ? skipToken : () => bridge.view(),
+	});
+	const applying = useIsMutating({ mutationKey: WELCOME_APPLY }) > 0;
+	const open = !closed && (bridge === undefined || view?.shown === false);
 
 	const close = () => {
-		setOpen(false);
+		setClosed(true);
 		if (bridge !== undefined) {
 			void bridge.dismiss().catch(() => {});
 			return;
@@ -92,132 +90,146 @@ export function WelcomeDialog() {
 		void navigate({ to: "/" });
 	};
 
-	const restart = async (welcome: DesktopWelcome) => {
-		setApplying(true);
-		setRefusal(undefined);
-		const result = await welcome
-			.apply()
-			.catch((): WelcomeApply => ({ outcome: "failed" }))
-			.finally(() => setApplying(false));
-		if (CLOSING.has(result.outcome)) {
-			setOpen(false);
-			void navigate({ to: "/" });
-		} else if (result.outcome !== "cancelled") {
-			setRefusal(
-				result.message ??
-					Object.values(result.errors ?? {})[0] ??
-					(result.outcome === "read-only"
-						? t`The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file.`
-						: result.outcome === "installing"
-							? t`Gurobi is still downloading in Settings. Wait for it, then try again.`
-							: t`Conductor could not apply these settings.`),
-			);
-		}
-	};
-
-	const change =
-		(welcome: DesktopWelcome) => async (action: Promise<unknown>) => {
-			setChanging((count) => count + 1);
-			try {
-				await action.catch(() => {});
-				setView(await welcome.view());
-			} finally {
-				setChanging((count) => count - 1);
-			}
-		};
-
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && !applying && close()}>
 			<DialogContent className="gap-6 p-8 sm:max-w-2xl">
 				{bridge === undefined || view === undefined ? (
-					<WelcomeStep onClose={goHome} />
+					<WelcomeStep desktop={false}>
+						<Button size="lg" onClick={goHome}>
+							{t`Go to Home`}
+						</Button>
+					</WelcomeStep>
 				) : (
-					<>
-						{step > 0 && <Steps step={step} />}
-						{step === 0 && (
-							<WelcomeStep
-								steps={<Steps step={0} />}
-								onSkip={close}
-								onNext={() => setStep(SOLVER)}
-							/>
-						)}
-						{step === SOLVER && (
-							<SolverStep
-								welcome={bridge}
-								view={view}
-								onChange={change(bridge)}
-								onDownloading={setDownloading}
-							/>
-						)}
-						{step === DATA && (
-							<DataStep
-								view={view}
-								welcome={bridge}
-								onChange={change(bridge)}
-							/>
-						)}
-						{step === AI_CLIENTS && (
-							<AiClientsStep
-								view={view}
-								welcome={bridge}
-								onChange={change(bridge)}
-							/>
-						)}
-						{step === START && (
-							<StartStep
-								view={view}
-								refusal={refusal}
-								disabled={busy}
-								onEdit={setStep}
-							/>
-						)}
-						{step > 0 && (
-							<StepFooter
-								hint={
-									[
-										"",
-										t`Settings › Solving`,
-										t`Settings › Storage`,
-										t`Settings › AI clients`,
-										t`Change any of these later in Settings.`,
-									][step]
-								}
-							>
-								<Button
-									variant="ghost"
-									size="lg"
-									disabled={busy}
-									onClick={() => setStep(step - 1)}
-								>
-									{t`Back`}
-								</Button>
-								{step < START ? (
-									<Button
-										size="lg"
-										disabled={busy}
-										onClick={() => setStep(step + 1)}
-									>
-										{t`Continue`}
-									</Button>
-								) : view.changes.length === 0 ? (
-									<Button size="lg" disabled={busy} onClick={goHome}>
-										{t`Go to Home`}
-									</Button>
-								) : (
-									<Button
-										size="lg"
-										disabled={busy}
-										onClick={() => void restart(bridge)}
-									>
-										{t`Restart and go to Home`}
-									</Button>
-								)}
-							</StepFooter>
-						)}
-					</>
+					<DesktopSteps
+						welcome={bridge}
+						view={view}
+						onSkip={close}
+						onHome={goHome}
+						onApplied={() => {
+							setClosed(true);
+							void navigate({ to: "/" });
+						}}
+					/>
 				)}
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+function DesktopSteps({
+	welcome,
+	view,
+	onSkip,
+	onHome,
+	onApplied,
+}: {
+	welcome: DesktopWelcome;
+	view: WelcomeView;
+	onSkip: () => void;
+	onHome: () => void;
+	onApplied: () => void;
+}) {
+	const { t } = useLingui();
+	const queryClient = useQueryClient();
+	const [step, setStep] = useState(0);
+	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
+	const stage = useMutation({
+		mutationKey: WELCOME,
+		mutationFn: (action: () => Promise<unknown>) => action().catch(() => {}),
+		// Returned, so it stays pending until the re-read view lands.
+		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
+	});
+	const apply = useMutation({
+		mutationKey: WELCOME_APPLY,
+		mutationFn: () =>
+			welcome.apply().catch((): WelcomeApply => ({ outcome: "failed" })),
+		onSuccess: (result) => {
+			if (CLOSING.has(result.outcome)) {
+				onApplied();
+			}
+		},
+	});
+	const onChange: Stage = (action) => stage.mutate(action);
+	const result = apply.data;
+	// One with a `message` the desktop app says natively, as the page has usually been
+	// replaced by then.
+	const refusal =
+		result === undefined ||
+		result.outcome === "cancelled" ||
+		CLOSING.has(result.outcome) ||
+		result.message !== undefined
+			? undefined
+			: (Object.values(result.errors ?? {})[0] ??
+				(result.outcome === "read-only"
+					? t`The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file.`
+					: result.outcome === "installing"
+						? t`Gurobi is still downloading in Settings. Wait for it, then try again.`
+						: t`Conductor could not apply these settings.`));
+
+	if (step === 0) {
+		return (
+			<WelcomeStep desktop>
+				<Button variant="ghost" size="lg" onClick={onSkip}>
+					{t`Skip setup`}
+				</Button>
+				<Button size="lg" onClick={() => setStep(SOLVER)}>
+					{t`Get started`}
+				</Button>
+			</WelcomeStep>
+		);
+	}
+	return (
+		<>
+			<Steps step={step} />
+			{step === SOLVER && <SolverStep welcome={welcome} view={view} />}
+			{step === DATA && (
+				<DataStep view={view} welcome={welcome} onChange={onChange} />
+			)}
+			{step === AI_CLIENTS && (
+				<AiClientsStep view={view} welcome={welcome} onChange={onChange} />
+			)}
+			{step === START && (
+				<StartStep
+					view={view}
+					refusal={refusal}
+					disabled={busy}
+					onEdit={setStep}
+				/>
+			)}
+			<StepFooter
+				hint={
+					[
+						"",
+						t`Settings › Solving`,
+						t`Settings › Storage`,
+						t`Settings › AI clients`,
+						t`Change any of these later in Settings.`,
+					][step]
+				}
+			>
+				<Button
+					variant="ghost"
+					size="lg"
+					disabled={busy}
+					onClick={() => setStep(step - 1)}
+				>
+					{t`Back`}
+				</Button>
+				{step < START ? (
+					<Button size="lg" disabled={busy} onClick={() => setStep(step + 1)}>
+						{t`Continue`}
+					</Button>
+				) : view.changes.length === 0 ? (
+					<Button size="lg" disabled={busy} onClick={onHome}>
+						{t`Go to Home`}
+					</Button>
+				) : (
+					<Button size="lg" disabled={busy} onClick={() => apply.mutate()}>
+						{t`Restart and go to Home`}
+					</Button>
+				)}
+			</StepFooter>
+		</>
 	);
 }
 
@@ -297,20 +309,14 @@ function Note({ children }: { children: ReactNode }) {
 	);
 }
 
-/** `steps` is the desktop app's step bar; without it this is the browser's one step. */
 function WelcomeStep({
-	steps,
-	onSkip,
-	onNext,
-	onClose,
+	desktop,
+	children,
 }: {
-	steps?: ReactNode;
-	onSkip?: () => void;
-	onNext?: () => void;
-	onClose?: () => void;
+	desktop: boolean;
+	children: ReactNode;
 }) {
 	const { t } = useLingui();
-	const desktop = steps !== undefined;
 	const features = [
 		{
 			icon: <MapIcon />,
@@ -338,7 +344,7 @@ function WelcomeStep({
 		<>
 			<div className="flex items-center gap-8">
 				<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
-				{steps}
+				{desktop && <Steps step={0} />}
 			</div>
 			<StepHeading title={t`Welcome to Conductor`}>
 				{desktop
@@ -358,22 +364,11 @@ function WelcomeStep({
 					</li>
 				))}
 			</ul>
-			{desktop ? (
-				<StepFooter hint={t`Change any of this later in Settings.`}>
-					<Button variant="ghost" size="lg" onClick={onSkip}>
-						{t`Skip setup`}
-					</Button>
-					<Button size="lg" onClick={onNext}>
-						{t`Get started`}
-					</Button>
-				</StepFooter>
-			) : (
-				<StepFooter hint={undefined}>
-					<Button size="lg" onClick={onClose}>
-						{t`Go to Home`}
-					</Button>
-				</StepFooter>
-			)}
+			<StepFooter
+				hint={desktop ? t`Change any of this later in Settings.` : undefined}
+			>
+				{children}
+			</StepFooter>
 		</>
 	);
 }
@@ -412,51 +407,38 @@ function SolverRow({
 function SolverStep({
 	welcome,
 	view,
-	onChange,
-	onDownloading,
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeView;
-	onChange: (action: Promise<unknown>) => Promise<void>;
-	onDownloading: (downloading: boolean) => void;
 }) {
 	const { t, i18n } = useLingui();
+	const queryClient = useQueryClient();
 	const [progress, setProgress] = useState<{
 		shown: GurobiProgress;
 		licenceFile?: string;
 	}>();
-	const [adding, setAdding] = useState(false);
-	const [refusal, setRefusal] = useState<string>();
-
-	useEffect(
-		() =>
-			welcome.onGurobiProgress((shown, licenceFile) =>
+	const add = useMutation({
+		mutationKey: WELCOME,
+		mutationFn: async () => {
+			const stop = welcome.onGurobiProgress((shown, licenceFile) =>
 				setProgress({ shown, licenceFile }),
-			),
-		[welcome],
-	);
-
-	const add = async () => {
-		setAdding(true);
-		setRefusal(undefined);
-		onDownloading(true);
-		try {
-			const result = await welcome.addGurobi().catch(
-				(): GurobiInstall => ({
-					outcome: "refused",
-					message: t`Conductor could not add Gurobi.`,
-				}),
 			);
-			if (result.outcome === "refused") {
-				setRefusal(result.message);
+			try {
+				return await welcome.addGurobi().catch(
+					(): GurobiInstall => ({
+						outcome: "refused",
+						message: t`Conductor could not add Gurobi.`,
+					}),
+				);
+			} finally {
+				stop();
+				setProgress(undefined);
 			}
-			await onChange(Promise.resolve());
-		} finally {
-			setAdding(false);
-			setProgress(undefined);
-			onDownloading(false);
-		}
-	};
+		},
+		onSettled: () => queryClient.invalidateQueries({ queryKey: WELCOME_VIEW }),
+	});
+	const refusal =
+		add.data?.outcome === "refused" ? add.data.message : undefined;
 
 	const megabytes = (bytes: number) =>
 		i18n.number(bytes / 1e6, {
@@ -504,7 +486,7 @@ function SolverStep({
 							<span className="text-sm text-muted-foreground">
 								{t`Not available on this computer`}
 							</span>
-						) : adding ? (
+						) : add.isPending ? (
 							<Button
 								variant="outline"
 								onClick={() => void welcome.cancelGurobi()}
@@ -512,7 +494,7 @@ function SolverStep({
 								{t`Cancel`}
 							</Button>
 						) : (
-							<Button variant="outline" onClick={() => void add()}>
+							<Button variant="outline" onClick={() => add.mutate()}>
 								{t`Add licence…`}
 							</Button>
 						)
@@ -570,10 +552,9 @@ function DataStep({
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeView;
-	onChange: (action: Promise<unknown>) => Promise<void>;
+	onChange: Stage;
 }) {
 	const { t } = useLingui();
-	const changed = view.folder !== view.defaultFolder;
 	const kinds = [
 		[t`Projects`, t`and their networks`],
 		[t`Versions`, t`every save you make`],
@@ -603,18 +584,18 @@ function DataStep({
 					<Button
 						variant="outline"
 						size="lg"
-						onClick={() => void onChange(welcome.chooseFolder())}
+						onClick={() => onChange(() => welcome.chooseFolder())}
 					>
 						{t`Change…`}
 					</Button>
 				</div>
-				{changed ? (
+				{view.folder !== view.defaultFolder ? (
 					<p className="text-sm text-muted-foreground">
 						{t`Default:`} <code>{view.defaultFolder}</code> ·{" "}
 						<Button
 							variant="link"
 							className="h-auto p-0 text-info underline"
-							onClick={() => void onChange(welcome.chooseDefaultFolder())}
+							onClick={() => onChange(() => welcome.chooseFolder(true))}
 						>
 							{t`Use the default`}
 						</Button>
@@ -625,7 +606,7 @@ function DataStep({
 					</p>
 				)}
 			</div>
-			{changed && (
+			{view.folderChanged && (
 				<Note>
 					{t`Conductor restarts its server to use a new folder. It does this once, when you finish setup, and takes a few seconds. You don't need to quit the app.`}
 				</Note>
@@ -635,7 +616,7 @@ function DataStep({
 					id="welcome-history"
 					checked={view.history ?? false}
 					disabled={view.history === undefined || !view.gitFound}
-					onCheckedChange={(on) => void onChange(welcome.setHistory(on))}
+					onCheckedChange={(on) => onChange(() => welcome.set({ history: on }))}
 					className="mt-0.5"
 				/>
 				<div className="flex flex-col gap-0.5">
@@ -662,7 +643,7 @@ function AiClientsStep({
 }: {
 	welcome: DesktopWelcome;
 	view: WelcomeView;
-	onChange: (action: Promise<unknown>) => Promise<void>;
+	onChange: Stage;
 }) {
 	const { t } = useLingui();
 	const url = view.mcpUrl;
@@ -675,7 +656,9 @@ function AiClientsStep({
 				<Switch
 					id="welcome-ai-clients"
 					checked={view.aiClients}
-					onCheckedChange={(on) => void onChange(welcome.setAiClients(on))}
+					onCheckedChange={(on) =>
+						onChange(() => welcome.set({ aiClients: on }))
+					}
 					className="mt-1"
 				/>
 				<div className="flex flex-col gap-0.5">

@@ -11,7 +11,6 @@ import {
 } from "electron";
 import type { OwnedSettings } from "../config-document.ts";
 import type { InstallProgress } from "../gurobi.ts";
-import type { GurobiAdder } from "../gurobi-adder.ts";
 import type { ProductTips } from "../product-tips.ts";
 import type { Pending, SaveResult } from "./bridge.ts";
 import type { SettingsController } from "./controller.ts";
@@ -33,18 +32,17 @@ export function isSettingsPage(url: string): boolean {
 /** The one Settings window. Its IPC answers only its own page. */
 export class SettingsWindow {
 	readonly #icon: string | undefined;
-	readonly #gurobi: GurobiAdder;
 	#window: BrowserWindow | undefined;
+	/** Replaced on Cancel, so it stops only this window's downloads. */
+	#abort = new AbortController();
 
 	constructor(
 		controller: SettingsController,
-		gurobi: GurobiAdder,
 		productTips: Pick<ProductTips, "isOn" | "choose">,
 		logDirectory: () => string,
 		icon?: string,
 	) {
 		this.#icon = icon;
-		this.#gurobi = gurobi;
 		const fromPage =
 			<T>(handler: (...args: unknown[]) => T) =>
 			(event: IpcMainInvokeEvent, ...args: unknown[]): T => {
@@ -117,26 +115,32 @@ export class SettingsWindow {
 			"settings:add-gurobi",
 			fromPage(() => {
 				const shown = this.#window;
-				return gurobi.add(this, {
-					ask: (options) => this.#ask(options),
-					chooseLicence: async () => {
-						const chosen = await this.#choose(["openFile"], undefined);
-						return shown?.isDestroyed() ? undefined : chosen;
+				return controller.addGurobi(
+					{
+						ask: (options) => this.#ask(options),
+						chooseLicence: async () => {
+							const chosen = await this.#choose(["openFile"], undefined);
+							return shown?.isDestroyed() ? undefined : chosen;
+						},
+						onProgress: (progress) => sendProgress(shown, progress),
 					},
-					onProgress: (progress) => sendProgress(shown, progress),
-				});
+					this.#abort.signal,
+				);
 			}),
 		);
 		ipcMain.handle(
 			"settings:update-gurobi",
 			fromPage(() => {
 				const shown = this.#window;
-				return gurobi.update(this, (progress) => sendProgress(shown, progress));
+				return controller.updateGurobi(
+					(progress) => sendProgress(shown, progress),
+					this.#abort.signal,
+				);
 			}),
 		);
 		ipcMain.handle(
 			"settings:cancel-gurobi",
-			fromPage(() => gurobi.cancel(this)),
+			fromPage(() => this.#cancelGurobi()),
 		);
 		ipcMain.handle(
 			"settings:open-logs",
@@ -170,6 +174,11 @@ export class SettingsWindow {
 				? await dialog.showOpenDialog(options)
 				: await dialog.showOpenDialog(shown, options);
 		return canceled ? undefined : filePaths[0];
+	}
+
+	#cancelGurobi(): void {
+		this.#abort.abort();
+		this.#abort = new AbortController();
 	}
 
 	async #ask(options: MessageBoxOptions): Promise<number> {
@@ -221,7 +230,7 @@ export class SettingsWindow {
 		created.once("ready-to-show", () => created.show());
 		created.on("closed", () => {
 			this.#window = undefined;
-			this.#gurobi.cancel(this);
+			this.#cancelGurobi();
 		});
 		this.#window = created;
 		void created.loadFile(PAGE);

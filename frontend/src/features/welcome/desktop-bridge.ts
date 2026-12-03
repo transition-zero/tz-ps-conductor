@@ -6,6 +6,7 @@ export interface WelcomeView {
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
 	readonly history?: boolean;
 	readonly gitFound: boolean;
+	readonly folderChanged: boolean;
 	readonly gurobi: "ready" | "available" | "unavailable";
 	readonly aiClients: boolean;
 	readonly aiClientsSaved: boolean;
@@ -34,15 +35,13 @@ export interface WelcomeApply {
 /** The desktop app's `DesktopWelcome` (`desktop/src/welcome.ts`). */
 export interface DesktopWelcome {
 	view(): Promise<WelcomeView>;
-	chooseFolder(): Promise<string | undefined>;
-	chooseDefaultFolder(): Promise<void>;
+	chooseFolder(useDefault?: boolean): Promise<void>;
 	addGurobi(): Promise<GurobiInstall>;
 	cancelGurobi(): Promise<void>;
 	onGurobiProgress(
 		listener: (progress: GurobiProgress, licenceFile?: string) => void,
 	): () => void;
-	setHistory(on: boolean): Promise<void>;
-	setAiClients(on: boolean): Promise<void>;
+	set(choices: { history?: boolean; aiClients?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	dismiss(): Promise<void>;
 }

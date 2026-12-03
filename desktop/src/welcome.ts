@@ -2,7 +2,6 @@ import path from "node:path";
 import type { IpcMain, IpcMainInvokeEvent, MessageBoxOptions } from "electron";
 import type { OwnedSettings } from "./config-document.ts";
 import type { InstallProgress } from "./gurobi.ts";
-import type { GurobiAdder } from "./gurobi-adder.ts";
 import type { Preferences } from "./preferences.ts";
 import type {
 	GurobiInstall,
@@ -19,6 +18,8 @@ export interface WelcomeView {
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
 	readonly history?: boolean;
 	readonly gitFound: boolean;
+	/** Whether `apply` would change the data folder. */
+	readonly folderChanged: boolean;
 	readonly gurobi: "ready" | "available" | "unavailable";
 	readonly aiClients: boolean;
 	readonly aiClientsSaved: boolean;
@@ -40,16 +41,13 @@ export type WelcomeGurobiInstall =
  * process stages each choice, and `apply` saves them once the user confirms. */
 export interface DesktopWelcome {
 	view(): Promise<WelcomeView>;
-	/** The folder chosen, for display; `undefined` when cancelled. */
-	chooseFolder(): Promise<string | undefined>;
-	chooseDefaultFolder(): Promise<void>;
+	chooseFolder(useDefault?: boolean): Promise<void>;
 	addGurobi(): Promise<WelcomeGurobiInstall>;
 	cancelGurobi(): Promise<void>;
 	onGurobiProgress(
 		listener: (progress: InstallProgress, licence?: string) => void,
 	): () => void;
-	setHistory(on: boolean): Promise<void>;
-	setAiClients(on: boolean): Promise<void>;
+	set(choices: { history?: boolean; aiClients?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	/** Marks the welcome shown, stops its download and drops what was staged. */
 	dismiss(): Promise<void>;
@@ -60,16 +58,14 @@ export interface WelcomeOptions {
 	isMainWindow(event: IpcMainInvokeEvent): boolean;
 	readonly controller: Pick<
 		SettingsController,
-		"view" | "save" | "saveNow" | "saveWhenFinished"
+		"view" | "save" | "saveNow" | "saveWhenFinished" | "addGurobi"
 	>;
-	readonly gurobi: GurobiAdder;
 	readonly preferences: Pick<Preferences, "welcomeShown">;
 	readonly home: string;
 	/** A native message box; resolves the index of the button pressed. */
 	ask(options: MessageBoxOptions): Promise<number>;
 	chooseFolder(current: string): Promise<string | undefined>;
 	chooseLicence(): Promise<string | undefined>;
-	/** `licence` is the licence file, for display. */
 	sendProgress(progress: InstallProgress, licence?: string): void;
 }
 
@@ -85,6 +81,8 @@ interface Staged {
 export class Welcome {
 	readonly #options: WelcomeOptions;
 	#staged: Staged = {};
+	/** Replaced on Cancel, so it stops only the welcome's download. */
+	#abort = new AbortController();
 
 	constructor(options: WelcomeOptions) {
 		this.#options = options;
@@ -102,28 +100,21 @@ export class Welcome {
 				return handler(...args);
 			});
 		handle("view", () => this.#view());
-		handle("choose-folder", () => this.#chooseFolder());
-		handle("choose-default-folder", async () => {
-			const { storage } = await options.controller.view();
-			if (!options.preferences.welcomeShown) {
-				this.#staged.folder = storage.defaultFolder;
-			}
-		});
+		handle("choose-folder", (useDefault) => this.#chooseFolder(useDefault));
 		handle("add-gurobi", () => this.#addGurobi());
-		handle("cancel-gurobi", () => options.gurobi.cancel(this));
-		handle("set-history", (on) => {
-			if (typeof on === "boolean") {
-				this.#staged.history = on;
+		handle("cancel-gurobi", () => this.#cancelGurobi());
+		handle("set", (choices) => {
+			const { history, aiClients } = (choices ?? {}) as Record<string, unknown>;
+			if (typeof history === "boolean") {
+				this.#staged.history = history;
 			}
-		});
-		handle("set-ai-clients", (on) => {
-			if (typeof on === "boolean") {
-				this.#staged.aiClients = on;
+			if (typeof aiClients === "boolean") {
+				this.#staged.aiClients = aiClients;
 			}
 		});
 		handle("apply", () => this.#apply());
 		handle("dismiss", () => {
-			options.gurobi.cancel(this);
+			this.#cancelGurobi();
 			options.preferences.welcomeShown = true;
 			this.#staged = {};
 		});
@@ -135,6 +126,7 @@ export class Welcome {
 		const gitFound =
 			storage.gitFound ||
 			settings["storage.warehouse_settings.git_path"] !== undefined;
+		const changes = this.#changes(view);
 		return {
 			shown: this.#options.preferences.welcomeShown,
 			folder: this.#display(this.#staged.folder ?? storage.folder),
@@ -147,6 +139,7 @@ export class Welcome {
 					}
 				: {}),
 			gitFound,
+			folderChanged: changes.settings["storage.root_path"] !== undefined,
 			gurobi:
 				this.#staged.gurobi !== undefined ||
 				(gurobi.kind !== "unavailable" &&
@@ -158,34 +151,45 @@ export class Welcome {
 			aiClients: this.#staged.aiClients ?? settings["mcp.enabled"],
 			aiClientsSaved: settings["mcp.enabled"],
 			...(view.mcpUrl === undefined ? {} : { mcpUrl: view.mcpUrl }),
-			changes: this.#changes(view).labels,
+			changes: changes.labels,
 		};
 	}
 
-	async #chooseFolder(): Promise<string | undefined> {
+	async #chooseFolder(useDefault: unknown): Promise<void> {
 		const { storage } = await this.#options.controller.view();
-		const chosen = await this.#options.chooseFolder(
-			this.#staged.folder ?? storage.folder,
-		);
-		if (chosen === undefined || this.#options.preferences.welcomeShown) {
-			return undefined;
+		const chosen =
+			useDefault === true
+				? storage.defaultFolder
+				: await this.#options.chooseFolder(
+						this.#staged.folder ?? storage.folder,
+					);
+		if (chosen !== undefined && !this.#options.preferences.welcomeShown) {
+			this.#staged.folder = path.resolve(chosen);
 		}
-		this.#staged.folder = path.resolve(chosen);
-		return this.#display(chosen);
+	}
+
+	#cancelGurobi(): void {
+		this.#abort.abort();
+		this.#abort = new AbortController();
 	}
 
 	async #addGurobi(): Promise<WelcomeGurobiInstall> {
-		const result = await this.#options.gurobi.add(this, {
-			ask: this.#options.ask,
-			chooseLicence: () => this.#options.chooseLicence(),
-			onProgress: (progress, licenceFile) =>
-				this.#options.sendProgress(
-					progress,
-					licenceFile === undefined
-						? undefined
-						: this.#displayFile(licenceFile),
-				),
-		});
+		let licence: string | undefined;
+		const result = await this.#options.controller.addGurobi(
+			{
+				ask: this.#options.ask,
+				chooseLicence: async () => {
+					licence = await this.#options.chooseLicence();
+					return licence;
+				},
+				onProgress: (progress) =>
+					this.#options.sendProgress(
+						progress,
+						licence === undefined ? undefined : this.#displayFile(licence),
+					),
+			},
+			this.#abort.signal,
+		);
 		if (result.outcome !== "installed") {
 			return result;
 		}

@@ -19,7 +19,7 @@ export default defineConfig({
 		...devices["Desktop Chrome"],
 		baseURL: url,
 		trace: "retain-on-failure",
-		// Keeps the welcome dialog from opening over every page; welcome.spec.ts clears it.
+		// Keeps the welcome dialog from opening over every page.
 		storageState: {
 			cookies: [],
 			origins: [

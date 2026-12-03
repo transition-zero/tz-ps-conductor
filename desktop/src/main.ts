@@ -26,7 +26,6 @@ import {
 	SOLVERS_FOLDER,
 	sweepSolversAtStartUp,
 } from "./gurobi.ts";
-import { GurobiAdder } from "./gurobi-adder.ts";
 import { isMcpServed } from "./mcp.ts";
 import { pathCache } from "./path-cache.ts";
 import { portFile } from "./port-memory.ts";
@@ -209,10 +208,8 @@ function run(): void {
 			}
 		},
 	});
-	const gurobiAdder = new GurobiAdder(settingsController);
 	const settingsWindow = new SettingsWindow(
 		settingsController,
-		gurobiAdder,
 		productTips,
 		() => settings.logDirectory,
 		app.isPackaged ? undefined : DEV_ICON,
@@ -225,7 +222,6 @@ function run(): void {
 			event.sender === window.webContents &&
 			isBackend(event.senderFrame?.url ?? ""),
 		controller: settingsController,
-		gurobi: gurobiAdder,
 		preferences,
 		home: homedir(),
 		ask: showMessage,
