@@ -35,8 +35,6 @@ export const SMALLEST_PLOT = 140;
 export const PREFERRED_PLOT = 280;
 // A chart over time with fewer rows than this drops its zoom strip.
 export const ZOOM_STRIP_ROWS = 7;
-// No bar by a category is narrower than this, its gap included, in pixels.
-export const SMALLEST_BAR = 8;
 // How many groups a chart by a category keeps at each width; full view keeps X_LIMIT.
 export const GROUPS_KEPT = {
 	3: 12,

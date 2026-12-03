@@ -3381,6 +3381,11 @@ test("on an earlier version a card with rows offers no Reset to preset and no ot
 	const lines = await screen.findByRole("option", { name: "Lines" });
 	await userEvent.keyboard("{Escape}");
 	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("complementary", { name: "Customise" }),
+		).toBeNull(),
+	);
 	await userEvent.click(
 		within(await card("p_nom by carrier for coal")).getByRole("button", {
 			name: "p_nom by carrier for coal actions",
