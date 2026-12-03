@@ -306,7 +306,7 @@ test("when a newer version's series fail to read, the card says so and Columns a
 
 	// Assert
 	expect(await screen.findByText("No series.")).toBeVisible();
-	expect(screen.getByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(screen.getByRole("button", { name: /^Columns/ })).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 
@@ -850,7 +850,7 @@ test("a click on a column's header sorts the rows by it", async () => {
 
 describe("Columns", () => {
 	async function openColumns() {
-		await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 		return within(await screen.findByRole("dialog", { name: "Columns" }));
 	}
 
@@ -922,7 +922,7 @@ describe("Columns", () => {
 		).toBeNull();
 	});
 
-	test("Default columns goes back to the type's defaults", async () => {
+	test("The Default view goes back to the type's defaults", async () => {
 		// Arrange
 		await open();
 		const columns = await openColumns();
@@ -932,8 +932,11 @@ describe("Columns", () => {
 		await waitFor(() => expect(leafColumns()).not.toContain("carrier"));
 
 		// Act
+		await userEvent.click(columns.getByRole("button", { name: /^View/ }));
 		await userEvent.click(
-			columns.getByRole("button", { name: "Default columns" }),
+			within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
+				name: /^Default/,
+			}),
 		);
 
 		// Assert
@@ -1677,7 +1680,9 @@ test("while the rows load, Columns and Export wait", async () => {
 	});
 
 	// Assert
-	expect(await screen.findByRole("button", { name: "Columns" })).toBeDisabled();
+	expect(
+		await screen.findByRole("button", { name: /^Columns/ }),
+	).toBeDisabled();
 	expect(screen.getByRole("button", { name: "Export" })).toBeDisabled();
 });
 

@@ -1466,7 +1466,7 @@ test("Close leaves focus where it is when the output's column is hidden", async 
 	await user.click(chip("Z2 wind", "p"));
 	await within(await panel()).findByRole("grid");
 	const toggleP = async () => {
-		await user.click(screen.getByRole("button", { name: "Columns" }));
+		await user.click(screen.getByRole("button", { name: /^Columns/ }));
 		await user.click(
 			within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
 				"checkbox",

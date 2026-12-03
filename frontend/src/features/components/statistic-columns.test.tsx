@@ -189,7 +189,8 @@ async function open(location = `${NETWORK}/components/generators`) {
 }
 
 async function openColumns() {
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	if (screen.queryByRole("dialog", { name: "Columns" }) === null)
+		await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	return within(await screen.findByRole("dialog", { name: "Columns" }));
 }
 
@@ -417,7 +418,9 @@ test("on a Store, Statistics shows its energy capacity, and Columns offers no po
 	await open(`${NETWORK}/components/stores`);
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: /^View: / }));
+	await userEvent.click(
+		(await openColumns()).getByRole("button", { name: /^View/ }),
+	);
 	await userEvent.click(
 		within(await screen.findByRole("menu")).getByRole("menuitemcheckbox", {
 			name: /^Statistics/,

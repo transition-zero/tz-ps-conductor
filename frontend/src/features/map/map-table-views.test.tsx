@@ -240,12 +240,21 @@ function leafColumns(within: HTMLElement = document.body) {
 }
 
 const viewButton = (scope: HTMLElement = document.body) =>
-	within(scope).getByRole("button", { name: /^View: / });
+	within(scope).getByRole("button", { name: /^Columns/ });
 
 // jsdom gives every element an empty rect, so the resize handle's hit area takes each
 // press in the split view; a menu that opens on press is opened by the keyboard.
+async function openColumns(scope?: HTMLElement) {
+	if (screen.queryByRole("dialog", { name: "Columns" }) === null) {
+		viewButton(scope).focus();
+		await userEvent.keyboard("{Enter}");
+	}
+	return within(await screen.findByRole("dialog", { name: "Columns" }));
+}
+
 async function openMenu(scope?: HTMLElement) {
-	viewButton(scope).focus();
+	const columns = await openColumns(scope);
+	columns.getByRole("button", { name: /^View/ }).focus();
 	await userEvent.keyboard("{Enter}");
 	return within(await screen.findByRole("menu"));
 }
@@ -255,32 +264,48 @@ async function pick(view: RegExp, scope?: HTMLElement) {
 	await userEvent.click(menu.getByRole("menuitemcheckbox", { name: view }));
 }
 
+async function customise(scope?: HTMLElement) {
+	await userEvent.click(
+		(await openColumns(scope)).getByRole("checkbox", {
+			name: "Show Min up time",
+		}),
+	);
+}
+
+async function saveCurrent(scope?: HTMLElement) {
+	await userEvent.click(
+		(await openColumns(scope)).getByRole("button", {
+			name: "Save current columns as a view…",
+		}),
+	);
+}
+
 test.each([
 	["Essential", /^Essential/],
 	["Unit Commitment", /^Unit Commitment/],
 	["Modified", /^Modified/],
 	["Results", /^Results/],
 	["Statistics", /^Statistics/],
-	["Default columns", /^Default columns/],
+	["Default", /^Default/],
 ])(
 	"%s picked in the Map table shows the Components grid's columns for it, and is the grid's view",
 	async (view, entry) => {
 		// Arrange
 		await openTable();
-		if (view === "Default columns") await pick(/^Essential/, table());
+		if (view === "Default") await pick(/^Essential/, table());
 
 		// Act
 		await pick(entry, table());
 
 		// Assert
 		await waitFor(() =>
-			expect(viewButton(table())).toHaveAccessibleName(`View: ${view}`),
+			expect(viewButton(table())).toHaveAccessibleName(`Columns: ${view}`),
 		);
 		const onMap = leafColumns(table());
 		cleanup();
 		await openGrid();
 		await waitFor(() =>
-			expect(viewButton()).toHaveAccessibleName(`View: ${view}`),
+			expect(viewButton()).toHaveAccessibleName(`Columns: ${view}`),
 		);
 		expect(leafColumns()).toEqual(onMap);
 	},
@@ -319,7 +344,7 @@ test("a view picked on the Components grid is the Map table's view", async () =>
 	await openGrid();
 	await pick(/^Results/);
 	await waitFor(() =>
-		expect(viewButton()).toHaveAccessibleName("View: Results"),
+		expect(viewButton()).toHaveAccessibleName("Columns: Results"),
 	);
 	const onGrid = leafColumns();
 	cleanup();
@@ -329,7 +354,7 @@ test("a view picked on the Components grid is the Map table's view", async () =>
 
 	// Assert
 	await waitFor(() =>
-		expect(viewButton(table())).toHaveAccessibleName("View: Results"),
+		expect(viewButton(table())).toHaveAccessibleName("Columns: Results"),
 	);
 	expect(leafColumns(table())).toEqual(onGrid);
 });
@@ -357,12 +382,11 @@ test("a view saved in the Map table is picked there again, and offered on the Co
 	await openTable();
 	await pick(/^Results/, table());
 	await waitFor(() =>
-		expect(viewButton(table())).toHaveAccessibleName("View: Results"),
+		expect(viewButton(table())).toHaveAccessibleName("Columns: Results"),
 	);
+	await customise(table());
 	const saved = leafColumns(table());
-	await userEvent.click(
-		(await openMenu(table())).getByRole("menuitem", { name: "Save view…" }),
-	);
+	await saveCurrent(table());
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save view" }),
 	);
@@ -385,11 +409,13 @@ test("a view saved in the Map table is picked there again, and offered on the Co
 test("in the Map's Full view the View menu opens inside it, and a saved view's toast is drawn inside it", async () => {
 	// Arrange
 	const full = await openFullTable();
+	await customise(full);
 	const menu = await openMenu(full);
 	expect(full).toContainElement(
-		menu.getByRole("menuitem", { name: "Save view…" }),
+		menu.getByRole("menuitemcheckbox", { name: /^Default/ }),
 	);
-	await userEvent.click(menu.getByRole("menuitem", { name: "Save view…" }));
+	await userEvent.keyboard("{Escape}");
+	await saveCurrent(full);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save view" }),
 	);
@@ -421,9 +447,8 @@ test("Escape in the View menu in the Map's Full view closes the menu and keeps F
 test("Escape in the Save view dialog in the Map's Full view closes the dialog and keeps Full view", async () => {
 	// Arrange
 	const full = await openFullTable();
-	await userEvent.click(
-		(await openMenu(full)).getByRole("menuitem", { name: "Save view…" }),
-	);
+	await customise(full);
+	await saveCurrent(full);
 	const dialog = await screen.findByRole("dialog", { name: "Save view" });
 	await userEvent.type(
 		within(dialog).getByRole("textbox", { name: "Name" }),
@@ -442,9 +467,8 @@ test("Escape in the Save view dialog in the Map's Full view closes the dialog an
 });
 
 async function saveAndDelete(scope: HTMLElement) {
-	await userEvent.click(
-		(await openMenu(scope)).getByRole("menuitem", { name: "Save view…" }),
-	);
+	await customise(scope);
+	await saveCurrent(scope);
 	const dialog = within(
 		await screen.findByRole("dialog", { name: "Save view" }),
 	);
@@ -452,12 +476,7 @@ async function saveAndDelete(scope: HTMLElement) {
 	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
 	await screen.findByRole("dialog", { name: "Saved view Mine" });
 	const menu = await openMenu(scope);
-	menu.getByRole("menuitem", { name: "Delete view" }).focus();
-	await userEvent.keyboard("{ArrowRight}");
-	const views = await screen.findByRole("menu", { name: "Delete view" });
-	await userEvent.click(
-		within(views).getByRole("menuitem", { name: "Delete Mine" }),
-	);
+	await userEvent.click(menu.getByRole("menuitem", { name: "Delete Mine" }));
 	return screen.findByRole("dialog", { name: "Deleted view Mine" });
 }
 
@@ -508,14 +527,14 @@ test("with a series only the draft adds, Modified picked in the Map table is the
 
 	// Assert
 	await waitFor(() =>
-		expect(viewButton(table())).toHaveAccessibleName("View: Modified"),
+		expect(viewButton(table())).toHaveAccessibleName("Columns: Modified"),
 	);
 	const onMap = leafColumns(table());
 	expect(onMap).toContain("p_max_pu");
 	cleanup();
 	await openGrid();
 	await waitFor(() =>
-		expect(viewButton()).toHaveAccessibleName("View: Modified"),
+		expect(viewButton()).toHaveAccessibleName("Columns: Modified"),
 	);
 	expect(leafColumns()).toEqual(onMap);
 });
@@ -551,12 +570,11 @@ test("on an earlier version, the View menu waits for the framework's types", asy
 	await act(() => new Promise((done) => setTimeout(done, 50)));
 
 	// Assert
-	expect(within(table()).getByRole("button", { name: /^View/ })).toBeDisabled();
+	const columns = await openColumns(table());
+	expect(columns.getByRole("button", { name: /^View/ })).toBeDisabled();
 	await act(async () => release());
 	await waitFor(() =>
-		expect(
-			within(table()).getByRole("button", { name: /^View/ }),
-		).toBeEnabled(),
+		expect(columns.getByRole("button", { name: /^View/ })).toBeEnabled(),
 	);
 });
 
@@ -578,7 +596,7 @@ test("on an earlier version, a failed read of the framework's types leaves the r
 
 	// Assert
 	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
-	const view = await within(table()).findByRole("button", {
+	const view = await (await openColumns(table())).findByRole("button", {
 		name: /^View/,
 		description: "Couldn't read the component types.",
 	});
