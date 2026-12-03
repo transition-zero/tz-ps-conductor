@@ -121,7 +121,7 @@ async def start_mcp_listener(host: str, port: int) -> McpListener:
                 _raise_if_the_listener_stopped(task, address)
             await asyncio.sleep(_LISTENER_START_PAUSE_SECONDS)
         server.should_exit = True
-        await _wait_or_cancel(task)
+        await _stop_within_deadline(task)
     except BaseException:
         if not task.done():
             await _stop_task(server, task)
@@ -150,7 +150,7 @@ def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> No
 async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:
     server.should_exit = True
     if not task.done():
-        await _wait_or_cancel(task)
+        await _stop_within_deadline(task)
         return
     # A listener that died after it started: its error is otherwise never read.
     try:
@@ -159,7 +159,7 @@ async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:
         logger.exception("the MCP listener stopped on its own")
 
 
-async def _wait_or_cancel(task: asyncio.Task[None]) -> None:
+async def _stop_within_deadline(task: asyncio.Task[None]) -> None:
     """A lifespan stuck in ``mcp.run()`` never sees ``should_exit``."""
     try:
         await asyncio.wait_for(task, _LISTENER_STOP_SECONDS)
