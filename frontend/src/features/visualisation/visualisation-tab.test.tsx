@@ -96,6 +96,22 @@ vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 	};
 });
 
+const pageFilters = vi.hoisted(() => new Set<unknown>());
+vi.mock("@/features/visualisation/use-page-filter", async (importOriginal) => {
+	const actual =
+		await importOriginal<
+			typeof import("@/features/visualisation/use-page-filter")
+		>();
+	return {
+		...actual,
+		usePageFilter() {
+			const filter = actual.usePageFilter();
+			pageFilters.add(filter);
+			return filter;
+		},
+	};
+});
+
 // The most positions over time the server answers; only its refusal steps a
 // chart's resolution down.
 let answerCap = Number.POSITIVE_INFINITY;
@@ -4983,6 +4999,23 @@ test("a table heads its value columns as the Components grid does: name first, i
 	expect(grid.querySelector('.ag-header-cell[col-id="group"]')).not.toHaveClass(
 		"ag-right-aligned-header",
 	);
+});
+
+test("opening a card's editor and going back, with the search unchanged, hands the cards the same page filter", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	pageFilters.clear();
+	await renderWithRouter({ initialLocation: PAGE });
+	await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Act
+	await tableEditor();
+	await userEvent.click(screen.getByRole("button", { name: "Overview" }));
+	await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Assert
+	expect(pageFilters.size).toBe(1);
 });
 
 async function tableEditor() {

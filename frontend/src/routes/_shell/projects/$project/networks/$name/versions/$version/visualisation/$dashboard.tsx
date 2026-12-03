@@ -4,6 +4,7 @@ import {
 	useParams,
 	useSearch,
 } from "@tanstack/react-router";
+import { useMemo } from "react";
 import {
 	cardSearch,
 	loadDashboards,
@@ -37,6 +38,8 @@ export const Route = createFileRoute(
 		// The editor's route, under this one, draws nothing of its own.
 		const { card } = useParams({ strict: false });
 		const search = useSearch({ strict: false });
+		// The router shares an unchanged search, so the cards' page filter changes only with it.
+		const page = useMemo(() => pageSearch(search), [search]);
 		return (
 			<VisualisationTab
 				project={project}
@@ -46,7 +49,7 @@ export const Route = createFileRoute(
 				editing={
 					card === undefined ? undefined : { card, ...cardSearch(search) }
 				}
-				page={pageSearch(search)}
+				page={page}
 			/>
 		);
 	},
