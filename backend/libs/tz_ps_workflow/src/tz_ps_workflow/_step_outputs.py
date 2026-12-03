@@ -301,6 +301,9 @@ def _iterate_network_keys(node: JsonValue) -> Iterator[HandoverKeys]:
         assert isinstance(fields, Mapping)
         for field in fields.values():
             yield from _iterate_network_keys(field)
+    elif kind == _LOOP_RESULT:
+        assert isinstance(held, Mapping)
+        yield from _iterate_network_keys(held[_VALUE])
 
 
 def _normalise_number(value: object, output_type: object) -> object:

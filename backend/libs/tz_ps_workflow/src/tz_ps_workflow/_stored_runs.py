@@ -26,7 +26,7 @@ from tz_ps_workflow._validation import build_loop_types
 # A run stored before the package was renamed imports its old name. Its hash is of the
 # stored text, so the line is rewritten after the hash check and before anything parses or
 # runs the text.
-_OLD_NETWORK_IMPORT: Final = "\nfrom tz_ps_conductor import Network\n"
+_OLD_NETWORK_IMPORT: Final = "\nfrom tz_ps_composer import Network\n"
 _NETWORK_IMPORT: Final = "\nfrom tz_ps_conductor import Network\n"
 
 
