@@ -146,12 +146,13 @@ export function DashboardTabs({
 			element.removeEventListener("scroll", place);
 		};
 	}, [active, renaming]);
+	// Again once the tabs are found not to fit, which is known only after they are laid out.
 	useEffect(() => {
-		if (active === undefined) return;
+		if (active === undefined || !overflows) return;
 		list.current
 			?.querySelector(`[data-dashboard="${CSS.escape(active)}"]`)
 			?.scrollIntoView({ block: "nearest", inline: "nearest" });
-	}, [active]);
+	}, [active, overflows]);
 
 	const open = (id: string) =>
 		navigate(dashboardLink(project, name, version ?? null, id));
