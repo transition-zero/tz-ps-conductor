@@ -1313,7 +1313,7 @@ describe("the type switcher", () => {
 		);
 	});
 
-	test("Show advanced types reveals the types behind Advanced fields", async () => {
+	test("Show advanced types in the switcher reveals the same types as the list", async () => {
 		// Arrange
 		await open();
 		await userEvent.click(screen.getByRole("button", { name: /^Generators/ }));

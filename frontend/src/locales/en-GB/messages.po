@@ -2301,10 +2301,6 @@ msgstr "adds rows to this {table} table"
 msgid "Advanced"
 msgstr "Advanced"
 
-#: src/features/components/type-list.tsx
-msgid "Advanced fields"
-msgstr "Advanced fields"
-
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -4856,9 +4852,6 @@ msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
 
 #: src/features/components/type-list.tsx
-msgid "Hide advanced fields"
-msgstr "Hide advanced fields"
-
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
 msgstr "Hide advanced types"
@@ -7506,6 +7499,7 @@ msgstr "Show {name}"
 msgid "Show {name} (required)"
 msgstr "Show {name} (required)"
 
+#: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Show advanced types"
 msgstr "Show advanced types"
