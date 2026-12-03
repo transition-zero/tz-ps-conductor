@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import json
+import shutil
 import weakref
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import ExitStack
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import duckdb
 import pytest
 import yaml
+from dbos import DBOS, WorkflowStatusString
 from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
+from tz_ps_datawarehouse.config import DEFAULT_ROOT_PATH
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import (
@@ -43,7 +48,7 @@ from tests.steps.api_client import (
     PROJECT,
     URL_TOKENS,
     add_components,
-    build_client_on,
+    build_client,
     create_network,
     create_project,
     network_url,
@@ -51,14 +56,22 @@ from tests.steps.api_client import (
     poll_until_terminal,
     post,
     put,
+    use_storage,
 )
+from tests.support.waits import wait_until
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
-from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
+from tz_ps_conductor.dependencies import (
+    clear_dependencies,
+    get_evaluation_lock,
+    get_warehouse,
+    start_runner,
+)
 from tz_ps_conductor.errors import InvalidValueQueryError
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
 )
+_ROOT_FOLDER = Path(DEFAULT_ROOT_PATH).name
 _SNAPSHOTS = ("s0", "s1", "s2", "s3")
 _WEIGHTS = [1.0, 2.0, 3.0, 2.0]
 _THREE_NODE_WEIGHTS = [1.0, 3.0, 2.0]
@@ -76,12 +89,73 @@ _DIVIDED = "Generator.marginal_cost / Generator.p_max_pu"
 it refuses the formula unless a condition leaves those two cells out."""
 
 
+@dataclass
+class _SolvedTemplate:
+    root: Path | None = None
+    run_id: str = ""
+
+
+@pytest.fixture(scope="session")
+def solved_template() -> _SolvedTemplate:
+    return _SolvedTemplate()
+
+
 @pytest.fixture
 def client(
-    monkeypatch: pytest.MonkeyPatch, default_storage: dict[str, object]
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    default_storage: dict[str, object],
 ) -> Iterator[TestClient]:
+    # The root must be seeded before the app opens it, and a test names `client` before
+    # `solved`, so `solved` cannot seed it itself.
+    is_seeded = (
+        "solved" in request.fixturenames and request.getfixturevalue("seeded_run_id") is not None
+    )
+    use_storage(monkeypatch, default_storage)
+    if is_seeded:
+        _start_runner_without_backfills()
     with ExitStack() as stack:
-        yield build_client_on(stack, monkeypatch, default_storage)
+        yield build_client(stack)
+
+
+@pytest.fixture
+def seeded_run_id(
+    isolated_home: Path,
+    default_storage: dict[str, object],
+    solved_template: _SolvedTemplate,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> str | None:
+    """A copy of one solve per test process, since a solve takes about 40 seconds on a
+    Windows runner. None on PostgreSQL, whose database a copied folder does not carry."""
+    if default_storage:
+        return None
+    if solved_template.root is None:
+        template_home = tmp_path_factory.mktemp("solved-template")
+        with pytest.MonkeyPatch.context() as template_patch:
+            template_patch.setenv("HOME", str(template_home))
+            template_patch.setenv("USERPROFILE", str(template_home))
+            clear_dependencies()
+            _start_runner_without_backfills()
+            with ExitStack() as stack:
+                solved_template.run_id = _build_solved(build_client(stack))
+                # A workflow still pending in the copied system database would run again
+                # in every copy.
+                wait_until(_has_no_unfinished_workflow, "the template's workflows to end")
+            clear_dependencies()
+        solved_template.root = template_home / _ROOT_FOLDER
+    shutil.copytree(solved_template.root, isolated_home / _ROOT_FOLDER)
+    return solved_template.run_id
+
+
+def _start_runner_without_backfills() -> None:
+    # A fresh solve holds every measure and figure, so the start-up's backfills would only
+    # read the warehouse to find that, which takes minutes on a loaded Windows runner.
+    start_runner(submits_the_backfills=False)
+
+
+def _has_no_unfinished_workflow() -> bool:
+    unfinished = [WorkflowStatusString.PENDING.value, WorkflowStatusString.ENQUEUED.value]
+    return not DBOS.list_workflows(status=unfinished, load_input=False, load_output=False)
 
 
 @pytest.fixture
@@ -111,9 +185,13 @@ def inputs(client: TestClient) -> TestClient:
 
 
 @pytest.fixture
-def solved(client: TestClient) -> str:
+def solved(client: TestClient, seeded_run_id: str | None) -> str:
     """The three-node network solved on snapshots of unequal weight, with no carrier on
     sa_gas; answers the run id."""
+    return seeded_run_id or _build_solved(client)
+
+
+def _build_solved(client: TestClient) -> str:
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
     bodies: list[dict[str, Any]] = []

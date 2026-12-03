@@ -59,6 +59,7 @@ from tz_ps_conductor.dependencies import (
     get_runner,
     get_warehouse,
     start_root_lock,
+    start_runner,
     stop_persistence,
     stop_runner,
 )
@@ -526,6 +527,12 @@ class TestGetRunner:
 
     def test_stop_runner_is_harmless_before_anything_is_built(self) -> None:
         stop_runner()
+
+    def test_a_runner_started_without_the_backfills_queues_no_workflow(self) -> None:
+        runner = start_runner(submits_the_backfills=False)
+
+        assert get_runner() is runner
+        assert DBOS.list_workflows(load_input=False, load_output=False) == []
 
     def test_start_up_deletes_left_solver_logs_before_the_durable_runtime_launches(
         self, monkeypatch: pytest.MonkeyPatch
