@@ -11,7 +11,13 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 from tz_ps_http.app import build_app
-from tz_ps_http.mcp import IMPORT_FOLDER_NAME, ImportFolderOverlapsStagingError, McpSettings
+from tz_ps_http.mcp import (
+    EXPORT_FOLDER_NAME,
+    IMPORT_FOLDER_NAME,
+    ExportFolderOverlapsError,
+    ImportFolderOverlapsStagingError,
+    McpSettings,
+)
 from tz_ps_http.mcp import server as mcp_server
 from tz_ps_models import Framework
 from tz_ps_testing.paths import BACKEND
@@ -36,7 +42,7 @@ _INITIALIZE = {
 }
 _ACCEPT = "application/json, text/event-stream"
 _LOOPBACK = "http://127.0.0.1:8080"
-_SETTINGS = McpSettings(import_folder=Path("mcp-imports"))
+_SETTINGS = McpSettings(import_folder=Path("mcp-imports"), export_folder=Path("mcp-exports"))
 # By import, because the package's own ``app`` attribute is the FastAPI app, not this module.
 _APP_MODULE = importlib.import_module("tz_ps_http.app")
 
@@ -87,7 +93,7 @@ def test_an_import_an_mcp_tool_submits_names_the_request_that_wrote_it(
     discover_frameworks()
     monkeypatch.setattr(mcp_server, "get_import_executor", _HeldImports)
     shutil.copyfile(BACKEND / "tests" / "fixtures" / "example_3.nc", tmp_path / "baseline.nc")
-    settings = McpSettings(import_folder=tmp_path)
+    settings = McpSettings(import_folder=tmp_path, export_folder=tmp_path / "exports")
     with TestClient(build_app(mcp=settings), base_url=_LOOPBACK) as client:
         _call_tool(client, "create_project", {"name": "iberia"})
 
@@ -203,7 +209,7 @@ def test_serving_mcp_reads_its_folder_from_the_config(
         build_app(serves_mcp=True)
 
     # Assert
-    assert seen[-1] == McpSettings(import_folder=named)
+    assert seen[-1] == McpSettings(import_folder=named, export_folder=root / EXPORT_FOLDER_NAME)
 
     # Act
     use({"storage": {"root_path": str(root)}})
@@ -211,7 +217,35 @@ def test_serving_mcp_reads_its_folder_from_the_config(
         build_app(serves_mcp=True)
 
     # Assert
-    assert seen[-1] == McpSettings(import_folder=root / IMPORT_FOLDER_NAME)
+    assert seen[-1] == McpSettings(
+        import_folder=root / IMPORT_FOLDER_NAME, export_folder=root / EXPORT_FOLDER_NAME
+    )
+
+
+def test_serving_mcp_reads_its_response_cap_from_the_config(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    seen: list[McpSettings] = []
+
+    def capture(settings: McpSettings) -> None:
+        seen.append(settings)
+        raise RuntimeError("stop")
+
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", capture)
+    document = {
+        "storage": {"root_path": str(tmp_path / "root")},
+        "mcp": {"max_response_bytes": 20_000},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert seen[-1].max_response_bytes == 20_000
 
 
 def test_serving_mcp_creates_the_default_import_folder_but_not_a_configured_one(
@@ -278,6 +312,73 @@ def test_a_default_import_folder_linked_to_the_staged_uploads_is_refused(
 
     # Assert
     assert str((root / "imports").resolve()) in str(refused.value)
+
+
+def test_serving_mcp_creates_the_default_export_folder_but_not_a_configured_one(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    named = tmp_path / "outbox"
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", _stop)
+
+    def serve(document: dict[str, object]) -> None:
+        monkeypatch.setenv(ENV_VAR, json.dumps(document))
+        clear_dependencies()
+        with pytest.raises(RuntimeError, match="stop"):
+            build_app(serves_mcp=True)
+
+    # Act
+    serve({"storage": {"root_path": str(root)}, "mcp": {"export_folder": str(named)}})
+    created_by_then = (root / EXPORT_FOLDER_NAME).exists()
+    serve({"storage": {"root_path": str(root)}})
+
+    # Assert
+    assert not named.exists()
+    assert not created_by_then
+    assert (root / EXPORT_FOLDER_NAME).is_dir()
+
+
+@pytest.mark.parametrize("folder", ["imports", "imports/out", IMPORT_FOLDER_NAME, "."])
+def test_an_export_folder_that_overlaps_a_folder_the_server_reads_is_refused(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, folder: str
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    document = {
+        "storage": {"root_path": str(root)},
+        "mcp": {"export_folder": str(root / folder)},
+    }
+    monkeypatch.setenv(ENV_VAR, json.dumps(document))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(ExportFolderOverlapsError) as refused:
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert "mcp.export_folder" in str(refused.value)
+
+
+def test_serving_mcp_removes_the_part_file_an_unfinished_export_left(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    root = tmp_path / "root"
+    exports = root / EXPORT_FOLDER_NAME / "aus"
+    exports.mkdir(parents=True)
+    (exports / "grid-v1-1.nc.part").write_bytes(b"half")
+    (exports / "grid-v1-0.nc").write_bytes(b"whole")
+    monkeypatch.setattr(_APP_MODULE, "build_mcp_app", _stop)
+    monkeypatch.setenv(ENV_VAR, json.dumps({"storage": {"root_path": str(root)}}))
+    clear_dependencies()
+
+    # Act
+    with pytest.raises(RuntimeError, match="stop"):
+        build_app(serves_mcp=True)
+
+    # Assert
+    assert [held.name for held in exports.iterdir()] == ["grid-v1-0.nc"]
 
 
 def test_a_loopback_request_without_a_port_is_accepted() -> None:

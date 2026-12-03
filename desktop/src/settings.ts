@@ -154,7 +154,7 @@ export function readSettings(
 
 /** What runs `tz-ps-conductor`, with the arguments that come before its subcommand:
  * `TZ_PS_CONDUCTOR_DESKTOP_BACKEND`, else the bundled Python, else the one on the PATH. */
-export function findBackendProgram(
+function findBackendProgram(
 	env: NodeJS.ProcessEnv,
 	installation: Pick<Installation, "resourcesPath" | "platform">,
 ): BackendCommand {

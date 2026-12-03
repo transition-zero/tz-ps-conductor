@@ -25,8 +25,6 @@ export default defineConfig({
 				"updates.spec.ts",
 				"preferences.spec.ts",
 				"product-tips.spec.ts",
-				"user-data.spec.ts",
-				"root-move.spec.ts",
 				"nsis-guid.spec.ts",
 				"gurobi.spec.ts",
 			],
