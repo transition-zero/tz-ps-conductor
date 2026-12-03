@@ -1461,6 +1461,32 @@ test("Save while a choice holding an output is set aside before a solve stores i
 	).toHaveAttribute("aria-checked", "true");
 });
 
+test("a view another tab saves while the menu is open can be deleted from it", async () => {
+	// Arrange
+	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
+	await open();
+	const menu = await openMenu();
+	otherTab({
+		"pypsa:generators": [
+			{ name: "Mine", columns: ["bus"] },
+			{ name: "Theirs", columns: ["carrier"] },
+		],
+	});
+	notifyOtherTab();
+
+	// Act
+	await userEvent.click(
+		await menu.findByRole("menuitem", { name: "Delete Theirs" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(stored()["pypsa:generators"]).toEqual([
+			{ name: "Mine", columns: ["bus"] },
+		]),
+	);
+});
+
 test("a saved view another tab deletes while the menu is open drops out of the open menu", async () => {
 	// Arrange
 	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });

@@ -109,7 +109,9 @@ async function pick(page: Page, view: RegExp) {
 
 async function fromRow(page: Page, item: string) {
 	const views = await menu(page);
-	await views.getByRole("menuitem", { name: item }).click();
+	const action = views.getByRole("menuitem", { name: item });
+	await action.locator("..").hover();
+	await action.click();
 }
 
 async function columns(page: Page) {

@@ -71,16 +71,20 @@ export function ViewPicker({
 	const name = matched && labelOf(matched[0] ?? "custom");
 	const title = name === undefined ? t`View` : t`View: ${name}`;
 	// The saved views as the open menu lists them, so Rename and Delete refuse a view
-	// another tab changes meanwhile rather than act on it in its new form.
+	// another tab changes meanwhile rather than act on it in its new form. A name the
+	// menu has not listed yet is new, so it acts on that view as it is.
 	const [listed, setListed] = useState(saved);
 	const item = (entry: ViewPickerEntry) => {
 		const { view, count, reason } = entry;
 		const label = labelOf(view);
 		// A saved view's name may hold a space, which would split the reference.
 		const described = `${id}-${entries.indexOf(entry)}`;
-		const own = isSaved(view)
-			? listed.find((each) => each.name === savedName(view))
-			: undefined;
+		const named = isSaved(view) ? savedName(view) : undefined;
+		const own =
+			named === undefined
+				? undefined
+				: (listed.find((each) => each.name === named) ??
+					saved.find((each) => each.name === named));
 		const choice =
 			count === undefined ? (
 				<DropdownMenuCheckboxItem

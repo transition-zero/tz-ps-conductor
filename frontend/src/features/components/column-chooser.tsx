@@ -313,7 +313,7 @@ export function ColumnChooser({
 							<MoveHorizontalIcon className="text-muted-foreground" />
 							{t`Reset column widths`}
 						</Button>
-						{views.disabled && (
+						{views.disabledReason !== undefined && (
 							<Button
 								variant="ghost"
 								size="default"
