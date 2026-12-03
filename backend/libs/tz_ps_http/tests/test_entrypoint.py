@@ -202,7 +202,10 @@ def test_root_keeps_the_default_config_files_other_settings(
         json.dumps({"mcp": {"enabled": True}, "http_server": {"port": 9123}}), encoding="utf-8"
     )
     monkeypatch.setattr(dependencies, "DEFAULT_CONFIG_DIRECTORY", str(tmp_path))
-    monkeypatch.delenv(ENV_VAR, raising=False)
+    # setenv first, so teardown removes the variable main sets; delenv of an absent
+    # variable records nothing to undo, and later tests would share this root.
+    monkeypatch.setenv(ENV_VAR, "{}")
+    monkeypatch.delenv(ENV_VAR)
     clear_dependencies()
     root = tmp_path / "checkout"
 
