@@ -159,11 +159,13 @@ class TestTheFilesThatHoldASeries:
         assert found == [build_group_file_name(group, 4, 0), build_group_file_name(group, 4, 1)]
 
     def test_the_count_comes_from_the_file_names(self) -> None:
-        names = [build_group_file_name(number, 3, 0) for number in range(3)]
+        """g2 lies in group 4 of 5 and in group 1 of 2, so a count of the files present
+        picks the other file."""
+        names = [build_group_file_name(4, 5, 0), build_group_file_name(1, 5, 0)]
 
-        found = list_group_files_holding(names, ["g1"])
+        found = list_group_files_holding(names, ["g2"])
 
-        assert found == [build_group_file_name(calculate_group("g1", 3), 3, 0)]
+        assert found == [build_group_file_name(4, 5, 0)]
 
     def test_a_partition_stored_before_this_layout_gives_every_file(self) -> None:
         names = ["data_0.parquet", "data_1.parquet"]

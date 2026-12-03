@@ -267,6 +267,9 @@ READ_GENERATOR = "Generator-3"
 ANSWERED_GENERATOR = "Generator-1"
 """In another group than ``READ_GENERATOR``."""
 
+_CHANGED_SEED = 100
+"""Past every generator's own seed, so a changed series matches no other."""
+
 MISPLACED_GENERATOR = "Generator-4"
 """The group after its own holds other generators, so a read that looks there opens a file
 and counts its rows."""
@@ -390,11 +393,19 @@ def test_an_aggregate_of_one_series_opens_no_file_of_another_group(
 
 
 def _write_a_second_version(warehouse: NetworkWarehouse) -> VersionId:
+    """Every series a test of the older version reads changes, so a read of the wrong
+    version answers other values."""
     parent = warehouse.get_version(KEY).version.version_id
+    changed = ["Generator-0", READ_GENERATOR, ANSWERED_GENERATOR, MISPLACED_GENERATOR]
     warehouse.write_series(
         KEY,
-        _build_change({SeriesIdentity("Generator", "Generator-0", ATTRIBUTE): _build_values(99)}),
-        "change another series",
+        _build_change(
+            {
+                SeriesIdentity("Generator", name, ATTRIBUTE): _build_values(_CHANGED_SEED + number)
+                for number, name in enumerate(changed)
+            }
+        ),
+        "change the series the tests read",
     )
     return parent
 

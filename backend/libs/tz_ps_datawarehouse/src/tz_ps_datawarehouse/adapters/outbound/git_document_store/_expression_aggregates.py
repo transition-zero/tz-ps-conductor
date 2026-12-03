@@ -176,7 +176,8 @@ def _build_parquet_select(
     pairs = {build_partition_pair(identity) for identity in wanted}
     return (
         "SELECT component_type, component_name, attribute, timestep_index, value "
-        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
+        "hive_types_autocast=false) "
         f"WHERE timestep_index IS NOT NULL AND ({_build_partition_filter(pairs)})"
     )
 

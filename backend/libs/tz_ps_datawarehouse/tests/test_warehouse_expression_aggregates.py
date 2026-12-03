@@ -30,6 +30,7 @@ from tz_ps_expressions import (
     parse_derived_value,
 )
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     ComponentType,
     DivisionByZeroError,
@@ -77,6 +78,9 @@ _CONSTANTS: dict[tuple[str, str], float] = {
     ("west", "p_set"): 7.0,
 }
 
+_TIMESTAMP_ATTRIBUTE = "epoch"
+"""DuckDB reads this folder name as a timestamp, unless told to keep it as text."""
+
 INFINITE_KEY = NetworkKey(project="acme", name="infinite")
 
 INFINITE_LOAD = "far"
@@ -109,6 +113,7 @@ class _AggregatingFramework(Framework):
                 parameter_types=(
                     _parameter_type("p_set", is_output=False),
                     _parameter_type("p_nom", is_output=False),
+                    _parameter_type(_TIMESTAMP_ATTRIBUTE, is_output=False),
                 ),
             ),
         )
@@ -141,7 +146,7 @@ class _Facts:
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         if component_type != "Load":
             return None
-        if attribute == "p_set":
+        if attribute in ("p_set", _TIMESTAMP_ATTRIBUTE):
             return AttributeFacts(AttributeKind.INPUT, True)
         if attribute == "p_nom":
             return AttributeFacts(AttributeKind.INPUT, False)
@@ -437,8 +442,8 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     is_in_the_group_of: Callable[[str, str], bool],
     request: pytest.FixtureRequest,
 ) -> None:
-    if not (writes_json_records and keeps_every_version):
-        pytest.skip("only the git backend extracts a version's files")
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
     extracted = request.getfixturevalue("extracted")
 
     answer = split_stored.read_expression_aggregate(
@@ -446,6 +451,9 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     )
 
     assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+    if not keeps_every_version:
+        assert extracted == []
+        return
     assert extracted
     assert all(is_in_the_group_of(name, "north") for name in extracted)
 
@@ -480,3 +488,23 @@ def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(
     )
 
     assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
+
+
+def test_a_formula_over_an_attribute_whose_name_reads_as_a_timestamp_reads_its_series(
+    networks: NetworkWarehouse, projects: ProjectWarehouse
+) -> None:
+    network = _build_network(LONG)
+    north = network.find_component(ComponentKey("north", "Load"))
+    assert north is not None
+    north.set_parameter(
+        Parameter(attribute=_TIMESTAMP_ATTRIBUTE, values=(2.0,) * LONG),
+        capable=frozenset({_TIMESTAMP_ATTRIBUTE}),
+    )
+    projects.create(ProjectModel(name=KEY.project))
+    networks.add(network, "create network")
+
+    answer = networks.read_expression_aggregate(
+        KEY, _build_plan(f"sum(Load.{_TIMESTAMP_ATTRIBUTE})", LONG, ("north",))
+    )
+
+    assert answer.value == pytest.approx(2.0 * LONG)
