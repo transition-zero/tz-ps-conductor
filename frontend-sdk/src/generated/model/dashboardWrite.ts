@@ -70,4 +70,6 @@ export interface DashboardWrite {
      * @maxItems 40
      */
   cards: Card[];
+  /** True when the dashboard shows a solve's results; a client hides it on a version with no solve. Left out, false on a create, and the stored value on a write. */
+  needs_results?: boolean;
 }

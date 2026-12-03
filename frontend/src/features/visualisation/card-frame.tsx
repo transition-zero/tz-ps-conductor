@@ -203,7 +203,13 @@ export function CardFrame({
 							fitHeight ? undefined : resize ? "absolute" : "size-full"
 						}
 						style={
-							resize && !fitHeight && laid ? { ...anchor, ...laid } : undefined
+							fitHeight
+								? undefined
+								: resize && laid
+									? { ...anchor, ...laid }
+									: // Off screen, the browser skips the card's style, layout and paint;
+										// a card as tall as its content is measured, so it is never skipped.
+										{ contentVisibility: "auto" }
 						}
 					>
 						{content}

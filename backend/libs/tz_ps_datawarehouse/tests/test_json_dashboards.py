@@ -22,7 +22,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 from tz_ps_models import Dashboard, NetworkKey, NetworkModel, ProjectModel
 
 _KEY = NetworkKey(project="acme", name="baseline")
-_SEED = (Dashboard(id="default", name="Overview", is_default=True, revision="first", cards=()),)
+_SEED = (
+    Dashboard(
+        id="default",
+        name="Overview",
+        is_default=True,
+        needs_results=False,
+        revision="first",
+        cards=(),
+    ),
+)
 
 
 @pytest.fixture(autouse=True)

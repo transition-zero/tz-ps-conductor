@@ -259,11 +259,22 @@ export function dashboardActions(
 
 		rename,
 
-		/** Adds a dashboard after the others; `at` then moves it to that place. */
-		async add(named: string, cards: readonly Card[], at?: number) {
+		/**
+		 * Adds a dashboard after the others; `at` then moves it to that place among them
+		 * all, shown or hidden.
+		 */
+		async add(
+			named: string,
+			cards: readonly Card[],
+			{
+				at,
+				needsResults = false,
+			}: { at?: number; needsResults?: boolean } = {},
+		) {
 			const created = await createNetworkDashboard(project, name, {
 				name: named,
 				cards: [...cards],
+				needs_results: needsResults,
 			});
 			serve((items) => [...items, created]);
 			if (at !== undefined && at < served().length - 1) {

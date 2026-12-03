@@ -4,11 +4,11 @@ from typing import Any
 
 from tz_ps_models import (
     BuiltIn,
-    Card,
     CardPreset,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    DefaultDashboard,
     Figure,
     Measure,
     NetworkModel,
@@ -24,7 +24,7 @@ from tz_ps_pypsa._constants import (
     FRAMEWORK_NAME,
     SNAPSHOT_WEIGHTING_NAMES,
 )
-from tz_ps_pypsa.cards import CARD_PRESETS, DEFAULT_CARDS
+from tz_ps_pypsa.cards import CARD_PRESETS, DEFAULT_DASHBOARDS
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
 from tz_ps_pypsa.figures import FIGURES
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
@@ -64,8 +64,8 @@ class PyPSAFramework(Framework):
         return CARD_PRESETS
 
     @property
-    def default_cards(self) -> tuple[Card, ...]:
-        return DEFAULT_CARDS
+    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
+        return DEFAULT_DASHBOARDS
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:

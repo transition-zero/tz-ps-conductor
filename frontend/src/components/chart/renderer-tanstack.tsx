@@ -149,8 +149,12 @@ export function ChartPanel({
 	const sliceEntry = slice && entries[slice.entry];
 	const readoutRef = useRef<HTMLDivElement>(null);
 	const [readoutHeight, setReadoutHeight] = useState(0);
+	const horizontal = type === "bar" && positions.kind === "groups";
+	// Only a horizontal bar chart places its readout by its height; a read elsewhere
+	// would lay out the page on every pointer move.
 	useLayoutEffect(() => {
-		setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
+		if (horizontal)
+			setReadoutHeight(readoutRef.current?.getBoundingClientRect().height ?? 0);
 	});
 	// Called on a change, or once when onPlot arrives, so an inline onPlot that sets
 	// state cannot loop.
@@ -176,7 +180,6 @@ export function ChartPanel({
 			onPlot(plot.current);
 		}
 	}, [scene, onPlot]);
-	const horizontal = type === "bar" && positions.kind === "groups";
 	const axis = horizontal ? "y" : "x";
 
 	useEffect(

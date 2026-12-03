@@ -139,11 +139,14 @@ export const getListNetworkDashboardsUrl = (project: string,
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export const listNetworkDashboards = async (project: string,
@@ -197,11 +200,14 @@ export type ListNetworkDashboardsQueryError = ErrorType<Error>
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -219,11 +225,14 @@ export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listN
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -241,11 +250,14 @@ export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listN
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -257,11 +269,14 @@ export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listN
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboards<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -309,11 +324,14 @@ export type ListNetworkDashboardsSuspenseQueryError = ErrorType<Error>
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -325,11 +343,14 @@ export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<type
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -341,11 +362,14 @@ export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<type
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -357,11 +381,14 @@ export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<type
  * The network's dashboards in tab order, each whole. A dashboard belongs to the
  * network and to none of its versions.
  *
- * A network that has saved none answers one dashboard, named `Overview`, with
- * the id `default`, `is_default: true` and its framework's default cards. It is
- * built on each read, so it follows a later change to that default, and the
- * read writes nothing. The network's first write of any kind stores it as an
- * ordinary dashboard that keeps the id `default`, with the write applied.
+ * A network that has saved none answers its framework's default dashboards,
+ * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+ * `default`), the charts of the network's inputs, then `Results` (id
+ * `results`, `needs_results: true`), the run's figures and every chart that
+ * needs a solve. They are built on each read, so they follow a later change to
+ * that default, and the read writes nothing. The network's first write of any
+ * kind stores them as ordinary dashboards that keep their ids, with the write
+ * applied.
  * @summary List a network's dashboards.
  */
 export function useListNetworkDashboardsSuspense<TData = Awaited<ReturnType<typeof listNetworkDashboards>>, TError = ErrorType<Error>>(
@@ -734,8 +761,9 @@ export const getWriteNetworkDashboardUrl = (project: string,
 }
 
 /**
- * Saves the name and the cards sent in place of the dashboard's own. Saves no
- * version of the network and leaves its results alone.
+ * Saves the name and the cards sent in place of the dashboard's own, and
+ * `needs_results` when it is sent. Saves no version of the network and leaves
+ * its results alone.
  *
  * The dashboard's `is_default` turns false on the first write that changes its
  * cards, and stays false until its default is restored.
@@ -794,8 +822,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkDashboardMutationVariables = {project: string;name: string;dashboard: string;data: DashboardWrite}
 
     /**
- * Saves the name and the cards sent in place of the dashboard's own. Saves no
- * version of the network and leaves its results alone.
+ * Saves the name and the cards sent in place of the dashboard's own, and
+ * `needs_results` when it is sent. Saves no version of the network and leaves
+ * its results alone.
  *
  * The dashboard's `is_default` turns false on the first write that changes its
  * cards, and stays false until its default is restored.
@@ -898,7 +927,9 @@ export const useDeleteNetworkDashboard = <TError = ErrorType<Error>,
 
 /**
  * Replaces the dashboard's cards with those of its framework's current default
- * and sets `is_default` to true. The dashboard keeps its name and its place.
+ * whose `needs_results` matches the dashboard's (Results for a dashboard that
+ * needs results, Overview for any other), and sets `is_default` to true. The
+ * dashboard keeps its name, its `needs_results` and its place.
  * @summary Put the framework's default cards back on a dashboard.
  */
 export const restoreDefaultNetworkDashboard = async (project: string,
@@ -954,7 +985,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     /**
  * Replaces the dashboard's cards with those of its framework's current default
- * and sets `is_default` to true. The dashboard keeps its name and its place.
+ * whose `needs_results` matches the dashboard's (Results for a dashboard that
+ * needs results, Overview for any other), and sets `is_default` to true. The
+ * dashboard keeps its name, its `needs_results` and its place.
  * @summary Put the framework's default cards back on a dashboard.
  */
 export const useRestoreDefaultNetworkDashboard = <TError = ErrorType<Error>,

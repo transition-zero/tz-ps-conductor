@@ -57,8 +57,10 @@ import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
 import {
+	ALL_ON_ONE,
 	DEFAULT_CARDS,
 	dashboardsServer,
+	INPUT_CARDS,
 	OBJECTIVE_CARD,
 	presetCard,
 } from "@/test/dashboards";
@@ -101,9 +103,6 @@ let answerCap = Number.POSITIVE_INFINITY;
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 // The default's charts that read results, first in its list, each kept in its place on
 // an unsolved version.
-const INPUT_CARDS = DEFAULT_CARDS.filter(
-	(card) => card.kind === "chart" && !card.result,
-);
 const RESULT_TITLES = [
 	"Dispatch over time by carrier",
 	"Generation share by carrier",
@@ -413,7 +412,7 @@ function card(title: string | RegExp) {
 
 beforeEach(() => {
 	answerCap = Number.POSITIVE_INFINITY;
-	dashboards = dashboardsServer();
+	dashboards = dashboardsServer(ALL_ON_ONE);
 	server.use(...dashboards.handlers);
 	current = getGetNetworkResponseMock({
 		project: "gb",
@@ -3335,6 +3334,25 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 			screen.getByRole("button", { name: "Marginal cost by carrier actions" }),
 		).toHaveFocus(),
 	);
+});
+
+test("a card's content is skipped off screen, and its handles and ring stay outside what is skipped", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const chart = await card("Installed capacity by carrier");
+
+	// Assert
+	const skipped = chart.closest<HTMLElement>(
+		'[style*="content-visibility: auto"]',
+	);
+	expect(skipped).not.toBeNull();
+	const slot = frameOf(chart) as HTMLElement;
+	expect(slot.contains(skipped)).toBe(true);
+	for (const handle of slot.querySelectorAll("[data-resize]"))
+		expect(skipped?.contains(handle)).toBe(false);
 });
 
 test("a card is drawn at its own width only where the grid is wide enough, and keeps it", async () => {

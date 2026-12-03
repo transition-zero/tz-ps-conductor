@@ -36,6 +36,9 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs";
 import { toast } from "@/ui/toast";
 
+// The dashboards a network starts with, each of which Restore default puts back.
+const DEFAULT_IDS = ["default", "results"];
+
 // A press that moves this far drags the tab; a shorter one is a click that opens it.
 const DRAG_DISTANCE = 5;
 // The room the open tab leaves at its end for its menu, in pixels.
@@ -69,7 +72,10 @@ export interface DashboardTabsProps {
 	project: string;
 	name: string;
 	version?: string;
+	/** Every dashboard, those hidden included. */
 	dashboards: readonly Dashboard[];
+	/** Whether the version holds a solve's results; with none, those that show results are hidden. */
+	solved: boolean;
 	/** The id of the dashboard shown. */
 	active: string | undefined;
 	actions: ReturnType<typeof dashboardActions>;
@@ -81,7 +87,8 @@ export function DashboardTabs({
 	project,
 	name,
 	version,
-	dashboards,
+	dashboards: all,
+	solved,
 	active,
 	actions,
 	state,
@@ -93,8 +100,18 @@ export function DashboardTabs({
 	const [dragged, setDragged] = useState<{ id: string; at: number }>();
 	const list = useRef<HTMLDivElement>(null);
 	const [overflows, setOverflows] = useState(false);
+	const dashboards = all.filter(
+		({ needs_results }) => solved || !needs_results,
+	);
 	const ids = dashboards.map(({ id }) => id);
-	const names = dashboards.map((each) => each.name);
+	const names = all.map((each) => each.name);
+	// A reorder moves the tabs shown, and leaves a hidden one where it was.
+	const reorder = (order: readonly string[]) => {
+		let at = 0;
+		return actions.reorder(
+			all.map(({ id }) => (ids.includes(id) ? (order[at++] ?? id) : id)),
+		);
+	};
 	const shown = dashboards.find(({ id }) => id === active);
 
 	useLayoutEffect(() => {
@@ -196,6 +213,7 @@ export function DashboardTabs({
 			const created = await actions.add(
 				copyName(dashboard.name, names),
 				dashboard.cards,
+				{ needsResults: dashboard.needs_results },
 			);
 			await open(created.id);
 		} catch (error) {
@@ -206,11 +224,12 @@ export function DashboardTabs({
 		const from = ids.indexOf(id);
 		const order = ids.filter((each) => each !== id);
 		order.splice(from + by, 0, id);
-		actions.reorder(order).catch(failed(t`The dashboards were not reordered`));
+		reorder(order).catch(failed(t`The dashboards were not reordered`));
 	};
 	const remove = async (dashboard: Dashboard) => {
-		const at = ids.indexOf(dashboard.id);
-		const beside = dashboards[at - 1] ?? dashboards[at + 1];
+		const shownAt = ids.indexOf(dashboard.id);
+		const beside = dashboards[shownAt - 1] ?? dashboards[shownAt + 1];
+		const at = all.indexOf(dashboard);
 		if (beside === undefined) return;
 		try {
 			if (dashboard.id === active) await open(beside.id);
@@ -227,7 +246,10 @@ export function DashboardTabs({
 				onClick: () => {
 					toast.close(toastId);
 					actions
-						.add(dashboard.name, dashboard.cards, at)
+						.add(dashboard.name, dashboard.cards, {
+							at,
+							needsResults: dashboard.needs_results,
+						})
 						.then((restored) => open(restored.id))
 						.catch(failed(t`The dashboard was not brought back`));
 				},
@@ -312,9 +334,7 @@ export function DashboardTabs({
 					if (source.initialIndex === source.index) return;
 					const order = ids.filter((id) => id !== source.id);
 					order.splice(source.index, 0, String(source.id));
-					actions
-						.reorder(order)
-						.catch(failed(t`The dashboards were not reordered`));
+					reorder(order).catch(failed(t`The dashboards were not reordered`));
 				}}
 			>
 				<Tabs
@@ -361,7 +381,7 @@ export function DashboardTabs({
 								at < dashboards.length - 1 ? () => move(shown.id, 1) : undefined
 							}
 							onRestore={
-								shown.id === "default" && !shown.is_default
+								DEFAULT_IDS.includes(shown.id) && !shown.is_default
 									? () =>
 											actions
 												.restoreDefault(shown.id)

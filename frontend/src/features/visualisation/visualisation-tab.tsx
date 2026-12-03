@@ -204,19 +204,33 @@ function VisualisationTabDashboards({
 	const { t } = useLingui();
 	const navigate = useNavigate();
 	const { project, name } = network;
-	const { dashboards, error, refetch, actions, conflicts, saving, unsaved } =
-		useDashboards(project, name);
+	const {
+		dashboards: all,
+		error,
+		refetch,
+		actions,
+		conflicts,
+		saving,
+		unsaved,
+	} = useDashboards(project, name);
+	// A version with no solve hides the dashboards that show results.
+	const solved = network.results_run_id != null;
+	const dashboards = all?.filter(
+		({ needs_results }) => solved || !needs_results,
+	);
 	const shown = dashboards?.find(({ id }) => id === dashboard);
 	const first = dashboards?.[0]?.id;
-	// A dashboard deleted elsewhere, or the dashboards read after the tab opened without one.
+	const hidden = all?.some(({ id }) => id === dashboard) ?? false;
+	// A dashboard deleted elsewhere or hidden on this version, or the dashboards read after
+	// the tab opened without one.
 	useEffect(() => {
 		if (first === undefined || shown !== undefined) return;
-		if (dashboard !== undefined) sayGone();
+		if (dashboard !== undefined && !hidden) sayGone();
 		void navigate({
 			...dashboardLink(project, name, version ?? null, first),
 			replace: true,
 		});
-	}, [first, shown, dashboard, navigate, project, name, version]);
+	}, [first, shown, dashboard, hidden, navigate, project, name, version]);
 	if (dashboards === undefined || shown === undefined)
 		return (
 			<>
@@ -282,7 +296,8 @@ function VisualisationTabDashboards({
 				project={project}
 				name={name}
 				version={version}
-				dashboards={dashboards}
+				dashboards={all ?? []}
+				solved={solved}
 				active={shown.id}
 				actions={actions}
 				state={saving ? "saving" : unsaved ? "unsaved" : "saved"}

@@ -25,6 +25,7 @@ from tz_ps_models import (
     RunFactSource,
     TableCard,
     TableCardContent,
+    TableRowCondition,
     TableSort,
     TextCard,
     TextCardContent,
@@ -162,6 +163,7 @@ def _table_card() -> dict[str, Any]:
             "match": "any",
             "conditions": [{"key": "carrier", "operator": "in", "values": ["gas", None]}],
         },
+        "row_filter": [],
     }
 
 
@@ -186,33 +188,48 @@ def _chart_card() -> dict[str, Any]:
     }
 
 
-def _add(client: TestClient, name: str, cards: list[dict[str, Any]] | None = None) -> Response:
-    return post(client, _dashboards_url(), {"name": name, "cards": cards or []})
+def _add(
+    client: TestClient,
+    name: str,
+    cards: list[dict[str, Any]] | None = None,
+    **fields: Any,
+) -> Response:
+    return post(client, _dashboards_url(), {"name": name, "cards": cards or [], **fields})
 
 
-def _default_cards() -> list[dict[str, Any]]:
-    return [card.model_dump(mode="json") for card in PyPSAFramework().default_cards]
+def _default_cards(dashboard_id: str = "default") -> list[dict[str, Any]]:
+    default = next(held for held in PyPSAFramework().default_dashboards if held.id == dashboard_id)
+    return [card.model_dump(mode="json") for card in default.cards]
 
 
-def test_a_network_that_has_saved_none_answers_its_frameworks_default_and_writes_nothing(
+_DEFAULTS = [("default", "Overview", True, False), ("results", "Results", True, True)]
+
+
+def _describe(listed: list[dict[str, Any]]) -> list[tuple[str, str, bool, bool]]:
+    return [
+        (held["id"], held["name"], held["is_default"], held["needs_results"]) for held in listed
+    ]
+
+
+def test_a_network_that_has_saved_none_answers_its_frameworks_defaults_and_writes_nothing(
     network: TestClient,
 ) -> None:
     # Act
     listed = _list(network)
-    one = get(network, _dashboard_url("default"))
+    one = get(network, _dashboard_url("results"))
 
     # Assert
-    assert [(held["id"], held["name"], held["is_default"]) for held in listed] == [
-        ("default", "Overview", True)
-    ]
-    assert listed[0]["cards"] == _default_cards()
-    assert one.json() == listed[0]
-    assert one.headers["ETag"] == f'"{listed[0]["revision"]}"'
+    assert _describe(listed) == _DEFAULTS
+    assert [held["cards"] for held in listed] == [_default_cards(), _default_cards("results")]
+    assert one.json() == listed[1]
+    assert one.headers["ETag"] == f'"{listed[1]["revision"]}"'
     assert get_warehouse().dashboards.find(_KEY) is None
 
 
 @pytest.mark.calliope
-def test_a_calliope_network_starts_with_objective_and_solve_time(client: TestClient) -> None:
+def test_a_calliope_network_starts_with_an_empty_overview_then_its_run_facts(
+    client: TestClient,
+) -> None:
     # Arrange
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, framework="calliope"))
@@ -221,8 +238,9 @@ def test_a_calliope_network_starts_with_objective_and_solve_time(client: TestCli
     listed = _list(client)
 
     # Assert
-    assert [(held["id"], held["is_default"]) for held in listed] == [("default", True)]
-    assert [(card["label"], card["source"]) for card in listed[0]["cards"]] == [
+    assert _describe(listed) == _DEFAULTS
+    assert listed[0]["cards"] == []
+    assert [(card["label"], card["source"]) for card in listed[1]["cards"]] == [
         ("Objective", {"kind": "run_fact", "name": "objective"}),
         ("Solve time", {"kind": "run_fact", "name": "solve_seconds"}),
     ]
@@ -250,7 +268,7 @@ def test_a_saved_dashboard_reads_back_and_leaves_the_networks_version_and_result
     assert read.json() == written.json()
     assert read.headers["ETag"] == written.headers["ETag"] == f'"{read.json()["revision"]}"'
     assert (read.json()["name"], read.json()["cards"]) == ("Costs", cards)
-    assert _list(client) == [read.json()]
+    assert _list(client)[0] == read.json()
     after = get(client, network_url()).json()
     assert before["results_run_id"] == run_id
     assert (after["version_id"], after["results_run_id"]) == (
@@ -271,13 +289,13 @@ def test_the_first_write_keeps_the_default_as_an_ordinary_dashboard(network: Tes
     assert created.json()["id"] != "default"
     assert (created.json()["is_default"], created.json()["cards"]) == (False, [_text_card()])
     listed = _list(network)
-    assert [(held["id"], held["is_default"]) for held in listed] == [
-        ("default", True),
-        (created.json()["id"], False),
+    assert _describe(listed) == [*_DEFAULTS, (created.json()["id"], "Costs", False, False)]
+    assert [held["cards"] for held in listed[:2]] == [
+        _default_cards(),
+        _default_cards("results"),
     ]
-    assert listed[0]["cards"] == _default_cards()
     assert delete(network, _dashboard_url("default")).status_code == 204
-    assert [held["id"] for held in _list(network)] == [created.json()["id"]]
+    assert [held["id"] for held in _list(network)] == ["results", created.json()["id"]]
 
 
 def test_a_save_that_names_a_stale_revision_is_refused(network: TestClient) -> None:
@@ -318,7 +336,7 @@ def test_a_delete_that_names_a_stale_revision_is_refused(network: TestClient) ->
 
     # Assert
     _assert_problem(stale, 412, "precondition-failed")
-    assert len(_list(network)) == 2
+    assert len(_list(network)) == 3
 
 
 def test_a_save_without_if_match_is_unconditional(network: TestClient) -> None:
@@ -347,7 +365,7 @@ def test_a_name_another_dashboard_holds_ignoring_case_is_refused(
     # Assert
     _assert_problem(added, 409, "dashboard-exists")
     _assert_problem(renamed, 409, "dashboard-exists")
-    assert [held["name"] for held in _list(network)] == ["Overview", "Costs"]
+    assert [held["name"] for held in _list(network)] == ["Overview", "Results", "Costs"]
 
 
 def test_a_dashboard_may_keep_its_own_name_in_another_case(network: TestClient) -> None:
@@ -358,9 +376,9 @@ def test_a_dashboard_may_keep_its_own_name_in_another_case(network: TestClient) 
     assert renamed.status_code == 200, renamed.text
 
 
-def test_a_thirteenth_dashboard_is_refused(network: TestClient) -> None:
+def test_a_thirteenth_dashboard_is_refused_counting_both_defaults(network: TestClient) -> None:
     # Arrange
-    for index in range(11):
+    for index in range(10):
         _expect_ok(_add(network, f"Dashboard {index}"))
 
     # Act
@@ -372,15 +390,15 @@ def test_a_thirteenth_dashboard_is_refused(network: TestClient) -> None:
 
 
 def test_the_only_dashboard_cannot_be_deleted(network: TestClient) -> None:
+    # Arrange
+    _expect_ok(delete(network, _dashboard_url("results")))
+
     # Act
-    before_any_write = delete(network, _dashboard_url("default"))
-    put(network, _dashboard_url("default"), {"name": "Costs", "cards": []})
-    after_a_write = delete(network, _dashboard_url("default"))
+    last = delete(network, _dashboard_url("default"))
 
     # Assert
-    _assert_problem(before_any_write, 422, "last-dashboard")
-    _assert_problem(after_a_write, 422, "last-dashboard")
-    assert [held["name"] for held in _list(network)] == ["Costs"]
+    _assert_problem(last, 422, "last-dashboard")
+    assert [held["name"] for held in _list(network)] == ["Overview"]
 
 
 def test_a_dashboard_the_network_does_not_hold_is_not_found(network: TestClient) -> None:
@@ -416,18 +434,24 @@ def test_a_reorder_answers_the_dashboards_in_the_order_sent(network: TestClient)
     prices = _add(network, "Prices").json()["id"]
 
     # Act
-    reordered = post(network, f"{_dashboards_url()}:reorder", {"ids": [prices, "default", costs]})
+    order = [prices, "results", "default", costs]
+    reordered = post(network, f"{_dashboards_url()}:reorder", {"ids": order})
 
     # Assert
     assert reordered.status_code == 200, reordered.text
     _validate(reordered.json(), "DashboardPage")
-    assert [held["id"] for held in reordered.json()["items"]] == [prices, "default", costs]
+    assert [held["id"] for held in reordered.json()["items"]] == order
     assert _list(network) == reordered.json()["items"]
 
 
 @pytest.mark.parametrize(
     "ids",
-    [["default"], ["default", "{costs}", "{costs}"], ["default", "{costs}", "absent"], []],
+    [
+        ["default", "results"],
+        ["default", "results", "{costs}", "{costs}"],
+        ["default", "results", "{costs}", "absent"],
+        [],
+    ],
     ids=["one-left-out", "one-twice", "one-unknown", "none"],
 )
 def test_a_reorder_that_does_not_name_every_dashboard_once_is_refused(
@@ -446,14 +470,18 @@ def test_a_reorder_that_does_not_name_every_dashboard_once_is_refused(
     # Assert
     problem = _assert_problem(refused, 422, "validation-failed")
     assert [error["location"] for error in problem["errors"]] == ["body.ids"]
-    assert [held["id"] for held in _list(network)] == ["default", costs]
+    assert [held["id"] for held in _list(network)] == ["default", "results", costs]
 
 
 def test_a_reorder_leaves_the_revision_of_each_dashboard_valid(network: TestClient) -> None:
     # Arrange
     created = _add(network, "Costs")
     _expect_ok(
-        post(network, f"{_dashboards_url()}:reorder", {"ids": [created.json()["id"], "default"]})
+        post(
+            network,
+            f"{_dashboards_url()}:reorder",
+            {"ids": [created.json()["id"], "results", "default"]},
+        )
     )
 
     # Act
@@ -478,24 +506,97 @@ def test_a_dashboard_stays_the_default_until_its_cards_change(network: TestClien
     assert put_back.json()["is_default"] is False
 
 
-def test_restoring_the_default_puts_back_the_frameworks_cards(network: TestClient) -> None:
+def test_restoring_the_default_puts_back_the_cards_of_the_default_that_matches(
+    network: TestClient,
+) -> None:
     # Arrange
     put(network, _dashboard_url("default"), {"name": "Home", "cards": [_text_card()]})
-    created = _add(network, "Costs", [_text_card()]).json()["id"]
+    put(network, _dashboard_url("results"), {"name": "Run", "cards": [_text_card()]})
+    costs = _add(network, "Costs", [_text_card()]).json()["id"]
+    prices = _add(network, "Prices", [_text_card()], needs_results=True).json()["id"]
 
     # Act
-    restored = post(network, f"{_dashboard_url('default')}:restore-default")
-    other = post(network, f"{_dashboard_url(created)}:restore-default")
+    restored = [
+        post(network, f"{_dashboard_url(dashboard_id)}:restore-default")
+        for dashboard_id in ("default", "results", costs, prices)
+    ]
 
     # Assert
-    assert restored.status_code == 200, restored.text
-    _validate(restored.json(), "Dashboard")
-    assert restored.headers["ETag"] == f'"{restored.json()["revision"]}"'
-    assert (restored.json()["name"], restored.json()["is_default"]) == ("Home", True)
-    assert restored.json()["cards"] == _default_cards()
-    assert (other.json()["name"], other.json()["is_default"]) == ("Costs", True)
-    assert other.json()["cards"] == _default_cards()
-    assert _list(network) == [restored.json(), other.json()]
+    for answer in restored:
+        assert answer.status_code == 200, answer.text
+        _validate(answer.json(), "Dashboard")
+        assert answer.headers["ETag"] == f'"{answer.json()["revision"]}"'
+    assert _describe([answer.json() for answer in restored]) == [
+        ("default", "Home", True, False),
+        ("results", "Run", True, True),
+        (costs, "Costs", True, False),
+        (prices, "Prices", True, True),
+    ]
+    assert [answer.json()["cards"] for answer in restored] == [
+        _default_cards(),
+        _default_cards("results"),
+        _default_cards(),
+        _default_cards("results"),
+    ]
+    assert _list(network) == [answer.json() for answer in restored]
+
+
+def test_needs_results_is_saved_as_sent_and_kept_by_a_write_that_leaves_it_out(
+    network: TestClient,
+) -> None:
+    # Act
+    created = _add(network, "Prices", needs_results=True)
+    kept = put(network, _dashboard_url(created.json()["id"]), {"name": "Spend", "cards": []})
+    results_kept = put(network, _dashboard_url("results"), {"name": "Run", "cards": []})
+    cleared = put(
+        network,
+        _dashboard_url(created.json()["id"]),
+        {"name": "Spend", "cards": [], "needs_results": False},
+    )
+    plain = _add(network, "Costs")
+
+    # Assert
+    assert created.status_code == 201, created.text
+    assert [
+        answer.json()["needs_results"] for answer in (created, kept, results_kept, cleared, plain)
+    ] == [True, True, True, False, False]
+    assert cleared.json()["revision"] != kept.json()["revision"]
+    assert [held["needs_results"] for held in _list(network)] == [False, True, False, False]
+
+
+def test_a_table_of_twenty_four_columns_and_its_row_filter_read_back_as_sent(
+    network: TestClient,
+) -> None:
+    # Arrange
+    columns = [{**_formula("Generator.p_nom"), "id": f"c{index}"} for index in range(24)]
+    row_filter = [
+        {"column": "c0", "operator": ">=", "values": ["100"]},
+        {"column": "c23", "operator": "not in", "values": [None]},
+        {"column": "a-column-the-table-lost", "operator": "<", "values": ["5"]},
+    ]
+    cards = [{**_table_card(), "columns": columns, "row_filter": row_filter}]
+
+    # Act
+    written = put(network, _dashboard_url("default"), {"name": "Costs", "cards": cards})
+
+    # Assert
+    assert written.status_code == 200, written.text
+    _validate(written.json(), "Dashboard")
+    assert get(network, _dashboard_url("default")).json()["cards"] == cards
+
+
+def test_a_table_sent_without_a_row_filter_reads_back_with_an_empty_one(
+    network: TestClient,
+) -> None:
+    # Arrange
+    sent = {key: held for key, held in _table_card().items() if key != "row_filter"}
+
+    # Act
+    written = put(network, _dashboard_url("default"), {"name": "Costs", "cards": [sent]})
+
+    # Assert
+    assert written.status_code == 200, written.text
+    assert get(network, _dashboard_url("default")).json()["cards"] == [_table_card()]
 
 
 def test_a_card_whose_formula_does_not_parse_is_saved_and_read_back(network: TestClient) -> None:
@@ -545,6 +646,24 @@ def test_a_table_card_sorted_by_its_rows_keeps_a_null_column(network: TestClient
         {"name": "Costs", "cards": [{**_text_card(), "rows": 25}]},
         {"name": "Costs", "cards": [{**_text_card(), "width": "half"}]},
         {"name": "Costs", "cards": [{**_table_card(), "columns": []}]},
+        {
+            "name": "Costs",
+            "cards": [
+                {
+                    **_table_card(),
+                    "columns": [{**_formula("1"), "id": f"c{index}"} for index in range(25)],
+                }
+            ],
+        },
+        {
+            "name": "Costs",
+            "cards": [
+                {
+                    **_table_card(),
+                    "row_filter": [{"column": "f1", "operator": "between", "values": ["1"]}],
+                }
+            ],
+        },
         {"name": "Costs", "cards": [{**_table_card(), "title": "x" * 81}]},
         {
             "name": "Costs",
@@ -561,6 +680,8 @@ def test_a_table_card_sorted_by_its_rows_keeps_a_null_column(network: TestClient
         "25-rows",
         "a-field-no-card-holds",
         "a-table-with-no-column",
+        "a-table-of-25-columns",
+        "a-row-condition-with-an-operator-no-filter-takes",
         "a-table-title-of-81-characters",
         "a-table-with-no-title",
         "an-id-set-by-the-client",
@@ -647,7 +768,7 @@ def test_a_deleted_network_takes_its_dashboards_with_it(client_on_each_kind: Tes
     # Assert
     _assert_problem(get(client, _dashboards_url()), 404, "network-not-found")
     _expect_ok(create_network(client))
-    assert [(held["id"], held["is_default"]) for held in _list(client)] == [("default", True)]
+    assert _describe(_list(client)) == _DEFAULTS
     assert get_warehouse().dashboards.find(_KEY) is None
 
 
@@ -675,9 +796,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     # Assert
     assert copied.status_code == 201, copied.text
     assert get_warehouse().dashboards.find(NetworkKey(project=PROJECT, name="copy")) is None
-    assert [(held["id"], held["is_default"]) for held in _list(network, "copy")] == [
-        ("default", True)
-    ]
+    assert _describe(_list(network, "copy")) == _DEFAULTS
 
 
 def test_pypsa_answers_its_nineteen_card_presets(client: TestClient) -> None:
@@ -731,7 +850,11 @@ def test_every_formula_of_the_pypsa_default_and_presets_passes_the_check(
     # Arrange
     for added in add_components(network, _ONE_OF_EACH_TYPE):
         _expect_ok(added)
-    cards = [*_default_cards(), *(preset["card"] for preset in _read_presets(network))]
+    cards = [
+        *_default_cards(),
+        *_default_cards("results"),
+        *(preset["card"] for preset in _read_presets(network)),
+    ]
     formulas = [
         card["value"] if card["kind"] == "chart" else card["source"].get("value") for card in cards
     ]
@@ -770,7 +893,7 @@ def test_the_dashboards_of_another_network_of_the_project_are_its_own(network: T
     listed = _list(network, "other")
 
     # Assert
-    assert [(held["name"], held["is_default"]) for held in listed] == [("Overview", True)]
+    assert _describe(listed) == _DEFAULTS
 
 
 def _find_enum(held: dict[str, Any], definitions: dict[str, Any]) -> list[Any] | None:
@@ -798,6 +921,7 @@ def _find_enum(held: dict[str, Any], definitions: dict[str, Any]) -> list[Any] |
         ("TextCardContent", TextCardContent),
         ("Formula", Formula),
         ("TableSort", TableSort),
+        ("TableRowCondition", TableRowCondition),
         ("RunFactSource", RunFactSource),
         ("FormulaSource", FormulaSource),
         ("CardPreset", CardPreset),

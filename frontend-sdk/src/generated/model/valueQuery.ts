@@ -75,9 +75,9 @@ export interface ValueQuery {
      */
   expression?: string;
   /**
-     * Two to six formulas, in place of `expression`, answered side by side as `columns` over one set of groups. Sending both is refused. `group_by` then holds one or two keys and never `time`, and `split_by_sign`, `limits` and `aggregate: count` are refused. `aggregate`, `over_time`, `filter` and `page_conditions` apply to every formula alike, and `time` to each formula that varies over time.
+     * Two to 24 formulas, in place of `expression`, answered side by side as `columns` over one set of groups. Sending both is refused. `group_by` then holds one or two keys and never `time`, and `split_by_sign`, `limits` and `aggregate: count` are refused. `aggregate`, `over_time`, `filter` and `page_conditions` apply to every formula alike, and `time` to each formula that varies over time.
      * @minItems 2
-     * @maxItems 6
+     * @maxItems 24
      * @nullable
      * @items.minLength 1
      */

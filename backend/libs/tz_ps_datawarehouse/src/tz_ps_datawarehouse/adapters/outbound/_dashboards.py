@@ -39,6 +39,12 @@ def serialize_dashboards(dashboards: Sequence[Dashboard]) -> dict[str, Any]:
 
 
 def parse_dashboards(document: Any) -> tuple[Dashboard, ...]:
-    """Raises pydantic's ValidationError for a document that holds no list of dashboards."""
+    """Raises pydantic's ValidationError for a document that holds no list of dashboards.
+    A dashboard stored before ``needs_results`` existed reads it as false."""
     held = document.get(_DASHBOARDS_KEY) if isinstance(document, dict) else None
+    if isinstance(held, list):
+        held = [
+            {"needs_results": False, **stored} if isinstance(stored, dict) else stored
+            for stored in held
+        ]
     return _DASHBOARDS.validate_python(held)

@@ -1,9 +1,8 @@
 """A network's dashboards, and the rules a write to them keeps.
 
-A network that has saved none answers one dashboard, built from its framework's default
-cards on each read, so it follows a later change to that default. Its first write of any
-kind stores that dashboard, under the id ``default``, with the write applied; from then on
-it is a dashboard like any other.
+A network that has saved none answers its framework's default dashboards, built on each
+read, so it follows a later change to that default. Its first write of any kind stores
+them, with the write applied; from then on each is a dashboard like any other.
 """
 
 from __future__ import annotations
@@ -18,7 +17,7 @@ from tz_ps_datawarehouse import (
     DashboardsChange,
     DashboardWarehouse,
 )
-from tz_ps_models import Card, Dashboard, DashboardContent, NetworkKey
+from tz_ps_models import Dashboard, DashboardContent, NetworkKey
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import (
@@ -30,27 +29,22 @@ from tz_ps_conductor.errors import (
 )
 
 MAXIMUM_DASHBOARDS = 12
-DEFAULT_DASHBOARD_ID = "default"
-_DEFAULT_DASHBOARD_NAME = "Overview"
 _UNSAVED = "unsaved"
 """The revision of a dashboard a change adds, which the warehouse replaces as it stores."""
 
 
-def build_default_dashboard(framework_name: str) -> Dashboard:
-    """Its revision is a digest of its name and cards, so it moves only when the
-    framework's default does, and a first save can be guarded on it."""
-    cards = get_framework_or_fallback(framework_name).default_cards
-    described = {
-        "name": _DEFAULT_DASHBOARD_NAME,
-        "cards": [card.model_dump(mode="json") for card in cards],
-    }
-    encoded = json.dumps(described, sort_keys=True, separators=(",", ":"))
-    return Dashboard(
-        id=DEFAULT_DASHBOARD_ID,
-        name=_DEFAULT_DASHBOARD_NAME,
-        is_default=True,
-        revision=hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
-        cards=cards,
+def build_default_dashboards(framework_name: str) -> tuple[Dashboard, ...]:
+    """Each revision is a digest of the dashboard, so it moves only when the framework's
+    default does, and a first save can be guarded on it."""
+    return tuple(
+        Dashboard(
+            **default.model_dump(),
+            is_default=True,
+            revision=hashlib.sha256(
+                json.dumps(default.model_dump(mode="json"), sort_keys=True).encode("utf-8")
+            ).hexdigest(),
+        )
+        for default in get_framework_or_fallback(framework_name).default_dashboards
     )
 
 
@@ -64,7 +58,7 @@ class NetworkDashboards:
     def list(self) -> Sequence[Dashboard]:
         """In tab order. Writes nothing."""
         stored = self._warehouse.find(self._key)
-        return (build_default_dashboard(self._framework_name),) if stored is None else stored
+        return build_default_dashboards(self._framework_name) if stored is None else stored
 
     def get(self, dashboard_id: str) -> Dashboard:
         return _get(self.list(), dashboard_id)
@@ -79,8 +73,9 @@ class NetworkDashboards:
     def update(
         self, dashboard_id: str, content: DashboardContent, *, expected_revision: str | None = None
     ) -> Dashboard:
-        """Replace the name and the cards. The dashboard stops being the default once its
-        cards change, and stays so until ``restore_default``.
+        """Replace the name and the cards, and ``needs_results`` where ``content`` sets it.
+        The dashboard stops being the default once its cards change, and stays so until
+        ``restore_default``.
 
         Raises DashboardNotFoundError, DashboardAlreadyExistsError, and DashboardChangedError
         when the dashboard is not at ``expected_revision``. None saves over whatever is
@@ -99,15 +94,16 @@ class NetworkDashboards:
         return self._save(_build_reorder(dashboard_ids))
 
     def restore_default(self, dashboard_id: str) -> Dashboard:
-        """Put the framework's current default cards on the dashboard, keeping its name.
-        Raises DashboardNotFoundError."""
-        cards = build_default_dashboard(self._framework_name).cards
-        return _get(self._save(_build_default_restore(dashboard_id, cards)), dashboard_id)
+        """Put the cards of the framework's current default on the dashboard, keeping its
+        name. ``Framework.default_dashboards`` says which default. Raises
+        DashboardNotFoundError."""
+        defaults = build_default_dashboards(self._framework_name)
+        return _get(self._save(_build_default_restore(dashboard_id, defaults)), dashboard_id)
 
     def _save(
         self, change: DashboardsChange, guard: DashboardGuard | None = None
     ) -> Sequence[Dashboard]:
-        seed = (build_default_dashboard(self._framework_name),)
+        seed = build_default_dashboards(self._framework_name)
         return self._warehouse.save(self._key, change, seed=seed, guard=guard)
 
 
@@ -149,6 +145,7 @@ def _build_addition(dashboard_id: str, content: DashboardContent) -> DashboardsC
             is_default=False,
             revision=_UNSAVED,
             cards=content.cards,
+            needs_results=content.needs_results,
         )
         return [*held, added]
 
@@ -164,6 +161,9 @@ def _build_update(dashboard_id: str, content: DashboardContent) -> DashboardsCha
                 "name": content.name,
                 "cards": content.cards,
                 "is_default": current.is_default and content.cards == current.cards,
+                "needs_results": content.needs_results
+                if "needs_results" in content.model_fields_set
+                else current.needs_results,
             }
         )
         return [updated if dashboard.id == dashboard_id else dashboard for dashboard in held]
@@ -191,9 +191,14 @@ def _build_reorder(dashboard_ids: Sequence[str]) -> DashboardsChange:
     return update_order
 
 
-def _build_default_restore(dashboard_id: str, cards: tuple[Card, ...]) -> DashboardsChange:
+def _build_default_restore(dashboard_id: str, defaults: Sequence[Dashboard]) -> DashboardsChange:
     def restore(held: Sequence[Dashboard]) -> Sequence[Dashboard]:
-        restored = _get(held, dashboard_id).model_copy(update={"cards": cards, "is_default": True})
+        current = _get(held, dashboard_id)
+        matching = next(
+            (default for default in defaults if default.needs_results == current.needs_results),
+            defaults[0],
+        )
+        restored = current.model_copy(update={"cards": matching.cards, "is_default": True})
         return [restored if dashboard.id == dashboard_id else dashboard for dashboard in held]
 
     return restore

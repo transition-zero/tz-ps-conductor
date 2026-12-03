@@ -137,6 +137,13 @@ class TableSort(_Stored):
     descending: bool
 
 
+class TableRowCondition(_Stored):
+    column: Annotated[StorableText, Field(min_length=1)]
+    """The ``id`` of one of the table's columns; one the table no longer has is kept."""
+    operator: CardFilterOperator
+    values: tuple[StorableText | None, ...]
+
+
 class TableCardContent(_Placed):
     kind: Literal["table"]
     title: Annotated[StorableText, Field(max_length=80)] | None
@@ -147,6 +154,8 @@ class TableCardContent(_Placed):
     sort: TableSort | None
     total: bool
     filter: CardFilter | None
+    row_filter: tuple[TableRowCondition, ...] = ()
+    """Applied by the client to the worked-out values; the server stores it unread."""
 
 
 class RunFactSource(_Stored):
@@ -242,6 +251,9 @@ class CardPreset(_Stored):
 class DashboardContent(_Stored):
     name: DashboardName
     cards: Annotated[tuple[Card, ...], Field(max_length=MAXIMUM_CARDS)]
+    needs_results: bool = False
+    """True where the dashboard shows a solve's results, so a client hides it on a version
+    with none. An update reads ``model_fields_set``: left out, the stored value stays."""
 
     @model_validator(mode="after")
     def _validate_distinct_card_ids(self) -> DashboardContent:
@@ -252,9 +264,26 @@ class DashboardContent(_Stored):
         return self
 
 
+class DefaultDashboard(DashboardContent):
+    """A dashboard a framework's network starts with, and goes back to on a restore."""
+
+    id: Annotated[StorableText, Field(min_length=1)]
+
+
+def build_default_dashboards(
+    overview: tuple[Card, ...], results: tuple[Card, ...]
+) -> tuple[DefaultDashboard, ...]:
+    return (
+        DefaultDashboard(id="default", name="Overview", cards=overview),
+        DefaultDashboard(id="results", name="Results", cards=results, needs_results=True),
+    )
+
+
 class Dashboard(DashboardContent):
     id: Annotated[StorableText, Field(min_length=1)]
+    needs_results: bool
     is_default: bool
     """True while the cards are the framework's default, unedited."""
     revision: Annotated[StorableText, Field(min_length=1)]
-    """Moves whenever the name, the cards or ``is_default`` do. A warehouse assigns it."""
+    """Moves whenever the name, the cards, ``needs_results`` or ``is_default`` do. A
+    warehouse assigns it."""

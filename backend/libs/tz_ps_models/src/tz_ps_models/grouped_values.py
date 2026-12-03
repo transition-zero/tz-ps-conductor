@@ -10,7 +10,7 @@ from tz_ps_models.version import VersionId
 TIME_KEY = "time"
 
 
-MAXIMUM_EXPRESSIONS = 6
+MAXIMUM_EXPRESSIONS = 24
 """How many formulas one query answers side by side, and so how many columns a table holds."""
 
 
@@ -71,7 +71,8 @@ class ValueQuery:
     """``group_by`` holds ``TIME_KEY`` first only. ``limits`` names only keys of ``group_by``
     other than ``TIME_KEY``, and ``split_by_sign`` needs ``Aggregate.SUM``. ``expression``
     may be empty only for ``Aggregate.COUNT`` of a ``filter``, and where ``expressions``
-    holds two to six formulas in its place, each answered as one of ``GroupedValues.columns``.
+    holds two to ``MAXIMUM_EXPRESSIONS`` formulas in its place, each answered as one of
+    ``GroupedValues.columns``.
 
     ``page_conditions`` name no component type: each applies to every type the formula
     reads that holds its key, beside ``filter``."""

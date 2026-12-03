@@ -367,6 +367,8 @@ export * from './tableCardContent.ts';
 export * from './tableCardContentCols.ts';
 export * from './tableCardContentKind.ts';
 export * from './tableCardKind.ts';
+export * from './tableRowCondition.ts';
+export * from './tableRowConditionOperator.ts';
 export * from './tableSort.ts';
 export * from './textCard.ts';
 export * from './textCardCols.ts';

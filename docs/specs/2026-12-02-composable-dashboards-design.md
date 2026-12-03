@@ -12,7 +12,7 @@ The Visualisation tab becomes a set of dashboards a network keeps on the server,
 - **A metric reads a run fact where one exists,** such as Objective, and a formula otherwise. A run fact is read from the solve and costs nothing to show on a large model.
 - **A page filter applies to every card at once:** a time window and conditions on attributes most component types hold, joined to each card's own filter.
 - **Editing a card opens it in full view with its settings in a resizable panel beside it.** This replaces the overlay Customise drawer. Add card opens the same screen on a new card.
-- **Every network starts with a default dashboard** the backend defines for its framework.
+- **Every network starts with two default dashboards** the backend defines for its framework: Overview, the charts of the network's inputs, and Results, the metric cards and every chart that needs a solve. Results carries `needs_results`, and a version with no solve leaves it out of the tab bar.
 
 Out of scope, and not designed here: an AI chat panel, drill-through reports, PDF export, real-time collaboration, and cards that compare scenarios or networks. Left for later: click-to-cross-filter between cards, undo and redo beyond the Undo toast, copying a dashboard to another network, pivot tables, and Markdown in text cards.
 
@@ -45,9 +45,9 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 ## Changes by package
 
 - `contracts/openapi/core-api.yaml`: the dashboards resource and its card schemas; `facts` on `Run`; page conditions and a list of expressions on `ValueQuery`; the problems `dashboard-exists` and the two limits. Each part lands with the backend sub-issue that serves it.
-- `backend/libs/tz_ps_models`: the dashboard and card models; run facts; `ValueQuery` with page conditions and several expressions; the default dashboard on the `Framework` protocol (`framework.py:55`).
+- `backend/libs/tz_ps_models`: the dashboard and card models; run facts; `ValueQuery` with page conditions and several expressions; the default dashboards on the `Framework` protocol (`Framework.default_dashboards`).
 - `backend/libs/tz_ps_datawarehouse`: a store for a network's dashboards in `git_document_store` and `postgresql`, following rename, delete and copy.
-- `backend/libs/tz_ps_pypsa`, `backend/libs/tz_ps_calliope`: each framework's default dashboard.
+- `backend/libs/tz_ps_pypsa`, `backend/libs/tz_ps_calliope`: each framework's default dashboards.
 - `backend/src/tz_ps_conductor`: `value_queries.py` for page conditions and several expressions; the dashboards use cases.
 - `backend/libs/tz_ps_http`: routes, schemas and problem mapping.
 - `frontend-sdk`: regenerated with each contract change.
@@ -59,7 +59,7 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 
 | Acceptance criterion | Test (public boundary) |
 | --- | --- |
-| A network with no saved dashboard answers its framework's default | API scenario on `GET …/dashboards`, PyPSA and Calliope |
+| A network with no saved dashboard answers its framework's two defaults, Overview then Results | API scenario on `GET …/dashboards`, PyPSA and Calliope |
 | A saved dashboard reads back as written, on each kind of storage | Warehouse contract test, Git and PostgreSQL |
 | A stale save is refused with 412 | API scenario with an old `If-Match` |
 | A name clash is 409 and a limit 422 | API scenarios |
@@ -78,7 +78,7 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 
 Three earlier specs say the opposite of this design. Each keeps its text and gains a dated note beside the lines below. The line numbers are as each spec stands with its notes in, so "Why this is not trivial" above names the same lines a few numbers earlier.
 
-- `docs/specs/2026-11-26-network-visualisation-design.md:89`: the four figures of the run summary. The badge bar stays, and the figures become metric cards on the default dashboard.
+- `docs/specs/2026-11-26-network-visualisation-design.md:89`: the four figures of the run summary. The badge bar stays, and the figures become metric cards on the default Results dashboard.
 - `docs/specs/2026-11-26-network-visualisation-design.md:95-96`: "A card is 100% or 50% wide" and "The list is kept in the browser, per network". Cards sit in a twelve-column grid, and a network's dashboards are kept on the server.
 - `docs/specs/2026-11-26-network-visualisation-design.md:144`: "Saving the card list on the server" is no longer out of scope.
 - `docs/specs/2026-11-30-chart-card-filters-design.md:48-49`: "Customise stays the overlay drawer it is today". Customise opens the card in full view with its settings in a resizable panel beside it.
