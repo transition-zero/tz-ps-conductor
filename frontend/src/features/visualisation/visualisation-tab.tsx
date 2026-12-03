@@ -718,7 +718,7 @@ function VisualisationTabCharts({
 				<div
 					ref={setGrid}
 					data-dashboard-grid
-					className="relative flex flex-wrap items-start gap-4"
+					className="relative grid auto-rows-11 grid-cols-12 gap-4"
 				>
 					{shown.map((card, index) => {
 						const previous = shown[index - 1];

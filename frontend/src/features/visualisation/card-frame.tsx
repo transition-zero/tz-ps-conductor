@@ -15,7 +15,6 @@ import { CARD_GAP, CARD_ROW } from "@/features/visualisation/constants";
 import {
 	cardHeight,
 	cardWidth,
-	cardWidthStyle,
 	widthName,
 } from "@/features/visualisation/grid";
 import {
@@ -72,6 +71,7 @@ export interface CardFrameProps {
 	id: string;
 	index: number;
 	cols: ChartCardCols;
+	/** The rows the card spans: its own, or for a card that sizes itself, those its content needs. */
 	rows: number;
 	/** The width the window draws the card at. */
 	drawn: ChartCardCols;
@@ -148,8 +148,8 @@ export function CardFrame({
 			data-chart-id={id}
 			data-cols={cols}
 			data-rows={rows}
-			className="group/frame relative min-w-0 shrink-0"
-			style={{ width: cardWidthStyle(drawn), height: cardHeight(rows) }}
+			className="group/frame relative min-w-0"
+			style={{ gridColumn: `span ${drawn}`, gridRow: `span ${rows}` }}
 		>
 			{/* The card follows the pointer above its place, so the others move only on release. */}
 			<div

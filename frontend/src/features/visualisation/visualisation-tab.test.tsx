@@ -1978,12 +1978,8 @@ async function widthMenu(title: string) {
 const frameOf = (chart: HTMLElement) =>
 	chart.closest<HTMLElement>("[data-chart-id]");
 
-// jsdom folds a calc() as it is set.
-function folded(width: string) {
-	const probe = document.createElement("div");
-	probe.style.width = width;
-	return probe.style.width;
-}
+// A card's place in the grid, in columns or rows, as its style holds it.
+const spans = (count: number) => `span ${count}`;
 
 // The dashboard tabs scroll their open tab into view too.
 test("Add chart appends a blank half-width card, opens it in its editor and asks for nothing", async () => {
@@ -2402,13 +2398,13 @@ test("a card's height is its rows, and stays when its width changes and when its
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
 	const slot = frameOf(chart);
-	expect(slot?.style.height).toBe(heightOf(7));
+	expect(slot?.style.gridRow).toBe(spans(7));
 
 	// Act
 	await within(chart).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	const drawn = slot?.style.height;
+	const drawn = slot?.style.gridRow;
 	await userEvent.click(
 		within(await widthMenu("Installed capacity by carrier")).getByRole(
 			"menuitemradio",
@@ -2417,9 +2413,9 @@ test("a card's height is its rows, and stays when its width changes and when its
 	);
 
 	// Assert
-	expect(drawn).toBe(heightOf(7));
+	expect(drawn).toBe(spans(7));
 	expect(slot).toHaveAttribute("data-cols", "12");
-	expect(slot?.style.height).toBe(heightOf(7));
+	expect(slot?.style.gridRow).toBe(spans(7));
 });
 
 test("a chart by a category asks for as many groups as its width keeps, never for Other, and says so in its caption", async () => {
@@ -2557,7 +2553,7 @@ test("dragging a card's corner shows the size it snaps to, and saves that size o
 	fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
 	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
 	expect(slot).toHaveAttribute("data-cols", "8");
-	expect(slot.style.height).toBe(heightOf(8));
+	expect(slot.style.gridRow).toBe(spans(8));
 	await waitFor(() => expect(puts()).toHaveLength(1));
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
@@ -2707,7 +2703,7 @@ test.each([
 	async (_, stop) => {
 		// Arrange
 		const { slot, handle } = await resizable("Installed capacity by carrier");
-		const width = slot.style.width;
+		const width = slot.style.gridColumn;
 		fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
 		fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
 		expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
@@ -2718,8 +2714,8 @@ test.each([
 
 		// Assert
 		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
-		expect(slot.style.width).toBe(width);
-		expect(slot.style.height).toBe(heightOf(7));
+		expect(slot.style.gridColumn).toBe(width);
+		expect(slot.style.gridRow).toBe(spans(7));
 		expect(slot).toHaveAttribute("data-cols", "6");
 		await pastSavePause();
 		expect(puts()).toEqual([]);
@@ -2786,7 +2782,7 @@ test("a metric card, which this build does not draw, keeps its place and says it
 			"This card needs a newer version of Conductor.",
 		),
 	).toBeVisible();
-	expect(placeholder.style.height).toBe(heightOf(OBJECTIVE_CARD.rows));
+	expect(placeholder.style.gridRow).toBe(spans(OBJECTIVE_CARD.rows));
 	expect(screen.queryByRole("alert")).toBeNull();
 });
 
@@ -2919,25 +2915,16 @@ test("a card is drawn at its own width only where the grid is wide enough, and k
 	await renderWithRouter({ initialLocation: PAGE });
 	const quarter = frameOf(await card("Installed capacity by carrier"));
 	const twoThirds = frameOf(await card("Marginal cost by carrier"));
-	const widths = () => [quarter?.style.width, twoThirds?.style.width];
-	expect(widths()).toEqual([
-		folded("calc((100% - 176px) / 12 * 3 + 32px)"),
-		folded("calc((100% - 176px) / 12 * 8 + 112px)"),
-	]);
+	const widths = () => [quarter?.style.gridColumn, twoThirds?.style.gridColumn];
+	expect(widths()).toEqual([spans(3), spans(8)]);
 
 	// Act
 	resizeGrid(900);
 
 	// Assert
-	expect(widths()).toEqual([
-		folded("calc((100% - 176px) / 12 * 6 + 80px)"),
-		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
-	]);
+	expect(widths()).toEqual([spans(6), spans(12)]);
 	resizeGrid(600);
-	expect(widths()).toEqual([
-		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
-		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
-	]);
+	expect(widths()).toEqual([spans(12), spans(12)]);
 	expect(quarter).toHaveAttribute("data-cols", "3");
 	expect(twoThirds).toHaveAttribute("data-cols", "8");
 });
