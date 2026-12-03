@@ -896,7 +896,7 @@ test("an add with a series onto a draft resting on an earlier version says the d
 	// Assert
 	expect(
 		await add.findByText(
-			"The draft rests on an earlier version. Re-apply it before adding.",
+			"Your changes are on an earlier version. Move them to the latest version before adding.",
 		),
 	).toBeVisible();
 });
@@ -920,7 +920,7 @@ test("an add with a series onto a draft whose series rest on an earlier version 
 	// Assert
 	expect(
 		await add.findByText(
-			"The draft rests on an earlier version. Re-apply it before adding.",
+			"Your changes are on an earlier version. Move them to the latest version before adding.",
 		),
 	).toBeVisible();
 });

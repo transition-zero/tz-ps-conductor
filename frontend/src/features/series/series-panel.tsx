@@ -396,8 +396,8 @@ export function SeriesPanel({
 									? t`The draft holds this series on another time axis.`
 									: t`The draft holds this series on another version.`
 								: axisChanged
-									? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
-									: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
+									? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
+									: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 						</p>
 						{reads ? (
 							<TakeOverButton project={project} name={network} size="sm" />
@@ -409,7 +409,7 @@ export function SeriesPanel({
 									useReapplyDraft.getState().open({ project, name: network })
 								}
 							>
-								{t`Re-apply…`}
+								{t`Move changes…`}
 							</Button>
 						)}
 					</div>
@@ -942,6 +942,7 @@ export function SeriesPanelValues({
 			return [
 				[
 					own.copy,
+					own.copyWithHeaders,
 					own.paste && {
 						...own.paste,
 						disabled: own.paste.disabled || steps === 0,

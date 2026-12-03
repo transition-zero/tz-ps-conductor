@@ -131,7 +131,7 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 
 ## Out of Scope
 
-- The draft controls: Undo and `Mod+Z`, `Mod+S`, Discard, Save Version and Save and solve (two buttons, not the prototype's split button), their dialogs, the badge's draft and stale states, the version menu's draft block, the Re-apply dialog for a stale draft (Composer's per-field rebase in the prototype's dialog), and the read-only refusal toast. E3a (the epic that first creates a draft, not yet filed) owns them; their designs are logged in the drift table.
+- The draft controls: Undo and `Mod+Z`, `Mod+S`, Discard, Save Version and Save and solve (two buttons, not the prototype's split button), their dialogs, the badge's draft and Draft behind states, the version menu's draft block, the Move your changes dialog for a draft behind the latest version (Composer's per-field rebase in the prototype's dialog), and the read-only refusal toast. E3a (the epic that first creates a draft, not yet filed) owns them; their designs are logged in the drift table.
 - `@tanstack/react-hotkeys`: the first epic to bind a key (E3a or #1588 (Search ⌘K)) adds it, with `ignoreInputs: true` for `Mod+Z`/`Mod+S` and `formatForDisplay` for hints.
 - The ⓘ network details: #1684 (Quick look).
 - The Search pill and palette and `crumb-fit` levels 3 and 5: #1588 (Search ⌘K).
@@ -158,4 +158,4 @@ From the design prototype (its `src/shell/`), 1440×900 unless cropped. The page
 - The sub-issues build in order, 1 to 4: 4 needs 2's `dropdown-menu` and 3's `dialog`.
 - Modules both apps need are ported or rewritten into `frontend-next` in their own PRs, never imported across; `frontend-sdk/` is the one shared package, and stays so until the flip (#1556 (Replace frontend/ with frontend-next/)).
 - The prototype's `D` comments quote people; none are carried into code, since the repository will be public.
-- The design changes here, and E3a's two save buttons, ⋯ removals and Re-apply design, are logged in the "Composer Design Drift" table for review.
+- The design changes here, and E3a's two save buttons, ⋯ removals and Move changes design, are logged in the "Composer Design Drift" table for review.

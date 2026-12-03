@@ -87,6 +87,7 @@ import type {
   StepPreview,
   WorkflowPage,
   WorkflowRun,
+  WorkflowRunCreate,
   WorkflowRunGraph,
   WorkflowRunNodes,
   WorkflowRunPage,
@@ -372,11 +373,13 @@ export const getListWorkflowsUrl = (project: string,) => {
 }
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export const listWorkflows = async (project: string, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowPage> => {
 
@@ -423,11 +426,13 @@ export type ListWorkflowsQueryError = ErrorType<unknown>
 
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
@@ -440,11 +445,13 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>> & Pick<
@@ -457,22 +464,26 @@ export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflows<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -514,44 +525,52 @@ export type ListWorkflowsSuspenseQueryError = ErrorType<unknown>
 
 
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options: { query:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
  , queryClient?: QueryClient
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
- * Each workflow that a run of the project names, with its newest run, newest
- * first. A run that names no workflow is in no workflow. As for
- * list_workflow_runs, a name that the server holds no project for lists the
- * workflows of the runs that name it, and is not a 404.
- * @summary List the workflows of a project, each with its latest run.
+ * Each workflow of the project: the ones the server stores and the ones a run of
+ * the project names. A workflow that a run names comes first, newest run first,
+ * and the stored workflows that no run names follow by name. A run that names no
+ * workflow is in no workflow. As for list_workflow_runs, a name that the server
+ * holds no project for lists the workflows of the runs that name it, and is not a
+ * 404; it stores no workflow, so every item of such a listing has a `latest_run`.
+ * @summary List the workflows of a project, stored and run.
  */
 export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listWorkflows>>, TError = ErrorType<unknown>>(
  project: string, options?: { query?:Partial<UseSuspenseQueryOptions<Awaited<ReturnType<typeof listWorkflows>>, TError, TData>>, request?: SecondParameter<typeof customFetch>}
@@ -570,7 +589,119 @@ export function useListWorkflowsSuspense<TData = Awaited<ReturnType<typeof listW
 
 
 
-export const getListSavedStepOutputsUrl = (project: string,
+export const getCreateWorkflowRunUrl = (project: string,
+    name: string,) => {
+
+
+
+
+  return `/projects/${encodeURIComponent(String(project))}/workflows/${encodeURIComponent(String(name))}/runs`
+}
+
+/**
+ * Starts a run of the workflow's current version, and answers at once. The run is
+ * polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+ * and its nodes at `GET /workflow-runs/{id}/nodes`.
+ *
+ * `values` holds the value of each variable, and a variable the body leaves out
+ * takes the workflow's own default. A variable of type NetworkRef takes the
+ * network's current version: one with no `version_id` is pinned to it, and one that
+ * names another version is refused, so a modeller runs the version they saw.
+ *
+ * `If-Match` names the workflow version the modeller saw. The run is of the current
+ * version either way, so the header is a guard: a start whose workflow has a newer
+ * version is refused with 412 and starts nothing.
+ *
+ * `Idempotency-Key` makes a retried start answer the first run rather than start a
+ * second one. A key used for another body is refused with 409.
+ *
+ * One workflow has one run in progress. A second start while a run is queued or
+ * running is refused with 409, and the problem names the live run.
+ * @summary Start a run of the workflow's current version.
+ */
+export const createWorkflowRun = async (project: string,
+    name: string,
+    workflowRunCreate?: WorkflowRunCreate, options?: Parameters<typeof customFetch>[1]): Promise<WorkflowRun> => {
+
+  return customFetch<WorkflowRun>(getCreateWorkflowRunUrl(project,name),
+  {
+    ...options,
+    method: 'POST',
+    headers: getHeaders({ 'Content-Type': 'application/json' }, options?.headers),
+    body: JSON.stringify(workflowRunCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateWorkflowRunMutationKey = () => ['createWorkflowRun'] as const;
+
+export const getCreateWorkflowRunMutationOptions = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext> => {
+
+const mutationKey = getCreateWorkflowRunMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createWorkflowRun>>, CreateWorkflowRunMutationVariables> = (props) => {
+          const {project,name,data} = props ?? {};
+
+          return  createWorkflowRun(project,name,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateWorkflowRunMutationResult = NonNullable<Awaited<ReturnType<typeof createWorkflowRun>>>
+    export type CreateWorkflowRunMutationBody = WorkflowRunCreate | undefined
+    export type CreateWorkflowRunMutationError = ErrorType<Error>
+    export type CreateWorkflowRunMutationVariables = {project: string;name: string;data?: WorkflowRunCreate}
+
+    /**
+ * Starts a run of the workflow's current version, and answers at once. The run is
+ * polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+ * and its nodes at `GET /workflow-runs/{id}/nodes`.
+ *
+ * `values` holds the value of each variable, and a variable the body leaves out
+ * takes the workflow's own default. A variable of type NetworkRef takes the
+ * network's current version: one with no `version_id` is pinned to it, and one that
+ * names another version is refused, so a modeller runs the version they saw.
+ *
+ * `If-Match` names the workflow version the modeller saw. The run is of the current
+ * version either way, so the header is a guard: a start whose workflow has a newer
+ * version is refused with 412 and starts nothing.
+ *
+ * `Idempotency-Key` makes a retried start answer the first run rather than start a
+ * second one. A key used for another body is refused with 409.
+ *
+ * One workflow has one run in progress. A second start while a run is queued or
+ * running is refused with 409, and the problem names the live run.
+ * @summary Start a run of the workflow's current version.
+ */
+export const useCreateWorkflowRun = <TError = ErrorType<Error>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createWorkflowRun>>, TError,CreateWorkflowRunMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createWorkflowRun>>,
+        TError,
+        CreateWorkflowRunMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateWorkflowRunMutationOptions(options), queryClient);
+    }
+    export const getListSavedStepOutputsUrl = (project: string,
     name: string,
     params?: ListSavedStepOutputsParams,) => {
   const normalizedParams = new URLSearchParams();

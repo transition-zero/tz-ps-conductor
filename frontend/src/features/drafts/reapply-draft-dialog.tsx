@@ -543,7 +543,7 @@ function ReapplyDraftDialogBody({
 		}
 		if (outcome === "refused") {
 			toast.add({
-				title: t`This browser would not store the re-applied draft.`,
+				title: t`This browser would not store the moved changes.`,
 				description: t`Your draft is as it was. Try again.`,
 				type: "warning",
 			});
@@ -581,9 +581,7 @@ function ReapplyDraftDialogBody({
 		onDone();
 		toast.add({
 			title:
-				next === undefined
-					? t`Nothing is left to save.`
-					: t`Re-applied on ${on}`,
+				next === undefined ? t`Nothing is left to save.` : t`Moved to ${on}`,
 			description: [
 				clashes.length === 0 ? t`No clashes.` : clashes.slice(0, 2).join(" "),
 				...seriesLeftOut,
@@ -595,14 +593,14 @@ function ReapplyDraftDialogBody({
 	return (
 		<>
 			<DialogHeader>
-				<DialogTitle>{t`Re-apply your changes on ${on}`}</DialogTitle>
+				<DialogTitle>{t`Move your changes to ${on}`}</DialogTitle>
 				<DialogDescription>
 					{behind === ""
 						? t`The server said your draft is out of date, but ${on} is still the latest version.`
 						: moved
 							? `${now === undefined ? t`The new version was saved after your draft started.` : t`v${now} was saved after your draft started.`} ${oneBase ? drafted : behind}`
 							: behind}{" "}
-					{t`Re-applying replays them on ${on}; where both changed the same field, yours wins.`}
+					{t`Moving copies them onto ${on}; where both changed the same field, yours wins.`}
 				</DialogDescription>
 			</DialogHeader>
 			{read !== undefined && "error" in read && (
@@ -622,9 +620,9 @@ function ReapplyDraftDialogBody({
 				<DraftChangeList
 					project={project}
 					name={name}
-					label={t`Changes to re-apply`}
+					label={t`Changes to move`}
 					rows={rows}
-					series={{ label: t`Series to re-apply`, rows: series }}
+					series={{ label: t`Series to move`, rows: series }}
 				/>
 			)}
 			{/* Mounted while empty, so a choice that leaves series out is announced. */}
@@ -657,7 +655,7 @@ function ReapplyDraftDialogBody({
 					disabled={!ready}
 					onClick={() => void apply()}
 				>
-					{t`Re-apply on ${on}`}
+					{t`Move to ${on}`}
 				</Button>
 			</DialogFooter>
 		</>

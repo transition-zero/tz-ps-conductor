@@ -1,5 +1,6 @@
 import { Toast as ToastPrimitive } from "@base-ui/react/toast";
 import { useLingui } from "@lingui/react/macro";
+import { type RefObject, useEffect, useSyncExternalStore } from "react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
@@ -186,15 +187,47 @@ function ToastList() {
 	));
 }
 
+// The modals open, latest last; a modal that closes leaves the rest as they were.
+let containers: readonly HTMLElement[] = [];
+const containerListeners = new Set<() => void>();
+
+const setContainers = (next: readonly HTMLElement[]) => {
+	containers = next;
+	for (const listener of containerListeners) listener();
+};
+
+/**
+ * Draws the toasts inside `modal` while it is given, so a toast's action, such as Undo,
+ * is inside a modal that covers the page rather than behind it.
+ */
+function useToastContainer(modal: RefObject<HTMLElement | null> | undefined) {
+	useEffect(() => {
+		const element = modal?.current;
+		if (element === undefined || element === null) return;
+		setContainers([...containers, element]);
+		return () => setContainers(containers.filter((each) => each !== element));
+	}, [modal]);
+}
+
+const subscribeContainer = (listener: () => void) => {
+	containerListeners.add(listener);
+	return () => containerListeners.delete(listener);
+};
+
 function Toaster({
 	children,
 	toastManager = toast,
 	...props
 }: ToastPrimitive.Provider.Props) {
+	const target = useSyncExternalStore(
+		subscribeContainer,
+		() => containers.at(-1) ?? null,
+		() => null,
+	);
 	return (
 		<ToastProvider toastManager={toastManager} {...props}>
 			{children}
-			<ToastPortal>
+			<ToastPortal container={target ?? undefined}>
 				<ToastViewport>
 					<ToastList />
 				</ToastViewport>
@@ -219,5 +252,6 @@ export {
 	ToastTitle,
 	ToastViewport,
 	toast,
+	useToastContainer,
 	useToastManager,
 };

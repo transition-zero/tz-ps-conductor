@@ -20,7 +20,7 @@ from tz_ps_conductor.release import Release, ReleaseChannel
 
 logger = logging.getLogger(__name__)
 
-REPOSITORY = "transition-zero/tz-ps-composer"
+REPOSITORY = "transition-zero/tz-ps-conductor"
 RELEASES_PATH = f"repos/{REPOSITORY}/releases?per_page=100"
 RELEASES_URL = f"https://api.github.com/{RELEASES_PATH}"
 GH_EXECUTABLE = "gh"

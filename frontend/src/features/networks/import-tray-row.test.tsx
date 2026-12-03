@@ -29,6 +29,7 @@ import {
 import {
 	MISALIGNED_SERIES,
 	REFUSED_LINK_BUS,
+	SKIPPED_ROW,
 	UNREADABLE_WORDS,
 	UNSHOWN_ERROR,
 } from "@/test/import-messages";
@@ -178,8 +179,112 @@ test("a cancel refused as import-finished shows the import as it ended", async (
 	expect(tray.getByRole("button", { name: "Try another file" })).toBeVisible();
 });
 
-test("a failed row shows the first place the file was refused at, and never the server's listing", async () => {
+test("a failed row lists every place the file was refused at, and never the server's listing", async () => {
 	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS, MISALIGNED_SERIES],
+	});
+	await showTray(current);
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(MISALIGNED_SERIES_LINE)).toBeVisible();
+	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
+	expect(tray.queryByText("The import failed.")).toBeNull();
+});
+
+test("a failed row whose import located nothing shows the server's words with a way to copy them", async () => {
+	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "network-file-unreadable",
+		load_failure_reason: "unreadable_content",
+		error: UNREADABLE_WORDS,
+		problems: [],
+	});
+	await showTray(current);
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(UNREADABLE_WORDS)).toBeVisible();
+	expect(tray.getByRole("button", { name: "Copy the error" })).toBeVisible();
+	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
+});
+
+test("a failed row keeps the import's warnings in a part that starts closed", async () => {
+	// Arrange
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS],
+		warnings: [SKIPPED_ROW],
+	});
+	await showTray(current);
+	const tray = await openTray("Activity: 1 failed");
+	const warning = () => tray.queryByText(`Carrier: ${SKIPPED_ROW.message}`);
+	const fold = await tray.findByRole("button", { name: "1 warning" });
+	expect(warning()).toBeNull();
+
+	// Act
+	await userEvent.click(fold);
+
+	// Assert
+	expect(warning()).toBeVisible();
+});
+
+test("a failed row another tab ended reads the import again, not the record this tab last held", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		getGetImportMockHandler(() => {
+			reads += 1;
+			return current;
+		}),
+	);
+	await showTray(current);
+	// The record this tab holds is the import as it was still running.
+	await waitFor(() => expect(reads).toBe(1));
+	current = anImport({
+		status: "failed",
+		finished_at: new Date().toISOString(),
+		failure_reason: "invalid-network-values",
+		error: UNSHOWN_ERROR,
+		problems: [REFUSED_LINK_BUS],
+		warnings: [SKIPPED_ROW],
+	});
+	act(() => useImportTray.getState().update(current));
+
+	// Act
+	const tray = await openTray("Activity: 1 failed");
+
+	// Assert
+	expect(await tray.findByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
+	expect(await tray.findByRole("button", { name: "1 warning" })).toBeVisible();
+	expect(tray.queryByText("The import failed.")).toBeNull();
+	expect(reads).toBe(2);
+});
+
+test("a failed row the server cannot answer for falls back to the stored problem", async () => {
+	// Arrange
+	let reads = 0;
+	server.use(
+		http.get("*/imports/:id", () => {
+			reads += 1;
+			return problem(503, "unavailable", "Try again later.");
+		}),
+	);
 	await showTray(
 		anImport({
 			status: "failed",
@@ -194,32 +299,10 @@ test("a failed row shows the first place the file was refused at, and never the 
 	const tray = await openTray("Activity: 1 failed");
 
 	// Assert
+	await waitFor(() => expect(reads).toBe(1));
 	expect(tray.getByText(REFUSED_LINK_BUS_LINE)).toBeVisible();
 	expect(tray.queryByText(MISALIGNED_SERIES_LINE)).toBeNull();
 	expect(tray.queryByText(UNSHOWN_ERROR)).toBeNull();
-	expect(tray.queryByText("The import failed.")).toBeNull();
-});
-
-test("a failed row whose import located nothing reads as the failure sentence alone", async () => {
-	// Arrange
-	await showTray(
-		anImport({
-			status: "failed",
-			finished_at: new Date().toISOString(),
-			failure_reason: "network-file-unreadable",
-			load_failure_reason: "unreadable_content",
-			error: UNREADABLE_WORDS,
-			problems: [],
-		}),
-	);
-
-	// Act
-	const tray = await openTray("Activity: 1 failed");
-
-	// Assert
-	expect(tray.getByText("The import failed.")).toBeVisible();
-	expect(tray.queryByText(UNREADABLE_WORDS)).toBeNull();
-	expect(tray.getByRole("button", { name: "Choose format" })).toBeVisible();
 });
 
 test("an import that fails is counted as failed, and toasts", async () => {
