@@ -534,20 +534,14 @@ test("restarts a crashed backend and offers its log", async () => {
 	const { app, page, root, backendPids } = await launch();
 	await expectHomePage(page);
 	await app.evaluate(({ dialog, shell }) => {
-		const seen = globalThis as {
-			offered?: string[];
-			details?: (string | undefined)[];
-			opened?: string[];
-		};
+		const seen = globalThis as { offered?: string[]; opened?: string[] };
 		seen.offered = [];
-		seen.details = [];
 		seen.opened = [];
 		dialog.showMessageBox = (async (
 			...args: Parameters<typeof dialog.showMessageBox>
 		) => {
 			const options = args.at(-1) as Electron.MessageBoxOptions;
 			seen.offered?.push(options.message);
-			seen.details?.push(options.detail);
 			return { response: 0, checkboxChecked: false };
 		}) as typeof dialog.showMessageBox;
 		shell.openPath = async (opened: string) => {
@@ -783,14 +777,20 @@ function updateState(page: Page): Promise<UpdateState> {
  * URL sent to the system browser. */
 async function recordDialogs(app: ElectronApplication): Promise<void> {
 	await app.evaluate(({ dialog, shell }) => {
-		const seen = globalThis as { offered?: string[]; opened?: string[] };
+		const seen = globalThis as {
+			offered?: string[];
+			details?: (string | undefined)[];
+			opened?: string[];
+		};
 		seen.offered = [];
+		seen.details = [];
 		seen.opened = [];
 		dialog.showMessageBox = (async (
 			...args: Parameters<typeof dialog.showMessageBox>
 		) => {
 			const options = args.at(-1) as Electron.MessageBoxOptions;
 			seen.offered?.push(options.message);
+			seen.details?.push(options.detail);
 			return { response: 0, checkboxChecked: false };
 		}) as typeof dialog.showMessageBox;
 		shell.openExternal = async (url: string) => {

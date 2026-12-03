@@ -529,9 +529,10 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   Mac offers the page of the new `.dmg`.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
-A user who installed a nightly that has since been pruned gets one full download for their
-next update, since the updater needs the old release's blockmap for a partial one, unless
-the app updated itself to that nightly and kept its blockmap.
+On Windows, a user who installed a nightly that has since been pruned gets one full download
+for their next update, since the updater needs the old release's blockmap for a partial one,
+unless the app updated itself to that nightly and kept its blockmap. An AppImage carries its
+own blockmap, so Linux takes a delta either way.
 
 ## Generated artefacts
 
