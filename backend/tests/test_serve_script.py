@@ -30,6 +30,7 @@ pytestmark = pytest.mark.skipif(
 _FAKE_UV = """#!/bin/sh
 echo "$*" >> "$FAKE_CALLS"
 echo "$TZ_PS_CONDUCTOR_CONFIG" > "$FAKE_CONFIG"
+echo "$UV_PROJECT_ENVIRONMENT" > "$FAKE_ENVIRONMENT"
 """
 
 
@@ -38,6 +39,7 @@ class _ServeRun(NamedTuple):
     stderr: str
     calls: list[str]
     config: dict[str, dict[str, object]] | None
+    environment: str
 
 
 def _venv(tmp_path: Path) -> Path:
@@ -62,6 +64,7 @@ def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
             "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "FAKE_CALLS": str(calls),
             "FAKE_CONFIG": str(config),
+            "FAKE_ENVIRONMENT": str(tmp_path / "environment"),
             "UV_PROJECT_ENVIRONMENT": str(_venv(tmp_path)),
             **environment,
         },
@@ -72,7 +75,9 @@ def _run_serve(tmp_path: Path, environment: dict[str, str]) -> _ServeRun:
     written = config.read_text(encoding="utf-8").strip() if config.exists() else ""
     served = json.loads(written) if written else None
     lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
-    return _ServeRun(process.returncode, process.stderr, lines, served)
+    used = tmp_path / "environment"
+    environment_used = used.read_text(encoding="utf-8").strip() if used.exists() else ""
+    return _ServeRun(process.returncode, process.stderr, lines, served, environment_used)
 
 
 def test_serve_installs_the_git_database_by_default(tmp_path: Path) -> None:
@@ -254,3 +259,14 @@ def test_the_serve_install_carries_a_demo_data_package(tmp_path: Path) -> None:
     announced = _read_demo_data_distributions()
     assert announced, f"no installed package announces {DEMO_DATA_ENTRY_POINT_GROUP}"
     assert announced & _read_extra_requirements("tz-ps-http", "pypsa")
+
+
+def test_serve_syncs_into_its_own_environment_and_leaves_the_shared_one_alone(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_serve(tmp_path, {"UV_PROJECT_ENVIRONMENT": ""})
+
+    # Assert
+    assert run.returncode == 0
+    assert run.environment == ".venv-serve"

@@ -53,7 +53,10 @@ fi
 # the sync that removes them deletes those files and keeps the locked wheels' metadata.
 # Without the reinstall, uv takes the locked wheels as installed and HiGHS is gone.
 # TZ_HIGHSPY=1 skips it, because the install below writes those files again.
-venv="${UV_PROJECT_ENVIRONMENT:-.venv}"
+# The sync is exact, so it runs in an environment of its own: in .venv it would remove
+# tz-ps-app and pre-commit, which the git hook of every worktree runs from there.
+export UV_PROJECT_ENVIRONMENT="${UV_PROJECT_ENVIRONMENT:-.venv-serve}"
+venv="$UV_PROJECT_ENVIRONMENT"
 locked_highs=()
 if [[ "${TZ_HIGHSPY:-}" != "1" ]] &&
   compgen -G "$venv/lib/python*/site-packages/tz_highspy*.dist-info" >/dev/null; then

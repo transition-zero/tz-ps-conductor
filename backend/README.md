@@ -302,13 +302,13 @@ brings the framework, its solver, and the pypsa runtime, so a submitted run is
 solved for real. The `calliope` extra brings the Calliope framework, its solver and the
 Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn it on, run
 `make serve CALLIOPE=1` (or `make dev CALLIOPE=1` at the repo root), which adds
-`--extra calliope`. Without it the sync uninstalls Calliope, even after `make install`.
+`--extra calliope`. The sync is exact, so without it the sync uninstalls Calliope. The serve
+syncs into an environment of its own, `.venv-serve`, so it does not change the `.venv` that
+`make install` builds for the tests and the git hook.
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. Any other sync does not: after
-`make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
---reinstall-package highspy-extras`. uv reads the registry
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
 `TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
@@ -344,9 +344,8 @@ across worktrees breaks whichever one is behind. It passes that folder as `tz-ps
 `mcp.enabled` included. Setting the variable turns this off, and the data of a checkout
 goes when the checkout does.
 
-After `make install` you can start a server directly. `make serve`'s sync uninstalls
-`tz-ps-app`, which holds the `tz-ps-conductor` command, and the dev tools, so run
-`make install` again after it. `--root` picks the same storage root `make serve` would:
+After `make install` you can start a server directly. `--root` picks the same storage root
+`make serve` would:
 
 ```bash
 uv run tz-ps-http --root ../.context/tz_ps_composer                     # the API alone
