@@ -2,13 +2,38 @@
 
 An Electron app that runs the Conductor backend on your machine and shows the web app in a
 window. The installers carry their own Python and Conductor, with PyPSA; like the wheel,
-they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
-update and switch channel; this
-file holds the detail behind it, and how to build the app. For how the code is organised,
+they leave Calliope out. This file says how to install and update it, and how to build it. For how the code is organised,
 read [`CLAUDE.md`](CLAUDE.md); the design is
 [`docs/specs/2026-10-19-desktop-app-design.md`](../docs/specs/2026-10-19-desktop-app-design.md).
 
 ## Using the app
+
+### Installing
+
+Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
+Python install. It runs the same backend and shows the same web app in a window, on the same
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
+`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
+Windows and macOS warn on the first open (see the steps for each OS below).
+
+Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
+
+- **Windows.** Run the `.exe`. It installs for your user only, with no administrator
+  prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
+  anyway**.
+- **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
+  Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
+
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
+  ```
+
+- **Linux.** Make the file executable and run it: `chmod +x tz-ps-conductor-*.AppImage`,
+  then `./tz-ps-conductor-X.Y.Z-linux-x86_64.AppImage`. An AppImage needs FUSE 2; if it will
+  not start, install your distribution's `libfuse2` package.
 
 ### Data, config and logs
 
@@ -95,6 +120,17 @@ Windows and Linux updates normally download only the blocks that changed, by sin
 to `…/releases/download/<tag>/<name>`. On macOS the app finds the newest release on the
 channel that carries an arm64 dmg and offers its page; you replace the app by hand.
 
+### Channels
+
+The app follows stable releases. To follow a stream of pre-releases too,
+choose **Help → Update Channel → Release Candidate**, **Beta** or **Nightly**. Each channel
+takes its own pre-releases and the stable releases, never another label's. On choosing a
+channel the app offers that channel's newest build, even when it is older than the one you
+run. A pre-release build starts on its own channel. The choice is kept by the app, not in
+the Conductor config.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
+backend's tests pass on all three.
+
 ## Building the app
 
 You need Node and pnpm as the [root README](../README.md#prerequisites) says, plus `uv`.
@@ -145,4 +181,4 @@ this on Windows and Linux. The app tests never reach GitHub: they set
 | `DESKTOP_UPDATE_FROM`, `DESKTOP_UPDATE_TO` | The two release folders for the `update` project. |
 
 The release process, and the files each release carries, are in the
-[root README](../README.md#releases).
+[contributing guide](../CONTRIBUTING.md#releases).
