@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections import Counter
 from datetime import datetime
 from enum import StrEnum
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from pydantic import (
     AfterValidator,
@@ -19,7 +19,6 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -30,6 +29,7 @@ from tz_ps_models import (
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
+    FilterMatch,
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
@@ -55,6 +55,7 @@ from tz_ps_models import (
     TypeVisibility,
     ValueType,
     WorkflowRunStatus,
+    WorkflowVersionInfo,
     validate_addressable_name,
     validate_project_name,
     validate_storable_text,
@@ -71,6 +72,7 @@ from tz_ps_workflow.graph import NodeStatus
 from tz_ps_conductor.capabilities import CapabilityReason
 from tz_ps_conductor.measures_backfill import UnavailableMeasureReason
 from tz_ps_conductor.release import ReleaseChannel
+from tz_ps_http.segments import STORED_VERSION_PATTERN
 from tz_ps_http.workflow_forms import WorkflowForm, WorkflowStepDescription
 
 PROBLEM_JSON = "application/problem+json"
@@ -122,6 +124,28 @@ def build_problem_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     ``build_problem_schemas`` is what puts the target in the document."""
     content = {PROBLEM_JSON: {"schema": {"$ref": _COMPONENT_REF.format(model="Error")}}}
     return {status: {"content": content} for status in statuses}
+
+
+def build_stored_workflow_version(version: WorkflowVersionInfo) -> StoredWorkflowVersion:
+    copied = version.copied_from
+    return StoredWorkflowVersion(
+        version_id=version.version_id,
+        version_number=version.version_number,
+        title=version.title,
+        description=version.description,
+        author=version.author,
+        code_hash=version.code_hash,
+        created_at=version.created_at,
+        parent_version_id=version.parent_version_id,
+        restored_from=version.restored_from,
+        copied_from=(
+            None
+            if copied is None
+            else WorkflowCopiedFrom(
+                project=copied.project, workflow=copied.workflow, version_id=copied.version_id
+            )
+        ),
+    )
 
 
 def build_problem_schemas() -> dict[str, Any]:
@@ -847,6 +871,23 @@ class FrameworkMeasures(BaseModel):
     built_ins: list[MeasureDescription]
 
 
+class FigureDescription(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    is_result_figure: bool
+    group_by: str | None
+    aggregate: Aggregate | None
+    hash: str
+    """The digest the stored figure of this expression carries, so a client can tell a
+    figure worked out from this definition from one a release left behind."""
+    component_tokens: list[str]
+
+
+class FrameworkFigures(BaseModel):
+    figures: list[FigureDescription]
+
+
 class FrameworkPage(BaseModel):
     items: list[Framework]
 
@@ -1103,11 +1144,35 @@ class WorkflowRun(BaseModel):
     id: str
     name: str | None
     project: str | None
+    workflow_version_id: str | None
     status: WorkflowRunStatus
     note: str | None
+    is_cancel_requested: bool
     submitted_at: datetime
     started_at: datetime | None
     finished_at: datetime | None
+
+
+# The route expands `values` as keywords beside these two, so a value of either name would
+# collide and raise TypeError before any validation could answer for it.
+_RUN_KEYWORDS: Final = frozenset({"solve_params", "idempotency_key"})
+
+
+def _validate_no_reserved_value_name(values: dict[str, JsonValue]) -> dict[str, JsonValue]:
+    reserved = sorted(_RUN_KEYWORDS.intersection(values))
+    if reserved:
+        raise ValueError(f"a value may not be named {' or '.join(repr(n) for n in reserved)}")
+    return values
+
+
+class WorkflowRunCreate(BaseModel):
+    """``values`` holds the value of each variable of the workflow, as JSON. A variable the
+    body leaves out takes the workflow's own default."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    values: Annotated[dict[str, JsonValue], AfterValidator(_validate_no_reserved_value_name)] = {}
+    solve_params: dict[str, dict[str, JsonValue]] = {}
 
 
 class WorkflowRunPage(BaseModel):
@@ -1117,13 +1182,97 @@ class WorkflowRunPage(BaseModel):
     offset: int
 
 
+class WorkflowCopiedFrom(BaseModel):
+    project: str
+    workflow: str
+    version_id: str
+
+
+class StoredWorkflowVersion(BaseModel):
+    """One version of a stored workflow. ``author`` is always null until the service has
+    log-in: decision 9 of #1438."""
+
+    version_id: str
+    version_number: int
+    title: str
+    description: str
+    author: str | None
+    code_hash: str
+    created_at: datetime
+    parent_version_id: str | None
+    restored_from: str | None
+    copied_from: WorkflowCopiedFrom | None
+
+
+class StoredWorkflowVersionPage(BaseModel):
+    items: list[StoredWorkflowVersion]
+
+
 class Workflow(BaseModel):
+    """One workflow of a project, stored or run or both.
+
+    ``version`` is the current stored version, and is null for a workflow the server stores
+    no version of: a run started from Python names its workflow, and the server stores
+    nothing of it. ``latest_run`` is null for a stored workflow no run has started.
+    """
+
     name: str
-    latest_run: WorkflowRun
+    version: StoredWorkflowVersion | None
+    latest_run: WorkflowRun | None
 
 
 class WorkflowPage(BaseModel):
     items: list[Workflow]
+
+
+class StoredWorkflow(BaseModel):
+    """A stored workflow read at one version.
+
+    ``code`` is the Python module the fluent API generates, and is the source of truth.
+    ``workflow`` is that module read back into the JSON form, and is null when the stored
+    code no longer reads back, with ``unreadable_reason`` saying why: decision 11 of
+    #1438. ``code`` answers either way.
+    """
+
+    project: str
+    name: str
+    version: StoredWorkflowVersion
+    version_count: int
+    code: str
+    workflow: WorkflowForm | None
+    unreadable_reason: str | None
+
+
+class StoredWorkflowCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText
+    description: StorableText = ""
+    workflow: WorkflowForm
+
+
+class StoredWorkflowRestore(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: StorableText | None = None
+
+
+class StoredWorkflowCopy(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str
+    # The same pattern the restore segment and the version query carry: `@latest` here
+    # would copy the current version with no `If-Match`, which answers 428.
+    version_id: Annotated[str, Field(pattern=STORED_VERSION_PATTERN)] | None = None
+    title: StorableText | None = None
 
 
 class WorkflowRunStep(BaseModel):
@@ -1448,16 +1597,44 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
+class FilterConditionOperator(StrEnum):
+    IN = "in"
+    NOT_IN = "not in"
+    GREATER = ">"
+    GREATER_EQUAL = ">="
+    LESS = "<"
+    LESS_EQUAL = "<="
+    EQUAL = "="
+    NOT_EQUAL = "!="
+
+
+class FilterCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: Annotated[str, Field(min_length=1)]
+    operator: FilterConditionOperator
+    values: list[str | None]
+
+
+class ValueFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    component_type: Annotated[str, Field(min_length=1)]
+    match: FilterMatch = FilterMatch.ALL
+    conditions: list[FilterCondition] = []
+
+
 class ValueQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    expression: Annotated[str, Field(min_length=1)]
+    expression: Annotated[str, Field(min_length=1)] = ""
     group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     time: TimeWindow | None = None
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
+    filter: ValueFilter | None = None
 
 
 class ReducedTime(BaseModel):
@@ -1526,14 +1703,6 @@ class MeasureQuery(BaseModel):
     group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
     filters: dict[str, list[str]] = {}
     over_time: bool = False
-
-    @field_validator("measures")
-    @classmethod
-    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
-        unknown = [name for name in measures if find_measure(name) is None]
-        if unknown:
-            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
-        return measures
 
 
 class MeasureRow(BaseModel):

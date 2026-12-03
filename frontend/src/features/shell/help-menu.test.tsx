@@ -64,7 +64,7 @@ test("Report a bug opens a labelled issue naming the route pattern, not the proj
 	const url = await send("Report a bug", "The map is blank");
 
 	// Assert
-	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/issues/new");
+	expect(url.pathname).toBe("/transition-zero/tz-ps-conductor/issues/new");
 	expect(url.searchParams.get("title")).toBe("The map is blank");
 	expect(url.searchParams.get("labels")).toBe("type:bug");
 	const body = url.searchParams.get("body") ?? "";
@@ -97,7 +97,7 @@ test("Suggest an idea opens a discussion in the ideas category", async () => {
 	const url = await send("Suggest an idea", "Compare two runs");
 
 	// Assert
-	expect(url.pathname).toBe("/transition-zero/tz-ps-composer/discussions/new");
+	expect(url.pathname).toBe("/transition-zero/tz-ps-conductor/discussions/new");
 	expect(url.searchParams.get("category")).toBe("ideas");
 	expect(url.searchParams.get("title")).toBe("Compare two runs");
 });

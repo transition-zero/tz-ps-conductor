@@ -75,6 +75,8 @@ from tz_ps_conductor.durability import (
 )
 from tz_ps_conductor.errors import InvalidConfigError
 from tz_ps_conductor.export_space import ExportSpace
+from tz_ps_conductor.figures_backfill import FiguresBackfill
+from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
@@ -248,10 +250,10 @@ Framework.set_discovery(_discover_on_first_lookup)
 
 
 def get_runner() -> Runner:
-    return _start_runner(submits_measures_backfill=True)
+    return _start_runner(submits_the_backfills=True)
 
 
-def _start_runner(*, submits_measures_backfill: bool) -> Runner:
+def _start_runner(*, submits_the_backfills: bool) -> Runner:
     global _runner
     # Logging first: a framework that fails to load is reported by
     # discover_frameworks, and would otherwise go to bare stderr.
@@ -261,7 +263,7 @@ def _start_runner(*, submits_measures_backfill: bool) -> Runner:
     # cold-start requests each build a Runner and one of them loses its jobs.
     with _lock:
         if _runner is None:
-            _runner = build_runner(submits_measures_backfill=submits_measures_backfill)
+            _runner = build_runner(submits_the_backfills=submits_the_backfills)
         return _runner
 
 
@@ -270,7 +272,7 @@ def run_measures_backfill() -> list[MeasuresWritten]:
     answers what each run gained. A runner this starts queues no backfill of its own, so
     the one this waits for is the one that does the work. On a runner already started,
     it waits for the one that lists the runs after the call."""
-    _start_runner(submits_measures_backfill=False)
+    _start_runner(submits_the_backfills=False)
     return get_measures_backfill_result(submit_measures_backfill())
 
 
@@ -415,11 +417,11 @@ def build_logging_config() -> LoggingConfig:
     return config.model_copy(update={"file": named.model_copy(update={"path": str(path)})})
 
 
-def build_runner(*, submits_measures_backfill: bool = True) -> Runner:
+def build_runner(*, submits_the_backfills: bool = True) -> Runner:
     storage = get_config(StorageConfig)
     return start_durable_runner(
         _build_durable_runner_dependencies(storage, get_object_store()),
-        submits_measures_backfill=submits_measures_backfill,
+        submits_the_backfills=submits_the_backfills,
     )
 
 
@@ -436,8 +438,9 @@ def build_solvers(storage: StorageConfig, object_store: ObjectStore) -> SolverRe
     whether it is provisioned and which options it offers."""
     settings = build_solve_process_settings(storage)
     discard_left_solve_directories(settings.work_directory)
+    gurobi_licence_file = configure_gurobi(get_config(GurobiConfig))
     solvers = SolverRegistry(
-        build_solver_dependencies(storage, object_store),
+        build_solver_dependencies(storage, object_store, gurobi_licence_file),
         lambda solver: LocalProcessSolver(solver, settings),
     )
     solvers.discover()
@@ -460,11 +463,16 @@ def build_solve_process_settings(storage: StorageConfig) -> SolveProcessSettings
 
 
 def build_solver_dependencies(
-    storage: StorageConfig, object_store: ObjectStore
+    storage: StorageConfig, object_store: ObjectStore, gurobi_licence_file: Path | None = None
 ) -> SolverDependencies:
     """A budget always, never ``None``: DuckDB left alone takes most of the machine."""
     limits = build_memory_limits().build_limits(storage.resolved_root_path)
-    return SolverDependencies(object_store, limits, get_config(DurableConfig).log_poll_seconds)
+    return SolverDependencies(
+        object_store,
+        limits,
+        get_config(DurableConfig).log_poll_seconds,
+        gurobi_licence_file,
+    )
 
 
 def build_memory_limits() -> MemoryLimits:
@@ -495,6 +503,7 @@ def _build_durable_runner_dependencies(
         workflow_runs=discover_workflow_runs(get_workflow_run_store(), object_store),
         workflow_run_store=get_workflow_run_store(),
         heartbeats=get_persistence().heartbeat_store,
+        figures=FiguresBackfill(get_warehouse(), get_series_staging_space()),
         scheduled_jobs=_find_scheduled_jobs(),
     )
 

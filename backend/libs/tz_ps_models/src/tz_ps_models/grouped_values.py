@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 
+from tz_ps_models.expressions import FilterOperator
 from tz_ps_models.version import VersionId
 
 TIME_KEY = "time"
@@ -14,6 +15,7 @@ class Aggregate(StrEnum):
     MEAN = "mean"
     MAX = "max"
     MIN = "min"
+    COUNT = "count"
 
 
 class OverTime(StrEnum):
@@ -36,18 +38,44 @@ class GroupLimit:
     other: bool = False
 
 
+class FilterMatch(StrEnum):
+    ALL = "all"
+    ANY = "any"
+
+
+@dataclass(frozen=True)
+class FilterCondition:
+    """``key`` is an attribute, or one step through a reference, as ``bus.country``.
+    ``values`` are spelt as a group key's values are; a comparison holds one number."""
+
+    key: str
+    operator: FilterOperator
+    values: tuple[str | None, ...]
+
+
+@dataclass(frozen=True)
+class ValueFilter:
+    """No conditions keeps every component of ``component_type``."""
+
+    component_type: str
+    match: FilterMatch = FilterMatch.ALL
+    conditions: tuple[FilterCondition, ...] = ()
+
+
 @dataclass(frozen=True)
 class ValueQuery:
     """``group_by`` holds ``TIME_KEY`` first only. ``limits`` names only keys of ``group_by``
-    other than ``TIME_KEY``, and ``split_by_sign`` needs ``Aggregate.SUM``."""
+    other than ``TIME_KEY``, and ``split_by_sign`` needs ``Aggregate.SUM``. ``expression``
+    may be empty only for ``Aggregate.COUNT`` of a ``filter``."""
 
-    expression: str
+    expression: str = ""
     group_by: tuple[str, ...] = ()
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     time: TimeWindow = TimeWindow()
     limits: Mapping[str, GroupLimit] = field(default_factory=dict)
     split_by_sign: bool = False
+    filter: ValueFilter | None = None
 
 
 @dataclass(frozen=True)

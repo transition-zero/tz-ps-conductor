@@ -23,9 +23,12 @@ from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_records import (
     build_saved_step_output,
     build_workflow_run,
+    find_refused_create,
     log_refused_end,
     parse_step_or_none,
     parse_workflow_run_or_none,
+    validate_claimed_run,
+    validate_idempotency_key,
 )
 from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
     WorkflowRunStatements,
@@ -39,7 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound.sqlite._schema import (
     WORKFLOW_STEPS,
 )
 from tz_ps_datawarehouse.adapters.outbound.sqlite._times import serialize_time
-from tz_ps_datawarehouse.errors import WorkflowRunAlreadyExistsError, WorkflowRunNotFoundError
+from tz_ps_datawarehouse.errors import WorkflowRunNotFoundError
 from tz_ps_datawarehouse.workflow_run_store import (
     SavedStepOutputFilter,
     WorkflowRunFilter,
@@ -64,10 +67,16 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
         migrate(self._engine)
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
         for text in (run_id, executor_id):
             validate_storable_text(text)
+        validate_idempotency_key(idempotency_key)
         created = WorkflowRunRecord(
             run_id=run_id,
             request=request,
@@ -76,12 +85,87 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             executor_id=executor_id,
         )
         try:
-            with self._engine.begin() as connection:
-                connection.execute(STATEMENTS.build_run_insert(created))
-        except IntegrityError as duplicate:
-            raise_logged(logger, WorkflowRunAlreadyExistsError(run_id), duplicate)
+            self._write_the_run_row(created, idempotency_key)
+        except IntegrityError as refused:
+            return self._get_the_claimed_run(created, request, run_id, idempotency_key, refused)
         logger.info("queued workflow run %r", run_id)
         return created
+
+    def _write_the_run_row(self, created: WorkflowRunRecord, idempotency_key: str | None) -> None:
+        with self._engine.begin() as connection:
+            connection.execute(STATEMENTS.build_run_insert(created, idempotency_key))
+
+    def _get_the_claimed_run(
+        self,
+        created: WorkflowRunRecord,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        """A claim this call lost answers the run that won it. Otherwise the run that blocked
+        this one can have ended between the refused write and this read, which leaves the
+        workflow free, so the write runs once more rather than answering a database error
+        that the ``create`` contract does not name."""
+        claimed = self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is not None:
+            raise_logged(logger, refusal, cause)
+        try:
+            self._write_the_run_row(created, idempotency_key)
+        except IntegrityError as refused:
+            return self._raise_or_get_the_claimed_run(request, run_id, idempotency_key, refused)
+        logger.info("queued workflow run %r", run_id)
+        return created
+
+    def _raise_or_get_the_claimed_run(
+        self,
+        request: WorkflowRunRequest,
+        run_id: str,
+        idempotency_key: str | None,
+        cause: IntegrityError,
+    ) -> WorkflowRunRecord:
+        claimed = self._find_claimed(request, idempotency_key)
+        if claimed is not None:
+            return claimed
+        refusal = self._find_the_refusal(request, run_id)
+        if refusal is None:
+            raise cause
+        raise_logged(logger, refusal, cause)
+
+    def _find_the_refusal(self, request: WorkflowRunRequest, run_id: str) -> Exception | None:
+        with self._engine.connect() as connection:
+            held = connection.execute(STATEMENTS.build_run_query(run_id)).one_or_none()
+            live = connection.execute(STATEMENTS.build_live_run_of_workflow_query(request))
+            return find_refused_create(
+                request,
+                run_id,
+                is_run_id_held=held is not None,
+                live_run_id=live.scalar_one_or_none(),
+            )
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        validate_idempotency_key(idempotency_key)
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        return None if row is None else build_workflow_run(row)
+
+    def _find_claimed(
+        self, request: WorkflowRunRequest, idempotency_key: str | None
+    ) -> WorkflowRunRecord | None:
+        if idempotency_key is None:
+            return None
+        with self._engine.connect() as connection:
+            row = connection.execute(
+                STATEMENTS.build_claimed_run_query(idempotency_key)
+            ).one_or_none()
+        if row is None:
+            return None
+        return validate_claimed_run(build_workflow_run(row), request, idempotency_key)
 
     def get(self, run_id: str) -> WorkflowRunRecord:
         with self._engine.connect() as connection:

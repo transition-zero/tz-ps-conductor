@@ -11,13 +11,12 @@ from typing import Final
 import numpy as np
 import pandas as pd
 from numpy.typing import NDArray
-from tz_ps_calliope import FRAMEWORK_NAME
 from tz_ps_calliope.attribute_names import AttributeNameError, parse_attribute_name
 from tz_ps_calliope.component_types import GLOBAL, TECH, TECH_NODE
 from tz_ps_calliope.constraints import is_transmission, read_carriers
+from tz_ps_calliope.measures import MEASURES
 from tz_ps_calliope.registry import load_registry
-from tz_ps_expressions import Measure, list_framework_measures
-from tz_ps_models import RUN_VALUES_COLUMNS, NetworkModel, RunValueKind
+from tz_ps_models import RUN_VALUES_COLUMNS, Measure, NetworkModel, RunValueKind
 
 FloatArray = NDArray[np.float64]
 Holder = tuple[str, str]
@@ -69,7 +68,7 @@ def build_measure_values(
     reader = _OutputReader(outputs)
     frames = [
         _build_rows(measure, values)
-        for measure in list_framework_measures(FRAMEWORK_NAME)
+        for measure in MEASURES
         if names is None or measure.name in names
         for values in [_CALCULATIONS[measure.name](reader)]
         if values
@@ -80,11 +79,7 @@ def build_measure_values(
 
 
 def list_measure_names(names: Collection[str] | None = None) -> tuple[str, ...]:
-    return tuple(
-        measure.name
-        for measure in list_framework_measures(FRAMEWORK_NAME)
-        if names is None or measure.name in names
-    )
+    return tuple(measure.name for measure in MEASURES if names is None or measure.name in names)
 
 
 class _OutputReader:

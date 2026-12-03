@@ -7,6 +7,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    Measure,
     MethodPrecondition,
     NetworkModel,
     RunMethod,
@@ -26,6 +27,7 @@ from tz_ps_calliope.constraints import (
 )
 from tz_ps_calliope.derived_values import ValueLookup
 from tz_ps_calliope.import_network import import_read_model
+from tz_ps_calliope.measures import MEASURES, MONEY_UNIT
 from tz_ps_calliope.methods import CALLIOPE_METHODS
 from tz_ps_calliope.read_model import ReadModel
 from tz_ps_calliope.registry import load_registry, read_registry_version
@@ -65,6 +67,14 @@ class CalliopeFramework(Framework):
     @property
     def measure_keys(self) -> Mapping[str, tuple[str, ...]]:
         return MEASURE_KEYS
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        return MEASURES
+
+    @property
+    def money_unit(self) -> str:
+        return MONEY_UNIT
 
     def find_value_lookup(self, network: NetworkModel | None) -> ValueLookup:
         return ValueLookup(network)

@@ -6,7 +6,7 @@ import tokenize
 from dataclasses import dataclass
 from typing import Final, TypeAlias
 
-from tz_ps_workflow.errors import NotGeneratedCodeError
+from tz_ps_workflow.errors import NotGeneratedCodeError, UnannouncedStepModuleError
 
 Positioned: TypeAlias = ast.stmt | ast.expr | ast.alias | ast.keyword | ast.arg | ast.type_param
 
@@ -51,6 +51,11 @@ class Source:
 
     def build_refusal(self, node: Positioned, message: str) -> NotGeneratedCodeError:
         return NotGeneratedCodeError(node.lineno, self._build_column(node), message)
+
+    def build_unannounced_module_refusal(
+        self, node: Positioned, message: str, module: str
+    ) -> UnannouncedStepModuleError:
+        return UnannouncedStepModuleError(node.lineno, self._build_column(node), message, module)
 
     def build_code_quote(self, node: Positioned) -> str:
         """The node's text on its first line, which needs no walk of a node nested deep."""

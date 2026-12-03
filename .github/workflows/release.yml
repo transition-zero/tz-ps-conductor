@@ -9,12 +9,12 @@ on:
         options: [major, minor, patch]
         required: true
       prerelease:
-        description: Publish a pre-release on its own update channel, numbered on from the last of its label (vX.Y.Z-rc.N), from any branch; none is a release, from main only
+        description: Publish a pre-release on its own update channel, numbered on from the last of its label (vX.Y.Z-rc.N); none is a release. Either runs from main only
         type: choice
         options: [none, rc, beta]
         default: none
       dry_run:
-        description: Build and smoke-test only, keep the wheel and the desktop installers as workflow artifacts, release nothing
+        description: Build and smoke-test only, from any branch, signing the Windows and macOS apps only from main; keep the wheel and the desktop installers as workflow artifacts, release nothing
         type: boolean
         default: false
 
@@ -41,10 +41,11 @@ jobs:
       previous: ${{ steps.plan.outputs.previous }}
       prune: ${{ steps.plan.outputs.prune }}
     steps:
-      - name: Refuse a release from a branch other than main
-        if: ${{ !inputs.dry_run && inputs.prerelease == 'none' && github.ref != 'refs/heads/main' }}
+      # The release environment, which holds the signing secrets, admits only main.
+      - name: Refuse a release or pre-release from a branch other than main
+        if: ${{ !inputs.dry_run && github.ref != 'refs/heads/main' }}
         run: |
-          echo "::error::A release runs from main. A pre-release or a dry run may run from any branch."
+          echo "::error::A release or pre-release runs from main. A dry run may run from any branch."
           exit 1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -78,6 +79,9 @@ jobs:
     with:
       version: ${{ needs.plan.outputs.app_version }}
       wheel_version: ${{ needs.plan.outputs.version }}
+      # Follows the ref, not dry_run: a dry run from main signs and notarizes without
+      # publishing, so signing can be tested before a release.
+      sign: ${{ github.ref == 'refs/heads/main' }}
     secrets:
       RUNNER_STATUS_TOKEN: ${{ secrets.RUNNER_STATUS_TOKEN }}
       USER_PILOT_TOKEN: ${{ secrets.USER_PILOT_TOKEN }}
@@ -87,6 +91,9 @@ jobs:
       APPLE_ID: ${{ secrets.APPLE_ID }}
       APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
 
   release:
     needs: [plan, build, desktop]
