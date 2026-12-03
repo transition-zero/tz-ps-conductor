@@ -396,10 +396,11 @@ class TestNoWrittenNumberBecomesAPythonObject:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             written["rows"] = list(rows)
             written["copy_from_update"] = copy_from_update
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         values = tuple(float(index) for index in range(self.LENGTH))
@@ -621,9 +622,10 @@ class TestASeriesChangeComparedWithWhatIsHeld:
             rows: Any,
             copy_from_update: Any = None,
             copy_from_previous_version: Any = None,
+            group_plan: Any = None,
         ) -> None:
             copied.append(copy_from_update.series if copy_from_update else [])
-            original(dataset, rows, copy_from_update, copy_from_previous_version)
+            original(dataset, rows, copy_from_update, copy_from_previous_version, group_plan)
 
         monkeypatch.setattr(StoredSeries, "write", _capture)
         change = _build_series_change(

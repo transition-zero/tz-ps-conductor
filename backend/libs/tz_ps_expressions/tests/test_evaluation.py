@@ -10,14 +10,12 @@ import numpy as np
 import numpy.typing as npt
 import pytest
 from tz_ps_expressions import (
-    ConstraintCheckError,
-    DivisionByZeroError,
     build_derived_shape,
     calculate_derived_value,
     list_built_ins,
     parse_derived_value,
 )
-from tz_ps_models import BuiltIn, Measure
+from tz_ps_models import BuiltIn, ConstraintCheckError, DivisionByZeroError, Measure
 from tz_ps_models.expressions import (
     AttributeFacts,
     AttributeKind,
@@ -25,6 +23,7 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
 )
+from tz_ps_models.framework import Framework
 from tz_ps_pypsa import PyPSAFramework
 
 _PYPSA = PyPSAFramework()
@@ -59,6 +58,10 @@ _VALUES: dict[tuple[str, str, str], list[float]] = {
 
 
 class _Source:
+    @property
+    def framework(self) -> Framework:
+        return PyPSAFramework()
+
     def find_attribute(self, component_type: str, attribute: str) -> AttributeFacts | None:
         return _FACTS.get(f"{component_type}.{attribute}")
 

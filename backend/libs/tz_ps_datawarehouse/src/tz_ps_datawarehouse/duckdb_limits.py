@@ -12,6 +12,8 @@ from pathlib import Path
 
 from tz_ps_duckdb_filesystem import build_connection_settings
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
+
 DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES = 1_073_741_824
 """1 GiB. Measured: 110 million rows peak at 1.69 GB of process memory under this cap."""
 
@@ -27,6 +29,17 @@ class DuckdbLimits:
     def build_default(cls, root: Path) -> DuckdbLimits:
         return cls(DEFAULT_DUCKDB_MEMORY_LIMIT_BYTES, root / DUCKDB_TEMP_DIRECTORY)
 
-    @property
-    def settings(self) -> tuple[tuple[str, str], ...]:
-        return build_connection_settings(self.memory_limit_bytes, self.temp_directory)
+    def build_statements_in(self, spilling: Path) -> tuple[str, ...]:
+        """The statements a connection opens with, spilling into ``spilling``.
+
+        Each connection needs a spill directory of its own, under ``temp_directory``. Two
+        that share one write the same file names, so one answers "Corrupt temporary file"
+        or fails to remove a block while the other still runs.
+
+        Whole statements, not pairs: a caller that quoted the value itself would break on
+        a storage root holding a quotation mark.
+        """
+        return tuple(
+            f"SET {setting}={encode_sql_literal(value)}"
+            for setting, value in build_connection_settings(self.memory_limit_bytes, spilling)
+        )

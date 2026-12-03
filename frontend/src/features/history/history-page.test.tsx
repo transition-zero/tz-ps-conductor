@@ -1907,7 +1907,7 @@ test("a draft shows no note and no base until Current is known", async () => {
 	const item = (await draftRow()) as HTMLElement;
 	expect(within(item).getByText("2 unsaved changes")).toBeVisible();
 	expect(within(item).queryByText(/^on v/)).not.toBeInTheDocument();
-	expect(within(item).queryByText(/Drafted on|Needs Re-apply/)).toBeNull();
+	expect(within(item).queryByText(/Drafted on|Behind latest/)).toBeNull();
 	expect(railLines(item, "below")).toEqual([]);
 });
 
@@ -1932,7 +1932,7 @@ test.each([
 
 		// Assert
 		const item = (await draftRow()) as HTMLElement;
-		expect(within(item).getByText("Needs Re-apply")).toBeVisible();
+		expect(within(item).getByText("Behind latest")).toBeVisible();
 		expect(within(item).queryByText(/^Drafted on/)).not.toBeInTheDocument();
 		expect(railLines(item, "below")).toEqual([]);
 		expect(railLines(await row(count), "above")).toEqual([]);

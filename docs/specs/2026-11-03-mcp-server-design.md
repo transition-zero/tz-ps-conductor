@@ -263,7 +263,7 @@ of the capabilities counts as not served, and a 4xx answer stops the poll.
 An edit an MCP client makes shows in the open network without a reload. While the
 capability is available, the network's pages read its version on the same poll, and when
 it moves they read again what the open tab shows (`useFollowNetwork`). An open draft
-stays on the version it was drafted on, and the stale-draft band offers to re-apply it.
+stays on the version it was drafted on, and the Draft behind band offers to move it to the latest version.
 With MCP off nothing is read again, so a dialog that reads at the version its own write
 left is never read under.
 

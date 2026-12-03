@@ -5,13 +5,12 @@ from typing import ClassVar
 import pytest
 from tz_ps_calliope import CalliopeFramework
 from tz_ps_expressions import (
-    ConstraintCheckError,
     build_derived_shape,
     list_built_ins,
     list_derived_form_problems,
     parse_derived_value,
 )
-from tz_ps_models import BuiltIn, Framework
+from tz_ps_models import BuiltIn, ConstraintCheckError, Framework
 from tz_ps_models.expressions import ExpressionProblem, Quantity, Reference
 from tz_ps_pypsa import PyPSAFramework
 from tz_ps_pypsa.network_lookup import NetworkLookup

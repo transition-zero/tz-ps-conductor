@@ -534,6 +534,25 @@ test("Shift+click after an arrow key extends the range from the focused cell", a
 	expect(copy.text).toBe("Z2\twind\t900\nZ3\t\t300");
 });
 
+test("the menu's Copy with headers puts the column names above the cells", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("Z2 wind", "carrier"));
+	await user.keyboard("{Shift>}{ArrowRight}{/Shift}");
+	const menu = await rightClick("Z2 wind", "p_nom");
+
+	// Act
+	await user.click(menu.getByRole("menuitem", { name: /^Copy with headers/ }));
+
+	// Assert
+	await waitFor(async () =>
+		expect(await navigator.clipboard.readText()).toBe(
+			"carrier\tp_nom\nwind\t900",
+		),
+	);
+});
+
 test("Copy guards text a spreadsheet would run as a formula, as CSV export does", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1461,6 +1480,7 @@ test("the range's menu offers its actions in order", async () => {
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
 		[
 			"CopyCtrl+C",
+			"Copy with headersCtrl+Shift+C",
 			"PasteCtrl+V",
 			"ClearDelete",
 			"Fill downCtrl+D",
@@ -1483,7 +1503,7 @@ test("the menu's items sit in a scroll area, so a short window scrolls them", as
 
 	// Assert
 	const viewport = menu
-		.getByRole("menuitem", { name: /^Copy/ })
+		.getByRole("menuitem", { name: /^Copy(?! with)/ })
 		.closest('[data-slot="scroll-area-viewport"]');
 	expect(viewport).not.toBeNull();
 	expect(
@@ -1721,7 +1741,7 @@ test("an earlier version's menu only copies", async () => {
 
 	// Assert
 	expect(menu.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(
-		["CopyCtrl+C"],
+		["CopyCtrl+C", "Copy with headersCtrl+Shift+C"],
 	);
 });
 

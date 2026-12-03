@@ -171,9 +171,7 @@ def test_a_name_the_commit_does_not_hold_is_named_in_the_failure(
 ) -> None:
     # Act
     with pytest.raises(GitCommandError) as raised:
-        _git._extract_blobs(
-            tmp_path, stored.version_id, [("no/such/file", tmp_path / "out.parquet")]
-        )
+        _git.extract_blobs(tmp_path, stored.version_id, {"no/such/file": tmp_path / "out.parquet"})
 
     # Assert
     assert "no/such/file" in str(raised.value)
@@ -183,7 +181,7 @@ def test_a_root_that_holds_no_repository_fails_with_git_s_own_reason(tmp_path: P
     """git exits before it reads the first name, so the write to its pipe breaks."""
     # Act
     with pytest.raises(GitCommandError) as raised:
-        _git._extract_blobs(tmp_path, "HEAD", [("any/file", tmp_path / "out.parquet")])
+        _git.extract_blobs(tmp_path, "HEAD", {"any/file": tmp_path / "out.parquet"})
 
     # Assert
     assert "not a git repository" in str(raised.value)

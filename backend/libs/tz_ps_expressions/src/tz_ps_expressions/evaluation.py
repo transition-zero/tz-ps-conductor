@@ -10,8 +10,9 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
-from tz_ps_models import Framework, Measure
+from tz_ps_models import DivisionByZeroError, Framework, Measure
 from tz_ps_models.expressions import (
+    AttributeFacts,
     AttributeKind,
     Cells,
     ExpressionLookup,
@@ -55,12 +56,11 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
 )
-from tz_ps_expressions.errors import DivisionByZeroError
 
-_SOLVED_SUFFIX = "_opt"
+SOLVED_SUFFIX = "_opt"
 
-_OBJECTIVE_WEIGHTING = "objective"
-_PRICE = ("Bus", "marginal_price")
+OBJECTIVE_WEIGHTING = "objective"
+PRICE = ("Bus", "marginal_price")
 """A bus's price, like money, is averaged over time by the objective weighting, and every
 other value by the weighting that counts energy."""
 _OPEX = "opex"
@@ -83,6 +83,12 @@ class _Taken:
 
 class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
+
+    @property
+    def framework(self) -> Framework:
+        """The framework the version names, which declares the measures and built-ins its
+        expressions may call."""
+        ...
 
     @property
     def objective(self) -> float | None:
@@ -141,12 +147,46 @@ def calculate_derived_value(
     return _Calculation(source, framework).build(expression)
 
 
+def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+    """What the source knows of the attribute a quantity names, through the component its
+    ``step`` names where it has one."""
+    if reference.step is None:
+        return source.find_attribute(reference.component_type, reference.attribute)
+    stepped = source.find_attribute(reference.component_type, reference.step)
+    if stepped is None or stepped.references is None:
+        return None
+    return source.find_attribute(stepped.references, reference.attribute)
+
+
+@dataclass(frozen=True)
+class FigureAnswer:
+    cells: Cells
+    held_cells: int
+    """The held cells of the grid the outermost reduction consumed, or of ``cells`` where
+    the expression reduces nothing. A reduction marks its answer held whatever it reduced,
+    so counting ``cells`` alone cannot tell an empty sum from a true zero."""
+
+
+def calculate_figure(
+    expression: Expression, source: ValueSource, framework: Framework
+) -> FigureAnswer:
+    """As ``calculate_derived_value``, and the held cells beside the answer, in one pass."""
+    build_derived_shape(expression, source, framework)
+    calculation = _Calculation(source, framework)
+    cells = calculation.build(expression)
+    reduced = calculation.reduced_held_cells
+    return FigureAnswer(cells, int(cells.is_held.sum()) if reduced is None else reduced)
+
+
 class _Calculation:
     def __init__(self, source: ValueSource, framework: Framework) -> None:
         self._source = source
         self._framework = framework
         self._taken: _Taken | None = None
         self._is_in_mean = False
+        self.reduced_held_cells: int | None = None
+        """The held cells the last reduction consumed. Reductions finish inside out, so
+        after the whole expression this holds the outermost one's."""
 
     @contextmanager
     def _set_taken(self, taken: _Taken | None) -> Iterator[None]:
@@ -319,6 +359,7 @@ class _Calculation:
         return _Taken(chosen & enclosing, named.components, named.component_types, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
+        self.reduced_held_cells = int(cells.is_held.sum())
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
@@ -374,13 +415,13 @@ class _Calculation:
             assert facts is not None and facts.references is not None
             targets = list(source.read_references(owner, node.step, names))
             owner = facts.references
-        attribute = _find_solved_attribute(source, owner, node.attribute)
+        attribute = find_solved_attribute(source, owner, node.attribute)
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
         weighting = (
-            _OBJECTIVE_WEIGHTING
-            if (owner, attribute) == _PRICE
+            OBJECTIVE_WEIGHTING
+            if (owner, attribute) == PRICE
             else self._source.energy_weighting_name
         )
         cells = Cells(
@@ -452,7 +493,7 @@ class _Calculation:
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        name = _OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
+        name = OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
         return replace(cells, hours=1, weighting=self._build_weighting(name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
@@ -486,16 +527,16 @@ class _Calculation:
         return _build_with_values(summed, summed.values, is_held)
 
 
-def _find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
+def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
     """A variable's solved value is the result named ``<variable>_opt`` where the type
     declares one, as a capacity's is, and the variable itself otherwise."""
     facts = source.find_attribute(component_type, attribute)
     if facts is None or facts.kind is not AttributeKind.VARIABLE:
         return attribute
-    solved = source.find_attribute(component_type, attribute + _SOLVED_SUFFIX)
+    solved = source.find_attribute(component_type, attribute + SOLVED_SUFFIX)
     if solved is None or solved.kind is not AttributeKind.RESULT:
         return attribute
-    return attribute + _SOLVED_SUFFIX
+    return attribute + SOLVED_SUFFIX
 
 
 def _build_projection(
@@ -624,7 +665,7 @@ def _build_one_name(cells: Cells) -> Cells:
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
     """A value that reads a bus's price keeps the price's weighting, as a measure of
     revenue does."""
-    if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
+    if left is None or (right is not None and right.name == OBJECTIVE_WEIGHTING):
         return right
     return left
 

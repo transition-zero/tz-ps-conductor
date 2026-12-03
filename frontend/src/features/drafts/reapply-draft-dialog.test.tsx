@@ -150,10 +150,10 @@ async function open() {
 	return rendered;
 }
 
-const band = () => screen.findByRole("region", { name: "Stale draft" });
+const band = () => screen.findByRole("region", { name: "Draft behind" });
 // A dialog opened after the band hides it from the accessibility tree, and its name
 // with it.
-const bandBehindDialog = () => screen.findByLabelText("Stale draft");
+const bandBehindDialog = () => screen.findByLabelText("Draft behind");
 
 async function stored() {
 	await act(() => draftsSettled());
@@ -167,7 +167,7 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	await screen.findByRole("button", {
 		name: /^V3 · Draft · 1 change/,
 	});
-	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft behind" })).toBeNull();
 
 	// Act
 	current = "v8";
@@ -180,16 +180,16 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	// Assert
 	const shown = within(await band());
 	expect(
-		await shown.findByText(
-			"zonal changed to v4 while you were editing. Your 1 change sits on v3.",
-		),
+		await shown.findByText("Your 1 change is on v3. v4 is the latest."),
 	).toBeVisible();
 	expect(shown.getByRole("button", { name: "Discard" })).toBeVisible();
-	expect(shown.getByRole("button", { name: "Re-apply on v4…" })).toBeVisible();
+	expect(
+		shown.getByRole("button", { name: "Move changes to v4…" }),
+	).toBeVisible();
 	const chip = await screen.findByRole("button", {
-		name: "V3 · Stale draft, open versions",
+		name: "V3 · Draft behind, open versions",
 	});
-	expect(chip).toHaveTextContent("V3 · Stale");
+	expect(chip).toHaveTextContent("V3 · Draft behind");
 	expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
 });
 
@@ -208,7 +208,7 @@ test("Save is blocked while the draft is stale: neither Save and solve nor Solve
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -235,7 +235,7 @@ test("a Save dialog whose draft goes stale while it is open closes and opens Re-
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -272,17 +272,17 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	]);
 	await open();
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+		within(await band()).getByRole("button", { name: "Move changes to v4…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	);
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	await waitFor(() =>
-		expect(dialog.getByText(/Re-applying replays them/)).toHaveTextContent(
-			"v4 was saved after your draft started. Your 3 changes were drafted on v3. Re-applying replays them on v4; where both changed the same field, yours wins.",
+		expect(dialog.getByText(/Moving copies them/)).toHaveTextContent(
+			"v4 was saved after your draft started. Your 3 changes were drafted on v3. Moving copies them onto v4; where both changed the same field, yours wins.",
 		),
 	);
 	expect(
@@ -291,7 +291,7 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	expect(changes.getByText("already so in v4")).toBeVisible();
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(dialog.queryByText(/field was also changed/)).toBeNull();
-	const reapply = dialog.getByRole("button", { name: "Re-apply on v4" });
+	const reapply = dialog.getByRole("button", { name: "Move to v4" });
 	expect(reapply).toBeDisabled();
 
 	// Act
@@ -301,14 +301,14 @@ test("Re-apply replays the draft on the new version, yours winning a clash, and 
 	// Assert
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: "Re-apply your changes on v4" }),
+			screen.queryByRole("dialog", { name: "Move your changes to v4" }),
 		).toBeNull(),
 	);
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(
 		screen.getByText("Z1 gas.p_nom was 1,800 in v4; yours wins."),
 	).toBeVisible();
-	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+	expect(screen.queryByRole("region", { name: "Draft behind" })).toBeNull();
 	expect(
 		await screen.findByRole("button", {
 			name: /^V4 · Draft · 1 change/,
@@ -373,7 +373,7 @@ test.each([
 		// Assert
 		expect(
 			await screen.findByRole("dialog", {
-				name: "Re-apply your changes on v4",
+				name: "Move your changes to v4",
 			}),
 		).toBeVisible();
 		expect(
@@ -446,14 +446,14 @@ test("a refusal's mark stays through a stale answer and the band, and goes once 
 	const second = await openSave();
 	await userEvent.click(second.getByRole("button", { name: "Save v4" }));
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	);
 	expect(await bandBehindDialog()).toBeVisible();
 	expect(mark()).toBeInTheDocument();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	await waitFor(() => expect(mark()).toBeNull());
@@ -490,7 +490,7 @@ test("a save whose series were read at a newer version shows the draft stale and
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	).toBeVisible();
 	expect(await bandBehindDialog()).toBeVisible();
 	expect(batches).toEqual([]);
@@ -506,18 +506,18 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 	});
 	await open();
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+		within(await band()).getByRole("button", { name: "Move changes to v4…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	);
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(screen.getByText("No clashes.")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v8",
@@ -530,22 +530,22 @@ test("Re-apply carries the draft's series onto the new version", async () => {
 // it says it leaves out, before and in the toast.
 async function reapply(
 	leftOut: string | null,
-	toast = "Re-applied on v4",
+	toast = "Moved to v4",
 	keep: readonly string[] = [],
 ) {
 	await open();
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+		within(await band()).getByRole("button", { name: "Move changes to v4…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	);
 	for (const series of keep) {
 		await userEvent.click(
 			await dialog.findByRole("button", { name: `Keep ${series}` }),
 		);
 	}
-	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	const reapplyOn = dialog.getByRole("button", { name: "Move to v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
 	const note = dialog.getByRole("status", { name: "Left out" });
 	if (leftOut === null) {
@@ -718,13 +718,13 @@ async function openReapplyOnChangedSeries(
 	});
 	await open();
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: "Re-apply on v4…" }),
+		within(await band()).getByRole("button", { name: "Move changes to v4…" }),
 	);
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	);
 	const listed = await dialog.findByRole("list", {
-		name: "Series to re-apply",
+		name: "Series to move",
 	});
 	const row = within(
 		within(listed).getByText("Z2 wind").closest("li") as HTMLElement,
@@ -744,7 +744,7 @@ test("Re-apply offers Keep or Drop for a series the new version changed, and wai
 	expect(
 		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
 	).toHaveAttribute("aria-pressed", "false");
-	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Move to v4" })).toBeDisabled();
 
 	// Act
 	await userEvent.click(
@@ -755,7 +755,7 @@ test("Re-apply offers Keep or Drop for a series the new version changed, and wai
 	expect(
 		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
 	).toHaveAttribute("aria-pressed", "true");
-	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Move to v4" })).toBeEnabled();
 
 	// Act
 	await userEvent.click(
@@ -773,7 +773,7 @@ test("Re-apply offers Keep or Drop for a series the new version changed, and wai
 	expect(dialog.getByRole("status", { name: "Left out" })).toHaveTextContent(
 		"1 series edit is left out: you dropped it.",
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
 	expect(await stored()).toBeUndefined();
 });
@@ -796,7 +796,7 @@ test("Re-apply offers Keep or Drop for a series the draft removes that a newer v
 	expect(row.getByText("p_max_pu · removed · dropped")).toBeVisible();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
@@ -816,10 +816,10 @@ test("Dropping a series removal in Re-apply drops the scalar value typed in its 
 	await userEvent.click(
 		row.getByRole("button", { name: "Drop p_max_pu of Z2 wind" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	const record = (await stored()) as
 		| { entries?: { patch?: object }[] }
 		| undefined;
@@ -844,7 +844,7 @@ test("Dropping a series removal says the scalar typed in its place goes with it,
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("dropped with the series removal")).toBeVisible();
 	expect(changes.queryByText(/already so/)).toBeNull();
@@ -861,10 +861,10 @@ test("a series dropped in Re-apply is kept again by Keep", async () => {
 	await userEvent.click(
 		row.getByRole("button", { name: "Keep p_max_pu of Z2 wind" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v8",
 		series: { generators: { p_max_pu: { "Z2 wind": { "0": "0.5" } } } },
@@ -1119,7 +1119,7 @@ test("dropping a create whose name the new version holds drops its series edits 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	const leftOut = dialog.getByRole("status", { name: "Left out" });
@@ -1132,7 +1132,7 @@ test("dropping a create whose name the new version holds drops its series edits 
 	expect(leftOut).toHaveTextContent(
 		"2 series edits are left out with the components they belong to.",
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	expect(
 		await screen.findByText(
 			"No clashes. 2 series edits are left out with the components they belong to.",
@@ -1155,7 +1155,7 @@ test("Re-apply lists the series a draft of series alone carries", async () => {
 
 	// Assert
 	const series = within(
-		await dialog.findByRole("list", { name: "Series to re-apply" }),
+		await dialog.findByRole("list", { name: "Series to move" }),
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.getByText("p_nom")).toBeVisible();
@@ -1180,7 +1180,7 @@ test("Re-apply lists a series it carries and not one it leaves out, which the no
 
 	// Assert
 	const series = within(
-		await dialog.findByRole("list", { name: "Series to re-apply" }),
+		await dialog.findByRole("list", { name: "Series to move" }),
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z3 coal")).toBeNull();
@@ -1217,7 +1217,7 @@ test("Re-apply does not list a series of a component the draft deletes, nor coun
 
 	// Assert
 	const series = within(
-		await dialog.findByRole("list", { name: "Series to re-apply" }),
+		await dialog.findByRole("list", { name: "Series to move" }),
 	);
 	expect(series.getByText("Z2 wind")).toBeVisible();
 	expect(series.queryByText("Z1 gas")).toBeNull();
@@ -1228,10 +1228,10 @@ test("Re-apply does not list a series of a component the draft deletes, nor coun
 
 async function openReapply() {
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+		within(await band()).getByRole("button", { name: /^Move changes to/ }),
 	);
 	return within(
-		await screen.findByRole("dialog", { name: /^Re-apply your changes on/ }),
+		await screen.findByRole("dialog", { name: /^Move your changes to/ }),
 	);
 }
 
@@ -1262,7 +1262,7 @@ test("Re-apply plans against the rows of the version it re-applies on, not a lat
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(
 		changes.getByText("p_nom: 1,600 → 2,000 · v4 has 1,800"),
@@ -1302,13 +1302,13 @@ test("a read that failed offers Try again, which reads the version again", async
 
 	// Assert
 	expect(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	).toBeVisible();
 	expect(dialog.queryByRole("alert")).toBeNull();
 	await userEvent.click(
-		await dialog.findByRole("button", { name: "Re-apply on v5" }),
+		await dialog.findByRole("button", { name: "Move to v5" }),
 	);
-	expect(await screen.findByText("Re-applied on v5")).toBeVisible();
+	expect(await screen.findByText("Moved to v5")).toBeVisible();
 	expect(await stored()).toMatchObject({ baseVersion: "v9" });
 });
 
@@ -1334,7 +1334,7 @@ test("until the version numbers are read, the dialog names the new version in wo
 	// Assert
 	expect(
 		await screen.findByRole("dialog", {
-			name: "Re-apply your changes on the new version",
+			name: "Move your changes to the new version",
 		}),
 	).toBeVisible();
 });
@@ -1352,19 +1352,19 @@ test("a rename onto a name the new version uses can keep the old name and the ot
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("Z2 wind is taken in v4")).toBeVisible();
-	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Move to v4" })).toBeDisabled();
 
 	// Act
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of Z1 gas" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			baseVersion: "v8",
@@ -1386,21 +1386,19 @@ async function refusedReapply() {
 	storeDraft([RAISE_Z1]);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	const stop = abortIndexedDbCommits();
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	expect(
-		await screen.findByText(
-			"This browser would not store the re-applied draft.",
-		),
+		await screen.findByText("This browser would not store the moved changes."),
 	).toBeVisible();
 	expect(
-		screen.getByRole("dialog", { name: "Re-apply your changes on v4" }),
+		screen.getByRole("dialog", { name: "Move your changes to v4" }),
 	).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(
 		screen.getByRole("button", {
-			name: "V3 · Stale draft, open versions",
+			name: "V3 · Draft behind, open versions",
 			hidden: true,
 		}),
 	).toBeInTheDocument();
@@ -1417,14 +1415,14 @@ test("a Re-apply the browser will not store keeps the draft in step with other t
 	channel.postMessage(KEY);
 	channel.close();
 	await within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	).findByText("Z2 wind");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v8",
 		entries: [
@@ -1440,7 +1438,7 @@ test("a retry after a refused Re-apply checks the stored draft, and keeps anothe
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, THEIRS);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -1451,7 +1449,7 @@ test("a retry after a refused Re-apply checks the stored draft, and keeps anothe
 	expect(await stored()).toEqual(THEIRS);
 	expect(
 		await within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		).findByText("Z2 wind"),
 	).toBeVisible();
 });
@@ -1477,13 +1475,13 @@ test("Apply reads the network again, and a version saved since the plan is plann
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("already so in v4")).toBeVisible();
 	current = "v9";
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -1492,15 +1490,13 @@ test("Apply reads the network again, and a version saved since the plan is plann
 		),
 	).toBeVisible();
 	const replanned = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v5" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v5" }),
 	);
-	await replanned.findByRole("list", { name: "Changes to re-apply" });
+	await replanned.findByRole("list", { name: "Changes to move" });
 	expect(replanned.queryByText(/already so/)).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
-	await userEvent.click(
-		replanned.getByRole("button", { name: "Re-apply on v5" }),
-	);
-	expect(await screen.findByText("Re-applied on v5")).toBeVisible();
+	await userEvent.click(replanned.getByRole("button", { name: "Move to v5" }));
+	expect(await screen.findByText("Moved to v5")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v9",
 		entries: [update("Z1 gas", { p_nom: 1800 }, { p_nom: 1600 })],
@@ -1521,7 +1517,7 @@ test("a clash on several fields shows what the new version holds for each, in th
 	const dialog = await openReapply();
 	const row = within(
 		within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		).getByRole("listitem"),
 	);
 	expect(row.getByText("carrier: coal → oil · v4 has gas")).toBeVisible();
@@ -1530,7 +1526,7 @@ test("a clash on several fields shows what the new version holds for each, in th
 	expect(second).not.toHaveClass("truncate");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -1579,7 +1575,7 @@ test("a clash shows a number field's unbounded value as ∞ and a text field's a
 	await open();
 	const dialog = await openReapply();
 	const [wind, gas] = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	).getAllByRole("listitem");
 	await waitFor(() =>
 		expect(
@@ -1594,7 +1590,7 @@ test("a clash shows a number field's unbounded value as ∞ and a text field's a
 	).toHaveTextContent("p_nom_max: 100 → 200 · v4 has ∞");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -1618,15 +1614,15 @@ test("the toast names no clash of an edit that was left out", async () => {
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop Z1 gas" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(screen.getByText("No clashes.")).toBeVisible();
 	expect(screen.queryByText(/Z1 gas\.p_nom/)).toBeNull();
 });
@@ -1648,26 +1644,26 @@ test("a draft whose series rest on an older version of a network that has not mo
 	// Assert
 	await waitFor(() =>
 		expect(shown).toHaveTextContent(
-			/^Stale draft\.Your series edits sit on v3\.Discard/,
+			/^Draft behind\.Your series edits are on v3\.Discard/,
 		),
 	);
 	const chip = await screen.findByRole("button", {
-		name: "V3 · Stale draft, open versions",
+		name: "V3 · Draft behind, open versions",
 	});
-	expect(chip).toHaveTextContent("V3 · Stale");
+	expect(chip).toHaveTextContent("V3 · Draft behind");
 	await userEvent.click(chip);
-	await screen.findByRole("menuitem", { name: "Re-apply on v4" });
+	await screen.findByRole("menuitem", { name: "Move changes to v4" });
 	expect(
 		screen
-			.getAllByText("Your series edits sit on v3.")
+			.getAllByText("Your series edits are on v3.")
 			.filter((line) => !shown.contains(line)),
 	).toHaveLength(1);
 	await userEvent.keyboard("{Escape}");
 	const dialog = await openReapply();
-	const description = dialog.getByText(/Re-applying replays them/);
+	const description = dialog.getByText(/Moving copies them/);
 	await waitFor(() =>
 		expect(description).toHaveTextContent(
-			"Your series edits sit on v3. Re-applying replays them on v4; where both changed the same field, yours wins.",
+			"Your series edits are on v3. Moving copies them onto v4; where both changed the same field, yours wins.",
 		),
 	);
 	expect(description).not.toHaveTextContent(/saved after your draft started/);
@@ -1702,9 +1698,9 @@ test("a refusal whose re-read finds the same version does not say that version w
 
 	// Assert
 	const dialog = within(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v3" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v3" }),
 	);
-	const description = dialog.getByText(/Re-applying replays them/);
+	const description = dialog.getByText(/Moving copies them/);
 	await waitFor(() =>
 		expect(description).toHaveTextContent(
 			"The server said your draft is out of date, but v3 is still the latest version.",
@@ -1719,7 +1715,7 @@ test("a save that lands never shows the draft stale on its way", async () => {
 	await open();
 	let seen = false;
 	const watch = new MutationObserver(() => {
-		if (document.querySelector('[aria-label="Stale draft"]')) seen = true;
+		if (document.querySelector('[aria-label="Draft behind"]')) seen = true;
 	});
 	watch.observe(document.body, { childList: true, subtree: true });
 	await userEvent.click(
@@ -1775,19 +1771,19 @@ test("an Apply whose read of the network fails writes nothing, keeps the draft a
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("already so in v4")).toBeVisible();
 	current = "v9";
 	down = true;
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	const alert = within(await dialog.findByRole("alert"));
 	expect(alert.getByText("Storage is down.")).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v7", entries: [edit] });
 	down = false;
 	await userEvent.click(alert.getByRole("button", { name: "Try again" }));
@@ -1825,11 +1821,11 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 	);
 	const dialog = await openReapply();
 	await within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	).findByText("Z2 wind");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -1837,15 +1833,13 @@ test("a Re-apply after an edit the browser would not store keeps another tab's n
 			"Your draft changed in another tab, so check it again.",
 		),
 	).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toEqual(THEIRS);
 	await waitFor(() =>
-		expect(
-			dialog.getByRole("button", { name: "Re-apply on v4" }),
-		).toBeEnabled(),
+		expect(dialog.getByRole("button", { name: "Move to v4" })).toBeEnabled(),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toMatchObject({
 		baseVersion: "v8",
 		entries: [
@@ -1904,7 +1898,7 @@ test("a save that fails after the version moved on hands the draft to Re-apply",
 
 	// Assert
 	expect(
-		await screen.findByRole("dialog", { name: "Re-apply your changes on v4" }),
+		await screen.findByRole("dialog", { name: "Move your changes to v4" }),
 	).toBeVisible();
 	expect(
 		screen.queryByRole("dialog", { name: "Save a new version" }),
@@ -1930,7 +1924,7 @@ test("a rename onto a taken name also shows its field clashes, each on a line of
 	// Assert
 	const row = within(
 		within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		).getByRole("listitem"),
 	);
 	expect(row.getByText("Z2 wind is taken in v4")).toBeVisible();
@@ -1980,7 +1974,7 @@ test("Keep the old name also takes back the references the rename moved, so Save
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("south is taken in v4")).toBeVisible();
 
@@ -1988,8 +1982,8 @@ test("Keep the old name also takes back the references the rename moved, so Save
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -2010,11 +2004,11 @@ test("a draft another tab discarded after the plan, without a word, is not writt
 	storeDraft([RAISE_Z1]);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2022,7 +2016,7 @@ test("a draft another tab discarded after the plan, without a word, is not writt
 			"Your draft changed in another tab, so check it again.",
 		),
 	).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toBeUndefined();
 });
 
@@ -2047,13 +2041,13 @@ test("Undo has nothing to take back once Re-apply has moved the draft", async ()
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v8" });
 });
@@ -2073,9 +2067,9 @@ test("Re-apply keeps the draft's life, so another tab's rename begun on that dra
 	const begunOn = draftLife("gb", "zonal");
 	expect(begunOn).toBe("their-life");
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await dialog.findByRole("list", { name: "Changes to move" });
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await act(() => draftsSettled());
 	// That tab reads the stored draft as its rename lands.
 	forgetLoadedDrafts();
@@ -2132,13 +2126,13 @@ test("after Re-apply the grid shows the rows of the version it landed on, so a c
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByTestId(gridTestId.cell("Z3 coal", "name"))).toBeNull(),
 	);
@@ -2159,7 +2153,7 @@ test("a stale draft's chip names the version it was drafted on in its tooltip to
 	// Assert
 	expect(
 		await screen.findByRole("button", {
-			name: "V3 · Stale draft, open versions",
+			name: "V3 · Draft behind, open versions",
 		}),
 	).toHaveAttribute("title", "1,234 changes on v3");
 });
@@ -2193,7 +2187,7 @@ test("Keep the old name keeps a reference the draft moved back to the old name w
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus: north → south · v4 has west")).toBeVisible();
 
@@ -2201,8 +2195,8 @@ test("Keep the old name keeps a reference the draft moved back to the old name w
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -2235,11 +2229,11 @@ test("a version saved while Apply reads the series index is planned afresh rathe
 	);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	applying = true;
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2247,7 +2241,7 @@ test("a version saved while Apply reads the series index is planned afresh rathe
 			"A newer version was saved, so check your changes again.",
 		),
 	).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 });
 
@@ -2304,11 +2298,11 @@ test("a version saved while Apply reads is seen though a read of the network beg
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	applying = true;
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2316,7 +2310,7 @@ test("a version saved while Apply reads is seen though a read of the network beg
 			"A newer version was saved, so check your changes again.",
 		),
 	).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 });
 
@@ -2347,20 +2341,20 @@ test("a stale draft whose version numbers cannot be read still shows the band, i
 	// Assert
 	expect(
 		shown.getByText(
-			"zonal changed to a newer version while you were editing. Your 1 change sits on an earlier version.",
+			"Your 1 change is on an earlier version. A newer version is the latest.",
 		),
 	).toBeVisible();
 	expect(shown.getByRole("button", { name: "Discard" })).toBeVisible();
 	const chip = await screen.findByRole("button", {
-		name: "Stale draft, open versions",
+		name: "Draft behind, open versions",
 	});
-	expect(chip).toHaveTextContent(/^Stale$/);
+	expect(chip).toHaveTextContent(/^Draft behind$/);
 	await userEvent.click(
-		shown.getByRole("button", { name: "Re-apply on the new version…" }),
+		shown.getByRole("button", { name: "Move changes to the latest version…" }),
 	);
 	expect(
 		await screen.findByRole("dialog", {
-			name: "Re-apply your changes on the new version",
+			name: "Move your changes to the new version",
 		}),
 	).toBeVisible();
 });
@@ -2397,7 +2391,7 @@ test("a reference the draft moved onto a taken name is not already so where the 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.queryByText("already so in v4")).toBeNull();
 
@@ -2405,8 +2399,8 @@ test("a reference the draft moved onto a taken name is not already so where the 
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -2465,11 +2459,11 @@ test("a held typed reference whose text the new version already holds under anot
 	]);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -2502,14 +2496,14 @@ test("Drop on a rename onto a taken name also takes back the references it moved
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("peaker is taken in v4")).toBeVisible();
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop backup" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -2564,13 +2558,13 @@ test("Apply shows the new version's rows of the type on screen, one the draft do
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await waitFor(() =>
 		expect(screen.queryByTestId(gridTestId.cell("gone", "name"))).toBeNull(),
 	);
@@ -2635,12 +2629,12 @@ test("after Re-apply a reference picker offers no name the new version removed, 
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await dialog.findByRole("list", { name: "Changes to move" });
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await waitFor(() =>
 		expect(
-			screen.queryByRole("dialog", { name: /^Re-apply your changes/ }),
+			screen.queryByRole("dialog", { name: /^Move your changes/ }),
 		).toBeNull(),
 	);
 
@@ -2681,11 +2675,11 @@ test("a plan whose read of the new version's results fails plans on the inputs, 
 	const dialog = await openReapply();
 
 	// Act
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await dialog.findByRole("list", { name: "Changes to move" });
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 });
 
 test("a typed reference that Keep the old name moves onto what the new version holds, type and all, is already so", async () => {
@@ -2717,14 +2711,14 @@ test("a typed reference that Keep the old name moves onto what the new version h
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Act
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
@@ -2751,14 +2745,14 @@ test("a value that only shares a taken name, and that the new version already ho
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Act
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
@@ -2793,13 +2787,13 @@ test("a dropped rename from a component the new version removed, onto a name it 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus now names v4's south")).toBeVisible();
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2834,7 +2828,7 @@ test("a dropped rename from a component the new version removed, onto a name it 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(
 		changes.getByText("bus names south, which is not in v4"),
@@ -2842,7 +2836,7 @@ test("a dropped rename from a component the new version removed, onto a name it 
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2896,7 +2890,7 @@ test("a dropped rename from a removed component says a typed reference to its na
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(
 		changes.getByText("idx names south, which is not in v4"),
@@ -2904,7 +2898,7 @@ test("a dropped rename from a removed component says a typed reference to its na
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop north" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2929,13 +2923,13 @@ test("a dropped create whose name the new version holds says each reference to t
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus now names v4's south")).toBeVisible();
 
 	// Act
 	await userEvent.click(changes.getByRole("button", { name: "Drop south" }));
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -2971,11 +2965,11 @@ test("a held typed reference the new version already holds is kept when the draf
 	]);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -3008,7 +3002,7 @@ test("a reference held back for a taken rename's choice shows no clash with the 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus: west → south")).toBeVisible();
 	expect(changes.queryByText(/v4 has south/)).toBeNull();
@@ -3020,7 +3014,7 @@ test("a reference held back for a taken rename's choice shows no clash with the 
 	expect(
 		await changes.findByText("bus: west → north · v4 has south"),
 	).toBeVisible();
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -3059,7 +3053,7 @@ test("an Apply whose rows read finds the version retired re-reads the network an
 	);
 	const { queryClient } = await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	// The plan's reads have gone stale, so Apply reads the rows again.
 	await act(() =>
 		queryClient.invalidateQueries({
@@ -3071,7 +3065,7 @@ test("an Apply whose rows read finds the version retired re-reads the network an
 	current = "v9";
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	expect(
@@ -3099,16 +3093,16 @@ test("an Apply whose read of the new version's series index fails writes nothing
 	);
 	await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	down = true;
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	const alert = within(await dialog.findByRole("alert"));
 	expect(alert.getByRole("button", { name: "Try again" })).toBeVisible();
-	expect(screen.queryByText("Re-applied on v4")).toBeNull();
+	expect(screen.queryByText("Moved to v4")).toBeNull();
 	expect(await stored()).toMatchObject({ baseVersion: "v7" });
 });
 
@@ -3156,7 +3150,7 @@ test("a plan with a taken rename whose read of the new version's results fails p
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("south is taken in v4")).toBeVisible();
 	expect(dialog.queryByRole("alert")).toBeNull();
@@ -3217,13 +3211,13 @@ test("an Apply that read the new version without its results leaves the grid's r
 		}),
 	);
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(
 		screen.getByTestId(gridTestId.cell("Z1 gas", "p_nom_opt")),
 	).toHaveTextContent("850");
@@ -3253,7 +3247,7 @@ test("a value that only shares a taken name in a field that names no component o
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("already so in v4")).toBeVisible();
 });
@@ -3286,7 +3280,7 @@ test("a held typed reference at its saved text that the new version changed read
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("idx: L1 (kept) · v4 has L2")).toBeVisible();
 });
@@ -3338,15 +3332,15 @@ test("a typed reference the draft edits without its type keeps the type it was d
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(
 		changes.getByText("component: Bus (kept) · v4 has Link"),
 	).toBeVisible();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -3389,10 +3383,10 @@ test("a typed reference edited without its type re-applies as drafted where stor
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("idx: north → south")).toBeVisible();
-	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeEnabled();
+	expect(dialog.getByRole("button", { name: "Move to v4" })).toBeEnabled();
 });
 
 test("a typed reference the draft clears takes no type back where the new version retyped the row", async () => {
@@ -3411,13 +3405,13 @@ test("a typed reference the draft clears takes no type back where the new versio
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.queryByText(/^component:/)).toBeNull();
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	await saveFromMenu("Save v5");
 
 	// Assert
@@ -3533,7 +3527,7 @@ test("a type whose rows at the drafted version are gone does not lose another ty
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(
 		changes.getByText("component: Bus (kept) · v4 has Link"),
@@ -3563,7 +3557,7 @@ test("a failed read of the drafted version's rows offers Try again though anothe
 	// Assert
 	const alert = within(await dialog.findByRole("alert"));
 	expect(alert.getByText("The results cannot be read.")).toBeVisible();
-	expect(dialog.getByRole("button", { name: "Re-apply on v4" })).toBeDisabled();
+	expect(dialog.getByRole("button", { name: "Move to v4" })).toBeDisabled();
 });
 
 test("Try again after a failed Apply waits, as Apply does, while a choice is cleared", async () => {
@@ -3589,14 +3583,14 @@ test("Try again after a failed Apply waits, as Apply does, while a choice is cle
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	const keep = changes.getByRole("button", {
 		name: "Keep the old name of north",
 	});
 	await userEvent.click(keep);
 	down = true;
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	const alert = within(await dialog.findByRole("alert"));
 	down = false;
 
@@ -3636,9 +3630,9 @@ test("a held typed reference whose component the draft renames stays held throug
 	]);
 	const { queryClient } = await open();
 	const first = await openReapply();
-	await first.findByRole("list", { name: "Changes to re-apply" });
-	await userEvent.click(first.getByRole("button", { name: "Re-apply on v4" }));
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	await first.findByRole("list", { name: "Changes to move" });
+	await userEvent.click(first.getByRole("button", { name: "Move to v4" }));
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	current = "v9";
 	await act(() =>
 		queryClient.invalidateQueries({
@@ -3646,11 +3640,11 @@ test("a held typed reference whose component the draft renames stays held throug
 		}),
 	);
 	const second = await openReapply();
-	await second.findByRole("list", { name: "Changes to re-apply" });
+	await second.findByRole("list", { name: "Changes to move" });
 
 	// Act
-	await userEvent.click(second.getByRole("button", { name: "Re-apply on v5" }));
-	expect(await screen.findByText("Re-applied on v5")).toBeVisible();
+	await userEvent.click(second.getByRole("button", { name: "Move to v5" }));
+	expect(await screen.findByText("Moved to v5")).toBeVisible();
 	await saveFromMenu("Save v6");
 
 	// Assert
@@ -3703,15 +3697,13 @@ test.each([
 		await open();
 		const dialog = await openReapply();
 		const changes = within(
-			await dialog.findByRole("list", { name: "Changes to re-apply" }),
+			await dialog.findByRole("list", { name: "Changes to move" }),
 		);
 		expect(changes.getByText("bus now names v4's south")).toBeVisible();
 
 		// Act
 		await userEvent.click(changes.getByRole("button", { name: drop }));
-		await userEvent.click(
-			dialog.getByRole("button", { name: "Re-apply on v4" }),
-		);
+		await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 		// Assert
 		expect(
@@ -3741,7 +3733,7 @@ test("once a rename's choice takes a reference back, its row shows what is left 
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("2 fields: bus, p_nom")).toBeVisible();
 
@@ -3772,7 +3764,7 @@ test("a reference a rename's choice takes back to what the new version holds rea
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus: north → south")).toBeVisible();
 
@@ -3807,7 +3799,7 @@ test("a reference to a name only Drop can answer that is the row's only change, 
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("bus now names v4's south")).toBeVisible();
 	expect(changes.queryByText("already so in v4")).toBeNull();
@@ -3847,7 +3839,7 @@ test("a held typed reference retyped only in case from what the new version hold
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("component: Line → bus · v4 has Bus")).toBeVisible();
 	expect(changes.queryByText("already so in v4")).toBeNull();
@@ -3880,7 +3872,7 @@ test("a held typed reference to a taken rename's old name, which the new version
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 
 	// Act
@@ -3892,7 +3884,7 @@ test("a held typed reference to a taken rename's old name, which the new version
 	const row = (await changes.findByText("already so in v4")).closest("li");
 	expect(row).toHaveTextContent("S0");
 	expect(row).toHaveClass("opacity-60");
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 	expect(await screen.findByText("Nothing is left to save.")).toBeVisible();
 });
 
@@ -3935,7 +3927,7 @@ test("a typed reference to a component of another type that shares a renamed nam
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	const row = (await changes.findByText("already so in v4")).closest("li");
 	expect(row).toHaveTextContent("S0");
@@ -3962,7 +3954,7 @@ test("a row the new version removed says nothing of what its references now name
 
 	// Assert
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("no longer in v4")).toBeVisible();
 	expect(changes.queryByText("bus now names v4's south")).toBeNull();
@@ -4014,9 +4006,9 @@ test("a create that requires what a cascade delete takes is left out with its se
 	// Act
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
-	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	const reapplyOn = dialog.getByRole("button", { name: "Move to v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
 
 	// Assert
@@ -4116,9 +4108,9 @@ test("an update that points at a create a cascade delete takes says the referenc
 	// Act
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
-	const reapplyOn = dialog.getByRole("button", { name: "Re-apply on v4" });
+	const reapplyOn = dialog.getByRole("button", { name: "Move to v4" });
 	await waitFor(() => expect(reapplyOn).toBeEnabled());
 
 	// Assert
@@ -4150,7 +4142,7 @@ test("a rename onto a taken name can take the next free name, and the references
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("south is taken in v4")).toBeVisible();
 
@@ -4158,10 +4150,10 @@ test("a rename onto a taken name can take the next free name, and the references
 	await userEvent.click(
 		changes.getByRole("button", { name: "Use south 3 for north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			entries: [
@@ -4189,7 +4181,7 @@ test("a created row onto a taken name can take the next free name, and the refer
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	expect(changes.getByText("south is taken in v4")).toBeVisible();
 
@@ -4197,10 +4189,10 @@ test("a created row onto a taken name can take the next free name, and the refer
 	await userEvent.click(
 		changes.getByRole("button", { name: "Use south 2 for south" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			entries: [
@@ -4234,7 +4226,7 @@ async function chainedRenames() {
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	return { dialog, changes };
 }
@@ -4250,10 +4242,10 @@ test("Keep the old name on chained renames takes each reference back to the comp
 	await userEvent.click(
 		changes.getByRole("button", { name: "Keep the old name of north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			entries: [update("Z2 wind", { bus: "south" }, { bus: "east" })],
@@ -4272,10 +4264,10 @@ test("a free name on one of chained renames and Keep the old name on the other l
 	await userEvent.click(
 		changes.getByRole("button", { name: "Use south 2 for north" }),
 	);
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(await stored()).toEqual(
 		expect.objectContaining({
 			entries: [
@@ -4321,7 +4313,7 @@ test("a plan whose read of one name's references finds it gone waits for the oth
 	const typeRead = (type: string) => (query: Query) =>
 		String(query.queryKey[0]).endsWith(`/component-types/${type}`);
 	await userEvent.click(
-		within(await band()).getByRole("button", { name: /^Re-apply on/ }),
+		within(await band()).getByRole("button", { name: /^Move changes to/ }),
 	);
 	await waitFor(() => {
 		expect(
@@ -4359,7 +4351,7 @@ test("the change list scrolls inside its viewport, which carries the height cap"
 
 	// Assert
 	const changes = await dialog.findByRole("list", {
-		name: "Changes to re-apply",
+		name: "Changes to move",
 	});
 	expect(changes.closest('[data-slot="scroll-area-viewport"]')).toHaveClass(
 		"max-h-80",
@@ -4383,7 +4375,7 @@ test("choosing a free name for a created row keeps the focus on its toggle", asy
 	await open();
 	const dialog = await openReapply();
 	const changes = within(
-		await dialog.findByRole("list", { name: "Changes to re-apply" }),
+		await dialog.findByRole("list", { name: "Changes to move" }),
 	);
 	const toggle = changes.getByRole("button", { name: "Use south 2 for south" });
 
@@ -4420,7 +4412,7 @@ test("a retired version's 404 does not hide another read's failure on Apply", as
 	);
 	const { queryClient } = await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	await act(() =>
 		queryClient.invalidateQueries({
 			predicate: ({ queryKey }) =>
@@ -4430,7 +4422,7 @@ test("a retired version's 404 does not hide another read's failure on Apply", as
 	down = true;
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
 	const alert = within(await dialog.findByRole("alert"));
@@ -4462,14 +4454,14 @@ test("a version saved while the draft is stored leaves the rows it read out of t
 	);
 	const { queryClient } = await open();
 	const dialog = await openReapply();
-	await dialog.findByRole("list", { name: "Changes to re-apply" });
+	await dialog.findByRole("list", { name: "Changes to move" });
 	const written = vi.spyOn(queryClient, "setQueryData");
 
 	// Act
-	await userEvent.click(dialog.getByRole("button", { name: "Re-apply on v4" }));
+	await userEvent.click(dialog.getByRole("button", { name: "Move to v4" }));
 
 	// Assert
-	expect(await screen.findByText("Re-applied on v4")).toBeVisible();
+	expect(await screen.findByText("Moved to v4")).toBeVisible();
 	expect(
 		written.mock.calls.filter(
 			([, data]) =>

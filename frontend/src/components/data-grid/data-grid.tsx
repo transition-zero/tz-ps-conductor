@@ -527,6 +527,9 @@ export function DataGrid<TRow>({
 		if (outcome === "waiting" || (outcome === "absent" && !rowsRead.current))
 			return;
 		pendingFocus.current = undefined;
+		// A target reached by a click elsewhere is not :focus-visible, which the theme
+		// needs to draw the ring; a click in the grid, or focus leaving it, takes this off.
+		if (outcome === "focused") root.current?.setAttribute("data-revealed", "");
 		focusUsed.current?.();
 	}, []);
 	useEffect(() => {
@@ -713,6 +716,13 @@ export function DataGrid<TRow>({
 			data-grid=""
 			data-grid-scope={scope}
 			ref={attachRoot}
+			onPointerDownCapture={() =>
+				root.current?.removeAttribute("data-revealed")
+			}
+			onBlurCapture={(event) => {
+				if (!event.currentTarget.contains(event.relatedTarget))
+					event.currentTarget.removeAttribute("data-revealed");
+			}}
 			onPaste={
 				paste &&
 				((event) => {
@@ -995,6 +1005,7 @@ export function DataGrid<TRow>({
 			press={range.press}
 			pasteTarget={range.pasteTarget}
 			onCopy={() => range.copy(false)}
+			onCopyWithHeaders={() => range.copy(true)}
 			onPaste={paste}
 			onClear={onCellRangeClear}
 			onFillDown={onCellRangeFillDown}

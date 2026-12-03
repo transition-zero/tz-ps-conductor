@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	checkNetworkDerivedValues,
-	getCheckNetworkDerivedValuesUrl,
+	getGetNetworkQueryKey,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useEffect, useState } from "react";
 import type { ExpressionCheck } from "@/features/expressions/expression-editor";
@@ -27,7 +27,8 @@ export function useFormulaCheck(
 	}, [expression]);
 	const query = useQuery({
 		queryKey: [
-			getCheckNetworkDerivedValuesUrl(project, name),
+			// Under the network's own key, so `removePath` on the network reaches it.
+			`${getGetNetworkQueryKey(project, name)[0]}/derived-values:check`,
 			version,
 			checking,
 		],

@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -107,11 +108,10 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    VersionValues,
     build_derived_value_results,
     build_reference_preview,
-    build_version_values,
-    read_staged_series,
+    build_stored_version_values,
+    read_version_series,
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
@@ -920,9 +920,13 @@ class Project:
     ) -> GroupedValues:
         """``query.expression`` worked out on ``version_id``, by default the current version,
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
-        answers on any version. A formula of one measure is grouped in storage; any other is
-        counted before it is read and worked out one at a time. A count of a filter reads
-        no formula, only the filter's keys, and takes no evaluation lock.
+        answers on any version.
+
+        A request for one number whose formula states its own reduction is worked out in
+        storage, with no cell limit and no lock, where ``tz_ps_expression_sql`` can compile
+        it. A formula of one measure is grouped in storage. Any other is counted before it
+        is read and worked out one at a time. A count of a filter reads no formula, only
+        the filter's keys, and takes no evaluation lock.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -934,7 +938,16 @@ class Project:
         values = self._build_version_values(stored)
         if values is None:
             raise DerivedValuesNotSupportedError(stored.record.framework_name)
-        return read_grouped_values(stored, values, query, self._projects.evaluation_lock)
+        read_at = stored.record.version.version_id
+        return read_grouped_values(
+            stored,
+            values,
+            query,
+            self._projects.evaluation_lock,
+            lambda plan: self._warehouse.networks.read_expression_aggregate(
+                key, plan, version_id=read_at
+            ),
+        )
 
     def read_reference_preview(
         self,
@@ -1017,29 +1030,16 @@ class Project:
         )
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
-        record = stored.record
-        read_at = record.version.version_id
-        return build_version_values(
-            stored.document,
-            lambda selection: self._read_result_series(record, selection),
-            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
-            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+        return build_stored_version_values(
+            self._warehouse.networks, self._projects.staging_space, stored
         )
 
     def _read_result_series(
         self, record: NetworkRecord, selection: SeriesSelection
     ) -> dict[SeriesIdentity, FloatArray]:
-        staging = self._build_staging(record.framework_name, None)
-        try:
-            self._warehouse.networks.write_input_series(
-                record.key,
-                staging.staged_parquet,
-                version_id=record.version.version_id,
-                selection=selection,
-            )
-            return read_staged_series(staging, len(record.timesteps))
-        finally:
-            staging.discard()
+        return read_version_series(
+            self._warehouse.networks, self._projects.staging_space, record, selection
+        )
 
     def has_results(
         self,

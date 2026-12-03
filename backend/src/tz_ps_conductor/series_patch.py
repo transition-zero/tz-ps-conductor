@@ -16,6 +16,7 @@ import itertools
 import json
 import re
 from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -195,16 +196,13 @@ def build_series_change(
     token the framework does not declare, names one series twice, or holds a null or a
     value that is not a number inside a series.
     """
-    import duckdb
-
     # The scratch folder is removed after the connection closes, because Windows cannot
     # remove a file that is open.
     staging.limits.temp_directory.mkdir(parents=True, exist_ok=True)
     with (
         TemporaryDirectory(dir=staging.limits.temp_directory) as scratch,
-        duckdb.connect() as connection,
+        open_limited_connection(staging.limits) as connection,
     ):
-        _apply_limits(connection, staging.limits)
         _create_type_lookup_table(connection, staging.spellings)
         connection.execute(_CREATE_CHANGE_SERIES)
         chunks = _encode_as_json_chunks(content)
@@ -308,9 +306,26 @@ def _encode_as_json_chunks(content: Iterable[bytes] | SeriesPatch) -> Iterable[b
     return content
 
 
-def _apply_limits(connection: DuckDBPyConnection, limits: DuckdbLimits) -> None:
-    for setting, value in limits.settings:
-        connection.execute(f"SET {setting}='{value}'")
+@contextmanager
+def open_limited_connection(limits: DuckdbLimits) -> Iterator[DuckDBPyConnection]:
+    """A connection inside the memory budget, spilling into a folder of its own, which
+    goes after it closes.
+
+    Two connections that share a spill folder write the same file names, so one of them
+    answers "Corrupt temporary file" or fails to remove a block while the other still
+    runs. Nothing serialises these reads: each request opens its own connection, and so
+    does a second process on the same storage root.
+    """
+    import duckdb
+
+    limits.temp_directory.mkdir(parents=True, exist_ok=True)
+    with (
+        TemporaryDirectory(dir=limits.temp_directory) as spilling,
+        duckdb.connect() as connection,
+    ):
+        for statement in limits.build_statements_in(Path(spilling)):
+            connection.execute(statement)
+        yield connection
 
 
 def _build_reason(error: Exception) -> str:

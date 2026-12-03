@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from copy import deepcopy
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 import duckdb
@@ -213,7 +213,7 @@ class TestPartitions:
         dataset.write(version_to_write.series_values)
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
-            "component_type=Generator/attribute=p/data_0.parquet"
+            "component_type=Generator/attribute=p/group_0_of_1_0.parquet"
         ]
 
     def test_a_second_write_replaces_what_the_first_left(self, dataset: StoredSeries) -> None:
@@ -226,12 +226,14 @@ class TestPartitions:
         )
 
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
-            "component_type=Generator/attribute=p_max_pu/data_0.parquet"
+            "component_type=Generator/attribute=p_max_pu/group_0_of_1_0.parquet"
         ]
 
-    def test_each_part_of_a_partition_is_a_file_of_its_own(
+    def test_each_part_of_a_group_is_a_file_of_its_own(
         self, dataset: StoredSeries, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """A part bounds what a write holds in memory, so a group longer than one part is
+        written as several files."""
         # Arrange
         monkeypatch.setattr(
             "tz_ps_datawarehouse.adapters.outbound._series_view.PART_VALUE_COUNT", 7
@@ -246,7 +248,8 @@ class TestPartitions:
 
         # Assert
         assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
-            f"component_type=Generator/attribute=p/data_{number}.parquet" for number in range(3)
+            f"component_type=Generator/attribute=p/group_0_of_1_{number}.parquet"
+            for number in range(3)
         ]
         assert _list_values(written) == _list_values(series_values)
 
@@ -262,9 +265,10 @@ class TestPartitions:
 
         # Assert
         (by_duckdb,) = (tmp_path / "by_duckdb").rglob("*.parquet")
-        assert [dataset.build_relative_name(path) for path in dataset.list_files()] == [
-            by_duckdb.relative_to(tmp_path / "by_duckdb").as_posix()
-        ]
+        assert [
+            PurePosixPath(dataset.build_relative_name(path)).parent.as_posix()
+            for path in dataset.list_files()
+        ] == [by_duckdb.parent.relative_to(tmp_path / "by_duckdb").as_posix()]
 
     def test_no_partitions_when_nothing_is_long(self, dataset: StoredSeries) -> None:
         version_to_write = build_version_to_write(
