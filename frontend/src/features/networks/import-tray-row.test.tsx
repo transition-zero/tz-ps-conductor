@@ -356,6 +356,42 @@ test("a success stays in the tray until opened", async () => {
 	);
 });
 
+test("Open in the tray shows Page not found when the network is gone", async () => {
+	// Arrange
+	vi.useFakeTimers({
+		shouldAdvanceTime: true,
+		toFake: ["setInterval", "clearInterval"],
+	});
+	server.use(
+		http.get("*/projects/:project/networks/:name", () =>
+			HttpResponse.json(
+				{ type: "about:blank", title: "Not Found", status: 404 },
+				{ status: 404 },
+			),
+		),
+	);
+	await showTray(anImport());
+	// The import holds the network it wrote, and the tray can open it long after a delete.
+	current = anImport({
+		status: "succeeded",
+		finished_at: new Date().toISOString(),
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "SciGRID 2035",
+		}),
+	});
+	await trayPoll();
+	const tray = await openTray("Activity");
+
+	// Act
+	await userEvent.click(tray.getByRole("button", { name: "Open" }));
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { name: "Page not found" }),
+	).toBeVisible();
+});
+
 test("after three failed checks the entry says it cannot check, and Stop following drops it", async () => {
 	// Arrange
 	vi.useFakeTimers({

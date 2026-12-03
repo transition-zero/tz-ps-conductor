@@ -223,9 +223,12 @@ test("Create sends the network, opens its Overview with no toast, and refreshes 
 	expect(networkReads).toBeGreaterThan(networksBefore);
 });
 
-test("a created network's page opens from what Create answered, without reading the network again", async () => {
+test("a created network's page opens while the read of that network is still in flight", async () => {
 	// Arrange
-	let reads = 0;
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	server.use(
 		getCreateNetworkMockHandler(async ({ params, request }) => {
 			const data = (await request.json()) as NetworkCreate;
@@ -234,11 +237,12 @@ test("a created network's page opens from what Create answered, without reading 
 				name: data.name,
 			});
 		}),
-		getGetNetworkMockHandler(({ params }) => {
-			if (String(params.name) === "Zonal 2030") reads += 1;
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "Zonal 2030") await held;
 			return getGetNetworkResponseMock({
 				project: String(params.project),
-				name: String(params.name),
+				name,
 			});
 		}),
 	);
@@ -250,10 +254,10 @@ test("a created network's page opens from what Create answered, without reading 
 
 	// Assert
 	expect(
-		await screen.findByRole("navigation", { name: "Network" }),
+		await screen.findByRole("heading", { level: 1, name: "Zonal 2030" }),
 	).toBeVisible();
 	expect(pathOf(router)).toBe("/projects/vn/networks/Zonal 2030");
-	expect(reads).toBe(0);
+	release();
 });
 
 test("a refused read of the project's networks shows the error and keeps Create disabled", async () => {

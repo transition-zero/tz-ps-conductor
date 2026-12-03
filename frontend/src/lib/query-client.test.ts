@@ -1,4 +1,8 @@
-import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import {
+	isCancelledError,
+	QueryClient,
+	QueryObserver,
+} from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { expect, test } from "vitest";
 import { waitFor } from "@/test/render";
@@ -127,6 +131,38 @@ test("a read a reset cancels is asked again, and answers", async () => {
 
 	// Assert
 	expect(await read).toBe("new network's");
+	expect(asked).toBe(2);
+});
+
+test("a read cancelled twice gives up, and the error reaches the caller", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let asked = 0;
+	let announce: () => void = () => {};
+	const nextAttempt = () =>
+		new Promise<void>((resolve) => {
+			announce = resolve;
+		});
+	const firstAttempt = nextAttempt();
+	const read = queryAgainIfCancelled(queryClient, {
+		queryKey: ["/projects/gb/networks/x"],
+		queryFn: () => {
+			asked += 1;
+			announce();
+			return new Promise((resolve) => setTimeout(() => resolve("read"), 20));
+		},
+		staleTime: "static",
+	});
+	await firstAttempt;
+	const secondAttempt = nextAttempt();
+
+	// Act
+	await resetPath(queryClient, "/projects/gb/networks/x");
+	await secondAttempt;
+	await resetPath(queryClient, "/projects/gb/networks/x");
+
+	// Assert
+	await expect(read).rejects.toSatisfy(isCancelledError);
 	expect(asked).toBe(2);
 });
 

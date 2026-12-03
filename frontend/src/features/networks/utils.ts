@@ -29,21 +29,25 @@ import { toast } from "@/ui/toast";
 
 export function forgetCachedNetwork(
 	queryClient: QueryClient,
-	at: { project: string; name: string },
+	address: { project: string; name: string },
 ) {
-	void resetPath(queryClient, getGetNetworkQueryKey(at.project, at.name)[0]);
+	void resetPath(
+		queryClient,
+		getGetNetworkQueryKey(address.project, address.name)[0],
+	);
 }
 
 /**
- * Puts `network` where the page that opens next reads it, so that page waits on no
- * read. It must follow `forgetCachedNetwork`, which drops a seed written before it.
- * Seed only a network read back just now: an import carries the version it wrote, which
- * a later save leaves behind.
+ * It must follow `forgetCachedNetwork`, which drops a seed written before it. The seed
+ * is already stale, so a route's `staleTime: "static"` read takes it and waits on
+ * nothing, while the page reads the network again behind what it draws. An import
+ * carries the version it wrote, which a save in another tab leaves behind.
  */
 export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
 	queryClient.setQueryData(
 		getGetNetworkQueryKey(network.project, network.name),
 		network,
+		{ updatedAt: 0 },
 	);
 }
 

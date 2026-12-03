@@ -340,16 +340,20 @@ test("the steps follow the import, and success opens the network", async () => {
 	).toBeNull();
 });
 
-test("an imported network's page opens from the import, without reading the network again", async () => {
+test("an imported network's page opens while the read of that network is still in flight", async () => {
 	// Arrange
 	vi.useFakeTimers({ shouldAdvanceTime: true });
-	let reads = 0;
+	let release: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		release = resolve;
+	});
 	server.use(
-		getGetNetworkMockHandler(({ params }) => {
-			if (String(params.name) === "scigrid-de 2") reads += 1;
+		getGetNetworkMockHandler(async ({ params }) => {
+			const name = String(params.name);
+			if (name === "scigrid-de 2") await held;
 			return getGetNetworkResponseMock({
 				project: String(params.project),
-				name: String(params.name),
+				name,
 			});
 		}),
 	);
@@ -361,10 +365,10 @@ test("an imported network's page opens from the import, without reading the netw
 
 	// Assert
 	expect(
-		await screen.findByRole("navigation", { name: "Network" }),
+		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
 	).toBeVisible();
 	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
-	expect(reads).toBe(0);
+	release();
 });
 
 test("a finished import forgets what was cached under its name", async () => {
