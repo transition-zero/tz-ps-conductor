@@ -1383,6 +1383,10 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
+#: src/features/series/series-hover-card.tsx
+msgid "{low} – {high}"
+msgstr "{low} – {high}"
+
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
 msgid "{m}m {s}s"
@@ -1785,7 +1789,6 @@ msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
 #: src/features/components/utils.ts
-#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
 msgstr "{steps, plural, one {# step} other {# steps}}"
@@ -2914,10 +2917,6 @@ msgstr "Clear selection"
 #: src/features/series/series-panel.tsx
 msgid "Clear to the static value"
 msgstr "Clear to the static value"
-
-#: src/features/series/series-hover-card.tsx
-msgid "Click to open"
-msgstr "Click to open"
 
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
@@ -6584,10 +6583,6 @@ msgstr "partly converged"
 msgid "Paste"
 msgstr "Paste"
 
-#: src/features/series/series-hover-card.tsx
-msgid "Peak"
-msgstr "Peak"
-
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
@@ -6741,6 +6736,10 @@ msgstr "Quick look"
 #: src/features/networks/networks-table.tsx
 msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
+
+#: src/features/series/series-hover-card.tsx
+msgid "Range"
+msgstr "Range"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Rating"
