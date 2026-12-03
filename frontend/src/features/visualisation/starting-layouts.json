@@ -1,0 +1,35 @@
+{
+	"pypsa": {
+		"default": [
+			"installed-capacity",
+			"capacity-by-bus",
+			"demand",
+			"availability",
+			"line-capacity",
+			"link-capacity",
+			"storage-power",
+			"storage-energy",
+			"marginal-cost",
+			"capital-cost"
+		],
+		"results": [
+			{ "fact": "objective" },
+			"co2",
+			"total-curtailment",
+			"peak-line-loading",
+			"dispatch",
+			"generation-share",
+			"nodal-prices",
+			"state-of-charge",
+			"curtailment",
+			"emissions",
+			"line-loading",
+			"investment-cost",
+			"operating-cost"
+		]
+	},
+	"calliope": {
+		"default": [],
+		"results": [{ "fact": "objective" }, { "fact": "solve_seconds" }]
+	}
+}
