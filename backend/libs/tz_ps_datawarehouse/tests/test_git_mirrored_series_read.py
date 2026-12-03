@@ -421,6 +421,7 @@ def _list_the_mirrors_partitions(root: Path) -> list[str]:
     return sorted(file.name for file in path.parent.rglob("*.parquet"))
 
 
+@_NEEDS_THE_MIRROR
 def test_a_save_over_a_mirror_holding_the_series_inline_writes_the_partition(
     tmp_path: Path,
 ) -> None:

@@ -137,6 +137,10 @@ Feature: Reading the output series a solve wrote
     And the output <read> is requested at the remembered version
     Then the API answers 200
     And the response is cacheable for good
+    When the response is kept as the earlier output read
+    And the output <read> is requested at the remembered version, naming the earlier ETag
+    Then the API answers 304
+    And the response is cacheable for good
     When the output <read> is requested
     Then the API answers 200
     And the response must be revalidated before it is reused

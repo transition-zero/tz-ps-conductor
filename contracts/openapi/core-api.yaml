@@ -6788,7 +6788,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -6997,7 +7003,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -7165,7 +7177,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not
@@ -7997,7 +8015,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8109,7 +8133,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network or version not found (`project-not-found`,
@@ -8281,7 +8311,13 @@ paths:
           headers:
             ETag: {$ref: '#/components/headers/ConditionalETag'}
             Cache-Control:
-              schema: {type: string, const: no-cache}
+              schema:
+                type: string
+                enum: ['private, max-age=31536000, immutable', 'no-cache']
+              description: >-
+                The value the 200 of the same read sends. A cache replaces the headers it
+                stored with these, so a 304 that said `no-cache` would take the immutable
+                policy off every later read of a named version.
         '404':
           description: |
             Project, network, version, component type, component or series not

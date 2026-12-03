@@ -1266,8 +1266,12 @@ def get_network_series(
     wanted = _SeriesRequest.build(
         _INPUT_SERIES, component_type, attribute, component, offset, limit
     )
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -1286,15 +1290,22 @@ def get_network_series(
         read.iterate_json(),
         _build_series_etag(read.record, wanted),
         if_none_match,
-        immutable=_is_cacheable_for_good(holder, version),
+        cache_control=cache_control,
     )
 
 
 _IMMUTABLE = "private, max-age=31536000, immutable"
 
+_NO_CACHE = "no-cache"
 
-def _is_cacheable_for_good(holder: Project, version: VersionId | None) -> bool:
-    return holder.has_unique_version_ids and version not in (None, VersionId.LATEST)
+
+def _build_cache_control(holder: Project, version: VersionId | None) -> str:
+    """The policy a series read answers, on its 200 and on its 304 alike. A cache replaces
+    the headers it stored with the 304's, so a 304 that said ``no-cache`` would take the
+    immutable policy off every later read of a named version."""
+    if holder.has_unique_version_ids and version not in (None, VersionId.LATEST):
+        return _IMMUTABLE
+    return _NO_CACHE
 
 
 _INPUT_SERIES = "inputs"
@@ -1371,7 +1382,10 @@ def _build_item_request(
 
 
 def _find_unchanged_series_response(
-    read_record: Callable[[], NetworkRecord], wanted: _SeriesRequest, if_none_match: str | None
+    read_record: Callable[[], NetworkRecord],
+    wanted: _SeriesRequest,
+    if_none_match: str | None,
+    cache_control: str,
 ) -> Response | None:
     """The 304 a conditional series read answers, and None where the read must run. An
     unconditional read reads no record here, so it pays nothing for this.
@@ -1383,7 +1397,9 @@ def _find_unchanged_series_response(
     if if_none_match is None or _is_any_tag_offered(if_none_match):
         return None
     etag = _build_series_etag(read_record(), wanted)
-    return _build_not_modified(etag) if _is_unchanged(etag, if_none_match) else None
+    if not _is_unchanged(etag, if_none_match):
+        return None
+    return _build_not_modified(etag, cache_control)
 
 
 def _build_series_json_response(
@@ -1392,20 +1408,19 @@ def _build_series_json_response(
     etag: str,
     if_none_match: str | None = None,
     *,
-    immutable: bool = False,
+    cache_control: str = _NO_CACHE,
 ) -> Response:
     """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
     if _is_any_tag_offered(if_none_match):
         read.discard()
-        return _build_not_modified(etag)
+        return _build_not_modified(etag, cache_control)
     # Taken here, while a failing query can still answer its problem status: once the
     # StreamingResponse starts, it has sent 200.
     first_chunk = next(body)
     return StreamingResponse(
         itertools.chain((first_chunk,), body),
         media_type=JSON_MEDIA_TYPE,
-        headers={"ETag": etag}
-        | ({"Cache-Control": _IMMUTABLE} if immutable else {"Cache-Control": "no-cache"}),
+        headers=_build_validators(etag, cache_control),
         # A response that never starts never runs the iterator's own discard.
         background=BackgroundTask(read.discard),
     )
@@ -1437,8 +1452,12 @@ def get_network_series_index(
 ) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
     wanted = _SeriesRequest.build(_INPUT_SERIES_INDEX, component_type, attribute, component)
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -1454,7 +1473,7 @@ def get_network_series_index(
         response,
         _build_series_etag(index.record, wanted),
         if_none_match,
-        immutable=_is_cacheable_for_good(holder, version),
+        cache_control=cache_control,
     )
 
 
@@ -1464,15 +1483,13 @@ def _build_series_index_resource(
     etag: str,
     if_none_match: str | None = None,
     *,
-    immutable: bool = False,
+    cache_control: str = _NO_CACHE,
 ) -> schemas.NetworkSeriesIndex | Response:
     """The body, or the 304 a ``*`` asks for now that the read has shown a representation."""
     if _is_any_tag_offered(if_none_match):
-        return _build_not_modified(etag)
+        return _build_not_modified(etag, cache_control)
     version_id = index.record.version.version_id
-    response.headers.update(_build_validators(etag))
-    if immutable:
-        response.headers["Cache-Control"] = _IMMUTABLE
+    response.headers.update(_build_validators(etag, cache_control))
     return schemas.NetworkSeriesIndex(
         version_id=version_id,
         series=_build_lengths_by_token(
@@ -1672,8 +1689,12 @@ def get_network_series_item(
     wanted = _build_item_request(
         _INPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
     )
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -1691,7 +1712,7 @@ def get_network_series_item(
             read.iterate_item_json(),
             _build_series_etag(read.record, wanted),
             if_none_match,
-            immutable=_is_cacheable_for_good(holder, version),
+            cache_control=cache_control,
         )
 
 
@@ -3425,8 +3446,12 @@ def get_network_output_series(
     wanted = _SeriesRequest.build(
         _OUTPUT_SERIES, component_type, attribute, component, offset, limit
     )
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -3445,7 +3470,7 @@ def get_network_output_series(
         read.iterate_json(),
         _build_series_etag(read.record, wanted),
         if_none_match,
-        immutable=_is_cacheable_for_good(holder, version),
+        cache_control=cache_control,
     )
 
 
@@ -3474,8 +3499,12 @@ def get_network_output_series_index(
 ) -> schemas.NetworkSeriesIndex | Response:
     holder = projects.get(project)
     wanted = _SeriesRequest.build(_OUTPUT_SERIES_INDEX, component_type, attribute, component)
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -3491,7 +3520,7 @@ def get_network_output_series_index(
         response,
         _build_series_etag(index.record, wanted),
         if_none_match,
-        immutable=_is_cacheable_for_good(holder, version),
+        cache_control=cache_control,
     )
 
 
@@ -3558,8 +3587,12 @@ def get_network_output_series_item(
     wanted = _build_item_request(
         _OUTPUT_SERIES_ITEM, SeriesItem(component_type, attribute, component_name), offset, limit
     )
+    cache_control = _build_cache_control(holder, version)
     unchanged = _find_unchanged_series_response(
-        partial(holder.get_network_record, name, version_id=version), wanted, if_none_match
+        partial(holder.get_network_record, name, version_id=version),
+        wanted,
+        if_none_match,
+        cache_control,
     )
     if unchanged is not None:
         return unchanged
@@ -3577,7 +3610,7 @@ def get_network_output_series_item(
             read.iterate_item_json(),
             _build_series_etag(read.record, wanted),
             if_none_match,
-            immutable=_is_cacheable_for_good(holder, version),
+            cache_control=cache_control,
         )
 
 
@@ -3741,14 +3774,14 @@ def _respond_unless_unchanged(
     return body
 
 
-def _build_not_modified(etag: str) -> Response:
+def _build_not_modified(etag: str, cache_control: str = _NO_CACHE) -> Response:
     # GZipMiddleware adds this Vary to the 200 but sends an empty 304 as it is.
-    headers = {**_build_validators(etag), "Vary": "Accept-Encoding"}
+    headers = {**_build_validators(etag, cache_control), "Vary": "Accept-Encoding"}
     return Response(status_code=status.HTTP_304_NOT_MODIFIED, headers=headers)
 
 
-def _build_validators(etag: str) -> dict[str, str]:
-    return {"ETag": etag, "Cache-Control": "no-cache"}
+def _build_validators(etag: str, cache_control: str = _NO_CACHE) -> dict[str, str]:
+    return {"ETag": etag, "Cache-Control": cache_control}
 
 
 def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
