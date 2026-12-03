@@ -2,6 +2,8 @@ import axe from "axe-core";
 import { expect, test, vi } from "vitest";
 import type { ChartWindow } from "@/components/chart";
 import { Chart, type ChartProps } from "@/components/chart";
+import { ChartOverviewStrip } from "@/components/chart/overview-strip";
+import { ChartStoreContext, createChartStore } from "@/components/chart/store";
 import {
 	BUCKETS,
 	bucketProps,
@@ -147,6 +149,30 @@ test("the handles' bounds keep six snapshots between them", () => {
 	// Assert
 	const { start, end } = handles();
 	expect(start.getAttribute("aria-valuemax")).toBe(String(COUNT - 6));
+	expect(end.getAttribute("aria-valuemin")).toBe("5");
+});
+
+test("a strip with a minimum of one lets its handles meet", () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 24 },
+		(_, hour) => `2019-01-01T${String(hour).padStart(2, "0")}:00:00`,
+	);
+
+	// Act
+	render(
+		<ChartStoreContext value={createChartStore({ offset: 5, length: 1 })}>
+			<ChartOverviewStrip
+				labels={labels}
+				silhouette={labels.map(() => 0)}
+				minLength={1}
+			/>
+		</ChartStoreContext>,
+	);
+
+	// Assert
+	const { start, end } = handles();
+	expect(start.getAttribute("aria-valuemax")).toBe("5");
 	expect(end.getAttribute("aria-valuemin")).toBe("5");
 });
 
