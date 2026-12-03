@@ -243,11 +243,13 @@ def _build_stored(leaf: StoredLeaf, parameters: list[object]) -> str:
 def _build_stored_names(leaf: StoredLeaf, table: str, held: str) -> str:
     """The components the version stores this leaf's series for, which a step reads
     through its targets: a component whose target stores one does not fall back."""
-    stored = f"SELECT DISTINCT {_COMPONENT} FROM {table} {held}"
+    named = _build_component_columns(leaf)
+    stored = f"SELECT DISTINCT {named} FROM {table} {held}"
     if leaf.targets is None:
         return stored
+    stepped = named.replace(_COMPONENT, f"targets.{_COMPONENT}", 1)
     return (
-        f"SELECT DISTINCT targets.{_COMPONENT} FROM ({stored}) AS stored "
+        f"SELECT DISTINCT {stepped} FROM ({stored}) AS stored "
         f"JOIN {_build_targets(leaf)} AS targets ON targets.{_TARGET} = stored.{_COMPONENT}"
     )
 
@@ -605,11 +607,14 @@ def _build_fallback_rows(leaf: StoredLeaf, fallback: str) -> str:
     component with no row at all takes it, gap rows included, so a stored series of
     nothing but gaps holds nothing, as the engine reads it. The stored rows stream as they
     are, and the count of components bounds what the fallback adds."""
+    columns = _list_component_columns(leaf)
+    named = ", ".join(f"{fallback}.{column}" for column in columns)
+    matched = " AND ".join(f"stored.{column} = {fallback}.{column}" for column in columns)
     return (
-        f"UNION ALL SELECT {fallback}.{_COMPONENT}, axis.{_TIMESTEP}, {fallback}.value "
+        f"UNION ALL SELECT {named}, axis.{_TIMESTEP}, {fallback}.value "
         f"FROM {fallback} CROSS JOIN {_AXIS} AS axis "
-        f"WHERE {fallback}.value IS NOT NULL AND {fallback}.{_COMPONENT} NOT IN "
-        f"(SELECT {_COMPONENT} FROM {_build_names(leaf)})"
+        f"WHERE {fallback}.value IS NOT NULL AND NOT EXISTS "
+        f"(SELECT 1 FROM {_build_names(leaf)} AS stored WHERE {matched})"
     )
 
 
@@ -620,10 +625,14 @@ def _build_leaf_columns(leaf: _ComponentLeaf) -> str:
 
 
 def _build_component_columns(leaf: _ComponentLeaf) -> str:
+    return ", ".join(_list_component_columns(leaf))
+
+
+def _list_component_columns(leaf: _ComponentLeaf) -> list[str]:
     """The columns that name one component of ``leaf``. A leaf holding components of
     several types names each by its type and its name together, because a name is unique
     inside its type and not across types."""
-    return f"{_COMPONENT_TYPE}, {_COMPONENT}" if _is_typed(leaf) else _COMPONENT
+    return [_COMPONENT_TYPE, _COMPONENT] if _is_typed(leaf) else [_COMPONENT]
 
 
 def _is_typed(leaf: _ComponentLeaf) -> bool:

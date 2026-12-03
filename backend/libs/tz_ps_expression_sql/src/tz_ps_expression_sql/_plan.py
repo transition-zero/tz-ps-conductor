@@ -621,15 +621,9 @@ def _build_optional(leaf: _JoinedLeaf, optional: frozenset[str]) -> _JoinedLeaf:
     return replace(leaf, is_optional=True) if leaf.alias in optional else leaf
 
 
-def _build_untyped_once_part(node: Call) -> UnsupportedPart:
-    """A start-up charge is declared by one component type, so a mean of a measure that
-    several types hold has no one pair of attributes to read it from."""
-    return UnsupportedPart(
-        f"a mean of {_OPEX} with no selection, which several component types hold, "
-        "which one aggregate does not do yet",
-        node.position,
-        node.end,
-    )
+def _list_component_types(components: Sequence[ComponentKey]) -> list[str]:
+    """Each component type the components name, in the order they first name it."""
+    return list(dict.fromkeys(key.component_type for key in components))
 
 
 def _build_shared_branch_part(node: Call) -> UnsupportedPart:
@@ -1152,20 +1146,20 @@ class _Walk:
         built = self._build_measure_cell(measure, alias)
         if measure.name != _OPEX or not self.is_in_mean:
             return built
-        if component_type is None:
-            raise _RefusedError(_build_untyped_once_part(node))
-        charged = self._build_once_charges(component_type, components)
+        charged = self._build_once_charges(components)
         if charged is None:
             return built
         return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
 
-    def _build_once_charges(
-        self, component_type: str, components: tuple[ComponentKey, ...]
-    ) -> _Charged | None:
+    def _build_once_charges(self, components: tuple[ComponentKey, ...]) -> _Charged | None:
         """What each cell of ``opex`` charges once: each event the version counts, times
-        what it charges for one. None where the type declares no such pair."""
+        what it charges for one. A measure several component types hold adds a part for each
+        type that declares such a pair, and a component of another type charges 0. None
+        where no type declares one."""
         built = [
-            self._build_once_charge(component_type, charge, components) for charge in _ONCE_CHARGES
+            self._build_once_charge(component_type, charge, components)
+            for component_type in _list_component_types(components)
+            for charge in _ONCE_CHARGES
         ]
         held = [part for part in built if part is not None]
         if not held:
@@ -1190,7 +1184,7 @@ class _Walk:
         away: a component that never starts up still holds its other costs."""
         facts = self.facts.find_attribute(component_type, attribute)
         assert facts is not None, "the caller has read the declaration"
-        names = [key.name for key in components]
+        names = [key.name if key.component_type == component_type else None for key in components]
         numbers = self._read_given_numbers(component_type, attribute, names)
         if not facts.is_over_time:
             leaf = GivenLeaf(f"given_{len(self.given)}", components, numbers, is_optional=True)
@@ -1244,22 +1238,57 @@ class _Walk:
         """A measure of one named component answers without the component dimension, so
         every component of the answer reads the same number. A name no component holds
         makes every cell a gap."""
-        if measure.name == _OPEX and self.is_in_mean:
-            raise _RefusedError(
-                UnsupportedPart(
-                    f"a mean of {_OPEX} of one named component, which charges a start-up "
-                    f"once, which one aggregate does not do yet",
-                    node.position,
-                    node.end,
-                )
-            )
         cells = self.facts.read_measure(measure, selection)
         if len(cells.values) != 1:
             return self._build_given_number(None, node)
         numbers = _build_row(cells.values[0], cells.is_held[0])
         if not measure.is_over_time:
             return self._build_given_number(numbers[0], node)
-        return self._build_measure_cell(measure, self._add_by_timestep(numbers))
+        built = self._build_measure_cell(measure, self._add_by_timestep(numbers))
+        if measure.name != _OPEX or not self.is_in_mean:
+            return built
+        assert cells.components is not None, "a read under a selection names its one row"
+        charged = self._build_one_name_charges(selection.component_type, cells.components[0])
+        if charged is None:
+            return built
+        return replace(built, once=charged.sql, aliases=built.aliases | charged.aliases)
+
+    def _build_one_name_charges(self, component_type: str, name: str) -> _Charged | None:
+        """What each cell of one named component's ``opex`` charges once. The measure has
+        no component dimension here, so its charge is one number per timestep too."""
+        charged = [
+            self._read_one_name_charge(component_type, name, charge) for charge in _ONCE_CHARGES
+        ]
+        held = [row for row in charged if row is not None]
+        if not held:
+            return None
+        alias = self._add_by_timestep(tuple(sum(step) for step in zip(*held, strict=True)))
+        return _Charged(f"coalesce({alias}, 0.0)", frozenset({alias}))
+
+    def _read_one_name_charge(
+        self, component_type: str, name: str, charge: tuple[str, str]
+    ) -> tuple[float, ...] | None:
+        """One component's events of a kind at each timestep, times what it charges for
+        one. None where the type declares no such pair."""
+        if any(self.facts.find_attribute(component_type, held) is None for held in charge):
+            return None
+        counted, cost = (self._read_one_name_numbers(component_type, name, held) for held in charge)
+        return tuple(event * charged for event, charged in zip(counted, cost, strict=True))
+
+    def _read_one_name_numbers(
+        self, component_type: str, name: str, attribute: str
+    ) -> tuple[float, ...]:
+        """One component's attribute as a number for each timestep, 0 where it holds none:
+        a component that never starts up still holds its other costs."""
+        facts = self.facts.find_attribute(component_type, attribute)
+        assert facts is not None, "the caller has read the declaration"
+        values, is_held = self.facts.read_values(
+            component_type, attribute, [name], facts.is_over_time
+        )
+        row = tuple(
+            0.0 if number is None else number for number in _build_row(values[0], is_held[0])
+        )
+        return row if facts.is_over_time else row * self.facts.timestep_count
 
     def _build_quantity(self, node: Quantity) -> _Built:
         if is_one_name(node.filters):

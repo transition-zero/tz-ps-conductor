@@ -20,16 +20,6 @@ REFUSED = [
         "reading several component types beside 2 values reading one each",
         id="several-types-beside-two-single-ones",
     ),
-    pytest.param(
-        "mean(opex())",
-        "a mean of opex with no selection, which several component types hold",
-        id="a-mean-of-opex-of-several-types",
-    ),
-    pytest.param(
-        "mean(opex(Generator['g0']))",
-        "a mean of opex of one named component",
-        id="once-charged-one-name",
-    ),
 ]
 
 
