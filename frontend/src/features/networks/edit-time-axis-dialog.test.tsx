@@ -364,7 +364,7 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 	// Assert
 	expect(
 		await dialog.findByText(
-			"5 input series use this axis, so it cannot be replaced",
+			"Input series are present, so time axis can only be sliced.",
 		),
 	).toBeInTheDocument();
 	const listed = dialog.getByRole("list", { name: "Series in the way" });
@@ -373,11 +373,12 @@ test("with series held, the dialog says why it cannot replace, lists the series 
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual([
-		"GeneratorWind 1 · p_max_pu",
-		"GeneratorWind 2 · p_max_pu",
-		"GeneratorWind 3 · p_max_pu",
-		"+2 more",
+		"Generator Wind 1 · p_max_pu",
+		"Generator Wind 2 · p_max_pu",
+		"Generator Wind 3 · p_max_pu",
 	]);
+	expect(within(listed).queryByText("+2 more")).toBeNull();
+	expect(dialog.getByText("+2 more")).toBeVisible();
 	expect(dialog.queryByText(/^Each series holds one value/)).toBeNull();
 	expect(dialog.queryByRole("button", { name: "Save time axis" })).toBeNull();
 	expect(dialog.getByLabelText("From")).toHaveValue("2019-01-01 00:00");
@@ -461,7 +462,7 @@ test.each([
 	},
 );
 
-test("one series held reads in the singular and cuts the series", async () => {
+test("one series held is cut in the singular", async () => {
 	// Arrange
 	series = held(1);
 	const { user, dialog } = await openDialog();
@@ -473,7 +474,7 @@ test("one series held reads in the singular and cuts the series", async () => {
 	// Assert
 	expect(
 		await dialog.findByText(
-			"1 input series uses this axis, so it cannot be replaced",
+			"Input series are present, so time axis can only be sliced.",
 		),
 	).toBeInTheDocument();
 	expect(
@@ -527,14 +528,14 @@ test("a write refused for series held turns the dialog to the series in the way"
 	// Assert
 	expect(
 		await dialog.findByText(
-			"2 input series use this axis, so it cannot be replaced",
+			"Input series are present, so time axis can only be sliced.",
 		),
 	).toBeInTheDocument();
 	expect(
 		within(dialog.getByRole("list", { name: "Series in the way" }))
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
-	).toEqual(["LoadCapital · p_set", "GeneratorNorth.wind · p_max_pu"]);
+	).toEqual(["Load Capital · p_set", "Generator North.wind · p_max_pu"]);
 	await waitFor(() => expect(indexReads).toBe(2));
 	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
 });

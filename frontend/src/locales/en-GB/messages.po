@@ -1860,10 +1860,6 @@ msgstr "{total, plural, one {# {one} in your draft} other {# {other} in your dra
 msgid "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 msgstr "{total, plural, one {# component} other {# components}} in {held, plural, one {# type} other {# types}}"
 
-#: src/features/networks/edit-time-axis-dialog.tsx
-msgid "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
-msgstr "{total, plural, one {# input series uses this axis, so it cannot be replaced} other {# input series use this axis, so it cannot be replaced}}"
-
 #: src/features/networks/version-history.tsx
 msgid "{total, plural, one {# version} other {# versions}}"
 msgstr "{total, plural, one {# version} other {# versions}}"
@@ -5038,6 +5034,10 @@ msgstr "Info"
 msgctxt "an attribute's kind"
 msgid "input"
 msgstr "input"
+
+#: src/features/networks/edit-time-axis-dialog.tsx
+msgid "Input series are present, so time axis can only be sliced."
+msgstr "Input series are present, so time axis can only be sliced."
 
 #: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx

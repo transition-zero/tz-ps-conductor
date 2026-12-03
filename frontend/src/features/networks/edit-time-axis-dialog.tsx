@@ -335,38 +335,33 @@ function SeriesInTheWay({
 }) {
 	const { t, i18n } = useLingui();
 	const more = total - Math.min(series.length, LISTED);
-	const listName = t`Series in the way`;
 	return (
-		<>
-			<div className="flex gap-2.5 rounded-xl border px-4 py-3">
-				<TriangleAlert className="mt-0.5 size-4 shrink-0 text-warning" />
-				<p className="font-semibold">
-					{t`${plural(total, {
-						one: "# input series uses this axis, so it cannot be replaced",
-						other: "# input series use this axis, so it cannot be replaced",
-					})}`}
-				</p>
-			</div>
-			<div className="grid gap-1.5">
-				<SectionLabel>{listName}</SectionLabel>
-				<ul aria-label={listName} className="divide-y rounded-lg border">
+		<div className="grid gap-2 rounded-xl border px-4 py-3">
+			<p className="flex items-center gap-2.5 font-semibold">
+				<TriangleAlert className="size-4 shrink-0 text-warning" />
+				{t`Input series are present, so time axis can only be sliced.`}
+			</p>
+			<div className="flex items-end justify-between gap-3 ps-6.5">
+				<ul
+					aria-label={t`Series in the way`}
+					className="m-0 grid min-w-0 list-disc gap-0.5 ps-4"
+				>
 					{series.slice(0, LISTED).map(({ type, component, attribute }) => (
-						<li
-							key={`${type}.${component}.${attribute}`}
-							className="flex gap-3 px-3 py-1.5"
-						>
-							<span className="w-36 shrink-0 truncate">{type}</span>
-							<span className="min-w-0 font-mono wrap-anywhere">
+						<li key={`${type}.${component}.${attribute}`}>
+							<span className="text-foreground-secondary">{type}</span>{" "}
+							<span className="font-mono wrap-anywhere">
 								{component} · {attribute}
 							</span>
 						</li>
 					))}
-					{more > 0 && (
-						<li className="px-3 py-1.5">{t`+${i18n.number(more)} more`}</li>
-					)}
 				</ul>
+				{more > 0 && (
+					<span className="shrink-0 text-foreground-secondary">
+						{t`+${i18n.number(more)} more`}
+					</span>
+				)}
 			</div>
-		</>
+		</div>
 	);
 }
 
