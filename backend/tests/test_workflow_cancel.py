@@ -1,5 +1,4 @@
-"""A cancel during a solve: the solve runs to its end and keeps its result, and no later step
-runs (decision 5 of #966)."""
+"""A cancel during a solve stops the solve, and no later step runs (decision 6 of #1439)."""
 
 from __future__ import annotations
 
@@ -20,7 +19,8 @@ from tz_ps_testing.workflow_runs import (
     list_step_keys_and_statuses,
 )
 from tz_ps_workflow import Output, Var, Workflow
-from tz_ps_workflow.steps import SolveResult, load, save, solve
+from tz_ps_workflow.errors import StepOutputNotRecordedError
+from tz_ps_workflow.steps import load, save, solve
 
 from tz_ps_conductor import dependencies
 from tz_ps_conductor.network import Network
@@ -70,7 +70,7 @@ def _save_enough_supply() -> NetworkRef:
     return NetworkRef(project="Demo", name="enough-supply")
 
 
-def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step(
+def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
     gated_solver: _GatedSolver,
 ) -> None:
     # Arrange
@@ -94,10 +94,10 @@ def test_a_cancel_during_a_solve_keeps_the_solve_s_result_and_runs_no_later_step
     # Assert
     assert waiting == "running, cancel requested"
     assert run.get_status().status is WorkflowRunStatus.CANCELLED
-    result = run.get_step_output("solve")
-    assert isinstance(result, SolveResult) and result.is_feasible
     assert list_step_keys_and_statuses(run) == [
         ("load", StepStatus.SUCCEEDED),
-        ("solve", StepStatus.SUCCEEDED),
+        ("solve", StepStatus.CANCELLED),
     ]
+    with pytest.raises(StepOutputNotRecordedError):
+        run.get_step_output("solve")
     assert len(Project.get("Demo").list_versions("enough-supply")) == 1
