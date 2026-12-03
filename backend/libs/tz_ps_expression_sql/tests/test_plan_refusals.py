@@ -75,3 +75,23 @@ def test_a_division_inside_a_where_records_the_condition_around_it(
 
     assert isinstance(found, AggregatePlan)
     assert len(found.divisors[0].conditions) == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "has_components"),
+    [
+        pytest.param("mean(Generator.p, over=time)", True, id="over-time"),
+        pytest.param("sum(Generator.p, over=components)", False, id="over-components"),
+    ],
+)
+def test_a_reduction_naming_an_axis_is_planned_as_a_value(
+    text: str, has_components: bool, build_plan: BuildPlan
+) -> None:
+    """A mean over time leaves one number for each component and a sum over the components
+    one for each timestep, so the plan states no reduction and the caller reduces what is
+    left."""
+    found = build_plan(text)
+
+    assert isinstance(found, AggregatePlan)
+    assert found.reduction is None
+    assert found.has_components is has_components

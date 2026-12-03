@@ -400,10 +400,18 @@ def build_aggregate_plan(
     a value for each component and timestep, which the caller reduces by attaching a
     grouping with ``build_grouped_plan``.
 
+    A reduction naming an axis answers the second shape, not the first: a mean over time
+    leaves one number for each component, and one over the components leaves one for each
+    timestep. The plan reads it as the value it is, and the caller reduces what is left.
+
     The caller has already parsed and checked the formula, so a plan assumes the shapes
     the check allows and refuses only what it cannot run in storage.
     """
-    reduced = isinstance(expression, Call) and expression.function in REDUCTIONS
+    reduced = (
+        isinstance(expression, Call)
+        and expression.function in REDUCTIONS
+        and expression.over is None
+    )
     refusal = (
         find_unsupported_part(expression, facts.framework)
         if reduced

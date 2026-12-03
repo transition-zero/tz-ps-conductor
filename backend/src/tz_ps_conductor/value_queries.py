@@ -18,7 +18,6 @@ from tz_ps_expression_sql import (
     build_grouped_plan,
 )
 from tz_ps_expressions import (
-    COMPONENTS,
     Call,
     Comparison,
     Expression,
@@ -28,12 +27,10 @@ from tz_ps_expressions import (
     Operation,
     Shape,
     build_derived_shape,
-    calculate_derived_value,
     find_declared,
     is_one_name,
     iterate_calls,
     iterate_references,
-    list_built_in_expansions,
     list_derived_form_problems,
     parse_derived_value,
 )
@@ -88,7 +85,6 @@ from tz_ps_conductor.errors import (
     QueryTooLargeError,
 )
 from tz_ps_conductor.expression_checks import (
-    find_attribute_facts,
     has_result_reference,
     is_result_function,
     list_expanded_parts,
@@ -172,13 +168,9 @@ def read_grouped_values(
         else _find_grouped_plan(expression, values, query, framework)
     )
     if measure is None and compiled is None and grouped is None:
-        validate_cell_count(_calculate_cell_count(expression, values, record))
+        raise _build_unanswerable(expression, values, query)
     # A read by time step builds a component × time grid wherever it is grouped.
-    is_gridded = (
-        compiled is None
-        and grouped is None
-        and (measure is None or _is_read_by_step(measure, query))
-    )
+    is_gridded = measure is not None and _is_read_by_step(measure, query)
     with evaluation_lock if is_gridded else nullcontext():
         try:
             if compiled is not None:
@@ -189,15 +181,12 @@ def read_grouped_values(
                 groups, component_types, varies_over_time = _read_grouped_plan(
                     grouped, query, read_aggregate
                 )
-            elif measure is not None:
+            else:
+                assert measure is not None, "one of the three reads answers the request"
                 groups, component_types = _read_measure_groups(
                     measure, selection, values, query, record
                 )
                 varies_over_time = measure.is_over_time
-            else:
-                groups, component_types, varies_over_time = _calculate_groups(
-                    expression, values, query, framework
-                )
         except AggregateOutOfMemoryError as refusal:
             raise _build_out_of_memory(refusal) from refusal
         except ConductorError as refusal:
@@ -223,6 +212,21 @@ def read_grouped_values(
     )
 
 
+def _build_unanswerable(
+    expression: Expression, values: VersionValues, query: ValueQuery
+) -> ConductorError:
+    """Storage is the one way a value query is answered, so a formula no plan compiles and
+    a request no plan carries both fail here."""
+    plan = build_aggregate_plan(expression, values)
+    if isinstance(plan, UnsupportedPart):
+        return InvalidFormulaError(
+            (ConstraintProblem(0, "expression", plan.reason, plan.position, plan.end),)
+        )
+    if query.aggregate is Aggregate.COUNT:
+        return InvalidValueQueryError("aggregate", "the formula has no components to count")
+    return InvalidValueQueryError("group_by", "the formula has no components to group")
+
+
 def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeError:
     """One compiled formula asked DuckDB for more memory than this warehouse's cap allows.
     Storage is the one way a value query is answered, so the request fails here."""
@@ -235,15 +239,18 @@ def _build_out_of_memory(refusal: AggregateOutOfMemoryError) -> QueryTooLargeErr
 def _find_aggregate_plan(
     expression: Expression, values: VersionValues, query: ValueQuery
 ) -> AggregatePlan | None:
-    """The plan that answers this request in storage, or None where the engine answers it.
+    """The plan that answers this request in storage, or None where no plan answers it
+    this way.
 
     Only a request for one number takes this path: the formula states its own reduction,
-    nothing is grouped, no window narrows the time axis and the query counts nothing. A
-    formula that states no reduction takes ``_find_grouped_plan`` instead, which lets the
-    query reduce it. A count reads the components the grid holds, which one number does
-    not carry.
+    nothing is grouped and the query counts nothing. A formula that states no reduction
+    takes ``_find_grouped_plan`` instead, which lets the query reduce it. A count reads
+    the components the formula answers over, which one number does not carry.
+
+    A time window narrows nothing here: the formula reduces the whole horizon itself, so
+    the one number it answers is the same whatever window the request names.
     """
-    if query.group_by or query.time != TimeWindow() or query.aggregate is Aggregate.COUNT:
+    if query.group_by or query.aggregate is Aggregate.COUNT:
         return None
     plan = build_aggregate_plan(expression, values)
     if isinstance(plan, UnsupportedPart) or plan.reduction is None:
@@ -449,32 +456,6 @@ def _read_counted_plan(
     if found.plan.components or found.key_values:
         return groups, types, False
     return groups._replace(series=(GroupedSeries((), (0.0,)),)), types, False
-
-
-def _calculate_groups(
-    expression: Expression, values: VersionValues, query: ValueQuery, framework: str
-) -> tuple[Groups, tuple[str, ...], bool]:
-    """The groups, the types and whether the formula varies over time. The grid goes when
-    this returns, so a caller holding the evaluation lock holds one grid at most."""
-    cells = _calculate_cells(expression, values, query.filter is not None)
-    types = tuple(sorted(set(cells.component_types)))
-    if query.aggregate is Aggregate.COUNT:
-        if cells.components is None:
-            raise InvalidValueQueryError("aggregate", "the formula has no components to count")
-        held = cells.is_held.any(axis=1).tolist()
-        names = tuple(name for name, is_held in zip(cells.components, held, strict=True) if is_held)
-        if not names:
-            _validate_keys_of_references(expression, values, query, framework)
-        kinds = tuple(
-            kind for kind, is_held in zip(cells.component_types, held, strict=True) if is_held
-        )
-        counted = _build_count_groups(names, kinds, values, query, framework)
-        return counted, tuple(sorted(set(kinds))), False
-    if cells.components == ():
-        _validate_keys_of_references(expression, values, query, framework)
-    keys = {key: _build_key_values(key, cells, values, framework) for key in _list_keys(query)}
-    groups = build_grouped_values(cells, keys, query)
-    return groups, types, cells.has_time
 
 
 def _validate_keys_of_references(
@@ -718,17 +699,6 @@ def _find_parameter(component_type: str, attribute: str, framework: str) -> Para
     return None if declared is None else declared.find_parameter_type(attribute)
 
 
-def _calculate_cells(expression: Expression, values: VersionValues, is_filtered: bool) -> Cells:
-    """A filter can leave two sides of the formula no component in common, which answers
-    no row rather than refusing the formula the check already passed."""
-    try:
-        return calculate_derived_value(
-            expression, values, values.framework, allows_empty_alignment=is_filtered
-        )
-    except DivisionByZeroError as refusal:
-        raise _build_refusal(refusal) from refusal
-
-
 def _build_refusal(
     refusal: ConstraintSyntaxError | ConstraintCheckError | DivisionByZeroError,
 ) -> InvalidFormulaError:
@@ -933,52 +903,6 @@ def _read_key_or_default(
         return held
     parameter = _find_parameter(component_type, key, framework)
     return None if parameter is None or parameter.default is None else str(parameter.default)
-
-
-def _calculate_cell_count(
-    expression: Expression, values: VersionValues, record: NetworkRecord, is_in_mean: bool = False
-) -> int:
-    """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers, and a built-in what its formula
-    reads. ``is_in_mean`` counts every call as inside a mean over time."""
-    steps = len(record.timesteps)
-    total = 0
-    by_selection: dict[int, int] = {}
-    in_mean = {
-        id(inner)
-        for call in iterate_calls(expression)
-        if call.function == "mean" and call.over != COMPONENTS
-        for inner in iterate_calls(call.arguments[0])
-    }
-    for call in iterate_calls(expression):
-        expansions = list_built_in_expansions(values.framework, call)
-        if expansions:
-            inside = is_in_mean or id(call) in in_mean
-            total += sum(_calculate_cell_count(held, values, record, inside) for held in expansions)
-            if call.arguments:
-                by_selection[id(call.arguments[0])] = 0
-            continue
-        measure = find_declared(values.framework, call.function)
-        if measure is None or not measure.is_per_component:
-            continue
-        grids = measure.grids_read_in_mean if is_in_mean or id(call) in in_mean else None
-        width = steps * grids if grids is not None else steps if measure.is_over_time else 1
-        if call.arguments:
-            by_selection[id(call.arguments[0])] = width
-        else:
-            total += _calculate_component_count(measure, record) * width
-    for reference in iterate_references(expression):
-        if isinstance(reference, Quantity):
-            width = steps if _is_over_time(reference, values) else 1
-        else:
-            width = by_selection.get(id(reference), steps)
-        total += len(values.list_matches(reference)) * width
-    return total
-
-
-def _is_over_time(quantity: Quantity, values: VersionValues) -> bool:
-    facts = find_attribute_facts(quantity, values)
-    return facts is not None and facts.is_over_time
 
 
 def _build_key_values(

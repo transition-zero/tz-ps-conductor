@@ -30,8 +30,6 @@ MAX_QUERY_CELLS = 25_000_000
 """Summed over the references a formula reads, matched components × time steps: one
 full year of hourly values for 2,643 generators passes (decision 3 of #2578)."""
 
-MAX_ANSWER_NUMBERS = 200_000
-
 _MAX_KEYS = 3
 
 _NO_SUM_OVER_TIME = (
@@ -124,8 +122,7 @@ def build_grouped_values(
     """``key_values`` holds, for each key of ``query.group_by`` but ``TIME_KEY``, each row's
     value. ``pre`` is what a storage statement already combined for each row, and None
     where each row is one component. Raises InvalidValueQueryError for a window or a time
-    key the cells refuse, and QueryTooLargeError for an answer of more than
-    ``MAX_ANSWER_NUMBERS`` numbers."""
+    key the cells refuse."""
     by_time = TIME_KEY in query.group_by
     if by_time and not cells.has_time:
         raise InvalidValueQueryError(
@@ -349,11 +346,9 @@ def _build_series(
     by_time: bool,
 ) -> tuple[GroupedSeries, ...]:
     if not keys and len(combinations) == 0:
-        _validate_answer_size(values.shape[1], negative)
         nulls = (None,) * values.shape[1]
         return (GroupedSeries((), nulls, None if negative is None else nulls),)
     if by_time or not keys:
-        _validate_answer_size(values.size, negative)
         return tuple(
             GroupedSeries(
                 tuple(int(code) for code in combination),
@@ -365,7 +360,6 @@ def _build_series(
     first = keys[0]
     width = len(first.values) + first.has_other
     rests = sorted({tuple(int(code) for code in combination[1:]) for combination in combinations})
-    _validate_answer_size(len(rests) * width, negative)
     along = {rest: position for position, rest in enumerate(rests)}
     grid = np.zeros((len(rests), width))
     grid_held = np.zeros((len(rests), width), dtype=np.bool_)
@@ -383,15 +377,6 @@ def _build_series(
         )
         for row, rest in enumerate(rests)
     )
-
-
-def _validate_answer_size(count: int, negative: FloatGrid | None) -> None:
-    numbers = count * (1 if negative is None else 2)
-    if numbers > MAX_ANSWER_NUMBERS:
-        raise QueryTooLargeError(
-            f"the answer holds {numbers:,} numbers, more than the {MAX_ANSWER_NUMBERS:,} one "
-            "query may answer; group by fewer keys, limit them, or use wider buckets"
-        )
 
 
 def _build_numbers(values: FloatGrid, held: HeldGrid) -> tuple[float | None, ...]:

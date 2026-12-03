@@ -16,8 +16,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells, Weighting
 
-from tz_ps_conductor import grouped_values
-from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
+from tz_ps_conductor.errors import InvalidValueQueryError
 from tz_ps_conductor.grouped_values import (
     PreCombined,
     build_grouped_values,
@@ -174,19 +173,6 @@ def test_a_power_reduces_by_its_mean_when_the_query_names_no_reduction() -> None
     assert grouped.series == (GroupedSeries((), (2.5,)),)
 
 
-def test_an_answer_of_more_numbers_than_the_limit_is_refused(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
-    cells = _build_cells([[1.0, 2.0], [3.0, 4.0]])
-    query = ValueQuery("x", group_by=("time", "component"))
-
-    # Act / Assert
-    with pytest.raises(QueryTooLargeError):
-        build_grouped_values(cells, {"component": _NAMES[:2]}, query)
-
-
 @pytest.mark.parametrize(
     ("aggregate", "values", "carriers"),
     [
@@ -240,24 +226,6 @@ def test_a_sum_over_time_of_a_value_neither_a_power_nor_an_energy_is_refused() -
     with pytest.raises(InvalidValueQueryError) as refused:
         build_grouped_values(cells, {}, ValueQuery("x", over_time=OverTime.SUM))
     assert refused.value.field == "over_time"
-
-
-def test_an_answer_of_no_values_is_held_to_the_limit_too(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 3)
-    nothing = Cells(
-        np.zeros((0, 4)),
-        np.zeros((0, 4), dtype=np.bool_),
-        (),
-        (),
-        has_time=True,
-        hours=0,
-        weighting=Weighting("generators", np.ones(4)),
-    )
-
-    # Act / Assert
-    with pytest.raises(QueryTooLargeError):
-        build_grouped_values(nothing, {}, ValueQuery("x", group_by=("time",)))
 
 
 def test_a_negative_window_offset_is_refused() -> None:

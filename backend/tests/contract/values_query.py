@@ -14,7 +14,6 @@ from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate, SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
 from tz_ps_expression_sql import UnsupportedPart
-from tz_ps_expressions import calculate_derived_value
 from tz_ps_models import (
     Aggregate,
     BuiltIn,
@@ -150,9 +149,9 @@ def _query(client: TestClient, body: Mapping[str, Any], version: str | None = No
 def _query_in_storage(
     client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
 ) -> Any:
-    """A request only the compiled path can answer: one cell is over the limit the engine's
-    path meets, so a 200 proves storage worked the formula out and not the engine. The
-    limit goes back, so a later request of the same test reaches the engine."""
+    """A request only a compiled statement can answer: one cell is over the limit a read
+    that builds a grid meets, so a 200 proves the statement answered it. The limit goes
+    back, so a later request of the same test is held to the real one."""
     held = grouped_values.MAX_QUERY_CELLS
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     answer = _query(client, body)
@@ -350,34 +349,86 @@ def test_a_formula_with_no_keys_answers_what_the_language_sums_and_averages(
     ]
 
 
+_CARRIER_KEYS = [
+    {"by": "carrier", "values": ["solar", "gas", "wind", None], "total": 4, "has_other": False}
+]
+_SUPPLIED = 618.7654320987654
+"""What the solved three-node network's solar generator supplies over its three snapshots.
+
+Only sa_solar runs, so every other carrier answers zero.
+"""
+
+
 @pytest.mark.parametrize(
-    "body",
+    ("body", "keys", "series"),
     [
-        pytest.param({"group_by": ["carrier"]}, id="by-carrier"),
-        pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
-        pytest.param({"group_by": ["component"], "over_time": "mean"}, id="by-component-mean"),
-        pytest.param({"group_by": ["control"]}, id="by-a-key-with-a-default"),
+        pytest.param(
+            {"group_by": ["carrier"]},
+            _CARRIER_KEYS,
+            [([], [_SUPPLIED, 0.0, 0.0, 0.0])],
+            id="by-carrier",
+        ),
+        pytest.param(
+            {"group_by": ["time", "carrier"]},
+            _CARRIER_KEYS,
+            [
+                ([0], [0.0, _SUPPLIED * 2.0 / 3.0, _SUPPLIED / 3.0]),
+                ([1], [0.0, 0.0, 0.0]),
+                ([2], [0.0, 0.0, 0.0]),
+                ([3], [0.0, 0.0, 0.0]),
+            ],
+            id="by-time-and-carrier",
+        ),
+        pytest.param(
+            {"group_by": ["component"], "over_time": "mean"},
+            [
+                {
+                    "by": "component",
+                    "values": ["sa_solar", "sa_gas", "vic_gas", "vic_wind"],
+                    "total": 4,
+                    "has_other": False,
+                }
+            ],
+            [([], [_SUPPLIED / 6.0, 0.0, 0.0, 0.0])],
+            id="by-component-mean",
+        ),
+        pytest.param(
+            {"group_by": ["control"]},
+            [{"by": "control", "values": ["PQ"], "total": 1, "has_other": False}],
+            [([], [_SUPPLIED])],
+            id="by-a-key-with-a-default",
+        ),
     ],
 )
-def test_a_plain_measure_answers_what_the_engine_answers_for_the_same_formula(
-    client: TestClient, solved: str, body: dict[str, Any]
+def test_a_plain_measure_answers_the_same_numbers_as_a_formula_that_reads_it(
+    client: TestClient,
+    solved: str,
+    body: dict[str, Any],
+    keys: list[dict[str, Any]],
+    series: list[tuple[list[int], list[float]]],
 ) -> None:
+    """A measure on its own is read from the run values the solve wrote. The same measure
+    inside a formula is compiled into one statement. Both answer these numbers."""
     # Act
     measure = _answer(client, {"expression": "supply(Generator)", **body})
-    engine = _answer(client, {"expression": "supply(Generator) * 1", **body})
+    formula = _answer(client, {"expression": "supply(Generator) * 1", **body})
 
     # Assert
-    assert measure["keys"] == engine["keys"]
-    assert measure["time"] == engine["time"]
+    expected = [(groups, pytest.approx(values)) for groups, values in series]
+    assert measure["keys"] == keys
     assert measure["unit"] == "MWh"
-    assert _series(measure) == [
-        (groups, pytest.approx(values)) for groups, values in _series(engine)
-    ]
+    assert _series(measure) == expected
+    assert formula["keys"] == keys
+    assert formula["time"] == measure["time"]
+    assert _series(formula) == expected
+
+
+_NO_PLAN = "no plan answers this formula"
 
 
 def _refuse_every_plan(*_: object) -> UnsupportedPart:
-    """No plan answers the formula, which is how a test reaches the engine's path."""
-    return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+    """No plan answers the formula, which is the one way a request now fails."""
+    return UnsupportedPart(_NO_PLAN, 0, 0)
 
 
 def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
@@ -389,12 +440,25 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
 
     # Act
     measure = _query(client, {"expression": "supply(Generator)", **body})
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
-    engine = _query(client, {"expression": "supply(Generator) * 1", **body})
 
     # Assert
     assert measure.status_code == 200, measure.text
-    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_formula_no_plan_answers_is_refused(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Storage is the one way a value query is answered, so a formula no plan compiles
+    fails and names the part that stops it."""
+    # Arrange
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
+
+    # Act
+    response = _query(client, {"expression": "supply(Generator) * 1", "group_by": ["carrier"]})
+
+    # Assert
+    _assert_problem(response, 422, "invalid-derived-values")
+    assert _NO_PLAN in response.text
 
 
 def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
@@ -411,19 +475,89 @@ def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
     assert compiled.status_code == 200, compiled.text
 
 
-GROUPED_BODIES = [
-    pytest.param({}, id="no-keys-a-power-averaged-over-time"),
-    pytest.param({"over_time": "sum"}, id="no-keys-summed-over-time"),
-    pytest.param({"group_by": ["time"]}, id="by-time"),
-    pytest.param({"group_by": ["carrier"], "over_time": "sum"}, id="by-carrier"),
-    pytest.param({"group_by": ["component"], "over_time": "sum"}, id="by-component"),
-    pytest.param({"group_by": ["time", "carrier"]}, id="by-time-and-carrier"),
-    pytest.param({"group_by": ["bus", "carrier"], "over_time": "sum"}, id="two-keys"),
-    pytest.param({"group_by": ["carrier"], "aggregate": "max"}, id="by-carrier-max"),
-    pytest.param({"group_by": ["carrier"], "aggregate": "min"}, id="by-carrier-min"),
-    pytest.param({"group_by": ["carrier"], "aggregate": "mean"}, id="by-carrier-mean"),
+GROUPED_ANSWERS = [
+    pytest.param(
+        {},
+        [],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [39.125])],
+        id="no-keys-a-power-averaged-over-time",
+    ),
+    pytest.param(
+        {"over_time": "sum"},
+        [],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([], [313.0])],
+        id="no-keys-summed-over-time",
+    ),
+    pytest.param(
+        {"group_by": ["time"]},
+        [],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": [0, 1, 2, 3]},
+        [([], [25.0, 26.0, 42.0, 55.0])],
+        id="by-time",
+    ),
+    pytest.param(
+        {"group_by": ["carrier"], "over_time": "sum"},
+        [{"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([], [238.0, 40.0, 35.0])],
+        id="by-carrier",
+    ),
+    pytest.param(
+        {"group_by": ["component"], "over_time": "sum"},
+        [{"by": "component", "values": ["g2", "g3", "g4", "g1"], "total": 4, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([], [130.0, 108.0, 40.0, 35.0])],
+        id="by-component",
+    ),
+    pytest.param(
+        {"group_by": ["time", "carrier"]},
+        [{"by": "carrier", "values": ["wind", "gas", "solar"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": [0, 1, 2, 3]},
+        [
+            ([0], [10.0, 16.0, 32.0, 50.0]),
+            ([1], [10.0, 5.0, 5.0, 0.0]),
+            ([2], [5.0, 5.0, 5.0, 5.0]),
+        ],
+        id="by-time-and-carrier",
+    ),
+    pytest.param(
+        {"group_by": ["bus", "carrier"], "over_time": "sum"},
+        [
+            {"by": "bus", "values": ["b1", "b2"], "total": 2, "has_other": False},
+            {"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False},
+        ],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([0], [130.0, 108.0]), ([1], [None, 40.0]), ([2], [35.0, None])],
+        id="two-keys",
+    ),
+    pytest.param(
+        {"group_by": ["carrier"], "aggregate": "max"},
+        [{"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [18.75, 5.0, 4.375])],
+        id="by-carrier-max",
+    ),
+    pytest.param(
+        {"group_by": ["carrier"], "aggregate": "min"},
+        [{"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [11.0, 5.0, 4.375])],
+        id="by-carrier-min",
+    ),
+    pytest.param(
+        {"group_by": ["carrier"], "aggregate": "mean"},
+        [{"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [14.875, 5.0, 4.375])],
+        id="by-carrier-mean",
+    ),
     pytest.param(
         {"group_by": ["carrier"], "over_time": "sum", "limits": {"carrier": {"count": 1}}},
+        [{"by": "carrier", "values": ["wind"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([], [238.0])],
         id="a-limit-without-other",
     ),
     pytest.param(
@@ -432,11 +566,23 @@ GROUPED_BODIES = [
             "over_time": "sum",
             "limits": {"carrier": {"count": 1, "other": True}},
         },
+        [{"by": "carrier", "values": ["wind"], "total": 3, "has_other": True}],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": None},
+        [([], [238.0, 75.0])],
         id="a-limit-with-other",
     ),
-    pytest.param({"group_by": ["time"], "time": {"offset": 1, "limit": 2}}, id="a-window"),
+    pytest.param(
+        {"group_by": ["time"], "time": {"offset": 1, "limit": 2}},
+        [],
+        {"offset": 1, "limit": 2, "reduced_by": "mean", "starts": [1, 2]},
+        [([], [26.0, 42.0])],
+        id="a-window",
+    ),
     pytest.param(
         {"group_by": ["time"], "time": {"bucket_starts": [0, 2]}, "over_time": "sum"},
+        [],
+        {"offset": 0, "limit": 4, "reduced_by": "sum", "starts": [0, 2]},
+        [([], [77.0, 236.0])],
         id="buckets",
     ),
     pytest.param(
@@ -447,42 +593,74 @@ GROUPED_BODIES = [
                 "conditions": [{"key": "carrier", "operator": "in", "values": ["wind"]}],
             }
         },
+        [],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [29.75])],
         id="a-filter",
     ),
-    pytest.param({"group_by": ["carrier"], "aggregate": "count"}, id="a-count"),
-    pytest.param({"group_by": ["carrier"], "split_by_sign": True}, id="a-sign-split"),
+    pytest.param(
+        {"group_by": ["carrier"], "aggregate": "count"},
+        [{"by": "carrier", "values": ["wind", "gas", "solar"], "total": 3, "has_other": False}],
+        None,
+        [([], [2.0, 1.0, 1.0])],
+        id="a-count",
+    ),
+    pytest.param(
+        {"group_by": ["carrier"], "split_by_sign": True},
+        [{"by": "carrier", "values": ["wind", "solar", "gas"], "total": 3, "has_other": False}],
+        {"offset": 0, "limit": 4, "reduced_by": "mean", "starts": None},
+        [([], [29.75, 5.0, 4.375])],
+        id="a-sign-split",
+    ),
 ]
-"""Every shape of grouped request, each answered both ways. The last three keep the engine:
-storage counts no components, and it adds a group's components together before it could
-split them by sign."""
+"""Every shape a chart asks for, with the numbers storage must answer for each."""
 
 
-@pytest.mark.parametrize("body", GROUPED_BODIES)
-def test_a_grouped_formula_answers_what_the_engine_answers(
-    inputs: TestClient, body: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize(("body", "keys", "time", "series"), GROUPED_ANSWERS)
+def test_a_grouped_formula_answers_the_numbers_each_shape_asks_for(
+    inputs: TestClient,
+    body: dict[str, Any],
+    keys: list[dict[str, Any]],
+    time: dict[str, Any] | None,
+    series: list[tuple[list[int], list[float]]],
 ) -> None:
-    """One formula with no reduction of its own, grouped both ways: storage adds each
-    group's components together, then the engine does, and the two answer the same
-    numbers and the same keys."""
-    # Arrange
-    request = {"expression": _AVAILABLE, **body}
+    """One formula with no reduction of its own, grouped every way a chart asks for.
+    Storage adds each group's components together and answers these numbers.
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
+    A count answers how many components each group holds, so it carries no time axis.
+    """
     # Act
-    compiled = _answer(inputs, request)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
-    engine = _answer(inputs, request)
+    answer = _answer(inputs, {"expression": _AVAILABLE, **body})
 
     # Assert
-    assert compiled["keys"] == engine["keys"]
-    assert compiled["time"] == engine["time"]
-    assert compiled["component_types"] == engine["component_types"]
-    assert compiled["varies_over_time"] == engine["varies_over_time"]
-    assert [groups for groups, _ in _series(compiled)] == [groups for groups, _ in _series(engine)]
-    for (_, found), (_, expected) in zip(_series(compiled), _series(engine), strict=True):
-        assert found == pytest.approx(expected)
+    assert answer["keys"] == keys
+    assert answer["time"] == time
+    assert answer["component_types"] == ["Generator"]
+    assert answer["varies_over_time"] is (time is not None)
+    assert _series(answer) == [(groups, pytest.approx(values)) for groups, values in series]
+
+
+def test_a_formula_that_reduces_over_time_answers_a_number_for_each_component(
+    inputs: TestClient,
+) -> None:
+    """A reduction naming an axis leaves a value, not one number, so the query groups what
+    is left. Weighted over the four snapshots, which weigh 1, 2, 3 and 2 hours, g1 holds a
+    p_max_pu of 0.4375, g2 0.8125, g3 0.45, and g4, which has no series, 1.0.
+    """
+    # Act
+    answer = _answer(
+        inputs,
+        {"expression": "mean(Generator.p_max_pu, over=time)", "group_by": ["component"]},
+    )
+
+    # Assert
+    assert answer["varies_over_time"] is False
+    assert answer["time"] is None
+    names = answer["keys"][0]["values"]
+    ((_, values),) = _series(answer)
+    assert dict(zip(names, values, strict=True)) == pytest.approx(
+        {"g1": 0.4375, "g2": 0.8125, "g3": 0.45, "g4": 1.0}
+    )
 
 
 def test_a_grouped_formula_is_worked_out_in_storage_and_not_counted_as_cells(
@@ -509,7 +687,7 @@ def test_a_count_is_worked_out_in_storage_and_not_counted_as_cells(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Storage counts the components of each group that hold a cell. One cell is over the
-    limit the engine's path meets, so an answer proves that storage counted them."""
+    limit a read that builds a grid meets, so an answer proves that storage counted them."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {"expression": _AVAILABLE, "aggregate": "count", "group_by": ["carrier"]}
@@ -599,8 +777,8 @@ def test_a_limit_narrows_the_groups_storage_answered(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A limit names the groups the answer keeps, and storage answers every group before
-    it. One cell is over the limit the engine's path meets, so an answer proves that
-    storage read it and counted no cell."""
+    it. One cell is over the limit a read that builds a grid meets, so an answer proves
+    that storage read it and built none."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {
@@ -616,28 +794,21 @@ def test_a_limit_narrows_the_groups_storage_answered(
     assert _series(response) == [([0], [10.0, 16.0, 32.0, 50.0])]
 
 
-def test_a_scalar_formula_answers_what_the_engine_answers(
+def test_a_scalar_formula_answers_one_number_from_every_cell_it_reads(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """One formula, both ways: storage works it out, then the engine does, and the two
-    answer the same number."""
+    """The four generators' available power over the four weighted snapshots adds up to
+    313."""
     # Arrange
     body = {"expression": f"sum({_AVAILABLE})"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query_in_storage(inputs, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
-    engine = _query(inputs, body)
 
     # Assert
     assert compiled.status_code == 200, compiled.text
-    assert engine.status_code == 200, engine.text
-    ((_, compiled_values),) = _series(compiled.json())
-    ((_, engine_values),) = _series(engine.json())
-    assert compiled_values == pytest.approx(engine_values)
+    ((_, values),) = _series(compiled.json())
+    assert values == pytest.approx([313.0])
 
 
 def test_a_share_of_hours_is_worked_out_in_storage(
@@ -647,24 +818,17 @@ def test_a_share_of_hours_is_worked_out_in_storage(
     share of the time a plant runs. Storage works it out, so the cell limit never applies.
 
     The four generators hold a p_max_pu above 0.4 for 6, 8, 2 and 8 of the 8 weighted hours
-    each, which is 24 of 32, so the share is 0.75. The same formula is refused when it must
-    go to the engine, because that builds the whole grid.
+    each, which is 24 of 32, so the share is 0.75.
     """
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
     body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query(inputs, body)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
-    engine = _query(inputs, body)
 
     # Assert
     assert compiled.status_code == 200, compiled.text
-    _assert_problem(engine, 422, "query-too-large")
     ((_, shares),) = _series(compiled.json())
     assert shares == pytest.approx([0.75])
 
@@ -673,8 +837,7 @@ def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """g1 holds a p_max_pu of zero at the last snapshot, and storage finds it. The refusal
-    reaches the client in the form the engine's takes: the same status, the same problem
-    and the same place in the text."""
+    names the division in the text the user wrote, not a part of the statement."""
     # Arrange
     text = f"sum({_DIVIDED})"
 
@@ -688,62 +851,51 @@ def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
     assert error["position"] == text.index("/")
 
 
-def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_ways(
+def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_is_answered(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A condition inside the formula decides which cells the division reads, so neither
-    path refuses it, and both answer the same number."""
+    """A condition inside the formula decides which cells the division reads, so the two
+    cells that hold a p_max_pu of zero never reach it, and the rest add up to 955."""
     # Arrange
     body = {"expression": f"sum(where(Generator.p_max_pu > 0, {_DIVIDED}))"}
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
     # Act
     compiled = _query_in_storage(inputs, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
-    engine = _query(inputs, body)
 
     # Assert
     assert compiled.status_code == 200, compiled.text
-    assert engine.status_code == 200, engine.text
-    ((_, compiled_values),) = _series(compiled.json())
-    ((_, engine_values),) = _series(engine.json())
-    assert compiled_values == pytest.approx(engine_values)
+    ((_, values),) = _series(compiled.json())
+    assert values == pytest.approx([955.0])
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "value"),
     [
-        "sum(supply(Generator))",
-        "max(supply(Generator))",
-        "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+        pytest.param("sum(supply(Generator))", _SUPPLIED, id="sum"),
+        pytest.param("max(supply(Generator))", _SUPPLIED * 2.0 / 3.0, id="max"),
+        pytest.param(
+            "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+            _SUPPLIED,
+            id="the co2 shape",
+        ),
     ],
-    ids=["sum", "max", "the co2 shape"],
 )
-def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
-    client: TestClient, solved: str, text: str, monkeypatch: pytest.MonkeyPatch
+def test_a_scalar_formula_over_a_measure_reads_the_file_the_solve_wrote(
+    client: TestClient, solved: str, text: str, value: float, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A solved version keeps its measures where the warehouse keeps run values, so this is
-    the one check that the statement reads them from the file the solve wrote."""
-    # Arrange
-    body = {"expression": text}
+    the one check that the statement reads them from the file the solve wrote.
 
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
+    Only sa_solar runs, and its efficiency is one, so the division leaves its supply as it
+    is.
+    """
     # Act
-    compiled = _query_in_storage(client, body, monkeypatch)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
-    engine = _query(client, body)
+    compiled = _query_in_storage(client, {"expression": text}, monkeypatch)
 
     # Assert
     assert compiled.status_code == 200, compiled.text
-    assert engine.status_code == 200, engine.text
-    ((_, compiled_values),) = _series(compiled.json())
-    ((_, engine_values),) = _series(engine.json())
-    assert compiled_values == pytest.approx(engine_values)
-    assert compiled_values != [0.0]
+    ((_, values),) = _series(compiled.json())
+    assert values == pytest.approx([value])
 
 
 def test_a_scalar_formula_reads_no_series_into_memory(
@@ -762,12 +914,11 @@ def test_a_scalar_formula_reads_no_series_into_memory(
     assert response.status_code == 200, response.text
 
 
-def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
+def test_a_formula_no_plan_answers_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The cell limit guards the engine's path, so it is counted before a value is read."""
+    """The refusal comes from the plan alone, so nothing is read to decide it."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
     monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
 
     def read_nothing(*_: object) -> None:
@@ -779,20 +930,25 @@ def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     response = _query(inputs, {"expression": _AVAILABLE})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    _assert_problem(response, 422, "invalid-derived-values")
 
 
-def test_an_answer_of_more_numbers_than_the_limit_is_refused(
-    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_an_answer_of_a_number_for_every_component_and_snapshot_is_not_refused(
+    inputs: TestClient,
 ) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", 15)
-
+    """Storage is the one way a value query is answered, so no limit caps how many numbers
+    the answer holds. Four generators over four snapshots answer four series of four."""
     # Act
-    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
+    answer = _answer(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    names = answer["keys"][0]["values"]
+    assert {names[groups[0]]: values for groups, values in _series(answer)} == {
+        "g1": pytest.approx([10.0, 5.0, 5.0, 0.0]),
+        "g2": pytest.approx([10.0, 10.0, 20.0, 20.0]),
+        "g3": pytest.approx([0.0, 6.0, 12.0, 30.0]),
+        "g4": pytest.approx([5.0, 5.0, 5.0, 5.0]),
+    }
 
 
 @pytest.mark.parametrize(
@@ -860,25 +1016,27 @@ def test_the_answer_carries_its_version_as_the_etag(inputs: TestClient) -> None:
     assert response.headers["ETag"] == f'"{response.json()["version_id"]}"'
 
 
-def test_a_measure_with_no_selection_is_counted_as_every_component_it_covers(
-    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+def test_a_measure_with_no_selection_that_several_component_types_hold_is_refused(
+    client: TestClient, solved: str
 ) -> None:
-    # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
-
+    """Storage is the one way a value query is answered, and one statement reads one
+    component type, so a measure with no selection is refused at the call that names it."""
     # Act
     response = _query(client, {"expression": "supply() * 1"})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    (error,) = problem["errors"]
+    assert "a measure with no selection that 4 component types hold" in error["message"]
+    assert (error["position"], error["end"]) == (0, len("supply()"))
 
 
 def test_a_built_in_the_framework_declares_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """``curtailment`` is a formula PyPSA declares over other values, so the planner
-    expands it and storage answers it. One cell is over the limit the engine's path meets,
-    so a 200 proves that storage answered and counted no cell."""
+    expands it and storage answers it. One cell is over the limit a read that builds a
+    grid meets, so a 200 proves that storage answered and built none."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
@@ -889,25 +1047,20 @@ def test_a_built_in_the_framework_declares_is_worked_out_in_storage(
     assert response.status_code == 200, response.text
 
 
-def test_a_generic_built_in_is_counted_by_each_value_its_formula_reads(
+def test_a_generic_built_in_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """``capacity_factor`` adds a value up over the horizon inside the formula, which one
-    aggregate does not answer, so it keeps the engine and counts its cells."""
+    """``capacity_factor`` adds a value up over the horizon inside the formula, which the
+    plan reads as cells of its own. One cell is over the limit a read that builds a grid
+    meets, so a 200 proves that storage answered and built none."""
     # Arrange
-    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    # It reads one capacity besides its one grid over time.
-    count = generators * (snapshots + 1)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
     # Act
-    held = _query(client, {"expression": "capacity_factor(Generator)"})
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
-    refused = _query(client, {"expression": "capacity_factor(Generator)"})
+    response = _query(client, {"expression": "capacity_factor(Generator)"})
 
     # Assert
-    assert held.status_code == 200, held.text
-    _assert_problem(refused, 422, "query-too-large")
+    assert response.status_code == 200, response.text
 
 
 @pytest.mark.parametrize(
@@ -1002,18 +1155,15 @@ class _CountedLock:
         self._on_exit()
 
 
-def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
-    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Arrange
-    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
-
+def test_a_mean_of_opex_is_answered_in_storage(client: TestClient, solved: str) -> None:
+    """A start-up is charged once rather than for every hour a plant runs, so a mean of
+    opex divides that part of the cost by the cells and the rest by the weighting. Only
+    sa_solar runs here, and it costs nothing to run, so the mean is zero."""
     # Act
-    response = _query(client, {"expression": "mean(opex(Generator))"})
+    answer = _answer(client, {"expression": "mean(opex(Generator))"})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    assert _series(answer) == [([], [0.0])]
 
 
 def _declare_own(monkeypatch: pytest.MonkeyPatch, formula: str) -> None:
@@ -1110,7 +1260,7 @@ def test_a_misspelt_filter_in_a_built_in_s_formula_refuses_the_call_as_not_yet(
     )
 
 
-def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
+def test_a_mean_over_time_of_a_built_in_that_reads_opex_is_answered_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -1122,14 +1272,12 @@ def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
         component_types=frozenset({"Generator"}),
     )
     monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (operating_cost,)))
-    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
 
     # Act
-    response = _query(client, {"expression": "mean(operating_cost(Generator), over=time)"})
+    answer = _answer(client, {"expression": "mean(operating_cost(Generator), over=time)"})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    assert _series(answer) == [([], [0.0])]
 
 
 def test_a_measure_of_one_named_component_has_no_component_key(
@@ -1149,8 +1297,8 @@ def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Storage answers each group's whole figure and the part of it below zero beside it,
-    so one statement splits by sign. One cell is over the limit the engine's path meets,
-    so an answer proves that storage read it and counted no cell."""
+    so one statement splits by sign. One cell is over the limit a read that builds a grid
+    meets, so an answer proves that storage read it and built none."""
     # Arrange
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
@@ -1161,9 +1309,7 @@ def test_split_by_sign_on_a_measure_is_worked_out_in_storage(
     assert response.status_code == 200, response.text
 
 
-def test_a_yes_no_key_on_a_measure_reads_as_the_engine_reads_it(
-    client: TestClient, solved: str
-) -> None:
+def test_a_yes_no_key_on_a_measure_reads_as_its_spelling(client: TestClient, solved: str) -> None:
     # Act
     answer = _answer(client, {"expression": "supply(Generator)", "group_by": ["p_nom_extendable"]})
 
@@ -1262,17 +1408,17 @@ def test_a_time_option_the_query_cannot_use_answers_validation_failed(
     "body",
     [pytest.param({"group_by": ["component"]}, id="by-component"), pytest.param({}, id="no-keys")],
 )
-def test_a_measure_answers_the_components_it_holds_no_value_for_as_the_engine_does(
+def test_a_measure_answers_the_components_it_holds_no_value_for_as_a_formula_does(
     client: TestClient, solved: str, body: dict[str, Any]
 ) -> None:
     # Act
     measure = _answer(client, {"expression": "optimal_capacity(Load)", **body})
-    engine = _answer(client, {"expression": "optimal_capacity(Load) * 1", **body})
+    formula = _answer(client, {"expression": "optimal_capacity(Load) * 1", **body})
 
     # Assert
-    assert measure["keys"] == engine["keys"]
-    assert measure["series"] == engine["series"]
-    assert measure["component_types"] == engine["component_types"]
+    assert measure["keys"] == formula["keys"]
+    assert measure["series"] == formula["series"]
+    assert measure["component_types"] == formula["component_types"]
 
 
 def test_opex_outside_a_mean_is_counted_as_one_grid(
@@ -1309,7 +1455,7 @@ def test_a_reference_through_a_step_answers_the_unit_of_the_attribute_it_reaches
 
 
 @pytest.mark.calliope
-def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_reads_it(
+def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_a_formula_reads_it(
     client: TestClient,
 ) -> None:
     # Arrange
@@ -1331,11 +1477,11 @@ def test_a_key_a_calliope_tech_node_inherits_from_its_tech_reads_as_the_engine_r
 
     # Act
     measure = _answer(client, {"expression": "supply(TechNode)", "group_by": ["source_unit"]})
-    engine = _answer(client, {"expression": "supply(TechNode) * 1", "group_by": ["source_unit"]})
+    formula = _answer(client, {"expression": "supply(TechNode) * 1", "group_by": ["source_unit"]})
 
     # Assert
-    assert engine["keys"][0]["values"] == ["per_cap"]
-    assert measure["keys"] == engine["keys"]
+    assert formula["keys"][0]["values"] == ["per_cap"]
+    assert measure["keys"] == formula["keys"]
 
 
 _CALLIOPE_TIMESTEPS = ("2020-01-01T00:00:00", "2020-01-01T01:00:00")
@@ -1429,10 +1575,10 @@ def test_a_selection_that_matches_nothing_answers_alike_on_both_paths(
 ) -> None:
     # Act
     measure = _answer(client, {"expression": 'optimal_capacity(Generator[carrier="none"])', **body})
-    engine = _answer(client, {"expression": 'Generator[carrier="none"].p_nom', **body})
+    formula = _answer(client, {"expression": 'Generator[carrier="none"].p_nom', **body})
 
     # Assert
-    for answer in (measure, engine):
+    for answer in (measure, formula):
         assert _series(answer) == series
         assert answer["component_types"] == []
 
@@ -1465,27 +1611,25 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     body: dict[str, Any],
     status: int,
 ) -> None:
-    """Only the engine path builds a grid, so the formula is sent there."""
-
+    """A measure read by time step is the one read that still builds a grid, so it is the
+    one read that takes the lock. A refusal's traceback holds the grid's frame, so the
+    request must drop that traceback before it leaves the lock."""
     # Arrange
-    def refuse_every_plan(*_: object) -> UnsupportedPart:
-        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
-
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
     held: list[weakref.ref[Cells]] = []
 
-    def calculate(*arguments: Any, **options: Any) -> Cells:
-        cells = calculate_derived_value(*arguments, **options)
+    def build(cells: Cells, *arguments: Any, **options: Any) -> Any:
         held.append(weakref.ref(cells))
-        return cells
+        return grouped_values.build_grouped_values(cells, *arguments, **options)
 
-    monkeypatch.setattr(value_queries, "calculate_derived_value", calculate)
+    monkeypatch.setattr(value_queries, "build_grouped_values", build)
     released: list[bool] = []
     lock = _CountedLock(on_exit=lambda: released.append(held[-1]() is None))
     client.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
 
     # Act
-    response = _query(client, {"expression": "Generator.p", "group_by": ["carrier"], **body})
+    response = _query(
+        client, {"expression": "supply(Generator)", "group_by": ["time", "carrier"], **body}
+    )
 
     # Assert
     assert response.status_code == status, response.text
@@ -1664,18 +1808,20 @@ def test_a_filtered_plain_measure_is_grouped_in_storage_as_the_same_selection(
     ]
 
 
-def test_a_filter_brings_a_formula_under_the_cell_limit(
-    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+def test_a_filter_brings_a_measure_under_the_cell_limit(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """A measure read by time step holds one number for each component and snapshot, and
+    the limit caps that grid. A filter narrows the components, so the same read fits."""
     # Arrange
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
-    monkeypatch.setattr(value_queries, "build_aggregate_plan", _refuse_every_plan)
-    value_filter = _filter(("carrier", "in", ["wind"]))
-    split = {"expression": _AVAILABLE}
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", generators * snapshots - 1)
+    value_filter = _filter(("bus", "in", ["SA"]))
+    body = {"expression": "supply(Generator)", "group_by": ["time"]}
 
     # Act
-    unfiltered = _query(inputs, split)
-    filtered = _query(inputs, {**split, "filter": value_filter})
+    unfiltered = _query(client, body)
+    filtered = _query(client, {**body, "filter": value_filter})
 
     # Assert
     _assert_problem(unfiltered, 422, "query-too-large")
