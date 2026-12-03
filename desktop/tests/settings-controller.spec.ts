@@ -112,6 +112,7 @@ function control({
 		onApplying: () => calls.push("applying"),
 		onPending: (shown, result) => pending.push([shown, result]),
 		backendOrigin: () => undefined,
+		servesMcp: async () => undefined,
 		pollMs: POLL_MS,
 	});
 	controllers.push(controller);

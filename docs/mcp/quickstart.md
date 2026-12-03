@@ -89,8 +89,9 @@ The image runs the server inside a container, which is a machine of its own.
 
 - The server listens on `0.0.0.0:8080`, because a port on the container's own loopback
   cannot be reached from your computer.
-- The image's config sets `mcp.own_port`, so MCP listens on `0.0.0.0:8081`, apart from
-  the API. It does not share port 8080.
+- The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP listens on
+  `0.0.0.0:8081`, apart from the API. It does not share port 8080. Outside a container,
+  `mcp.own_host` is `127.0.0.1`.
 - Data is kept in `/data`, and the import folder is `/data/mcp-imports`.
 - At each start, the entrypoint reads `/data/config.json`, when there is one, and takes
   only its `mcp.enabled`. It ignores every other setting there, because a host, a data
@@ -98,7 +99,23 @@ The image runs the server inside a container, which is a machine of its own.
 
 **On your computer:**
 
-- Make a folder for the container's data, and put a `config.json` in it:
+- Build the image from the repository's root:
+
+  ```bash
+  docker build -t tz-ps-conductor .
+  ```
+
+- Make a folder for the container's data. The container runs as UID 10001, so on Linux
+  give the folder to that user, or run the container as yourself by adding
+  `--user "$(id -u):$(id -g)"` to `docker run` below. Docker Desktop on macOS needs
+  neither.
+
+  ```bash
+  mkdir ~/conductor-docker
+  sudo chown 10001:10001 ~/conductor-docker
+  ```
+
+- Put a `config.json` in that folder:
 
   ```json
   {
@@ -136,7 +153,7 @@ table above: the desktop app's port, or `8081` for Docker.
 Run in a terminal:
 
 ```bash
-claude mcp add --transport http conductor http://127.0.0.1:8080/api/mcp
+claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp
 ```
 
 Start `claude` and run `/mcp`; `conductor` shows as connected.

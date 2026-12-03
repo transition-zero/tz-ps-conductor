@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import socket
@@ -124,8 +125,56 @@ def test_mcp_on_its_own_port_answers_there_and_stays_off_the_api(
     # Assert
     assert on_the_api.status_code == 404
     assert capabilities.json()["mcp_server"]["is_available"] is True
+    assert f"on port {port}" in capabilities.json()["mcp_server"]["detail"]
     assert on_its_own_port.status_code == 200
     assert on_its_own_port.headers["content-type"].startswith("text/event-stream")
+    assert not _is_listening(port)
+
+
+def test_mcp_on_its_own_port_stops_when_the_server_fails_after_start_up(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps({"storage": {"root_path": str(tmp_path / "root")}, "mcp": {"enabled": True}}),
+    )
+    clear_dependencies()
+    port = _free_port()
+    app = build_app(mcp_own_address=("127.0.0.1", port))
+    listened: list[bool] = []
+
+    async def fail_while_serving() -> None:
+        async with app.router.lifespan_context(app):
+            listened.append(_is_listening(port))
+            raise RuntimeError("the server failed")
+
+    # Act
+    with pytest.raises(RuntimeError, match="the server failed"):
+        asyncio.run(fail_while_serving())
+
+    # Assert
+    assert listened == [True]
+    assert not _is_listening(port)
+
+
+def test_mcp_off_in_an_image_names_the_data_folder_config_as_the_remedy(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    # Arrange
+    monkeypatch.setenv(
+        ENV_VAR,
+        json.dumps({"storage": {"root_path": str(tmp_path / "root")}, "mcp": {"own_port": True}}),
+    )
+    clear_dependencies()
+
+    # Act
+    with TestClient(build_app(), base_url="http://127.0.0.1:8080") as client:
+        capability = client.get("/api/capabilities").json()["mcp_server"]
+
+    # Assert
+    assert capability["is_available"] is False
+    assert "config.json in the data folder" in capability["detail"]
 
 
 def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
@@ -149,6 +198,14 @@ def test_mcp_on_a_port_already_taken_fails_start_up_naming_the_address(
 
     # Assert
     assert f"MCP could not listen on 127.0.0.1:{port}" in str(raised.value)
+
+
+def _is_listening(port: int) -> bool:
+    try:
+        socket.create_connection(("127.0.0.1", port), timeout=1).close()
+    except ConnectionRefusedError:
+        return False
+    return True
 
 
 def _free_port() -> int:

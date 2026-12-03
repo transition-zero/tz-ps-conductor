@@ -132,8 +132,8 @@ def _check_server(server: subprocess.Popen[bytes], base_url: str, version: str) 
     if served["version"] != version:
         raise SmokeTestError(f"/api/version answered {served}, not version {version}")
     print(f"/api/version serves {version} on the {served['channel']} channel", flush=True)
-    _, body = _post(f"{base_url}/api/mcp", _MCP_INITIALIZE)
-    if '"serverInfo"' not in body:
+    content_type, body = _post(f"{base_url}/api/mcp", _MCP_INITIALIZE)
+    if not _answers_initialize(content_type, body):
         raise SmokeTestError(f"/api/mcp did not answer initialize: {body[:200]!r}")
     print("/api/mcp answers initialize", flush=True)
 
@@ -148,6 +148,27 @@ _MCP_INITIALIZE = {
         "clientInfo": {"name": "smoke-test", "version": "0"},
     },
 }
+
+
+def _answers_initialize(content_type: str, body: str) -> bool:
+    """The endpoint may answer as JSON or as server-sent events, one message per ``data:``."""
+    if content_type.startswith("text/event-stream"):
+        texts = [line[len("data:") :] for line in body.splitlines() if line.startswith("data:")]
+    else:
+        texts = [body]
+    for text in texts:
+        try:
+            message = json.loads(text)
+        except json.JSONDecodeError:
+            continue
+        if (
+            isinstance(message, dict)
+            and message.get("id") == _MCP_INITIALIZE["id"]
+            and isinstance(message.get("result"), dict)
+            and "serverInfo" in message["result"]
+        ):
+            return True
+    return False
 
 
 def _wait_until_serving(server: subprocess.Popen[bytes], url: str) -> None:

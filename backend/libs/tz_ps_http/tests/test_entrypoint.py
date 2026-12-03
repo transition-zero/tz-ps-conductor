@@ -217,7 +217,10 @@ def test_main_serves_mcp_on_its_own_port_when_the_config_asks(
     config_file = tmp_path / "config.json"
     config_file.write_text(
         json.dumps(
-            {"http_server": {"host": "0.0.0.0"}, "mcp": {"enabled": True, "own_port": True}}
+            {
+                "http_server": {"host": "0.0.0.0"},
+                "mcp": {"enabled": True, "own_port": True, "own_host": "0.0.0.0"},
+            }
         ),
         encoding="utf-8",
     )

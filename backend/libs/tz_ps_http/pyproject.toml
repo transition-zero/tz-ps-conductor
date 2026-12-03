@@ -13,7 +13,7 @@ dependencies = [
     "tz-ps-runner",
     "tz-ps-workflow",
     "fastapi>=0.142.2",
-    "uvicorn>=0.30",
+    "uvicorn>=0.41",
     "python-multipart>=0.0.20",
     "numpy>=2",
     # v2 is the line whose server class is MCPServer. 2.3.0 is the version the tests ran on.

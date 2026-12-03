@@ -145,6 +145,7 @@ from tz_ps_http.mcp import (
     McpSettings,
     build_mcp_app,
     build_mcp_settings,
+    find_mcp_own_port,
     log_unserved_mcp,
     start_mcp_listener,
     stop_mcp_listener,
@@ -949,6 +950,8 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # Logged here and not at start: get_warehouse() is what configures logging.
         log_telemetry_state(get_config(TelemetryConfig))
         log_unserved_mcp(get_config(HttpServerConfig).host)
+        own_address = _app.state.mcp_own_address
+        _app.state.mcp_own_port = find_mcp_own_port() if own_address is None else own_address[1]
         # Also what registers the frameworks: discovering a solver imports its
         # framework package, so a create-component request cannot arrive before the
         # vocabulary exists.
@@ -1060,6 +1063,7 @@ def build_app(
     settings = mcp if mcp is not None else (build_mcp_settings() if serves_mcp else None)
     app.state.serves_mcp = settings is not None or mcp_own_address is not None
     app.state.mcp_own_address = mcp_own_address
+    app.state.mcp_own_port = None
     if settings is not None:
         _add_mcp(app, settings)
     return app

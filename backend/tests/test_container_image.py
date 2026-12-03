@@ -254,6 +254,15 @@ def test_the_image_listens_on_every_interface_at_8080_for_its_own_origin() -> No
     assert http_server.allowed_origins == []
 
 
+@pytest.mark.parametrize("database", _DATABASES)
+def test_the_image_opens_mcp_on_every_interface_at_its_own_port(database: str) -> None:
+    # Act
+    mcp = McpConfig.model_validate(_read_deploy_config(database)["mcp"])
+
+    # Assert
+    assert (mcp.own_port, mcp.own_host) == (True, "0.0.0.0")
+
+
 def test_the_image_logs_to_the_console_and_to_a_file_on_the_volume() -> None:
     # Act
     logging = LoggingConfig.model_validate(_read_deploy_config()["logging"])
@@ -460,8 +469,11 @@ def test_the_entrypoint_takes_only_mcp_enabled_from_the_desktop_config(
 
 
 @_POSIX_ONLY
+@pytest.mark.parametrize(
+    "desktop_config", ['{"storage": {"root_path": "/home/someone"}}', "", " \n"]
+)
 def test_the_entrypoint_leaves_the_image_config_when_the_desktop_file_sets_no_mcp(
-    tmp_path: Path,
+    tmp_path: Path, desktop_config: str
 ) -> None:
     # Arrange
     image_config = tmp_path / "image.json"
@@ -471,7 +483,7 @@ def test_the_entrypoint_leaves_the_image_config_when_the_desktop_file_sets_no_mc
     run = _run_entrypoint(
         tmp_path,
         seed=None,
-        desktop_config='{"storage": {"root_path": "/home/someone"}}',
+        desktop_config=desktop_config,
         image_config=image_config,
     )
 

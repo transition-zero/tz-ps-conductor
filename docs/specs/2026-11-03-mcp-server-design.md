@@ -74,19 +74,25 @@ On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
 naming the host at start-up, from the app's lifespan, because logging is configured
 there and not before.
 
-`mcp.own_port` moves MCP off the API: the same process listens on `0.0.0.0:8081`, and
-the API mounts nothing. Only the Docker image's config sets it. A socket on the
+`mcp.own_port` moves MCP off the API: the same process listens on
+`mcp.own_host:8081`, and the API mounts nothing. `mcp.own_host` defaults to `127.0.0.1`,
+so a hand-set `own_port` outside a container keeps MCP on loopback. Only the Docker
+image's config sets `own_port`, and only it sets `own_host` to `0.0.0.0`: a socket on the
 container's own loopback is not reachable through a published port, and the image's docs
-publish 8081 on the host's loopback alone. A host outside a container never opens MCP on
-a public address by itself, because `mcp.own_port` must be set on purpose.
+publish 8081 on the host's loopback alone. The listener keeps the `Host` and `Origin`
+checks, which stop a browser but not another container on the same Docker network, so
+that network must be trusted. This changes decision 1-C, which asked for localhost
+binding: inside a container, the published port's loopback binding stands in for it.
 
 The image's entrypoint takes `mcp.enabled`, and only that key, from `/data/config.json`,
 so a folder mounted at `/data` holds the switch. Every other key there names a place on
-the host computer.
+the host computer. A blank file is an empty document, as the backend reads it.
 
 `GET /api/capabilities` carries `mcp_server`. `is_available` is true when either
-listener is up, and false with reason `configured` when it is not. `detail` says to set
-`mcp.enabled` and serve on a loopback host.
+listener is up, and false with reason `configured` when it is not. `detail` names the
+port when MCP has its own. Off, it says to set `mcp.enabled` and serve on a loopback
+host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in the data
+folder.
 
 `is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
 listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
@@ -304,9 +310,13 @@ left is never read under.
 
 The settings window's AI clients tab holds the switch, which writes `mcp.enabled`. While
 it is ticked, the tab shows the address, `<backend origin>/api/mcp`, and a snippet for
-Claude Code, Cursor and Claude Desktop (through `mcp-remote`). The address comes from the
-running backend, because the app picks its port at the first launch; with the backend
-down the tab says so instead.
+Claude Code, Cursor and Claude Desktop (through `mcp-remote`). The Claude Code snippet
+adds the server with `--scope user`, so it is there in every folder. The address comes
+from the running backend, because the app picks its port at the first launch; with the
+backend down the tab says so instead. Whether clients can connect now comes from the
+running backend's `mcp_server` capability, not the settings file: a save that waits for
+running solves writes `mcp.enabled` at once and restarts later, so until then the tab
+says clients can connect once the saved settings apply.
 
 ## Left to a later part
 

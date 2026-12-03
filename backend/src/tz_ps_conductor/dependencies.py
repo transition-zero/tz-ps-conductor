@@ -589,7 +589,9 @@ def _is_git_fallback(storage: StorageConfig) -> bool:
     )
 
 
-def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
+def build_capabilities(
+    *, serves_mcp: bool = False, mcp_own_port: int | None = None
+) -> Capabilities:
     reason = (
         CapabilityReason.GIT_NOT_INSTALLED
         if _is_git_fallback(get_config(StorageConfig))
@@ -600,7 +602,7 @@ def build_capabilities(*, serves_mcp: bool = False) -> Capabilities:
         network_history=build_network_history(networks.keeps_history, reason),
         run_measures=build_run_measures(networks.keeps_run_values),
         network_files=build_network_files(get_network_file_formats()),
-        mcp_server=build_mcp_server_capability(serves_mcp),
+        mcp_server=build_mcp_server_capability(serves_mcp, mcp_own_port),
     )
 
 

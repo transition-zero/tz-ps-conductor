@@ -382,7 +382,8 @@ their first start on an empty `/data`, and `TZ_PS_CONDUCTOR_SEED=0` switches tha
 console and to `/data/logs/tz-ps-conductor.log`. The solver's output also reaches the
 console, so `docker logs` shows it; each run's own copy is on its page's Log tab. MCP
 stays off until `/data/config.json` sets `mcp.enabled`; the entrypoint takes only that
-key from it. The image's config sets `mcp.own_port`, so MCP then listens on port 8081.
+key from it. The image's config sets `mcp.own_port` and `mcp.own_host`, so MCP then listens on
+`0.0.0.0:8081` inside the container.
 Publish that port on this computer only (`-p 127.0.0.1:8081:8081`).
 [docs/mcp/quickstart.md](docs/mcp/quickstart.md) has the whole setup. To
 change the config, for example to the

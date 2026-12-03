@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass
@@ -17,7 +18,6 @@ from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS
 from tz_ps_http.mcp.app import build_mcp_app
 from tz_ps_http.mcp.config import (
     IMPORT_FOLDER_NAME,
-    MCP_OWN_HOST,
     MCP_OWN_PORT,
     McpConfig,
     is_mcp_on_its_own_port,
@@ -25,9 +25,13 @@ from tz_ps_http.mcp.config import (
 )
 from tz_ps_http.mcp.server import McpSettings
 
+logger = logging.getLogger(__name__)
+
 # A bind finishes at once. The polls only catch a listener that never reports it started.
 _LISTENER_START_POLLS = 1000
 _LISTENER_START_PAUSE_SECONDS = 0.01
+# uvicorn's own graceful shutdown may take GRACEFUL_SHUTDOWN_SECONDS before it returns.
+_LISTENER_STOP_SECONDS = 2 * GRACEFUL_SHUTDOWN_SECONDS
 
 
 @dataclass
@@ -68,7 +72,9 @@ def build_standalone_mcp_app(settings: McpSettings) -> Starlette:
 
 
 def find_mcp_own_address() -> tuple[str, int] | None:
-    return (MCP_OWN_HOST, MCP_OWN_PORT) if is_mcp_on_its_own_port() else None
+    if not is_mcp_on_its_own_port():
+        return None
+    return get_config(McpConfig).own_host, MCP_OWN_PORT
 
 
 def build_mcp_listener(host: str, port: int) -> uvicorn.Server:
@@ -95,9 +101,10 @@ async def start_mcp_listener(host: str, port: int) -> McpListener:
                 _raise_if_the_listener_stopped(task, address)
             await asyncio.sleep(_LISTENER_START_PAUSE_SECONDS)
         server.should_exit = True
-        await task
+        await _wait_or_cancel(task)
     except BaseException:
-        await _stop_task(server, task)
+        if not task.done():
+            await _stop_task(server, task)
         raise
     raise RuntimeError(f"MCP did not listen on {address}")
 
@@ -123,4 +130,20 @@ def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> No
 async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:
     server.should_exit = True
     if not task.done():
-        await task
+        await _wait_or_cancel(task)
+        return
+    # A listener that died after it started: its error is otherwise never read.
+    try:
+        task.result()
+    except BaseException:
+        logger.exception("the MCP listener stopped on its own")
+
+
+async def _wait_or_cancel(task: asyncio.Task[None]) -> None:
+    """A lifespan stuck in ``mcp.run()`` never sees ``should_exit``."""
+    try:
+        await asyncio.wait_for(task, _LISTENER_STOP_SECONDS)
+    except TimeoutError:
+        logger.warning(
+            "the MCP listener did not stop in %s s, so it was cancelled", _LISTENER_STOP_SECONDS
+        )

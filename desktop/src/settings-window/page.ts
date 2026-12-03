@@ -532,13 +532,17 @@ function renderAiClients(): void {
 	const url = view.mcpUrl;
 	element("mcp-connect").hidden = !aiClients.checked || url === undefined;
 	element("mcp-down").hidden = !aiClients.checked || url !== undefined;
-	element("mcp-unsaved").hidden = shownAiClients;
+	const unsaved = element("mcp-unsaved");
+	unsaved.hidden = view.mcpServed === true && shownAiClients;
+	unsaved.textContent = shownAiClients
+		? "Clients can connect once the saved settings apply."
+		: "Save and apply to let clients connect.";
 	if (url === undefined) {
 		return;
 	}
 	element("mcp-url").textContent = url;
 	element("claude-code-snippet").textContent =
-		`claude mcp add --transport http conductor ${url}`;
+		`claude mcp add --scope user --transport http conductor ${url}`;
 	element("cursor-snippet").textContent = JSON.stringify(
 		{ mcpServers: { conductor: { url } } },
 		null,

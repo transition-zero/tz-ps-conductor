@@ -29,8 +29,10 @@ import sys
 from pathlib import Path
 
 desktop_path = Path(sys.argv[1])
+# Blank text is an empty document, as the backend reads it.
 try:
-    desktop = json.loads(desktop_path.read_text(encoding="utf-8"))
+    text = desktop_path.read_text(encoding="utf-8")
+    desktop = json.loads(text) if text.strip() else {}
 except (OSError, json.JSONDecodeError) as exc:
     print(f"desktop config: {exc}", file=sys.stderr)
     raise SystemExit(1) from exc

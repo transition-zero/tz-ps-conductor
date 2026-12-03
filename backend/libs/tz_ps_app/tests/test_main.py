@@ -136,7 +136,7 @@ def test_serve_marks_mcp_for_its_own_port_when_the_config_asks(
     main(["serve", "--no-open"])
 
     # Assert
-    assert built == [("0.0.0.0", 8081)]
+    assert built == [("127.0.0.1", 8081)]
 
 
 def test_serve_accepts_its_options(tmp_path: Path) -> None:

@@ -12,7 +12,6 @@ from tz_ps_http.cross_site import is_loopback_host
 logger = logging.getLogger(__name__)
 
 IMPORT_FOLDER_NAME = "mcp-imports"
-MCP_OWN_HOST = "0.0.0.0"
 MCP_OWN_PORT = 8081
 
 
@@ -24,9 +23,11 @@ class McpConfig(Config):
     ``own_port`` is true."""
 
     own_port: bool = False
-    """True listens on ``MCP_OWN_HOST:MCP_OWN_PORT`` instead of mounting on the API. Only
-    a container sets it: MCP has no sign-in, so this port must be published on the
-    host's loopback alone."""
+    """True listens on ``own_host:MCP_OWN_PORT`` instead of mounting on the API."""
+
+    own_host: str = "127.0.0.1"
+    """MCP has no sign-in, so only a container sets ``0.0.0.0``, and publishes the port on
+    the host's loopback alone."""
 
     import_folder: str | None = None
     """The one folder the tools read a file from. None is the storage root's
@@ -59,6 +60,11 @@ def is_mcp_served(host: str) -> bool:
 def is_mcp_on_its_own_port() -> bool:
     config = get_config(McpConfig)
     return config.enabled and config.own_port
+
+
+def find_mcp_own_port() -> int | None:
+    """The port MCP is configured to listen on apart from the API, even while it is off."""
+    return MCP_OWN_PORT if get_config(McpConfig).own_port else None
 
 
 def log_unserved_mcp(host: str) -> None:

@@ -128,6 +128,8 @@ export interface SettingsControllerOptions {
 	onPending: PendingListener;
 	/** The running backend's origin; `undefined` while it is down. */
 	backendOrigin(): string | undefined;
+	/** Whether the running backend serves MCP; `undefined` while it is down. */
+	servesMcp(): Promise<boolean | undefined>;
 	/** How often a pending restart counts the runs; 10 s by default. */
 	readonly pollMs?: number;
 }
@@ -189,7 +191,12 @@ export class SettingsController {
 			fileManager: FILE_MANAGERS[platform] ?? "Files",
 			gurobi: await this.#gurobiView(readOwnedSettings(document)),
 			...(this.#pending === undefined ? {} : { pending: this.#pending.shown }),
-			...(origin === undefined ? {} : { mcpUrl: `${origin}/api/mcp` }),
+			...(origin === undefined
+				? {}
+				: {
+						mcpUrl: `${origin}/api/mcp`,
+						mcpServed: (await this.#options.servesMcp()) === true,
+					}),
 		};
 	}
 
