@@ -116,7 +116,8 @@ class _ServerClient(httpx.Client):
         try:
             return super().send(request, **arguments)
         except httpx.TimeoutException as error:
-            error.add_note(_build_timeout_note(error.request.url))
+            url = error.request.url
+            error.add_note(_build_request_timeout_note(_find_output(url), url))
             raise
 
 
@@ -124,8 +125,7 @@ def _build_origin(url: httpx.URL) -> str:
     return str(url.join("/"))
 
 
-def _build_timeout_note(url: httpx.URL) -> str:
-    output = _find_output(url)
+def _build_request_timeout_note(output: _Output | None, url: httpx.URL) -> str:
     if output is None:
         return f"no server started by start_server answers {url}"
     return _build_output_note(output)

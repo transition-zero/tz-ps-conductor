@@ -22,7 +22,8 @@ from tests.support import waits
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
-_PROBE_THAT_NEVER_STOPS = "import time; print('the marker line', flush=True); time.sleep(600)"
+_MARKER_LINE = "the marker line"
+_PROBE_THAT_NEVER_STOPS = f"import time; print({_MARKER_LINE!r}, flush=True); time.sleep(600)"
 
 
 def _run_probe(output: Path, *arguments: str) -> list[dict[str, Any]]:
@@ -143,7 +144,11 @@ def test_a_stop_timeout_carries_the_servers_output(
     # Arrange
     assert probe_that_never_stops.stdout is not None
     output = _Output(probe_that_never_stops.stdout)
-    waits.wait_until(lambda: "the marker line" in output.text, "the probe to print its line")
+    waits.wait_until(
+        lambda: _MARKER_LINE in output.text or probe_that_never_stops.poll() is not None,
+        "the probe to print its line",
+    )
+    assert _MARKER_LINE in output.text, f"the probe exited with {probe_that_never_stops.returncode}"
     monkeypatch.setattr(waits, "TIMEOUT_SECONDS", 1.0)
 
     # Act
@@ -151,5 +156,5 @@ def test_a_stop_timeout_carries_the_servers_output(
         _stop(probe_that_never_stops, output)
 
     # Assert
-    assert "the marker line" in "".join(getattr(raised.value, "__notes__", []))
+    assert _MARKER_LINE in "".join(getattr(raised.value, "__notes__", []))
     assert probe_that_never_stops.poll() is not None
