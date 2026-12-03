@@ -123,7 +123,7 @@ export function BlankNetworkPanel({
 				event.preventDefault();
 				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
 			{shownProblem !== undefined && (
 				<NewNetworkFieldsProblem>{shownProblem}</NewNetworkFieldsProblem>

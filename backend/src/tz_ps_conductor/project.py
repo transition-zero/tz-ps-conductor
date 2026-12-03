@@ -28,6 +28,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expressions import VersionValues, build_version_values
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -40,6 +41,7 @@ from tz_ps_models import (
     DerivedValue,
     DerivedValueResults,
     ExpressionMode,
+    ExtendedFloat,
     FloatArray,
     GroupedValues,
     NetworkDocument,
@@ -106,11 +108,10 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    VersionValues,
     build_derived_value_results,
     build_reference_preview,
-    build_version_values,
-    read_staged_series,
+    build_stored_version_values,
+    read_version_series,
 )
 from tz_ps_conductor.errors import (
     ComponentNotFoundError,
@@ -793,6 +794,12 @@ class Project:
             ).version_id
         return self.get_network_no_series(name, version_id=version_id)
 
+    def get_results_record(self, name: str) -> NetworkRecord:
+        """The record of the version ``get_results`` answers, with no component loaded.
+        Raises what ``get_results`` raises."""
+        found = self._find_results_info(name, run_id=None, parent_version_id=None)
+        return self.get_network_record(name, version_id=found.version_id)
+
     def copy_network(
         self,
         name: str,
@@ -1029,29 +1036,16 @@ class Project:
         )
 
     def _build_version_values(self, stored: NetworkDocument) -> VersionValues | None:
-        record = stored.record
-        read_at = record.version.version_id
-        return build_version_values(
-            stored.document,
-            lambda selection: self._read_result_series(record, selection),
-            lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
-            is_solved=record.version.status is NetworkStatus.SUCCEEDED,
+        return build_stored_version_values(
+            self._warehouse.networks, self._projects.staging_space, stored
         )
 
     def _read_result_series(
         self, record: NetworkRecord, selection: SeriesSelection
     ) -> dict[SeriesIdentity, FloatArray]:
-        staging = self._build_staging(record.framework_name, None)
-        try:
-            self._warehouse.networks.write_input_series(
-                record.key,
-                staging.staged_parquet,
-                version_id=record.version.version_id,
-                selection=selection,
-            )
-            return read_staged_series(staging, len(record.timesteps))
-        finally:
-            staging.discard()
+        return read_version_series(
+            self._warehouse.networks, self._projects.staging_space, record, selection
+        )
 
     def has_results(
         self,
@@ -1402,6 +1396,36 @@ class Project:
         component name, with any that is not a finite number left out. It reads no
         longer series and loads no network. ``url_tokens`` and ``component_names`` narrow
         it as they narrow ``get_output_series_index``, which it raises what it raises."""
+        return self._read_single_value_outputs(
+            name,
+            version_id,
+            url_tokens,
+            component_names,
+            NetworkSeriesRead.read_finite_single_values,
+        )
+
+    def read_single_value_outputs_as_stored(
+        self,
+        name: str,
+        *,
+        version_id: VersionId,
+        url_tokens: Collection[str] = (),
+        component_names: Collection[str] = (),
+    ) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
+        """``read_single_value_outputs``, with a value that is not a finite number kept, as
+        its ``ExtendedFloat`` spelling."""
+        return self._read_single_value_outputs(
+            name, version_id, url_tokens, component_names, NetworkSeriesRead.read_single_values
+        )
+
+    def _read_single_value_outputs[Value](
+        self,
+        name: str,
+        version_id: VersionId,
+        url_tokens: Collection[str],
+        component_names: Collection[str],
+        read_values: Callable[[NetworkSeriesRead], Mapping[str, Mapping[str, Mapping[str, Value]]]],
+    ) -> dict[str, dict[str, dict[str, Value]]]:
         index = self.get_output_series_index(
             name, version_id=version_id, url_tokens=url_tokens, component_names=component_names
         )
@@ -1413,7 +1437,7 @@ class Project:
                 key = (declared.url_token, held.identity.attribute)
                 names_by_type_and_attribute.setdefault(key, []).append(held.identity.component_name)
         key = NetworkKey(project=self.name, name=name)
-        found: dict[str, dict[str, dict[str, float]]] = {}
+        found: dict[str, dict[str, dict[str, Value]]] = {}
         for (url_token, attribute), names in names_by_type_and_attribute.items():
             read = self._read_series_through_staging(
                 key,
@@ -1427,7 +1451,7 @@ class Project:
                 staging_id=None,
                 are_outputs=True,
             )
-            for token, by_attribute in read.read_finite_single_values().items():
+            for token, by_attribute in read_values(read).items():
                 for held_attribute, by_component in by_attribute.items():
                     found.setdefault(token, {}).setdefault(held_attribute, {}).update(by_component)
         return found
