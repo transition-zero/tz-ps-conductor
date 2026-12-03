@@ -53,6 +53,16 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - The hold of the new name clears that name's mark, from an earlier rename away from it. A rename the server refuses, or saves under another name, puts the mark back as it lets the hold go. A tab without Web Locks that missed the notice then still has its edit there refused.
 - Without Web Locks, a write that found the mark refuses only the edits made before a claim of a network made later under the old name. An edit made after the claim lands in the write that follows.
 
+## Reader state
+
+`useDraftAccess()` is the one source of the reader state (decision 13). A reader draws every surface as an earlier version does, but shows the draft:
+
+- **Draft edits:** `useTypeEditScope` is undefined in a reader, so the components grid, its panels, the map inspector and the map table take no edit. The Add menu, Add a row, the window drop, the series panel's and page's edits, Import a sheet and the custom constraints' Add, row menu and cells are gone, as on an earlier version. A reader can still tick rows and export them, and copy a range of series values. An open panel, inspector edit, import, Load CSV, delete or Set cells closes when its tab becomes a reader, a custom constraint's edit panel turns to a view, and a series panel opened from an edit panel loses its Back; none comes back when the tab takes the network back. A navigation that "Discard your input?" held goes ahead, as the input it guarded is gone.
+- **The draft's own controls:** the draft bar shows the banner (decision 3). The Stale band keeps its message, with Take over in place of Re-apply and Discard; the version chip's menu does the same. The ⋯ menu drops Discard draft.
+- **Writes that are not drafts (decision 11):** these need the writer, not merely a tab that is not a reader, so they stay off while the lock is still asked for. The name and description do not open, Snapshots and Weightings open no dialog (an open one closes), Solve, Cancel solve and the Solve page's form are disabled, the ⋯ menu drops Rename, Cancel solve and Delete, and Restore is disabled with Take over beside it. The banner offers Take over on the current version. An open Solve, Cancel solve, Delete or Restore closes when its tab becomes a reader (Cancel solve, which the shell keeps mounted, also once the tab leaves the network), and a name or description being typed is dropped. Every such write runs through `holdHandover`, so a Take over waits for one already sent and refuses one confirmed while the tab hands over; a solve, an import, a cancel and a delete also check, just before they are sent, that the tab still writes the network.
+- **Saves are broadcast (decision 12):** every write that makes a version says so (a save, a restore, Import a sheet, the time axis and its slice, the weightings and the description). A rename says `renamed` instead, which readers already follow. A reader re-reads the draft before it reads the new version, as the writer clears the saved draft before it says so, so the old draft never shows as stale. A read that fails is tried three times, 200 ms apart; if none succeeds the reader keeps the old version and its draft, which agree, and an error toast with a Reload action says so. Reload reads the draft again, and on success reads the new version.
+- **The network's pages mount once the lock is asked for,** or already held, as after a rename's hold, so a page's first write waits for the answer rather than being refused.
+
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
@@ -96,11 +106,15 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 
 - A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
 - Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
-- The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
+- The renames in the networks table and of a project, and a restore from a tab opened on an earlier version, which no claim governs, are sub-issue 2's second part.
 - A rename whose server answer takes longer than a writer has to settle before a Take over steals (30 s) can lose the lock mid-rename. The draft then stays under the old name, with the notice that says where it is.
 - The rename in the networks table still moves a draft that another tab's claim governs without the writer's checks (#2722).
 - Navigation to the new name slower than the 10 s a claim has to adopt the writer's hold can let a reader take the new name's lock first.
 - A rename of the new name made between a reader's last read of it and its page there subscribing is not followed; the reader stays on the name until it reads the network again.
 - Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
-- The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.
+
+## What sub-issue 2's first part leaves to later parts
+
+- Take over drops the old writer's unapplied panel and inspector input, and closes its open dialogs; decision 4 has it commit open editors first. Only grid cell editors are committed.
+- The renames and the restore that no claim governs, above.

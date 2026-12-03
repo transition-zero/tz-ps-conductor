@@ -17,6 +17,11 @@ import {
 	useWriteNetworkSnapshotWeightings,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { useState } from "react";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+} from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { useStaleReload } from "@/features/networks/use-stale-reload";
@@ -223,12 +228,28 @@ function WeightingsForm({
 		setSpacingProblem(undefined);
 		onSubmittingChange(true);
 		try {
-			await write.mutateAsync({
+			const landed = await holdHandover(
 				project,
 				name,
-				data: { weightings: sent, title },
-			});
-			track("network_edited", { what: "weightings" });
+				async () => {
+					await write.mutateAsync({
+						project,
+						name,
+						data: { weightings: sent, title },
+					});
+					track("network_edited", { what: "weightings" });
+					announceSaved(project, name);
+					return true;
+				},
+				false,
+			);
+			if (landed === undefined) {
+				onRefused({
+					stale: false,
+					detail: writeRefusal(project, name),
+				});
+				return;
+			}
 			const refreshed: QueryKey[] = [
 				getListNetworkVersionsQueryKey(project, name),
 				getGetNetworkSnapshotWeightingsQueryKey(project, name),

@@ -28,9 +28,11 @@ import {
 	test,
 	vi,
 } from "vitest";
-import { DRAFT_STORE, draftKey } from "@/features/drafts/store";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
+import { DRAFT_STORE, draftAccess, draftKey } from "@/features/drafts/store";
 import { isActivityRead } from "@/test/activity";
 import { storeInIndexedDb } from "@/test/indexed-db";
+import { takeOverElsewhere } from "@/test/other-tabs";
 import {
 	act,
 	renderWithRouter,
@@ -41,6 +43,12 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import {
+	anotherTab,
+	holdElsewhere,
+	holdLockRequests,
+	withoutWebLocks,
+} from "@/test/web-locks";
 
 const onMac = vi.hoisted(() => ({ value: true }));
 
@@ -51,6 +59,7 @@ vi.mock("@/features/drafts/constants", () => ({
 }));
 
 const NETWORK = "/projects/gb/networks/zonal";
+const LOCK = "conductor.draft/gb/zonal";
 const NOW = new Date("2026-11-11T12:00:00Z");
 
 let runs: Run[];
@@ -292,6 +301,52 @@ test("a network with no run shows Solve and a pill that reads Not run", async ()
 	);
 });
 
+test("a reader's Solve is disabled, beside Take over", async () => {
+	// Arrange
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(screen.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(screen.getByRole("button", { name: "Solve" })).toBeDisabled();
+});
+
+test("while the lock has not answered, Solve is disabled and the network menu offers no rename or delete", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	onTestFinished(release);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	expect(await screen.findByRole("button", { name: "Solve" })).toBeDisabled();
+	await userEvent.click(screen.getByRole("button", { name: "Network menu" }));
+	expect(
+		await screen.findByRole("menuitem", { name: "Make a copy…" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: "Rename…" })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Delete…" })).toBeNull();
+});
+
+test("a reader's Cancel solve is disabled", async () => {
+	// Arrange
+	runs = [run("running", 121)];
+	holdElsewhere(LOCK);
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	expect(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	).toBeDisabled();
+});
+
 test("an earlier version shows no pill and no Solve, and keeps the ⋯ menu", async () => {
 	// Arrange
 	runs = [run("succeeded")];
@@ -345,6 +400,180 @@ test("Keep solving closes the dialog and cancels nothing", async () => {
 	// Assert
 	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 	expect(cancelled).toEqual([]);
+});
+
+test("Cancel solve confirmed while another tab takes the network over cancels nothing, and its dialog closes once it has", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	const dialog = await openCancel();
+	const finish = takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Cancel solve" }));
+
+	// Assert
+	expect(
+		await screen.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	finish();
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("a Cancel solve dialog closes when another tab takes the network over", async () => {
+	// Arrange
+	await openCancel();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+});
+
+test("the Solve dialog closes when another tab takes the network over", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(await screen.findByRole("button", { name: "Solve" }));
+	await screen.findByRole("dialog", { name: "Solve zonal?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Solve zonal?" })).toBeNull(),
+	);
+});
+
+test("a Cancel solve dialog left open when the tab leaves the network closes, and cancels nothing", async () => {
+	// Arrange
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(() => router.navigate({ to: "/" }));
+	await waitFor(() => expect(draftAccess("gb", "zonal")).toBeUndefined());
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("without Web Locks, a Cancel solve dialog left open when the tab goes back to the project closes, and cancels nothing", async () => {
+	// Arrange
+	onTestFinished(withoutWebLocks());
+	server.use(
+		getCancelRunMockHandler(({ params }) => {
+			cancelled.push(String(params.id));
+			return run("cancelled");
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(() => router.navigate({ href: "/projects/gb" }));
+	const open = screen.queryByRole("dialog", { name: "Cancel solve" });
+	if (open !== null)
+		await userEvent.click(
+			within(open).getByRole("button", { name: "Cancel solve" }),
+		);
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
+});
+
+test("a cancel answered after the tab moved to another network leaves that network's Cancel solve dialog open", async () => {
+	// Arrange
+	let answer: () => void = () => {};
+	const held = new Promise<void>((resolve) => {
+		answer = resolve;
+	});
+	server.use(
+		http.post("*/runs/:id/cancel", async ({ params }) => {
+			cancelled.push(String(params.id));
+			await held;
+			return HttpResponse.json(run("cancelled"), { status: 202 });
+		}),
+	);
+	runs = [run("running", 121)];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	const first = within(
+		await screen.findByRole("dialog", { name: "Cancel solve" }),
+	);
+	await userEvent.click(first.getByRole("button", { name: "Cancel solve" }));
+	await waitFor(() => expect(cancelled).toEqual(["r1"]));
+	await act(() => router.navigate({ href: "/projects/gb/networks/other" }));
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Cancel solve" }),
+	);
+	await screen.findByRole("dialog", { name: "Cancel solve" });
+
+	// Act
+	await act(async () => answer());
+	await act(() => vi.advanceTimersByTimeAsync(1000));
+
+	// Assert
+	expect(screen.getByRole("dialog", { name: "Cancel solve" })).toBeVisible();
 });
 
 function refuse(type: string, status: number, detail?: string) {
@@ -601,7 +830,7 @@ test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight"
 	).toBeVisible();
 });
 
-test("the ⋯ menu's Cancel solve keeps naming the network it was opened for after the route moves to another", async () => {
+test("the ⋯ menu's Cancel solve closes, never naming another network, when the route moves to another", async () => {
 	// Arrange
 	runs = [run("running", 121)];
 	storeInIndexedDb("conductor", DRAFT_STORE, draftKey("gb", "zonal"), {
@@ -637,8 +866,11 @@ test("the ⋯ menu's Cancel solve keeps naming the network it was opened for aft
 	);
 
 	// Assert
-	expect(dialog.getByText(/zonal/)).toBeVisible();
 	expect(dialog.queryByText(/other/)).toBeNull();
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Cancel solve" })).toBeNull(),
+	);
+	expect(cancelled).toEqual([]);
 });
 
 test("the ⋯ menu's Cancel solve closes, cancelling nothing, when another run takes the slot", async () => {

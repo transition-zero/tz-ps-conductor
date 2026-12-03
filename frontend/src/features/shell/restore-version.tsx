@@ -11,6 +11,9 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListProjectsQueryKey } from "@tz-ps-conductor/sdk/generated/projects/projects";
 import { useState } from "react";
+import { announceSaved, holdHandover } from "@/features/drafts/draft-lock";
+import { TakeOverButton } from "@/features/drafts/take-over-button";
+import { useDraftAccessOf } from "@/features/drafts/use-draft-access-of";
 import { track } from "@/features/product-tips/track";
 import { problemOf } from "@/lib/errors";
 import { invalidatePath } from "@/lib/query-client";
@@ -41,6 +44,10 @@ export function RestoreVersion({
 	const [open, setOpen] = useState(false);
 	const [problem, setProblem] = useState<string>();
 	const [busy, setBusy] = useState(false);
+	// Kept from the current version while this tab browses an earlier one; undefined
+	// for a tab opened on this version.
+	const access = useDraftAccessOf({ project, name });
+	const reads = access === "reader";
 	const network = useQuery(getGetNetworkQueryOptions(project, name));
 	const restoring = useQuery(
 		getGetNetworkVersionQueryOptions(project, name, version),
@@ -53,6 +60,10 @@ export function RestoreVersion({
 	const restore = useRestoreNetworkVersion({
 		request: { headers: { "If-Match": `"${ifMatch}"` } },
 	});
+	if (reads && open && !busy) {
+		setOpen(false);
+		setProblem(undefined);
+	}
 	const n = restoring.data?.version_number;
 	const from = n === undefined ? "" : i18n.number(n);
 
@@ -64,7 +75,7 @@ export function RestoreVersion({
 	const submit = async () => {
 		setBusy(true);
 		try {
-			await send();
+			await holdHandover(project, name, send);
 		} finally {
 			setBusy(false);
 		}
@@ -80,6 +91,7 @@ export function RestoreVersion({
 				versionId: version,
 				data: {},
 			});
+			announceSaved(project, name);
 			track("version_restored");
 			const latest = i18n.number(current.data?.version_number ?? 0);
 			toast.add({
@@ -131,7 +143,11 @@ export function RestoreVersion({
 				else close();
 			}}
 		>
-			<Button onClick={() => setOpen(true)}>
+			{reads && <TakeOverButton project={project} name={name} />}
+			<Button
+				disabled={access === "reader" || access === "pending"}
+				onClick={() => setOpen(true)}
+			>
 				<RotateCcwIcon />
 				{t`Restore this version…`}
 			</Button>

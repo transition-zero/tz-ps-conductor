@@ -30,9 +30,10 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { anotherTab } from "@/test/web-locks";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
+const LOCK = "conductor.draft/gb/zonal";
 
 const SWITCH = "P nom extendable of Z1 gas";
 
@@ -1135,6 +1136,47 @@ test("an earlier version opens no editor", async () => {
 	expect(cell("Z1 gas", "p_nom_extendable")).toHaveTextContent("False");
 	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
 	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+});
+
+test("a reader shows the writer's draft, but opens no editor and offers no add", async () => {
+	// Arrange
+	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
+		baseVersion: "v7",
+		entries: [update("Z1 gas", { p_nom: 2000 }, { p_nom: 1600 })],
+		series: {},
+	});
+	holdElsewhere(LOCK);
+
+	// Act
+	await open();
+	await screen.findByText("Editing in another tab");
+	await userEvent.dblClick(cell("Z1 gas", "p_nom"));
+
+	// Assert
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
+	expect(screen.queryByRole("textbox")).toBeNull();
+	await userEvent.dblClick(cell("Z1 gas", "p_nom_extendable"));
+	expect(screen.queryByRole("switch", { name: SWITCH })).toBeNull();
+	expect(screen.queryByRole("button", { name: /^Add / })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Add a row" })).toBeNull();
+});
+
+test("a reader edits once the writer's tab lets go", async () => {
+	// Arrange
+	const release = holdElsewhere(LOCK);
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	release();
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+	await editCell("Z1 gas", "p_nom", "P nom", "2000");
+
+	// Assert
+	expect(await stored()).toBeDefined();
+	expect(cell("Z1 gas", "p_nom")).toHaveTextContent("2,000");
 });
 
 test("an earlier version shows none of the draft", async () => {

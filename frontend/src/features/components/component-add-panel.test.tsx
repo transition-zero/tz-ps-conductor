@@ -46,6 +46,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -202,6 +203,118 @@ const create = (name: string, body: object) => ({
 	type: "generators",
 	name,
 	body,
+});
+
+test("an Add panel closes when another tab takes the network over", async () => {
+	// Arrange
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(screen.queryByRole("dialog", { name: /Discard/ })).toBeNull();
+});
+
+test("an Add panel closed by another tab's Take over stays closed once this tab takes the network back", async () => {
+	// Arrange
+	await open();
+	await openPanel();
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("form", { name: "Add generators" })).toBeNull();
+});
+
+test("a navigation held by Discard your input? goes ahead when another tab takes the network over", async () => {
+	// Arrange
+	const { router } = await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+	const going = router.navigate({ href: `${NETWORK}/components/buses` });
+	await screen.findByRole("dialog", { name: "Discard your input?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await act(() => going);
+	expect(router.state.location.pathname).toBe(`${NETWORK}/components/buses`);
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
+});
+
+test("a series panel held by Discard your input? opens when another tab takes the network over", async () => {
+	// Arrange
+	serveSeriesAlongHours();
+	await open();
+	const panel = await openPanel();
+	await setText(panel, "Name", "G1");
+	await userEvent.click(
+		within(cell("Z1 gas", "p_max_pu")).getByRole("button", {
+			name: /^Series · 24 steps$/,
+		}),
+	);
+	await screen.findByRole("dialog", { name: "Discard your input?" });
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	expect(await screen.findByRole("region", { name: "Z1 gas" })).toBeVisible();
+	expect(
+		screen.queryByRole("dialog", { name: "Discard your input?" }),
+	).toBeNull();
 });
 
 test("Add in a panel… adds each name to the draft with the fields it shares", async () => {

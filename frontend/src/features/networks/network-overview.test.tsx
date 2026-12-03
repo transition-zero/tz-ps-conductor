@@ -40,8 +40,10 @@ import {
 } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
 import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { handoverRefusal } from "@/features/drafts/draft-lock";
 import {
 	DRAFT_STORE,
+	draftAccess,
 	draftKey,
 	draftLife,
 	draftsSettled,
@@ -54,6 +56,10 @@ import {
 	storeInIndexedDb,
 } from "@/test/indexed-db";
 import {
+	heardElsewhere as heardOnDrafts,
+	takeOverElsewhere,
+} from "@/test/other-tabs";
+import {
 	act,
 	renderWithRouter,
 	screen,
@@ -63,8 +69,7 @@ import {
 } from "@/test/render";
 import { capabilities, server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
-import { anotherTab } from "@/test/web-locks";
-import { toast } from "@/ui/toast";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const NETWORK = "/projects/gb/networks/zonal";
 
@@ -221,6 +226,69 @@ async function describeAs(text: string) {
 	return input;
 }
 
+test("a description confirmed while another tab takes the network over is not sent, and says why", async () => {
+	// Arrange
+	const sent = updateSucceeds();
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	const input = screen.getByRole("textbox", { name: "Description" });
+	await userEvent.clear(input);
+	await userEvent.type(input, "Twenty zones.");
+	takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.type(input, "{Enter}");
+
+	// Assert
+	expect(await header().findByRole("alert")).toHaveTextContent(
+		"Another tab is taking over editing.",
+	);
+	expect(sent).toEqual([]);
+});
+
+test("a description being typed when another tab takes the network over does not come back once this tab takes it back", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: NETWORK });
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Great Britain in 20 zones." }),
+	);
+	await userEvent.type(
+		screen.getByRole("textbox", { name: "Description" }),
+		" More.",
+	);
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull();
+	expect(header().getByText("Great Britain in 20 zones.")).toBeVisible();
+});
+
 test("the Overview's header shows the network's name and description, and no actions", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: NETWORK });
@@ -273,6 +341,23 @@ test("an earlier version's Overview reads that version and offers no actions and
 	expect(header().queryByRole("button")).toBeNull();
 	await userEvent.click(header().getByText("zonal"));
 	expect(screen.queryByRole("textbox")).toBeNull();
+});
+
+test("a reader's Overview offers no rename and no description edit", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await renderWithRouter({ initialLocation: NETWORK });
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "zonal" }),
+	).toBeVisible();
+	await userEvent.click(header().getByText("zonal"));
+	expect(screen.queryByRole("textbox")).toBeNull();
+	expect(header().queryByRole("button")).toBeNull();
 });
 
 test("an unknown version's Overview draws Not found", async () => {
@@ -408,30 +493,6 @@ test("a rename in place whose hold of the new name the browser will not fence is
 		"This browser could not reserve the name zonal-2030, so the network was not renamed. Try again.",
 	);
 	expect(sent).toEqual([]);
-});
-
-test("a rename in place in a tab that reads the draft is not sent, and the title says so", async () => {
-	// Arrange
-	const sent = updateSucceeds();
-	void anotherTab().locks.request(
-		"conductor.draft/gb/zonal",
-		() => new Promise<void>(() => {}),
-	);
-	await renderWithRouter({ initialLocation: NETWORK });
-	const add = vi.spyOn(toast, "add");
-
-	// Act
-	await renameTo("zonal-2030");
-
-	// Assert
-	expect(await header().findByRole("alert")).toHaveTextContent(
-		"Another tab is editing this draft.",
-	);
-	expect(sent).toEqual([]);
-	expect(screen.getByRole("textbox", { name: "Network name" })).toBeVisible();
-	expect(add).not.toHaveBeenCalledWith(
-		expect.objectContaining({ title: "Another tab is editing this draft." }),
-	);
 });
 
 test("renaming in place lands on the new name's URL", async () => {
@@ -1604,12 +1665,14 @@ test("a new description is saved on the version it was opened at, and still show
 	const sent = updateSucceeds();
 	await renderWithRouter({ initialLocation: NETWORK });
 	const reads = networkReads;
+	const heard = heardOnDrafts();
 
 	// Act
 	await describeAs("Twenty zones, one day.");
 
 	// Assert
 	await waitFor(() => expect(networkReads).toBeGreaterThan(reads));
+	expect(heard).toContainEqual({ kind: "saved", key: "gb/zonal" });
 	await waitFor(() =>
 		expect(screen.queryByRole("textbox", { name: "Description" })).toBeNull(),
 	);
@@ -2016,6 +2079,87 @@ test("a network reopened while its delete is in flight draws Not found once the 
 	expect(
 		await screen.findByRole("heading", { name: "Page not found" }),
 	).toBeVisible();
+});
+
+test("Delete confirmed while another tab takes the network over is not sent, and its dialog closes once it has", async () => {
+	// Arrange
+	let deletes = 0;
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	server.use(
+		getDeleteNetworkMockHandler(() => {
+			deletes += 1;
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Delete zonal?" }),
+	);
+	const finish = takeOverElsewhere("gb", "zonal");
+	await waitFor(() =>
+		expect(handoverRefusal("gb", "zonal")).toBe(
+			"Another tab is taking over editing.",
+		),
+	);
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(
+		await dialog.findByText("Another tab is taking over editing."),
+	).toBeVisible();
+	expect(router.state.location.pathname).toBe(NETWORK);
+	finish();
+	await screen.findByText("Editing in another tab");
+	await waitFor(() =>
+		expect(screen.queryByRole("dialog", { name: "Delete zonal?" })).toBeNull(),
+	);
+	expect(deletes).toBe(0);
+});
+
+test("a Delete opened on one network closes when the tab moves to another it writes, and deletes nothing", async () => {
+	// Arrange
+	const other = { ...current, name: "solved", description: "Solved." };
+	server.use(
+		getGetNetworkMockHandler(({ params }) =>
+			params.name === "solved" ? other : current,
+		),
+	);
+	const deleted: string[] = [];
+	const { router } = await renderWithRouter({ initialLocation: NETWORK });
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+		}),
+	);
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Network menu" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Delete…" }),
+	);
+	await screen.findByRole("dialog", { name: "Delete zonal?" });
+
+	// Act
+	await act(() =>
+		router.navigate({
+			to: "/projects/$project/networks/$name",
+			params: { project: "gb", name: "solved" },
+		}),
+	);
+	await waitFor(() => expect(draftAccess("gb", "solved")).toBe("writer"));
+	const open = screen.queryByRole("dialog", { name: /^Delete .*\?$/ });
+	if (open !== null)
+		await userEvent.click(within(open).getByRole("button", { name: "Delete" }));
+
+	// Assert
+	expect(screen.queryByRole("dialog", { name: /^Delete .*\?$/ })).toBeNull();
+	expect(deleted).toEqual([]);
 });
 
 test("Delete… is disabled while a rename is being saved", async () => {

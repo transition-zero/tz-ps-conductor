@@ -48,13 +48,13 @@ function NetworkLayout() {
 	const earlier = useLocation({
 		select: ({ pathname }) => isEarlierVersion(pathname),
 	});
-	useDraftLock(project, name, !earlier);
+	const asked = useDraftLock(project, name, !earlier);
 	useFollowNetwork(project, name, !earlier);
 	return (
 		<>
 			<NetworkTabs />
 			{!earlier && <StaleDraftBand project={project} name={name} />}
-			<Outlet />
+			{asked && <Outlet />}
 		</>
 	);
 }

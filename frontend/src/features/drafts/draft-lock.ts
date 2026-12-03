@@ -878,6 +878,10 @@ export function handoverRefusal(
 	return undefined;
 }
 
+/** What to say of a write `holdHandover` did not run, or a tab that no longer writes. */
+export const writeRefusal = (project: string, network: string): string =>
+	handoverRefusal(project, network) ?? t`Another tab is editing this draft.`;
+
 /**
  * Runs `work`, such as a save, once the lock has answered, only where this tab is not
  * the network's reader, and not while it lets go of the lock; the writer lets go only
@@ -909,6 +913,14 @@ export async function holdHandover<T>(
 	void started.then(done, done);
 	return started;
 }
+
+/**
+ * Whether this tab writes the network now: it holds its lock, or the browser has no
+ * Web Locks.
+ */
+export const writesNetwork = (project: string, network: string): boolean =>
+	(draftAccess(project, network) ??
+		(locks() === undefined ? "writer" : undefined)) === "writer";
 
 // A rename's hold of the new name's lock, kept through the rename and the move: `token`
 // is the fence the move checks. `handOff` leaves the claim that follows the rename

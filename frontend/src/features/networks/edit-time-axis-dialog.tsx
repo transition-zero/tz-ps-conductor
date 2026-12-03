@@ -26,6 +26,11 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useState } from "react";
+import {
+	announceSaved,
+	holdHandover,
+	writeRefusal,
+} from "@/features/drafts/draft-lock";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { RefusalNotice } from "@/features/networks/refusal-notice";
 import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
@@ -417,15 +422,31 @@ function ReplaceForm({
 			onSubmittingChange(true);
 			try {
 				const timesteps = timeAxisTimesteps(value.axis) ?? [];
-				await write.mutateAsync({
+				const landed = await holdHandover(
 					project,
 					name,
-					data: { timesteps, title: t`Edit time axis` },
-				});
-				track("network_edited", {
-					what: "time_axis",
-					timesteps: timesteps.length,
-				});
+					async () => {
+						await write.mutateAsync({
+							project,
+							name,
+							data: { timesteps, title: t`Edit time axis` },
+						});
+						track("network_edited", {
+							what: "time_axis",
+							timesteps: timesteps.length,
+						});
+						announceSaved(project, name);
+						return true;
+					},
+					false,
+				);
+				if (landed === undefined) {
+					onRefused({
+						stale: false,
+						detail: writeRefusal(project, name),
+					});
+					return;
+				}
 				await refreshAxis(queryClient, project, name);
 				toast.add({ title: t`Time axis saved`, type: "success" });
 				onDone();
@@ -532,15 +553,32 @@ function SliceForm({
 			onRefused(undefined);
 			onSubmittingChange(true);
 			try {
-				const { warnings } = await slice.mutateAsync({
+				const sliced = await holdHandover(
 					project,
 					name,
-					data: { keep },
-				});
-				track("network_edited", {
-					what: "time_axis_slice",
-					timesteps: keep.length,
-				});
+					async () => {
+						const answer = await slice.mutateAsync({
+							project,
+							name,
+							data: { keep },
+						});
+						track("network_edited", {
+							what: "time_axis_slice",
+							timesteps: keep.length,
+						});
+						announceSaved(project, name);
+						return answer;
+					},
+					false,
+				);
+				if (sliced === undefined) {
+					onRefused({
+						stale: false,
+						detail: writeRefusal(project, name),
+					});
+					return;
+				}
+				const { warnings } = sliced;
 				await refreshAxis(queryClient, project, name);
 				toast.add({
 					title: t`Time axis sliced`,

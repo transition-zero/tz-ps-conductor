@@ -2,6 +2,7 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { useState } from "react";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { ConstraintsCard } from "@/features/networks/constraints-card";
 import { ImportedTile } from "@/features/networks/imported-tile";
 import { InstalledCapacity } from "@/features/networks/installed-capacity";
@@ -37,6 +38,7 @@ export function NetworkOverview({
 	const { data: network, error } = useQuery(
 		networkOverviewQueryOptions(project, name, version),
 	);
+	const access = useDraftAccess();
 	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) {
 		if (error) throw error;
@@ -45,9 +47,10 @@ export function NetworkOverview({
 	return (
 		<div className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28">
 			<OverviewHeader
-				key={`${project}/${headerKey}/${version ?? ""}`}
+				// A tab that stops writing drops what it was typing.
+				key={`${project}/${headerKey}/${version ?? ""}/${access === "writer"}`}
 				network={network}
-				readOnly={version !== undefined}
+				readOnly={access !== "writer"}
 				onRenamed={(to) => setIdentity((was) => ({ ...was, renamedTo: to }))}
 			/>
 			<div className="flex flex-col items-start gap-4 lg:flex-row">

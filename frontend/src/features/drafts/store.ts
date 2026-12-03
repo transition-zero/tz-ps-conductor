@@ -1127,22 +1127,40 @@ export function holdUnload<T>(write: Promise<T>): Promise<T> {
 	return write;
 }
 
+// Whether the draft is now read: a failed read is false, and an absent draft is a read.
+async function reread(key: string): Promise<boolean> {
+	if (!loaded.has(key)) return true;
+	const begun = generation;
+	const stored = await readStored(key);
+	if (begun !== generation) return true;
+	if (stored === undefined) {
+		unread.add(key);
+		return false;
+	}
+	confirm(key, stored);
+	return true;
+}
+
 function onMessage(event: MessageEvent) {
 	const key: unknown = event.data;
-	if (typeof key !== "string" || !loaded.has(key)) {
-		return;
+	if (typeof key === "string") void reread(key);
+}
+
+const REREAD_ATTEMPTS = 3;
+const REREAD_RETRY_MS = 200;
+
+// Reads the draft again, trying a failed read a few times. False when none succeeded.
+export async function rereadDraft(
+	project: string,
+	network: string,
+): Promise<boolean> {
+	const key = draftKey(project, network);
+	for (let attempt = 1; attempt <= REREAD_ATTEMPTS; attempt++) {
+		if (await reread(key)) return true;
+		if (attempt < REREAD_ATTEMPTS)
+			await new Promise((resolve) => setTimeout(resolve, REREAD_RETRY_MS));
 	}
-	const begun = generation;
-	void readStored(key).then((stored) => {
-		if (begun !== generation) {
-			return;
-		}
-		if (stored === undefined) {
-			unread.add(key);
-			return;
-		}
-		confirm(key, stored);
-	});
+	return false;
 }
 
 export function subscribeDrafts(listener: () => void): () => void {

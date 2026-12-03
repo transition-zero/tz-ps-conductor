@@ -38,6 +38,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab } from "@/test/web-locks";
 
 installMultipartFormData();
 
@@ -212,6 +213,33 @@ test("Edit shows a field holding a series with its steps and Open, which shows t
 		await screen.findByRole("form", { name: "Edit Z2 wind" }),
 	).toBeVisible();
 	expect(screen.queryByRole("region", { name: "Z2 wind" })).toBeNull();
+});
+
+test("a series panel opened from Edit loses its Back when another tab takes the network over", async () => {
+	// Arrange
+	const user = await open();
+	const edit = await openEdit(user, "Z2 wind");
+	await user.click(edit.getByRole("button", { name: "Open P max pu" }));
+	const series = await screen.findByRole("region", { name: "Z2 wind" });
+	expect(within(series).getByRole("button", { name: "Back" })).toBeVisible();
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	await waitFor(() =>
+		expect(within(series).queryByRole("button", { name: "Back" })).toBeNull(),
+	);
+	expect(screen.getByRole("region", { name: "Z2 wind" })).toBeVisible();
 });
 
 test("a series panel opened from a chip has no Back", async () => {

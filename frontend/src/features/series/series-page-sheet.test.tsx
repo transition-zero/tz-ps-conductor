@@ -8,7 +8,7 @@ import {
 	getGetFrameworkResponseMock,
 	getListFrameworksMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { arrange, field, NETWORK } from "@/test/components";
@@ -28,6 +28,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere, holdLockRequests } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 
@@ -209,6 +210,38 @@ test("an earlier version offers no .csv drop", async () => {
 	// Assert
 	await act(async () => {});
 	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+});
+
+test("a reader offers no .csv drop and takes no paste", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+	const { user } = await open();
+	await screen.findByText("Editing in another tab");
+	act(() => (document.activeElement as HTMLElement | null)?.blur());
+
+	// Act
+	dragOver([SHEET]);
+	await user.paste(TIMED);
+
+	// Assert
+	await act(async () => {});
+	expect(screen.queryByText(/^Drop a CSV to import series/)).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+	expect(await storedSeries()).toBeUndefined();
+});
+
+test("Import a sheet is off while the lock has not answered", async () => {
+	// Arrange
+	const release = holdLockRequests();
+	onTestFinished(release);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Import a sheet" }),
+	).toBeDisabled();
 });
 
 test("a timed table pasted on the page that fits the axis and names its components lands as cell edits", async () => {
@@ -979,6 +1012,58 @@ test("a .csv of one column dropped on a page filtered to one component opens Loa
 	expect(
 		Array.from((await storedValues())?.generators?.p_max_pu?.G2 ?? []),
 	).toEqual([0.1, 0.2, 0.3]);
+	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
+});
+
+test("a .csv still being read when the tab becomes a reader and writes again opens nothing", async () => {
+	// Arrange
+	await open(`${PAGE}&component=G2`);
+	let reading = false;
+	let finishReading = () => {};
+	const slow = csv(
+		[
+			"timestep,value",
+			"2019-01-07 00:00,0.1",
+			"2019-01-07 01:00,0.2",
+			"2019-01-07 02:00,0.3",
+		],
+		"slow.csv",
+	);
+	const text = slow.text.bind(slow);
+	Object.defineProperty(slow, "text", {
+		value: () =>
+			new Promise<string>((resolve) => {
+				reading = true;
+				finishReading = () => void text().then(resolve);
+			}),
+	});
+	dropOnWindow([slow]);
+	await waitFor(() => expect(reading).toBe(true));
+	let giveBack = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						giveBack = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+	await act(async () => giveBack());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Act
+	await act(async () => finishReading());
+
+	// Assert
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(screen.queryByRole("dialog", { name: /^Load / })).toBeNull();
 	expect(screen.queryByRole("dialog", { name: "Import p_max_pu" })).toBeNull();
 });
 

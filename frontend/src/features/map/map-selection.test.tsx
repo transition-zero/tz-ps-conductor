@@ -61,6 +61,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const SMALL = networkMap({
 	buses: [
@@ -3468,6 +3469,78 @@ describe("editing", () => {
 		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
 	});
 
+	test("a reader's panel has no Edit", async () => {
+		// Arrange
+		holdElsewhere("conductor.draft/gb/zonal");
+		await openMap();
+		await screen.findByText("Editing in another tab");
+
+		// Act
+		click("branch-lines", named("branches", "n-c"));
+
+		// Assert
+		const panel = within(await inspector("n-c"));
+		await panel.findByRole("textbox", { name: /Nominal power/ });
+		expect(panel.queryByRole("button", { name: "Edit" })).toBeNull();
+	});
+
+	test("an Edit open when another tab takes the network over leaves edit mode", async () => {
+		// Arrange
+		await openMap();
+		const editing = await editLine();
+		const aside = within(editing);
+		await typePower(editing, "900");
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		await waitFor(() =>
+			expect(aside.queryByRole("heading", { name: "Edit n-c" })).toBeNull(),
+		);
+		expect(aside.queryByRole("button", { name: "Edit" })).toBeNull();
+		click("buses", named("buses", "North"));
+		expect(await inspector("North")).toBeVisible();
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
+	});
+
+	test("a navigation held by Discard your input? goes ahead when another tab takes the network over", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const editing = await editLine();
+		await typePower(editing, "900");
+		const going = router.navigate({ href: `${NETWORK}/components/lines` });
+		await discardPrompt();
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		await act(() => going);
+		expect(router.state.location.pathname).toBe(`${NETWORK}/components/lines`);
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
+	});
+
 	test("a field holding a series has Open in Edit, which opens that component's series on the Components tab", async () => {
 		// Arrange
 		server.use(
@@ -3745,6 +3818,33 @@ describe("editing", () => {
 		// Assert
 		expect(await inspector("North")).toBeVisible();
 		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+	});
+
+	test("a selection held by Discard your input? goes ahead when another tab takes the network over", async () => {
+		// Arrange
+		const { router } = await openMap();
+		const aside = await editLine();
+		await typePower(aside, "700");
+		click("buses", named("buses", "North"));
+		await discardPrompt();
+
+		// Act
+		await act(async () => {
+			void anotherTab()
+				.locks.request(
+					"conductor.draft/gb/zonal",
+					{ steal: true },
+					() => new Promise<void>(() => {}),
+				)
+				.catch(() => undefined);
+		});
+
+		// Assert
+		expect(await inspector("North")).toBeVisible();
+		expect(router.state.location.search).toEqual({ selected: "buses/North" });
+		expect(
+			screen.queryByRole("dialog", { name: "Discard your input?" }),
+		).toBeNull();
 	});
 
 	test("Back with input asks first", async () => {

@@ -96,10 +96,10 @@ export interface ComponentGridProps
 	rowFilter?: (row: DraftRow) => boolean;
 	noRows: ReactNode;
 	onShownChange?: (count: number, filtered: boolean) => void;
-	// Absent on an earlier version, whose grid edits nothing.
+	// Absent where the grid edits nothing, as on an earlier version or in a reader.
 	editing?: EditScope;
 	refusals?: readonly BatchRefusal[];
-	// The ids of the ticked rows (`tickId`); a grid that edits nothing has no checkboxes.
+	// The ids of the ticked rows (`tickId`); without `onTickedChange` it has no checkboxes.
 	ticked?: readonly string[];
 	onTickedChange?: (keys: string[]) => void;
 	// The ids of the ticked rows the grid shows, which the menu's Delete counts.
@@ -663,10 +663,10 @@ export function ComponentGrid({
 	});
 	const onSelectionChange = useMemo(
 		() =>
-			editing === undefined || onTickedChange === undefined
+			onTickedChange === undefined
 				? undefined
 				: (chosen: DraftRow[]) => onTickedChange(chosen.map(tickId)),
-		[editing, onTickedChange],
+		[onTickedChange],
 	);
 	// The same array while the keys are, so a row update that leaves them alone does not
 	// have the grid apply them over a tick clicked since.
@@ -685,7 +685,7 @@ export function ComponentGrid({
 	const lastShown = useRef<readonly string[]>(shownTicked);
 	const onShownSelectionChange = useMemo(
 		() =>
-			editing === undefined || onShownTickedChange === undefined
+			onShownTickedChange === undefined
 				? undefined
 				: (shown: DraftRow[]) => {
 						const keys = shown.map(tickId);
@@ -693,7 +693,7 @@ export function ComponentGrid({
 						lastShown.current = keys;
 						onShownTickedChange(keys);
 					},
-		[editing, onShownTickedChange],
+		[onShownTickedChange],
 	);
 	// The columns read only whether the grid edits, not the scope; a cell reads the
 	// scope from context, and Space from `scope`. They are still

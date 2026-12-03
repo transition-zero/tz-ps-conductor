@@ -11,10 +11,10 @@ import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
 import {
-	handoverRefusal,
 	holdHandover,
 	reserveDraft,
 	unreserved,
+	writeRefusal,
 } from "@/features/drafts/draft-lock";
 import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
@@ -82,10 +82,7 @@ export function NetworkMenu({
 			async () => ({ refusal: await renameNow(to) }),
 			false,
 		);
-		return done === undefined
-			? (handoverRefusal(project, name) ??
-					t`Another tab is editing this draft.`)
-			: done.refusal;
+		return done === undefined ? writeRefusal(project, name) : done.refusal;
 	};
 
 	const renameNow = async (to: string) => {

@@ -35,6 +35,7 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
+import { anotherTab, holdElsewhere } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
 const PAGE = `${NETWORK}/components/custom_constraints`;
@@ -575,6 +576,122 @@ test("an earlier version offers no Add, no Edit… and no cell edits", async () 
 	expect(
 		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
 	).not.toBeInTheDocument();
+});
+
+test("a reader offers no Add, no New constraint row, no row menu and no cell edits", async () => {
+	// Arrange
+	holdElsewhere("conductor.draft/gb/zonal");
+
+	// Act
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Assert
+	expect(
+		screen.queryByRole("button", { name: "Add constraint" }),
+	).not.toBeInTheDocument();
+	expect(
+		screen.queryByRole("button", { name: "New constraint" }),
+	).not.toBeInTheDocument();
+	expect(
+		within(cell("gas_cap", "name")).queryByRole("button", {
+			name: "gas_cap row actions",
+		}),
+	).not.toBeInTheDocument();
+	fireEvent.doubleClick(cell("gas_cap", "description"));
+	expect(
+		screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+	).not.toBeInTheDocument();
+});
+
+test("a reader ticks rows, and the selection bar offers neither Duplicate nor Delete", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	holdElsewhere("conductor.draft/gb/zonal");
+	await open();
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await user.click(
+		screen.getByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	);
+
+	// Assert
+	const bar = within(screen.getByRole("toolbar", { name: "Selected" }));
+	expect(bar.getByText("1 selected")).toBeVisible();
+	expect(bar.queryByRole("button", { name: "Duplicate" })).toBeNull();
+	expect(bar.queryByRole("button", { name: "Delete" })).toBeNull();
+});
+
+test("an earlier version offers no ticks", async () => {
+	// Act
+	await open(`${NETWORK}/versions/v3/components/custom_constraints`);
+
+	// Assert
+	expect(
+		screen.queryByTestId(gridTestId.selectionColumnCheckbox("gas_cap")),
+	).toBeNull();
+});
+
+test("an edit panel open when another tab takes the network over stays a view once this tab takes it back", async () => {
+	// Arrange
+	await open();
+	await openPanelOn("gas_cap");
+	let release = () => {};
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() =>
+					new Promise<void>((resolve) => {
+						release = resolve;
+					}),
+			)
+			.catch(() => undefined);
+	});
+	await screen.findByText("Editing in another tab");
+
+	// Act
+	await act(async () => release());
+	await waitFor(() =>
+		expect(screen.queryByText("Editing in another tab")).toBeNull(),
+	);
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Edit gas_cap" })).toBeNull();
+	expect(screen.getByRole("region", { name: "gas_cap" })).toBeVisible();
+});
+
+test("an open cell editor closes when another tab takes the network over, and writes nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.dblClick(cell("gas_cap", "description"));
+	const input = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.type(input, " more");
+
+	// Act
+	await act(async () => {
+		void anotherTab()
+			.locks.request(
+				"conductor.draft/gb/zonal",
+				{ steal: true },
+				() => new Promise<void>(() => {}),
+			)
+			.catch(() => undefined);
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("textbox", { name: "Description of gas_cap" }),
+		).toBeNull(),
+	);
+	expect(await screen.findByText("Editing in another tab")).toBeVisible();
+	expect(await stored()).toBeUndefined();
 });
 
 const RAISE_Z1 = {

@@ -15,7 +15,7 @@ import {
 	getUpdateNetworkSeriesMockHandler,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { delay, HttpResponse, http } from "msw";
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
 import { axisFingerprint } from "@/features/drafts/series-draft";
 import {
@@ -31,6 +31,9 @@ import { arrange, field, NETWORK } from "@/test/components";
 import {
 	abortIndexedDbCommits,
 	deleteInIndexedDb,
+	failIndexedDbReads,
+	holdIndexedDbReads,
+	indexedDbReads,
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
@@ -44,9 +47,10 @@ import {
 	within,
 } from "@/test/render";
 import { server } from "@/test/server";
-import { withoutWebLocks } from "@/test/web-locks";
+import { holdElsewhere, withoutWebLocks } from "@/test/web-locks";
 
 const KEY = draftKey("gb", "zonal");
+const LOCK = "conductor.draft/gb/zonal";
 const BATCH = "*/projects/:project/networks/:name/components\\:batch";
 const NUMBERS: Record<string, number> = { v7: 3, v8: 4, v9: 5 };
 
@@ -192,6 +196,117 @@ test("a version bump makes the draft stale: the chip turns red, the band shows a
 	});
 	expect(chip).toHaveTextContent("V3 · Draft behind");
 	expect(screen.getAllByRole("button", { name: "Discard" })).toHaveLength(1);
+});
+
+test("a reader's stale draft keeps its message, with Take over in place of Re-apply and Discard, in the band and the version chip", async () => {
+	// Arrange
+	current = "v8";
+	storeDraft([RAISE_Z1]);
+	holdElsewhere(LOCK);
+
+	// Act
+	await open();
+	const shown = within(await band());
+
+	// Assert
+	expect(
+		await shown.findByText(
+			"zonal changed to v4 while you were editing. Your 1 change sits on v3.",
+		),
+	).toBeVisible();
+	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
+	expect(shown.queryByRole("button", { name: "Discard" })).toBeNull();
+	expect(shown.queryByRole("button", { name: /Re-apply/ })).toBeNull();
+	await userEvent.click(
+		screen.getByRole("button", { name: "V3 · Stale draft, open versions" }),
+	);
+	expect(
+		await screen.findByRole("menuitem", { name: "Take over" }),
+	).toBeVisible();
+	expect(screen.queryByRole("menuitem", { name: /Re-apply/ })).toBeNull();
+	expect(screen.queryByRole("menuitem", { name: "Discard" })).toBeNull();
+});
+
+test("a reader that hears a save reads the cleared draft before the new version, so no Stale band shows", async () => {
+	// Arrange
+	storeDraft([RAISE_Z1]);
+	holdElsewhere(LOCK);
+	await open();
+	await screen.findByText("Editing in another tab");
+	await screen.findByRole("button", { name: /^V3 · Draft · 1 change/ });
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	const release = holdIndexedDbReads();
+
+	// Act
+	deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
+	current = "v8";
+	channel.postMessage(KEY);
+	channel.postMessage({ kind: "saved", key: KEY });
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+
+	// Assert
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+	release();
+	expect(await screen.findByRole("button", { name: /^V4/ })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+// A reader that heard the writer save, its draft unreadable, with the network reads
+// counted.
+async function hearSaveUnreadable() {
+	storeDraft([RAISE_Z1]);
+	holdElsewhere(LOCK);
+	await open();
+	await screen.findByText("Editing in another tab");
+	await screen.findByRole("button", { name: /^V3 · Draft · 1 change/ });
+	const reads = { versions: 0 };
+	const count = ({ request }: { request: Request }) => {
+		if (new URL(request.url).pathname === "/api/projects/gb/networks/zonal")
+			reads.versions += 1;
+	};
+	server.events.on("request:start", count);
+	onTestFinished(() => server.events.removeListener("request:start", count));
+	const channel = new BroadcastChannel("conductor.drafts");
+	onTestFinished(() => channel.close());
+	const stopFailing = failIndexedDbReads();
+	onTestFinished(stopFailing);
+	const before = indexedDbReads();
+	deleteInIndexedDb("conductor", DRAFT_STORE, KEY);
+	current = "v8";
+	channel.postMessage(KEY);
+	channel.postMessage({ kind: "saved", key: KEY });
+	await waitFor(() => expect(indexedDbReads()).toBeGreaterThan(before));
+	return { reads, stopFailing };
+}
+
+test("a reader that hears a save while the draft cannot be read keeps the old version and draft in view", async () => {
+	// Arrange
+	const { reads } = await hearSaveUnreadable();
+
+	// Act
+	await act(() => new Promise((resolve) => setTimeout(resolve, 900)));
+
+	// Assert
+	expect(reads.versions).toBe(0);
+	expect(
+		screen.getByRole("button", { name: /^V3 · Draft · 1 change/ }),
+	).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
+});
+
+test("a reader whose read of the cleared draft recovers shows the new version, with no Stale band", async () => {
+	// Arrange
+	const { reads, stopFailing } = await hearSaveUnreadable();
+	await act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+	expect(reads.versions).toBe(0);
+
+	// Act
+	stopFailing();
+
+	// Assert
+	expect(await screen.findByRole("button", { name: /^V4/ })).toBeVisible();
+	expect(screen.queryByRole("region", { name: "Stale draft" })).toBeNull();
 });
 
 test("Save is blocked while the draft is stale: neither Save and solve nor Solve shows, and ⌘S opens Re-apply", async () => {

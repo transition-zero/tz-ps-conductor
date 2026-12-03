@@ -27,6 +27,12 @@ import {
 	getListRunsQueryKey,
 } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { type ReactNode, useEffect, useId, useState } from "react";
+import {
+	holdHandover,
+	writeRefusal,
+	writesNetwork,
+} from "@/features/drafts/draft-lock";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
 import {
@@ -339,6 +345,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
+	const writes = useDraftAccess() === "writer";
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];
@@ -493,6 +500,7 @@ function OptionsForm({
 			}
 		},
 		onSubmit: async (submitted) => {
+			if (!writesNetwork(project, name)) return;
 			if (onPage?.draft !== undefined) {
 				const picked = methods.find(
 					(each) => each.name === submitted.value.method,
@@ -618,12 +626,30 @@ function OptionsForm({
 			post.savedFirst = !nothingSaved;
 		}
 		try {
-			const run = await createRun(project, name, data, {
-				headers: {
-					"Idempotency-Key": post.key,
-					"If-Match": `"${solving}"`,
-				},
-			});
+			// The reads above can outlast this tab's lock, or its stay on the network.
+			const run = await holdHandover(
+				project,
+				name,
+				async () =>
+					writesNetwork(project, name)
+						? createRun(project, name, data, {
+								headers: {
+									"Idempotency-Key": post.key,
+									"If-Match": `"${solving}"`,
+								},
+							})
+						: undefined,
+				false,
+			);
+			if (run === undefined) {
+				const why = writeRefusal(project, name);
+				setAlert(
+					nothingSaved
+						? why
+						: t`The version was saved, but the solve was not started. ${why}`,
+				);
+				return;
+			}
 			post.key = crypto.randomUUID();
 			post.unconfirmed = false;
 			await started(run);
@@ -761,7 +787,7 @@ function OptionsForm({
 
 	const values = useStore(form.store, (state) => state.values);
 	const submitting = useStore(form.store, (state) => state.isSubmitting);
-	const locked = submitting || saveFirst?.busy === true;
+	const locked = submitting || saveFirst?.busy === true || !writes;
 	const onSubmittingChange = saveFirst?.onSubmittingChange;
 	useEffect(() => {
 		onSubmittingChange?.(submitting);
@@ -818,6 +844,7 @@ function OptionsForm({
 	// A POST left unanswered: Solve claims its run, which may be the repeat's.
 	const recovering = post.unconfirmed === true;
 	const cannotSolve =
+		!writes ||
 		overtaken ||
 		draft?.stale === true ||
 		draft?.unsavable === true ||

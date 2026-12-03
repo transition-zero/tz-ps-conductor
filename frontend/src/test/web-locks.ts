@@ -208,6 +208,21 @@ export function anotherTab(): {
 	};
 }
 
+/** Another tab that holds the lock `name` until the returned release. */
+export function holdElsewhere(name: string): () => void {
+	let release = () => {};
+	void anotherTab()
+		.locks.request(
+			name,
+			() =>
+				new Promise<void>((resolve) => {
+					release = resolve;
+				}),
+		)
+		.catch(() => undefined);
+	return () => release();
+}
+
 /**
  * Holds back the AbortError a steal gives the holder's request, as a tab that is busy
  * or frozen hears of it late. Returns the release.

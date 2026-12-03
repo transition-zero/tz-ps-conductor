@@ -11,6 +11,7 @@ import {
 	useCallback,
 	useEffect,
 	useInsertionEffect,
+	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
@@ -48,6 +49,7 @@ import {
 	seriesAt,
 } from "@/features/drafts/series-draft";
 import { useDraft } from "@/features/drafts/use-draft";
+import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { useVersionNumber } from "@/features/drafts/use-version-number";
 import {
@@ -306,21 +308,30 @@ export function SeriesPage({
 		rows.data !== undefined &&
 		rows.data.version_id !== network.data.version_id;
 	const readOnly = earlier || output || behind;
+	const access = useDraftAccess();
+	const reads = access === "reader";
+	const locked = readOnly || reads;
 	// An insertion effect, as it runs before any child's effects: a change of version can
 	// take the grid away, and its open editor commits as it unmounts.
 	const shownAxis = useMemo(() => axisFingerprint(timesteps), [timesteps]);
 	const shown = useRef<ShownPage>({
 		version: rows.data?.version_id,
 		axis: shownAxis,
-		editable: !readOnly,
+		editable: !locked,
 	});
 	useInsertionEffect(() => {
 		shown.current = {
 			version: rows.data?.version_id,
 			axis: shownAxis,
-			editable: !readOnly,
+			editable: !locked,
 		};
 	});
+	// Each time the tab becomes a reader, so a file read begun before it opens nothing
+	// once the tab writes again.
+	const demotions = useRef(0);
+	useInsertionEffect(() => {
+		if (reads) demotions.current += 1;
+	}, [reads]);
 	// Bound to the version it opened on, as its cells' indices are.
 	const chartStore = useState(createChartStore)[0];
 	const [timeWindow, setTimeWindow] = useState<ChartWindow | null>(null);
@@ -416,6 +427,11 @@ export function SeriesPage({
 		setImportSteps(timesteps);
 	// A file dropped or pasted on the page, which Import a sheet opens with.
 	const [sheet, setSheet] = useState<File>();
+	if (reads && (importing || sheet !== undefined || setting !== undefined)) {
+		setImporting(false);
+		setSheet(undefined);
+		setSetting(undefined);
+	}
 	const openSheet = (file: File) => {
 		setSheet(file);
 		setImporting(true);
@@ -445,7 +461,8 @@ export function SeriesPage({
 		index.data !== undefined &&
 		atRows.data !== undefined;
 	// A file on an editable page reaches Import a sheet, which says why one cannot fit.
-	const canImport = !readOnly && field !== undefined && loaded;
+	const canImport =
+		!locked && access === "writer" && field !== undefined && loaded;
 	// What the board takes as cell edits; a table it cannot take, or one pasted while no
 	// board shows, opens Import a sheet.
 	const boardPaste = useRef<((text: string) => boolean) | undefined>(undefined);
@@ -464,6 +481,7 @@ export function SeriesPage({
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
 	const [loading, setLoading] = useState<File>();
+	if (reads && loading !== undefined) setLoading(undefined);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
 		setLoading(undefined);
@@ -504,7 +522,10 @@ export function SeriesPage({
 							openSheet(only);
 							return;
 						}
+						const demoted = demotions.current;
 						void only.text().then((text) => {
+							if (!shown.current.editable || demotions.current !== demoted)
+								return;
 							if (isOneColumn(text, axis)) setLoading(only);
 							else openSheet(only);
 						});
@@ -566,12 +587,18 @@ export function SeriesPage({
 				<span className="flex-1" />
 				{!earlier &&
 					!output &&
+					!reads &&
 					field !== undefined &&
 					rows.data !== undefined && (
 						<>
 							<Button
 								variant="outline"
-								disabled={behind || !loaded || importSteps.length === 0}
+								disabled={
+									behind ||
+									!loaded ||
+									importSteps.length === 0 ||
+									access !== "writer"
+								}
 								onClick={() => setImporting(true)}
 							>
 								<Upload />
@@ -691,7 +718,7 @@ export function SeriesPage({
 					timesteps={timesteps}
 					saved={output ? outputSeries : savedSeries}
 					part={readOnly ? undefined : part}
-					editable={!readOnly}
+					editable={!locked}
 					noun={noun}
 					run={output ? (atRows.data?.results_run_id ?? null) : null}
 					store={chartStore}
@@ -713,7 +740,7 @@ export function SeriesPage({
 			)}
 			{/* Above the board, which a change of the page's rows remounts or takes away,
 			    so a refusal of what it sets is still told. */}
-			{!earlier && !output && (
+			{!earlier && !output && !reads && (
 				<SetCellsDialog
 					target={setCells}
 					onClose={() => setSetting(undefined)}
@@ -1092,6 +1119,10 @@ function SeriesPageBoard({
 		[],
 	);
 	const grid = useRef<DataGridHandle>(null);
+	// Before the grid takes columns without editors, which an open editor would outlive.
+	useLayoutEffect(() => {
+		if (!editable) grid.current?.cancelEdit();
+	}, [editable]);
 	const start = timeWindow?.offset ?? 0;
 	const end = timeWindow
 		? timeWindow.offset + timeWindow.length
