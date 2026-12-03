@@ -459,7 +459,7 @@ def _build_plan(
         is_in_mean=reduction == _MEAN,
     )
     built = walk.build(value)
-    walk.make_branch_only_leaves_optional()
+    walk.set_branch_only_leaves_optional()
     if reduction == "sum" and built.hours not in _SUM_HOURS:
         raise _RefusedError(
             UnsupportedPart(
@@ -775,13 +775,13 @@ class _Walk:
 
     def build(self, node: Expression) -> _Built:
         held = self.component_type
-        self.component_type = self._narrow_component_type(node)
+        self.component_type = self._build_component_type_in_force(node)
         try:
             return self._build_node(node)
         finally:
             self.component_type = held
 
-    def _narrow_component_type(self, node: Expression) -> str | None:
+    def _build_component_type_in_force(self, node: Expression) -> str | None:
         """The one component type every row of ``node`` carries, or the type already in
         force where its rows carry several. The engine reads a measure with no selection
         under each type and then drops the rows the formula around it does not keep, which
@@ -923,7 +923,7 @@ class _Walk:
         reduction over the components carries a part on to the cells around it."""
         if built.once is None:
             return None
-        return built.once if _is_collapsing_mean(node) or _answers_once(node) else None
+        return built.once if _is_collapsing_mean(node) or _holds_a_once_charged_part(node) else None
 
     def _add_reduced(
         self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
@@ -1163,7 +1163,7 @@ class _Walk:
         takes no cell away and a branch reading one alone changes nothing."""
         return frozenset(leaf.alias for leaf in self.given if leaf.is_fallback)
 
-    def make_branch_only_leaves_optional(self) -> None:
+    def set_branch_only_leaves_optional(self) -> None:
         optional = self._build_optional_aliases()
         self.stored[:] = [_build_optional(leaf, optional) for leaf in self.stored]
         self.given[:] = [_build_optional(leaf, optional) for leaf in self.given]
@@ -1542,7 +1542,7 @@ def build_reduced_once_column(alias: str) -> str:
     return f"{alias}_once"
 
 
-def _answers_once(node: Call) -> bool:
+def _holds_a_once_charged_part(node: Call) -> bool:
     """A reduction over the components keeps the time axis, so the cells around it still
     divide by the weighting and it must answer a once-charged part of its own. A maximum,
     a minimum and a count answer none, as the engine answers none."""

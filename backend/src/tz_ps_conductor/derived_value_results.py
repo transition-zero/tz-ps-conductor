@@ -9,15 +9,21 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from tz_ps_datawarehouse import RunValuesNotKeptError
+from tz_ps_datawarehouse import AggregateCell, RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
+from tz_ps_expression_sql import (
+    AggregatePlan,
+    UnsupportedPart,
+    build_aggregate_plan,
+    build_grouped_plan,
+)
 from tz_ps_expressions import (
+    Expression,
     Number,
     ParsedConstraint,
     Sense,
     build_constraint_shape,
     build_derived_shape,
-    calculate_derived_value,
     is_one_name,
     iterate_references,
     parse_derived_value,
@@ -54,6 +60,7 @@ from tz_ps_models.expressions import (
     Quantity,
     Selection,
     ValueLookup,
+    Weighting,
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
@@ -65,6 +72,8 @@ if TYPE_CHECKING:
 
 SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
 RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
+ReadAggregate = Callable[["AggregatePlan"], tuple["AggregateCell", ...]]
+"""One plan answered where the version keeps its values, as the cells it held."""
 
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
 
@@ -139,6 +148,12 @@ class VersionValues:
         if name is None or name not in self._snapshot_weightings:
             return np.ones(self._timestep_count)
         return np.asarray(self._snapshot_weightings[name], dtype=np.float64)
+
+    def read_series(
+        self, selection: SeriesSelection
+    ) -> Mapping[SeriesIdentity, npt.NDArray[np.float64]]:
+        """Every series this version holds that ``selection`` keeps, one array each."""
+        return self._read_series(selection)
 
     def read_values(
         self,
@@ -319,18 +334,23 @@ def build_derived_value_results(
     derived_values: Sequence[DerivedValue],
     framework_name: str,
     values: VersionValues | None,
+    read_aggregate: ReadAggregate,
 ) -> tuple[DerivedValueResult, ...]:
     """Each derived value's cells, or the problem that leaves it with none; one problem
     never costs another derived value its cells. ``values`` None is a framework whose
     derived values cannot be calculated yet."""
     return tuple(
-        _build_result(index, held, framework_name, values)
+        _build_result(index, held, framework_name, values, read_aggregate)
         for index, held in enumerate(derived_values)
     )
 
 
 def _build_result(
-    index: int, held: DerivedValue, framework_name: str, values: VersionValues | None
+    index: int,
+    held: DerivedValue,
+    framework_name: str,
+    values: VersionValues | None,
+    read_aggregate: ReadAggregate,
 ) -> DerivedValueResult:
     if values is None:
         message = f"Derived values can't be calculated on {framework_name} yet."
@@ -338,7 +358,7 @@ def _build_result(
     try:
         expression = parse_derived_value(held.expression)
         return DerivedValueResult(
-            held, calculate_derived_value(expression, values, values.framework)
+            held, read_derived_value_cells(expression, values, read_aggregate)
         )
     except (ConstraintSyntaxError, ConstraintCheckError, DivisionByZeroError) as refusal:
         problem = ConstraintProblem(
@@ -347,6 +367,67 @@ def _build_result(
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
     return DerivedValueResult(held, None, problem)
+
+
+def read_derived_value_cells(
+    expression: Expression, values: VersionValues, read_aggregate: ReadAggregate
+) -> Cells:
+    """``expression`` worked out where the version keeps its values, as one value for each
+    component and each timestep.
+
+    Raises ConstraintCheckError for a formula no plan compiles, so a caller reads it as it
+    reads the language's own refusal.
+    """
+    plan = build_aggregate_plan(expression, values)
+    if isinstance(plan, UnsupportedPart):
+        raise ConstraintCheckError(plan.reason, plan.position, plan.end)
+    if plan.reduction is not None:
+        return _build_one_cell(read_aggregate(plan))
+    return _build_grid(plan, read_aggregate(_build_cells_plan(plan)))
+
+
+def _build_cells_plan(plan: AggregatePlan) -> AggregatePlan:
+    """One group for each component, so the figure a group answers is that component's own
+    cell. A formula whose every reference names one component answers one group."""
+    count = len(plan.components) if plan.has_components else 1
+    return build_grouped_plan(plan, "sum", tuple(range(len(plan.components))), count)
+
+
+def _build_one_cell(answer: tuple[AggregateCell, ...]) -> Cells:
+    """A formula that states its own reduction answers one number, which is one cell with
+    no component dimension and no time dimension."""
+    (found,) = answer
+    value = 0.0 if found.value is None else found.value
+    return Cells(np.full((1, 1), value), np.full((1, 1), found.is_held), None)
+
+
+def _build_grid(plan: AggregatePlan, answer: tuple[AggregateCell, ...]) -> Cells:
+    """A component the version holds no value for answers no row, and stays a row of gaps
+    here, which is what the caller reads as holding nothing."""
+    columns = plan.timestep_count if plan.has_time else 1
+    rows = len(plan.components) if plan.has_components else 1
+    values = np.zeros((rows, columns))
+    is_held = np.zeros((rows, columns), dtype=np.bool_)
+    for found in answer:
+        row = 0 if found.group is None else found.group
+        column = 0 if found.timestep is None else found.timestep
+        values[row, column] = 0.0 if found.value is None else found.value
+        is_held[row, column] = found.is_held
+    return Cells(
+        values,
+        is_held,
+        tuple(key.name for key in plan.components) if plan.has_components else None,
+        tuple(key.component_type for key in plan.components) if plan.has_components else (),
+        has_time=plan.has_time,
+        hours=plan.hours if plan.has_time else None,
+        weighting=_build_weighting(plan),
+    )
+
+
+def _build_weighting(plan: AggregatePlan) -> Weighting | None:
+    if not plan.has_time:
+        return None
+    return Weighting(plan.weighting_name, np.asarray(plan.weighting, dtype=np.float64))
 
 
 def read_staged_series(
@@ -391,6 +472,7 @@ def build_reference_preview(
     values: VersionValues | None,
     framework_name: str,
     limit: int,
+    read_aggregate: ReadAggregate,
 ) -> tuple[int, tuple[tuple[str, str], ...], Cells | None, ConstraintProblem | None]:
     """The matches, the first ``limit`` of them, the cells of the first ``limit``
     components and timesteps where the mode reads a value, and the problem in its place.
@@ -418,7 +500,7 @@ def build_reference_preview(
     shown = tuple((first.component_type, name) for name in names[:limit])
     cells = None
     if isinstance(first, Quantity) and _has_value(first, mode, values):
-        cells = _build_first_cells(first, names[:limit], values, limit)
+        cells = _build_first_cells(first, names[:limit], values, limit, read_aggregate)
     return len(names), shown, cells, None
 
 
@@ -436,7 +518,11 @@ def _has_value(quantity: Quantity, mode: ExpressionMode, values: VersionValues) 
 
 
 def _build_first_cells(
-    quantity: Quantity, names: list[str], values: VersionValues, limit: int
+    quantity: Quantity,
+    names: list[str],
+    values: VersionValues,
+    limit: int,
+    read_aggregate: ReadAggregate,
 ) -> Cells:
     """Only the first components are read, by naming them in the selection."""
     if not is_one_name(quantity.filters):
@@ -452,7 +538,7 @@ def _build_first_cells(
                 ),
             ),
         )
-    cells = calculate_derived_value(quantity, values, values.framework)
+    cells = read_derived_value_cells(quantity, values, read_aggregate)
     weighting = cells.weighting
     return replace(
         cells,

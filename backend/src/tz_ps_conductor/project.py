@@ -13,6 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
+    AggregateCell,
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
@@ -28,6 +29,7 @@ from tz_ps_datawarehouse import (
     VersionConflictError,
     Warehouse,
 )
+from tz_ps_expression_sql import AggregatePlan
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -106,6 +108,7 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
+    ReadAggregate,
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
@@ -128,6 +131,7 @@ from tz_ps_conductor.expression_checks import (
     validate_derived_values,
 )
 from tz_ps_conductor.network import Network
+from tz_ps_conductor.network_aggregates import build_held_aggregate_reader
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
@@ -911,7 +915,21 @@ class Project:
         values = self._build_version_values(stored)
         held = record.derived_values if derived_values is None else tuple(derived_values)
         return DerivedValueResults(
-            record, build_derived_value_results(held, record.framework_name, values)
+            record,
+            build_derived_value_results(
+                held,
+                record.framework_name,
+                values,
+                self._build_aggregate_reader(key, version_id),
+            ),
+        )
+
+    def _build_aggregate_reader(self, key: NetworkKey, version_id: VersionId) -> ReadAggregate:
+        """One plan worked out where ``version_id`` keeps its values."""
+        return lambda plan: (
+            self._warehouse.networks.read_expression_aggregate(
+                key, plan, version_id=version_id
+            ).cells
         )
 
     def read_grouped_values(
@@ -980,7 +998,12 @@ class Project:
         stored = self._warehouse.networks.get_document(key, version_id=version_id)
         record = stored.record
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, self._build_version_values(stored), record.framework_name, limit
+            reference,
+            mode,
+            self._build_version_values(stored),
+            record.framework_name,
+            limit,
+            self._build_aggregate_reader(key, record.version.version_id),
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem
@@ -1021,8 +1044,13 @@ class Project:
             lambda query: self.read_run_values(name, query, version_id=record.version.version_id),
             is_solved=False,
         )
+
+        def read_aggregate(plan: AggregatePlan) -> tuple[AggregateCell, ...]:
+            assert values is not None, "a preview with no values answers before it reads a plan"
+            return build_held_aggregate_reader(values, self._projects.staging_space.limits)(plan)
+
         matched, components, cells, problem = build_reference_preview(
-            reference, mode, values, record.framework_name, limit
+            reference, mode, values, record.framework_name, limit, read_aggregate
         )
         return ReferencePreview(
             record, matched, components, min(limit, len(record.timesteps)), cells, problem

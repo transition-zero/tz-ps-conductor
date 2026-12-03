@@ -120,6 +120,44 @@ reduction reads its own axis.
 Every leaf is then keyed one way or the other: a leaf of one type joins on the name inside
 that type, and a leaf of several joins on the type and the name together.
 
+## 7. The cells a derived value answers
+
+The derived-values route answers one value for each component and each timestep, not one
+number for the whole formula, so it still read the engine. A plan that states no reduction
+already carries the component axis, and `build_grouped_plan` already reduces one group at a
+time.
+
+**Decided: one group per component answers the grid.** The route asks for a grouped plan
+with one group for each of the plan's components, and a `sum` over each group. A group then
+holds exactly that component's own cell, and the statement answers one row for each
+component and each timestep. No new port call and no new statement are needed.
+
+The cost is that `Cells.once` is not carried. Nothing outside the engine's own tests reads
+it, so nothing downstream changes.
+
+## 8. A network that holds no stored version
+
+Two callers hold their values rather than storing them:
+
+- A workflow `calculate` step reads the network the `solve` step handed over. That network
+  has never been saved, so no version holds its values.
+- A reference preview against a draft reads series under the names the draft gives them,
+  which no stored version knows.
+
+**Decided: the same statement answers both, over rows the caller gives.** The caller reads
+the series and the measures the plan names into arrays and registers them as the two tables
+the statement reads (`read_rows_aggregate`, `tz_ps_datawarehouse`). The statement, the
+weighting and the refusals are then one implementation, so a formula gives one number
+whether its network is saved or not.
+
+**This reverses the decision of 2026-12-03 on `Network.calculate_derived_value`.** That
+decision changed the call's contract to read the stored version, because reading a network
+held in memory looked like work DuckDB would have to learn. It is not: the values already
+arrive as arrays, and registering an array is one call. The contract therefore stands as it
+was, and a workflow step still reads the network it holds. The owner took the earlier
+decision without this cost in front of them: the contract change would have stopped the
+workflow `calculate` step working, because the step runs before the `save` step.
+
 ## How much parity is left
 
 A measurement, not a judgement. 4,000 formulas were built from the generated conformance
@@ -142,16 +180,6 @@ shape the compiler does not build at all, so no formula of that path reaches a s
 
 ## What this part leaves to a later one
 
-- **The cells a derived value answers.** The derived-values results route answers one value
-  for each component and each timestep, not one number for each group. The compiler builds
-  aggregates alone, so that route still reads the engine. A cells plan, a cells statement,
-  a reader that shapes the rows into the grids, and a warehouse port call beside
-  `read_expression_aggregate` are about 550 to 850 lines.
-- **Where a workflow step expression reads its numbers.** `Network.calculate_derived_value`
-  reads the network held in memory and no warehouse, which its docstring states as a
-  contract. **Decided: the contract changes, owner, 2026-12-03.** The call reads the stored
-  version through the compiler, and the docstring is rewritten to say so. DuckDB does not
-  learn to read a network held in memory.
 - **The engine itself.** `evaluation.py` is 722 lines, of which about 80 are not the
   engine: `ValueSource`, `find_solved_attribute`, `PRICE`, `SOLVED_SUFFIX` and
   `OBJECTIVE_WEIGHTING`, which the compiler and the conductor's checks read. Those move to

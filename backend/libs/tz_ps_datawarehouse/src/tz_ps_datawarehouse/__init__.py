@@ -68,6 +68,7 @@ from tz_ps_datawarehouse.factories import (
 )
 from tz_ps_datawarehouse.git_installed import is_git_installed
 from tz_ps_datawarehouse.heartbeat_store import AsyncExecutorHeartbeatStore, ExecutorHeartbeatStore
+from tz_ps_datawarehouse.held_expressions import ExpressionRows, read_rows_aggregate
 from tz_ps_datawarehouse.import_store import AsyncImportStore, ImportStore
 from tz_ps_datawarehouse.log_cap import LogCap
 from tz_ps_datawarehouse.persistence import Persistence
@@ -128,6 +129,7 @@ __all__ = [
     "WarehouseSettings",
     "WAREHOUSE_ENTRY_POINT_GROUP",
     "DuckdbLimits",
+    "ExpressionRows",
     "PostgresqlLimits",
     "LogCap",
     "WarehouseDependencies",
@@ -226,4 +228,5 @@ __all__ = [
     "build_workflow_run_store",
     "find_workflows_url",
     "is_git_installed",
+    "read_rows_aggregate",
 ]
