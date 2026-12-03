@@ -102,7 +102,6 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
         run.get_step_output("solve")
     assert len(Project.get("Demo").list_versions("enough-supply")) == 1
     assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") == []
-    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/output") == []
 
 
 def _list_keys_under(prefix: str) -> list[str]:

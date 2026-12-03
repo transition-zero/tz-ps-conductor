@@ -4814,13 +4814,15 @@ def get_workflow_run(
     responses=schemas.build_problem_responses(404),
     tags=["workflow-runs"],
     description=(
-        "Cancel a queued or running workflow run. The run stops before its next step, and "
-        "the solve it runs now, if any, stops within a second or so, which is why the "
-        "answer is 202. A solve that began to write its results runs to its end and keeps "
-        "its result, and the run waits for it. A run that no live process holds reads "
-        "`cancelled` at once, so a "
-        "run waiting for a process with its step package does not hold its workflow. "
-        "Cancelling a run that has ended changes nothing."
+        "Cancel a queued or running workflow run. The answer is 202 because the run has not "
+        "stopped when it answers. The run stops before its next step, and a solve it runs "
+        "now is asked to stop: the step reads the mark about once a second, and the solver "
+        "stops when it next reads the request. A step that is not a solve runs to its end "
+        "and keeps its output. A solve that began to write its results runs to its end and "
+        "keeps its result, and the run waits for it. A run that no live process holds reads "
+        "`cancelled` at once, so a run waiting for a process with its step package does not "
+        "hold its workflow; no process is then left to ask its solve to stop. Cancelling a "
+        "run that has ended changes nothing."
     ),
 )
 def cancel_workflow_run(

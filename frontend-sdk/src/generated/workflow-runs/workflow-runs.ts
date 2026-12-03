@@ -1114,15 +1114,19 @@ export const getCancelWorkflowRunUrl = (id: string,) => {
 }
 
 /**
- * Cancels a queued or running workflow run. The run stops before its next step, and
- * the solve it runs now, if any, stops within a second or so, which is why the
- * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ * Cancels a queued or running workflow run. The answer is 202 because the run has
+ * not stopped when it answers. The run stops before its next step, and a solve it
+ * runs now is asked to stop: the step reads the mark about once a second, and the
+ * solver stops when it next reads the request. A step that is not a solve runs to
+ * its end and keeps its output.
  *
  * A solve that began to write its results runs to its end and keeps its result. The
  * run waits for that solve, and then stops before its next step.
  *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
- * process with its step package does not hold its workflow for good.
+ * process with its step package does not hold its workflow for good. No process is
+ * then left to ask its solve to stop, so a solve that another process still runs
+ * ends on its own.
  *
  * Cancelling a run that has ended changes nothing, and answers the run as it ended.
  * @summary Cancel a workflow run.
@@ -1177,15 +1181,19 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type CancelWorkflowRunMutationVariables = {id: string}
 
     /**
- * Cancels a queued or running workflow run. The run stops before its next step, and
- * the solve it runs now, if any, stops within a second or so, which is why the
- * answer is 202. A step that is not a solve runs to its end and keeps its output.
+ * Cancels a queued or running workflow run. The answer is 202 because the run has
+ * not stopped when it answers. The run stops before its next step, and a solve it
+ * runs now is asked to stop: the step reads the mark about once a second, and the
+ * solver stops when it next reads the request. A step that is not a solve runs to
+ * its end and keeps its output.
  *
  * A solve that began to write its results runs to its end and keeps its result. The
  * run waits for that solve, and then stops before its next step.
  *
  * A run that no live process holds reads `cancelled` at once, so a run waiting for a
- * process with its step package does not hold its workflow for good.
+ * process with its step package does not hold its workflow for good. No process is
+ * then left to ask its solve to stop, so a solve that another process still runs
+ * ends on its own.
  *
  * Cancelling a run that has ended changes nothing, and answers the run as it ended.
  * @summary Cancel a workflow run.
