@@ -118,6 +118,7 @@ class GroupedColumn:
     unit: str | None
     component_types: tuple[str, ...]
     series: tuple[GroupedSeries, ...]
+    time: ReducedTime | None
 
 
 @dataclass(frozen=True)
