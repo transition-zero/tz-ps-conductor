@@ -1,7 +1,15 @@
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, type Ref, useCallback, useMemo, useRef } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	useCallback,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { createPortal } from "react-dom";
 import { CARD_GAP, CARD_ROW } from "@/features/visualisation/constants";
 import {
@@ -15,6 +23,11 @@ import {
 	useCardResize,
 } from "@/features/visualisation/use-card-resize";
 import { cn } from "@/lib/utils";
+
+// While a card is resized its content lays out again once the card is this many pixels
+// from the size it was last laid out at, or once the pointer rests this many ms.
+const LAYOUT_STEP = 24;
+const LAYOUT_REST = 100;
 
 const EDGES: readonly { edge: ResizeEdge; className: string }[] = [
 	{
@@ -106,8 +119,29 @@ export function CardFrame({
 		[ref],
 	);
 	// Not drawn again per pointer move: during a resize only what measures its own size
-	// lays out again, when the size it snaps to changes.
+	// lays out again, at the size `laid` gives it.
 	const content = useMemo(() => children(handleRef), [children, handleRef]);
+	// The size the content is laid out at while the card is resized: the card's, once it is
+	// a step away from the last one or the pointer rests. Between, the card clips it.
+	const [laid, setLaid] = useState<{ width: number; height: number }>();
+	const liveWidth = resize?.width;
+	const liveHeight = resize?.height;
+	useLayoutEffect(() => {
+		if (liveWidth === undefined || liveHeight === undefined) {
+			setLaid(undefined);
+			return;
+		}
+		const now = { width: liveWidth, height: liveHeight };
+		setLaid((last) =>
+			last === undefined ||
+			Math.abs(last.width - now.width) >= LAYOUT_STEP ||
+			Math.abs(last.height - now.height) >= LAYOUT_STEP
+				? now
+				: last,
+		);
+		const rest = setTimeout(() => setLaid(now), LAYOUT_REST);
+		return () => clearTimeout(rest);
+	}, [liveWidth, liveHeight]);
 	return (
 		<div
 			ref={setElement}
@@ -117,28 +151,27 @@ export function CardFrame({
 			className="group/frame relative min-w-0 shrink-0"
 			style={{ width: cardWidthStyle(drawn), height: cardHeight(rows) }}
 		>
-			{/* The card takes the size it snaps to above its place, so the others move only on
-			release and its content lays out once per step, not per pointer move. */}
+			{/* The card follows the pointer above its place, so the others move only on release. */}
 			<div
 				className={resize ? "absolute z-20" : "relative size-full"}
 				style={
-					resize && {
-						...anchor,
-						width: area
-							? cardWidth(resize.cols, area.clientWidth)
-							: resize.width,
-						height: cardHeight(resize.rows),
-					}
+					resize && { ...anchor, width: resize.width, height: resize.height }
 				}
 			>
 				<div
 					className={cn(
 						"size-full",
 						isDragging && "invisible",
-						resize && "pointer-events-none select-none",
+						resize &&
+							"pointer-events-none absolute inset-0 select-none overflow-hidden rounded-lg",
 					)}
 				>
-					{content}
+					<div
+						className={resize ? "absolute" : "size-full"}
+						style={resize && laid && { ...anchor, ...laid }}
+					>
+						{content}
+					</div>
 				</div>
 				{isDragging && (
 					<div className="absolute inset-0 rounded-lg border-2 border-brand border-dashed bg-brand/6" />
