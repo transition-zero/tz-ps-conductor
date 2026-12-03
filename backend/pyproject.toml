@@ -9,6 +9,8 @@ dependencies = [
     "pydantic>=2.12",
     # The bare package: the database extra below decides which driver is installed.
     "tz-ps-datawarehouse",
+    # value_queries asks it whether a formula compiles, and builds the plan with it.
+    "tz-ps-expression-sql",
     # The composition root is the one package that may name an object store adapter.
     "tz-ps-local-objectstore",
     "tz-ps-ports",
@@ -183,6 +185,7 @@ mypy_path = [
     "libs/tz_ps_files_calliope/src",
     "libs/tz_ps_solver_support/src",
     "libs/tz_ps_solver_calliope/src",
+    "libs/tz_ps_expression_sql/src",
     "libs/tz_ps_expressions/src",
     "libs/tz_ps_workflow/src",
 ]
@@ -257,6 +260,7 @@ root_packages = [
     "tz_ps_files_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_expression_sql",
     "tz_ps_expressions",
     "tz_ps_workflow",
 ]
@@ -332,6 +336,7 @@ layers = [
     "tz_ps_pypsa | tz_ps_calliope | tz_ps_reader_support | tz_ps_solver_support | tz_ps_datawarehouse | tz_ps_local_objectstore",
     "tz_ps_duckdb_filesystem",
     "tz_ps_ports",
+    "tz_ps_expression_sql",
     "tz_ps_expressions",
     "tz_ps_models",
 ]
@@ -495,6 +500,7 @@ source = [
     "tz_ps_files_calliope",
     "tz_ps_solver_support",
     "tz_ps_solver_calliope",
+    "tz_ps_expression_sql",
     "tz_ps_expressions",
     "tz_ps_workflow",
 ]
@@ -531,5 +537,6 @@ tz-ps-reader-support = { workspace = true }
 tz-ps-files-calliope = { workspace = true }
 tz-ps-solver-support = { workspace = true }
 tz-ps-solver-calliope = { workspace = true }
+tz-ps-expression-sql = { workspace = true }
 tz-ps-expressions = { workspace = true }
 tz-ps-workflow = { workspace = true }

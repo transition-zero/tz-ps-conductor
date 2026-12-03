@@ -1637,7 +1637,7 @@ test("a saved row whose name a stale draft also adds offers no cell edit, and it
 	).not.toBeInTheDocument();
 	const opened = await screen.findByRole("region", { name: /^gas_cap/ });
 	expect(within(opened).getByRole("note")).toHaveTextContent(
-		"Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.",
+		"Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version.",
 	);
 	expect(within(opened).getByLabelText("Expression")).toHaveAttribute(
 		"readonly",
@@ -1666,7 +1666,7 @@ test("a saved row whose name a stale draft also adds is not deleted in its place
 	// Assert
 	expect(
 		await screen.findByText(
-			"gas_cap was not deleted: Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.",
+			"gas_cap was not deleted: Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([STALE_ADD]);

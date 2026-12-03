@@ -372,6 +372,8 @@ def _build_path_under_the_storage_root(
 class _KeepingMeasuresWriter:
     """Writes where it ran and what it was asked, in place of any measure."""
 
+    measures_revision = "stand-in"
+
     def __init__(self, kept: Path) -> None:
         self._kept = kept
 
@@ -380,6 +382,8 @@ class _KeepingMeasuresWriter:
 
 
 class _RefusingMeasuresWriter:
+    measures_revision = "stand-in"
+
     def __init__(self, failure: Exception) -> None:
         self._failure = failure
 

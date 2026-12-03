@@ -815,7 +815,7 @@ test("a stale draft keeps Cancel solve in the ⋯ menu while a run is in flight"
 		series: {},
 	});
 	await renderWithRouter({ initialLocation: NETWORK });
-	await screen.findByRole("region", { name: "Stale draft" });
+	await screen.findByRole("region", { name: "Draft behind" });
 	expect(screen.queryByRole("button", { name: "Cancel solve" })).toBeNull();
 
 	// Act

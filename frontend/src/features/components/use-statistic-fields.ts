@@ -64,19 +64,29 @@ export function useStatisticFields(
 	custom: readonly DerivedValue[] | undefined,
 	// Whether the statistics are in view, so a failed read of the list is told.
 	inView: boolean,
+	// False while the table is not shown: nothing is read.
+	enabled = true,
 ): {
 	fields: FieldDescription[];
 	measuresKnown: boolean;
+	// The server's word on why it keeps no run measures, where it keeps none.
+	measuresOff: string | undefined;
+	// The measures the type is offered could not be read, so they are unknown.
+	measuresFailed: boolean;
 	// A measure any run of the framework has, whose read tells the run's backfill.
 	probe: string | undefined;
 } {
 	const { t, i18n } = useLingui();
 	// Until the server says it keeps run measures, none is offered.
-	const capabilities = useQuery(getGetCapabilitiesQueryOptions());
-	const keepsMeasures = capabilities.data?.run_measures.is_available === true;
+	const capabilities = useQuery({
+		...getGetCapabilitiesQueryOptions(),
+		enabled,
+	});
+	const runMeasures = capabilities.data?.run_measures;
+	const keepsMeasures = runMeasures?.is_available === true;
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: framework !== "" && keepsMeasures,
+		enabled: enabled && framework !== "" && keepsMeasures,
 	});
 	const published = measures.data;
 	const measuresKnown =
@@ -120,7 +130,8 @@ export function useStatisticFields(
 				measure.dimensions.includes("components"),
 			)?.name
 		: undefined;
-	const failure = inView ? (capabilities.error ?? measures.error) : null;
+	const failure =
+		enabled && inView ? (capabilities.error ?? measures.error) : null;
 	const told = useRef(new Set<string>());
 	useEffect(() => {
 		if (failure === null) return;
@@ -137,6 +148,13 @@ export function useStatisticFields(
 	return {
 		fields: listed.length === 0 ? NO_FIELDS : listed,
 		measuresKnown,
+		measuresOff:
+			runMeasures === undefined || keepsMeasures
+				? undefined
+				: runMeasures.detail,
+		measuresFailed:
+			(runMeasures === undefined && capabilities.isError) ||
+			(keepsMeasures && published === undefined && measures.isError),
 		probe,
 	};
 }

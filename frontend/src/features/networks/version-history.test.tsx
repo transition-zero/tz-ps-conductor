@@ -17,8 +17,10 @@ import { getListProjectsMockHandler } from "@tz-ps-conductor/sdk/generated/proje
 import { getListFrameworkComponentTypesMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, expect, test, vi } from "vitest";
+import { RUN_POLL_MS } from "@/features/runs/constants";
 import {
+	act,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -32,6 +34,7 @@ const NETWORK = "/projects/gb/networks/zonal";
 let current: Network;
 let versions: NetworkVersion[];
 let history: Capabilities["network_history"];
+let mcp: boolean;
 let sourceVersionFails: boolean;
 let sourceVersionReads: number;
 
@@ -73,6 +76,7 @@ beforeEach(() => {
 	});
 	versions = upTo(7);
 	history = { is_available: true, reason: "configured", detail: "" };
+	mcp = false;
 	sourceVersionFails = false;
 	sourceVersionReads = 0;
 	server.use(
@@ -107,7 +111,7 @@ beforeEach(() => {
 				detail: "",
 				formats: [],
 			},
-			mcp_server: { is_available: false, reason: "configured", detail: "" },
+			mcp_server: { is_available: mcp, reason: "configured", detail: "" },
 		})),
 	);
 });
@@ -151,6 +155,26 @@ test("7 versions show v7, v6 and v5, then 4 more of 7 versions", async () => {
 	// Assert
 	await expectRows(["v7", "Edit 7"], ["v6", "Edit 6"], ["v5", "Edit 5"]);
 	expect((await card()).getByText("4 more · 7 versions")).toBeVisible();
+});
+
+test("with MCP on, a version another writer saves shows within one poll", async () => {
+	// Arrange
+	vi.useFakeTimers({ shouldAdvanceTime: true });
+	mcp = true;
+	versions = upTo(3);
+	current = { ...current, version_id: "v3" };
+	await renderWithRouter({ initialLocation: NETWORK });
+	await expectRows(["v3", "Edit 3"], ["v2", "Edit 2"], ["v1", "Edit 1"]);
+
+	// Act
+	versions = upTo(4);
+	current = { ...current, version_id: "v4" };
+	await act(() => vi.advanceTimersByTimeAsync(RUN_POLL_MS));
+
+	// Assert
+	await waitFor(() =>
+		expectRows(["v4", "Edit 4"], ["v3", "Edit 3"], ["v2", "Edit 2"]),
+	);
 });
 
 test("1 version shows its one row and 1 version", async () => {

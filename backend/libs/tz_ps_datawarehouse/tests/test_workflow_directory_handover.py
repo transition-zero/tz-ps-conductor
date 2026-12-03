@@ -42,12 +42,12 @@ BuildWorkflows = Callable[[Path], WorkflowWarehouse]
 
 def _open_json_root(root: Path) -> WorkflowWarehouse:
     projects = JsonProjectWarehouse(root, JsonNetworkWarehouse(root))
-    return JsonWorkflowWarehouse(root, projects.exists)
+    return JsonWorkflowWarehouse(root, projects.exists, lambda project: None)
 
 
 def _open_git_root(root: Path) -> WorkflowWarehouse:
     projects = GitJsonProjectWarehouse(root, GitJsonNetworkWarehouse(root))
-    return GitJsonWorkflowWarehouse(root, projects.exists)
+    return GitJsonWorkflowWarehouse(root, projects.exists, lambda project: None)
 
 
 @pytest.fixture(params=[_open_json_root, _open_git_root], ids=["json", "git"])

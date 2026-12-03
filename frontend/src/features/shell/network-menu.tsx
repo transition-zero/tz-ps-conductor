@@ -12,6 +12,7 @@ import {
 	getUpdateNetworkMutationKey,
 	useDeleteNetwork,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import {
@@ -19,6 +20,7 @@ import {
 	writeRefusal,
 	writesNetwork,
 } from "@/features/drafts/draft-lock";
+import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { useDiscardDraft } from "@/features/drafts/use-discard-draft";
 import { useDraftAccess } from "@/features/drafts/use-draft-access";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -107,7 +109,17 @@ export function NetworkMenu() {
 	);
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const deleteNetwork = useDeleteNetwork();
+	const deleteNetwork = useDeleteNetwork({
+		mutation: {
+			onSuccess: (_, deleted) =>
+				queryClient.removeQueries({
+					queryKey: getListRunsQueryKey({
+						project: deleted.project,
+						network: deleted.name,
+					}),
+				}),
+		},
+	});
 	// The network the confirmation was opened for: the menu outlives a move to another.
 	const [deleting, setDeleting] = useState<{ project: string; name: string }>();
 	if (
@@ -183,10 +195,12 @@ export function NetworkMenu() {
 			await deleteNetwork.mutateAsync({ project, name });
 			track("networks_deleted", { count: 1 });
 			toast.add({ title: t`Deleted ${name}`, type: "success" });
+			void forgetNetworkOnDelete(project, name);
 		} catch (error) {
-			if (isApiNotFound(error))
+			if (isApiNotFound(error)) {
 				toast.add({ title: t`Deleted ${name}`, type: "success" });
-			else
+				void forgetNetworkOnDelete(project, name);
+			} else
 				toast.add({
 					title: t`Could not delete ${name}`,
 					description: problemOf(error)?.detail,

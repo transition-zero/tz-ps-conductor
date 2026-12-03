@@ -4102,7 +4102,7 @@ describe("editing", () => {
 				],
 			});
 		});
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		mapDouble.ref.fitBounds.mockClear();
 
 		// Act
@@ -4178,7 +4178,7 @@ describe("editing", () => {
 				queryKey: getGetNetworkQueryKey("gb", "zonal"),
 			}),
 		);
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		await settle();
 		mapDouble.ref.fitBounds.mockClear();
 

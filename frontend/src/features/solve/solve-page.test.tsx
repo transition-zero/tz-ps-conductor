@@ -903,7 +903,7 @@ test("a stale draft blocks the page's Save and solve with a line saying to re-ap
 
 	// Assert
 	const line = await panel.findByText(
-		"Re-apply or discard the draft before you solve.",
+		"Move your changes to the latest version, or discard them, before you solve.",
 	);
 	const button = await saveAndSolveOn(panel);
 	expect(button).toBeDisabled();

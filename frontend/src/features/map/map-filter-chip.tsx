@@ -15,9 +15,12 @@ export function MapFilterChip({
 	const label = t`${bus} bus`;
 	return (
 		<span
-			className={cn(PILL, "max-w-full min-w-0 gap-1 ps-3.5 pe-1.5 font-medium")}
+			className={cn(
+				PILL,
+				"max-w-full min-w-0 gap-1 ps-3.5 pe-1.5 font-medium @max-xl/toolbar:ps-1.5",
+			)}
 		>
-			<span className="min-w-0 truncate" title={label}>
+			<span className="min-w-0 truncate @max-xl/toolbar:sr-only" title={label}>
 				{label}
 			</span>
 			<Button
@@ -28,7 +31,7 @@ export function MapFilterChip({
 				onClick={onClear}
 			>
 				<XIcon />
-				{t`Clear`}
+				<span className="@max-xl/toolbar:sr-only">{t`Clear`}</span>
 			</Button>
 		</span>
 	);
