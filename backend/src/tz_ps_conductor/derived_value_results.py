@@ -257,7 +257,7 @@ class VersionValues:
         return Cells(values, is_held, tuple(names), tuple(types), measure.is_over_time)
 
 
-def build_version_values(
+def parse_version_values(
     document: Mapping[str, Any],
     read_series: SeriesReader,
     read_run_values: RunValuesReader,
@@ -267,7 +267,21 @@ def build_version_values(
     """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
     writes. The lookup reads it without its series, so a network in memory and the same
     network saved give the same cells."""
-    model = parse_network_without_series(document)
+    return build_version_values(
+        parse_network_without_series(document),
+        read_series,
+        read_run_values,
+        is_solved=is_solved,
+    )
+
+
+def build_version_values(
+    model: NetworkModel,
+    read_series: SeriesReader,
+    read_run_values: RunValuesReader,
+    *,
+    is_solved: bool = True,
+) -> VersionValues | None:
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:
@@ -291,7 +305,7 @@ def build_network_values(
     """What a calculation reads of a network in memory. Without ``run_values`` a measure
     raises RunValuesNotHeldError."""
     document = model.serialize_with_series_lengths()
-    return build_version_values(
+    return parse_version_values(
         document,
         lambda selection: _build_held_series(model, selection),
         _build_run_values_reader(model, document, run_values),

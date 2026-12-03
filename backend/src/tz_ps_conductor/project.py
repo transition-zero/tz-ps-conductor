@@ -1,13 +1,13 @@
 """``Project.create``/``get``/``list_projects`` use the shared warehouse
 and staging space. A caller with its own goes through
-``Project.build_factory(warehouse, staging_space, evaluation_lock)``."""
+``Project.build_factory(warehouse, staging_space, parsed_networks)``."""
 
 from __future__ import annotations
 
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
-from contextlib import AbstractContextManager, suppress
-from dataclasses import dataclass, replace
+from contextlib import suppress
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -102,8 +102,8 @@ from tz_ps_conductor.component_edits import (
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
 from tz_ps_conductor.dependencies import (
     build_network_exports,
-    get_evaluation_lock,
     get_export_executor,
+    get_parsed_networks,
     get_series_staging_space,
     get_warehouse,
 )
@@ -113,6 +113,7 @@ from tz_ps_conductor.derived_value_results import (
     build_derived_value_results,
     build_reference_preview,
     build_version_values,
+    parse_version_values,
     read_staged_series,
 )
 from tz_ps_conductor.errors import (
@@ -133,6 +134,7 @@ from tz_ps_conductor.expression_checks import (
 from tz_ps_conductor.network import Network
 from tz_ps_conductor.network_aggregates import build_held_aggregate_reader
 from tz_ps_conductor.network_without_series_values import NetworkWithoutSeriesValues
+from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.series_csv import WideSeriesCsv
 from tz_ps_conductor.series_patch import (
     SeriesChangeStaging,
@@ -170,13 +172,14 @@ class Project:
         cls,
         warehouse: Warehouse,
         staging_space: SeriesStagingSpace,
-        evaluation_lock: AbstractContextManager[object],
+        parsed_networks: ParsedNetworks | None = None,
     ) -> ProjectFactory:
-        return ProjectFactory(warehouse, staging_space, evaluation_lock)
+        held = ParsedNetworks() if parsed_networks is None else parsed_networks
+        return ProjectFactory(warehouse, staging_space, held)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
-        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_evaluation_lock())
+        return ProjectFactory(get_warehouse(), get_series_staging_space(), get_parsed_networks())
 
     @classmethod
     def create(cls, name: str, description: str = "") -> Project:
@@ -939,11 +942,10 @@ class Project:
         then grouped and reduced over time as ``query`` says. A formula of inputs alone
         answers on any version.
 
-        A request for one number whose formula states its own reduction is worked out in
-        storage, with no cell limit and no lock, where ``tz_ps_expression_sql`` can compile
-        it. A formula of one measure is grouped in storage. Any other is counted before it
-        is read and worked out one at a time. A count of a filter reads no formula, only
-        the filter's keys, and takes no evaluation lock.
+        Storage works every formula out, so no read builds a grid in this process. A
+        request for one number whose formula states its own reduction compiles to one
+        aggregate; every other formula compiles to one row for each group and time step. A
+        count of a filter reads no formula, only the filter's keys.
 
         Raises InvalidFormulaError for a formula the language refuses,
         NetworkNotSolvedError for one reading a result the version does not hold,
@@ -960,7 +962,6 @@ class Project:
             stored,
             values,
             query,
-            self._projects.evaluation_lock,
             lambda plan: self._warehouse.networks.read_expression_aggregate(
                 key, plan, version_id=read_at
             ),
@@ -1038,7 +1039,7 @@ class Project:
             )
             return {held: read[source] for held, source in wanted.items() if source in read}
 
-        values = build_version_values(
+        values = parse_version_values(
             draft.model.serialize_with_series_lengths(),
             read_series,
             lambda query: self.read_run_values(name, query, version_id=record.version.version_id),
@@ -1060,7 +1061,7 @@ class Project:
         record = stored.record
         read_at = record.version.version_id
         return build_version_values(
-            stored.document,
+            self._projects.parsed_networks.read_model(stored),
             lambda selection: self._read_result_series(record, selection),
             lambda query: self.read_run_values(record.key.name, query, version_id=read_at),
             is_solved=record.version.status is NetworkStatus.SUCCEEDED,
@@ -2139,7 +2140,7 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    evaluation_lock: AbstractContextManager[object]
+    parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

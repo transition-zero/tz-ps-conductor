@@ -24,11 +24,7 @@ from tz_ps_models import (
 )
 from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 
-from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
-
-MAX_QUERY_CELLS = 25_000_000
-"""Summed over the references a formula reads, matched components × time steps: one
-full year of hourly values for 2,643 generators passes (decision 3 of #2578)."""
+from tz_ps_conductor.errors import InvalidValueQueryError
 
 _MAX_KEYS = 3
 
@@ -103,14 +99,6 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError("time", "a count reads no time window")
     if query.over_time is not None:
         raise InvalidValueQueryError("over_time", "a count is not reduced over time")
-
-
-def validate_cell_count(count: int) -> None:
-    if count > MAX_QUERY_CELLS:
-        raise QueryTooLargeError(
-            f"the formula reads {count:,} values, more than the {MAX_QUERY_CELLS:,} one query "
-            "may read; narrow it with a selection"
-        )
 
 
 def build_grouped_values(

@@ -16,7 +16,7 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 from tz_ps_models import ComponentKey, ComponentModel, NetworkKey, NetworkModel, ProjectModel
 
 from tz_ps_conductor import Project, SeriesStagingSpace
-from tz_ps_conductor.dependencies import get_evaluation_lock, get_object_store, get_warehouse
+from tz_ps_conductor.dependencies import get_object_store, get_warehouse
 
 pytestmark = pytest.mark.slow
 
@@ -80,7 +80,7 @@ def bounded_project(tmp_path: Path) -> Project:
     staging_space = SeriesStagingSpace(
         get_object_store(), DuckdbLimits(STAGING_LIMIT_BYTES, tmp_path / "duckdb-temp")
     )
-    return Project.build_factory(warehouse, staging_space, get_evaluation_lock()).get(_PROJECT)
+    return Project.build_factory(warehouse, staging_space).get(_PROJECT)
 
 
 def test_a_body_holding_many_times_the_staging_limit_is_written(

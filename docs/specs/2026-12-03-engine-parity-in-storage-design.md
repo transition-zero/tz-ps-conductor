@@ -178,6 +178,37 @@ means, never a fix, and a formula added to the suite carries the answer it shoul
 The capture covers the generated suite as well, because its 300 formulas come from a fixed
 seed and are therefore the same every run.
 
+## 10. The last grid, the lock and the cell limit
+
+One read still built a grid of numbers in this process: a plain measure read by timestep,
+such as `supply(Generator)` grouped by time and carrier. Because it held a component ×
+timestep array in memory, it took a process-wide lock so that one such read ran at a time,
+and it counted its components against a limit of 25 million cells before it read anything.
+
+The carve-out was measured rather than argued. `_find_plain_measure` was forced to answer
+nothing, so every plain measure fell through to the grouped statement, and the 390 value
+query contract tests were run. 380 passed. Each of the 10 failures was a test whose only
+subject was the carve-out itself: the lock, the cell count, or the grid's release. The
+behavioural test that compares a measure against the same measure multiplied by one, over
+four groupings, passed throughout.
+
+**Decided: delete the measure path, the lock and the cell limit.** The grouped statement
+already answers every plain measure, so the second path answered nothing of its own.
+
+What a user sees: a measure grouped by time no longer meets a cell count. The count
+multiplied the matched components by the timesteps, so `supply(Generator)` by time and
+carrier over a network of 26,803 generators and 8,760 timesteps was refused at 234,794,280
+cells, although the answer holds one row for each carrier and timestep. It now compiles to
+one statement. A read too large for storage still fails, through the DuckDB memory cap,
+which answers 422 `query-too-large` as before.
+
+What goes with it: `_find_plain_measure`, `_read_measure_groups` and seven helpers that
+only they reached; `MAX_QUERY_CELLS` and `validate_cell_count`; `get_evaluation_lock` and
+the `ProjectFactory.evaluation_lock` field it fed. No other caller held the lock.
+
+The contract tests that proved a read reached storage proved it by setting the cell limit
+to one cell. With no limit, they record each plan storage answered and assert that one ran.
+
 ## How much parity is left
 
 A measurement, not a judgement. 4,000 formulas were built from the generated conformance
@@ -198,6 +229,28 @@ agreed, to one part in a thousand million.
 The measurement covers the aggregate path alone. The cells a derived value answers are a
 shape the compiler does not build at all, so no formula of that path reaches a statement.
 
+## A chart that fails, which this part does not change
+
+The availability chart asks for `Generator.p_max_pu` averaged by time and carrier. On
+`Demo/elec`, of 26,803 generators and 8,760 timesteps, it answers 422 `query-too-large`
+either way, so the chart draws nothing on `main` and nothing here.
+
+What changed is the refusal, not the outcome. `main` counts the cells first: 26,803 ×
+8,760 is 234,794,280, over the limit of 25,000,000, so it refuses at once and the message
+names that number. Here no count runs, the statement goes to DuckDB, and 7.97 seconds
+later the memory cap stops it with "could not allocate block of size 256.0 KiB (1023.6
+MiB/1.0 GiB used)". So the user waits 8 seconds for a worse message.
+
+**No fix is made here, and the owner has not been asked for one.** Two shapes of fix
+exist, and the choice between them is not this part's to take:
+
+- Raise the DuckDB memory cap for this read, which moves the failure rather than removing
+  it.
+- Make the statement answer the mean by carrier without holding every cell, which is a
+  change to the grouped statement of about 50 to 150 lines.
+
 ## What this part leaves to a later one
 
-- Nothing. The numpy engine is deleted and every formula is worked out in SQL.
+- The availability chart above.
+- Otherwise nothing. The numpy engine is deleted, every formula is worked out in SQL, and
+  no value query builds a grid.

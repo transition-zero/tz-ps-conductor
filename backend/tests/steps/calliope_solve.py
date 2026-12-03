@@ -39,7 +39,6 @@ from tests.steps.calliope_components import (
 )
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import (
-    get_evaluation_lock,
     get_runner,
     get_series_staging_space,
     get_warehouse,
@@ -74,9 +73,7 @@ def _client(context: LifecycleContext) -> Any:
 
 
 def _project() -> Project:
-    return Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).get(PROJECT)
+    return Project.build_factory(get_warehouse(), get_series_staging_space()).get(PROJECT)
 
 
 def _list_held(context: LifecycleContext) -> set[tuple[str, str]]:
@@ -206,9 +203,7 @@ def _(
     _client(lifecycle_context)
     network = Network.load_network_file("calliope", _FIXTURES / f"{fixture}.nc")
     network.name = _NETWORK
-    project = Project.build_factory(
-        get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-    ).create(PROJECT)
+    project = Project.build_factory(get_warehouse(), get_series_staging_space()).create(PROJECT)
     project.save_network(network, title="import")
     calliope_solve_context.fixture = fixture
 

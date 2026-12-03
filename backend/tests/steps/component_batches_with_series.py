@@ -15,7 +15,6 @@ from tests.steps.api_lifecycle import LifecycleContext, _body, _client
 from tests.steps.network_versions import VersionsContext
 from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import (
-    get_evaluation_lock,
     get_series_staging_space,
     get_warehouse,
 )
@@ -124,9 +123,9 @@ class _NetworksMovedOnBeforeASeriesWrite:
         return getattr(self._networks, name)
 
     def write_series(self, *args: Any, **kwargs: Any) -> Any:
-        holder = Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-        ).get(self._project)
+        holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(
+            self._project
+        )
         held = holder.get_network(self._network)
         held.remove_component("Generator", self._gone)
         holder.save_network(held, title="another writer")
@@ -162,9 +161,9 @@ class _NetworksMovedOnAsASeriesChangeStarts:
     def get_record(self, *args: Any, **kwargs: Any) -> Any:
         if self._has_read_the_network and not self._has_moved_on:
             self._has_moved_on = True
-            holder = Project.build_factory(
-                get_warehouse(), get_series_staging_space(), get_evaluation_lock()
-            ).get(self._project)
+            holder = Project.build_factory(get_warehouse(), get_series_staging_space()).get(
+                self._project
+            )
             held = holder.get_network(self._network)
             held.remove_component("Generator", self._gone)
             holder.save_network(held, title="another writer")
