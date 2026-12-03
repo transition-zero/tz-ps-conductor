@@ -33,6 +33,7 @@ export interface DataGridMenuItem {
 // The grid's own items, each present only where the grid has the write behind it.
 export interface DataGridOwnMenuItems {
 	copy: DataGridMenuItem;
+	copyWithHeaders: DataGridMenuItem;
 	paste?: DataGridMenuItem;
 	clear?: DataGridMenuItem;
 	fillDown?: DataGridMenuItem;
@@ -71,6 +72,7 @@ export function RangeMenu({
 	press,
 	pasteTarget,
 	onCopy,
+	onCopyWithHeaders,
 	onPaste,
 	onClear,
 	onFillDown,
@@ -83,6 +85,7 @@ export function RangeMenu({
 	press: (event: Event) => boolean;
 	pasteTarget: () => PasteTarget | undefined;
 	onCopy: () => void;
+	onCopyWithHeaders: () => void;
 }) {
 	const { t } = useLingui();
 	const container = useContext(PopupContainer);
@@ -130,6 +133,12 @@ export function RangeMenu({
 			disabled: held === undefined,
 			onSelect: onCopy,
 		},
+		copyWithHeaders: {
+			label: t`Copy with headers`,
+			shortcut: MAC ? "⇧⌘C" : "Ctrl+Shift+C",
+			disabled: held === undefined,
+			onSelect: onCopyWithHeaders,
+		},
 		...(actions.onPaste !== undefined && {
 			paste: {
 				label: t`Paste`,
@@ -173,9 +182,13 @@ export function RangeMenu({
 		actions.layout !== undefined
 			? actions.layout(own, held?.writes)
 			: [
-					[own.copy, own.paste, own.clear, own.fillDown].filter(
-						(item) => item !== undefined,
-					),
+					[
+						own.copy,
+						own.copyWithHeaders,
+						own.paste,
+						own.clear,
+						own.fillDown,
+					].filter((item) => item !== undefined),
 					...(held?.writes === undefined || actions.groups === undefined
 						? []
 						: actions.groups(held.writes)),

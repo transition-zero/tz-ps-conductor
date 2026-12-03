@@ -21,7 +21,7 @@ from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import update_check
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
 
-_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-composer/releases/tag"
+_REPOSITORY_PAGE = "https://github.com/transition-zero/tz-ps-conductor/releases/tag"
 
 
 def _releases(tags: str) -> list[dict[str, Any]]:

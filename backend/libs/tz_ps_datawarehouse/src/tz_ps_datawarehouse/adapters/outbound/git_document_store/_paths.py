@@ -153,12 +153,15 @@ def build_workflow_code_path(root: Path, project: str, name: str) -> Path:
     return build_workflow_directory(root, project, name) / WORKFLOW_CODE_FILE
 
 
+def build_workflow_code_directory(root: Path, project: str, name: str) -> Path:
+    """Where each version's module sits. See ``build_workflow_version_code_path``."""
+    return build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY
+
+
 def build_workflow_version_code_path(root: Path, project: str, name: str, code_hash: str) -> Path:
     """One version's module, named by the hash of its own text, so two versions holding
     equal text name one file and a restore writes none."""
-    return (
-        build_workflow_directory(root, project, name) / WORKFLOW_CODE_DIRECTORY / f"{code_hash}.py"
-    )
+    return build_workflow_code_directory(root, project, name) / f"{code_hash}.py"
 
 
 def build_workflow_code_entry_name(code_hash: str) -> str:
@@ -184,6 +187,14 @@ def list_workflow_record_paths(root: Path, project: str | None = None) -> list[P
         for directory in directories
         for record in sorted((directory / WORKFLOWS_DIRECTORY).glob(f"*/{WORKFLOW_FILE}"))
     ]
+
+
+def parse_workflow_segments(record: Path) -> tuple[str, str]:
+    """The project segment and the name segment out of a stored workflow's record path,
+    in the encoded form a git ref carries, so a caller with the path alone needs no
+    document."""
+    directory = record.parent
+    return directory.parent.parent.name, directory.name
 
 
 def build_project_directory_from_segment(root: Path, segment: str) -> Path:
@@ -293,6 +304,27 @@ def discard_series_except(record: Path, keep: str | None) -> None:
     for directory in list_series_directories(record):
         if directory.name != keep:
             rmtree(directory, ignore_errors=True)
+
+
+AGGREGATES_SUFFIX = "-aggregates.parquet"
+
+
+def build_aggregates_path(record: Path, series_name: str) -> Path:
+    """Where a record's stored aggregates sit: one file named after the partitions
+    directory it answers for, so a save that writes a fresh directory writes a fresh file
+    and the two cannot disagree (#2801, decision 32)."""
+    return build_series_directory(record, series_name).with_name(
+        f"{series_name}{AGGREGATES_SUFFIX}"
+    )
+
+
+def discard_aggregates_except(record: Path, keep: str | None) -> None:
+    """Every stored aggregates file beside ``record`` that its document no longer names,
+    as ``discard_series_except`` removes the partitions."""
+    kept = None if keep is None else f"{keep}{AGGREGATES_SUFFIX}"
+    for held in record.parent.glob(f"{SERIES_DIRECTORY}*{AGGREGATES_SUFFIX}"):
+        if held.name != kept:
+            held.unlink(missing_ok=True)
 
 
 RUN_VALUES_PREFIX = "run_values"

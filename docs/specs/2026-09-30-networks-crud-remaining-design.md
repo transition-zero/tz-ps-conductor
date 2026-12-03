@@ -1,6 +1,6 @@
 # Networks CRUD: The Remaining Part
 
-2026-09-30 · James Dunkerley
+2026-09-30 · `@jdunkerley`
 
 This design was approved on epic #326, and this file is now its source.
 

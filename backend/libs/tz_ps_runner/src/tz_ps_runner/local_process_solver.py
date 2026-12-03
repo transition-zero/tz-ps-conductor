@@ -123,6 +123,11 @@ class LocalProcessSolver(Solver, SolveOptionsBuilder, MeasuresWriter):
         self._solver = solver
         self._settings = settings
 
+    @property
+    def measures_revision(self) -> str:
+        """Empty for a wrapped solver that cannot work out measures."""
+        return self._solver.measures_revision if isinstance(self._solver, MeasuresWriter) else ""
+
     def is_provisioned(self) -> bool:
         return self._solver.is_provisioned()
 

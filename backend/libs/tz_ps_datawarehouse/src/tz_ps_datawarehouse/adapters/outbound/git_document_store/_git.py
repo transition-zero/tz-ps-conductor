@@ -36,7 +36,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, NamedTuple, NoReturn
+from tempfile import TemporaryFile
+from typing import IO, Any, NamedTuple, NoReturn
 
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -61,6 +62,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
     parse_stored_network,
 )
+from tz_ps_datawarehouse.adapters.outbound._series_files import build_document_group_plan
 from tz_ps_datawarehouse.adapters.outbound._stored_project import StoredProject
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_run_values_path,
@@ -71,6 +73,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     parse_network_segments,
     parse_project_segment,
     record_lock,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    write_stored_aggregates,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import (
     PARSED_DOCUMENT_CACHE_BYTES,
@@ -92,6 +97,10 @@ ATTEMPT_REFS_PREFIX = f"{REF_ROOT}/attempts/"
 RUN_VALUES_REFS_PREFIX = f"{REF_ROOT}/run-values/"
 """Where a version's run values live once added after its commit, keyed by the commit, so
 the version keeps its id. A ref there wins over the commit's own run values file."""
+FIGURES_REFS_PREFIX = f"{REF_ROOT}/figures/"
+"""A version's figures added after its commit (#2801): a blob of the JSON object whose
+keys are metadata keys. A commit is written once, so a figure the write could not work
+out arrives here."""
 
 
 _VERSION_NUMBER_TRAILER = "Version-Number"
@@ -569,6 +578,11 @@ def list_paths_under(root: Path, commit_sha: str, directory: str) -> list[str]:
 SERIES_DIRECTORY = "series"
 """Where a version's parquet partitions sit inside its commit tree."""
 
+AGGREGATES_FILE = "series-aggregates.parquet"
+"""Each aggregate of each series the version's partitions hold, worked out by the write
+that wrote them (#2801, decision 32). A commit that writes no such file is read from its
+partitions, so a version an earlier release wrote still answers."""
+
 
 def write_network_tree(
     root: Path,
@@ -579,10 +593,17 @@ def write_network_tree(
     kept_timesteps: tuple[int, ...] | None = None,
     sources: Mapping[SeriesIdentity, SeriesIdentity] | None = None,
     run_values: Path | None = None,
+    aggregates: Path | None = None,
+    carried_files: Mapping[str, str] | None = None,
 ) -> str:
     """A version's document and every partition it names, as one tree, with its run
     values file when it has one. The partitions are written to ``dataset`` and left there
-    for the caller.
+    for the caller, and the aggregates of those partitions to ``aggregates``.
+
+    ``carried_files`` names the parent's partition files this version keeps, each by its
+    blob sha, under its path below ``SERIES_DIRECTORY``. The caller has narrowed
+    ``version_to_write`` to the series the other files hold, so the two sets together are
+    every file the document names.
 
     Each partition is a blob git reads off a file, so no partition's bytes are ever
     held in this process.
@@ -601,18 +622,45 @@ def write_network_tree(
             kept_timesteps,
             sources,
         ),
+        build_document_group_plan(version_to_write.document),
     )
     partitions = dataset.list_files()
     entries = {
         f"{name_segment}.json": write_object(root, _serialize_document(version_to_write.document))
     }
+    entries.update(
+        {f"{SERIES_DIRECTORY}/{name}": blob_sha for name, blob_sha in (carried_files or {}).items()}
+    )
     names = [f"{SERIES_DIRECTORY}/{dataset.build_relative_name(file)}" for file in partitions]
+    _validate_no_written_file_is_carried(names, carried_files or {})
     files = list(partitions)
     if run_values is not None:
         names.append(RUN_VALUES_FILE)
         files.append(run_values)
+    if aggregates is not None and write_stored_aggregates(dataset, aggregates, dataset.limits):
+        names.append(AGGREGATES_FILE)
+        files.append(aggregates)
     entries.update(zip(names, write_objects_from_files(root, files), strict=True))
     return write_tree(root, entries)
+
+
+def _validate_no_written_file_is_carried(
+    names: list[str], carried_files: Mapping[str, str]
+) -> None:
+    """A written file of a carried name would replace the carried entry, and the version
+    would hold the written rows alone where the document names both. The save fails here
+    rather than committing a version that is short of numbers."""
+    carried = {f"{SERIES_DIRECTORY}/{name}" for name in carried_files}
+    clashing = sorted(carried.intersection(names))
+    if clashing:
+        raise_logged(
+            logger,
+            GitCommandError(
+                ["write-tree"],
+                1,
+                f"{len(clashing)} carried files were written again: {clashing[0]}",
+            ),
+        )
 
 
 def write_network_tree_over_partitions(
@@ -636,6 +684,12 @@ def write_network_tree_over_partitions(
         held = find_run_values_sha(root, partitions_from)
         if held is not None:
             entries[RUN_VALUES_FILE] = held
+    # The partitions are this commit's, so their aggregates are too. A row for a series
+    # this document no longer names is never read, because a read asks by the series the
+    # document holds.
+    aggregates = find_aggregates_sha(root, partitions_from)
+    if aggregates is not None:
+        entries[AGGREGATES_FILE] = aggregates
     return write_tree(root, entries)
 
 
@@ -992,7 +1046,11 @@ def load_network_from_commit(
     reads: CachedReads, name_segment: str, commit_sha: str, limits: DuckdbLimits
 ) -> NetworkModel:
     """The segments in a ref are one-way, so names come from the stored network."""
-    document = json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json"))
+    document = read_document_with_added_figures(
+        reads.root,
+        commit_sha,
+        json.loads(reads.read_blob_at_path(commit_sha, f"{name_segment}.json")),
+    )
     if not holds_a_partition(document):
         return parse_stored_network(document, {})
     with tempfile.TemporaryDirectory() as scratch:
@@ -1006,6 +1064,7 @@ def extract_series(
     scratch: Path,
     limits: DuckdbLimits,
     wanted: Collection[tuple[str, str]] | None = None,
+    files: Collection[str] | None = None,
 ) -> StoredSeries:
     """Whatever this commit holds under the series directory, as files.
 
@@ -1015,15 +1074,116 @@ def extract_series(
     ``wanted`` holds the ``(component_type, attribute)`` pairs to extract, which is how a
     caller avoids paying for the parent's output partitions when it has already dropped
     them. A pair the caller supplies but the commit does not hold costs nothing, so a
-    superset is safe and a subset is not.
+    superset is safe and a subset is not. ``files`` narrows further, to named files below
+    the series directory, and the same rule holds for it.
     """
     dataset = StoredSeries(scratch / SERIES_DIRECTORY, limits)
+    destinations = {}
     for path in list_paths_under(root, commit_sha, SERIES_DIRECTORY):
         relative = path[len(SERIES_DIRECTORY) + 1 :]
         if wanted is not None and parse_partition_pair(relative) not in wanted:
             continue
-        extract_blob(root, commit_sha, path, dataset.build_path(relative))
+        if files is not None and relative not in files:
+            continue
+        destinations[path] = dataset.build_path(relative)
+    extract_blobs(root, commit_sha, destinations)
     return dataset
+
+
+def extract_blobs(root: Path, commit_sha: str, destinations: Mapping[str, Path]) -> None:
+    """Every named entry of the commit, written to its destination by one git process.
+
+    One process for them all, not one for every entry: starting git costs about 14 ms
+    (#2625), and a split partition would pay that once for each of its files. The bytes
+    go straight from the pipe to the file, so no blob is held in this process.
+    """
+    if not destinations:
+        return
+    for destination in destinations.values():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+    names = list(destinations)
+    listing = "".join(f"{commit_sha}:{name}\n" for name in names)
+    command = _build_git_command(["cat-file", "--batch"])
+    logger.debug("running git cat-file --batch for %d entries (cwd=%s)", len(names), root)
+    # A file for stderr, not a pipe: nothing drains it until the last blob is read, and a
+    # git that traces would fill a pipe and stop before it answered.
+    with TemporaryFile() as errors:
+        try:
+            with subprocess.Popen(
+                command, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=errors
+            ) as process:
+                assert process.stdin is not None and process.stdout is not None
+                writer = threading.Thread(
+                    target=_write_batch_request, args=(process.stdin, listing.encode("utf-8"))
+                )
+                writer.start()
+                try:
+                    for name in names:
+                        _read_batch_blob(process.stdout, name, destinations[name])
+                except BaseException:
+                    # The writer blocks on a stdin git has stopped reading, because nothing
+                    # drains stdout any more. Killing git closes both pipes and frees it.
+                    process.kill()
+                    raise
+                finally:
+                    writer.join()
+        except GitCommandError as failure:
+            raise_logged(
+                logger,
+                GitCommandError(
+                    failure.command, failure.returncode, _add_git_errors(failure.stderr, errors)
+                ),
+            )
+        # Read once the process block has waited: git writes its last word as it stops.
+        errors.seek(0)
+        _raise_when_git_failed(["cat-file", "--batch"], process.returncode, errors.read())
+
+
+def _add_git_errors(message: str, errors: IO[bytes]) -> str:
+    """What git wrote to stderr, which the kill above would otherwise discard."""
+    errors.seek(0)
+    written = errors.read().decode("utf-8", errors="replace").strip()
+    return f"{message}: {written}" if written else message
+
+
+def _write_batch_request(stdin: IO[bytes], request: bytes) -> None:
+    """On its own thread, because git writes the first blob before it has read the last
+    request line, and a pipe that fills would then deadlock."""
+    try:
+        stdin.write(request)
+        stdin.flush()
+    except BrokenPipeError:
+        pass
+    finally:
+        stdin.close()
+
+
+_BATCH_CHUNK_BYTES = 1024 * 1024
+
+
+def _read_batch_blob(stdout: IO[bytes], name: str, destination: Path) -> None:
+    header = stdout.readline().decode("utf-8", errors="replace").strip()
+    parts = header.split(" ")
+    if len(parts) != 3 or parts[1] != "blob":
+        raise_logged(
+            logger, GitCommandError(["cat-file", "--batch"], 1, f"{name} answered {header!r}")
+        )
+    remaining = int(parts[2])
+    with destination.open("wb") as sink:
+        while remaining:
+            block = stdout.read(min(remaining, _BATCH_CHUNK_BYTES))
+            if not block:
+                raise_logged(
+                    logger,
+                    GitCommandError(["cat-file", "--batch"], 1, f"{name} ended short"),
+                )
+            sink.write(block)
+            remaining -= len(block)
+    if stdout.read(1) != b"\n":
+        raise_logged(
+            logger,
+            GitCommandError(["cat-file", "--batch"], 1, f"{name} did not end with a newline"),
+        )
 
 
 def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
@@ -1037,8 +1197,86 @@ def find_run_values(root: Path, commit_sha: str, scratch: Path) -> Path | None:
     return destination
 
 
+def find_aggregates_sha(root: Path, commit_sha: str) -> str | None:
+    return next(
+        (
+            entry.sha
+            for entry in list_tree_entries(root, commit_sha)
+            if entry.kind == "blob" and entry.name == AGGREGATES_FILE
+        ),
+        None,
+    )
+
+
+def find_aggregates(root: Path, commit_sha: str, scratch: Path) -> Path | None:
+    """The version's stored aggregates, extracted into ``scratch``, or None where the
+    version holds none."""
+    blob_sha = find_aggregates_sha(root, commit_sha)
+    if blob_sha is None:
+        return None
+    destination = scratch / AGGREGATES_FILE
+    write_git_output(["cat-file", "-p", blob_sha], cwd=root, destination=destination)
+    return destination
+
+
 def build_run_values_ref(commit_sha: str) -> str:
     return f"{RUN_VALUES_REFS_PREFIX}{commit_sha}"
+
+
+def build_figures_ref(commit_sha: str) -> str:
+    return f"{FIGURES_REFS_PREFIX}{commit_sha}"
+
+
+def write_figures_ref(root: Path, commit_sha: str, figures: bytes, *, expected: str) -> None:
+    """Points the version's figures ref at ``figures``' bytes. Raises GitCommandError when
+    the ref no longer holds ``expected``, which the caller read before it built them."""
+    blob_sha = write_object(root, figures)
+    update_refs(root, [RefUpdate(build_figures_ref(commit_sha), blob_sha, expected)])
+
+
+def find_figures_ref_sha(root: Path, commit_sha: str) -> str:
+    """The blob the version's figures ref holds, or ``UNBORN`` where it holds none."""
+    return find_ref_sha(root, build_figures_ref(commit_sha)) or UNBORN
+
+
+def read_added_figures(root: Path, commit_sha: str) -> dict[str, str]:
+    """Each figure added to the version after its commit, by metadata key. Empty where it
+    holds none, or where the blob is not the object this writes."""
+    sha = find_ref_sha(root, build_figures_ref(commit_sha))
+    if sha is None:
+        return {}
+    try:
+        held = json.loads(read_blob(root, sha))
+    except (GitCommandError, ValueError):
+        logger.warning("the figures of commit %s cannot be read, so the version holds none", sha)
+        return {}
+    if not isinstance(held, dict):
+        return {}
+    return {str(key): str(value) for key, value in held.items()}
+
+
+def read_document_with_added_figures(
+    root: Path, commit_sha: str, document: dict[str, Any]
+) -> dict[str, Any]:
+    """``document`` with the figures added to the version after its commit in its
+    metadata. Every read of a version's document goes through here, so a figure the
+    filling job worked out reads as the version's own (#2801)."""
+    added = read_added_figures(root, commit_sha)
+    if not added:
+        return document
+    return {**document, "metadata": {**(document.get("metadata") or {}), **added}}
+
+
+def list_figures_refs_naming(
+    refs: Iterable[tuple[str, str]], commit_shas: set[str]
+) -> list[tuple[str, str]]:
+    """As ``list_run_values_refs_naming``, for the figures added to one of ``commit_shas``."""
+    return [
+        (ref, sha)
+        for ref, sha in refs
+        if ref.startswith(FIGURES_REFS_PREFIX)
+        and ref.removeprefix(FIGURES_REFS_PREFIX) in commit_shas
+    ]
 
 
 def list_run_values_refs_naming(
@@ -1312,12 +1550,6 @@ def read_stored_project(reads: CachedReads, segment: str, commit_sha: str) -> St
         ),
         created_at=reads.read_root_commit_date(commit_sha),
         updated_at=reads.read_commit_metadata(commit_sha).created_at,
-    )
-
-
-def extract_blob(root: Path, commit_sha: str, entry_name: str, destination: Path) -> None:
-    write_git_output(
-        ["cat-file", "-p", f"{commit_sha}:{entry_name}"], cwd=root, destination=destination
     )
 
 
@@ -1749,7 +1981,8 @@ def _list_refs_a_recreated_network_replaces(
     shas = {sha for _, sha in versions}
     attempts = [(ref, sha) for ref, sha in list_refs(root, ATTEMPT_REFS_PREFIX) if sha in shas]
     added = list_run_values_refs_naming(list_refs(root, RUN_VALUES_REFS_PREFIX), shas)
-    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added]]
+    figures = list_figures_refs_naming(list_refs(root, FIGURES_REFS_PREFIX), shas)
+    return [RefUpdate(ref, UNBORN, sha) for ref, sha in [*versions, *attempts, *added, *figures]]
 
 
 def _is_network_at_git_tip(

@@ -62,6 +62,12 @@ def build_module_text(graph: WorkflowGraph, file_name: str) -> str:
     return _build_text(graph, file_name, build_written_call)
 
 
+def build_stored_module_text(graph: WorkflowGraph) -> str:
+    """The text a run writes and a stored version holds, so the two hash alike. The file
+    name is part of the generated header, so one caller cannot choose another one."""
+    return build_module_text(graph, f"{build_python_name(graph.name)}.py")
+
+
 def build_module_text_with_calls_as_given(graph: WorkflowGraph, file_name: str) -> str:
     """The text the generator wrote before #1996, which only the reader of a module stored
     then needs."""

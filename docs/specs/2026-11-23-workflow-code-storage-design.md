@@ -54,14 +54,19 @@ disk, which a person can open, and a real line diff in `git log -p` of the GIT w
 
 ### 3. The delete rule is per backend
 
-The file-backed adapters delete a version's code with the workflow directory. PostgreSQL
-keeps its objects, under the rule of #956, decision 11. The warehouse has no delete of one
-workflow. The call that reaches a version's code is the project cascade delete, which
-decision 12 of the design this one extends settles.
+The file-backed adapters delete a version's code with its document. PostgreSQL keeps its
+objects, under the rule of #956, decision 11, which `WorkflowWarehouse.delete` now states
+per backend. No route reaches that delete: a project's cascade delete is its one caller,
+which decision 12 of the design this one extends settles.
 
-A file-backed adapter can delete the code safely because the directory holds the code of
-that workflow alone. A PostgreSQL object is content addressed and shared: the same object
-can be the code of a finished run, which must stay readable after its workflow is gone.
+A file-backed adapter can delete the code safely because the workflow's directory holds
+the code of that workflow alone. A PostgreSQL object is content addressed and shared: the
+same object can be the code of a finished run, which must stay readable after its workflow
+is gone.
+
+The directory itself and its lock file stay, because a caller holds that lock across the
+delete. A move copies the code to the new key before it writes the document there, so the
+delete of the old document takes only code that the new one no longer needs.
 
 ## The layout
 
@@ -103,9 +108,9 @@ the order must leave no readable document naming code that is absent.
   document on disk, which `GitJsonWorkflowWarehouse._write_document` already explains: a
   git write that fails must leave the document as it was. **The document write is the
   hook that commits**, so every call that writes a document commits, a project
-  rename included. The commit builds its tree from the parent commit's blobs and the files
-  on disk that it lacks, so a save writes one new blob and a first commit under a new name
-  reads every module the document names.
+  rename and a workflow rename included. The commit builds its tree from the parent
+  commit's blobs and the files on disk that it lacks, so a save writes one new blob and a
+  first commit under a new name reads every module the document names.
 - PostgreSQL: the adapter writes the object, then inserts the version row.
 
 A restore writes no new file in `code/`, because it names a hash that is already there. It
@@ -163,8 +168,9 @@ helpers instead of its own.
    work.
 2. #1998. `WarehouseDependencies`, the three backends, `factories.py`, the dependency
    wiring, and the PostgreSQL adapter.
-3. #1999. The project cascade delete removes a workflow's code with its directory on the
-   file-backed adapters, and a rename moves it.
+3. #1999. A delete removes a workflow's code with its document on the file-backed
+   adapters, and both moves, of one workflow and of its project, copy the code to the new
+   key first.
 4. #2000. `ProjectWorkflows` passes the text and drops its `object_store` field.
 
 ## What this leaves to a later part

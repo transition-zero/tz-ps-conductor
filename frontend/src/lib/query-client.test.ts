@@ -1,10 +1,12 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { ApiError } from "@tz-ps-conductor/sdk/client";
 import { expect, test } from "vitest";
+import { waitFor } from "@/test/render";
 import {
 	createQueryClient,
 	invalidatePath,
 	removeListItems,
+	resetPath,
 } from "./query-client";
 
 const retry = createQueryClient().getDefaultOptions().queries?.retry as (
@@ -79,4 +81,27 @@ test("an item leaves every cached page of its list, and only those pages lose on
 	);
 	expect(queryClient.getQueryData(["/projects", "all"])).toEqual({ items: [] });
 	expect(queryClient.getQueryData(["/projects/p1"])).toEqual({ name: "p1" });
+});
+
+test("a reset reads again a mounted read that never goes stale", async () => {
+	// Arrange
+	const queryClient = createQueryClient();
+	let served = "deleted network's";
+	const observer = new QueryObserver(queryClient, {
+		queryKey: ["/projects/gb/networks/x/values:query", "1"],
+		queryFn: async () => served,
+		staleTime: "static",
+	});
+	const unsubscribe = observer.subscribe(() => {});
+	await waitFor(() =>
+		expect(observer.getCurrentResult().data).toBe("deleted network's"),
+	);
+	served = "new network's";
+
+	// Act
+	await resetPath(queryClient, "/projects/gb/networks/x");
+
+	// Assert
+	expect(observer.getCurrentResult().data).toBe("new network's");
+	unsubscribe();
 });

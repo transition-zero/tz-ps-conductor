@@ -1,5 +1,5 @@
 const quoted = (cell: string) =>
-	/[\t\n\r"]/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
+	/[\t\n\r]|^"/.test(cell) ? `"${cell.replaceAll('"', '""')}"` : cell;
 
 /**
  * Writes rows as tab-separated text. A last row of one empty cell ends with a line

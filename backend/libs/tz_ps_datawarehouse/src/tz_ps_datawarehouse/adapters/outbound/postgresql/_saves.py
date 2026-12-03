@@ -3,6 +3,7 @@ guard on the current version."""
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -10,7 +11,15 @@ from typing import Any, NamedTuple, Protocol
 
 from sqlalchemy import Row, Table, insert, update
 from sqlalchemy.ext.asyncio import AsyncConnection
-from tz_ps_models import AuthoringStep, ComponentKey, CopiedFrom, NetworkStatus, VersionId
+from tz_ps_expressions import build_figure_metadata
+from tz_ps_models import (
+    AuthoringStep,
+    ComponentKey,
+    CopiedFrom,
+    NetworkKey,
+    NetworkStatus,
+    VersionId,
+)
 
 from tz_ps_datawarehouse.adapters.outbound.postgresql._array_series import (
     IncomingSeries,
@@ -22,6 +31,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._lineage import (
     COMPONENTS,
     Lineage,
     VersionAt,
+    build_child_lineage,
     build_rows_in_version_query,
     build_value_keys_in_version_query,
     build_values_in_version_without_series_query,
@@ -39,6 +49,7 @@ from tz_ps_datawarehouse.adapters.outbound.postgresql._values import (
     IncomingComponentsAndValues,
     StoredValue,
     ValueKey,
+    build_document_without_series,
     is_output,
     parse_stored_value,
     serialize_stored_value,
@@ -223,7 +234,11 @@ def build_change(
 
 
 async def create_version(
-    connection: AsyncConnection, parent: VersionAt, fields: VersionFields, change: Change
+    connection: AsyncConnection,
+    key: NetworkKey,
+    parent: VersionAt,
+    fields: VersionFields,
+    change: Change,
 ) -> Row[Any]:
     network_id = parent.row.network_id
     number = await _update_last_version_number(connection, network_id)
@@ -240,7 +255,48 @@ async def create_version(
     )
     row = (await connection.execute(statement)).one()
     await write_change(connection, network_id, number, fields.framework_name, change)
-    return row
+    return await write_figures(connection, key, parent, row)
+
+
+def _build_figures_of_version(
+    key: NetworkKey, row: Row[Any], components: Sequence[Row[Any]], values: Sequence[Row[Any]]
+) -> dict[str, str]:
+    return build_figure_metadata(
+        build_document_without_series(key, row, components, values),
+        read_series=None,
+        read_run_values=None,
+        fills_results=row.status == NetworkStatus.SUCCEEDED.value,
+    )
+
+
+async def write_figures(
+    connection: AsyncConnection, key: NetworkKey, parent: VersionAt, row: Row[Any]
+) -> Row[Any]:
+    """``row`` again, with each figure its own document answers in its metadata (#2801).
+
+    The rows this save wrote are the version's document, so the figures are worked out
+    after the write and inside its transaction. A figure that reads a series or a measure
+    is stored as not worked out, for the filling job: this warehouse keeps no run values,
+    and reading a series back here would read every number the save has just written.
+    """
+    lineage = build_child_lineage(parent.lineage, row)
+    components = (await connection.execute(build_rows_in_version_query(COMPONENTS, lineage))).all()
+    values = (await connection.execute(build_values_in_version_without_series_query(lineage))).all()
+    # Off the loop, as every other parse in this adapter is: the engine runs over every
+    # component of the version, inside the save's open transaction.
+    figures = await asyncio.to_thread(_build_figures_of_version, key, row, components, values)
+    if not figures:
+        return row
+    statement = (
+        update(VERSION)
+        .where(
+            VERSION.c.network_id == row.network_id,
+            VERSION.c.version_number == row.version_number,
+        )
+        .values(metadata={**row.metadata, **figures})
+        .returning(*VERSION.c)
+    )
+    return (await connection.execute(statement)).one()
 
 
 def serialize_version_fields(fields: VersionFields) -> dict[str, Any]:

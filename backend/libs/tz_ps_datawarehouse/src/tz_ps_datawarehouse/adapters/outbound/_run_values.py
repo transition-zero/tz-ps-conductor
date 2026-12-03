@@ -4,6 +4,8 @@ warehouses keep beside the version's series and copy across without reading."""
 from __future__ import annotations
 
 import json
+import logging
+import math
 import shutil
 from collections.abc import Iterable, Mapping
 from pathlib import Path
@@ -25,9 +27,11 @@ from tz_ps_models import (
 )
 from tz_ps_ports import ObjectNotFoundError, StoredObject
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     import duckdb
@@ -164,8 +168,9 @@ def _copy_with_metadata(
 ) -> None:
     """A measure computed is no longer failed, so its failure is dropped."""
     columns = ", ".join(RUN_VALUES_COLUMNS)
+    # "application_version" names the retry key, so the entries already stored still read.
     failed = {
-        measure: {"reason": failure.reason, "application_version": failure.application_version}
+        measure: {"reason": failure.reason, "application_version": failure.retry_key}
         for measure, failure in sorted(failures.items())
         if measure not in computed
     }
@@ -216,6 +221,27 @@ def _read_failures(connection: duckdb.DuckDBPyConnection, path: Path) -> dict[st
     }
 
 
+def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset[str] | None:
+    """Each measure the file records as computed, including one that yielded no rows. A
+    measure outside this set read nothing, so a figure over it is not worked out rather
+    than a number summed from no cells.
+
+    None where the footer could not be read at all, which says nothing about any measure.
+    An empty set says the file was read and names no computed measure.
+    """
+    if path is None or not path.is_file():
+        return frozenset()
+    try:
+        with _open_connection(limits) as connection:
+            return frozenset(_read_computed_measures(connection, path))
+    except Exception:
+        # The caller works a figure out from this, and a figure never fails a write. The
+        # read of the values themselves fails the same way, which stores the figure as
+        # fillable, so the filling job answers it once the file can be read.
+        logger.warning("the run values at %s could not be read", path, exc_info=True)
+        return None
+
+
 def read_run_value_table(
     path: Path | None, document: Mapping[str, Any], query: RunValuesQuery, limits: DuckdbLimits
 ) -> RunValueTable:
@@ -244,7 +270,7 @@ def _read_groups(
         RunValueGroup(
             name=str(row[0]),
             group=tuple(None if value is None else str(value) for value in row[1:-2]),
-            total=float(row[-2]),
+            total=math.nan if row[-2] is None else float(row[-2]),
             values=None
             if row[-1] is None
             else tuple(None if value is None else float(value) for value in row[-1]),
@@ -319,7 +345,8 @@ def _build_group_query(
     source: str, query: RunValuesQuery, columns: Mapping[str, str], timestep_count: int
 ) -> tuple[str, list[Any]]:
     """Each component's rows are summed into its group per timestep, then each group's
-    timesteps are gathered in order beside its total. A group that varies over time
+    timesteps are gathered in order beside its total. A group with no total row holds a
+    NaN, which every reader of one takes as a gap. A group that varies over time
     holds every timestep of the axis, with NULL where none of its components holds a row,
     so each value stays in its timestep's place."""
     grouped = [columns[key] for key in query.group_by]

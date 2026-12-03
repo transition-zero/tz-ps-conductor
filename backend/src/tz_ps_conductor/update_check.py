@@ -18,7 +18,7 @@ from tz_ps_conductor.release import Release, ReleaseChannel
 
 logger = logging.getLogger(__name__)
 
-REPOSITORY = "transition-zero/tz-ps-composer"
+REPOSITORY = "transition-zero/tz-ps-conductor"
 RELEASES_URL = f"https://api.github.com/repos/{REPOSITORY}/releases?per_page=100"
 CHECK_RELEASES_ENV_VAR = "TZ_PS_CONDUCTOR_CHECK_RELEASES"
 
