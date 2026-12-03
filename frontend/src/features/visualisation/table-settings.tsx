@@ -50,7 +50,7 @@ import { Switch } from "@/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 
 // A table reads at most this many formulas in its one request.
-const MOST_COLUMNS = 6;
+const MOST_COLUMNS = 24;
 const FORMULA = "ƒ";
 // The Sort by choice for the rows' names, beside the formula columns' indices.
 const ROWS = "rows";

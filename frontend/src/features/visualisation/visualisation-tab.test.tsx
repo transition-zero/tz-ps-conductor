@@ -5009,14 +5009,14 @@ test("Add column opens a checklist of the type's values: each value ticked goes 
 	serve([TABLE]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await tableEditor();
-	expect(within(panel).getByText("3 of 6")).toBeVisible();
+	expect(within(panel).getByText("3 of 24")).toBeVisible();
 
 	// Act
 	const list = await columnChecklist(panel);
 	expect(
 		within(list).getByRole("checkbox", { name: /^Show p_nom / }),
 	).toBeChecked();
-	expect(within(list).getByText("3 of 6")).toBeVisible();
+	expect(within(list).getByText("3 of 24")).toBeVisible();
 	expect(
 		within(list).getByRole("button", { name: /Write a formula/ }),
 	).toBeVisible();
@@ -5055,7 +5055,7 @@ test("Add column opens a checklist of the type's values: each value ticked goes 
 	});
 });
 
-test("a table holding six columns can take no seventh, and its columns can still be unticked", async () => {
+test("a table holding 24 columns can take no more, and its columns can still be unticked", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([
@@ -5063,15 +5063,17 @@ test("a table holding six columns can take no seventh, and its columns can still
 			...TABLE,
 			columns: [
 				...TABLE.columns,
-				attribute("Generator.capital_cost"),
-				attribute("Generator.efficiency"),
-				attribute("Generator.p_max_pu"),
+				...Array.from({ length: 21 }, (_, at) => ({
+					...RATIO,
+					id: `formula:ratio ${at}`,
+					name: `Ratio ${at}`,
+				})),
 			],
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
-		within(await card("p_nom and 5 more by carrier")).getByRole("button", {
+		within(await card("p_nom and 23 more by carrier")).getByRole("button", {
 			name: /^Customise/,
 		}),
 	);
@@ -5081,7 +5083,7 @@ test("a table holding six columns can take no seventh, and its columns can still
 	const list = await columnChecklist(panel);
 
 	// Assert
-	expect(within(panel).getByText("6 of 6")).toBeVisible();
+	expect(within(panel).getByText("24 of 24")).toBeVisible();
 	const boxes = within(list).getAllByRole("checkbox");
 	expect(boxes.filter((box) => !box.matches("[data-checked]"))).not.toEqual([]);
 	for (const box of boxes)
