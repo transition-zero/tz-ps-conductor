@@ -76,7 +76,7 @@ Run everything through `uv` / `make` — do not invoke a bare `python`/`pytest`.
 | `make release-manifest` | Regenerate `release/pyproject.toml`, the one distribution the workspace members are published as. |
 | `make release-manifest-check` | Verify the committed release manifest matches the members (CI drift check). |
 | `make release VERSION=X.Y.Z` | Stage `build/release/` from the committed manifest and build the wheel and sdist there. Builds only; publishes nothing. |
-| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it, and check `/` is the frontend and `/api/projects` answers. |
+| `make release-smoke` | Install the wheel `make release` built into a fresh virtualenv, serve it with MCP on, and check `/` is the frontend, `/api/projects` and `/api/version` answer, and `/api/mcp` answers initialize. |
 | `make serve` | Install (with the PyPSA framework, solver and runtime, and the `DATABASE` driver, `git` by default) and start the HTTP API outside Docker, which also serves `/api/mcp` when the config's `mcp.enabled` is true. `make serve CALLIOPE=1` also installs the Calliope framework, solver and runtime. |
 
 To run a single tool ad hoc, prefix with `uv run`, e.g. `uv run pytest tests/test_features.py`.
@@ -569,8 +569,9 @@ The run and job contracts are the `RunStore` docstrings
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
   parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
-  `export_durably` or `write_missing_measures_durably`,** a type another package owns
-  included (`ImportOutcome`, `NetworkFileWarning`, `ExportOutcome`, `MeasuresWritten`). DBOS
+  `export_durably`, `write_missing_measures_durably` or `write_missing_figures_durably`,**
+  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`,
+  `ExportOutcome`, `MeasuresWritten`, `FiguresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve

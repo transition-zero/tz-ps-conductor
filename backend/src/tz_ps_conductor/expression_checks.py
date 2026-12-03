@@ -11,7 +11,7 @@ import logging
 from collections.abc import Sequence
 
 import tz_ps_expressions
-from tz_ps_expressions import ValueSource
+from tz_ps_expressions import ValueSource, find_attribute_facts
 from tz_ps_models import (
     ConstraintCheck,
     ConstraintCheckError,
@@ -28,7 +28,6 @@ from tz_ps_models import (
     QuantityMatchCount,
 )
 from tz_ps_models.expressions import (
-    AttributeFacts,
     AttributeKind,
     ConstraintLookup,
     Quantity,
@@ -165,15 +164,6 @@ def _is_result_attribute(reference: Reference, source: ValueSource) -> bool:
         return False
     facts = find_attribute_facts(reference, source)
     return facts is not None and facts.kind is not AttributeKind.INPUT
-
-
-def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
-    if reference.step is None:
-        return source.find_attribute(reference.component_type, reference.attribute)
-    stepped = source.find_attribute(reference.component_type, reference.step)
-    if stepped is None or stepped.references is None:
-        return None
-    return source.find_attribute(stepped.references, reference.attribute)
 
 
 def remove_refused_constraints(model: NetworkModel) -> None:

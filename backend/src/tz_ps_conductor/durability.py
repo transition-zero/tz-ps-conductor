@@ -23,11 +23,19 @@ from tz_ps_durable_runner import (
     mark_stranded_jobs_failed,
     start_durable_runtime,
     stop_durable_runtime,
+    submit_figures_backfill,
     submit_measures_backfill,
     submit_stranded_exports,
     submit_stranded_imports,
 )
-from tz_ps_ports import ExportSteps, ImportSteps, ObjectStore, ScheduledJobs, WorkflowRuns
+from tz_ps_ports import (
+    ExportSteps,
+    FiguresSteps,
+    ImportSteps,
+    ObjectStore,
+    ScheduledJobs,
+    WorkflowRuns,
+)
 from tz_ps_runner import (
     HandoverSpace,
     Runner,
@@ -58,21 +66,25 @@ class DurableRunnerDependencies:
     workflow_runs: WorkflowRuns | None
     workflow_run_store: WorkflowRunStore
     heartbeats: ExecutorHeartbeatStore
+    figures: FiguresSteps | None = None
+    """The figures filling job, which gives each stored version the figures its framework
+    provides and its write could not work out."""
     scheduled_jobs: ScheduledJobs | None = None
 
 
 def start_durable_runner(
-    dependencies: DurableRunnerDependencies, *, submits_measures_backfill: bool = True
+    dependencies: DurableRunnerDependencies, *, submits_the_backfills: bool = True
 ) -> Runner:
     """Starting also fails whatever jobs the previous process left with no workflow to
     run them, which is what a bump of the pinned application version leaves behind,
     submits again the imports and exports it stopped before enqueueing, fails those whose
     workflow ended without an outcome, and deletes the network a cancelled import saved and
     its outcome step did not delete. Before any of that it deletes what each ended export
-    left in the object store, its file included. It then queues the measures backfill,
-    which gives each run the measures its framework declares and its version lacks, unless
-    ``submits_measures_backfill`` is False: a caller that waits on a backfill submits its
-    own, since a second one queued behind the start-up's finds nothing left to do."""
+    left in the object store, its file included. It then queues the measures backfill, which
+    gives each run the measures its framework declares and its version lacks, and the
+    figures backfill, which gives each version the figures its write could not work out,
+    unless ``submits_the_backfills`` is False: a caller that waits on one submits its own,
+    since a second one queued behind the start-up's finds nothing left to do."""
     handover = HandoverSpace(
         dependencies.object_store, build_solved_network_writer(dependencies.storage)
     )
@@ -100,6 +112,7 @@ def start_durable_runner(
             exports=dependencies.exports,
             workflow_runs=dependencies.workflow_runs,
             measures=MeasuresBackfill(runner, dependencies.solvers, handover),
+            figures=dependencies.figures,
             scheduled_jobs=dependencies.scheduled_jobs,
         )
     )
@@ -108,8 +121,9 @@ def start_durable_runner(
     submit_stranded_exports(dependencies.export_store, dependencies.exports)
     discard_networks_of_cancelled_imports(dependencies.import_store, dependencies.imports)
     discard_orphan_handovers(handover, dependencies.runs)
-    if submits_measures_backfill:
+    if submits_the_backfills:
         _submit_the_measures_backfill(dependencies.networks)
+        _submit_the_figures_job(dependencies.figures)
     return runner
 
 
@@ -121,6 +135,16 @@ def _submit_the_measures_backfill(networks: NetworkWarehouse) -> None:
     except Exception:
         # The backfill must not stop the server from starting; the next start-up queues it.
         logger.exception("could not queue the measures backfill")
+
+
+def _submit_the_figures_job(figures: FiguresSteps | None) -> None:
+    if figures is None:
+        return
+    try:
+        submit_figures_backfill()
+    except Exception:
+        # As the measures backfill: a job must not stop the server from starting.
+        logger.exception("could not queue the figures filling job")
 
 
 def stop_durable_runner() -> None:

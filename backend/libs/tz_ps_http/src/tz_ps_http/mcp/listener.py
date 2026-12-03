@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import override
+
+import uvicorn
+from starlette.applications import Starlette
+from tz_ps_datawarehouse import StorageConfig
+
+from tz_ps_conductor import get_config
+from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY
+from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS
+from tz_ps_http.mcp.app import build_mcp_app
+from tz_ps_http.mcp.config import (
+    EXPORT_FOLDER_NAME,
+    IMPORT_FOLDER_NAME,
+    MCP_OWN_PORT,
+    McpConfig,
+    is_mcp_on_its_own_port,
+    validate_export_folder,
+    validate_import_folder,
+)
+from tz_ps_http.mcp.export_tools import discard_unfinished_export_files
+from tz_ps_http.mcp.server import McpSettings
+
+logger = logging.getLogger(__name__)
+
+# A bind finishes at once. The polls only catch a listener that never reports it started.
+_LISTENER_START_POLLS = 1000
+_LISTENER_START_PAUSE_SECONDS = 0.01
+# uvicorn's own graceful shutdown may take GRACEFUL_SHUTDOWN_SECONDS before it returns.
+_LISTENER_STOP_SECONDS = 2 * GRACEFUL_SHUTDOWN_SECONDS
+
+
+@dataclass
+class McpListener:
+    server: uvicorn.Server
+    task: asyncio.Task[None]
+    address: str
+
+
+class _ListenerServer(uvicorn.Server):
+    """Leaves the signals to the API server, whose handlers ``serve`` would replace."""
+
+    @override
+    @contextmanager
+    def capture_signals(self) -> Iterator[None]:
+        yield
+
+
+def build_mcp_settings() -> McpSettings:
+    config = get_config(McpConfig)
+    root = get_config(StorageConfig).resolved_root_path
+    staging = root / IMPORT_STAGING_DIRECTORY
+    import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
+    validate_import_folder(import_folder, staging)
+    export_folder = _build_mcp_folder(config.export_folder, root / EXPORT_FOLDER_NAME)
+    validate_export_folder(export_folder, (staging, import_folder))
+    for configured, folder in (
+        (config.import_folder, import_folder),
+        (config.export_folder, export_folder),
+    ):
+        # Only the default: a mistyped path must not become an empty folder that looks right.
+        if configured is None:
+            folder.mkdir(parents=True, exist_ok=True)
+    discard_unfinished_export_files(export_folder)
+    return McpSettings(
+        import_folder=import_folder,
+        export_folder=export_folder,
+        max_response_bytes=config.max_response_bytes,
+    )
+
+
+def _build_mcp_folder(configured: str | None, default: Path) -> Path:
+    return default if configured is None else Path(configured).expanduser()
+
+
+def build_standalone_mcp_app(settings: McpSettings) -> Starlette:
+    mcp = build_mcp_app(settings)
+
+    @asynccontextmanager
+    async def run_lifespan(_app: Starlette) -> AsyncIterator[None]:
+        async with mcp.run():
+            yield
+
+    return Starlette(routes=mcp.routes, lifespan=run_lifespan)
+
+
+def find_mcp_own_address() -> tuple[str, int] | None:
+    if not is_mcp_on_its_own_port():
+        return None
+    return get_config(McpConfig).own_host, MCP_OWN_PORT
+
+
+def build_mcp_listener(host: str, port: int) -> uvicorn.Server:
+    return _ListenerServer(
+        uvicorn.Config(
+            build_standalone_mcp_app(build_mcp_settings()),
+            host=host,
+            port=port,
+            log_config=None,
+            timeout_graceful_shutdown=GRACEFUL_SHUTDOWN_SECONDS,
+        )
+    )
+
+
+async def start_mcp_listener(host: str, port: int) -> McpListener:
+    server = build_mcp_listener(host, port)
+    address = f"{host}:{port}"
+    task = asyncio.create_task(_run_listener(server, address))
+    try:
+        for _ in range(_LISTENER_START_POLLS):
+            if server.started:
+                return McpListener(server, task, address)
+            if task.done():
+                _raise_if_the_listener_stopped(task, address)
+            await asyncio.sleep(_LISTENER_START_PAUSE_SECONDS)
+        server.should_exit = True
+        await _stop_within_deadline(task)
+    except BaseException:
+        if not task.done():
+            await _stop_task(server, task)
+        raise
+    raise RuntimeError(f"MCP did not listen on {address}")
+
+
+async def stop_mcp_listener(listener: McpListener) -> None:
+    await _stop_task(listener.server, listener.task)
+
+
+async def _run_listener(server: uvicorn.Server, address: str) -> None:
+    """uvicorn exits on a port it cannot bind, and a task re-raises ``SystemExit`` out of
+    the event loop, past the API's start-up error reporting."""
+    try:
+        await server.serve()
+    except SystemExit as exc:
+        raise RuntimeError(f"MCP could not listen on {address}") from exc
+
+
+def _raise_if_the_listener_stopped(task: asyncio.Task[None], address: str) -> None:
+    task.result()
+    raise RuntimeError(f"MCP stopped before it listened on {address}")
+
+
+async def _stop_task(server: uvicorn.Server, task: asyncio.Task[None]) -> None:
+    server.should_exit = True
+    if not task.done():
+        await _stop_within_deadline(task)
+        return
+    # A listener that died after it started: its error is otherwise never read.
+    try:
+        task.result()
+    except BaseException:
+        logger.exception("the MCP listener stopped on its own")
+
+
+async def _stop_within_deadline(task: asyncio.Task[None]) -> None:
+    """A lifespan stuck in ``mcp.run()`` never sees ``should_exit``."""
+    try:
+        await asyncio.wait_for(task, _LISTENER_STOP_SECONDS)
+    except TimeoutError:
+        logger.warning(
+            "the MCP listener did not stop in %s s, so it was cancelled", _LISTENER_STOP_SECONDS
+        )
