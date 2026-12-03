@@ -666,3 +666,4 @@ def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
     # Assert
     assert held is False
     assert not handover.series.is_stored()
+    assert not handover.topology.is_stored()

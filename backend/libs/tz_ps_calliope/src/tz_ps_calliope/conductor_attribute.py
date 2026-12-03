@@ -99,6 +99,22 @@ def _read_listed_constraints(held: Any) -> list[Any] | None:
     return listed
 
 
+def build_attribute_without_constraints(conductor: Any) -> Any:
+    """The attribute less its constraints, for a file whose maths no longer applies them.
+
+    The description, the derived values and the timestep labels sit in the same attribute
+    and are not the maths's to take with it. Text that does not parse passes through, so
+    that the reader of each part reports it.
+    """
+    try:
+        block = json.loads(conductor)
+    except (TypeError, ValueError):
+        return conductor
+    if not isinstance(block, Mapping):
+        return conductor
+    return json.dumps({**block, _CONSTRAINTS: []})
+
+
 def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
     try:
         conductor = json.loads(held)
@@ -106,7 +122,10 @@ def _parse_conductor(held: Any) -> Mapping[str, Any] | None:
         _log_unreadable_attribute()
         return None
     if not isinstance(conductor, Mapping):
-        _log_warning(f"`{CONDUCTOR_ATTRIBUTE}` must be an object holding `{_CONSTRAINTS}`.")
+        _log_warning(
+            f"`{CONDUCTOR_ATTRIBUTE}` must be an object, so the constraints, the description, "
+            "the derived values and the timestep labels it holds are left out."
+        )
         return None
     return conductor
 

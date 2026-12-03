@@ -345,7 +345,7 @@ def _build_whole_document() -> dict[str, Any]:
                 "bus": "zone",
                 "p_set": [100.0, 200.0, 150.0],
             },
-            # A series-capable attribute set to one number, so the model holds a constant.
+            # A series-capable attribute set to one number, which the file holds as a column.
             {"component_type": "Load", "name": "steady", "bus": "zone", "p_set": 150.0},
             {
                 "component_type": "Generator",

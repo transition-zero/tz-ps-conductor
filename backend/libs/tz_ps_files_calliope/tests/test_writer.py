@@ -181,6 +181,28 @@ def test_a_new_import_of_the_file_gives_the_same_derived_values(tmp_path: Path) 
     assert _import_again(path).derived_values == model.derived_values
 
 
+def test_a_network_with_no_constraint_still_gives_its_description_and_derived_values(
+    tmp_path: Path,
+) -> None:
+    """The writer adds the constraints maths only for a network that holds a constraint, so
+    the attribute of a network without one must keep everything else it carries."""
+    # Arrange
+    path = tmp_path / "national.nc"
+    model = _load_national_scale()
+    model.description = "A national grid with no custom constraint."
+    model.derived_values = (
+        DerivedValue(name="total_capacity", expression="sum(TechNode.flow_cap)", unit="kW"),
+    )
+
+    # Act
+    CalliopeNetCDF().write(model, path)
+
+    # Assert
+    imported = _import_again(path)
+    assert imported.description == model.description
+    assert imported.derived_values == model.derived_values
+
+
 def test_a_new_import_of_the_file_gives_the_network_without_the_constraints_maths(
     tmp_path: Path,
 ) -> None:

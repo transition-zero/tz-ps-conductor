@@ -399,3 +399,21 @@ def test_a_size_measured_while_a_write_commits_is_not_kept(
     monkeypatch.undo()
     assert measured == 8
     assert filesystem.info(SERIES_URL)["size"] == 4
+
+
+def test_a_write_through_one_name_drops_the_size_kept_under_another(store: _Store) -> None:
+    """Two names can serve one object, so a write through either replaces what both
+    measure."""
+    # Arrange
+    shared = StoredObject(store, ObjectKey("handover/job-1/1/input/series.parquet"))
+    filesystem = StoredObjectFileSystem(series=shared, named={"alias": shared})
+    with shared.open_for_write() as stream:
+        stream.write(b"PAR1PAR1")
+    assert filesystem.info(build_url("alias"))["size"] == 8
+
+    # Act
+    with filesystem._open(SERIES_URL, mode="wb") as writing:
+        writing.write(b"PAR1")
+
+    # Assert
+    assert filesystem.info(build_url("alias"))["size"] == 4

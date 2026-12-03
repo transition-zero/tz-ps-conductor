@@ -21,7 +21,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from functools import partial
+from threading import Lock
 from typing import Any, override
 
 from fsspec import AbstractFileSystem
@@ -103,7 +103,8 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
         self._optional = {_TOPOLOGY_PATH: topology, _RUN_VALUES_PATH: run_values}
         self._named = dict(named or {})
         self._size_by_name: dict[str, int] = {}
-        self._writes_by_name: dict[str, int] = {}
+        self._writes = 0
+        self._sizes_lock = Lock()
 
     @classmethod
     def build_for_handover(cls, handover: NetworkHandover) -> StoredObjectFileSystem:
@@ -132,28 +133,33 @@ class StoredObjectFileSystem(AbstractFileSystem):  # type: ignore[misc]
 
     def _open_for_write(self, name: str) -> Any:
         writing = self._get_object(name).open_for_write()
-        return _WriteThroughStream(writing, on_close=partial(self._remove_size, name))
+        # Twice, because the write commits as the stream closes: once now, so no kept size
+        # outlives the commit, and once after it, so none measured meanwhile survives it.
+        self._remove_kept_sizes()
+        return _WriteThroughStream(writing, on_close=self._remove_kept_sizes)
 
-    def _remove_size(self, name: str) -> None:
-        """The write commits as its stream closes, so a size measured before that, or
-        measured while the write was open, is the size of the object it replaced."""
-        self._writes_by_name[name] = self._writes_by_name.get(name, 0) + 1
-        self._size_by_name.pop(name, None)
+    def _remove_kept_sizes(self) -> None:
+        """Every kept size, not one name's alone, because two names can serve one object."""
+        with self._sizes_lock:
+            self._writes += 1
+            self._size_by_name.clear()
 
     def _read_size(self, name: str) -> int:
         """The object's size, kept until the next write through this filesystem.
 
-        The count of writes is read again after the measure, because a write that closes
-        while this one reads pops an entry this one would otherwise put back.
+        The count of writes is read again under the lock, so a write that runs while this
+        one measures discards what it measured rather than letting it be kept.
         """
-        kept = self._size_by_name.get(name)
+        with self._sizes_lock:
+            kept = self._size_by_name.get(name)
+            writes = self._writes
         if kept is not None:
             return kept
-        writes = self._writes_by_name.get(name, 0)
         with self._open_for_read(name) as stream:
             size = int(stream.seek(0, _FROM_THE_END))
-        if self._writes_by_name.get(name, 0) == writes:
-            self._size_by_name[name] = size
+        with self._sizes_lock:
+            if self._writes == writes:
+                self._size_by_name[name] = size
         return size
 
     def _get_object(self, name: str) -> StoredObject:

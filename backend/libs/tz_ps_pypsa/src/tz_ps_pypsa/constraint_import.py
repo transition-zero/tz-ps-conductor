@@ -24,7 +24,10 @@ def import_constraints(model: NetworkModel, meta: Any) -> None:
         return
     key, conductor = found
     if not isinstance(conductor, Mapping):
-        _log_warning(f"`{key}` must be an object holding `constraints`.")
+        _log_warning(
+            f"`{key}` must be an object, so the constraints, the description and the "
+            "derived values it holds are left out."
+        )
         return
     if "constraints" not in conductor:
         return
@@ -38,9 +41,9 @@ def import_constraints(model: NetworkModel, meta: Any) -> None:
 def _read_candidates(held: list[Any]) -> list[CustomConstraint]:
     candidates: list[CustomConstraint] = []
     names: set[str] = set()
-    for number, item in enumerate(held, start=1):
+    for number, entry in enumerate(held, start=1):
         try:
-            constraint = CustomConstraint.model_validate(item)
+            constraint = CustomConstraint.model_validate(entry)
         except ValidationError as refusal:
             _log_warning(f"Constraint {number} was left out: {build_refusal_detail(refusal)}.")
             continue
