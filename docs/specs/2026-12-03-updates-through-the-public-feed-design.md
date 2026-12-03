@@ -61,7 +61,7 @@ The first update after a dmg install is a full download, and later ones are delt
 
 ## Mock-ups
 
-The canvas holds all eight screens: [Mac in-place updates](https://claude.ai/artifact/9Yar9BLwndY5WA1iPgYUth). Version 1.4.0 is an example, and the app window behind each dialog is a placeholder.
+Version 1.4.0 is an example, and the app window behind each dialog is a placeholder.
 
 **Today**: a signed Mac still downloads every update.
 
