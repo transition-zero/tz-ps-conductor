@@ -40,11 +40,11 @@ const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
 
 async function addTwoCharts() {
-	const [add] = await screen.findAllByRole("button", { name: "Add chart" });
-	await userEvent.click(add as HTMLElement);
-	await userEvent.click(
-		screen.getAllByRole("button", { name: "Add chart" })[0] as HTMLElement,
-	);
+	for (const _ of [1, 2]) {
+		const [add] = await screen.findAllByRole("button", { name: "Add chart" });
+		await userEvent.click(add as HTMLElement);
+		await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+	}
 }
 
 test("changes made together are saved once, on the revision last read, and the bar says so", async () => {
@@ -82,6 +82,7 @@ test("a dashboard changed elsewhere stops saving until Reload shows the server's
 		await screen.findByText("This dashboard changed elsewhere."),
 	).toBeVisible();
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+	await userEvent.click(await screen.findByRole("button", { name: "Done" }));
 	await new Promise((resolve) => setTimeout(resolve, 700));
 	expect(writes()).toHaveLength(1);
 

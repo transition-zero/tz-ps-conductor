@@ -1912,10 +1912,6 @@ msgstr "{total} series changed length"
 msgid "{total} series removed"
 msgstr "{total} series removed"
 
-#: src/features/visualisation/chart-card.tsx
-msgid "{type} · {title}"
-msgstr "{type} · {title}"
-
 #: src/features/expressions/reading.ts
 msgid "{type} {name}"
 msgstr "{type} {name}"
@@ -2968,7 +2964,6 @@ msgstr "Click two versions in Version history on the left."
 #: src/features/networks/quick-look.tsx
 #: src/features/palette/command-palette.tsx
 #: src/features/projects/project-details.tsx
-#: src/features/visualisation/customise.tsx
 #: src/ui/command.tsx
 #: src/ui/dialog.tsx
 msgid "Close"
@@ -3711,6 +3706,7 @@ msgstr "Custom constraints could not be read"
 msgid "Custom statistics"
 msgstr "Custom statistics"
 
+#: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/customise.tsx
 msgid "Customise"
@@ -3995,6 +3991,7 @@ msgstr "Does not contain"
 msgid "Does not equal"
 msgstr "Does not equal"
 
+#: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/filter-values.tsx
 msgid "Done"
 msgstr "Done"
@@ -4478,7 +4475,6 @@ msgstr "Existing"
 #: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/map/map-pane.tsx
-#: src/features/visualisation/chart-card.tsx
 msgid "Exit full view"
 msgstr "Exit full view"
 
@@ -4912,6 +4908,10 @@ msgstr "Hide components list"
 #: src/features/visualisation/chart-card.tsx
 msgid "Hide data"
 msgstr "Hide data"
+
+#: src/features/visualisation/customise.tsx
+msgid "Hide settings"
+msgstr "Hide settings"
 
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
@@ -6250,6 +6250,7 @@ msgid "Not run"
 msgstr "Not run"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Not saved"
 msgstr "Not saved"
 
@@ -7292,6 +7293,7 @@ msgid "Save view…"
 msgstr "Save view…"
 
 #: src/features/series/series-chart.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Saved"
 msgstr "Saved"
 
@@ -7336,6 +7338,7 @@ msgid "Saving will warn"
 msgstr "Saving will warn"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Saving…"
 msgstr "Saving…"
 

@@ -1,5 +1,14 @@
-import { createFileRoute, redirect } from "@tanstack/react-router";
-import { loadDashboards, sayGone } from "@/features/visualisation/dashboards";
+import {
+	createFileRoute,
+	redirect,
+	useParams,
+	useSearch,
+} from "@tanstack/react-router";
+import {
+	cardSearch,
+	loadDashboards,
+	sayGone,
+} from "@/features/visualisation/dashboards";
 import { VisualisationTab } from "@/features/visualisation/visualisation-tab";
 
 export const Route = createFileRoute(
@@ -22,12 +31,16 @@ export const Route = createFileRoute(
 	},
 	component: function Dashboard() {
 		const { project, name, version, dashboard } = Route.useParams();
+		// The editor's route, under this one, draws nothing of its own.
+		const { card } = useParams({ strict: false });
+		const search = cardSearch(useSearch({ strict: false }));
 		return (
 			<VisualisationTab
 				project={project}
 				name={name}
 				version={version}
 				dashboard={dashboard}
+				editing={card === undefined ? undefined : { card, ...search }}
 			/>
 		);
 	},

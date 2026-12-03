@@ -41,7 +41,7 @@ import {
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
-import { cardOf } from "@/features/visualisation/cards";
+import { blankChart, cardOf } from "@/features/visualisation/cards";
 import {
 	CARD_GAP,
 	CARD_ROW,
@@ -366,7 +366,7 @@ function windowsSent(expression: string) {
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
-		.filter((heading) => !heading.closest('[role="dialog"]'))
+		.filter((heading) => !heading.closest("section[aria-label]"))
 		.map((heading) => heading.textContent);
 }
 
@@ -1998,7 +1998,7 @@ test("Show data on a chart over time lists its snapshots, and follows a zoom", a
 	expect(sent("Bus.marginal_price")).toHaveLength(1);
 });
 
-test("Full view shows the type and title, and Esc exits to its button", async () => {
+test("Full view shows the type and title, and Esc returns to the card's menu", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Installed capacity by carrier");
@@ -2008,19 +2008,23 @@ test("Full view shows the type and title, and Esc exits to its button", async ()
 	await userEvent.click(button);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
 	await within(dialog).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
-	expect(
-		within(dialog).getByRole("button", { name: "Exit full view" }),
-	).toBeTruthy();
+	expect(within(dialog).getByRole("button", { name: "Done" })).toBeTruthy();
 	expect(within(dialog).queryByRole("button", { name: /actions$/ })).toBeNull();
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	expect(document.activeElement).toBe(button);
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
+	expect(document.activeElement).toBe(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Installed capacity by carrier actions",
+		}),
+	);
 });
 
 test("a Customise change in full view shows on the card in the list", async () => {
@@ -2031,27 +2035,26 @@ test("a Customise change in full view shows on the card in the list", async () =
 			name: "Full view",
 		}),
 	);
-	const dialog = await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
 	await userEvent.click(
 		within(dialog).getByRole("button", { name: /^Customise/ }),
 	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Aggregation"));
 	await userEvent.click(await screen.findByRole("option", { name: "Average" }));
 	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await userEvent.keyboard("{Escape}");
-	await screen.findByRole("dialog", { name: "Generators · p_nom by carrier" });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: "Exit full view" }),
-	);
+	await screen.findByRole("region", { name: "Generators · p_nom by carrier" });
+	await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: /Generators/ })).toBeNull(),
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
 	);
 	const listed = await card("p_nom by carrier");
 	await within(listed).findByText("Average of p_nom by carrier");
@@ -2163,20 +2166,21 @@ test("full view names the types its formula spans, and its header runs Customise
 	const chart = await card("Installed capacity by carrier");
 	await within(chart).findByText("Several types");
 
+	const actions = within(chart)
+		.getAllByRole("button", { hidden: true })
+		.map((button) => button.getAttribute("aria-label") ?? button.textContent)
+		.filter((name) => name !== null && !name.startsWith("Drag"));
+
 	// Act
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Full view" }),
 	);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog", {
+	const dialog = await screen.findByRole("region", {
 		name: "Several types · Installed capacity by carrier",
 	});
 	expect(within(dialog).getByRole("button", { name: "Export" })).toBeVisible();
-	const actions = within(chart)
-		.getAllByRole("button", { hidden: true })
-		.map((button) => button.getAttribute("aria-label") ?? button.textContent)
-		.filter((name) => name !== null && !name.startsWith("Drag"));
 	expect(actions.slice(0, 5)).toEqual([
 		expect.stringMatching(/^Customise/),
 		"Show data",
@@ -2184,64 +2188,6 @@ test("full view names the types its formula spans, and its header runs Customise
 		"Full view",
 		"Installed capacity by carrier actions",
 	]);
-});
-
-test("a Customise change in full view starts the card in the list over", async () => {
-	// Arrange
-	current = {
-		...current,
-		results_run_id: "run-1",
-		component_counts: { buses: 585 },
-	};
-	answerCap = 40;
-	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Nodal prices over time by bus");
-	await within(chart).findByRole("img", {
-		name: "Nodal prices over time by bus",
-	});
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Time window/ }),
-	);
-	setWindow("2011-01-01T02:00", "2011-01-01T11:00");
-	await waitFor(() =>
-		expect(windowsSent("Bus.marginal_price")).toHaveLength(2),
-	);
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		within(chart).getByRole("button", { name: "Full view" }),
-	);
-	const dialog = await screen.findByRole("dialog", { name: /Nodal prices/ });
-	await userEvent.click(
-		within(dialog).getByRole("button", { name: /^Customise/ }),
-	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
-
-	// Act
-	await userEvent.click(within(popover).getByLabelText("Aggregation"));
-	await userEvent.click(await screen.findByRole("option", { name: "Maximum" }));
-	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await userEvent.keyboard("{Escape}");
-	await userEvent.click(
-		await within(dialog).findByRole("button", { name: "Exit full view" }),
-	);
-
-	// Assert
-	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: /Bus/ })).toBeNull(),
-	);
-	await card(/over time, coloured by component$/);
-	await waitFor(() =>
-		expect(
-			windowsSent("Bus.marginal_price").filter(
-				({ body }) => body.aggregate === "max",
-			).length,
-		).toBeGreaterThan(0),
-	);
-	expect(
-		windowsSent("Bus.marginal_price")
-			.filter(({ body }) => body.aggregate === "max")
-			.map(({ body }) => body.time?.offset),
-	).not.toContain(2);
 });
 
 test("a long table holds every row in the grid", async () => {
@@ -2321,16 +2267,20 @@ test("a Customise change asks the table for the new chart, and shows none of the
 	respond = (body) =>
 		body.aggregate === "max" ? { ...answer(body), series: [] } : answer(body);
 	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: /^Customise/,
+		}),
+	);
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	const chart = await card("Installed capacity by carrier");
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Show data" }),
 	);
 	const table = await findGrid(chart);
 	expect(gridRows(table).map((row) => row.at(-1))).toEqual(["10"]);
-	await userEvent.click(
-		within(chart).getByRole("button", { name: /^Customise/ }),
-	);
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
 
 	// Act
 	await userEvent.click(within(popover).getByLabelText("Aggregation"));
@@ -2424,7 +2374,7 @@ test("a faceted chart in full view asks for up to 40 panels", async () => {
 	);
 
 	// Assert
-	await screen.findByRole("dialog");
+	await screen.findByRole("region", { name: / · / });
 	await waitFor(() =>
 		expect(
 			sent("Generator.p_nom").map(({ body }) => body.limits),
@@ -2451,7 +2401,7 @@ test("the table and full view have no accessibility violations", async () => {
 	);
 
 	// Assert
-	const dialog = await screen.findByRole("dialog");
+	const dialog = await screen.findByRole("region", { name: / · / });
 	await within(dialog).findByRole("img", {
 		name: "Installed capacity by carrier",
 	});
@@ -2490,34 +2440,30 @@ function folded(width: string) {
 }
 
 // The dashboard tabs scroll their open tab into view too.
-function cardsScrolled(scrolled: { mock: { contexts: unknown[] } }) {
-	return scrolled.mock.contexts.filter((each) =>
-		(each as Element).matches("[data-chart-id]"),
-	);
-}
-
-test("Add chart appends a blank half-width card, scrolls to it and asks for nothing", async () => {
+test("Add chart appends a blank half-width card, opens it in its editor and asks for nothing", async () => {
 	// Arrange
-	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
-	onTestFinished(() => scrolled.mockRestore());
-	await renderWithRouter({ initialLocation: PAGE });
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
 
 	// Assert
-	expect(titles().at(-1)).toBe("New chart");
-	const added = await card("New chart");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toMatch(
+			new RegExp(`^${PAGE}/default/cards/[^/]+$`),
+		),
+	);
 	await waitFor(() =>
 		expect(
-			within(screen.getByRole("dialog", { name: "Customise" })).getByLabelText(
-				"Component",
-			),
+			within(
+				screen.getByRole("complementary", { name: "Customise" }),
+			).getByLabelText("Component"),
 		).toHaveFocus(),
 	);
-	expect(within(added).getByText("Set up this chart")).toBeVisible();
-	expect(cardsScrolled(scrolled)).toEqual([frameOf(added)]);
+	expect(await screen.findByText("Set up this chart")).toBeVisible();
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+	expect(titles().at(-1)).toBe("New chart");
 	expect(
 		within(await widthMenu("New chart")).getByRole("menuitemradio", {
 			name: "1/2",
@@ -2525,35 +2471,6 @@ test("Add chart appends a blank half-width card, scrolls to it and asks for noth
 	).toHaveAttribute("aria-checked", "true");
 	await settle();
 	expect(sent("")).toEqual([]);
-});
-
-test("a new card opens Customise and scrolls once, not again when it remounts on a new version", async () => {
-	// Arrange
-	const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
-	onTestFinished(() => scrolled.mockRestore());
-	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await screen.findByRole("dialog", { name: "Customise" });
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-	const before = document.querySelector('[data-chart-id="installed-capacity"]');
-
-	// Act
-	current = { ...current, version_id: "v8" };
-	await act(() => queryClient.invalidateQueries());
-	await waitFor(() => {
-		const remounted = document.querySelector(
-			'[data-chart-id="installed-capacity"]',
-		);
-		expect(remounted).not.toBe(null);
-		expect(remounted).not.toBe(before);
-	});
-	await settle();
-
-	// Assert
-	expect(screen.queryByRole("dialog")).toBeNull();
-	expect(cardsScrolled(scrolled)).toHaveLength(1);
 });
 
 test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
@@ -2565,11 +2482,15 @@ test("Add chart opens Customise on Component, and the blank card's Customise ope
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
 
 	// Assert
-	const popover = await screen.findByRole("dialog", { name: "Customise" });
+	const popover = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	expect(within(popover).getByLabelText("Component")).toBeVisible();
 	expect(within(popover).queryByLabelText("X axis")).toBeNull();
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
 	const added = await card("New chart");
 	await userEvent.click(
 		within(added)
@@ -2577,7 +2498,7 @@ test("Add chart opens Customise on Component, and the blank card's Customise ope
 			.at(-1) as HTMLElement,
 	);
 	expect(
-		await screen.findByRole("dialog", { name: "Customise" }),
+		await screen.findByRole("complementary", { name: "Customise" }),
 	).toBeVisible();
 });
 
@@ -3149,7 +3070,7 @@ test.each([3, 4] as const)(
 			within(menu).getByRole("menuitem", { name: "Customise" }),
 		);
 		expect(
-			await screen.findByRole("dialog", { name: "Customise" }),
+			await screen.findByRole("complementary", { name: "Customise" }),
 		).toBeVisible();
 	},
 );
@@ -3281,9 +3202,11 @@ test("a drag after Add chart and after Remove announces the list as it is then",
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await screen.findByRole("dialog", { name: "Customise" });
+	await screen.findByRole("complementary", { name: "Customise" });
 	await userEvent.keyboard("{Escape}");
-	await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+	await waitFor(() =>
+		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
+	);
 
 	// Act
 	await pickUp("New chart");
@@ -3560,7 +3483,7 @@ test("in full view Show data's grid is taller than in the card", async () => {
 	await userEvent.click(
 		within(chart).getByRole("button", { name: "Full view" }),
 	);
-	const dialog = await screen.findByRole("dialog");
+	const dialog = await screen.findByRole("region", { name: / · / });
 
 	// Act
 	await userEvent.click(
@@ -3613,7 +3536,6 @@ test("Full view opened from a narrow card's menu gives the focus back to the men
 	cardWidth = 400;
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
-	const chart = await card("Installed capacity by carrier");
 
 	// Act
 	await user.click(
@@ -3622,13 +3544,13 @@ test("Full view opened from a narrow card's menu gives the focus back to the men
 			{ name: "Full view" },
 		),
 	);
-	await screen.findByRole("button", { name: "Exit full view" });
+	await screen.findByRole("button", { name: "Done" });
 	await user.keyboard("{Escape}");
 
 	// Assert
-	await waitFor(() =>
+	await waitFor(async () =>
 		expect(
-			within(chart).getByRole("button", {
+			within(await card("Installed capacity by carrier")).getByRole("button", {
 				name: "Installed capacity by carrier actions",
 			}),
 		).toHaveFocus(),
@@ -3753,7 +3675,9 @@ test("a network that holds no carriers still offers the fields through a generat
 			{ name: /^Customise/ },
 		),
 	);
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	await userEvent.click(within(drawer).getByRole("tab", { name: /^Filters/ }));
 
 	// Act
@@ -4188,4 +4112,87 @@ test("a PNG the browser cannot draw says so, and points to the SVG", async () =>
 		),
 	).toBeVisible();
 	expect(downloads).toEqual([]);
+});
+
+test("Customise opens the card's editor at its own address, and Back returns to the dashboard where it was scrolled", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	const scrolled = vi.spyOn(window, "scrollTo");
+	onTestFinished(() => scrolled.mockRestore());
+
+	// Act
+	await userEvent.click(
+		within(chart).getByRole("button", { name: /^Customise/ }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${PAGE}/default/cards/installed-capacity`,
+		),
+	);
+	const editor = await screen.findByRole("region", {
+		name: "Generators · Installed capacity by carrier",
+	});
+	expect(
+		await screen.findByRole("complementary", { name: "Customise" }),
+	).toBeVisible();
+	expect(within(editor).queryByRole("button", { name: /actions$/ })).toBeNull();
+	expect(
+		within(editor).queryByRole("button", { name: "Full view" }),
+	).toBeNull();
+	expect(screen.queryByRole("dialog")).toBeNull();
+
+	// Act
+	await userEvent.click(
+		within(editor).getByRole("button", { name: "Overview" }),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+	expect(scrolled).not.toHaveBeenCalled();
+});
+
+test("Set up this chart opens the editor, and Full view opens it with the panel hidden until Customise brings it back", async () => {
+	// Arrange
+	serve([{ ...blankChart(), id: "blank" }, presetCard("installed-capacity")]);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await card("New chart"))
+			.getAllByRole("button", { name: "Customise" })
+			.at(-1) as HTMLElement,
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default/cards/blank`),
+	);
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
+
+	// Act
+	await userEvent.click(
+		within(await card("Installed capacity by carrier")).getByRole("button", {
+			name: "Full view",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.search).toEqual({ panel: "hidden" }),
+	);
+	await screen.findByRole("region", {
+		name: "Generators · Installed capacity by carrier",
+	});
+	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
+	expect(
+		await screen.findByRole("complementary", { name: "Customise" }),
+	).toBeVisible();
+	expect(router.state.location.search).toEqual({});
 });

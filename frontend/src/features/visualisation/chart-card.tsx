@@ -21,6 +21,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
 	Chart,
 	ChartStoreContext,
@@ -36,8 +37,7 @@ import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel, typePlural } from "@/features/networks/utils";
-import { RunControls } from "@/features/runs/run-controls";
-import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import type { CardSearch } from "@/features/shell/tab-links";
 import {
 	ChartCardExport,
 	ChartCardExportSubmenu,
@@ -59,8 +59,10 @@ import {
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
 import {
-	Customise,
+	CustomiseButton,
 	type CustomiseCatalogue,
+	CustomisePanel,
+	type CustomiseTab,
 } from "@/features/visualisation/customise";
 import {
 	appliedConditions,
@@ -91,19 +93,11 @@ import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
-import {
-	Dialog,
-	DialogClose,
-	DialogContent,
-	DialogTitle,
-	DialogTrigger,
-} from "@/ui/dialog";
 import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	FunnelIcon,
 	FunnelXIcon,
 	Maximize2Icon,
-	Minimize2Icon,
 	PlusIcon,
 	SlidersHorizontal,
 	Table2Icon,
@@ -163,7 +157,17 @@ export interface ChartCardProps {
 	 * and the header's actions a narrow card moves into it.
 	 */
 	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
-	defaultOpen?: boolean;
+	/** Opens the card's editor; left out in the editor itself. */
+	onEdit?: (search?: CardSearch) => void;
+	/** In the editor: where its settings go, on which tab, and how to hide them. */
+	editor?: {
+		panel: HTMLElement | null;
+		tab: CustomiseTab;
+		onTab: (tab: CustomiseTab) => void;
+		onHide: () => void;
+		/** The type the card reads, as its answer names it, for the editor's heading. */
+		onType: (type: string | undefined) => void;
+	};
 	/** Saves a change to the card's settings. */
 	onChange: (change: Partial<ChartSettings>) => void;
 	/** Puts the card's preset back. */
@@ -187,7 +191,8 @@ export function ChartCard({
 	current,
 	handle,
 	menu,
-	defaultOpen = false,
+	onEdit,
+	editor,
 	onChange,
 	onReset: resetPreset,
 	fullHeight,
@@ -244,7 +249,6 @@ export function ChartCard({
 	const folded = width < FOLDED_CARD * rem;
 	// The full view's card has no menu to take Show data, so it keeps it in the header.
 	const narrow = width < NARROW_CARD * rem && menu !== undefined;
-	const [fullView, setFullView] = useState(false);
 	const header = useRef<HTMLElement>(null);
 	const [body, setBody] = useState<HTMLDivElement | null>(null);
 	const [content, setContent] = useState<HTMLDivElement | null>(null);
@@ -478,10 +482,12 @@ export function ChartCard({
 			<ChartCardState
 				title={t`Set up this chart`}
 				action={
-					<Button variant="ghost" onClick={() => customiseRef.current?.click()}>
-						<SlidersHorizontal />
-						{t`Customise`}
-					</Button>
+					onEdit && (
+						<Button variant="ghost" onClick={() => onEdit()}>
+							<SlidersHorizontal />
+							{t`Customise`}
+						</Button>
+					)
 				}
 			>
 				{t`Pick a component and a value to start.`}
@@ -510,8 +516,12 @@ export function ChartCard({
 							onClick={() => {
 								startOver();
 								onChange({ filter: { ...settings.filter, conditions: [] } });
-								// The button goes with its state, so the focus goes to Customise.
-								customiseRef.current?.focus();
+								// The button goes with its state, so the focus goes to Customise, or
+								// in the editor to the header's first button.
+								(
+									customiseRef.current ??
+									header.current?.querySelector<HTMLElement>("button")
+								)?.focus();
 							}}
 						>
 							<FunnelXIcon />
@@ -536,7 +546,11 @@ export function ChartCard({
 					current && (
 						<Button
 							variant="ghost"
-							onClick={() => setFiltersAsked((n) => n + 1)}
+							onClick={() => {
+								if (!editor) return onEdit?.({ tab: "filters" });
+								editor.onTab("filters");
+								setFiltersAsked((count) => count + 1);
+							}}
 						>
 							<PlusIcon />
 							{t`Add a filter`}
@@ -688,6 +702,9 @@ export function ChartCard({
 		</div>
 	);
 	const typeName = componentType && typeLabel(componentType.url_token);
+	const shownType = several ? t`Several types` : typeName;
+	const onType = editor?.onType;
+	useEffect(() => onType?.(shownType), [onType, shownType]);
 	const glyph = componentType && (
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
@@ -744,6 +761,7 @@ export function ChartCard({
 				"@container flex min-w-0 flex-col rounded-lg border bg-card",
 				inGrid && "h-full",
 			)}
+			style={inGrid ? undefined : { minHeight: fullHeight }}
 		>
 			<header
 				ref={header}
@@ -791,25 +809,40 @@ export function ChartCard({
 					<Badge variant="secondary">{t`New`}</Badge>
 				)}
 				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
-					<Customise
-						settings={settings}
-						catalogue={catalogue}
-						carriers={carriers}
-						network={network}
-						window={shownZoom ?? null}
-						answer={answered}
-						onChange={(change) => {
-							startOver();
-							onChange(change);
-						}}
-						onReset={onReset}
-						readOnly={!current}
-						defaultOpen={defaultOpen}
-						triggerRef={customiseRef}
-						folded={folded}
-						filtersAsked={filtersAsked}
-						className={menu && MOVED}
-					/>
+					{editor
+						? editor.panel &&
+							createPortal(
+								<CustomisePanel
+									settings={settings}
+									catalogue={catalogue}
+									carriers={carriers}
+									network={network}
+									window={shownZoom ?? null}
+									answer={answered}
+									onChange={(change) => {
+										startOver();
+										onChange(change);
+									}}
+									onReset={onReset}
+									readOnly={!current}
+									tab={editor.tab}
+									onTab={editor.onTab}
+									onHide={editor.onHide}
+									filtersAsked={filtersAsked}
+								/>,
+								editor.panel,
+							)
+						: onEdit && (
+								<CustomiseButton
+									settings={settings}
+									catalogue={catalogue}
+									network={network}
+									folded={folded}
+									className={menu && MOVED}
+									triggerRef={customiseRef}
+									onClick={() => onEdit()}
+								/>
+							)}
 					<Tooltip disabled={!folded}>
 						<TooltipTrigger
 							render={
@@ -839,35 +872,29 @@ export function ChartCard({
 						folded={folded}
 						className={menu && MOVED}
 					/>
-					{fullHeight === undefined && (
-						<ChartCardFullView
-							project={project}
-							name={name}
-							network={network}
-							settings={settings}
-							current={current}
-							carriers={carriers}
-							catalogue={catalogue}
-							onChange={onChange}
-							onReset={resetPreset}
-							onStartOver={startOver}
-							open={fullView}
-							onOpenChange={setFullView}
-							className={menu && MOVED}
-							// Opened from the menu, the hidden trigger cannot take the focus back.
-							finalFocus={() =>
-								(narrow &&
-									card?.querySelector<HTMLElement>("[data-chart-menu]")) ||
-								true
-							}
-							type={several ? t`Several types` : typeName}
-						/>
+					{onEdit && (
+						<Tooltip disabled={!folded}>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={t`Full view`}
+										className={menu && MOVED}
+										onClick={() => onEdit({ panel: "hidden" })}
+									/>
+								}
+							>
+								<Maximize2Icon />
+							</TooltipTrigger>
+							<TooltipContent>{t`Full view`}</TooltipContent>
+						</Tooltip>
 					)}
 					{menu?.(
 						onReset,
 						narrow && (
 							<>
-								<DropdownMenuItem onClick={() => customiseRef.current?.click()}>
+								<DropdownMenuItem onClick={() => onEdit?.()}>
 									{t`Customise`}
 								</DropdownMenuItem>
 								<DropdownMenuItem
@@ -881,7 +908,7 @@ export function ChartCard({
 									noImage={!chart}
 									onExport={exporter.run}
 								/>
-								<DropdownMenuItem onClick={() => setFullView(true)}>
+								<DropdownMenuItem onClick={() => onEdit?.({ panel: "hidden" })}>
 									{t`Full view`}
 								</DropdownMenuItem>
 								<DropdownMenuSeparator />
@@ -994,23 +1021,8 @@ function ChartCardLoading({ title, fill }: { title: string; fill: boolean }) {
 	);
 }
 
-// `settings` is the list card's, read from the store, so a change in full view shows in the list.
-function ChartCardFullView({
-	type,
-	open,
-	onOpenChange,
-	className,
-	finalFocus,
-	...props
-}: Omit<ChartCardProps, "fullHeight" | "handle" | "defaultOpen" | "menu"> & {
-	type?: string;
-	open: boolean;
-	onOpenChange: (open: boolean) => void;
-	className?: string;
-	finalFocus?: () => HTMLElement | null | true;
-}) {
-	const { t, i18n } = useLingui();
-	const readOnly = useReadOnlyVersion();
+/** The card filling the editor's height. */
+export function ChartCardFill(props: Omit<ChartCardProps, "fullHeight">) {
 	const [area, setArea] = useState<HTMLDivElement | null>(null);
 	const [height, setHeight] = useState(0);
 	useLayoutEffect(() => {
@@ -1021,58 +1033,15 @@ function ChartCardFullView({
 		observer.observe(area);
 		return () => observer.disconnect();
 	}, [area]);
-	const title = titleOf(i18n, props.settings, {
-		descriptions: [
-			...props.catalogue.descriptions,
-			...props.catalogue.referenced,
-		],
-		carriers: props.carriers,
-		framework: props.network.framework,
-		presets: props.catalogue.presets,
-	});
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogTrigger
-				render={
-					<Button
-						variant="ghost"
-						size="icon-sm"
-						aria-label={t`Full view`}
-						className={className}
-					/>
-				}
-			>
-				<Maximize2Icon />
-			</DialogTrigger>
-			<DialogContent
-				showCloseButton={false}
-				finalFocus={finalFocus}
-				className="@container fixed inset-0 flex max-w-none flex-col gap-0 rounded-none border-0 bg-background p-0 shadow-none sm:max-w-none"
-			>
-				<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
-					<DialogTitle className="min-w-0 flex-1 truncate px-2.5 text-sm">
-						{type ? t`${type} · ${title}` : title}
-					</DialogTitle>
-					{!readOnly && (
-						<div className="flex items-center @max-3xl:order-last @max-3xl:w-full @max-3xl:justify-end">
-							<RunControls project={props.project} name={props.name} />
-						</div>
-					)}
-					<DialogClose render={<Button variant="ghost" />}>
-						<Minimize2Icon />
-						{t`Exit full view`}
-					</DialogClose>
-				</div>
-				<ScrollArea
-					ref={setArea}
-					className="min-h-0 flex-1 px-2 pb-2"
-					// A bar chart's pinned value axis sits at the bottom, which a fade would hide.
-					style={{ "--scroll-fade-b-size": "0px" } as CSSProperties}
-				>
-					<ChartCard {...props} fullHeight={height} />
-				</ScrollArea>
-			</DialogContent>
-		</Dialog>
+		<ScrollArea
+			ref={setArea}
+			className="min-h-0 min-w-0 flex-1"
+			// A bar chart's pinned value axis sits at the bottom, which a fade would hide.
+			style={{ "--scroll-fade-b-size": "0px" } as CSSProperties}
+		>
+			<ChartCard {...props} fullHeight={height} />
+		</ScrollArea>
 	);
 }
 

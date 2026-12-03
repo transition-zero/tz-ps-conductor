@@ -93,6 +93,34 @@ export function dashboardLink(
 			});
 }
 
+/** What a card's editor opens on: its Filters tab, and its settings hidden for full view. */
+export interface CardSearch {
+	tab?: "filters";
+	panel?: "hidden";
+}
+
+/** A dashboard card in its editor, at `version` or the current one. */
+export function cardLink(
+	project: string,
+	name: string,
+	version: string | null,
+	dashboard: string,
+	card: string,
+	search: CardSearch = {},
+) {
+	return version === null
+		? linkOptions({
+				to: "/projects/$project/networks/$name/visualisation/$dashboard/cards/$card",
+				params: { project, name, dashboard, card },
+				search,
+			})
+		: linkOptions({
+				to: "/projects/$project/networks/$name/versions/$version/visualisation/$dashboard/cards/$card",
+				params: { project, name, version, dashboard, card },
+				search,
+			});
+}
+
 /** The full series page for one attribute of a type, at `version` or the current one. */
 export function seriesPageLink(
 	project: string,

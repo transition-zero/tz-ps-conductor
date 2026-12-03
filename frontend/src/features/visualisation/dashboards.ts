@@ -3,6 +3,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
 import { getListNetworkDashboardsQueryOptions } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
 import type { Dashboard } from "@tz-ps-conductor/sdk/generated/model";
+import type { CardSearch } from "@/features/shell/tab-links";
 import { isApiNotFound } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
@@ -68,4 +69,14 @@ export function copyName(name: string, taken: readonly string[]): string {
 		const copy = named(over > 0 ? name.slice(0, -over).trimEnd() : name);
 		if (!held.has(copy.toLowerCase())) return copy;
 	}
+}
+
+export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
+	...(search.tab === "filters" && { tab: "filters" }),
+	...(search.panel === "hidden" && { panel: "hidden" }),
+});
+
+/** The card open in its editor, and what the editor opens on. */
+export interface CardEditing extends CardSearch {
+	card: string;
 }

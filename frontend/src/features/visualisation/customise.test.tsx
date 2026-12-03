@@ -251,17 +251,27 @@ const card = (title: string | RegExp) =>
 	screen.findByRole("region", { name: title });
 
 async function customise(title: string | RegExp) {
-	// Apply keeps Customise open, so a fresh one starts from closed.
-	if (screen.queryByRole("dialog", { name: "Customise" })) {
-		await userEvent.keyboard("{Escape}");
+	// Apply keeps the editor open, so a fresh one starts from the dashboard.
+	const done = screen.queryByRole("button", { name: "Done" });
+	if (done) {
+		await userEvent.click(done);
 		await waitFor(() =>
-			expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+			expect(
+				screen.queryByRole("complementary", { name: "Customise" }),
+			).toBeNull(),
 		);
 	}
 	await userEvent.click(
 		within(await card(title)).getByRole("button", { name: /^Customise/ }),
 	);
-	return screen.findByRole("dialog", { name: "Customise" });
+	return screen.findByRole("complementary", { name: "Customise" });
+}
+
+// The card in its editor, which the editor names by its type and title.
+const editing = () => screen.getByRole("region", { name: / · / });
+
+async function closeEditor() {
+	await userEvent.click(screen.getByRole("button", { name: "Done" }));
 }
 
 // A list closes after its popup has gone; the next click would otherwise land on it.
@@ -601,23 +611,26 @@ test("a change applies at once with a new request, a written title and the dot, 
 	await choose(popover, "Aggregation", "Average");
 
 	// Assert
-	const changed = await card("p_nom by carrier");
-	expect(
-		within(changed).getByRole("button", {
-			name: "Customise, changed from its preset",
-		}),
-	).toBeTruthy();
 	await waitFor(() =>
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({ group_by: ["carrier"], aggregate: "mean" }),
 		),
 	);
-	await within(changed).findByText("Average of p_nom by carrier");
+	await within(editing()).findByText("Average of p_nom by carrier");
+	await closeEditor();
+	expect(
+		within(await card("p_nom by carrier")).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
 
 	// Act
 	await userEvent.click(
-		within(popover).getByRole("button", { name: "Reset to preset" }),
+		within(await customise("p_nom by carrier")).getByRole("button", {
+			name: "Reset to preset",
+		}),
 	);
+	await closeEditor();
 
 	// Assert
 	const reset = await card("Installed capacity by carrier");
@@ -838,7 +851,8 @@ test("Reset to preset drops a zoom still waiting for its pause", async () => {
 		name: "Availability over time by carrier",
 	});
 	const popover = await customise("Availability over time by carrier");
-	const start = () => within(chart).getAllByRole("slider")[0] as HTMLElement;
+	const start = () =>
+		within(editing()).getAllByRole("slider")[0] as HTMLElement;
 	const whole = start().getAttribute("aria-valuenow");
 	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
 	fireEvent.keyDown(start(), { key: "ArrowRight" });
@@ -944,7 +958,7 @@ test("a pie asks for its largest slices, with no Other slice", async () => {
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({
 				group_by: ["bus"],
-				limits: { bus: { count: GROUPS_KEPT[6] } },
+				limits: { bus: { count: GROUPS_KEPT[12] } },
 			}),
 		),
 	);
@@ -1357,6 +1371,7 @@ test("a statistic with a list value's formula is its own choice", async () => {
 			.map((option) => option.textContent),
 	).toEqual(["Capacity copy"]);
 	await pick("Capacity copy");
+	await closeEditor();
 	const changed = await card("Capacity copy by carrier");
 	expect(
 		within(changed).getByRole("button", {
@@ -1785,7 +1800,9 @@ test("Edit formula under the Value list opens the card's formula in the formula 
 	);
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Edit formula" })).toBe(popover);
+	expect(
+		within(popover).getByRole("heading", { name: "Edit formula" }),
+	).toBeVisible();
 	expect(
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveValue("curtailment(Generator)");
@@ -1849,9 +1866,9 @@ test("after Apply the card shows loading, not the old formula's chart, until the
 		expect(sent("Generator.p * 2").length).toBeGreaterThan(0),
 	);
 	expect(
-		await within(chart).findByRole("status", { name: /^Loading/ }),
+		await within(editing()).findByRole("status", { name: /^Loading/ }),
 	).toBeTruthy();
-	expect(within(chart).queryByRole("img")).toBeNull();
+	expect(within(editing()).queryByRole("img")).toBeNull();
 	await act(async () => release());
 });
 
@@ -1903,15 +1920,15 @@ test("a written plain reference can be edited again, and marks its preset card c
 	);
 	const [heading] = screen.getAllByRole("heading", { level: 2 });
 	const title = heading?.textContent ?? "";
-	const changed = await card(title);
+	await closeEditor();
+	expect(
+		within(await card(title)).getByRole("button", {
+			name: "Customise, changed from its preset",
+		}),
+	).toBeTruthy();
 	const popover = await customise(title);
 	expect(
 		within(popover).getByRole("button", { name: "Edit formula" }),
-	).toBeTruthy();
-	expect(
-		within(changed).getByRole("button", {
-			name: "Customise, changed from its preset",
-		}),
 	).toBeTruthy();
 });
 
@@ -2022,7 +2039,9 @@ test("on an earlier version the Value list offers no Write a formula…, and Vie
 	);
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "View formula" })).toBe(popover);
+	expect(
+		within(popover).getByRole("heading", { name: "View formula" }),
+	).toBeVisible();
 	expect(
 		within(popover).getByRole("textbox", { name: "Expression" }),
 	).toHaveAttribute("readonly");
@@ -2032,7 +2051,9 @@ test("on an earlier version the Value list offers no Write a formula…, and Vie
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(screen.getByRole("complementary", { name: "Customise" })).toBe(
+		popover,
+	);
 	expect(
 		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
@@ -2172,7 +2193,9 @@ test("Write a formula… swaps the drawer to the formula view, with the expressi
 	const drawer = await writeFormula("Installed capacity by carrier");
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Write a formula" })).toBe(drawer);
+	expect(
+		within(drawer).getByRole("heading", { name: "Write a formula" }),
+	).toBeVisible();
 	expect(screen.queryByRole("listbox")).toBeNull();
 	expect(within(drawer).queryByLabelText("Value")).toBeNull();
 	expect(
@@ -2200,7 +2223,7 @@ test("Back discards the formula and returns to the form, focusing the Value list
 	);
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	expect(screen.getByRole("complementary", { name: "Customise" })).toBe(drawer);
 	expect(
 		within(drawer).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
@@ -2220,7 +2243,7 @@ test("Apply returns to the form, focuses the Value list and tints its row", asyn
 	await apply(drawer, "Generator.p_nom * 2");
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(drawer);
+	expect(screen.getByRole("complementary", { name: "Customise" })).toBe(drawer);
 	const value = within(drawer).getByLabelText("Value");
 	await waitFor(() => expect(value).toHaveFocus());
 	expect(value.closest(".bg-brand-soft")).not.toBeNull();
@@ -2345,7 +2368,9 @@ test("Escape in the formula view returns to the form, not out of Customise", asy
 	await userEvent.keyboard("{Escape}");
 
 	// Assert
-	expect(screen.getByRole("dialog", { name: "Customise" })).toBe(popover);
+	expect(screen.getByRole("complementary", { name: "Customise" })).toBe(
+		popover,
+	);
 	expect(
 		within(popover).queryByRole("textbox", { name: "Expression" }),
 	).toBeNull();
@@ -2467,7 +2492,9 @@ test("closing Customise drops an unapplied formula, so it opens on the form agai
 	);
 
 	// Act
-	await userEvent.click(within(drawer).getByRole("button", { name: "Close" }));
+	await userEvent.click(
+		within(drawer).getByRole("button", { name: "Hide settings" }),
+	);
 	const reopened = await customise("Installed capacity by carrier");
 
 	// Assert
@@ -2685,7 +2712,9 @@ test("the Filters tab carries the rows applied as a badge, and the Customise dot
 		).toHaveTextContent("Customise · 1 filter on"),
 	);
 	await userEvent.click(button);
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	expect(within(drawer).getByRole("tab", { name: "Filters 1" })).toBeTruthy();
 	expect(within(drawer).getByRole("tab", { name: "Chart" })).toBeTruthy();
 });
@@ -3843,7 +3872,9 @@ test("the disabled tab's reason names a type of two words as a sentence does", a
 			name: /^Customise/,
 		})[0] as HTMLElement,
 	);
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 
 	// Assert
 	expect(
@@ -3970,7 +4001,9 @@ test.each<[string, Partial<ChartSettings>, string, string]>([
 				name: /^Customise/,
 			})[0] as HTMLElement,
 		);
-		const drawer = await screen.findByRole("dialog", { name: "Customise" });
+		const drawer = await screen.findByRole("complementary", {
+			name: "Customise",
+		});
 
 		// Assert
 		const tab = within(drawer).getByRole("tab", { name: /^Filters/ });
@@ -4001,7 +4034,9 @@ test("on a Calliope network Customise has no Filters tab, counts no saved row, a
 
 	// Act
 	await userEvent.click(button);
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 
 	// Assert
 	expect(button.querySelector("[aria-hidden].rounded-full")).toBeNull();
@@ -4050,7 +4085,7 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 	await choose(drawer, "Chart type", "Bar");
 
 	// Assert
-	await card(/ for solar$/);
+	expect(editing()).toHaveAccessibleName(/ for solar$/);
 	expect(within(drawer).getByLabelText("Chart type")).toHaveTextContent("Bar");
 	await expectSaved({
 		type: "bar",
@@ -4058,36 +4093,6 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 			conditions: [expect.objectContaining({ values: ["solar"] })],
 		}),
 	});
-});
-
-test("Full view sends the same saved filter as the card in the list", async () => {
-	// Arrange
-	withFilter([row("carrier", [])]);
-	await renderWithRouter({ initialLocation: PAGE });
-	const drawer = await filtersTab("Installed capacity by carrier");
-	const dialog = await picker(drawer, "Carrier values");
-	await within(dialog).findByRole("checkbox", { name: "coal" });
-	const full = within(await card("Installed capacity by carrier")).getByRole(
-		"button",
-		{ name: "Full view" },
-	);
-	const before = bodies.length;
-	vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-
-	// Act
-	fireEvent.click(within(dialog).getByRole("checkbox", { name: "coal" }));
-	fireEvent.click(full);
-	await act(() => vi.advanceTimersByTime(300));
-	await settle();
-
-	// Assert
-	const after = bodies
-		.slice(before)
-		.filter(({ expression }) => expression === "Generator.p_nom");
-	expect(after).not.toHaveLength(0);
-	expect(after.map(({ filter }) => filter?.conditions?.[0]?.values)).toEqual(
-		after.map(() => ["coal"]),
-	);
 });
 
 test("closed controls describe what they hold: the operator, the values and the unit", async () => {
@@ -4242,7 +4247,9 @@ test("Too much data offers Add a filter, which opens Customise on the Filters ta
 	);
 
 	// Assert
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	expect(within(drawer).getByRole("tab", { name: /^Filters/ })).toHaveAttribute(
 		"aria-selected",
 		"true",
@@ -4336,7 +4343,7 @@ test("the no-match state stays until a tick in the picker is saved", async () =>
 	fireEvent.click(coal);
 	await act(() => vi.advanceTimersByTime(299));
 	await settle();
-	const held = within(filtered).queryByText(
+	const held = within(editing()).queryByText(
 		"No generators match these filters",
 	);
 	await act(() => vi.advanceTimersByTime(1));
@@ -4345,7 +4352,7 @@ test("the no-match state stays until a tick in the picker is saved", async () =>
 	// Assert
 	expect(held).toBeTruthy();
 	expect(
-		within(filtered).queryByText("No generators match these filters"),
+		within(editing()).queryByText("No generators match these filters"),
 	).toBeNull();
 });
 
@@ -4372,7 +4379,7 @@ test("Clear filters gives the focus to the card's Customise", async () => {
 	);
 });
 
-test("in full view Clear filters gives the focus to the full view's Customise", async () => {
+test("in full view Clear filters gives the focus to the card's first button", async () => {
 	// Arrange
 	emptyWhenFiltered();
 	withFilter([row("carrier", ["coal"])]);
@@ -4383,8 +4390,8 @@ test("in full view Clear filters gives the focus to the full view's Customise", 
 			{ name: "Full view" },
 		),
 	);
-	const full = await screen.findByRole("dialog", {
-		name: /Installed capacity/,
+	const full = await screen.findByRole("region", {
+		name: /^Generators · Installed capacity/,
 	});
 	const clear = await within(full).findByRole("button", {
 		name: "Clear filters",
@@ -4397,7 +4404,7 @@ test("in full view Clear filters gives the focus to the full view's Customise", 
 	// Assert
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
-			within(full).getAllByRole("button", { name: /^Customise/ })[0],
+			within(full).getByRole("button", { name: "Show data" }),
 		),
 	);
 });
@@ -4460,7 +4467,7 @@ test("Add a filter keeps an open drawer's formula draft", async () => {
 
 	// Act
 	await userEvent.click(
-		within(big).getByRole("button", { name: "Add a filter" }),
+		within(editing()).getByRole("button", { name: "Add a filter" }),
 	);
 
 	// Assert
@@ -4479,7 +4486,7 @@ test("Add a filter keeps an open drawer's formula draft", async () => {
 	await userEvent.click(within(panel).getByRole("tab", { name: "Chart" }));
 
 	// Assert
-	const back = screen.getByRole("dialog", { name: "Write a formula" });
+	const back = screen.getByRole("complementary", { name: "Customise" });
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
 			within(back).getByRole("textbox", { name: "Expression" }),
@@ -4499,7 +4506,9 @@ test("Customise opened on the Filters tab puts the focus on Add filter", async (
 	);
 
 	// Assert
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
 			within(drawer).getByRole("combobox", { name: "Add filter" }),
@@ -4510,14 +4519,14 @@ test("Customise opened on the Filters tab puts the focus on Add filter", async (
 test("Add a filter in full view opens Customise on the Filters tab", async () => {
 	// Arrange
 	tooLarge();
-	await renderWithRouter({ initialLocation: PAGE });
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
 	await userEvent.click(
 		within(await card("Installed capacity by carrier")).getByRole("button", {
 			name: "Full view",
 		}),
 	);
-	const full = await screen.findByRole("dialog", {
-		name: /Installed capacity/,
+	const full = await screen.findByRole("region", {
+		name: /^Generators · Installed capacity/,
 	});
 
 	// Act
@@ -4526,14 +4535,14 @@ test("Add a filter in full view opens Customise on the Filters tab", async () =>
 	);
 
 	// Assert
-	const drawer = await screen.findByRole("dialog", { name: "Customise" });
+	const drawer = await screen.findByRole("complementary", {
+		name: "Customise",
+	});
 	expect(within(drawer).getByRole("tab", { name: /^Filters/ })).toHaveAttribute(
 		"aria-selected",
 		"true",
 	);
-	expect(
-		within(full).getAllByRole("button", { name: /^Customise/ })[0],
-	).toHaveAttribute("aria-expanded", "true");
+	expect(router.state.location.search).toEqual({ tab: "filters" });
 	await waitFor(() =>
 		expect(document.activeElement).toBe(
 			within(drawer).getByRole("combobox", { name: "Add filter" }),
@@ -4712,7 +4721,7 @@ test("Add a filter on an open drawer switches it to Filters and focuses Add filt
 
 	// Act
 	await userEvent.click(
-		within(big).getByRole("button", { name: "Add a filter" }),
+		within(editing()).getByRole("button", { name: "Add a filter" }),
 	);
 
 	// Assert
@@ -4731,10 +4740,12 @@ test("Customise reopened from its button after Add a filter opens on Chart", asy
 	await userEvent.click(
 		await within(big).findByRole("button", { name: "Add a filter" }),
 	);
-	await screen.findByRole("dialog", { name: "Customise" });
+	await screen.findByRole("complementary", { name: "Customise" });
 	await userEvent.keyboard("{Escape}");
 	await waitFor(() =>
-		expect(screen.queryByRole("dialog", { name: "Customise" })).toBeNull(),
+		expect(
+			screen.queryByRole("complementary", { name: "Customise" }),
+		).toBeNull(),
 	);
 
 	// Act

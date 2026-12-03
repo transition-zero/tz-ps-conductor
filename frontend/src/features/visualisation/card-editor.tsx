@@ -1,0 +1,113 @@
+import { useLingui } from "@lingui/react/macro";
+import { type ReactNode, useEffect } from "react";
+import { GridBesidePanel } from "@/features/components/grid-beside-panel";
+import { RunControls } from "@/features/runs/run-controls";
+import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
+import { Button } from "@/ui/button";
+import { ArrowLeftIcon, CheckIcon, SlidersHorizontal } from "@/ui/icons";
+
+const PANEL_WIDTH = 416;
+
+export interface CardEditorProps {
+	project: string;
+	name: string;
+	dashboardName: string;
+	/** The card's title, after its type where it has one. */
+	heading: string;
+	saveState: ReactNode;
+	panelHidden: boolean;
+	onShowPanel: () => void;
+	onClose: () => void;
+	card: ReactNode;
+	/** Where the card's settings go, given an element to render them into. */
+	panel: (into: HTMLElement | null) => void;
+}
+
+/**
+ * A card in full view, its settings in a resizable panel beside it, over the whole
+ * window. The dashboard stays mounted below it, so closing returns to where it was.
+ */
+export function CardEditor({
+	project,
+	name,
+	dashboardName,
+	heading,
+	saveState,
+	panelHidden,
+	onShowPanel,
+	onClose,
+	card,
+	panel,
+}: CardEditorProps) {
+	const { t } = useLingui();
+	const readOnly = useReadOnlyVersion();
+	useEffect(() => {
+		// A popup over the editor takes its own Escape first.
+		const onEscape = (event: KeyboardEvent) => {
+			if (event.key !== "Escape" || event.defaultPrevented) return;
+			if (
+				event.target instanceof Element &&
+				event.target.closest("[role=listbox], [role=menu], [role=dialog]")
+			)
+				return;
+			onClose();
+		};
+		window.addEventListener("keydown", onEscape);
+		return () => window.removeEventListener("keydown", onEscape);
+	}, [onClose]);
+	useEffect(() => {
+		const root = document.documentElement;
+		const before = root.style.overflow;
+		root.style.overflow = "hidden";
+		return () => {
+			root.style.overflow = before;
+		};
+	}, []);
+	return (
+		<section
+			aria-label={heading}
+			className="fixed inset-0 z-50 flex flex-col bg-background"
+		>
+			<div className="flex min-h-12 shrink-0 flex-wrap items-center gap-x-2 px-3 py-1.5">
+				<Button variant="ghost" onClick={onClose}>
+					<ArrowLeftIcon />
+					{dashboardName}
+				</Button>
+				<span aria-hidden className="h-5 w-px bg-border" />
+				<h1 className="min-w-0 flex-1 truncate px-1 font-medium text-sm">
+					{heading}
+				</h1>
+				<span className="text-muted-foreground text-xs max-sm:hidden">
+					{saveState}
+				</span>
+				{!readOnly && <RunControls project={project} name={name} />}
+				{panelHidden && (
+					<Button variant="outline" onClick={onShowPanel}>
+						<SlidersHorizontal />
+						{t`Customise`}
+					</Button>
+				)}
+				<Button onClick={onClose}>
+					<CheckIcon />
+					{t`Done`}
+				</Button>
+			</div>
+			<div className="flex min-h-0 flex-1 px-3 pb-3">
+				<GridBesidePanel
+					grid={<div className="flex min-h-0 min-w-0 flex-1">{card}</div>}
+					panel={
+						panelHidden ? null : (
+							<aside
+								ref={panel}
+								aria-label={t`Customise`}
+								className="flex min-h-0 min-w-0 flex-1 flex-col border-s bg-card"
+							/>
+						)
+					}
+					panelKey="card-editor"
+					initial={PANEL_WIDTH}
+				/>
+			</div>
+		</section>
+	);
+}
