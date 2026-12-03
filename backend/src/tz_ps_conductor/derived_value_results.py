@@ -98,6 +98,7 @@ class VersionValues:
         self._read_series = read_series
         self._read_run_values = read_run_values
         self._hides_results = False
+        self._read_kept_names: Callable[[str], frozenset[str] | None] | None = None
 
     @property
     def lookup(self) -> ValueLookup:
@@ -123,13 +124,18 @@ class VersionValues:
     def build_narrowed(
         self, read_kept_names: Callable[[str], frozenset[str] | None]
     ) -> VersionValues:
-        """These values with a measure that names no component narrowed type by type.
+        """These values with every selection narrowed, and a measure that names no
+        component narrowed type by type.
 
         ``read_kept_names`` answers the components of one type to keep, or None to keep the
-        type whole, and is asked only for a type that holds a value of the measure. A read
-        that names its components is left as it is: its selection already says which.
+        type whole, and is asked only for a type a selection names or that holds a value of
+        the measure. A selection is narrowed where it is resolved, so one that a built-in
+        formula expands into is narrowed too. One that names a single component is left as
+        it is, and so is a measure read that names its components: its selection already
+        says which.
         """
         narrowed = copy(self)
+        narrowed._read_kept_names = read_kept_names
         read = self._read_run_values
 
         def read_narrowed(query: RunValuesQuery) -> RunValueTable:
@@ -155,7 +161,11 @@ class VersionValues:
         return self._lookup.has_network()
 
     def list_matches(self, quantity: Quantity | Selection) -> list[str]:
-        return self._lookup.list_matches(quantity)
+        names = self._lookup.list_matches(quantity)
+        if self._read_kept_names is None or is_one_name(quantity.filters):
+            return names
+        kept = self._read_kept_names(quantity.component_type)
+        return names if kept is None else [name for name in names if name in kept]
 
     @property
     def objective(self) -> float | None:
@@ -224,7 +234,7 @@ class VersionValues:
         filters: dict[str, frozenset[str]] = {}
         names: list[str] | None = None
         if selection is not None:
-            names = self._lookup.list_matches(selection)
+            names = self.list_matches(selection)
             filters = {
                 COMPONENT_TYPE_KEY: frozenset({selection.component_type}),
                 COMPONENT_KEY: frozenset(names),
