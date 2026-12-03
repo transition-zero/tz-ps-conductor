@@ -2357,3 +2357,29 @@ def test_several_formulas_whose_rows_are_all_filtered_away_answer_no_series(
     assert alone["series"] == []
     assert together["series"] == []
     assert [column["series"] for column in together["columns"]] == [[], []]
+
+
+def test_the_top_of_a_several_formula_answer_says_whether_any_formula_varies_over_time(
+    inputs: TestClient,
+) -> None:
+    """A capital cost holds no time and available power does, whichever comes first."""
+    # Arrange
+    window = {"offset": 0, "limit": 2}
+
+    # Act
+    static_first = _answer(
+        inputs,
+        {
+            "expressions": [_EVERY_CAPITAL_COST, _AVAILABLE],
+            "group_by": ["carrier"],
+            "time": window,
+        },
+    )
+    all_static = _answer(
+        inputs, {"expressions": [_EVERY_CAPITAL_COST, "Generator.p_nom"], "group_by": ["carrier"]}
+    )
+
+    # Assert
+    assert static_first["varies_over_time"] is True
+    assert static_first["time"] == {**window, "reduced_by": "mean", "starts": None}
+    assert (all_static["varies_over_time"], all_static["time"]) == (False, None)

@@ -140,6 +140,8 @@ def read_grouped_values(
             (answer.results_run_id for answer in answers if answer.results_run_id is not None),
             None,
         ),
+        varies_over_time=any(answer.varies_over_time for answer in answers),
+        time=next((answer.time for answer in answers if answer.time is not None), None),
         keys=keys,
         series=laid_out[0],
         ignored_page_keys=tuple(

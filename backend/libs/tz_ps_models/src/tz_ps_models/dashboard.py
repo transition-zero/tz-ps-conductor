@@ -30,10 +30,18 @@ CardColumns = Literal[3, 4, 6, 8, 9, 12]
 
 CardRows = Annotated[int, Field(ge=1, le=24)]
 CardId = Annotated[StorableText, Field(min_length=1)]
+
+
+def _normalise_name(name: str) -> str:
+    return validate_storable_text(name.strip())
+
+
 DashboardName = Annotated[
     str,
-    StringConstraints(strip_whitespace=True, min_length=1, max_length=60),
-    AfterValidator(validate_storable_text),
+    # Measured as sent, so a published schema can say the same; the pattern leaves at
+    # least one character once the white space at the ends is gone.
+    StringConstraints(min_length=1, max_length=60, pattern=r"\S"),
+    AfterValidator(_normalise_name),
 ]
 
 

@@ -549,6 +549,33 @@ def test_a_body_the_schema_refuses_is_a_validation_problem(
     assert get_warehouse().dashboards.find(_KEY) is None
 
 
+@pytest.mark.parametrize(
+    ("name", "is_taken"),
+    [
+        ("x" * 60, True),
+        (" " + "x" * 58 + " ", True),
+        (" " + "x" * 60 + " ", False),
+        ("   ", False),
+    ],
+    ids=["sixty", "sixty-with-its-spaces", "sixty-between-two-spaces", "only-spaces"],
+)
+def test_the_published_schema_and_the_route_take_the_same_names(
+    network: TestClient, name: str, is_taken: bool
+) -> None:
+    # Arrange
+    body = {"name": name, "cards": []}
+    rooted = {"$ref": "#/components/schemas/DashboardWrite", "components": _CONTRACT["components"]}
+
+    # Act
+    written = put(network, _dashboard_url("default"), body)
+
+    # Assert
+    assert Draft202012Validator(rooted).is_valid(body) is is_taken
+    assert written.status_code == (200 if is_taken else 422), written.text
+    if is_taken:
+        assert written.json()["name"] == name.strip()
+
+
 def _save_two_dashboards(client: TestClient) -> list[dict[str, Any]]:
     _expect_ok(create_project(client))
     _expect_ok(create_network(client))

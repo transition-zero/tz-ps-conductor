@@ -1612,9 +1612,11 @@ components:
           type: string
           minLength: 1
           maxLength: 60
+          pattern: '\S'
           description: >-
-            1 to 60 characters once the white space at its ends is trimmed. Unique
-            among the network's dashboards, ignoring case.
+            At most 60 characters as sent, at least one of them not white space. The
+            white space at its ends is trimmed before it is stored. Unique among the
+            network's dashboards, ignoring case.
         cards:
           type: array
           items: {$ref: '#/components/schemas/Card'}
@@ -2432,8 +2434,10 @@ components:
             series in the same order, one for each group of the second key where
             there is one, so the columns line up value for value, and a group a
             formula holds no value for is null in its column. `expression`, `unit`,
-            `component_types` and `series` then repeat the first column's, and
-            `varies_over_time` and `time` are the first formula's.
+            `component_types` and `series` then repeat the first column's.
+            `varies_over_time` is true when any of the formulas varies over time, and
+            `time` is how time was reduced for those that do, with the `reduced_by` of
+            the first of them; null when none does.
 
     GroupedColumn:
       type: object

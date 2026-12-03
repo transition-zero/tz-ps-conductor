@@ -59,9 +59,10 @@ import type { Card } from './card.ts';
  */
 export interface DashboardWrite {
   /**
-     * 1 to 60 characters once the white space at its ends is trimmed. Unique among the network's dashboards, ignoring case.
+     * At most 60 characters as sent, at least one of them not white space. The white space at its ends is trimmed before it is stored. Unique among the network's dashboards, ignoring case.
      * @minLength 1
      * @maxLength 60
+     * @pattern \S
      */
   name: string;
   /**

@@ -19,12 +19,22 @@ def _build_text_card(card_id: str = "note", **changes: Any) -> dict[str, Any]:
     }
 
 
-def test_a_name_is_trimmed_before_it_is_measured() -> None:
+def test_a_name_is_stored_without_the_white_space_at_its_ends() -> None:
     # Act
     content = DashboardContent.model_validate({"name": "  Costs  ", "cards": []})
 
     # Assert
     assert content.name == "Costs"
+
+
+def test_a_name_is_measured_as_sent_so_sixty_characters_between_two_spaces_is_too_long() -> None:
+    # Act
+    kept = DashboardContent.model_validate({"name": " " + "x" * 58 + " ", "cards": []})
+    with pytest.raises(ValidationError):
+        DashboardContent.model_validate({"name": " " + "x" * 60 + " ", "cards": []})
+
+    # Assert
+    assert kept.name == "x" * 58
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 61])
