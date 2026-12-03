@@ -126,7 +126,7 @@ export function ViewPicker({
 						className={cn(
 							"me-5 tracking-normal tabular-nums",
 							own !== undefined &&
-								"group-focus-within/view:hidden group-hover/view:hidden",
+								"group-focus-within/view:hidden group-hover/view:hidden group-has-data-highlighted/view:hidden pointer-coarse:hidden",
 						)}
 					>
 						{i18n.number(count)}
@@ -136,9 +136,10 @@ export function ViewPicker({
 		if (own === undefined) return choice;
 		const { name: viewName } = own;
 		// Shown while the row is hovered or holds the focus, so moving along the menu
-		// with the keyboard reaches them.
+		// with the keyboard reaches them, and always on a touch screen, which cannot
+		// hover and would otherwise tap them unseen.
 		const action =
-			"size-7 shrink-0 justify-center p-0 opacity-0 group-focus-within/view:opacity-100 group-hover/view:opacity-100";
+			"pointer-events-none size-7 shrink-0 justify-center p-0 opacity-0 group-hover/view:pointer-events-auto group-hover/view:opacity-100 group-focus-within/view:pointer-events-auto group-focus-within/view:opacity-100 group-has-data-highlighted/view:pointer-events-auto group-has-data-highlighted/view:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100";
 		return (
 			<div key={view} className="group/view flex items-center gap-0.5">
 				{choice}

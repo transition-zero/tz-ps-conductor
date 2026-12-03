@@ -22,6 +22,7 @@ import {
 	ChevronDown,
 	Columns3,
 	MoveHorizontalIcon,
+	RotateCcwIcon,
 	SearchIcon,
 } from "@/ui/icons";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/ui/input-group";
@@ -59,11 +60,11 @@ export function ColumnChooser({
 	const title = useId();
 	const [open, setOpen] = useState(false);
 	const triggerRef = useRef<HTMLButtonElement>(null);
+	const [query, setQuery] = useState("");
 	const changeOpen = (next: boolean) => {
 		setOpen(next);
 		if (!next) setQuery("");
 	};
-	const [query, setQuery] = useState("");
 	const [naming, setNaming] = useState<SaveViewNaming>({
 		renaming: undefined,
 		serial: 0,
@@ -122,13 +123,7 @@ export function ColumnChooser({
 
 	return (
 		<>
-			<Popover
-				open={open}
-				onOpenChange={(next) => {
-					setOpen(next);
-					if (!next) setQuery("");
-				}}
-			>
+			<Popover open={open} onOpenChange={changeOpen}>
 				<PopoverTrigger
 					disabled={disabled}
 					render={
@@ -318,6 +313,17 @@ export function ColumnChooser({
 							<MoveHorizontalIcon className="text-muted-foreground" />
 							{t`Reset column widths`}
 						</Button>
+						{views.disabled && (
+							<Button
+								variant="ghost"
+								size="default"
+								onClick={() => views.onPick("default")}
+								className="w-full justify-start gap-2.5 px-2.5 font-normal text-foreground-secondary"
+							>
+								<RotateCcwIcon className="text-muted-foreground" />
+								{t`Default columns`}
+							</Button>
+						)}
 					</div>
 				</PopoverContent>
 			</Popover>

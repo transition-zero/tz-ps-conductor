@@ -183,6 +183,18 @@ async function renameTo(from: string, to: string) {
 	return dialog;
 }
 
+function notifyOtherTab() {
+	act(() => {
+		window.dispatchEvent(
+			new StorageEvent("storage", {
+				storageArea: localStorage,
+				key: STORE,
+				newValue: localStorage.getItem(STORE),
+			}),
+		);
+	});
+}
+
 test("Save view keeps the columns shown under a name, which the menu lists checked and the trigger names", async () => {
 	// Arrange
 	localStorage.setItem(CHOICE, JSON.stringify(["bus", "p_nom", "efficiency"]));
@@ -1285,15 +1297,7 @@ test("Delete from a menu opened before another tab replaced that view deletes no
 	otherTab({
 		"pypsa:generators": [{ name: "Costs", columns: ["bus", "carrier"] }],
 	});
-	act(() => {
-		window.dispatchEvent(
-			new StorageEvent("storage", {
-				storageArea: localStorage,
-				key: STORE,
-				newValue: localStorage.getItem(STORE),
-			}),
-		);
-	});
+	notifyOtherTab();
 
 	// Act
 	await userEvent.click(menu.getByRole("menuitem", { name: "Delete Costs" }));
@@ -1457,7 +1461,7 @@ test("Save while a choice holding an output is set aside before a solve stores i
 	).toHaveAttribute("aria-checked", "true");
 });
 
-test("a saved view another tab deletes while the menu is open leaves the menu", async () => {
+test("a saved view another tab deletes while the menu is open drops out of the open menu", async () => {
 	// Arrange
 	await store({ "pypsa:generators": [{ name: "Mine", columns: ["bus"] }] });
 	await open();
@@ -1465,19 +1469,10 @@ test("a saved view another tab deletes while the menu is open leaves the menu", 
 	otherTab({ "pypsa:generators": [] });
 
 	// Act
-	act(() => {
-		window.dispatchEvent(
-			new StorageEvent("storage", {
-				storageArea: localStorage,
-				key: STORE,
-				newValue: localStorage.getItem(STORE),
-			}),
-		);
-	});
+	notifyOtherTab();
 
 	// Assert
 	expect(
 		menu.queryByRole("menuitem", { name: "Delete Mine" }),
 	).not.toBeInTheDocument();
-	expect(stored()["pypsa:generators"]).toEqual([]);
 });

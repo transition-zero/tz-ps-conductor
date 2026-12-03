@@ -613,6 +613,38 @@ test("on an earlier version, a failed read of the framework's types leaves the r
 	expect(screen.queryByRole("menu")).toBeNull();
 });
 
+test("on an earlier version whose types cannot be read, Default columns still undoes a column choice", async () => {
+	// Arrange
+	server.use(
+		getListFrameworkComponentTypesMockHandler(() => {
+			throw HttpResponse.json(
+				{ type: "about:blank", title: "Down", status: 503 },
+				{ status: 503 },
+			);
+		}),
+	);
+	await renderWithRouter({ initialLocation: `${NETWORK}/versions/v6/map` });
+	await screen.findByTestId("map");
+	await showGenerators();
+	await within(table()).findByTestId(gridTestId.cell("G1", "name"));
+	const before = leafColumns(table());
+	const columns = await openColumns(table());
+	const unticked = columns
+		.getAllByRole("checkbox", { checked: false })
+		.find((each) => !each.hasAttribute("disabled"));
+	if (unticked === undefined) throw new Error("No column to tick");
+	await userEvent.click(unticked);
+	await waitFor(() => expect(leafColumns(table())).not.toEqual(before));
+
+	// Act
+	await userEvent.click(
+		columns.getByRole("button", { name: "Default columns" }),
+	);
+
+	// Assert
+	await waitFor(() => expect(leafColumns(table())).toEqual(before));
+});
+
 test("a failed re-read of the rows keeps the Map table's rows", async () => {
 	// Arrange
 	const { queryClient } = await openTable();

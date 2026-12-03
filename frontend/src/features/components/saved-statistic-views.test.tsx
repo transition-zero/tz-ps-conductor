@@ -328,6 +328,43 @@ test("Save leaves out a chosen custom statistic the network, once read, does not
 	);
 });
 
+test("Save keeps a chosen statistic the statistics read has not listed yet", async () => {
+	// Arrange
+	const network = arrange({
+		fields: { generators: [...FIELDS, field("active", { group: "basics" })] },
+		rows: { generators: ROWS },
+		measures: MEASURES,
+		derivedValues: [{ name: "wind_share", expression: "x", unit: "%" }],
+	});
+	server.use(networkAtRows(network, () => new Promise(() => {})));
+	localStorage.setItem(
+		CHOICE,
+		JSON.stringify(["bus", "active", "statistic:wind_share"]),
+	);
+	await open();
+	await userEvent.click(
+		(await openColumns()).getByRole("button", {
+			name: "Save current columns as a view…",
+		}),
+	);
+	const dialog = within(
+		await screen.findByRole("dialog", { name: "Save view" }),
+	);
+	await userEvent.type(dialog.getByRole("textbox", { name: "Name" }), "Mine");
+
+	// Act
+	await userEvent.click(dialog.getByRole("button", { name: "Save" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			JSON.parse(localStorage.getItem(STORE) ?? "{}").state?.views[
+				"pypsa:generators"
+			]?.[0]?.columns,
+		).toContain("statistic:wind_share"),
+	);
+});
+
 const TECH_FIELDS: FieldDescription[] = [
 	field("base_tech", { value_type: "string", required: true, rank: 1 }),
 	field("flow_cap_max", { group: "capacity", rank: 2 }),
