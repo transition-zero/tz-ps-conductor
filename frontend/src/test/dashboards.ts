@@ -292,6 +292,32 @@ export const DEFAULT_CARDS: readonly Card[] = PRESETS.map(({ id }) =>
 	presetCard(id),
 );
 
+/** The presets that read the network's inputs, which its Overview holds. */
+export const INPUT_CARDS = DEFAULT_CARDS.filter(
+	(card) => card.kind === "chart" && !card.result,
+);
+
+/** The presets that read a solve's results, which its Results holds. */
+export const RESULT_CARDS = DEFAULT_CARDS.filter(
+	(card) => card.kind === "chart" && card.result,
+);
+
+/** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
+export const ALL_ON_ONE = [
+	{ id: "default", name: "Overview", cards: [...DEFAULT_CARDS] },
+];
+
+/** The two dashboards a PyPSA network starts with. */
+export const DEFAULT_DASHBOARDS = [
+	{ id: "default", name: "Overview", cards: [...INPUT_CARDS] },
+	{
+		id: "results",
+		name: "Results",
+		cards: [...RESULT_CARDS],
+		needs_results: true,
+	},
+];
+
 function problem(status: number, slug: string, detail: string) {
 	return HttpResponse.json(
 		{ type: `/problems/${slug}`, title: "Refused", status, detail },
@@ -312,9 +338,8 @@ export interface DashboardRequest {
  * names. `requests` holds each write as it arrived.
  */
 export function dashboardsServer(
-	items: readonly Pick<Dashboard, "id" | "name" | "cards">[] = [
-		{ id: "default", name: "Overview", cards: [...DEFAULT_CARDS] },
-	],
+	items: readonly (Pick<Dashboard, "id" | "name" | "cards"> &
+		Partial<Pick<Dashboard, "needs_results">>)[] = DEFAULT_DASHBOARDS,
 ) {
 	let revision = 0;
 	let made = 0;
@@ -324,7 +349,7 @@ export function dashboardsServer(
 			(each): Dashboard => ({
 				needs_results: false,
 				...each,
-				is_default: each.id === "default",
+				is_default: each.id === "default" || each.id === "results",
 				revision: stamp(),
 			}),
 		),
@@ -404,6 +429,7 @@ export function dashboardsServer(
 				...held,
 				name: body.name.trim(),
 				cards: body.cards,
+				needs_results: body.needs_results ?? held.needs_results,
 				is_default:
 					held.is_default &&
 					JSON.stringify(held.cards) === JSON.stringify(body.cards),
@@ -425,6 +451,11 @@ export function dashboardsServer(
 		getReorderNetworkDashboardsMockHandler(async ({ request }) => {
 			await note(request);
 			const { ids } = (await request.json()) as { ids: string[] };
+			if (
+				ids.length !== state.dashboards.length ||
+				new Set(ids).size !== ids.length
+			)
+				throw problem(422, "validation-failed", "Name every dashboard once.");
 			state.dashboards = ids.map(find);
 			return { items: state.dashboards };
 		}),
@@ -432,9 +463,10 @@ export function dashboardsServer(
 			async ({ request, params }) => {
 				const id = String(params.dashboard);
 				await note(request, id);
+				const held = find(id);
 				const restored: Dashboard = {
-					...find(id),
-					cards: [...DEFAULT_CARDS],
+					...held,
+					cards: [...(held.needs_results ? RESULT_CARDS : INPUT_CARDS)],
 					is_default: true,
 					revision: stamp(),
 				};

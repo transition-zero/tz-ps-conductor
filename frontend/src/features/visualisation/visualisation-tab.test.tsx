@@ -54,8 +54,10 @@ import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
 import {
+	ALL_ON_ONE,
 	DEFAULT_CARDS,
 	dashboardsServer,
+	INPUT_CARDS,
 	OBJECTIVE_CARD,
 	presetCard,
 } from "@/test/dashboards";
@@ -98,9 +100,6 @@ let answerCap = Number.POSITIVE_INFINITY;
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 // The default's charts that read results, first in its list, each kept in its place on
 // an unsolved version.
-const INPUT_CARDS = DEFAULT_CARDS.filter(
-	(card) => card.kind === "chart" && !card.result,
-);
 const RESULT_TITLES = [
 	"Dispatch over time by carrier",
 	"Generation share by carrier",
@@ -406,7 +405,7 @@ function card(title: string | RegExp) {
 
 beforeEach(() => {
 	answerCap = Number.POSITIVE_INFINITY;
-	dashboards = dashboardsServer();
+	dashboards = dashboardsServer(ALL_ON_ONE);
 	server.use(...dashboards.handlers);
 	current = getGetNetworkResponseMock({
 		project: "gb",

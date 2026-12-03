@@ -159,6 +159,14 @@ export const server = setupServer(
 				revision: "r1",
 				cards: [],
 			},
+			{
+				id: "results",
+				name: "Results",
+				is_default: true,
+				needs_results: true,
+				revision: "r1",
+				cards: [],
+			},
 		],
 	}),
 	getGetNetworkSnapshotWeightingsMockHandler(({ request }) => ({

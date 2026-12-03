@@ -42,7 +42,12 @@ import {
 	SAVE_PAUSE,
 } from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
-import { DEFAULT_CARDS, dashboardsServer, presetCard } from "@/test/dashboards";
+import {
+	ALL_ON_ONE,
+	DEFAULT_CARDS,
+	dashboardsServer,
+	presetCard,
+} from "@/test/dashboards";
 import {
 	act,
 	cleanup,
@@ -336,7 +341,7 @@ async function expectSaved(expected: object) {
 }
 
 beforeEach(() => {
-	dashboards = dashboardsServer();
+	dashboards = dashboardsServer(ALL_ON_ONE);
 	current = getGetNetworkResponseMock({
 		project: "gb",
 		name: "zonal",

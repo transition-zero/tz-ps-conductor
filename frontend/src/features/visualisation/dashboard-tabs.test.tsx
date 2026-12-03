@@ -1,13 +1,19 @@
 import { getWriteNetworkDashboardMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
+import { getGetNetworkQueryKey } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { dropLineSide } from "@/features/visualisation/dashboard-tabs";
-import { dashboardsServer, OBJECTIVE_CARD } from "@/test/dashboards";
+import {
+	dashboardsServer,
+	INPUT_CARDS,
+	OBJECTIVE_CARD,
+} from "@/test/dashboards";
 import {
 	act,
 	renderWithRouter,
@@ -176,7 +182,7 @@ test("New dashboard adds Dashboard 2 with no cards, opens it and puts its name i
 	expect(dashboards.state.requests).toEqual([
 		expect.objectContaining({
 			method: "POST",
-			body: { name: "Dashboard 2", cards: [] },
+			body: { name: "Dashboard 2", cards: [], needs_results: false },
 		}),
 	]);
 	expect(router.state.location.pathname).toBe(`${PAGE}/d1`);
@@ -474,7 +480,11 @@ test("Duplicate posts a copy named for the dashboard and opens it", async () => 
 	expect(dashboards.state.requests).toEqual([
 		expect.objectContaining({
 			method: "POST",
-			body: { name: "Overview copy", cards: [OBJECTIVE_CARD] },
+			body: {
+				name: "Overview copy",
+				cards: [OBJECTIVE_CARD],
+				needs_results: false,
+			},
 		}),
 	]);
 	expect(router.state.location.pathname).toBe(`${PAGE}/d1`);
@@ -604,7 +614,9 @@ test("Restore default shows only on the default once its cards were edited, and 
 
 	// Assert
 	await waitFor(() =>
-		expect(screen.getByText("19 cards · Saved")).toBeVisible(),
+		expect(
+			screen.getByText(`${INPUT_CARDS.length} cards · Saved`),
+		).toBeVisible(),
 	);
 	expect(dashboards.state.requests).toEqual([
 		expect.objectContaining({ method: "POST", dashboard: "default" }),
@@ -658,4 +670,109 @@ test("the bar says Saved with the dashboard's card count", async () => {
 		"role",
 		"status",
 	);
+});
+
+function serveWithResults(...names: string[]) {
+	dashboards = dashboardsServer([
+		{ id: "default", name: "Overview", cards: [] },
+		{ id: "results", name: "Results", cards: [], needs_results: true },
+		...names.map((name, index) => ({
+			id: `saved-${index + 1}`,
+			name,
+			cards: [],
+		})),
+	]);
+	// A solved version's run summary reads its run.
+	server.use(...dashboards.handlers, getGetRunMockHandler());
+}
+
+test("on a version with no solve the Results tab is hidden, and shows once the version holds one", async () => {
+	// Arrange
+	serveWithResults();
+	const { queryClient } = await renderWithRouter({ initialLocation: PAGE });
+	await tab("Overview");
+	expect(tabNames()).toEqual(["Overview"]);
+
+	// Act
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	await act(() =>
+		queryClient.invalidateQueries({
+			queryKey: getGetNetworkQueryKey("gb", "zonal"),
+		}),
+	);
+
+	// Assert
+	await waitFor(() => expect(tabNames()).toEqual(["Overview", "Results"]));
+});
+
+test("an address naming the hidden Results opens the first dashboard shown, and says nothing was deleted", async () => {
+	// Arrange
+	serveWithResults();
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/results`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
+});
+
+test("moving a tab on a version with no solve keeps the hidden Results where it was", async () => {
+	// Arrange
+	serveWithResults("Dispatch");
+	await renderWithRouter({ initialLocation: `${PAGE}/saved-1` });
+	await tab("Dispatch");
+
+	// Act
+	await menu("Dispatch", "Move left");
+
+	// Assert
+	await waitFor(() =>
+		expect(dashboards.state.requests).toEqual([
+			expect.objectContaining({
+				method: "POST",
+				body: { ids: ["saved-1", "results", "default"] },
+			}),
+		]),
+	);
+});
+
+test("Duplicate and Undo after Delete keep a dashboard's need for results", async () => {
+	// Arrange
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	serveWithResults();
+	await renderWithRouter({ initialLocation: `${PAGE}/results` });
+	await tab("Results");
+
+	// Act
+	await menu("Results", "Duplicate");
+	await tab("Results copy");
+	await menu("Results copy", "Delete");
+	await userEvent.click(await screen.findByRole("button", { name: "Undo" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			dashboards.state.requests
+				.filter(({ method }) => method === "POST")
+				.map(({ body }) => body),
+		).toEqual([
+			{ name: "Results copy", cards: [], needs_results: true },
+			{ name: "Results copy", cards: [], needs_results: true },
+		]),
+	);
+	expect(
+		dashboards.state.dashboards.map(({ name, needs_results }) => [
+			name,
+			needs_results,
+		]),
+	).toEqual([
+		["Overview", false],
+		["Results", true],
+		["Results copy", true],
+	]);
 });
