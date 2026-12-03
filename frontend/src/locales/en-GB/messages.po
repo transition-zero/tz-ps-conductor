@@ -442,7 +442,7 @@ msgid "{0} MB"
 msgstr "{0} MB"
 
 #. placeholder {0}: i18n.number(constraints.length - SHOWN)
-#. placeholder {0}: i18n.number(rest.length)
+#. placeholder {0}: i18n.number(restCount)
 #. placeholder {0}: number(count)
 #: src/features/map/map-tooltip.tsx
 #: src/features/networks/constraints-card.tsx
@@ -1383,6 +1383,10 @@ msgstr "{listed} matches no field and is ignored."
 msgid "{listed} names a unit other than its field's and is ignored."
 msgstr "{listed} names a unit other than its field's and is ignored."
 
+#: src/features/series/series-hover-card.tsx
+msgid "{low} – {high}"
+msgstr "{low} – {high}"
+
 #: src/components/elapsed.tsx
 #: src/features/runs/utils.ts
 msgid "{m}m {s}s"
@@ -1785,7 +1789,6 @@ msgid "{steps, plural, one {# hourly step} other {# hourly steps}}"
 msgstr "{steps, plural, one {# hourly step} other {# hourly steps}}"
 
 #: src/features/components/utils.ts
-#: src/features/series/series-hover-card.tsx
 #: src/features/series/series-panel.tsx
 msgid "{steps, plural, one {# step} other {# steps}}"
 msgstr "{steps, plural, one {# step} other {# steps}}"
@@ -2914,10 +2917,6 @@ msgstr "Clear selection"
 #: src/features/series/series-panel.tsx
 msgid "Clear to the static value"
 msgstr "Clear to the static value"
-
-#: src/features/series/series-hover-card.tsx
-msgid "Click to open"
-msgstr "Click to open"
 
 #: src/features/history/compare-versions.tsx
 msgid "Click two versions in Version history on the left."
@@ -5047,6 +5046,14 @@ msgstr "Installed capacity"
 msgid "Installed capacity by carrier"
 msgstr "Installed capacity by carrier"
 
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity could not be worked out for this version."
+msgstr "Installed capacity could not be worked out for this version."
+
+#: src/features/networks/installed-capacity.tsx
+msgid "Installed capacity is not worked out yet. A background job is filling it."
+msgstr "Installed capacity is not worked out yet. A background job is filling it."
+
 #: src/features/components/use-statistic-fields.ts
 msgid "Installed energy capacity"
 msgstr "Installed energy capacity"
@@ -6576,10 +6583,6 @@ msgstr "partly converged"
 msgid "Paste"
 msgstr "Paste"
 
-#: src/features/series/series-hover-card.tsx
-msgid "Peak"
-msgstr "Peak"
-
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
@@ -6733,6 +6736,10 @@ msgstr "Quick look"
 #: src/features/networks/networks-table.tsx
 msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
+
+#: src/features/series/series-hover-card.tsx
+msgid "Range"
+msgstr "Range"
 
 #: src/features/map/map-tooltip.tsx
 msgid "Rating"
@@ -8388,9 +8395,18 @@ msgstr "The map didn't refresh"
 msgid "The network cannot be solved as it stands."
 msgstr "The network cannot be solved as it stands."
 
+#: src/features/series/load-series-dialog.tsx
+#: src/features/series/series-page.tsx
+msgid "The network moved to another version or time axis, so the file was cleared. Choose it again."
+msgstr "The network moved to another version or time axis, so the file was cleared. Choose it again."
+
 #: src/features/components/use-delete-components.ts
 msgid "The network moved to another version while the delete was read. Delete again."
 msgstr "The network moved to another version while the delete was read. Delete again."
+
+#: src/features/series/series-panel.tsx
+msgid "The network moved to another version, so Load CSV was closed. Open it again."
+msgstr "The network moved to another version, so Load CSV was closed. Open it again."
 
 #: src/features/series/import-sheet-dialog.tsx
 msgid "The network moved to another version. Check the columns, then import again."

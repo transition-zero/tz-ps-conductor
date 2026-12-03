@@ -938,6 +938,21 @@ test("refuses a folder inside the old one, and one the old one is inside", () =>
 	expect(errors.every((error) => error !== undefined)).toBe(true);
 });
 
+test("writes mcp.enabled when AI clients are on, and removes it without dropping the import folder", () => {
+	// Act
+	const on = applyChanges(
+		{ mcp: { import_folder: "/inbox" } },
+		{ "mcp.enabled": true },
+	);
+	const off = applyChanges(on, { "mcp.enabled": false });
+
+	// Assert
+	expect(on).toEqual({ mcp: { import_folder: "/inbox", enabled: true } });
+	expect(off).toEqual({ mcp: { import_folder: "/inbox" } });
+	expect(readOwnedSettings(on)["mcp.enabled"]).toBe(true);
+	expect(readOwnedSettings(off)["mcp.enabled"]).toBe(false);
+});
+
 test("refuses a folder that cannot be written to", () => {
 	test.skip(
 		process.platform === "win32",

@@ -129,7 +129,7 @@ def test_an_ipv6_loopback_host_is_answered(client: TestClient) -> None:
 def test_the_mcp_endpoint_still_refuses_another_host_and_origin(tmp_path: Path) -> None:
     # Arrange
     app = build_app(
-        mcp=McpSettings(import_folder=tmp_path),
+        mcp=McpSettings(import_folder=tmp_path, export_folder=tmp_path / "exports"),
         cross_site=build_cross_site_policy(_CONFIG),
     )
 
@@ -145,7 +145,7 @@ def test_the_mcp_endpoint_still_refuses_another_host_and_origin(tmp_path: Path) 
 def test_the_mcp_endpoint_refuses_an_origin_only_the_api_trusts(tmp_path: Path) -> None:
     # Arrange
     app = build_app(
-        mcp=McpSettings(import_folder=tmp_path),
+        mcp=McpSettings(import_folder=tmp_path, export_folder=tmp_path / "exports"),
         cross_site=build_cross_site_policy(_CONFIG),
     )
 
@@ -162,7 +162,7 @@ def test_the_mcp_endpoint_refuses_a_host_only_the_api_answers(tmp_path: Path) ->
     # Arrange
     config = HttpServerConfig(host="0.0.0.0", allowed_hosts=["conductor.example.com"])
     app = build_app(
-        mcp=McpSettings(import_folder=tmp_path),
+        mcp=McpSettings(import_folder=tmp_path, export_folder=tmp_path / "exports"),
         cross_site=build_cross_site_policy(config),
     )
     host = {"Host": "conductor.example.com"}

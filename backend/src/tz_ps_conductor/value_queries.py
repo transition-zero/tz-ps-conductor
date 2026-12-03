@@ -17,7 +17,6 @@ from tz_ps_expression_sql import (
     build_aggregate_plan,
 )
 from tz_ps_expressions import (
-    COMPONENTS,
     Call,
     Comparison,
     Expression,
@@ -26,13 +25,14 @@ from tz_ps_expressions import (
     Negation,
     Operation,
     Shape,
+    VersionValues,
     build_derived_shape,
+    calculate_cell_count,
     calculate_derived_value,
     find_declared,
     is_one_name,
     iterate_calls,
     iterate_references,
-    list_built_in_expansions,
     list_derived_form_problems,
     parse_derived_value,
 )
@@ -76,7 +76,6 @@ from tz_ps_models.framework import get_framework_or_fallback
 from tz_ps_models.grouped_values import GroupedValues
 from tz_ps_models.snapshot_weightings import OBJECTIVE_WEIGHTING
 
-from tz_ps_conductor.derived_value_results import VersionValues
 from tz_ps_conductor.errors import (
     ConductorError,
     InvalidFormulaError,
@@ -84,7 +83,6 @@ from tz_ps_conductor.errors import (
     NetworkNotSolvedError,
 )
 from tz_ps_conductor.expression_checks import (
-    find_attribute_facts,
     has_result_reference,
     is_result_function,
     list_expanded_parts,
@@ -727,47 +725,13 @@ def _read_key_or_default(
 def _calculate_cell_count(
     expression: Expression, values: VersionValues, record: NetworkRecord, is_in_mean: bool = False
 ) -> int:
-    """Matched components × time steps, summed over the grids the formula reads. A measure
-    with no selection counts every component it covers, and a built-in what its formula
-    reads. ``is_in_mean`` counts every call as inside a mean over time."""
-    steps = len(record.timesteps)
-    total = 0
-    by_selection: dict[int, int] = {}
-    in_mean = {
-        id(inner)
-        for call in iterate_calls(expression)
-        if call.function == "mean" and call.over != COMPONENTS
-        for inner in iterate_calls(call.arguments[0])
-    }
-    for call in iterate_calls(expression):
-        expansions = list_built_in_expansions(values.framework, call)
-        if expansions:
-            inside = is_in_mean or id(call) in in_mean
-            total += sum(_calculate_cell_count(held, values, record, inside) for held in expansions)
-            if call.arguments:
-                by_selection[id(call.arguments[0])] = 0
-            continue
-        measure = find_declared(values.framework, call.function)
-        if measure is None or not measure.is_per_component:
-            continue
-        grids = measure.grids_read_in_mean if is_in_mean or id(call) in in_mean else None
-        width = steps * grids if grids is not None else steps if measure.is_over_time else 1
-        if call.arguments:
-            by_selection[id(call.arguments[0])] = width
-        else:
-            total += _calculate_component_count(measure, record) * width
-    for reference in iterate_references(expression):
-        if isinstance(reference, Quantity):
-            width = steps if _is_over_time(reference, values) else 1
-        else:
-            width = by_selection.get(id(reference), steps)
-        total += len(values.list_matches(reference)) * width
-    return total
-
-
-def _is_over_time(quantity: Quantity, values: VersionValues) -> bool:
-    facts = find_attribute_facts(quantity, values)
-    return facts is not None and facts.is_over_time
+    return calculate_cell_count(
+        expression,
+        values,
+        timestep_count=len(record.timesteps),
+        component_counts=record.component_counts,
+        is_in_mean=is_in_mean,
+    )
 
 
 def _build_key_values(

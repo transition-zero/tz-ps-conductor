@@ -3,7 +3,10 @@ import {
 	getGetComponentColumnsMockHandler,
 	getListComponentsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import type { Capabilities } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Capabilities,
+	FrameworkFigures,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkSeriesIndexMockHandler,
 	getGetNetworkSnapshotWeightingsMockHandler,
@@ -18,6 +21,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/projects/projects.msw";
 import {
 	getGetFrameworkComponentTypeMockHandler,
+	getGetFrameworkFiguresMockHandler,
 	getGetFrameworkMeasuresMockHandler,
 	getGetFrameworkMockHandler,
 	getListFrameworkComponentTypesMockHandler,
@@ -48,10 +52,81 @@ export function capabilities({ mcp = false } = {}): Capabilities {
 	};
 }
 
+// The figures a PyPSA deployment declares. Keep these in step with FIGURES in
+// backend/libs/tz_ps_expressions/src/tz_ps_expressions/figures.py; no check compares them.
+/** The stored figure of a name carries this, so a reader can tell it is this release's. */
+export function figureHash(name: string): string {
+	return `hash-of-${name}`;
+}
+
+export function figures(): FrameworkFigures {
+	return {
+		figures: [
+			{
+				name: "co2_emissions",
+				expression:
+					"sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))",
+				unit: "t",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("co2_emissions"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "curtailment",
+				expression: "sum(curtailment(Generator))",
+				unit: "MWh",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("curtailment"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "peak_line_loading",
+				expression:
+					"max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+				unit: "p.u.",
+				is_result_figure: true,
+				group_by: null,
+				aggregate: null,
+				hash: figureHash("peak_line_loading"),
+				component_tokens: ["lines"],
+			},
+			{
+				name: "installed_generator_capacity_by_carrier",
+				expression: "Generator.p_nom",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+				aggregate: "sum",
+				hash: figureHash("installed_generator_capacity_by_carrier"),
+				component_tokens: ["generators"],
+			},
+			{
+				name: "installed_storage_capacity_by_carrier",
+				expression: "StorageUnit.p_nom",
+				unit: "MW",
+				is_result_figure: false,
+				group_by: "carrier",
+				aggregate: "sum",
+				hash: figureHash("installed_storage_capacity_by_carrier"),
+				component_tokens: ["storage_units"],
+			},
+		],
+	};
+}
+
 // What the shell and a network's pages read beside a test's subject. A test that
 // asserts on one of these overrides it with server.use(...).
 export const server = setupServer(
 	getGetCapabilitiesMockHandler(capabilities()),
+	getGetFrameworkFiguresMockHandler(({ params }) =>
+		String(params.framework).toLowerCase() === "pypsa"
+			? figures()
+			: { figures: [] },
+	),
 	getGetFrameworkMeasuresMockHandler({ measures: [], built_ins: [] }),
 	getGetFrameworkMockHandler(({ params }) => ({
 		name: String(params.framework),

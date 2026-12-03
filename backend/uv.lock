@@ -3713,7 +3713,7 @@ requires-dist = [
     { name = "tz-ps-http", editable = "libs/tz_ps_http" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-pypsa", editable = "libs/tz_ps_pypsa" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "uvicorn", specifier = ">=0.41" },
 ]
 provides-extras = ["postgresql"]
 
@@ -3912,6 +3912,7 @@ dependencies = [
     { name = "pydantic" },
     { name = "tz-ps-duckdb-filesystem" },
     { name = "tz-ps-expression-sql" },
+    { name = "tz-ps-expressions" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
 ]
@@ -3948,6 +3949,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"], marker = "extra == 'postgresql'", specifier = ">=2" },
     { name = "tz-ps-duckdb-filesystem", editable = "libs/tz_ps_duckdb_filesystem" },
     { name = "tz-ps-expression-sql", editable = "libs/tz_ps_expression_sql" },
+    { name = "tz-ps-expressions", editable = "libs/tz_ps_expressions" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
 ]
@@ -4015,7 +4017,6 @@ version = "0.1.0"
 source = { editable = "libs/tz_ps_durable_runner" }
 dependencies = [
     { name = "dbos" },
-    { name = "sqlalchemy" },
     { name = "tz-ps-datawarehouse" },
     { name = "tz-ps-models" },
     { name = "tz-ps-ports" },
@@ -4030,7 +4031,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "dbos", specifier = ">=3,<4" },
-    { name = "sqlalchemy", specifier = ">=2" },
     { name = "tz-ps-datawarehouse", editable = "libs/tz_ps_datawarehouse" },
     { name = "tz-ps-models", editable = "libs/tz_ps_models" },
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
@@ -4211,7 +4211,7 @@ requires-dist = [
     { name = "tz-ps-ports", editable = "libs/tz_ps_ports" },
     { name = "tz-ps-runner", editable = "libs/tz_ps_runner" },
     { name = "tz-ps-workflow", editable = "libs/tz_ps_workflow" },
-    { name = "uvicorn", specifier = ">=0.30" },
+    { name = "uvicorn", specifier = ">=0.41" },
 ]
 provides-extras = ["pypsa", "calliope", "git", "postgresql"]
 
