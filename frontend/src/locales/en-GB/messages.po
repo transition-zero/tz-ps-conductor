@@ -1210,10 +1210,6 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
-msgstr "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
-
 #: src/features/series/series-page.tsx
 msgid "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
 msgstr "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
@@ -7795,6 +7791,7 @@ msgid "Solve settings"
 msgstr "Solve settings"
 
 #: src/features/components/use-column-views.ts
+#: src/features/visualisation/chart-card.tsx
 msgid "Solve the network to see results."
 msgstr "Solve the network to see results."
 

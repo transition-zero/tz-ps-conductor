@@ -96,6 +96,20 @@ vi.mock("@/features/visualisation/chart-card", async (importOriginal) => {
 let answerCap = Number.POSITIVE_INFINITY;
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
+// The default's charts that read results, first in its list, each kept in its place on
+// an unsolved version.
+const INPUT_CARDS = DEFAULT_CARDS.filter(
+	(card) => card.kind === "chart" && !card.result,
+);
+const RESULT_TITLES = [
+	"Dispatch over time by carrier",
+	"Generation share by carrier",
+	"Nodal prices over time by bus",
+	"Curtailment by carrier",
+	"Emissions by carrier",
+	"Investment cost by carrier",
+	"Operating cost by carrier",
+];
 const LABELS = HOURS.snapshots.map(({ label }) => label);
 const TYPES: Record<string, string> = {
 	generators: "Generator",
@@ -525,19 +539,32 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 });
 
-test("an unsolved network shows the input charts for the types it has, and no result chart", async () => {
+test("an unsolved network keeps its result charts in their places, each asking for a solve and reading nothing", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
 	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
 	expect(titles()).toEqual([
+		...RESULT_TITLES,
 		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
 	]);
+	for (const title of RESULT_TITLES)
+		expect(
+			within(await card(title)).getByText("Solve the network to see results."),
+		).toBeVisible();
+	expect(
+		screen.queryByRole("status", {
+			name: "Loading Dispatch over time by carrier",
+		}),
+	).toBeNull();
+	await settle();
+	expect(sent("Generator.p")).toEqual([]);
+	expect(screen.queryByText(/hidden until this version is solved/)).toBeNull();
 });
 
 test("a version with results shows its result charts first", async () => {
@@ -2064,7 +2091,7 @@ test("Reset to preset is in the menu of a changed default only, and a duplicate 
 			name: "Reset to preset",
 		}),
 	);
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	expect(titles()[RESULT_TITLES.length]).toBe("Installed capacity by carrier");
 });
 
 test("Reset to preset is in the menu of a default whose only change is a filter, and clears it", async () => {
@@ -2083,7 +2110,7 @@ test("Reset to preset is in the menu of a default whose only change is a filter,
 	await choose("Installed capacity by carrier for x", "Reset to preset");
 
 	// Assert
-	expect(titles()[0]).toBe("Installed capacity by carrier");
+	expect(titles()[RESULT_TITLES.length]).toBe("Installed capacity by carrier");
 });
 
 test("Duplicate and Width change the list, and save it", async () => {
@@ -2100,6 +2127,7 @@ test("Duplicate and Width change the list, and save it", async () => {
 
 	// Assert
 	expect(titles()).toEqual([
+		...RESULT_TITLES,
 		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
 		"p_nom by bus, coloured by carrier",
@@ -2119,6 +2147,7 @@ test("Duplicate and Width change the list, and save it", async () => {
 
 test("a card moved in one browser is in its new place after a reload in another", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
@@ -2150,11 +2179,11 @@ test("a card moved in one browser is in its new place after a reload in another"
 	]);
 });
 
-test("moving a card past one the version hides leaves the hidden card in its slot", async () => {
+test("moving a card past one the network cannot draw leaves the hidden card in its slot", async () => {
 	// Arrange
 	serve([
 		presetCard("installed-capacity"),
-		presetCard("dispatch"),
+		presetCard("state-of-charge"),
 		presetCard("marginal-cost"),
 	]);
 	stubDrag();
@@ -2174,7 +2203,7 @@ test("moving a card past one the version hides leaves the hidden card in its slo
 	await waitFor(() =>
 		expect(savedIds()).toEqual([
 			"marginal-cost",
-			"dispatch",
+			"state-of-charge",
 			"installed-capacity",
 		]),
 	);
@@ -2915,6 +2944,7 @@ test("a card is drawn at its own width only where the grid is wide enough, and k
 
 test("a card is moved by keyboard from its drag handle, and each step is announced", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 
@@ -2944,6 +2974,7 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 
 test("Escape puts a dragged card back, and says where", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await pickUp("Installed capacity by carrier");
@@ -2962,6 +2993,7 @@ test("Escape puts a dragged card back, and says where", async () => {
 
 test("a drag after Add chart and after Remove announces the list as it is then", async () => {
 	// Arrange
+	serve(INPUT_CARDS);
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
@@ -3009,16 +3041,12 @@ test("the tab has no accessibility violations", async () => {
 	expect((await axe.run(container)).violations).toEqual([]);
 });
 
-test("a version without results says how many result charts are hidden, and shows no run summary", async () => {
+test("a version without results shows no run summary", async () => {
 	// Act
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(
-		await screen.findByText(
-			"7 result charts are hidden until this version is solved",
-		),
-	).toBeInTheDocument();
+	await card("Dispatch over time by carrier");
 	expect(screen.queryByRole("figure", { name: "Objective" })).toBeNull();
 });
 
@@ -3067,7 +3095,7 @@ test("while the draft has unsaved changes, one notice says the charts show the s
 	).toHaveLength(1);
 });
 
-test("on an unsolved version a failed measures read holds up no input chart, only the hidden count", async () => {
+test("on an unsolved version a failed measures read holds up no input chart, and leaves out only the charts that read a measure", async () => {
 	// Arrange
 	server.use(
 		getGetFrameworkMeasuresMockHandler(() => {
@@ -3080,8 +3108,16 @@ test("on an unsolved version a failed measures read holds up no input chart, onl
 
 	// Assert
 	await card("Installed capacity by carrier");
-	expect(screen.queryByText("The store is down.")).toBeNull();
-	expect(screen.queryByText(/result charts? (is|are) hidden/)).toBeNull();
+	expect(screen.getByText("The store is down.")).toBeVisible();
+	expect(titles()).toEqual([
+		"Dispatch over time by carrier",
+		"Nodal prices over time by bus",
+		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
+		"Availability over time by carrier",
+		"Marginal cost by carrier",
+		"Capital cost by carrier",
+	]);
 });
 
 test("an earlier version shows no unsaved-changes notice", async () => {
@@ -3110,23 +3146,6 @@ test("an earlier version shows no unsaved-changes notice", async () => {
 			"Charts show the saved version, not your unsaved changes.",
 		),
 	).toBeNull();
-});
-
-test("a version whose every chart reads results still says how many are hidden", async () => {
-	// Arrange
-	fields.generators = ["p", "carrier"];
-	current = { ...current, component_counts: { generators: 1423, carriers: 2 } };
-
-	// Act
-	await renderWithRouter({ initialLocation: PAGE });
-
-	// Assert
-	expect(
-		await screen.findByText(
-			/result charts? (is|are) hidden until this version is solved/,
-		),
-	).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
 });
 
 test("Show all on a bar chart grows it a row at a time, and scrolls it inside its plot under a value axis that stays in view", async () => {

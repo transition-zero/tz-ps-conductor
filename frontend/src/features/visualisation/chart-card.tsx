@@ -157,6 +157,8 @@ export interface ChartCardProps {
 	settings: ChartSettings;
 	/** The current version rather than an earlier one, which a retirement moves on. */
 	current: boolean;
+	/** The chart reads results the version does not hold yet, so it asks for a solve. */
+	unsolved?: boolean;
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
@@ -197,6 +199,7 @@ export function ChartCard({
 	carriers,
 	catalogue,
 	current,
+	unsolved = false,
 	handle,
 	menu,
 	onEdit,
@@ -282,6 +285,7 @@ export function ChartCard({
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
 		near &&
+		!unsolved &&
 		settings.value !== null &&
 		!noSnapshots &&
 		(!overTime || band !== Band.Unmeasured);
@@ -512,6 +516,10 @@ export function ChartCard({
 			>
 				{t`Pick a component and a value to start.`}
 			</ChartCardState>
+		);
+	else if (unsolved)
+		state = (
+			<ChartCardState>{t`Solve the network to see results.`}</ChartCardState>
 		);
 	else if (!near) state = <ChartCardLoading title={title} fill={inGrid} />;
 	else if (noSnapshots)

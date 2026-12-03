@@ -7,7 +7,6 @@ import {
 	type DragStartEvent,
 } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound, useNavigate } from "@tanstack/react-router";
@@ -434,18 +433,22 @@ function VisualisationTabCharts({
 		[carriers.data],
 	);
 
+	const results = [capabilities, measures];
 	const reads = [
 		summaries,
 		presetCards,
-		...(solved ? [capabilities, measures] : []),
+		...(solved ? results : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
-	// A type whose description fails leaves out only the charts that read it, and a
-	// referenced type's only its filter attributes; either shows the banner.
-	const undescribed = [...descriptions, ...referenced].filter(
-		(read) => read.isError,
-	);
+	// A type whose description fails leaves out only the charts that read it, a
+	// referenced type's only its filter attributes, and on an unsolved version the
+	// measures' only the charts that read one; each shows the banner.
+	const undescribed = [
+		...descriptions,
+		...referenced,
+		...(solved ? [] : results),
+	].filter((read) => read.isError);
 	const add = () => {
 		const chart = blankChart();
 		unfitted.add(chart.id);
@@ -500,7 +503,9 @@ function VisualisationTabCharts({
 		);
 	if (
 		reads.some((read) => read.data === undefined) ||
-		descriptions.some((read) => read.data === undefined && !read.isError)
+		[...descriptions, ...results].some(
+			(read) => read.data === undefined && !read.isError,
+		)
 	)
 		return page(
 			<div role="status" aria-label={t`Loading charts`}>
@@ -526,30 +531,17 @@ function VisualisationTabCharts({
 		builtIns: new Set(measures.data?.built_ins.map(({ name }) => name)),
 		presets,
 	};
+	const measureNames = catalogue.measures.map((measure) => measure.name);
 	const drawn = availableCharts(
 		charts,
-		solved,
+		true,
 		catalogue.descriptions,
-		catalogue.measures.map((measure) => measure.name),
+		measureNames,
 	);
-	// Only the count waits on these reads, so a slow or failed one holds up no chart.
-	const hidden =
-		solved || !capabilities.data || !measures.data
-			? 0
-			: availableCharts(
-					charts,
-					true,
-					catalogue.descriptions,
-					catalogue.measures.map((measure) => measure.name),
-				).length - drawn.length;
-	const hiddenNotice = hidden > 0 && (
-		<p className="text-muted-foreground text-sm">
-			{plural(hidden, {
-				one: "# result chart is hidden until this version is solved",
-				other: "# result charts are hidden until this version is solved",
-			})}
-		</p>
-	);
+	// A chart that reads results keeps its place on an unsolved version, waiting for a solve.
+	const drawable = solved
+		? drawn
+		: availableCharts(drawn, false, catalogue.descriptions, measureNames);
 	const describeFailed = undescribed.length > 0 && (
 		<ReadFailed
 			error={undescribed[0]?.error}
@@ -564,13 +556,7 @@ function VisualisationTabCharts({
 		const settings = settingsOf(card);
 		return drawn.includes(settings) ? [settings] : [];
 	});
-	if (shown.length === 0)
-		return page(
-			<>
-				{describeFailed}
-				{hiddenNotice}
-			</>,
-		);
+	if (shown.length === 0) return page(describeFailed);
 	const order = shown.map(({ id }) => id);
 	const total = i18n.number(shown.length);
 	const words = {
@@ -676,6 +662,7 @@ function VisualisationTabCharts({
 						name={name}
 						network={network}
 						settings={edited}
+						unsolved={!drawable.includes(edited)}
 						carriers={looks}
 						catalogue={catalogue}
 						current={current}
@@ -789,6 +776,7 @@ function VisualisationTabCharts({
 								name={name}
 								network={network}
 								settings={card}
+								unsolved={!drawable.includes(card)}
 								carriers={looks}
 								catalogue={catalogue}
 								current={current}
@@ -826,7 +814,6 @@ function VisualisationTabCharts({
 					}}
 				</DragOverlay>
 			</DragDropProvider>
-			{hiddenNotice}
 		</>,
 	);
 }
