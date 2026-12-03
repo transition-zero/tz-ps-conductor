@@ -1,5 +1,4 @@
 name: Frontend
-# Throwaway line for the #2871 test PR. Do not merge.
 
 # `contracts/**` is in the filter because the tests read its fixtures, and
 # `frontend-sdk/**` because the app compiles the SDK as its own source; the SDK's drift
