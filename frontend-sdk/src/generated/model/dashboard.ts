@@ -56,7 +56,7 @@ import type { Card } from './card.ts';
 
 export interface Dashboard {
   /**
-     * Set by the server and never by the client. `default` for the dashboard a network starts with.
+     * Set by the server and never by the client. `default` for the Overview a network starts with, and `results` for its Results.
      * @minLength 1
      */
   id: string;
@@ -68,8 +68,10 @@ export interface Dashboard {
   name: string;
   /** Whether the cards are the framework's default, unedited. False from the first write that changes the cards, and true again once the default is restored. */
   is_default: boolean;
+  /** True when the dashboard shows a solve's results. A client hides it on a version with no solve. */
+  needs_results: boolean;
   /**
-     * Opaque. Moves whenever the dashboard's name, cards or `is_default` do, and not when the dashboards are reordered. The `ETag` of the dashboard is this value in double quotes, which an `If-Match` on a later write repeats.
+     * Opaque. Moves whenever the dashboard's name, cards, `needs_results` or `is_default` do, and not when the dashboards are reordered. The `ETag` of the dashboard is this value in double quotes, which an `If-Match` on a later write repeats.
      * @minLength 1
      */
   revision: string;

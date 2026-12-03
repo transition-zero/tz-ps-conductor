@@ -176,8 +176,8 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: >-
-        The dashboard's `id`, as the server set it. `default` names the dashboard a
-        network starts with.
+        The dashboard's `id`, as the server set it. `default` and `results` name the
+        two dashboards a network of a framework that declares both starts with.
     DashboardIfMatch:
       name: If-Match
       in: header
@@ -1567,14 +1567,14 @@ components:
 
     Dashboard:
       type: object
-      required: [id, name, is_default, revision, cards]
+      required: [id, name, is_default, needs_results, revision, cards]
       properties:
         id:
           type: string
           minLength: 1
           description: >-
-            Set by the server and never by the client. `default` for the dashboard a
-            network starts with.
+            Set by the server and never by the client. `default` for the Overview a
+            network starts with, and `results` for its Results.
         name:
           type: string
           minLength: 1
@@ -1586,13 +1586,19 @@ components:
             Whether the cards are the framework's default, unedited. False from the
             first write that changes the cards, and true again once the default is
             restored.
+        needs_results:
+          type: boolean
+          description: >-
+            True when the dashboard shows a solve's results. A client hides it on a
+            version with no solve.
         revision:
           type: string
           minLength: 1
           description: >-
-            Opaque. Moves whenever the dashboard's name, cards or `is_default` do, and
-            not when the dashboards are reordered. The `ETag` of the dashboard is this
-            value in double quotes, which an `If-Match` on a later write repeats.
+            Opaque. Moves whenever the dashboard's name, cards, `needs_results` or
+            `is_default` do, and not when the dashboards are reordered. The `ETag` of
+            the dashboard is this value in double quotes, which an `If-Match` on a later
+            write repeats.
         cards:
           type: array
           items: {$ref: '#/components/schemas/Card'}
@@ -1623,6 +1629,12 @@ components:
           maxItems: 40
           description: >-
             At most 40 cards, in the order they flow, no two with one `id`.
+        needs_results:
+          type: boolean
+          description: >-
+            True when the dashboard shows a solve's results; a client hides it on a
+            version with no solve. Left out, false on a create, and the stored value
+            on a write.
 
     DashboardOrder:
       type: object
@@ -1823,7 +1835,7 @@ components:
       type: object
       additionalProperties: false
       description: >-
-        A table of up to six formulas side by side over one grouping.
+        A table of up to 24 formulas side by side over one grouping.
       required: [id, kind, cols, rows, title, component_type, group_by, columns, sort, total, filter]
       properties:
         kind:
@@ -1864,7 +1876,7 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Formula'}
           minItems: 1
-          maxItems: 6
+          maxItems: 24
           description: The formula of each column, in order, read in one `values:query`.
         sort:
           oneOf:
@@ -1879,12 +1891,20 @@ components:
             - $ref: '#/components/schemas/ValueFilter'
             - type: 'null'
           description: The card's own filter, as `values:query` takes it, or null for none.
+        row_filter:
+          type: array
+          items: {$ref: '#/components/schemas/TableRowCondition'}
+          default: []
+          description: >-
+            Conditions on the table's value columns, which the client applies to the
+            values once they are worked out, keeping a row that meets every one. The
+            server checks their shape alone and never applies them. Left out, empty.
 
     TableCardContent:
       type: object
       additionalProperties: false
       description: >-
-        A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
+        A table of up to 24 formulas side by side over one grouping. As `TableCard`, without an `id`.
       required: [kind, cols, rows, title, component_type, group_by, columns, sort, total, filter]
       properties:
         kind:
@@ -1920,7 +1940,7 @@ components:
           type: array
           items: {$ref: '#/components/schemas/Formula'}
           minItems: 1
-          maxItems: 6
+          maxItems: 24
           description: The formula of each column, in order, read in one `values:query`.
         sort:
           oneOf:
@@ -1935,6 +1955,39 @@ components:
             - $ref: '#/components/schemas/ValueFilter'
             - type: 'null'
           description: The card's own filter, as `values:query` takes it, or null for none.
+        row_filter:
+          type: array
+          items: {$ref: '#/components/schemas/TableRowCondition'}
+          default: []
+          description: >-
+            Conditions on the table's value columns, which the client applies to the
+            values once they are worked out, keeping a row that meets every one. The
+            server checks their shape alone and never applies them. Left out, empty.
+
+    TableRowCondition:
+      type: object
+      additionalProperties: false
+      required: [column, operator, values]
+      properties:
+        column:
+          type: string
+          minLength: 1
+          description: >-
+            The `id` of one of the table's `columns`. A condition naming a column the
+            table no longer has is saved as sent.
+        operator:
+          type: string
+          enum: [in, not in, '>', '>=', '<', '<=', '=', '!=']
+          description: >-
+            As a `FilterCondition`'s. A comparison keeps only rows that hold a value;
+            `in` and `not in` with null keep the rows that hold none and those that
+            hold one.
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: >-
+            As a `FilterCondition`'s: a comparison holds exactly one number, written
+            as text (`"100"`), and null stands for no value.
 
     MetricCard:
       type: object
@@ -2211,10 +2264,10 @@ components:
           type: [array, 'null']
           items: {type: string, minLength: 1}
           minItems: 2
-          maxItems: 6
+          maxItems: 24
           default: null
           description: >-
-            Two to six formulas, in place of `expression`, answered side by side as
+            Two to 24 formulas, in place of `expression`, answered side by side as
             `columns` over one set of groups. Sending both is refused. `group_by`
             then holds one or two keys and never `time`, and `split_by_sign`,
             `limits` and `aggregate: count` are refused. `aggregate`, `over_time`,
@@ -7308,11 +7361,14 @@ paths:
         The network's dashboards in tab order, each whole. A dashboard belongs to the
         network and to none of its versions.
 
-        A network that has saved none answers one dashboard, named `Overview`, with
-        the id `default`, `is_default: true` and its framework's default cards. It is
-        built on each read, so it follows a later change to that default, and the
-        read writes nothing. The network's first write of any kind stores it as an
-        ordinary dashboard that keeps the id `default`, with the write applied.
+        A network that has saved none answers its framework's default dashboards,
+        each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
+        `default`), the charts of the network's inputs, then `Results` (id
+        `results`, `needs_results: true`), the run's figures and every chart that
+        needs a solve. They are built on each read, so they follow a later change to
+        that default, and the read writes nothing. The network's first write of any
+        kind stores them as ordinary dashboards that keep their ids, with the write
+        applied.
       responses:
         '200':
           description: The network's dashboards.
@@ -7478,8 +7534,9 @@ paths:
       operationId: write_network_dashboard
       summary: Replace a dashboard's name and cards.
       description: |
-        Saves the name and the cards sent in place of the dashboard's own. Saves no
-        version of the network and leaves its results alone.
+        Saves the name and the cards sent in place of the dashboard's own, and
+        `needs_results` when it is sent. Saves no version of the network and leaves
+        its results alone.
 
         The dashboard's `is_default` turns false on the first write that changes its
         cards, and stays false until its default is restored.
@@ -7592,7 +7649,9 @@ paths:
       summary: Put the framework's default cards back on a dashboard.
       description: |
         Replaces the dashboard's cards with those of its framework's current default
-        and sets `is_default` to true. The dashboard keeps its name and its place.
+        whose `needs_results` matches the dashboard's (Results for a dashboard that
+        needs results, Overview for any other), and sets `is_default` to true. The
+        dashboard keeps its name, its `needs_results` and its place.
       responses:
         '200':
           description: The dashboard with the framework's current default cards.

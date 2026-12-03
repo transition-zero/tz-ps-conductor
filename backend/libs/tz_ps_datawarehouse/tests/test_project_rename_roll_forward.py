@@ -174,6 +174,7 @@ def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_on
             id="default",
             name="Overview",
             is_default=True,
+            needs_results=False,
             revision="first",
             cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
         ),
@@ -199,7 +200,16 @@ def test_a_dashboard_save_under_the_old_project_finishes_the_stopped_rename_firs
     projects, networks = _open(tmp_path)
     projects.create(ProjectModel(name=OLD.project))
     networks.add(_network(OLD), "create network")
-    seed = (Dashboard(id="default", name="Overview", is_default=True, revision="first", cards=()),)
+    seed = (
+        Dashboard(
+            id="default",
+            name="Overview",
+            is_default=True,
+            needs_results=False,
+            revision="first",
+            cards=(),
+        ),
+    )
     dashboards = JsonDashboardWarehouse(tmp_path, networks)
     dashboards.save(OLD, lambda held: held, seed=seed)
     with monkeypatch.context() as patch:

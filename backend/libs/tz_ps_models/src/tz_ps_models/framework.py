@@ -10,7 +10,12 @@ from typing import TYPE_CHECKING, Any, Protocol, override, runtime_checkable
 
 from tz_ps_models.component import NOT_ATTRIBUTES, ComponentModel, ComponentType, StandardType
 from tz_ps_models.constraints import ConstraintVocabulary
-from tz_ps_models.dashboard import RUN_FACT_CARDS, Card, CardPreset
+from tz_ps_models.dashboard import (
+    RUN_FACT_CARDS,
+    CardPreset,
+    DefaultDashboard,
+    build_default_dashboards,
+)
 from tz_ps_models.errors import (
     Inconsistency,
     UnknownComponentTypeError,
@@ -226,7 +231,9 @@ class Framework(Protocol):
             "built_ins": [built_in.serialize() for built_in in self.built_ins],
             "money_unit": self.money_unit,
             "card_presets": [preset.model_dump(mode="json") for preset in self.card_presets],
-            "default_cards": [card.model_dump(mode="json") for card in self.default_cards],
+            "default_dashboards": [
+                dashboard.model_dump(mode="json") for dashboard in self.default_dashboards
+            ],
             "standard_types": {
                 component_type.name: [
                     standard_type.model_dump(mode="json")
@@ -329,10 +336,11 @@ class Framework(Protocol):
         return ()
 
     @property
-    def default_cards(self) -> tuple[Card, ...]:
-        """The cards of the dashboard a network of this framework starts with, and goes
-        back to when its default is restored."""
-        return RUN_FACT_CARDS
+    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
+        """The dashboards a network of this framework starts with, in tab order. A restore
+        puts back the cards of the first whose ``needs_results`` matches the dashboard's, or
+        of the first where none does."""
+        return build_default_dashboards((), RUN_FACT_CARDS)
 
     def find_figure(self, name: str) -> Figure | None:
         return next((figure for figure in self.figures if figure.name == name), None)

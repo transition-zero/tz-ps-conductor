@@ -322,6 +322,7 @@ export function dashboardsServer(
 	const state = {
 		dashboards: items.map(
 			(each): Dashboard => ({
+				needs_results: false,
 				...each,
 				is_default: each.id === "default",
 				revision: stamp(),
@@ -386,6 +387,7 @@ export function dashboardsServer(
 				name: body.name.trim(),
 				cards: body.cards,
 				is_default: false,
+				needs_results: body.needs_results ?? false,
 				revision: stamp(),
 			};
 			state.dashboards = [...state.dashboards, created];

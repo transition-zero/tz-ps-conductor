@@ -155,6 +155,7 @@ export const server = setupServer(
 				id: "default",
 				name: "Overview",
 				is_default: true,
+				needs_results: false,
 				revision: "r1",
 				cards: [],
 			},

@@ -1260,8 +1260,7 @@ def copy_network(
     tags=["dashboards"],
     description=(
         "The network's dashboards in tab order, each whole. A network that has saved none "
-        "answers one, built from its framework's default cards, under the id `default`. "
-        "Writes nothing."
+        "answers its framework's default dashboards, built on each read. Writes nothing."
     ),
 )
 def list_network_dashboards(
@@ -1345,9 +1344,10 @@ def get_network_dashboard(
     responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
     tags=["dashboards"],
     description=(
-        "Replace the dashboard's name and cards, saving no version of the network. A card "
-        "is checked for its shape alone. With `If-Match`, refused unless the dashboard is "
-        "at that revision; without it, saved over whatever is held."
+        "Replace the dashboard's name and cards, and `needs_results` when it is sent, saving "
+        "no version of the network. A card is checked for its shape alone. With `If-Match`, "
+        "refused unless the dashboard is at that revision; without it, saved over whatever "
+        "is held."
     ),
 )
 def write_network_dashboard(
@@ -1396,8 +1396,8 @@ def delete_network_dashboard(
     responses=schemas.build_problem_responses(404, 500, 503),
     tags=["dashboards"],
     description=(
-        "Put the cards of the framework's current default on the dashboard, keeping its "
-        "name, and mark it the default again."
+        "Put the cards of the framework's current default whose `needs_results` matches the "
+        "dashboard's on it, keeping its name, and mark it the default again."
     ),
 )
 def restore_default_network_dashboard(

@@ -6,6 +6,7 @@ from tz_ps_models import (
     Card,
     CardPreset,
     ChartAggregate,
+    ChartCard,
     ChartCardContent,
     ChartResolution,
     ChartType,
@@ -14,6 +15,7 @@ from tz_ps_models import (
     FormulaSource,
     MetricCard,
     build_card,
+    build_default_dashboards,
 )
 
 _TIME = "time"
@@ -289,7 +291,7 @@ def _build_formula_card(card_id: str, component_type: str, value: Formula) -> Me
     )
 
 
-DEFAULT_CARDS: tuple[Card, ...] = (
+_DEFAULT_METRICS: tuple[Card, ...] = (
     OBJECTIVE_CARD,
     _build_formula_card(
         "co2",
@@ -322,5 +324,14 @@ DEFAULT_CARDS: tuple[Card, ...] = (
             unit="%",
         ),
     ),
-    *(build_card(preset.id, preset.card) for preset in CARD_PRESETS),
+)
+
+_PRESET_CARDS = tuple(build_card(preset.id, preset.card) for preset in CARD_PRESETS)
+
+DEFAULT_DASHBOARDS = build_default_dashboards(
+    tuple(card for card in _PRESET_CARDS if isinstance(card, ChartCard) and not card.result),
+    (
+        *_DEFAULT_METRICS,
+        *(card for card in _PRESET_CARDS if isinstance(card, ChartCard) and card.result),
+    ),
 )
