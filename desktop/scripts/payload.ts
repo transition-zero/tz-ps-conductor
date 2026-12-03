@@ -69,31 +69,31 @@ const TZ_HIGHS: Record<string, readonly Pin[]> = {
 	"darwin-arm64": tzHighsPins(
 		[
 			"macosx_11_0_arm64",
-			"05b31465c83b986d1fcf9ad8f6f2c95d1e7edb2e55e8169b15c28f50ebd9c8a9",
+			"671a502f4c1ab184d7e0f07c07db4bcdfc7aaa5579325c486f6bbf871ba96ccc",
 		],
 		[
 			"macosx_11_0_arm64",
-			"93fc65f4a89c1b75a9263c6ecd991ee17a113f822aa13cf1ef7e814c23899c23",
+			"ffb30839ecd94f8b8b1befb7cc65baeb9189837813022061cfec5a3834b2ef2b",
 		],
 	),
 	"linux-x64": tzHighsPins(
 		[
 			MANYLINUX,
-			"a04a35aeac4797bf810bd5deed408723dbaa09939a3d6d245bffe69736d78155",
+			"b580f022d1ca7c5205fc3783f1e20778223c481a7631ce04ae4301d680b00c90",
 		],
 		[
 			MANYLINUX,
-			"de2ba6e9ba6f5656b3632a507c547f0f7965f58e56ce812d108820bb368a9c11",
+			"8638fb514987c048c8822128e7dbccc2f559db2655ce1f747314aa55624794d0",
 		],
 	),
 	"win32-x64": tzHighsPins(
 		[
 			"win_amd64",
-			"3d19c39b1105d5b66aa78649c6baf2453d450ef1760c41c7a8fd24d2a4a01765",
+			"6dba4adc90843527f49d51a69b057b4ccbaada4835e02fb2f84f5610929fac92",
 		],
 		[
 			"win_amd64",
-			"61ddff82baf8b73ce9a238d699cbaeab4b444d4cc5013b52a966fa680eae71f3",
+			"529e229b02fdf076c3a1c1ed61eabf516d47b429c05492d608fb3905b53c474b",
 		],
 	),
 };

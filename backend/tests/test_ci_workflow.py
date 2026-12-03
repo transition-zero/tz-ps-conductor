@@ -244,23 +244,11 @@ def test_ci_builds_the_desktop_app_unsigned_with_no_secret() -> None:
     assert "secrets" not in job
 
 
-_DRAFT_GUARD = "!github.event.pull_request.draft||github.event.pull_request.base.ref=='main'"
-_HEAD_REPOSITORY = "github.event.pull_request.head.repo.full_name"
-
-
-def test_a_fork_pr_runs_only_the_desktop_job_that_needs_no_secret() -> None:
+def test_a_fork_pr_packages_the_desktop_app_like_any_other_pr() -> None:
     jobs = _load("desktop.yml")["jobs"]
-    fork_checks = jobs["fork-checks"]
 
-    assert _compact(jobs["package"]["if"]) == (
-        f"(github.event_name!='pull_request'||{_DRAFT_GUARD})"
-        f"&&(github.event_name!='pull_request'||{_HEAD_REPOSITORY}==github.repository)"
-    )
-    assert _compact(fork_checks["if"]) == (
-        f"github.event_name=='pull_request'&&{_HEAD_REPOSITORY}!=github.repository"
-        f"&&({_DRAFT_GUARD})"
-    )
-    assert "secrets." not in json.dumps(fork_checks)
+    assert "head.repo" not in _compact(jobs["package"]["if"])
+    assert not [name for name in jobs if "fork" in name]
 
 
 def test_the_tests_gate_waits_for_every_suite_whatever_their_result() -> None:
