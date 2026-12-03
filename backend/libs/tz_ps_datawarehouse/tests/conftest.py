@@ -569,7 +569,7 @@ def _json_warehouses(root: Path) -> _Warehouses:
         ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
-        dashboards=JsonDashboardWarehouse(root, networks.exists),
+        dashboards=JsonDashboardWarehouse(root, networks),
     )
 
 
@@ -616,7 +616,7 @@ def _git_warehouses(root: Path) -> _Warehouses:
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
-        dashboards=JsonDashboardWarehouse(root, networks.exists),
+        dashboards=JsonDashboardWarehouse(root, networks),
     )
 
 

@@ -133,16 +133,18 @@ def validate_readable(path: Path) -> None:
 
 
 def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
-    """Call under ``build_rename_lock``. Does nothing once the old record is gone. The
+    """Call under ``build_rename_lock``. Moves nothing but the dashboards once the old
+    record is gone: GIT renames a network whose mirror record is missing. The
     document is renamed in place and then moved in one rename, so no stop leaves the
     network under both names, where an edit to either would be lost. Keeps the document's
     mtime, as a project rename's move does, and leaves the old directory, which holds its
     lock file."""
     old_path = build_network_record_path(root, intent.project, intent.old)
+    new_path = build_network_record_path(root, intent.project, intent.new)
+    rename_dashboards_if_present(old_path, new_path)
     if not old_path.exists():
         return
     payload = StoredNetwork.payload_in(old_path)
-    new_path = build_network_record_path(root, intent.project, intent.new)
     series = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
     source = build_series_directory(old_path, series)
     new_path.parent.mkdir(parents=True, exist_ok=True)
@@ -154,7 +156,6 @@ def _rename_record(root: Path, intent: NetworkRenameIntent) -> None:
             build_run_values_path(old_path, run_values),
             build_run_values_path(new_path, run_values),
         )
-    rename_dashboards_if_present(old_path, new_path)
     held = old_path.stat()
     renamed = {**payload, "network": {**payload["network"], "name": intent.new}}
     write_atomically(old_path, json.dumps(renamed, indent=2) + "\n")

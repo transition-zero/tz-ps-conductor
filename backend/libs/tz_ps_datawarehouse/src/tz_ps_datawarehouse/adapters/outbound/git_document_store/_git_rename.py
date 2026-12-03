@@ -38,6 +38,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     list_network_record_paths,
     record_lock,
+    rename_dashboards_left_behind,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
@@ -461,6 +462,7 @@ def _move_the_mirror(
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
+        rename_dashboards_left_behind(root, intent.old, intent.new)
         # Inside the intent, so a stop here is rolled forward with the networks.
         workflows = build_git_workflows(root)
         for record in records:

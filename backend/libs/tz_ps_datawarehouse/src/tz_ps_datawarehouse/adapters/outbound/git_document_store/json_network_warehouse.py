@@ -319,6 +319,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 listed.project,
             )
 
+    def is_a_rename_pending(self, key: NetworkKey) -> bool:
+        """Whether a stopped rename of the network or of its project names it, on either
+        side."""
+        return any(
+            key.project in (intent.old, intent.new)
+            for intent in _json_rename.list_intents(self._root)
+        ) or any(
+            key.name in (intent.old, intent.new)
+            for intent in _json_network_rename.list_intents(self._root, key.project)
+        )
+
+    def rename_every_pending(self, project: str) -> None:
+        """The project's own pending rename, then its networks'. Call with no lock held."""
+        self.rename_every_pending_project(project)
+        self.rename_every_pending_network(project)
+
     def _build_record_path(self, key: NetworkKey) -> Path:
         return build_network_record_path(self._root, key.project, key.name)
 
@@ -531,6 +547,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with record_lock(path):
             if path.exists():
                 raise_logged(logger, NetworkAlreadyExistsError(network.network_key))
+            discard_dashboards(path)
             created_at = created_at or datetime.now(UTC)
             self._write(path, network, created_at, authors or _FirstVersionAuthors())
             info = self._build_version_info(path, created_at, network.status)
@@ -1019,10 +1036,12 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         with self._hold_existing_record(key) as path:
             self._validate_current_import(path, key, expected_import_id)
             self._validate_current_version(path, key, expected_version_id)
+            # Before the record: a stop after it would leave them for the next network
+            # of this name.
+            discard_dashboards(path)
             path.unlink()
             discard_series_except(path, keep=None)
             discard_run_values_except(path, keep=None)
-            discard_dashboards(path)
         logger.info("deleted network %r (project %r)", key.name, key.project)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:

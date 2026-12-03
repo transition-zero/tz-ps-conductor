@@ -166,7 +166,7 @@ class GitBackend(_FileWarehouseBackend):
             networks=networks,
             projects=projects,
             workflows=workflows,
-            dashboards=json_dashboard_warehouse.JsonDashboardWarehouse(root, networks.exists),
+            dashboards=json_dashboard_warehouse.JsonDashboardWarehouse(root, networks),
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)
@@ -221,7 +221,7 @@ class NonVersionedBackend(_FileWarehouseBackend):
             networks=networks,
             projects=JsonProjectWarehouse(root, networks, workflows),
             workflows=workflows,
-            dashboards=JsonDashboardWarehouse(root, networks.exists),
+            dashboards=JsonDashboardWarehouse(root, networks),
         )
         create_the_unassigned_project_if_it_holds_networks(warehouse)
         discard_an_empty_unassigned_project(warehouse.projects)

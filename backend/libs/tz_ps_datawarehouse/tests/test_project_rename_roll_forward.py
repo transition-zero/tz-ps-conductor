@@ -27,6 +27,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_ware
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_datawarehouse.errors import (
     CorruptRecordError,
+    NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectNotFoundError,
     WorkflowAlreadyExistsError,
@@ -177,7 +178,7 @@ def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_on
             cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
         ),
     )
-    JsonDashboardWarehouse(tmp_path, networks.exists).save(OLD, lambda held: held, seed=seed)
+    JsonDashboardWarehouse(tmp_path, networks).save(OLD, lambda held: held, seed=seed)
     with monkeypatch.context() as patch:
         stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
         with pytest.raises(OSError):
@@ -187,8 +188,35 @@ def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_on
     projects, networks = _open(tmp_path)
 
     # Assert
-    dashboards = JsonDashboardWarehouse(tmp_path, networks.exists)
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
     assert (dashboards.find(NEW), dashboards.find(OLD)) == (seed, None)
+
+
+def test_a_dashboard_save_under_the_old_project_finishes_the_stopped_rename_first(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    projects, networks = _open(tmp_path)
+    projects.create(ProjectModel(name=OLD.project))
+    networks.add(_network(OLD), "create network")
+    seed = (Dashboard(id="default", name="Overview", is_default=True, revision="first", cards=()),)
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(OLD, lambda held: held, seed=seed)
+    with monkeypatch.context() as patch:
+        _stop_rewriting_the_document(
+            patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
+        )
+        with pytest.raises(OSError):
+            projects.rename(OLD.project, NEW.project)
+    other = (seed[0].model_copy(update={"name": "Other", "revision": "other"}),)
+
+    # Act
+    with pytest.raises(NetworkNotFoundError):
+        dashboards.save(OLD, lambda held: held, seed=other)
+
+    # Assert
+    assert (dashboards.find(NEW), dashboards.find(OLD)) == (seed, None)
+    assert _json_rename.list_intents(tmp_path) == []
 
 
 def test_an_intent_finished_between_listing_and_reading_is_skipped(

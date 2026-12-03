@@ -155,7 +155,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_syn
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_network_directory_from_segments,
+    build_network_record_path,
     build_network_record_path_from_segments,
+    discard_dashboards,
     encode_project_segment,
     encode_segment,
 )
@@ -946,6 +948,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
             except _PendingRenameError as pending:
                 self.rename_every_pending_project(pending.project)
 
+    def is_a_rename_pending(self, key: NetworkKey) -> bool:
+        """Whether a stopped rename of the network's project, or of any network in it,
+        still holds its intent ref."""
+        networks = _git.list_refs(self._root, _git_network_rename.build_intents_prefix(key.project))
+        return bool(networks) or _git_rename.is_a_rename_pending_naming(self._root, key.project)
+
+    def rename_every_pending(self, project: str) -> None:
+        self.rename_every_pending_project(project)
+
     def rename_every_pending_project(self, project: str) -> None:
         """Call with no lock held: finishing a rename takes the project locks first."""
         _git_rename.finish_the_pending_renames_naming(
@@ -1026,6 +1037,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         held = refs if refs is not None else self._read_refs_of(key)
         if self._find_current_sha(key, held) is not None:
             raise_logged(logger, NetworkAlreadyExistsError(key))
+        record = build_network_record_path(self._root, key.project, key.name)
+        with self._mirror.hold(key):
+            # An add that overtook this one has published its record under this lock, and
+            # its dashboards are not left over.
+            if not record.exists():
+                discard_dashboards(record)
         info = self._write_version(
             key,
             _Save(

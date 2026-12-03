@@ -150,11 +150,31 @@ def build_dashboards_path(record: Path) -> Path:
 
 def rename_dashboards_if_present(old_record: Path, new_record: Path) -> None:
     """Call before the record itself moves, holding its lock. Safe to repeat: a move
-    already made finds no file to move."""
+    already made finds no file to move. Dashboards already under the new name are the ones
+    kept, because a repeated move would otherwise put a later file over them."""
     held = build_dashboards_path(old_record)
-    if held.is_file():
-        new_record.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(held, build_dashboards_path(new_record))
+    if not held.is_file():
+        return
+    moved = build_dashboards_path(new_record)
+    if moved.exists():
+        held.unlink()
+        return
+    new_record.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(held, moved)
+
+
+def rename_dashboards_left_behind(root: Path, old_project: str, new_project: str) -> None:
+    """Call under both project locks, once every network record has moved. GIT holds a
+    network whose mirror record is missing, and its dashboards sit where the record would
+    be."""
+    networks = build_project_directory(root, old_project) / NETWORKS_DIRECTORY
+    for held in sorted(networks.glob(f"*/{DASHBOARDS_FILE}")):
+        old_record = held.parent / NETWORK_FILE
+        new_record = build_network_record_path_from_segments(
+            root, encode_project_segment(new_project), held.parent.name
+        )
+        with record_lock(old_record):
+            rename_dashboards_if_present(old_record, new_record)
 
 
 def discard_dashboards(record: Path) -> None:

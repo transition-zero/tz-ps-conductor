@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from pathlib import Path
+from typing import Protocol
 
 from tz_ps_models import Dashboard, NetworkKey
 
@@ -37,17 +38,35 @@ from tz_ps_datawarehouse.errors import CorruptRecordError, NetworkNotFoundError
 logger = logging.getLogger(__name__)
 
 
+class NetworksOfTheRoot(Protocol):
+    """What the dashboards need of the network warehouse over the same root. Under GIT a
+    network is one its ref names, whatever files its directory holds, and a rename is
+    pending while its intent ref is."""
+
+    def exists(self, key: NetworkKey) -> bool: ...
+
+    def is_a_rename_pending(self, key: NetworkKey) -> bool:
+        """Must answer True while a stopped rename can still move or remove what sits
+        under ``key``, and only for one ``rename_every_pending`` finishes."""
+        ...
+
+    def rename_every_pending(self, project: str) -> None:
+        """Call with no lock held."""
+        ...
+
+
 class JsonDashboardWarehouse(DashboardWarehouse):
-    def __init__(self, root: Path, has_network: Callable[[NetworkKey], bool]) -> None:
-        """``has_network`` is the network warehouse's own ``exists``: under GIT a network
-        is one its ref names, whatever files its directory holds."""
+    def __init__(self, root: Path, networks: NetworksOfTheRoot) -> None:
         self._root = root
-        self._has_network = has_network
+        self._networks = networks
 
     def find(self, key: NetworkKey) -> Sequence[Dashboard] | None:
         record = build_network_record_path(self._root, key.project, key.name)
-        with record_lock_if_present(record):
-            return _read(build_dashboards_path(record))
+        while True:
+            with record_lock_if_present(record):
+                if not self._networks.is_a_rename_pending(key):
+                    return _read(build_dashboards_path(record))
+            self._networks.rename_every_pending(key.project)
 
     def save(
         self,
@@ -58,15 +77,22 @@ class JsonDashboardWarehouse(DashboardWarehouse):
         guard: DashboardGuard | None = None,
     ) -> Sequence[Dashboard]:
         record = build_network_record_path(self._root, key.project, key.name)
-        if not self._has_network(key):
-            raise_logged(logger, NetworkNotFoundError(key))
-        with record_lock(record):
-            if not self._has_network(key):
+        networks = self._networks
+        while True:
+            # Before the lock, which would leave a lock file for a name never stored.
+            if not networks.exists(key) and not networks.is_a_rename_pending(key):
                 raise_logged(logger, NetworkNotFoundError(key))
-            path = build_dashboards_path(record)
-            dashboards = build_dashboards_to_store(key, _read(path), change, seed, guard)
-            text = json.dumps(serialize_dashboards(dashboards), indent=2) + "\n"
-            write_atomically_under_a_held_lock(path, text)
+            with record_lock(record):
+                # A save beside a stopped rename would be moved over, or left behind.
+                if not networks.is_a_rename_pending(key):
+                    if not networks.exists(key):
+                        raise_logged(logger, NetworkNotFoundError(key))
+                    path = build_dashboards_path(record)
+                    dashboards = build_dashboards_to_store(key, _read(path), change, seed, guard)
+                    text = json.dumps(serialize_dashboards(dashboards), indent=2) + "\n"
+                    write_atomically_under_a_held_lock(path, text)
+                    break
+            networks.rename_every_pending(key.project)
         logger.info(
             "saved %d dashboard(s) of network %r (project %r)",
             len(dashboards),
