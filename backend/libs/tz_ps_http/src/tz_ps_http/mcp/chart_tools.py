@@ -18,10 +18,10 @@ from tz_ps_models import (
     TimeWindow,
     ValueQuery,
 )
-from tz_ps_models.values import normalise_extended_float
 
 from tz_ps_conductor import Project
 from tz_ps_conductor.component_type_spellings import ComponentTypeSpellings
+from tz_ps_http import schemas
 from tz_ps_http.mcp.errors import McpError
 from tz_ps_http.mcp.tool_support import (
     READ_ONLY,
@@ -43,6 +43,8 @@ _CARRIER = "Carrier"
 ChartType = Literal[
     "column", "stacked-column", "bar", "line", "area", "stacked-area", "stacked-line", "pie"
 ]
+# Every Aggregate but count, which no chart draws.
+ChartAggregate = Literal["sum", "mean", "max", "min"]
 
 
 class ChartCarrier(TypedDict):
@@ -58,7 +60,7 @@ class ChartData(TypedDict):
     chart_type: str
     group_by: list[str]
     values: dict[str, Any]
-    timesteps: list[str] | None
+    bucket_labels: list[str] | None
     carriers: list[ChartCarrier]
     notes: list[str]
     client_shows_view: bool
@@ -92,7 +94,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         chart_type: ChartType,
         ctx: Context,
         group_by: Annotated[list[str], Field(max_length=3)] = [],  # noqa: B006
-        aggregate: Aggregate = Aggregate.SUM,
+        aggregate: ChartAggregate = "sum",
         over_time: OverTime | None = None,
         max_points: Annotated[int, Field(ge=1, le=MAX_POINTS)] = 120,
         version_id: str | None = None,
@@ -118,8 +120,10 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
 
         ``aggregate`` reduces the components of one group, and is ``sum``, ``mean``,
         ``max`` or ``min``. With ``time`` first, the period is cut into at most
-        ``max_points`` equal buckets, each reduced by ``over_time`` (``sum`` or ``mean``),
-        so a point is not a peak: a bucket of means hides the highest timestep in it.
+        ``max_points`` buckets, each reduced by ``over_time`` (``sum`` or ``mean``), so a
+        point is not a peak: a bucket of means hides the highest timestep in it. The buckets
+        split the timesteps by count, so they cover unequal spans of time when the snapshot
+        weightings differ. ``bucket_labels`` holds the timestep each bucket starts at.
         ``version_id`` omitted reads the current version; a formula that reads a result
         needs a solved version, which get_results_summary names.
 
@@ -140,8 +144,6 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         """
         held = as_version_id(version_id)
         with raise_refusals_as_tool_errors():
-            if aggregate is Aggregate.COUNT:
-                raise McpError("show_chart draws no count; send sum, mean, max or min as aggregate")
             by_time = bool(group_by) and group_by[0] == TIME_KEY
             if chart_type == "pie" and (len(group_by) != 1 or by_time):
                 raise McpError(
@@ -153,11 +155,11 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
             query = ValueQuery(
                 expression=expression,
                 group_by=tuple(group_by),
-                aggregate=aggregate,
+                aggregate=Aggregate(aggregate),
                 over_time=over_time,
                 time=_build_window(len(record.timesteps), max_points) if by_time else TimeWindow(),
                 limits=_build_limits(group_by),
-                split_by_sign=chart_type in _STACKED and aggregate is Aggregate.SUM,
+                split_by_sign=chart_type in _STACKED and aggregate == "sum",
             )
             grouped = owner.read_grouped_values(
                 network, query, version_id=record.version.version_id
@@ -168,7 +170,7 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
                 "chart_type": chart_type,
                 "group_by": list(group_by),
                 "values": _serialize_grouped_values(grouped),
-                "timesteps": _list_bucket_labels(grouped, record.timesteps),
+                "bucket_labels": _list_bucket_labels(grouped, record.timesteps),
                 "carriers": _list_carriers(owner, network, record.framework_name, grouped),
                 "notes": _list_notes(grouped),
                 "client_shows_view": has_view and client_supports_apps(ctx),
@@ -199,13 +201,7 @@ def _build_limits(group_by: list[str]) -> dict[str, GroupLimit]:
 
 
 def _serialize_grouped_values(grouped: GroupedValues) -> dict[str, Any]:
-    body = asdict(grouped)
-    body["version_id"] = str(grouped.version_id)
-    for series in body["series"]:
-        series["values"] = [normalise_extended_float(value) for value in series["values"]]
-        if series["negative"] is not None:
-            series["negative"] = [normalise_extended_float(value) for value in series["negative"]]
-    return body
+    return schemas.GroupedValues.model_validate(asdict(grouped)).model_dump(mode="json")
 
 
 def _list_bucket_labels(grouped: GroupedValues, timesteps: tuple[str, ...]) -> list[str] | None:

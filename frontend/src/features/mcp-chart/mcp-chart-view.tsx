@@ -25,7 +25,7 @@ export interface McpChartData {
 	chart_type: ChartType;
 	group_by: string[];
 	values: GroupedValues & { aggregate: ChartSettings["aggregate"] };
-	timesteps: string[] | null;
+	bucket_labels: string[] | null;
 	carriers: ComponentBody[];
 	notes: string[];
 }
@@ -75,7 +75,7 @@ function settingsOf(data: McpChartData): ChartSettings {
 function periodOf(data: McpChartData): string[] {
 	const period: string[] = [];
 	data.values.time?.starts?.forEach((index, at) => {
-		period[index] = data.timesteps?.[at] ?? String(index);
+		period[index] = data.bucket_labels?.[at] ?? String(index);
 	});
 	return period;
 }
@@ -102,12 +102,17 @@ export function McpChartView() {
 		};
 		// The callback takes only the fields that changed, so a change of another field
 		// holds no theme. The app merges each change before the callback runs.
-		app.onhostcontextchanged = () => applyTheme(app.getHostContext()?.theme);
+		const followTheme = () => applyTheme(app.getHostContext()?.theme);
+		app.onhostcontextchanged = followTheme;
+		// A host that sends no theme leaves the choice to the system's own setting.
+		const system = matchMedia("(prefers-color-scheme: dark)");
+		system.addEventListener("change", followTheme);
 		app
 			.connect()
-			.then(() => applyTheme(app.getHostContext()?.theme))
+			.then(followTheme)
 			.catch((error: unknown) => setFailure(String(error)));
 		return () => {
+			system.removeEventListener("change", followTheme);
 			void app.close();
 		};
 	}, []);
@@ -167,7 +172,7 @@ export function McpChartView() {
 					<p className="truncate">
 						{captionOf(
 							i18n,
-							// The caption's time clause names a resolution, and equal buckets
+							// The caption's time clause names a resolution, and the buckets
 							// are none of them: a bucketed chart takes the caption of a chart
 							// with no time axis, and the line below says how it is bucketed.
 							bucketed ? { ...settings, x: "" } : settings,
@@ -177,11 +182,14 @@ export function McpChartView() {
 					</p>
 				)}
 				{bucketed && (
-					<span>
-						{time.reduced_by === "mean"
-							? t`Each point is the mean of one of ${count} equal time buckets, over ${steps} time steps`
-							: t`Each point is the sum of one of ${count} equal time buckets, over ${steps} time steps`}
-					</span>
+					<>
+						<span>
+							{time.reduced_by === "mean"
+								? t`Each point is the mean of one of ${count} buckets, over ${steps} time steps`
+								: t`Each point is the sum of one of ${count} buckets, over ${steps} time steps`}
+						</span>
+						<span>{t`The buckets split the time steps by count, not by the time each one covers`}</span>
+					</>
 				)}
 				{data.notes.map((note) => (
 					<span key={note}>{note}</span>

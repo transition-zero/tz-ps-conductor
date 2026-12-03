@@ -37,8 +37,8 @@ The server draws nothing: the tool answers numbers, and the view decides the pix
 - `group_by` holds up to three keys. Their order decides the chart: the x axis, the colour, then one panel for each value. `time` is allowed only first.
 - `chart_type` is one of the eight types the chart system draws. A stacked type with `sum` asks for values split by sign, as the Visualisation tab does.
 - A `pie` takes one key that is not `time`, as the Visualisation tab offers. Any other `group_by` is refused, because the chart system draws a pie's slices from its first key alone.
-- `aggregate` is `sum`, `mean`, `max` or `min`. `count` is refused, because no chart draws it.
-- With `time` first, the period is cut into at most `max_points` equal buckets (default 120, at most 500). Each bucket is reduced by `over_time`.
+- `aggregate` is `sum`, `mean`, `max` or `min`. The tool's schema offers no `count`, because no chart draws it.
+- With `time` first, the period is cut into at most `max_points` buckets (default 120, at most 500). Each bucket is reduced by `over_time`. The buckets split the timesteps by count, so they cover unequal spans of time when the snapshot weightings differ.
 - The first key that is not `time` keeps its 100 largest groups, and a panel key its 12 largest. These are the frontend's own limits.
 - `version_id` omitted reads the current version. A formula that reads a result needs a version with results, and the conductor's refusal says so.
 
@@ -50,8 +50,8 @@ The structured content holds everything the model and the view need:
 | --- | --- |
 | `project`, `name` | The network. |
 | `chart_type`, `group_by` | What the model asked for. |
-| `values` | The `GroupedValues`, in the shape of the REST API's response. |
-| `timesteps` | The label of the timestep each bucket starts at, or null with no time axis. |
+| `values` | The `GroupedValues`, written through the schema of the REST API's response. |
+| `bucket_labels` | The label of the timestep each bucket starts at, or null with no time axis. |
 | `carriers` | Each Carrier's `color` and `nice_name`, only when a key is `carrier`. |
 | `notes` | What the user must know to read the chart. |
 | `client_shows_view` | True when the server holds a view and the client declared MCP Apps. |
@@ -73,8 +73,8 @@ It connects with `App` of `@modelcontextprotocol/ext-apps`, takes the tool's str
 
 - `chartView` and `Chart` draw the chart, so the colours follow the frontend's rules: one series takes the brand colour, more take the chart palette, and a carrier's own colour wins.
 - `titleOf` writes the title. One measure takes its label, as the Value list gives it ("Supply over time, coloured by carrier"). One plain attribute takes the attribute's name. Any other formula shows as written.
-- `captionOf` writes the method. A bucketed period takes its own line, "Each point is the mean of one of 120 equal time buckets, over 8,760 time steps", because equal buckets are none of the resolutions the caption can name.
-- The view follows the host's light or dark theme.
+- `captionOf` writes the method. A bucketed period takes its own line, "Each point is the mean of one of 120 buckets, over 8,760 time steps", because the buckets are none of the resolutions the caption can name. A second line says that the buckets split the time steps by count, not by the time each one covers.
+- The view follows the host's light or dark theme, and the system's own while the host sends none.
 
 The view calls no HTTP API. It needs only the tool's answer.
 
@@ -141,7 +141,7 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 
 ## Validation
 
-- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the count refusal, the pie refusal, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
+- `libs/tz_ps_http/tests/test_chart_tools.py`: an input, a result of a named version, the refusal for a version with no results, the buckets, the limits, the split by sign, the note, the carriers, the aggregates the schema offers, the pie refusal, the same `values` as the REST API, the response cap, the view's binding and MIME type, and `client_shows_view` in each case.
 - `libs/tz_ps_app/tests/test_app.py`, `tests/contract/mcp_endpoint.py` and `libs/tz_ps_http/tests/test_mcp_startup.py`: how the view reaches the server, on the API's port and on MCP's own.
 - `frontend/src/features/mcp-chart/mcp-chart-view.test.tsx`: the wait, the title, the caption, the notes, the failures and the theme.
 - By hand in Claude Code: text, chart, text, chart on a solved network of 8,760 timesteps, in the light and the dark theme.
@@ -153,6 +153,8 @@ Decided by the owner on 2026-12-02 and 2026-12-03:
 - An attribute's display name in the title ("Nominal power" for `p_nom`). The view holds no framework description.
 - A line in the view that says it is not the Conductor app, for a client whose own label suggests that it is.
 - A sort of the values for a duration curve. `ValueQuery` cannot sort by value.
+- A `filter` argument. `ValueQuery` holds a filter and the Visualisation tab offers one, but the tool takes none, so a chart of one bus needs `where(...)` in the formula.
+- Buckets of equal weight. The buckets are equal counts of timesteps, and the view says so.
 - A unit for `curtailment(Generator)` of a dispatchable generator, which answers large numbers with none. This belongs to the results work.
 - `client_shows_view` false means "the server cannot tell" in a client whose capability does not reach the server.
 - Maps and tables.

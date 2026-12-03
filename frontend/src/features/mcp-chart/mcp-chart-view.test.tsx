@@ -71,7 +71,7 @@ const SUPPLY: McpChartData = {
 			{ groups: [1], values: [240, 350, 90], negative: null },
 		],
 	},
-	timesteps: [
+	bucket_labels: [
 		"2030-01-01T00:00:00",
 		"2030-01-02T00:00:00",
 		"2030-01-03T00:00:00",
@@ -99,13 +99,36 @@ const CAPACITY: McpChartData = {
 		time: null,
 		series: [{ groups: [], values: [50, 200], negative: null }],
 	},
-	timesteps: null,
+	bucket_labels: null,
 };
 
-async function renderView(theme = "light") {
-	host.theme = theme;
+async function renderView(theme: string | null = "light") {
+	host.theme = theme ?? undefined;
 	render(<McpChartView />);
 	await act(async () => {});
+}
+
+/** Puts a system theme the test can change in place of jsdom's, and answers the change. */
+function stubSystemTheme() {
+	const system = { dark: false };
+	const listeners = new Set<() => void>();
+	vi.spyOn(window, "matchMedia").mockImplementation(
+		(query) =>
+			({
+				media: query,
+				get matches() {
+					return system.dark;
+				},
+				addEventListener: (_type: string, listener: () => void) =>
+					listeners.add(listener),
+				removeEventListener: (_type: string, listener: () => void) =>
+					listeners.delete(listener),
+			}) as unknown as MediaQueryList,
+	);
+	return (dark: boolean) => {
+		system.dark = dark;
+		for (const listener of listeners) listener();
+	};
 }
 
 beforeEach(() => {
@@ -113,6 +136,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+	vi.restoreAllMocks();
 	document.documentElement.classList.remove("dark", "light");
 });
 
@@ -145,14 +169,19 @@ test("titles one plain attribute with the attribute's name", async () => {
 	).toBeVisible();
 });
 
-test("says how a bucketed period is reduced, and does not call it as modelled", async () => {
+test("says how a bucketed period is reduced and split, and does not call it as modelled", async () => {
 	await renderView();
 
 	act(() => host.answer(SUPPLY));
 
 	expect(
 		screen.getByText(
-			"Each point is the mean of one of 3 equal time buckets, over 72 time steps",
+			"Each point is the mean of one of 3 buckets, over 72 time steps",
+		),
+	).toBeVisible();
+	expect(
+		screen.getByText(
+			"The buckets split the time steps by count, not by the time each one covers",
 		),
 	).toBeVisible();
 	expect(screen.queryByText(/as modelled/)).not.toBeInTheDocument();
@@ -172,7 +201,7 @@ test("calls a period with one point for each time step as modelled", async () =>
 	);
 
 	expect(screen.getByText(/as modelled/)).toBeVisible();
-	expect(screen.queryByText(/equal time buckets/)).not.toBeInTheDocument();
+	expect(screen.queryByText(/buckets/)).not.toBeInTheDocument();
 });
 
 test("shows each note of the answer as the server wrote it", async () => {
@@ -210,6 +239,27 @@ test("takes the host's theme, and follows a change of it", async () => {
 
 	expect(document.documentElement).toHaveClass("light");
 	expect(document.documentElement).not.toHaveClass("dark");
+});
+
+test("follows the system's theme while the host sends none", async () => {
+	const changeSystemTheme = stubSystemTheme();
+	await renderView(null);
+
+	expect(document.documentElement).toHaveClass("light");
+
+	act(() => changeSystemTheme(true));
+
+	expect(document.documentElement).toHaveClass("dark");
+	expect(document.documentElement).not.toHaveClass("light");
+});
+
+test("keeps the host's theme when the system's theme changes", async () => {
+	const changeSystemTheme = stubSystemTheme();
+	await renderView("light");
+
+	act(() => changeSystemTheme(true));
+
+	expect(document.documentElement).toHaveClass("light");
 });
 
 test("keeps the host's theme when the host changes another field", async () => {

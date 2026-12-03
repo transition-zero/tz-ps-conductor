@@ -7,10 +7,12 @@ from typing import Any
 import anyio
 import pytest
 import tz_ps_pypsa
+from fastapi.testclient import TestClient
 from mcp import Client
 from mcp.client.extension import ClientExtension
 from mcp.server.apps import APP_MIME_TYPE, EXTENSION_ID
-from mcp.types import CallToolResult, TextContent, TextResourceContents
+from mcp.types import CallToolResult, TextContent, TextResourceContents, Tool
+from tz_ps_http.app import build_app
 from tz_ps_http.mcp import McpSettings, build_mcp_server
 from tz_ps_http.mcp.chart_tools import CHART_VIEW_URI
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
@@ -89,7 +91,7 @@ def test_an_input_is_grouped_by_the_first_key(call_tool: CallTool) -> None:
     assert chart["values"]["unit"] == "MW"
     assert chart["values"]["results_run_id"] is None
     assert _find_group_values(chart["values"]) == {"gas": 200.0, "solar": 0.0, "wind": 0.0}
-    assert chart["timesteps"] is None
+    assert chart["bucket_labels"] is None
     assert chart["notes"] == []
 
 
@@ -118,7 +120,7 @@ def test_a_period_longer_than_max_points_is_cut_into_buckets_of_means(
     assert time["reduced_by"] == "mean"
     (series,) = chart["values"]["series"]
     assert series["values"] == [80.0, 100.0]
-    assert chart["timesteps"] == ["t0", "t1"]
+    assert chart["bucket_labels"] == ["t0", "t1"]
 
 
 @pytest.mark.usefixtures("three_node")
@@ -140,7 +142,7 @@ def test_a_period_no_longer_than_max_points_keeps_every_timestep(call_tool: Call
     # Assert
     (series,) = chart["values"]["series"]
     assert series["values"] == [80.0, 120.0, 80.0]
-    assert chart["timesteps"] == list(THREE_NODE_TIMESTEPS)
+    assert chart["bucket_labels"] == list(THREE_NODE_TIMESTEPS)
 
 
 def test_a_result_is_read_from_the_version_named_not_the_current_one(
@@ -243,8 +245,11 @@ def test_a_chart_grouped_by_carrier_answers_each_carrier_s_colour_and_name(
 
 
 @pytest.mark.usefixtures("three_node")
-def test_a_count_is_refused(call_tool: CallTool) -> None:
+def test_the_schema_offers_every_aggregate_but_count_and_a_count_is_refused(
+    call_tool: CallTool, tools: dict[str, Tool]
+) -> None:
     # Act
+    offered = tools["show_chart"].input_schema["properties"]["aggregate"]["enum"]
     result = call_tool(
         "show_chart",
         {
@@ -256,8 +261,27 @@ def test_a_count_is_refused(call_tool: CallTool) -> None:
     )
 
     # Assert
+    assert offered == ["sum", "mean", "max", "min"]
     assert result.is_error
-    assert "show_chart draws no count" in _text(result)
+
+
+@pytest.mark.usefixtures("three_node")
+def test_the_values_are_what_the_rest_api_answers_for_the_same_query(
+    call_tool: CallTool,
+) -> None:
+    # Arrange
+    query = {"expression": "Generator.p_nom", "group_by": ["carrier", "bus"]}
+
+    # Act
+    chart = _content(call_tool("show_chart", {**_NETWORK, **query, "chart_type": "stacked-column"}))
+    answer = TestClient(build_app()).post(
+        "/api/projects/aus/networks/grid/values:query",
+        json={**query, "limits": {"carrier": {"count": 100}}, "split_by_sign": True},
+    )
+
+    # Assert
+    assert answer.status_code == 200, answer.text
+    assert chart["values"] == answer.json()
 
 
 @pytest.mark.usefixtures("three_node")
