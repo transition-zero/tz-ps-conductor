@@ -1,5 +1,9 @@
-"""Formulas nobody thought of, built from the subset's own grammar and answered both ways.
-The table in test_conformance.py is the readable contract; this is the net under it."""
+"""Formulas nobody thought of, built from the subset's own grammar, each against the
+number the numpy engine answered for it. The table in test_conformance.py is the readable
+contract; this is the net under it.
+
+The generator takes a fixed seed, so these 300 formulas are the same ones every run, and
+``captured_answers.json`` holds the answer to each."""
 
 from __future__ import annotations
 
@@ -123,18 +127,18 @@ GENERATED = _list_generated_formulas()
 
 
 @pytest.mark.parametrize("text", GENERATED, ids=range(len(GENERATED)))
-def test_a_generated_formula_answers_what_the_engine_answers(
+def test_a_generated_formula_answers_what_the_engine_answered(
     text: str,
     build_plan: Callable[[str], AggregatePlan | UnsupportedPart],
     validate_same_answer: Callable[[str], None],
-    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_captured_answer: Callable[[str], tuple[float | None, bool]],
     read_statement: Callable[[str], tuple[float | None, bool]],
 ) -> None:
     plan = build_plan(text)
     if isinstance(plan, UnsupportedPart):
         pytest.skip(f"no plan answers {text}: {plan.reason}")
     try:
-        calculate_engine(text)
+        read_captured_answer(text)
     except ConstraintCheckError:
         pytest.skip(f"the language refuses {text}, so no caller reaches a plan for it")
     except DivisionByZeroError as refused:
@@ -166,18 +170,18 @@ def test_the_generator_builds_formulas_that_read_a_filtered_reference() -> None:
 
 def test_most_of_the_generated_formulas_are_answered_both_ways(
     build_plan: Callable[[str], AggregatePlan | UnsupportedPart],
-    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_captured_answer: Callable[[str], tuple[float | None, bool]],
 ) -> None:
     """The shape gate admits every one of these. The planner then refuses some on what only
     the network says, such as a sum of two measures multiplied, and the language refuses a
-    few more. This counts the ones that reach a statement and the engine alike, so that
+    few more. This counts the ones that reach a statement and an answer alike, so that
     share cannot fall away unnoticed."""
     answered = 0
     for text in GENERATED:
         if isinstance(build_plan(text), UnsupportedPart):
             continue
         try:
-            calculate_engine(text)
+            read_captured_answer(text)
         except ConstraintCheckError:
             continue
         except DivisionByZeroError:

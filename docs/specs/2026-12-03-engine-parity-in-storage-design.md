@@ -158,6 +158,26 @@ was, and a workflow step still reads the network it holds. The owner took the ea
 decision without this cost in front of them: the contract change would have stopped the
 workflow `calculate` step working, because the step runs before the `save` step.
 
+## 9. The engine is deleted
+
+`evaluation.py` held 722 lines. The part of it that is not the engine moved to
+`value_source.py`, of 80 lines: `ValueSource`, `find_solved_attribute`, `PRICE`,
+`SOLVED_SUFFIX` and `OBJECTIVE_WEIGHTING`, which the compiler and the conductor's checks
+read. The engine, its 1,022-line test module and its 166-line derived-value tests are
+gone, and `tz_ps_expressions` no longer imports numpy.
+
+**Decided: the conformance suite keeps the engine's numbers, not the engine.** Before the
+delete, every formula the suite asks was put through the engine once and its answer, or its
+refusal and the place of that refusal, was written to
+`libs/tz_ps_expression_sql/tests/captured_answers.json`: 557 answers over five versions of
+the same network. Each test now compares the statement against that file.
+
+The file is the contract. A change to a number in it is a change to what the language
+means, never a fix, and a formula added to the suite carries the answer it should give.
+
+The capture covers the generated suite as well, because its 300 formulas come from a fixed
+seed and are therefore the same every run.
+
 ## How much parity is left
 
 A measurement, not a judgement. 4,000 formulas were built from the generated conformance
@@ -180,9 +200,4 @@ shape the compiler does not build at all, so no formula of that path reaches a s
 
 ## What this part leaves to a later one
 
-- **The engine itself.** `evaluation.py` is 722 lines, of which about 80 are not the
-  engine: `ValueSource`, `find_solved_attribute`, `PRICE`, `SOLVED_SUFFIX` and
-  `OBJECTIVE_WEIGHTING`, which the compiler and the conductor's checks read. Those move to
-  a module that stays. The conformance suite then has no second path to compare against,
-  so its 290 formulas take captured numbers as literals, and the generated suite stops
-  finding a disagreement no row names.
+- Nothing. The numpy engine is deleted and every formula is worked out in SQL.

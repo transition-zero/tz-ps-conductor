@@ -155,7 +155,7 @@ matches nothing does not keep it from being read.
 
 
 @pytest.mark.parametrize("text", FORMULAS)
-def test_the_statement_answers_what_the_engine_answers(
+def test_the_statement_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -392,11 +392,11 @@ def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(
 @pytest.mark.parametrize("text", REFUSED_BY_BOTH)
 def test_a_zero_divisor_refuses_the_formula_both_ways(
     text: str,
-    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_captured_answer: Callable[[str], tuple[float | None, bool]],
     read_statement: Callable[[str], tuple[float | None, bool]],
 ) -> None:
     with pytest.raises(DivisionByZeroError):
-        calculate_engine(text)
+        read_captured_answer(text)
 
     with pytest.raises(DivisionByZeroError):
         read_statement(text)
@@ -435,7 +435,7 @@ does."""
 
 
 @pytest.mark.parametrize("text", NO_COMPONENT_FORMULAS)
-def test_a_formula_that_reads_no_component_answers_what_the_engine_answers(
+def test_a_formula_that_reads_no_component_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -481,7 +481,7 @@ start-up charges 0: the fixture's Link holds an ``opex`` and declares none."""
 
 
 @pytest.mark.parametrize("text", ONCE_CHARGED_FORMULAS)
-def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answers(
+def test_a_mean_of_a_once_charged_cost_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -541,7 +541,7 @@ cell for every other component."""
 
 
 @pytest.mark.parametrize("text", BRANCH_ONLY_FORMULAS)
-def test_a_where_whose_branches_read_apart_answers_what_the_engine_answers(
+def test_a_where_whose_branches_read_apart_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -569,7 +569,7 @@ generator's name, so the two rows stay apart only where the type travels with th
 
 
 @pytest.mark.parametrize("text", SEVERAL_TYPE_FORMULAS)
-def test_a_measure_of_several_types_answers_what_the_engine_answers(
+def test_a_measure_of_several_types_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -594,7 +594,7 @@ name."""
 
 
 @pytest.mark.parametrize("text", MIXED_KEY_FORMULAS)
-def test_a_formula_that_pairs_both_ways_answers_what_the_engine_answers(
+def test_a_formula_that_pairs_both_ways_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -615,7 +615,7 @@ cell away from the branch around it alone."""
 
 
 @pytest.mark.parametrize("text", NESTED_WHERE_FORMULAS)
-def test_a_where_inside_a_where_answers_what_the_engine_answers(
+def test_a_where_inside_a_where_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
@@ -642,14 +642,14 @@ formula: a zero divisor and a component that holds no number of a measure are bo
 
 
 @pytest.mark.parametrize("text", GENERIC_BUILT_IN_FORMULAS)
-def test_a_generic_built_in_answers_what_the_engine_answers(
+def test_a_generic_built_in_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
 
 
 @pytest.mark.parametrize("text", INNER_REDUCTION_FORMULAS)
-def test_a_reduction_inside_a_formula_answers_what_the_engine_answers(
+def test_a_reduction_inside_a_formula_answers_what_the_engine_answered(
     text: str, validate_same_answer: Callable[[str], None]
 ) -> None:
     validate_same_answer(text)
