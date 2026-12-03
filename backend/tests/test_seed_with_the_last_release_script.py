@@ -11,6 +11,8 @@ from typing import Any, NamedTuple
 import pytest
 from tz_ps_testing.paths import REPOSITORY
 
+from tests.support.waits import TIMEOUT_SECONDS
+
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
 _CONFIG = "TZ_PS_CONDUCTOR_CONFIG"
 _WHEEL = "tz_ps_conductor-9.9.9-py3-none-any.whl"
@@ -75,16 +77,16 @@ class _ScriptRun(NamedTuple):
 
 
 def _run_script(tmp_path: Path, environment: dict[str, str], *arguments: str) -> _ScriptRun:
-    bin_dir = tmp_path / "bin"
-    bin_dir.mkdir(exist_ok=True)
-    _write_executable(bin_dir / "gh", _FAKE_GH)
-    _write_executable(bin_dir / "uv", _FAKE_UV)
+    binaries = tmp_path / "bin"
+    binaries.mkdir(exist_ok=True)
+    _write_executable(binaries / "gh", _FAKE_GH)
+    _write_executable(binaries / "uv", _FAKE_UV)
     calls = tmp_path / "calls"
     calls.unlink(missing_ok=True)
     process = subprocess.run(
         [str(_SCRIPT), *arguments],
         env={
-            "PATH": f"{bin_dir}{os.pathsep}/usr/bin{os.pathsep}/bin",
+            "PATH": f"{binaries}{os.pathsep}/usr/bin{os.pathsep}/bin",
             "FAKE_CALLS": str(calls),
             "FAKE_TAG": "v1.2.3",
             "FAKE_WHEEL": _WHEEL,
@@ -93,7 +95,7 @@ def _run_script(tmp_path: Path, environment: dict[str, str], *arguments: str) ->
         cwd=tmp_path,
         capture_output=True,
         text=True,
-        timeout=60,
+        timeout=TIMEOUT_SECONDS,
     )
     lines = calls.read_text(encoding="utf-8").splitlines() if calls.exists() else []
     return _ScriptRun(process.returncode, process.stderr, [json.loads(line) for line in lines])
@@ -125,9 +127,16 @@ def _work_arguments(tmp_path: Path) -> list[str]:
     return ["--work", str(tmp_path / "work")]
 
 
-def _build_release(tag: str, *, is_draft: bool = False, has_wheel: bool = True) -> dict[str, Any]:
+def _build_release(
+    tag: str, published: str, *, is_draft: bool = False, has_wheel: bool = True
+) -> dict[str, Any]:
     assets = [{"name": f"tz_ps_conductor-{tag}-py3-none-any.whl"}] if has_wheel else []
-    return {"tag_name": tag, "draft": is_draft, "assets": [*assets, {"name": "notes.txt"}]}
+    return {
+        "tag_name": tag,
+        "draft": is_draft,
+        "published_at": published,
+        "assets": [*assets, {"name": "notes.txt"}],
+    }
 
 
 def test_it_downloads_the_wheel_of_the_tag_the_release_listing_answers(tmp_path: Path) -> None:
@@ -142,15 +151,15 @@ def test_it_downloads_the_wheel_of_the_tag_the_release_listing_answers(tmp_path:
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
-def test_the_release_listing_answers_the_newest_published_release_that_carries_a_wheel(
+def test_the_release_listing_answers_the_release_published_last_that_carries_a_wheel(
     tmp_path: Path,
 ) -> None:
     # Arrange
     releases = [
-        _build_release("v9.9.9", is_draft=True),
-        _build_release("v2.0.0", has_wheel=False),
-        _build_release("v1.9.0"),
-        _build_release("v1.8.0"),
+        _build_release("v9.9.9", "2026-12-03T13:00:00Z", is_draft=True),
+        _build_release("v2.0.0", "2026-12-02T13:00:00Z", has_wheel=False),
+        _build_release("v1.9.0", "2026-11-30T13:00:00Z"),
+        _build_release("v1.9.1", "2026-12-01T13:00:00Z"),
     ]
 
     # Act
@@ -158,13 +167,13 @@ def test_the_release_listing_answers_the_newest_published_release_that_carries_a
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert _find_command(run, "gh", "release", "download")[3] == "v1.9.0"
+    assert _find_command(run, "gh", "release", "download")[3] == "v1.9.1"
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
 def test_a_repository_whose_releases_carry_no_wheel_reports_a_skip(tmp_path: Path) -> None:
     # Arrange
-    releases = [_build_release("v2.0.0", has_wheel=False)]
+    releases = [_build_release("v2.0.0", "2026-12-02T13:00:00Z", has_wheel=False)]
 
     # Act
     run = _run_script(tmp_path, {"FAKE_RELEASES": json.dumps(releases)}, *_work_arguments(tmp_path))
@@ -333,4 +342,34 @@ def test_it_refuses_a_work_directory_that_would_break_the_config_document(
 
     # Assert
     assert run.returncode == 64
-    assert "no quote and no backslash" in run.stderr
+    assert "no quote, no backslash and no control character" in run.stderr
+
+
+def test_it_refuses_to_seed_a_root_it_already_filled(tmp_path: Path) -> None:
+    # Arrange
+    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+    (tmp_path / "work" / "NON_VERSIONED" / "root" / "held").write_text("", encoding="utf-8")
+
+    # Act
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 1
+    assert "already holds a seeded root" in run.stderr
+
+
+def test_it_names_no_database_url_in_the_message_that_refuses_one(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(
+        tmp_path,
+        {},
+        *_work_arguments(tmp_path),
+        "--kind",
+        "POSTGRESQL",
+        "--database-url",
+        'postgresql+asyncpg://conductor:se"cret@localhost:5432/upgrade',
+    )
+
+    # Assert
+    assert run.returncode == 64
+    assert 'se"cret' not in run.stderr

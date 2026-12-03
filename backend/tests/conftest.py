@@ -95,8 +95,8 @@ def _skip_the_pypsa_coverage_ports(items: list[pytest.Item]) -> None:
 
 
 def _skip_the_previous_release_tests(items: list[pytest.Item]) -> None:
-    """Each one downloads and installs the last release, which costs minutes and needs
-    `gh`; the nightly's `previous-release` job passes the option."""
+    """The nightly's `previous-release` job passes the option; each test downloads and
+    installs the last release."""
     skip = pytest.mark.skip(reason=f"an upgrade test: pass {PREVIOUS_RELEASE_OPTION}")
     for item in items:
         if item.get_closest_marker("previous_release"):

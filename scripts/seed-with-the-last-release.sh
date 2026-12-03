@@ -36,7 +36,7 @@ main() {
   local tag
   tag=$(find_the_last_release_tag)
   if [[ -z "$tag" ]]; then
-    report_the_skip "no release of $repo in the newest $releases_per_page carries a wheel"
+    report_the_skip "no release in the newest $releases_per_page carries a wheel"
     return 0
   fi
   local wheel
@@ -74,23 +74,26 @@ parse_arguments() {
     echo "A POSTGRESQL run needs --database-url" >&2
     exit 64
   fi
-  refuse_a_value_json_cannot_hold "--work" "$work"
-  refuse_a_value_json_cannot_hold "--database-url" "$database_url"
+  validate_the_config_value "--work" "$work" "$work"
+  validate_the_config_value "--database-url" "$database_url" "the url"
 }
 
-# The config document is built with printf, so a quote or a backslash would make it
-# invalid JSON rather than fail.
-refuse_a_value_json_cannot_hold() {
-  local name="$1" value="$2"
-  if [[ "$value" == *'"'* || "$value" == *'\'* ]]; then
-    echo "$name must hold no quote and no backslash: $value" >&2
+# The config document is built with printf, so a quote, a backslash or a control
+# character would make it invalid JSON rather than fail. The database url carries a
+# password, so the message names it rather than prints it.
+validate_the_config_value() {
+  local name="$1" value="$2" shown="$3"
+  if [[ "$value" == *'"'* || "$value" == *'\'* || "$value" =~ [[:cntrl:]] ]]; then
+    echo "$name must hold no quote, no backslash and no control character: $shown" >&2
     exit 64
   fi
 }
 
-# The newest release that is not a draft and carries a wheel. A repository before its
-# first release, and a fork that has published none, answer nothing. gh fills in
-# {owner}/{repo} from the checkout the caller stands in.
+# The release published most recently that is not a draft and carries a wheel. The
+# listing is ordered by the day a release was created, not the day it was published, so
+# the choice sorts rather than takes the first. A repository before its first release,
+# and a fork that has published none, answer nothing. gh fills in {owner}/{repo} from
+# the checkout the caller stands in.
 find_the_last_release_tag() {
   local target='{owner}/{repo}'
   if [[ -n "$repo" ]]; then
@@ -98,7 +101,7 @@ find_the_last_release_tag() {
   fi
   gh api --method GET "repos/$target/releases" -f "per_page=$releases_per_page" --jq '
     map(select(.draft | not) | select(any(.assets[]; .name | endswith(".whl"))))
-    | .[0].tag_name // empty'
+    | max_by(.published_at) | .tag_name // empty'
 }
 
 download_the_wheel() {
@@ -139,6 +142,11 @@ seed_the_root() {
   venv=$(venv_for "$tag")
   local root="$work/$kind/root"
   local manifest="$work/$kind/seeded.json"
+  if [[ -e "$root" ]] && [[ -n "$(ls -A "$root" 2> /dev/null)" ]]; then
+    echo "$root already holds a seeded root, and a second seeding of it fails on the" >&2
+    echo "project the first one made. Remove it, or name another --work directory." >&2
+    exit 1
+  fi
   mkdir -p "$root"
   export TZ_PS_CONDUCTOR_CONFIG
   TZ_PS_CONDUCTOR_CONFIG=$(build_config "$root")

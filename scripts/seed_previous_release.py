@@ -28,11 +28,6 @@ SLICE_OFFSET = 100
 SLICE_LIMIT = 24
 LOG_LINE_LIMIT = 50
 
-# The static attributes the manifest records for each component. A series belongs to the
-# series entries below, and a result attribute differs between one solver run and the
-# next.
-RECORDED_ATTRIBUTES = ("bus", "bus0", "bus1", "carrier", "p_nom", "p_set", "marginal_cost")
-
 
 def main() -> None:
     arguments = _parse_arguments()
@@ -48,8 +43,8 @@ def main() -> None:
     arguments.manifest.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
 
-def _fill_the_root(Project: object, arguments: argparse.Namespace) -> dict[str, object]:
-    project = Project.create(PROJECT, "written by the release before this build")
+def _fill_the_root(project_class: object, arguments: argparse.Namespace) -> dict[str, object]:
+    project = project_class.create(PROJECT, "written by the release before this build")
     inline_values = _add_the_inline_network(project)
     parquet_values = _add_the_parquet_network(project)
     _import_a_network_file(project, arguments.root)
@@ -59,7 +54,7 @@ def _fill_the_root(Project: object, arguments: argparse.Namespace) -> dict[str, 
         "kind": arguments.kind,
         "root": str(arguments.root),
         "project": PROJECT,
-        "projects": _record_every_project(Project),
+        "projects": _record_every_project(project_class),
         "inline_series": {
             "network": INLINE_NETWORK,
             "url_token": "loads",
@@ -97,7 +92,8 @@ def _add_the_inline_network(project: object) -> list[float]:
 
 
 def _add_the_parquet_network(project: object) -> list[float]:
-    """Long enough that the warehouse keeps its series in parquet beside the document."""
+    """Longer than the 512 of DEFAULT_MAX_INLINE_SERIES_LENGTH, so the warehouse keeps
+    its series in parquet beside the document."""
     values = [float(hour % 97) for hour in range(PARQUET_TIMESTEP_COUNT)]
     _save_a_market(project, PARQUET_NETWORK, values)
     return values
@@ -156,7 +152,8 @@ def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
         "run_id": run.run_id,
         "status": status,
         "objective": objective,
-        "first_log_line": log.lines[0].text,
+        "output_version_id": runs.get(run.run_id).output_version_id,
+        "log_lines": [line.text for line in log.lines],
     }
 
 
@@ -165,10 +162,16 @@ async def _solve(project: object) -> object:
     return await network.solve()
 
 
-def _record_every_project(Project: object) -> dict[str, object]:
+def _record_every_project(project_class: object) -> dict[str, object]:
     """What the reader compares against: every project the root holds, the demo project
     `tz-ps-conductor seed` makes included."""
-    return {project.name: _record_every_network(project) for project in Project.list_projects()}
+    return {
+        project.name: {
+            "description": project.description,
+            "networks": _record_every_network(project),
+        }
+        for project in project_class.list_projects()
+    }
 
 
 def _record_every_network(project: object) -> dict[str, object]:
@@ -176,6 +179,7 @@ def _record_every_network(project: object) -> dict[str, object]:
     timesteps and its components."""
     return {
         network.name: {
+            "version_id": network.version,
             "timesteps": list(network.timesteps),
             "components": _record_the_components(network),
         }
@@ -197,13 +201,15 @@ def _record_the_components(network: object) -> list[dict[str, object]]:
     )
 
 
+# Every scalar the release holds, rather than a list this file keeps: the reader asks
+# only that each one reads back, so a build that adds an attribute stays green.
 def _record_the_attributes(component: object) -> dict[str, object]:
-    recorded = {}
-    for attribute in RECORDED_ATTRIBUTES:
-        value = getattr(component, attribute, None)
-        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
-            recorded[attribute] = value
-    return recorded
+    dumped = component.model_dump(mode="json")
+    return {
+        name: value
+        for name, value in dumped.items()
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool)
+    }
 
 
 def _build_timesteps(count: int) -> list[str]:

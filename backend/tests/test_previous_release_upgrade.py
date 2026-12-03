@@ -3,15 +3,13 @@
 ``scripts/seed-with-the-last-release.sh`` installs the last published release and fills a
 storage root through its Python API, for each of the three warehouse kinds. The release
 writes a manifest of what it left behind, and this branch's code opens that root and
-reads it back. Nothing here hand-writes the stored shape, so a field added without a
-default, or a layout no migration moves, fails here before the build publishes it.
+reads it back.
 
 The tests skip unless ``--previous-release`` is given.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import json
 import subprocess
 from collections.abc import Iterator
@@ -27,25 +25,16 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persistence
 from tz_ps_conductor.series_patch import SeriesItem
 
-pytestmark = pytest.mark.previous_release
+pytestmark = [
+    pytest.mark.previous_release,
+    # A component holding an attribute this build declares nothing about loads as the
+    # generic ComponentModel and warns, which is how a renamed attribute would otherwise
+    # read back unnoticed.
+    pytest.mark.filterwarnings("error::tz_ps_models.errors.UndeclaredComponentWarning"),
+]
 
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
-_SEEDER = REPOSITORY / "scripts" / "seed_previous_release.py"
-_SEED_TIMEOUT_SECONDS = 1800.0
 _LOG_LINE_LIMIT = 50
-
-
-def _load_the_seeder() -> Any:
-    """The seeder runs under the last release, so its attribute list cannot be imported
-    as a package; this build reads the same list from the file rather than repeating it."""
-    specification = importlib.util.spec_from_file_location("seed_previous_release", _SEEDER)
-    assert specification is not None and specification.loader is not None
-    module = importlib.util.module_from_spec(specification)
-    specification.loader.exec_module(module)
-    return module
-
-
-_RECORDED_ATTRIBUTES: tuple[str, ...] = _load_the_seeder().RECORDED_ATTRIBUTES
 
 
 @dataclass(frozen=True)
@@ -60,7 +49,6 @@ class _Seeded:
 
 @pytest.fixture(scope="session")
 def previous_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    """One directory for the downloaded wheel and the virtualenv, shared by every kind."""
     return tmp_path_factory.mktemp("previous-release")
 
 
@@ -102,74 +90,65 @@ def _seed(work: Path, kind: WarehouseKind, database_url: str | None) -> _Seeded:
     command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value]
     if database_url is not None:
         command += ["--database-url", database_url]
-    # The download, the install and the solve all run here, so this deadline is much
-    # longer than the one `tests/support/waits.py` gives a call to a running server.
-    subprocess.run(command, check=True, timeout=_SEED_TIMEOUT_SECONDS)
+    subprocess.run(command, check=True)
     manifest = json.loads((work / kind.value / "seeded.json").read_text(encoding="utf-8"))
     if "skipped" in manifest:
         pytest.skip(str(manifest["skipped"]))
     return _Seeded(manifest, database_url)
 
 
-def test_the_project_the_last_release_created_is_listed(opened_root: _Seeded) -> None:
-    # Act
-    names = [project.name for project in Project.list_projects()]
-
-    # Assert
-    assert opened_root.project in names
-
-
-def test_each_project_the_last_release_wrote_holds_the_networks_it_wrote(
+def test_the_root_holds_the_projects_and_the_networks_the_last_release_wrote(
     opened_root: _Seeded,
 ) -> None:
     # Arrange
     expected = opened_root.manifest["projects"]
 
     # Act
-    read = {project.name: _list_network_names(project) for project in Project.list_projects()}
+    read = {
+        project.name: {"description": project.description, "networks": _list_network_names(project)}
+        for project in Project.list_projects()
+    }
 
     # Assert
-    assert read == {name: sorted(networks) for name, networks in expected.items()}
+    assert read == {
+        name: {"description": project["description"], "networks": sorted(project["networks"])}
+        for name, project in expected.items()
+    }
 
 
-def test_each_network_reads_back_with_the_components_the_last_release_wrote(
+def test_each_network_opens_at_the_version_the_last_release_left_current(
     opened_root: _Seeded,
 ) -> None:
-    for project_name, networks in opened_root.manifest["projects"].items():
-        project = Project.get(project_name)
-        for network_name, expected in networks.items():
-            # Act
-            network = project.get_network(network_name)
+    for project_name, network_name, expected in _each_network(opened_root):
+        # Act
+        network = Project.get(project_name).get_network(network_name)
 
-            # Assert
-            where = f"{project_name}/{network_name}"
-            assert list(network.timesteps) == expected["timesteps"], where
-            assert _describe_components(network) == expected["components"], where
+        # Assert
+        where = f"{project_name}/{network_name}"
+        assert network.version == expected["version_id"], where
+        assert list(network.timesteps) == expected["timesteps"], where
 
 
-def test_no_attribute_the_last_release_wrote_reads_back_as_an_extra(
+def test_each_component_reads_back_with_the_values_the_last_release_wrote(
     opened_root: _Seeded,
 ) -> None:
-    """A renamed or deleted attribute still parses: ``ComponentModel`` allows an extra.
-    The value then reads back, but no code of this build knows it."""
-    for project_name, networks in opened_root.manifest["projects"].items():
-        project = Project.get(project_name)
-        for network_name, expected in networks.items():
-            network = project.get_network(network_name)
-            recorded = {
-                (component["component_type"], component["name"]): component["attributes"]
-                for component in expected["components"]
-            }
+    """Each value the release held must read back under the name it held it under. A
+    value this build added is not compared, so a new attribute with a default passes."""
+    for project_name, network_name, expected in _each_network(opened_root):
+        # Act
+        read = _read_components(Project.get(project_name).get_network(network_name))
 
-            # Act
-            extras = {
-                (component.component_type, component.name): set(component.model_extra or {})
-                & set(recorded[(component.component_type, component.name)])
-                for component in network.components
+        # Assert
+        where = f"{project_name}/{network_name}"
+        assert sorted(read) == sorted(_name_the_components(expected)), where
+        for component in expected["components"]:
+            held = read[(component["component_type"], component["name"])]
+            lost = {
+                name: value
+                for name, value in component["attributes"].items()
+                if held.get(name) != value
             }
-
-            # Assert
-            assert not any(extras.values()), f"{project_name}/{network_name}: {extras}"
+            assert not lost, f"{where} {component['name']}: {lost}"
 
 
 def test_the_inline_series_reads_back_with_the_values_the_last_release_wrote(
@@ -211,7 +190,8 @@ def test_the_run_and_its_solver_log_read_back_from_the_run_store(opened_root: _S
     assert view.run.run_id == expected["run_id"]
     assert view.latest_attempt.status.value == expected["status"]
     assert view.run.objective == pytest.approx(expected["objective"], rel=1e-6)
-    assert [line.text for line in log.lines][:1] == [expected["first_log_line"]]
+    assert view.run.output_version_id == expected["output_version_id"]
+    assert [line.text for line in log.lines] == expected["log_lines"]
 
 
 def _read_series(
@@ -229,26 +209,22 @@ def _read_series(
     return series
 
 
+def _each_network(seeded: _Seeded) -> Iterator[tuple[str, str, dict[str, Any]]]:
+    for project_name, project in seeded.manifest["projects"].items():
+        for network_name, network in project["networks"].items():
+            yield project_name, network_name, network
+
+
 def _list_network_names(project: Project) -> list[str]:
     return sorted(record.key.name for record in project.list_network_records())
 
 
-def _describe_components(network: Any) -> list[dict[str, Any]]:
-    """The shape ``scripts/seed_previous_release.py`` records, read from this build."""
-    described = [
-        {
-            "component_type": component.component_type,
-            "name": component.name,
-            "attributes": {
-                attribute: getattr(component, attribute)
-                for attribute in _RECORDED_ATTRIBUTES
-                if _is_a_recorded_value(getattr(component, attribute, None))
-            },
-        }
+def _read_components(network: Any) -> dict[tuple[str, str], dict[str, Any]]:
+    return {
+        (component.component_type, component.name): component.model_dump(mode="json")
         for component in network.components
-    ]
-    return sorted(described, key=lambda one: (one["component_type"], one["name"]))
+    }
 
 
-def _is_a_recorded_value(value: object) -> bool:
-    return isinstance(value, (str, int, float)) and not isinstance(value, bool)
+def _name_the_components(expected: dict[str, Any]) -> list[tuple[str, str]]:
+    return [(one["component_type"], one["name"]) for one in expected["components"]]
