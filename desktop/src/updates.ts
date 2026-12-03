@@ -123,6 +123,11 @@ export interface UpdateOptions {
 	log(message: string): void;
 }
 
+/** `unchecked`: the backend could not say whether a run is in progress. */
+export type InstallCheck = "install" | "running" | "unchecked" | "nothing";
+
+export class InstallTimedOut extends Error {}
+
 export interface HeldUpdate {
 	readonly version: string;
 	readonly downloadUrl: string;
@@ -226,39 +231,46 @@ export class UpdateController {
 		return this.#checking;
 	}
 
-	async setChannel(channel: UpdateChannel): Promise<void> {
+	/** False when an update is held, which keeps the channel. */
+	async setChannel(channel: UpdateChannel): Promise<boolean> {
 		await this.#checking;
 		const download = this.#download;
 		this.#download = undefined;
 		download?.cancellationToken?.cancel();
 		await download?.downloadPromise?.catch(() => {});
 		if (this.#held !== undefined) {
-			return;
+			return false;
 		}
 		this.#channel = channel;
 		this.#setState({ status: "idle" });
 		await this.check();
+		return true;
 	}
 
 	/** Asks the backend about runs, so call it while the backend still runs. */
-	async shouldInstallOnQuit(): Promise<boolean> {
+	async checkInstall(): Promise<InstallCheck> {
 		if (!this.#installable()) {
-			return false;
+			return "nothing";
 		}
 		const version = this.#state.version;
-		let running = false;
+		let check: InstallCheck;
 		try {
-			running = await this.#options.runInProgress();
-		} catch {}
-		if (this.#state.status !== "ready" || this.#state.version !== version) {
-			return false;
-		}
-		if (running) {
+			check = (await this.#options.runInProgress()) ? "running" : "install";
+		} catch (error) {
 			this.#options.log(
-				`A run is in progress, so ${this.#state.version} installs at a later quit`,
+				`The runs could not be counted, so ${version} installs at a later quit: ${(error as Error).message}`,
+			);
+			check = "unchecked";
+		}
+		if (this.#state.status !== "ready" || this.#state.version !== version) {
+			return "nothing";
+		}
+		if (check === "running") {
+			this.#options.log(
+				`A run is in progress, so ${version} installs at a later quit`,
 			);
 		}
-		return !running;
+		return check;
 	}
 
 	/** Holds the ready update for `install`: until `release`, the controller checks
@@ -301,7 +313,7 @@ export class UpdateController {
 				reject(error);
 			};
 			const timer = setTimeout(() => {
-				const error = new Error(
+				const error = new InstallTimedOut(
 					`macOS did not install ${held.version} within ${timeoutMs / 1_000} s`,
 				);
 				refuse(error, error.message);

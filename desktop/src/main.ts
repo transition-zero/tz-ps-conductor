@@ -3,7 +3,6 @@ import path from "node:path";
 import { pathToFileURL } from "node:url";
 import {
 	app,
-	autoUpdater,
 	BrowserWindow,
 	dialog,
 	type IpcMainInvokeEvent,
@@ -116,6 +115,7 @@ function run(): void {
 	sweepSolversAtStartUp(process.env, homedir(), solversFolder);
 	let window: BrowserWindow | undefined;
 	let backendOrigin: string | undefined;
+	let backendUrl: string | undefined;
 	let offeringLog = false;
 	const offered = new Set<string>();
 	const github = process.env[GITHUB_VARIABLE] || undefined;
@@ -160,10 +160,11 @@ function run(): void {
 		log: (message) => console.log(message),
 	});
 	const quitting = new QuitSequence({
-		shouldInstall: () => updates.shouldInstallOnQuit(),
 		hold: () => updates.hold(),
+		checkInstall: () => updates.checkInstall(),
 		release: () => updates.release(),
 		leavePages,
+		showStatus,
 		restorePages,
 		stopBackend: async () => {
 			backendOrigin = undefined;
@@ -172,16 +173,11 @@ function run(): void {
 			await supervisor.close();
 		},
 		install: (restart) => updates.install(restart),
-		offerRefusedDownload,
-		showRunInProgress,
+		showInstallFailed,
+		showRunBlocksInstall,
 		exit: () => app.quit(),
 		log: (message) => console.log(message),
 	});
-	if (process.platform === "darwin" && updater !== undefined) {
-		// MacUpdater quits the app from its own listener for this event, which it adds
-		// only at install, so this one runs first.
-		autoUpdater.on("update-downloaded", () => quitting.handOver());
-	}
 
 	const supervisor = new BackendSupervisor(settings.backend, {
 		backoffMs: BACKOFF_MS,
@@ -250,6 +246,7 @@ function run(): void {
 	function showBackend({ url, pid }: ReadyBackend): void {
 		console.log(`Backend ${pid} listening at ${url}`);
 		backendOrigin = new URL(url).origin;
+		backendUrl = url;
 		void window?.loadURL(url);
 		void showProductTipsNotice();
 	}
@@ -378,23 +375,21 @@ function run(): void {
 		if (response !== 0) {
 			return;
 		}
-		if (await runInProgress().catch(() => false)) {
+		const running = await runInProgress().catch(() => undefined);
+		if (running !== false) {
 			askedToMove = false;
 			await showMessage({
 				type: "info",
-				message: "A run is in progress",
+				message: runBlocks(running ? "running" : "unchecked"),
 				detail:
 					"Moving Conductor quits it, so it moves when no run is in progress. The next update asks again.",
 				buttons: ["Close"],
 			});
 			return;
 		}
-		// The move quits the app, which then stops the backend but installs nothing.
-		quitting.quitFor("move");
 		try {
 			app.moveToApplicationsFolder();
 		} catch (error) {
-			quitting.quitFor("quit");
 			console.error(
 				`Conductor was not moved to Applications: ${(error as Error).message}`,
 			);
@@ -407,15 +402,16 @@ function run(): void {
 		);
 	}
 
-	async function offerRefusedDownload({
-		version,
-		downloadUrl,
-	}: HeldUpdate): Promise<void> {
+	async function showInstallFailed(
+		{ version, downloadUrl }: HeldUpdate,
+		timedOut: boolean,
+	): Promise<void> {
 		const response = await showMessage({
 			type: "warning",
 			message: `Conductor ${version} did not install`,
-			detail:
-				"macOS refused the update. Download it from its release page, then replace the app. The log has the details.",
+			detail: timedOut
+				? "It did not finish in time. Conductor tries again when you next quit. The log has the details."
+				: "macOS refused the update. Download it from its release page, then replace the app. The log has the details.",
 			buttons: ["Open the download page", "Open Logs", "Close"],
 			defaultId: 0,
 			cancelId: 2,
@@ -427,13 +423,22 @@ function run(): void {
 		}
 	}
 
-	async function showRunInProgress(version: string): Promise<void> {
+	async function showRunBlocksInstall(
+		version: string,
+		check: "running" | "unchecked",
+	): Promise<void> {
 		await showMessage({
 			type: "info",
-			message: "A run is in progress",
+			message: runBlocks(check),
 			detail: `Conductor ${version} installs when you quit with no run in progress.`,
 			buttons: ["Close"],
 		});
+	}
+
+	function runBlocks(check: "running" | "unchecked"): string {
+		return check === "running"
+			? "A run is in progress"
+			: "Conductor could not check for runs";
 	}
 
 	async function showMessage(
@@ -469,7 +474,7 @@ function run(): void {
 			downloadUrl !== undefined
 		) {
 			// Only a version macOS refused leaves an error with its release page.
-			await offerRefusedDownload({ version, downloadUrl });
+			await showInstallFailed({ version, downloadUrl }, false);
 		} else if (status === "ready") {
 			const response = await showMessage({
 				type: "info",
@@ -523,17 +528,21 @@ function run(): void {
 		if (status !== "ready" || version === undefined || readOnlyCopy()) {
 			return;
 		}
-		if (!(await updates.shouldInstallOnQuit())) {
-			await showRunInProgress(version);
-			return;
+		const check = await updates.checkInstall();
+		if (check === "running" || check === "unchecked") {
+			await showRunBlocksInstall(version, check);
+		} else if (check === "install") {
+			quitting.restartAfterQuit();
+			app.quit();
 		}
-		quitting.quitFor("restart");
-		app.quit();
 	}
 
 	async function chooseChannel(channel: UpdateChannel): Promise<void> {
-		preferences.updateChannel = channel;
-		await updates.setChannel(channel);
+		if (await updates.setChannel(channel)) {
+			preferences.updateChannel = channel;
+		} else {
+			buildMenu();
+		}
 	}
 
 	function buildMenu(): void {
@@ -701,6 +710,14 @@ function run(): void {
 		return true;
 	}
 
+	function showStatus(message: string): void {
+		for (const moved of movedPages) {
+			if (!moved.isDestroyed()) {
+				void moved.loadURL(statusPage(message)).catch(() => {});
+			}
+		}
+	}
+
 	function restorePages(): void {
 		for (const moved of movedPages) {
 			if (!moved.isDestroyed()) {
@@ -708,6 +725,25 @@ function run(): void {
 			}
 		}
 		movedPages = [];
+		if (window === undefined) {
+			showWindow();
+		}
+	}
+
+	function showWindow(): void {
+		if (window === undefined) {
+			if (quitting.quitting) {
+				return;
+			}
+			window = createWindow(
+				backendOrigin === undefined ? undefined : backendUrl,
+			);
+		}
+		if (window.isMinimized()) {
+			window.restore();
+		}
+		window.show();
+		window.focus();
 	}
 
 	function isBackend(url: string): boolean {
@@ -747,7 +783,9 @@ function run(): void {
 		});
 	}
 
-	function createWindow(): BrowserWindow {
+	function createWindow(
+		url = statusPage("Starting Conductor…"),
+	): BrowserWindow {
 		const created = new BrowserWindow({
 			title: PRODUCT_NAME,
 			width: 1440,
@@ -757,7 +795,7 @@ function run(): void {
 			...(app.isPackaged ? {} : { icon: DEV_ICON }),
 			webPreferences,
 		});
-		void created.loadURL(statusPage("Starting Conductor…"));
+		void created.loadURL(url);
 		created.on("closed", () => {
 			window = undefined;
 		});
@@ -765,17 +803,6 @@ function run(): void {
 	}
 
 	app.on("web-contents-created", (_event, contents) => keepToBackend(contents));
-
-	app.on("second-instance", () => {
-		if (window === undefined) {
-			return;
-		}
-		if (window.isMinimized()) {
-			window.restore();
-		}
-		window.show();
-		window.focus();
-	});
 
 	app.on("window-all-closed", () => {
 		if (!quitting.quitting) {
@@ -799,6 +826,8 @@ function run(): void {
 		handleBridge();
 		buildMenu();
 		window = createWindow();
+		app.on("second-instance", () => showWindow());
+		app.on("activate", () => showWindow());
 		supervisor.start();
 		// Unpackaged, the app is a developer's checkout, with nothing to update to.
 		if (app.isPackaged || github !== undefined) {

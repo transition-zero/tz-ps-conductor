@@ -14,6 +14,7 @@ import {
 	cannotInstallInPlace,
 	countRunsInProgress,
 	type FeedOptions,
+	InstallTimedOut,
 	isRunInProgress,
 	OWNER,
 	REPO,
@@ -569,21 +570,21 @@ test("keeps a downloaded update while a run is in progress, and installs it once
 		updater,
 		runInProgress: async () => running,
 	});
-	const before = await updates.shouldInstallOnQuit();
+	const before = await updates.checkInstall();
 	await updates.check();
 
 	// Act
-	const during = await updates.shouldInstallOnQuit();
+	const during = await updates.checkInstall();
 	running = false;
-	const after = await updates.shouldInstallOnQuit();
+	const after = await updates.checkInstall();
 	updates.hold();
 	void updates.install(false);
 
 	// Assert
 	expect({ before, during, after }).toEqual({
-		before: false,
-		during: false,
-		after: true,
+		before: "nothing",
+		during: "running",
+		after: "install",
 	});
 	expect(updater.installs).toEqual([[true, false]]);
 });
@@ -677,7 +678,7 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 	});
 });
 
-test("on a Mac, an install that neither quits nor fails in time rejects without recording the version, and a late error keeps its release page", async () => {
+test("on a Mac, an install that neither quits nor fails in time rejects as timed out without recording the version, and a late error keeps its release page", async () => {
 	// Arrange
 	const updater = macUpdater();
 	const refused: string[] = [];
@@ -693,7 +694,8 @@ test("on a Mac, an install that neither quits nor fails in time rejects without 
 	// Act
 	const refusal = await updates.install(false).then(
 		() => "installed",
-		(error: Error) => error.message,
+		(error: Error) =>
+			error instanceof InstallTimedOut ? error.message : "not a timeout",
 	);
 	updater.emit("error", new Error("Code signature did not pass"));
 
@@ -800,6 +802,44 @@ test("a channel switch under way when the update is held keeps the channel", asy
 	});
 });
 
+test("a channel switch is accepted, and declined while an update is held", async () => {
+	// Arrange
+	const updater = macUpdater();
+	const { updates } = controller({ platform: "darwin", updater });
+	const accepted = await updates.setChannel("stable");
+	await updates.check();
+	updates.hold();
+
+	// Act
+	const declined = await updates.setChannel("nightly");
+
+	// Assert
+	expect({ accepted, declined }).toEqual({ accepted: true, declined: false });
+});
+
+test("runs that cannot be counted are not taken for none", async () => {
+	// Arrange
+	const updater = macUpdater();
+	const { updates, logged } = controller({
+		updater,
+		runInProgress: async () => {
+			throw new Error("GET /api/runs answered 503");
+		},
+	});
+	await updates.check();
+
+	// Act
+	const check = await updates.checkInstall();
+
+	// Assert
+	expect({ check, logged }).toEqual({
+		check: "unchecked",
+		logged: [
+			"The runs could not be counted, so 1.3.0 installs at a later quit: GET /api/runs answered 503",
+		],
+	});
+});
+
 test("a copy that cannot install in place, as after Not Now on screen A, quits without installing", async () => {
 	// Arrange
 	const updater = macUpdater();
@@ -811,14 +851,15 @@ test("a copy that cannot install in place, as after Not Now on screen A, quits w
 	await updates.check();
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),
-		shouldInstall: () => updates.shouldInstallOnQuit(),
+		checkInstall: () => updates.checkInstall(),
 		release: () => updates.release(),
 		leavePages: async () => true,
+		showStatus: () => {},
 		restorePages: () => {},
 		stopBackend: async () => {},
 		install: (restart) => updates.install(restart),
-		offerRefusedDownload: async () => {},
-		showRunInProgress: async () => {},
+		showInstallFailed: async () => {},
+		showRunBlocksInstall: async () => {},
 		exit: () => {},
 		log: () => {},
 	});
@@ -849,18 +890,18 @@ test("an update that is no longer ready once the runs are counted is not install
 	await updates.check();
 
 	// Act
-	const install = updates.shouldInstallOnQuit();
+	const install = updates.checkInstall();
 	await updates.setChannel("nightly");
 	answer(false);
 
 	// Assert
 	expect({ install: await install, held: updates.hold() }).toEqual({
-		install: false,
+		install: "nothing",
 		held: undefined,
 	});
 });
 
-test("on a Mac, a version macOS refused before is not installed again, and a newer one is", async () => {
+test("on a Mac, a version macOS refused before ends in an error with its release page, and a newer one becomes ready", async () => {
 	// Arrange
 	let offer = "1.3.0";
 	const updater = new FakeUpdater((it) => {

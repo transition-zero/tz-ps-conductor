@@ -108,7 +108,8 @@ The Help menu holds **Check for Updates…**, **Update Channel** (**Stable**, **
 Candidate**, **Beta** and **Nightly**)
 and **Releases Page**. The app checks when it starts and every 4 hours, but not when run
 from a source checkout. On Windows, in an AppImage and in a signed Mac app, an update
-downloads in the background and installs when you quit with no run queued or running;
+downloads in the background and installs when you quit and the backend reports no run
+queued or running;
 **Restart to Install** appears in the Help menu when one is ready. A Linux build that is not
 an AppImage cannot update itself.
 
@@ -120,9 +121,10 @@ a writable folder:
 - An unsigned copy finds the newest release on its channel that carries an arm64 dmg and
   offers its page. Replace the app by hand once with a signed release, and later versions
   install themselves.
-- If macOS refuses an update as it installs, or has not installed it after 5 minutes, the
-  app offers the release's page and the log folder instead. A version macOS refused is not
-  installed again, and **Check for Updates…** offers its page.
+- If macOS refuses an update as it installs, the app offers the release's page and the log
+  folder instead. A version macOS refused is not installed again, and **Check for
+  Updates…** offers its page. If it has not installed after 5 minutes, the app says so and
+  tries again at the next quit, as it does after a quit during the install.
 - A copy that cannot be replaced where it is installs nothing, and **Restart to Install**
   does not appear.
 

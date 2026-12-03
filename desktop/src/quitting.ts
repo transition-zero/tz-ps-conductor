@@ -1,30 +1,37 @@
-import type { HeldUpdate } from "./updates.ts";
-
-export type QuitReason = "quit" | "restart" | "move";
+import {
+	type HeldUpdate,
+	type InstallCheck,
+	InstallTimedOut,
+} from "./updates.ts";
 
 export interface QuitSteps {
 	hold(): HeldUpdate | undefined;
 	/** Asks the backend about runs, so it is called while the backend runs. */
-	shouldInstall(): Promise<boolean>;
+	checkInstall(): Promise<InstallCheck>;
 	release(): void;
 	/** Moves every page off the backend to a status page. False when a page kept its
 	 * own, as one does while it saves; the pages moved are then put back. */
 	leavePages(message: string): Promise<boolean>;
+	showStatus(message: string): void;
+	/** Puts the pages back on the backend, opening a window if none is left. */
 	restorePages(): void;
 	stopBackend(): Promise<void>;
 	install(restart: boolean): Promise<void>;
-	offerRefusedDownload(update: HeldUpdate): Promise<void>;
-	showRunInProgress(version: string): Promise<void>;
+	showInstallFailed(update: HeldUpdate, timedOut: boolean): Promise<void>;
+	showRunBlocksInstall(
+		version: string,
+		check: "running" | "unchecked",
+	): Promise<void>;
 	/** `app.quit()`, which `beforeQuit` then lets through. */
 	exit(): void;
 	log(message: string): void;
 }
 
-type Phase = "running" | "stopping" | "handing-over" | "done";
+const QUITTING = "Quitting Conductor…";
 
 export class QuitSequence {
-	#phase: Phase = "running";
-	#reason: QuitReason = "quit";
+	#phase: "running" | "stopping" | "done" = "running";
+	#restart = false;
 	readonly #steps: QuitSteps;
 
 	constructor(steps: QuitSteps) {
@@ -35,11 +42,8 @@ export class QuitSequence {
 		return this.#phase !== "running";
 	}
 
-	/** Sets why the next quit happens; ignored once one is under way. */
-	quitFor(reason: QuitReason): void {
-		if (this.#phase === "running") {
-			this.#reason = reason;
-		}
+	restartAfterQuit(): void {
+		this.#restart = true;
 	}
 
 	/** For `before-quit`: true lets Electron quit. */
@@ -54,23 +58,16 @@ export class QuitSequence {
 		return false;
 	}
 
-	/** Squirrel.Mac has the update and is about to quit the app itself. */
-	handOver(): void {
-		if (this.#phase === "handing-over") {
-			this.#phase = "done";
-		}
-	}
-
 	async #run(): Promise<void> {
-		const reason = this.#reason;
+		const restart = this.#restart;
 		let update: HeldUpdate | undefined | null;
 		try {
-			update = await this.#prepare(reason);
+			update = await this.#prepare(restart);
 		} catch (error) {
-			this.#steps.restorePages();
 			this.#cancel(
 				`Conductor did not quit: ${error instanceof Error ? error.message : String(error)}`,
 			);
+			this.#steps.restorePages();
 			return;
 		}
 		if (update === null) {
@@ -79,12 +76,16 @@ export class QuitSequence {
 		try {
 			await this.#steps.stopBackend();
 			if (update !== undefined) {
-				this.#phase = "handing-over";
+				// From here a quit, the user's or Squirrel.Mac's own, ends the attempt.
+				this.#phase = "done";
 				try {
-					await this.#steps.install(reason === "restart");
-				} catch {
-					this.#phase = "stopping";
-					await this.#steps.offerRefusedDownload(update);
+					await this.#steps.install(restart);
+				} catch (error) {
+					this.#steps.showStatus(QUITTING);
+					await this.#steps.showInstallFailed(
+						update,
+						error instanceof InstallTimedOut,
+					);
 				}
 			}
 		} finally {
@@ -94,34 +95,39 @@ export class QuitSequence {
 	}
 
 	/** The update to install, undefined for none, or null when the quit is called off. */
-	async #prepare(reason: QuitReason): Promise<HeldUpdate | undefined | null> {
-		let update = reason === "move" ? undefined : this.#steps.hold();
+	async #prepare(restart: boolean): Promise<HeldUpdate | undefined | null> {
+		const update = this.#steps.hold();
 		const left = await this.#steps.leavePages(
 			update === undefined
-				? "Quitting Conductor…"
+				? QUITTING
 				: `Installing Conductor ${update.version}…`,
 		);
 		if (!left) {
 			this.#cancel("A page is still saving, so Conductor did not quit");
 			return null;
 		}
-		if (update !== undefined && !(await this.#steps.shouldInstall())) {
-			if (reason === "restart") {
-				this.#steps.restorePages();
-				this.#cancel("A run is in progress, so Conductor did not restart");
-				await this.#steps.showRunInProgress(update.version);
-				return null;
-			}
-			this.#steps.release();
-			update = undefined;
+		if (update === undefined) {
+			return undefined;
 		}
-		return update;
+		const check = await this.#steps.checkInstall();
+		if (check === "install") {
+			return update;
+		}
+		if (restart && check !== "nothing") {
+			this.#cancel("Conductor did not restart");
+			this.#steps.restorePages();
+			await this.#steps.showRunBlocksInstall(update.version, check);
+			return null;
+		}
+		this.#steps.release();
+		this.#steps.showStatus(QUITTING);
+		return undefined;
 	}
 
 	#cancel(message: string): void {
 		this.#steps.release();
 		this.#steps.log(message);
-		this.#reason = "quit";
+		this.#restart = false;
 		this.#phase = "running";
 	}
 }
