@@ -197,10 +197,12 @@ WORKFLOW_RUNS = Table(
     Column("project", String, nullable=True),
     Column("workflow_name", String, nullable=True),
     Column("workflow_version_id", String, nullable=True),
+    Column("idempotency_key", String, nullable=True),
     # The least-recently-used cache of step outputs: a read moves the use, and the sweep
     # marks the deletion with a write guarded on the use it read.
     Column("outputs_used_at", String, nullable=True),
     Column("outputs_deleted_at", String, nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
     Index(
         "ux_workflow_runs_live_workflow",
         "project",

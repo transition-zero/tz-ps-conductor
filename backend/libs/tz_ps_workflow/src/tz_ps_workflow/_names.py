@@ -18,8 +18,9 @@ ABS_NAME: Final = "abs"
 
 _PREVIOUS_PREFIX: Final = "previous_"
 
-# The keywords of Workflow.run, so a variable of one of these names could not be given.
-_RUN_KEYWORDS: Final = frozenset({"project", "solve_params"})
+# The keywords of Workflow.run and of StoredWorkflow.run, so a variable of one of these
+# names could not be given. A keyword added to either call belongs here too.
+_RUN_KEYWORDS: Final = frozenset({"project", "solve_params", "idempotency_key"})
 
 # The names the editor's own routes take under /projects/{project}/workflows/, so a
 # workflow of one of these names is one the editor can never open. A route added there

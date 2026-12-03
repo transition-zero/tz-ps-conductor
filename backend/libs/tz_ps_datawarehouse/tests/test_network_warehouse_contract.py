@@ -37,6 +37,7 @@ from tz_ps_datawarehouse import (
 from tz_ps_datawarehouse.adapters.outbound import _series_codec
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _paths
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -718,9 +719,19 @@ def _with_every_kind_of_value() -> NetworkModel:
     return network
 
 
+def _build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """A write stores each figure it can work out under a metadata key of its own (#2801),
+    so a stored network holds keys no caller and no solve sent. These tests are about the
+    values a caller and a solve wrote; `test_warehouse_figures.py` holds what the write
+    stores."""
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
 def _serialize(network: NetworkModel) -> str:
     """As text, so an integer read back as a float is a difference."""
-    return json.dumps(network.model_dump(mode="json"), sort_keys=True)
+    document = network.model_dump(mode="json")
+    document["metadata"] = _build_metadata_without_figures(document["metadata"])
+    return json.dumps(document, sort_keys=True)
 
 
 class TestEveryKindOfValueReadsBackAsSaved:
@@ -1133,7 +1144,7 @@ class TestGetRecord:
         record = stored.get_record(KEY)
 
         assert record.version.status is NetworkStatus.SUCCEEDED
-        assert record.metadata == {"objective": 1234.5}
+        assert _build_metadata_without_figures(record.metadata) == {"objective": 1234.5}
 
     def test_a_network_holding_a_long_series_still_answers(
         self, stored: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
@@ -1148,7 +1159,7 @@ class TestGetRecord:
         record = stored.get_record(KEY)
 
         assert record.version.status is NetworkStatus.SUCCEEDED
-        assert record.metadata == {"objective": 1234.5}
+        assert _build_metadata_without_figures(record.metadata) == {"objective": 1234.5}
 
     def test_a_named_version_is_read(
         self, stored: NetworkWarehouse, keeps_every_version: bool
@@ -1187,11 +1198,11 @@ class TestGetRecord:
         )
 
         # Assert
-        assert current.metadata == {"objective": 200.0}
+        assert _build_metadata_without_figures(current.metadata) == {"objective": 200.0}
         assert current.created_at == created_at
         if earlier is not None:
             assert earlier.version.version_id == first_info.version_id
-            assert earlier.metadata == {"objective": 100.0}
+            assert _build_metadata_without_figures(earlier.metadata) == {"objective": 100.0}
             assert earlier.created_at == created_at
 
     def test_it_counts_the_components_by_type_as_stored(self, stored: NetworkWarehouse) -> None:
@@ -2194,7 +2205,8 @@ class TestAVersionThatReportsAStatusAndHoldsNoResults:
 
         failed = self._with_status(stored, succeeded.version_id, attempt="job-2")
 
-        assert stored.get_version(KEY, version_id=failed.version_id).network.metadata == {}
+        held = stored.get_version(KEY, version_id=failed.version_id).network.metadata
+        assert _build_metadata_without_figures(held) == {}
 
     def test_a_replayed_publish_answers_the_version_the_first_call_wrote(
         self, stored: NetworkWarehouse, keeps_every_version: bool

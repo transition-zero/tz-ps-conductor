@@ -37,6 +37,7 @@ from tz_ps_datawarehouse import (
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -65,11 +66,16 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 from tz_ps_workflow import (
+    DuplicateStepNameError,
+    InvalidRunValuesError,
     NetworkNotInOutputError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
+    StepPackageBrokenError,
     StepPreviewNotFoundError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
 )
 
 from tz_ps_conductor import (
@@ -138,12 +144,15 @@ from tz_ps_http.errors import (
     WorkflowRunUnreadableError,
 )
 from tz_ps_http.mcp import (
+    EXPORT_FOLDER_NAME,
     IMPORT_FOLDER_NAME,
     McpConfig,
     McpEncodingMiddleware,
     McpSettings,
     build_mcp_app,
+    discard_unfinished_export_files,
     log_unserved_mcp,
+    validate_export_folder,
     validate_import_folder,
 )
 from tz_ps_http.routes import API_PREFIX, router
@@ -454,6 +463,26 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_live_workflow_run(exc: Exception) -> dict[str, Any]:
+    return {"run_id": cast(WorkflowRunInProgressError, exc).run_id}
+
+
+def _build_refused_run_values_detail(exc: Exception) -> str:
+    count = len(cast(InvalidRunValuesError, exc).failures)
+    return f"the run values hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_run_values(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "values", failure.variable)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidRunValuesError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_method_not_applicable_detail(exc: Exception) -> str:
     return cast(MethodNotApplicableError, exc).reason.unmet_detail
 
@@ -510,6 +539,11 @@ class Problem:
         }
         return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
 
+
+# Each of the four means one thing to a modeller: this server does not have the step.
+_STEP_NOT_AVAILABLE = Problem(
+    422, "step-not-available", "Step not available on this server", str, log_detail=str
+)
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkNotFoundError: Problem(404, "network-not-found", "Network not found"),
@@ -734,6 +768,25 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     ),
     PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
     WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowRunInProgressError: Problem(
+        409,
+        "workflow-run-in-progress",
+        "Workflow has a run in progress",
+        str,
+        _build_live_workflow_run,
+    ),
+    InvalidRunValuesError: Problem(
+        422,
+        "invalid-workflow-values",
+        "Invalid workflow values",
+        _build_refused_run_values_detail,
+        _build_refused_run_values,
+        log_detail=str,
+    ),
+    UnannouncedStepModuleError: _STEP_NOT_AVAILABLE,
+    UnknownStepError: _STEP_NOT_AVAILABLE,
+    StepPackageBrokenError: _STEP_NOT_AVAILABLE,
+    DuplicateStepNameError: _STEP_NOT_AVAILABLE,
     WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
     UnreadableWorkflowError: Problem(
         409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
@@ -1006,13 +1059,30 @@ def build_app(
 
 
 def _build_mcp_settings() -> McpSettings:
-    configured = get_config(McpConfig).import_folder
+    config = get_config(McpConfig)
     root = get_config(StorageConfig).resolved_root_path
-    folder = root / IMPORT_FOLDER_NAME if configured is None else Path(configured).expanduser()
-    validate_import_folder(folder, root / IMPORT_STAGING_DIRECTORY)
-    if configured is None:
-        folder.mkdir(parents=True, exist_ok=True)
-    return McpSettings(import_folder=folder)
+    staging = root / IMPORT_STAGING_DIRECTORY
+    import_folder = _build_mcp_folder(config.import_folder, root / IMPORT_FOLDER_NAME)
+    validate_import_folder(import_folder, staging)
+    export_folder = _build_mcp_folder(config.export_folder, root / EXPORT_FOLDER_NAME)
+    validate_export_folder(export_folder, (staging, import_folder))
+    for configured, folder in (
+        (config.import_folder, import_folder),
+        (config.export_folder, export_folder),
+    ):
+        # Only the default: a mistyped path must not become an empty folder that looks right.
+        if configured is None:
+            folder.mkdir(parents=True, exist_ok=True)
+    discard_unfinished_export_files(export_folder)
+    return McpSettings(
+        import_folder=import_folder,
+        export_folder=export_folder,
+        max_response_bytes=config.max_response_bytes,
+    )
+
+
+def _build_mcp_folder(configured: str | None, default: Path) -> Path:
+    return default if configured is None else Path(configured).expanduser()
 
 
 def _add_mcp(app: FastAPI, settings: McpSettings) -> None:

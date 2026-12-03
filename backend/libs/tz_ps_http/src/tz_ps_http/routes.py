@@ -47,7 +47,12 @@ from tz_ps_datawarehouse import (
     WorkflowRunFilter,
     WorkflowRunStore,
 )
-from tz_ps_expressions import list_built_ins, list_run_level_built_ins
+from tz_ps_expressions import (
+    list_built_ins,
+    list_figure_component_types,
+    list_framework_figures,
+    list_run_level_built_ins,
+)
 from tz_ps_models import (
     RESULTS_RUN_ID,
     AuthoringStep,
@@ -62,6 +67,7 @@ from tz_ps_models import (
     Dimension,
     FailureReason,
     FieldReference,
+    Figure,
     FilterCondition,
     FilterOperator,
     Framework,
@@ -265,6 +271,10 @@ from tz_ps_http.segments import (
     parse_version_query,
 )
 from tz_ps_http.workflow_forms import build_step_descriptions, build_workflow_form
+from tz_ps_http.workflow_run_resources import (
+    build_workflow_run_resource,
+    serialize_run_project,
+)
 
 
 def get_runner_dependency() -> Runner:
@@ -3742,6 +3752,55 @@ def get_framework_measures(
     return _respond_unless_unchanged(body, etag, if_none_match, response)
 
 
+@router.get(
+    "/frameworks/{framework}/figures",
+    operation_id="get_framework_figures",
+    response_model=schemas.FrameworkFigures,
+    responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
+    tags=["registry"],
+    description=(
+        "The headline figures a network of this framework carries, each with the formula "
+        "that works it out, the unit its value is in, whether a solve's results are needed "
+        "to work it out, the key it is grouped by, and how it reduces each group."
+    ),
+)
+def get_framework_figures(
+    framework: FrameworkSegment, response: Response, if_none_match: IfNoneMatch = None
+) -> schemas.FrameworkFigures | Response:
+    found = _get_installed_framework(framework)
+    body = schemas.FrameworkFigures(
+        figures=[
+            _build_figure_description(figure, found)
+            for figure in list_framework_figures(found.name)
+        ]
+    )
+    etag = _build_etag(_hash_revisions([found.revision, body.model_dump_json()]))
+    return _respond_unless_unchanged(body, etag, if_none_match, response)
+
+
+def _build_figure_description(figure: Figure, framework: Framework) -> schemas.FigureDescription:
+    return schemas.FigureDescription(
+        name=figure.name,
+        expression=figure.expression,
+        unit=figure.unit,
+        is_result_figure=figure.is_result_figure,
+        group_by=figure.group_by,
+        aggregate=figure.aggregate,
+        hash=figure.hash_definition(),
+        component_tokens=_list_component_tokens(figure, framework),
+    )
+
+
+def _list_component_tokens(figure: Figure, framework: Framework) -> list[str]:
+    """The url token of each component type the figure names, as a network's
+    ``component_counts`` keys them, so a client knows whether the network holds any."""
+    found = (
+        framework.find_component_type(component_type)
+        for component_type in list_figure_component_types(figure)
+    )
+    return sorted(declared.url_token for declared in found if declared is not None)
+
+
 def _list_built_ins(framework: Framework) -> list[Measure]:
     return [*list_built_ins(framework), *list_run_level_built_ins(framework.money_unit)]
 
@@ -4691,19 +4750,21 @@ def _build_failure_reason(outcome: Outcome) -> str:
     description=(
         "One page of the workflow runs that name the project, newest first. A run keeps the "
         "project name that it started with, so a name that the warehouse does not hold lists "
-        "the runs that name it, and a run that names no project is in no list."
+        "the runs that name it, and a run that names no project is in no list. `workflow` "
+        "keeps the runs of one workflow of that project."
     ),
 )
 def list_workflow_runs(
     project: ProjectSegment,
     store: WorkflowRunStoreDep,
+    workflow: RunFilterQuery = None,
     limit: PageLimit = 50,
     offset: PageOffset = 0,
 ) -> schemas.WorkflowRunPage:
-    project_filter = WorkflowRunFilter(project=project)
+    project_filter = WorkflowRunFilter(project=project, workflow_name=workflow)
     records = store.list(project_filter, offset=offset, limit=limit)
     return schemas.WorkflowRunPage(
-        items=[_build_workflow_run_resource(record) for record in records],
+        items=[build_workflow_run_resource(record) for record in records],
         total=store.read_count(project_filter),
         limit=limit,
         offset=offset,
@@ -4740,7 +4801,7 @@ def list_workflows(project: ProjectSegment, store: WorkflowRunStoreDep) -> schem
 def get_workflow_run(
     run_id: WorkflowRunIdSegment, store: WorkflowRunStoreDep
 ) -> schemas.WorkflowRun:
-    return _build_workflow_run_resource(store.get(run_id))
+    return build_workflow_run_resource(store.get(run_id))
 
 
 @router.get(
@@ -4995,7 +5056,7 @@ def _build_workflow_run_graph(
     return schemas.WorkflowRunGraph(
         id=record.run_id,
         name=record.request.workflow_name,
-        project=_serialize_run_project(record),
+        project=serialize_run_project(record),
         code=code,
         workflow=build_workflow_form(graph),
         step_descriptions=build_step_descriptions(graph),
@@ -5038,24 +5099,6 @@ def _build_workflow_run_pass(loop_pass: PassState) -> schemas.WorkflowRunPass:
     )
 
 
-def _serialize_run_project(record: WorkflowRunRecord) -> str | None:
-    project = record.request.project
-    return None if project is None else serialize_project_name(project)
-
-
-def _build_workflow_run_resource(record: WorkflowRunRecord) -> schemas.WorkflowRun:
-    return schemas.WorkflowRun(
-        id=record.run_id,
-        name=record.request.workflow_name,
-        project=_serialize_run_project(record),
-        status=record.status,
-        note=record.state.note,
-        submitted_at=record.created_at,
-        started_at=record.started_at,
-        finished_at=record.finished_at,
-    )
-
-
 def _read_stored_workflows(project: str) -> dict[str, WorkflowRecord]:
     """The stored workflows by name, or none at all for a project the warehouse does not
     hold: a run keeps the project name it started with, so this listing answers the runs of
@@ -5092,7 +5135,7 @@ def _build_workflow(
     return schemas.Workflow(
         name=name,
         version=None if stored is None else schemas.build_stored_workflow_version(stored.version),
-        latest_run=None if latest_run is None else _build_workflow_run_resource(latest_run),
+        latest_run=None if latest_run is None else build_workflow_run_resource(latest_run),
     )
 
 

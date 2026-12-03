@@ -402,12 +402,21 @@ export function SeriesPage({
 		go({ ...kept, ...change }, replace);
 	};
 	const [importing, setImporting] = useState(false);
-	// The page stays mounted across types, and an import's columns are matched to one
-	// type's components: another type closes it before it renders there.
+	// A slow read of an earlier drop must not replace a later drop.
+	const lastDrop = useRef<File>(undefined);
+	const [loading, setLoading] = useState<{
+		file: File;
+		version: string | undefined;
+	}>();
+	// The page stays mounted across types, and an import's columns, like a dropped
+	// column, are matched to one type's components: another type closes both, and
+	// forgets a drop still being read, before it renders there.
 	const [importType, setImportType] = useState(type);
 	if (importType !== type) {
 		setImportType(type);
 		setImporting(false);
+		setLoading(undefined);
+		lastDrop.current = undefined;
 	}
 	// The axis stays only while the network is read again at a new version, so an open
 	// import keeps its fit until it is matched again; an empty axis read turns Import off.
@@ -463,7 +472,20 @@ export function SeriesPage({
 	const networkFile = useNetworkFileDrop();
 	// The one component the filters leave, which a dropped column loads into.
 	const one = matched.length === 1 ? matched[0] : undefined;
-	const [loading, setLoading] = useState<File>();
+	const currentVersion = network.data?.version_id ?? undefined;
+	useEffect(() => {
+		if (loading === undefined) return;
+		// The overview can report a move before the rows do.
+		const moved = [rowsVersion, currentVersion].some(
+			(seen) => seen !== undefined && seen !== loading.version,
+		);
+		if (!moved) return;
+		setLoading(undefined);
+		toast.add({
+			title: t`The network moved to another version or time axis, so the file was cleared. Choose it again.`,
+			type: "warning",
+		});
+	}, [loading, rowsVersion, currentVersion, t]);
 	const closeLoad = useCallback(() => setLoading(undefined), []);
 	const refuseLoad = useCallback((file: File) => {
 		setLoading(undefined);
@@ -492,6 +514,7 @@ export function SeriesPage({
 					accept: [".csv"],
 					onDrop: (drop) => {
 						const [only] = drop.files;
+						lastDrop.current = only;
 						if (
 							only === undefined ||
 							drop.files.length !== 1 ||
@@ -505,7 +528,9 @@ export function SeriesPage({
 							return;
 						}
 						void only.text().then((text) => {
-							if (isOneColumn(text, axis)) setLoading(only);
+							if (lastDrop.current !== only) return;
+							if (isOneColumn(text, axis))
+								setLoading({ file: only, version: rowsVersion });
 							else openSheet(only);
 						});
 					},
@@ -598,22 +623,25 @@ export function SeriesPage({
 									if (!next) setSheet(undefined);
 								}}
 							/>
-							{canImport && one !== undefined && loading !== undefined && (
-								<SeriesPageLoad
-									key={one.key}
-									project={project}
-									network={name}
-									version={rows.data.version_id}
-									type={type}
-									field={field}
-									row={one}
-									savedSteps={stepsOf(inputSeries, field.name, one.key)}
-									timesteps={timesteps}
-									file={loading}
-									onRefuse={refuseLoad}
-									onClose={closeLoad}
-								/>
-							)}
+							{canImport &&
+								one !== undefined &&
+								loading !== undefined &&
+								loading.version === rowsVersion && (
+									<SeriesPageLoad
+										key={one.key}
+										project={project}
+										network={name}
+										version={rows.data.version_id}
+										type={type}
+										field={field}
+										row={one}
+										savedSteps={stepsOf(inputSeries, field.name, one.key)}
+										timesteps={timesteps}
+										file={loading.file}
+										onRefuse={refuseLoad}
+										onClose={closeLoad}
+									/>
+								)}
 						</>
 					)}
 				{field !== undefined && rows.data !== undefined && (

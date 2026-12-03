@@ -67,6 +67,7 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     SolveParamFailure,
     StructuredTimestepsError,
+    UndeclarableFigureError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -93,6 +94,7 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
+from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.grouped_values import (
@@ -385,6 +387,7 @@ __all__ = [
     "FieldReference",
     "AttachedComponentRenameError",
     "GroupOrderError",
+    "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
@@ -424,6 +427,7 @@ __all__ = [
     "RunMethod",
     "BuiltIn",
     "COMPONENTS_PLACEHOLDER",
+    "MAX_FIGURE_ROWS",
     "Measure",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
@@ -494,6 +498,7 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "Figure",
     "FilterCondition",
     "FilterMatch",
     "GroupedSeries",
