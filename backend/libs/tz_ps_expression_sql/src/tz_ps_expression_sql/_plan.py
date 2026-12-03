@@ -852,25 +852,13 @@ class _Walk:
         return self._add_reduced(reduction, inner, built, self._build_reduced_once(node, built))
 
     def _build_reduced_once(self, node: Call, built: _Built) -> str | None:
-        """What this reduction's own answer charges once. A reduction that collapses the
-        time axis answers a plain number with the charge already inside it, so only a mean
-        that collapses time reads the part. A sum over the components keeps the time axis,
-        so the cells around it still divide by the weighting and it must answer a part of
-        its own. The gate refuses a mean over the components of ``opex`` already."""
+        """What each cell of this reduction charges once. A reduction that removes the time
+        axis answers a plain number with the charge already inside it, so it reads none. A
+        mean that removes the time axis splits the part out of its own answer, and a
+        reduction over the components carries a part on to the cells around it."""
         if built.once is None:
             return None
-        if _is_collapsing_mean(node):
-            return built.once
-        if node.over == COMPONENTS and node.function == "sum":
-            raise _RefusedError(
-                UnsupportedPart(
-                    f"a sum over the components of {_OPEX}, which charges a start-up "
-                    "once, inside a mean, which one aggregate does not do yet",
-                    node.position,
-                    node.end,
-                )
-            )
-        return None
+        return built.once if _is_collapsing_mean(node) or _answers_once(node) else None
 
     def _add_reduced(
         self, reduction: _Reduction, inner: _Alignment, built: _Built, once: str | None = None
@@ -897,6 +885,7 @@ class _Walk:
                 built.weighting,
                 has_time=True,
                 aliases=frozenset({alias}),
+                once=None if once is None else build_reduced_once_column(alias),
             )
         return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
 
@@ -1477,6 +1466,19 @@ def _calculate_generic(dividend: float | None, divisor: float | None) -> float |
     if dividend is None or divisor is None or divisor == 0:
         return None
     return dividend / divisor
+
+
+def build_reduced_once_column(alias: str) -> str:
+    """The column a reduction over the components answers its once-charged part in, which
+    the cells around it read beside its value."""
+    return f"{alias}_once"
+
+
+def _answers_once(node: Call) -> bool:
+    """A reduction over the components keeps the time axis, so the cells around it still
+    divide by the weighting and it must answer a once-charged part of its own. A maximum,
+    a minimum and a count answer none, as the engine answers none."""
+    return node.over == COMPONENTS and node.function in {"sum", _MEAN}
 
 
 def _is_collapsing_mean(node: Call) -> bool:

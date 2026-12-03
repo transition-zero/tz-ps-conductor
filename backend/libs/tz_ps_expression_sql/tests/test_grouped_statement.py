@@ -158,3 +158,39 @@ def test_a_group_that_holds_no_cell_answers_no_row(
 
     # Assert
     assert {group for group, *_ in rows} == {0, 2}
+
+
+_OVER_COMPONENTS = [
+    pytest.param(
+        "mean(opex(Generator), over=components)",
+        [312.5, 925.0, 37.5, 200.0],
+        id="the-generators",
+    ),
+    pytest.param(
+        "mean(opex(), over=components)",
+        [129.2, 374.8, 20.4, 86.0],
+        id="every-component-type",
+    ),
+    pytest.param(
+        "mean(opex(Generator) * 2, over=components)",
+        [625.0, 1850.0, 75.0, 400.0],
+        id="beside-a-number",
+    ),
+]
+
+
+@pytest.mark.parametrize(("text", "expected"), _OVER_COMPONENTS)
+def test_a_mean_over_the_components_of_opex_answers_one_value_for_each_timestep(
+    text: str,
+    expected: list[float],
+    source: ConformanceSource,
+    connection: duckdb.DuckDBPyConnection,
+) -> None:
+    """``opex`` charges a start-up once, and a mean reads that part, so this shape was
+    refused. The reduction leaves the time axis, so the statement answers one group.
+    """
+    # Act
+    rows = _build_rows(source, connection, text, "sum", codes=(), count=1)
+
+    # Assert
+    assert [value for _, _, value, _, _, _ in rows] == expected

@@ -18,6 +18,7 @@ from tz_ps_expression_sql._plan import (
     ReducedLeaf,
     StoredLeaf,
     TimestepLeaf,
+    build_reduced_once_column,
 )
 
 _ComponentLeaf = StoredLeaf | GivenLeaf | ReducedLeaf
@@ -354,8 +355,19 @@ def _build_reduced_rows(leaf: ReducedLeaf, components: str) -> str:
         return f"SELECT {named}, {value} FROM {source} GROUP BY {named} {held}"
     if leaf.is_by_timestep:
         source = f"{_AXIS} LEFT JOIN {leaf.alias}_cells USING ({_TIMESTEP})"
-        return f"SELECT {_TIMESTEP}, {value} FROM {source} GROUP BY {_TIMESTEP} {held}"
+        columns = f"{_TIMESTEP}, {value}{_build_answered_once(leaf)}"
+        return f"SELECT {columns} FROM {source} GROUP BY {_TIMESTEP} {held}"
     return f"SELECT {value} FROM {leaf.alias}_cells {held}"
+
+
+def _build_answered_once(leaf: ReducedLeaf) -> str:
+    """What a reduction over the components answers as its own once-charged part: the part
+    its cells charge, added up, and divided by what a mean counted."""
+    if leaf.once is None:
+        return ""
+    summed = f"coalesce(sum({_ONCE}), 0.0)"
+    divided = f"{summed} / nullif(sum({_WEIGHT}), 0)" if leaf.reduction == "mean" else summed
+    return f", {divided} AS {_ONCE}"
 
 
 def _build_cells(plan: AggregatePlan) -> str:
@@ -535,7 +547,10 @@ def _build_weights_join(weights: str, *, leading: bool) -> str:
 
 
 def _build_shared_subquery(leaf: _SharedLeaf) -> str:
-    return f"(SELECT {_TIMESTEP}, value AS {leaf.alias} FROM {leaf.alias} WHERE value IS NOT NULL)"
+    columns = f"{_TIMESTEP}, value AS {leaf.alias}"
+    if isinstance(leaf, ReducedLeaf) and leaf.is_by_timestep and leaf.once is not None:
+        columns = f"{columns}, {_ONCE} AS {build_reduced_once_column(leaf.alias)}"
+    return f"(SELECT {columns} FROM {leaf.alias} WHERE value IS NOT NULL)"
 
 
 def _build_scalar_join(leaf: ReducedLeaf) -> str:

@@ -469,6 +469,10 @@ ONCE_CHARGED_FORMULAS = [
     "mean(sum(opex(Generator), over=time))",
     "mean(max(opex(Generator), over=components))",
     "sum(max(opex(Generator), over=time))",
+    "mean(sum(opex(Generator), over=components))",
+    "mean(mean(opex(Generator), over=components))",
+    "sum(mean(opex(Generator), over=components))",
+    "max(sum(opex(Generator), over=components))",
 ]
 """``opex`` charges each start-up and each shut-down once, whatever its timestep stands
 for, so a mean of it divides that part by the number of cells and the rest by the
