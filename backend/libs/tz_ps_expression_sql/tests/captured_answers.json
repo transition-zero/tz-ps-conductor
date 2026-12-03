@@ -1,0 +1,2256 @@
+{
+ "default": {
+  "max((((2 - Generator.p) / abs(Generator.efficiency)) / where((Generator.efficiency > 0 or Generator.p_max_pu > 0.4), (supply(Generator) / Generator.marginal_cost))))": {
+   "end": 137,
+   "position": 136,
+   "refusal": "zero"
+  },
+  "max((((Generator.efficiency / Generator[name in ('g0', 'g2')].p) * where((Generator.efficiency > 0 or Generator.p > 5), 2)) - (supply(Generator) - (Generator.efficiency * Generator.carrier.co2_emissions))))": {
+   "refusal": "check"
+  },
+  "max((((Generator.marginal_cost * opex(Generator)) - (Generator.p_max_pu / Generator.marginal_cost)) + 2))": {
+   "refusal": "check"
+  },
+  "max((((Generator.marginal_cost / Generator.p_nom) + abs(2)) / supply(Generator[carrier = 'wind'])))": {
+   "end": 61,
+   "position": 60,
+   "refusal": "zero"
+  },
+  "max((((Generator.p - supply(Generator)) / Generator[name in ('g0', 'g2')].p) * Generator.marginal_cost))": {
+   "refusal": "check"
+  },
+  "max((((Generator[carrier = 'wind'].p_nom_opt * Generator.p) / opex(Generator)) - ((Generator.p_max_pu / Generator.marginal_cost) + Generator.p_nom)))": {
+   "refusal": "check"
+  },
+  "max((((Generator[carrier = 'wind'].p_nom_opt * opex(Generator)) * (2 * supply(Generator))) * opex(Generator)))": {
+   "is_held": false,
+   "value": null
+  },
+  "max((((opex(Generator) - 0.5) * (opex(Generator) + opex(Generator))) / 0.5))": {
+   "is_held": true,
+   "value": 12956400.0
+  },
+  "max((((supply(Generator) / Generator.marginal_cost) + Generator.p_nom) * where((Generator.p_nom - Generator.p_nom > 0 or Generator.marginal_cost > 0), optimal_capacity(Generator))))": {
+   "end": 26,
+   "position": 25,
+   "refusal": "zero"
+  },
+  "max(((Generator.marginal_cost / supply(Generator)) - ((Generator[name in ('g0', 'g2')].p - Generator.p) - opex(Generator))))": {
+   "refusal": "check"
+  },
+  "max(((abs(Generator.efficiency) * Generator.carrier.co2_emissions) / ((optimal_capacity(Generator) + 2) * where(Generator.p_max_pu > 0.4, supply(Generator)))))": {
+   "end": 68,
+   "position": 67,
+   "refusal": "zero"
+  },
+  "max(((abs(Generator[carrier = 'wind'].p_nom_opt) / supply(Generator)) - (supply(Generator[carrier = 'wind']) / supply(Generator))))": {
+   "refusal": "check"
+  },
+  "max(((supply(Generator) * where(not Generator.p_max_pu > 0.4, Generator.p_nom)) / where(not Generator.p_max_pu > 0.4, (optimal_capacity(Generator) * Generator.carrier.co2_emissions))))": {
+   "end": 81,
+   "position": 80,
+   "refusal": "zero"
+  },
+  "max(((supply(Generator) / (Generator.p_max_pu + opex(Generator))) + (abs(opex(Generator)) / Generator.p)))": {
+   "refusal": "check"
+  },
+  "max(((where(Generator.marginal_cost > 0, supply(Generator)) + (Generator.marginal_cost - Generator[carrier = 'wind'].p_nom_opt)) / opex(Generator)))": {
+   "is_held": false,
+   "value": null
+  },
+  "max((Generator.marginal_cost / where((Generator.p_nom - Generator.p_nom > 0 or Generator.p > 5), (Generator.marginal_cost * 2))))": {
+   "end": 30,
+   "position": 29,
+   "refusal": "zero"
+  },
+  "max((Generator.p / ((Generator.carrier.co2_emissions * Generator.p) + (2 * supply(Generator)))))": {
+   "refusal": "check"
+  },
+  "max((abs((Generator[carrier = 'wind'].p_nom_opt / Generator.p_max_pu)) / ((Generator.p_max_pu - supply(Generator)) / 0.5)))": {
+   "refusal": "check"
+  },
+  "max((optimal_capacity(Generator) - Generator[carrier = 'wind'].p_nom_opt))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "max((supply(Generator) / abs(optimal_capacity(Generator))))": {
+   "is_held": true,
+   "value": 1.2
+  },
+  "max((where(Generator.efficiency > 0, abs(Generator[name in ('g0', 'g2')].p)) / ((supply(Generator) - Generator.p_max_pu) / where(not Generator.p_max_pu > 0.4, Generator[carrier = 'wind'].p_nom_opt))))": {
+   "refusal": "check"
+  },
+  "max((where(Generator.marginal_cost > 0, (Generator.p_max_pu - 0.5)) - (optimal_capacity(Generator) / (optimal_capacity(Generator) / supply(Generator[carrier = 'wind'])))))": {
+   "refusal": "check"
+  },
+  "max(0.5)": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "max(2 * 3)": {
+   "is_held": true,
+   "value": 6.0
+  },
+  "max(2)": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "max(Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 60.0
+  },
+  "max(Generator.carrier.co2_emissions)": {
+   "is_held": true,
+   "value": 0.9
+  },
+  "max(Generator.efficiency)": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "max(Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 50.0
+  },
+  "max(Generator.p)": {
+   "is_held": true,
+   "value": 30.0
+  },
+  "max(Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "max(Generator.p_nom * total_timestep_weight())": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "max(Generator.p_nom + Link.p_nom)": {
+   "is_held": true,
+   "value": 87.0
+  },
+  "max(Generator.p_nom - Generator.p_nom)": {
+   "is_held": true,
+   "value": NaN
+  },
+  "max(Generator.p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "max(Generator['g0'].p)": {
+   "is_held": true,
+   "value": 30.0
+  },
+  "max(capacity_factor(Generator))": {
+   "is_held": true,
+   "value": 0.18
+  },
+  "max(curtailment(Generator))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "max(sum(opex(Generator), over=components))": {
+   "is_held": true,
+   "value": 1850.0
+  },
+  "max(supply() + Generator.p_nom - Link.p_nom)": {
+   "is_held": true,
+   "value": 109.0
+  },
+  "max(supply() / 2)": {
+   "is_held": true,
+   "value": 18.0
+  },
+  "max(supply())": {
+   "is_held": true,
+   "value": 36.0
+  },
+  "max(supply(Generator) / Generator.efficiency)": {
+   "end": 23,
+   "position": 22,
+   "refusal": "zero"
+  },
+  "max(supply(Generator))": {
+   "is_held": true,
+   "value": 36.0
+  },
+  "max(where((Generator.efficiency > 0 and Generator.p_nom / Generator.efficiency > 1), (((2 - supply(Generator[carrier = 'wind'])) * Generator.efficiency) * 0.5)))": {
+   "end": 57,
+   "position": 56,
+   "refusal": "zero"
+  },
+  "max(where((Generator.efficiency > 0 or Generator.marginal_cost > 0), ((where((Generator.p_max_pu > 0.4 and supply(Generator) > 1), Generator.p_nom) * 2) + where(Generator.p_max_pu > 0.4, abs(optimal_capacity(Generator))))))": {
+   "is_held": true,
+   "value": 240.0
+  },
+  "max(where((Generator.efficiency > 0 or Generator.marginal_cost > 0), Generator[carrier = 'wind'].p_nom_opt))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "max(where((Generator.efficiency > 0 or Generator.p_nom / Generator.efficiency > 1), ((abs(supply(Generator[carrier = 'wind'])) * Generator.p) + ((Generator.marginal_cost + Generator[carrier = 'wind'].p_nom_opt) / (Generator.efficiency * Generator.carrier.co2_emissions)))))": {
+   "end": 56,
+   "position": 55,
+   "refusal": "zero"
+  },
+  "max(where((Generator.marginal_cost > 0 and Generator.p_nom - Generator.p_nom > 0), ((abs(Generator.marginal_cost) / (Generator[name in ('g0', 'g2')].p - 2)) * ((Generator.p_nom - Generator.efficiency) + opex(Generator)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where((Generator.marginal_cost > 0 or Generator.efficiency > 0), where(Generator.p > 5, abs(supply(Generator[carrier = 'wind'])))))": {
+   "is_held": true,
+   "value": 24.0
+  },
+  "max(where((Generator.marginal_cost > 0 or Generator.marginal_cost > 0), (opex(Generator) / ((supply(Generator) / Generator[carrier = 'wind'].p_nom_opt) + Generator.carrier.co2_emissions))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where((Generator.p > 5 or Generator.p > 5), (abs(Generator.p_max_pu) - (opex(Generator) / abs(Generator.efficiency)))))": {
+   "refusal": "check"
+  },
+  "max(where((Generator.p > 5 or Generator.p_nom - Generator.p_nom > 0), abs((supply(Generator[carrier = 'wind']) * (Generator.carrier.co2_emissions + Generator.marginal_cost)))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "max(where((Generator.p_nom - Generator.p_nom > 0 and Generator.p_nom / Generator.efficiency > 1), Generator[carrier = 'wind'].p_nom_opt))": {
+   "end": 70,
+   "position": 69,
+   "refusal": "zero"
+  },
+  "max(where((Generator.p_nom / Generator.efficiency > 1 and Generator.p > 5), (Generator[name in ('g0', 'g2')].p * (2 - Generator.efficiency))))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "max(where((supply(Generator) > 1 and Generator.p_max_pu > 0.4), (where((Generator.marginal_cost > 0 or Generator.marginal_cost > 0), opex(Generator)) * abs((Generator.p_max_pu + opex(Generator))))))": {
+   "refusal": "check"
+  },
+  "max(where((supply(Generator) > 1 and Generator.p_max_pu > 0.4), 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "max(where((supply(Generator) > 1 and supply(Generator) > 1), Generator.p_nom))": {
+   "is_held": true,
+   "value": 80.0
+  },
+  "max(where((supply(Generator) > 1 and supply(Generator) > 1), abs(abs((Generator.p / Generator.efficiency)))))": {
+   "is_held": true,
+   "value": 75.0
+  },
+  "max(where((supply(Generator) > 1 or Generator.p_nom - Generator.p_nom > 0), (Generator[name in ('g0', 'g2')].p + supply(Generator[carrier = 'wind']))))": {
+   "refusal": "check"
+  },
+  "max(where(1 > 2, 1 / 0) + Generator.p)": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.efficiency > 0, (((supply(Generator[carrier = 'wind']) + 0.5) + (opex(Generator) / Generator.p_max_pu)) / Generator.p)))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.efficiency > 0, 2))": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "max(where(Generator.efficiency > 0, abs((2 + Generator[name in ('g0', 'g2')].p))))": {
+   "is_held": true,
+   "value": 32.0
+  },
+  "max(where(Generator.efficiency > 0, opex(Generator)))": {
+   "is_held": true,
+   "value": 1800.0
+  },
+  "max(where(Generator.marginal_cost > 0, ((opex(Generator) / (Generator.p / Generator.marginal_cost)) + 0.5)))": {
+   "end": 58,
+   "position": 57,
+   "refusal": "zero"
+  },
+  "max(where(Generator.marginal_cost > 0, ((where(not Generator.p_nom - Generator.p_nom > 0, supply(Generator[carrier = 'wind'])) - (Generator.p * Generator[carrier = 'wind'].p_nom_opt)) + Generator.carrier.co2_emissions)))": {
+   "refusal": "check"
+  },
+  "max(where(Generator.marginal_cost > 0, Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "max(where(Generator.p > 0, curtailment(Generator), 0))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "max(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))": {
+   "is_held": true,
+   "value": 30.0
+  },
+  "max(where(Generator.p > 100, Generator.p))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p > 5, (where(supply(Generator) > 1, Generator.p_nom) - (opex(Generator) + Generator.efficiency))))": {
+   "refusal": "check"
+  },
+  "max(where(Generator.p > 5, 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "max(where(Generator.p > 5, Generator.p))": {
+   "is_held": true,
+   "value": 30.0
+  },
+  "max(where(Generator.p > 5, Generator.p, -Generator.p))": {
+   "is_held": true,
+   "value": 30.0
+  },
+  "max(where(Generator.p > 5, where(Generator.p_nom - Generator.p_nom > 0, (where((Generator.p > 5 and Generator.marginal_cost > 0), Generator.marginal_cost) - where((Generator.p_max_pu > 0.4 and Generator.p_max_pu > 0.4), Generator.p_max_pu)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p_nom - Generator.p_nom > 0, 2))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p_nom - Generator.p_nom > 0, Generator.p_max_pu))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p_nom - Generator.p_nom > 0, supply(Generator[carrier = 'wind'])))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p_nom - Generator.p_nom > 0, where(not Generator.p_nom - Generator.p_nom > 0, abs((2 + 0.5)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(Generator.p_nom / Generator.efficiency > 1, (Generator.p_max_pu + Generator[name in ('g0', 'g2')].p)))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "max(where(Generator.p_nom / Generator.efficiency > 1, optimal_capacity(Generator)))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "max(where(not Generator.efficiency > 0, where((Generator.p_max_pu > 0.4 or supply(Generator) > 1), Generator.p)))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(not Generator.marginal_cost > 0, (where(Generator.p_nom / Generator.efficiency > 1, Generator.efficiency) + ((supply(Generator[carrier = 'wind']) * Generator.carrier.co2_emissions) - (Generator.p_max_pu * opex(Generator))))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(not Generator.p > 5, ((supply(Generator) - supply(Generator[carrier = 'wind'])) / where(Generator.p_nom - Generator.p_nom > 0, (Generator.carrier.co2_emissions - supply(Generator))))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(not Generator.p_max_pu > 0.4, (((Generator.carrier.co2_emissions + supply(Generator[carrier = 'wind'])) * (Generator[name in ('g0', 'g2')].p * Generator.efficiency)) * (Generator[carrier = 'wind'].p_nom_opt / Generator.efficiency))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "max(where(not Generator.p_max_pu > 0.4, (optimal_capacity(Generator) - where(Generator.marginal_cost > 0, (supply(Generator[carrier = 'wind']) * supply(Generator))))))": {
+   "is_held": false,
+   "value": null
+  },
+  "max(where(not Generator.p_nom - Generator.p_nom > 0, ((abs(Generator.carrier.co2_emissions) / (Generator.carrier.co2_emissions * Generator.efficiency)) / supply(Generator[carrier = 'wind']))))": {
+   "end": 93,
+   "position": 92,
+   "refusal": "zero"
+  },
+  "max(where(not supply(Generator) > 1, (((opex(Generator) * opex(Generator)) - abs(Generator[name in ('g0', 'g2')].p)) * (where(Generator.efficiency > 0, opex(Generator)) + supply(Generator[carrier = 'wind'])))))": {
+   "refusal": "check"
+  },
+  "max(where(not supply(Generator) > 1, 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "max(where(supply(Generator) > 1, (where(Generator.p_max_pu > 0.4, Generator.p) - (Generator.carrier.co2_emissions * (optimal_capacity(Generator) / Generator.carrier.co2_emissions)))))": {
+   "end": 146,
+   "position": 145,
+   "refusal": "zero"
+  },
+  "max(where(supply(Generator) > 1, Generator.efficiency))": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "mean((((Generator.carrier.co2_emissions * Generator.efficiency) * Generator.efficiency) - (abs(supply(Generator)) + (Generator.p_max_pu / 2))))": {
+   "refusal": "check"
+  },
+  "mean((((Generator.p_max_pu + Generator.efficiency) + supply(Generator[carrier = 'wind'])) - abs(supply(Generator[carrier = 'wind']))))": {
+   "refusal": "check"
+  },
+  "mean((((Generator[carrier = 'wind'].p_nom_opt * Generator.p) / Generator[carrier = 'wind'].p_nom_opt) - (Generator.marginal_cost / (Generator[name in ('g0', 'g2')].p + Generator.carrier.co2_emissions))))": {
+   "end": 130,
+   "position": 129,
+   "refusal": "zero"
+  },
+  "mean(((Generator.marginal_cost * (Generator[carrier = 'wind'].p_nom_opt - Generator.carrier.co2_emissions)) - ((supply(Generator[carrier = 'wind']) / Generator.efficiency) / where(supply(Generator) > 1, 0.5))))": {
+   "is_held": true,
+   "value": -10.08
+  },
+  "mean(((Generator.p * (Generator[name in ('g0', 'g2')].p - Generator.p)) + ((Generator[name in ('g0', 'g2')].p + Generator.p_max_pu) / Generator.p_nom)))": {
+   "is_held": true,
+   "value": 0.28080357142857143
+  },
+  "mean(((Generator[carrier = 'wind'].p_nom_opt * supply(Generator[carrier = 'wind'])) + where((supply(Generator) > 1 and Generator.p_nom - Generator.p_nom > 0), Generator.carrier.co2_emissions)))": {
+   "refusal": "check"
+  },
+  "mean(((opex(Generator) * (2 * Generator.p_nom)) * Generator.p_nom))": {
+   "is_held": true,
+   "value": 2232400.0
+  },
+  "mean(((opex(Generator) + (Generator[carrier = 'wind'].p_nom_opt * Generator.p_max_pu)) - where(Generator.p_max_pu > 0.4, opex(Generator))))": {
+   "refusal": "check"
+  },
+  "mean((0.5 * (abs(Generator[carrier = 'wind'].p_nom_opt) / optimal_capacity(Generator))))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "mean((Generator.carrier.co2_emissions - (Generator.p + (Generator.p - supply(Generator)))))": {
+   "refusal": "check"
+  },
+  "mean((Generator.p_max_pu / Generator.efficiency))": {
+   "is_held": true,
+   "value": 1.5357142857142858
+  },
+  "mean((Generator.p_nom / (2 - (supply(Generator) * Generator.p_nom))))": {
+   "refusal": "check"
+  },
+  "mean((abs(abs(0.5)) + (opex(Generator) + (Generator.p_nom + Generator.carrier.co2_emissions))))": {
+   "is_held": true,
+   "value": 217.63750000000002
+  },
+  "mean((optimal_capacity(Generator) - ((supply(Generator[carrier = 'wind']) - Generator.carrier.co2_emissions) * Generator.p)))": {
+   "is_held": true,
+   "value": -70.2
+  },
+  "mean((where((Generator.marginal_cost > 0 and Generator.efficiency > 0), Generator.p) * where((Generator.p > 5 and Generator.p_max_pu > 0.4), (optimal_capacity(Generator) + Generator[name in ('g0', 'g2')].p))))": {
+   "is_held": true,
+   "value": 2500.0
+  },
+  "mean((where(Generator.marginal_cost > 0, Generator.marginal_cost) - supply(Generator)))": {
+   "is_held": true,
+   "value": 16.857142857142858
+  },
+  "mean((where(supply(Generator) > 1, Generator.carrier.co2_emissions) / Generator.p))": {
+   "is_held": true,
+   "value": 0.027878787878787878
+  },
+  "mean(-opex(Generator))": {
+   "is_held": true,
+   "value": -187.0625
+  },
+  "mean(0.5)": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "mean(2)": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "mean(Bus.marginal_price)": {
+   "is_held": true,
+   "value": 24.0625
+  },
+  "mean(Generator.bus.marginal_price > 40)": {
+   "is_held": true,
+   "value": 0.16666666666666666
+  },
+  "mean(Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 25.416666666666668
+  },
+  "mean(Generator.capital_cost / Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "mean(Generator.carrier.co2_emissions)": {
+   "is_held": true,
+   "value": 0.325
+  },
+  "mean(Generator.efficiency)": {
+   "is_held": true,
+   "value": 0.4666666666666666
+  },
+  "mean(Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 21.25
+  },
+  "mean(Generator.p * Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 6.566666666666667
+  },
+  "mean(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))": {
+   "is_held": true,
+   "value": 8.611904761904762
+  },
+  "mean(Generator.p / total_timestep_weight())": {
+   "is_held": true,
+   "value": 1.1122448979591835
+  },
+  "mean(Generator.p > 5 and Generator.efficiency > 0)": {
+   "is_held": true,
+   "value": 0.42857142857142855
+  },
+  "mean(Generator.p > 5 or Generator.marginal_cost > 0)": {
+   "is_held": true,
+   "value": 0.8095238095238095
+  },
+  "mean(Generator.p > 5)": {
+   "is_held": true,
+   "value": 0.2857142857142857
+  },
+  "mean(Generator.p > Generator['g0'].p)": {
+   "is_held": true,
+   "value": 0.09523809523809523
+  },
+  "mean(Generator.p)": {
+   "is_held": true,
+   "value": 7.785714285714286
+  },
+  "mean(Generator.p_max_pu > 0.9279221811391891)": {
+   "is_held": true,
+   "value": 0.47619047619047616
+  },
+  "mean(Generator.p_nom * where(Generator.p > 0, Generator.p_max_pu, Generator.p_nom))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "mean(Generator.p_nom > 0)": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "mean(Generator.p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "mean(Generator['g0'].p)": {
+   "is_held": true,
+   "value": 12.142857142857142
+  },
+  "mean(Generator[carrier = 'wind'].p_nom_opt)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "mean(Generator[name in ('g0', 'g2')].p)": {
+   "is_held": true,
+   "value": 9.678571428571429
+  },
+  "mean(Link.p - Generator.p)": {
+   "is_held": true,
+   "value": -8.285714285714286
+  },
+  "mean(abs(((opex(Generator) + Generator.efficiency) / (Generator.efficiency - Generator.marginal_cost))))": {
+   "is_held": true,
+   "value": 4.108215725806452
+  },
+  "mean(abs((Generator.p_max_pu * (Generator[name in ('g0', 'g2')].p - Generator[carrier = 'wind'].p_nom_opt))))": {
+   "is_held": true,
+   "value": 10.642857142857142
+  },
+  "mean(abs(opex(Generator)))": {
+   "is_held": true,
+   "value": 187.0625
+  },
+  "mean(abs(where(Generator.p > 0, opex(Generator))) * 2)": {
+   "is_held": true,
+   "value": 907.6666666666667
+  },
+  "mean(abs(where(opex(Generator) > 0, Generator.p)))": {
+   "is_held": true,
+   "value": 14.166666666666666
+  },
+  "mean(capacity_factor(Generator) > 0.5)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "mean(capacity_factor(Generator))": {
+   "is_held": true,
+   "value": 0.10404761904761906
+  },
+  "mean(count(Generator.p > 0, over=time))": {
+   "is_held": true,
+   "value": 4.75
+  },
+  "mean(curtailment(Generator) > 0)": {
+   "is_held": true,
+   "value": 0.9047619047619048
+  },
+  "mean(curtailment(Generator))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "mean(market_value(Generator))": {
+   "is_held": true,
+   "value": 11.785714285714285
+  },
+  "mean(max(opex(Generator), over=components))": {
+   "is_held": true,
+   "value": 346.875
+  },
+  "mean(max(opex(Generator), over=time))": {
+   "is_held": true,
+   "value": 950.0
+  },
+  "mean(mean(Generator.p_max_pu, over=time))": {
+   "is_held": true,
+   "value": 0.8261904761904763
+  },
+  "mean(mean(opex(Generator), over=components))": {
+   "is_held": true,
+   "value": 187.0625
+  },
+  "mean(min(opex(Generator), over=time))": {
+   "is_held": true,
+   "value": 12.5
+  },
+  "mean(not Generator.p > 5)": {
+   "is_held": true,
+   "value": 0.7142857142857143
+  },
+  "mean(objective() / 2)": {
+   "is_held": true,
+   "value": 2160.75
+  },
+  "mean(opex() * 2)": {
+   "is_held": true,
+   "value": 155.55
+  },
+  "mean(opex() - opex())": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "mean(opex())": {
+   "is_held": true,
+   "value": 77.775
+  },
+  "mean(opex(Generator) * 2)": {
+   "is_held": true,
+   "value": 374.125
+  },
+  "mean(opex(Generator) + Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 205.8125
+  },
+  "mean(opex(Generator) - opex(Generator))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "mean(opex(Generator) / 2)": {
+   "is_held": true,
+   "value": 93.53125
+  },
+  "mean(opex(Generator) > 0)": {
+   "is_held": true,
+   "value": 0.875
+  },
+  "mean(opex(Generator))": {
+   "is_held": true,
+   "value": 187.0625
+  },
+  "mean(opex(Generator['g0']) * 2)": {
+   "is_held": true,
+   "value": 680.75
+  },
+  "mean(opex(Generator['g0']) + Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 351.0
+  },
+  "mean(opex(Generator['g0']))": {
+   "is_held": true,
+   "value": 340.375
+  },
+  "mean(opex(Generator['g1']))": {
+   "is_held": true,
+   "value": 33.75
+  },
+  "mean(opex(Generator['nothing']))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(opex(Generator[carrier = 'gas']))": {
+   "is_held": true,
+   "value": 340.375
+  },
+  "mean(opex(Link['g0']))": {
+   "is_held": true,
+   "value": 8.0
+  },
+  "mean(optimal_capacity(Generator))": {
+   "is_held": true,
+   "value": 46.666666666666664
+  },
+  "mean(revenue(Generator) + supply(Generator))": {
+   "is_held": true,
+   "value": 62.228571428571435
+  },
+  "mean(revenue(Generator))": {
+   "is_held": true,
+   "value": 55.125
+  },
+  "mean(sum(opex(Generator), over=components))": {
+   "is_held": true,
+   "value": 374.125
+  },
+  "mean(sum(opex(Generator), over=time))": {
+   "is_held": true,
+   "value": 737.5
+  },
+  "mean(supply() * 2)": {
+   "is_held": true,
+   "value": 7.284848484848485
+  },
+  "mean(supply() + Generator.p_nom - Link.p_nom)": {
+   "is_held": true,
+   "value": 49.42857142857143
+  },
+  "mean(supply() / Generator.p_nom_opt)": {
+   "is_held": true,
+   "value": 0.10925
+  },
+  "mean(supply())": {
+   "is_held": true,
+   "value": 3.6424242424242426
+  },
+  "mean(supply(Generator) + revenue(Generator))": {
+   "is_held": true,
+   "value": 62.228571428571435
+  },
+  "mean(supply(Generator) / Generator.efficiency)": {
+   "end": 24,
+   "position": 23,
+   "refusal": "zero"
+  },
+  "mean(supply(Generator) / objective())": {
+   "is_held": true,
+   "value": 0.0010320490570403795
+  },
+  "mean(supply(Generator) > 1)": {
+   "is_held": true,
+   "value": 0.85
+  },
+  "mean(supply(Generator))": {
+   "is_held": true,
+   "value": 4.46
+  },
+  "mean(where((Generator.efficiency > 0 or Generator.efficiency > 0), 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "mean(where((Generator.marginal_cost > 0 and Generator.p_nom - Generator.p_nom > 0), (((Generator.p_nom * optimal_capacity(Generator)) / (supply(Generator) + Generator.efficiency)) * where(Generator.p_max_pu > 0.4, Generator.efficiency))))": {
+   "refusal": "check"
+  },
+  "mean(where((Generator.p > 5 and Generator.efficiency > 0), ((supply(Generator) + (Generator.marginal_cost * Generator.efficiency)) / (supply(Generator) / supply(Generator)))))": {
+   "is_held": true,
+   "value": 22.4
+  },
+  "mean(where((Generator.p > 5 and Generator.p > 5), (abs((Generator[carrier = 'wind'].p_nom_opt - Generator[name in ('g0', 'g2')].p)) * ((Generator.marginal_cost - Generator.efficiency) / Generator[name in ('g0', 'g2')].p))))": {
+   "is_held": true,
+   "value": -0.5555555555555556
+  },
+  "mean(where((Generator.p > 5 or Generator.efficiency > 0), supply(Generator)))": {
+   "is_held": true,
+   "value": 6.092307692307693
+  },
+  "mean(where((Generator.p_max_pu > 0.4 and Generator.p > 5), opex(Generator)))": {
+   "is_held": true,
+   "value": 483.9
+  },
+  "mean(where((Generator.p_max_pu > 0.4 or Generator.efficiency > 0), (((Generator.carrier.co2_emissions - Generator[carrier = 'wind'].p_nom_opt) * Generator.p) * ((0.5 * Generator.p_nom) / 0.5))))": {
+   "is_held": true,
+   "value": -2885.714285714286
+  },
+  "mean(where((Generator.p_max_pu > 0.4 or Generator.p_nom - Generator.p_nom > 0), Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 0.14
+  },
+  "mean(where((Generator.p_max_pu > 0.4 or Generator.p_nom - Generator.p_nom > 0), optimal_capacity(Generator)))": {
+   "is_held": true,
+   "value": 52.30769230769231
+  },
+  "mean(where((Generator.p_nom - Generator.p_nom > 0 or Generator.efficiency > 0), ((Generator.p_nom - Generator[name in ('g0', 'g2')].p) * (abs(opex(Generator)) - abs(Generator.marginal_cost)))))": {
+   "is_held": true,
+   "value": 17793.75
+  },
+  "mean(where((Generator.p_nom / Generator.efficiency > 1 or Generator.p_max_pu > 0.4), (((supply(Generator) * Generator.carrier.co2_emissions) * Generator.p_nom) - Generator.efficiency)))": {
+   "end": 29,
+   "position": 28,
+   "refusal": "zero"
+  },
+  "mean(where((Generator.p_nom / Generator.efficiency > 1 or Generator.p_nom / Generator.efficiency > 1), (Generator.p_max_pu + ((supply(Generator) / 2) + where((Generator.p_max_pu > 0.4 and Generator.efficiency > 0), supply(Generator[carrier = 'wind']))))))": {
+   "refusal": "check"
+  },
+  "mean(where((supply(Generator) > 1 and Generator.p_nom - Generator.p_nom > 0), where(not Generator.p > 5, abs((Generator.p_nom + optimal_capacity(Generator))))))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where((supply(Generator) > 1 and Generator.p_nom / Generator.efficiency > 1), Generator.carrier.co2_emissions))": {
+   "end": 55,
+   "position": 54,
+   "refusal": "zero"
+  },
+  "mean(where((supply(Generator) > 1 or Generator.p_nom - Generator.p_nom > 0), ((optimal_capacity(Generator) / optimal_capacity(Generator)) * (supply(Generator[carrier = 'wind']) * (Generator.p - 0.5)))))": {
+   "is_held": true,
+   "value": 93.72
+  },
+  "mean(where(1 > 2, 1))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.efficiency > 0, Generator.p))": {
+   "is_held": true,
+   "value": 9.678571428571429
+  },
+  "mean(where(Generator.efficiency > 0, revenue(Generator)))": {
+   "is_held": true,
+   "value": 55.125
+  },
+  "mean(where(Generator.marginal_cost > 0, (((0.5 + 0.5) / 0.5) / ((Generator.carrier.co2_emissions / supply(Generator[carrier = 'wind'])) / where(Generator.p_nom / Generator.efficiency > 1, supply(Generator[carrier = 'wind']))))))": {
+   "refusal": "check"
+  },
+  "mean(where(Generator.marginal_cost > 0, ((Generator.p_max_pu * (0.5 * Generator.p)) * Generator.p_max_pu)))": {
+   "is_held": true,
+   "value": 3.6757142857142857
+  },
+  "mean(where(Generator.marginal_cost > 0, (Generator.p + where(supply(Generator) > 1, (Generator.p + Generator[carrier = 'wind'].p_nom_opt)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.p > 0, Generator.p, Generator.p_nom) / 2)": {
+   "is_held": true,
+   "value": 6.273809523809524
+  },
+  "mean(where(Generator.p > 0, Generator.p, Generator.p_nom))": {
+   "is_held": true,
+   "value": 12.547619047619047
+  },
+  "mean(where(Generator.p > 0, Generator.p_max_pu, Generator.efficiency))": {
+   "is_held": true,
+   "value": 0.8571428571428571
+  },
+  "mean(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "mean(where(Generator.p > 0, opex()))": {
+   "is_held": true,
+   "value": 453.83333333333337
+  },
+  "mean(where(Generator.p > 0, opex(Generator)))": {
+   "is_held": true,
+   "value": 453.83333333333337
+  },
+  "mean(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))": {
+   "is_held": true,
+   "value": 152.6904761904762
+  },
+  "mean(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))": {
+   "is_held": true,
+   "value": 26.904761904761905
+  },
+  "mean(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))": {
+   "is_held": true,
+   "value": 9.242105263157894
+  },
+  "mean(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))": {
+   "is_held": true,
+   "value": 8.605263157894736
+  },
+  "mean(where(Generator.p > 5, (((2 / Generator.carrier.co2_emissions) * 2) / abs((Generator[carrier = 'wind'].p_nom_opt - 2)))))": {
+   "end": 34,
+   "position": 33,
+   "refusal": "zero"
+  },
+  "mean(where(Generator.p > 5, (supply(Generator) / (Generator.p_max_pu - opex(Generator)))))": {
+   "refusal": "check"
+  },
+  "mean(where(Generator.p > 5, (supply(Generator[carrier = 'wind']) / 2)))": {
+   "is_held": true,
+   "value": 6.0
+  },
+  "mean(where(Generator.p > 5, 1, 0))": {
+   "is_held": true,
+   "value": 0.2857142857142857
+  },
+  "mean(where(Generator.p > 5, Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 0.20000000000000004
+  },
+  "mean(where(Generator.p > 5, Generator.p))": {
+   "is_held": true,
+   "value": 19.583333333333332
+  },
+  "mean(where(Generator.p > 5, Generator.p, 0))": {
+   "is_held": true,
+   "value": 5.595238095238095
+  },
+  "mean(where(Generator.p > 5, where(Generator.efficiency > 0, ((Generator.carrier.co2_emissions / 0.5) - Generator.p_max_pu))))": {
+   "is_held": true,
+   "value": -0.4333333333333333
+  },
+  "mean(where(Generator.p > 5, where(not Generator.marginal_cost > 0, supply(Generator))))": {
+   "is_held": true,
+   "value": 12.0
+  },
+  "mean(where(Generator.p_max_pu > 0.4, ((optimal_capacity(Generator) / (Generator[name in ('g0', 'g2')].p / Generator.carrier.co2_emissions)) * (Generator.p + (0.5 / Generator[name in ('g0', 'g2')].p)))))": {
+   "end": 105,
+   "position": 104,
+   "refusal": "zero"
+  },
+  "mean(where(Generator.p_max_pu > 0.4, supply(Generator[carrier = 'wind'])))": {
+   "is_held": true,
+   "value": 5.04
+  },
+  "mean(where(Generator.p_nom - Generator.p_nom > 0, (0.5 - ((Generator.efficiency - Generator.p_max_pu) * (2 / Generator.marginal_cost)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.p_nom - Generator.p_nom > 0, opex(Generator)))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.p_nom - Generator.p_nom > 0, optimal_capacity(Generator)))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(Generator.p_nom / Generator.efficiency > 1, (abs(where((Generator.p_max_pu > 0.4 or Generator.efficiency > 0), Generator.p_max_pu)) - (Generator.carrier.co2_emissions - where((Generator.p_nom / Generator.efficiency > 1 or Generator.p > 5), supply(Generator))))))": {
+   "refusal": "check"
+  },
+  "mean(where(Generator.p_nom / Generator.efficiency > 1, 2))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "mean(where(Generator.p_nom / Generator.efficiency > 1, Generator.marginal_cost))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "mean(where(Generator.p_nom / Generator.efficiency > 1, abs((Generator.efficiency + Generator.p_nom))))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "mean(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu) * 2)": {
+   "is_held": true,
+   "value": 15.571428571428571
+  },
+  "mean(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 7.785714285714286
+  },
+  "mean(where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))": {
+   "is_held": true,
+   "value": 0.8261904761904763
+  },
+  "mean(where(not Generator.marginal_cost > 0, supply(Generator)))": {
+   "is_held": true,
+   "value": 4.2
+  },
+  "mean(where(not Generator.p > 5, where(Generator.p > 5, (Generator.p * Generator.marginal_cost))))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(not Generator.p_max_pu > 0.4, (abs(Generator[name in ('g0', 'g2')].p) / (Generator.carrier.co2_emissions / (supply(Generator[carrier = 'wind']) - 2)))))": {
+   "end": 82,
+   "position": 81,
+   "refusal": "zero"
+  },
+  "mean(where(opex(Generator) > 0, Generator.p) * 2)": {
+   "is_held": true,
+   "value": 28.333333333333332
+  },
+  "mean(where(opex(Generator) > 0, Generator.p))": {
+   "is_held": true,
+   "value": 14.166666666666666
+  },
+  "mean(where(supply(Generator) > 1, (Generator.p_nom * where((Generator.p_nom - Generator.p_nom > 0 or Generator.marginal_cost > 0), abs(supply(Generator[carrier = 'wind']))))))": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(where(supply(Generator) > 1, Generator[carrier = 'wind'].p_nom_opt))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "mean(where(supply(Generator) > 1, abs(((optimal_capacity(Generator) * Generator.marginal_cost) * (opex(Generator) * Generator.p_max_pu)))))": {
+   "is_held": true,
+   "value": 1815333.3333333335
+  },
+  "min((((2 * 0.5) / opex(Generator)) + ((2 - Generator[name in ('g0', 'g2')].p) - (Generator.p_max_pu * Generator.efficiency))))": {
+   "refusal": "check"
+  },
+  "min((((Generator.p / Generator.p_nom) + Generator[carrier = 'wind'].p_nom_opt) / supply(Generator)))": {
+   "end": 80,
+   "position": 79,
+   "refusal": "zero"
+  },
+  "min((((Generator.p_max_pu - 0.5) * optimal_capacity(Generator)) / abs((Generator.p_nom - supply(Generator)))))": {
+   "is_held": true,
+   "value": -0.25
+  },
+  "min((((Generator.p_nom + Generator.p) - (Generator.marginal_cost - supply(Generator[carrier = 'wind']))) + where((Generator.p_nom - Generator.p_nom > 0 or Generator.p_nom - Generator.p_nom > 0), (Generator.carrier.co2_emissions * supply(Generator[carrier = 'wind'])))))": {
+   "refusal": "check"
+  },
+  "min((((opex(Generator) - Generator.carrier.co2_emissions) - opex(Generator)) - 2))": {
+   "is_held": true,
+   "value": -2.9000000000000057
+  },
+  "min((((supply(Generator) / 0.5) - supply(Generator)) / ((Generator.p_nom + Generator.carrier.co2_emissions) * (Generator.p + Generator[carrier = 'wind'].p_nom_opt))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(((0.5 / abs(Generator[name in ('g0', 'g2')].p)) / (optimal_capacity(Generator) + supply(Generator[carrier = 'wind']))))": {
+   "end": 11,
+   "position": 10,
+   "refusal": "zero"
+  },
+  "min(((0.5 / abs(supply(Generator[carrier = 'wind']))) * (Generator.p_max_pu + (Generator.marginal_cost * supply(Generator)))))": {
+   "refusal": "check"
+  },
+  "min(((Generator.carrier.co2_emissions * (Generator[name in ('g0', 'g2')].p + Generator.p_max_pu)) / where(not Generator.efficiency > 0, (optimal_capacity(Generator) - supply(Generator[carrier = 'wind'])))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(((Generator.efficiency * Generator.p) * ((Generator[carrier = 'wind'].p_nom_opt / Generator.p_nom) * (supply(Generator[carrier = 'wind']) - opex(Generator)))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(((Generator.p_max_pu / 2) * ((opex(Generator) - Generator.marginal_cost) * where(Generator.p_nom / Generator.efficiency > 1, Generator.marginal_cost))))": {
+   "end": 102,
+   "position": 101,
+   "refusal": "zero"
+  },
+  "min(((Generator.p_nom * Generator.p_max_pu) * supply(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(((Generator[name in ('g0', 'g2')].p - Generator.marginal_cost) + where(Generator.marginal_cost > 0, Generator.carrier.co2_emissions)))": {
+   "is_held": true,
+   "value": -49.6
+  },
+  "min(((abs(Generator.efficiency) - Generator.p_max_pu) + (supply(Generator) - supply(Generator[carrier = 'wind']))))": {
+   "refusal": "check"
+  },
+  "min(((abs(Generator.p_nom) - (2 - Generator.p_max_pu)) + ((0.5 + 0.5) - (Generator.efficiency - Generator[carrier = 'wind'].p_nom_opt))))": {
+   "is_held": true,
+   "value": 38.25
+  },
+  "min((0.5 + Generator.efficiency))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "min((Generator.efficiency * supply(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min((Generator.efficiency + (supply(Generator[carrier = 'wind']) * opex(Generator))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min((Generator.marginal_cost / ((Generator.p * supply(Generator)) / (0.5 * Generator.p_nom))))": {
+   "end": 30,
+   "position": 29,
+   "refusal": "zero"
+  },
+  "min((Generator.marginal_cost / Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min((Generator.p + (optimal_capacity(Generator) * Generator[carrier = 'wind'].p_nom_opt)))": {
+   "is_held": true,
+   "value": 400.0
+  },
+  "min((Generator.p_max_pu - Generator[name in ('g0', 'g2')].p))": {
+   "is_held": true,
+   "value": -29.0
+  },
+  "min((Generator.p_max_pu / Generator.marginal_cost))": {
+   "end": 25,
+   "position": 24,
+   "refusal": "zero"
+  },
+  "min((Generator.p_nom * opex(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min((Generator[carrier = 'wind'].p_nom_opt + Generator[name in ('g0', 'g2')].p))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "min((abs(optimal_capacity(Generator)) * opex(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min((optimal_capacity(Generator) * ((Generator[carrier = 'wind'].p_nom_opt - 2) * (supply(Generator) - 2))))": {
+   "is_held": true,
+   "value": -720.0
+  },
+  "min((supply(Generator) - opex(Generator)))": {
+   "is_held": true,
+   "value": -1764.0
+  },
+  "min((where((Generator.marginal_cost > 0 or Generator.marginal_cost > 0), (Generator.carrier.co2_emissions - Generator.p)) - abs(Generator.carrier.co2_emissions)))": {
+   "is_held": true,
+   "value": -30.0
+  },
+  "min(2)": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "min(Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator.carrier.co2_emissions)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator.efficiency)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator.p + where(Generator.p_nom > 0, Generator.p_max_pu, Generator.p))": {
+   "is_held": true,
+   "value": 0.25
+  },
+  "min(Generator.p)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator.p_nom - Generator.p_nom)": {
+   "is_held": true,
+   "value": NaN
+  },
+  "min(Generator.p_nom)": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "min(Generator['g0'].p)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(Generator[carrier = 'wind'].p_nom_opt)": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "min(Link.p / Generator.p_nom)": {
+   "is_held": true,
+   "value": 0.025
+  },
+  "min(abs(abs((0.5 - opex(Generator)))))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "min(abs(optimal_capacity(Generator)))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "min(capacity_factor(Generator))": {
+   "is_held": true,
+   "value": 0.03571428571428571
+  },
+  "min(curtailment(Generator))": {
+   "is_held": true,
+   "value": -20.0
+  },
+  "min(opex(Generator))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(supply())": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(supply(Generator[carrier = 'wind']))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where((Generator.efficiency > 0 and Generator.p > 5), Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where((Generator.efficiency > 0 or supply(Generator) > 1), ((where((Generator.p > 5 or supply(Generator) > 1), optimal_capacity(Generator)) + 2) - Generator.p_nom)))": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "min(where((Generator.marginal_cost > 0 or Generator.p > 5), Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "min(where((Generator.marginal_cost > 0 or Generator.p_max_pu > 0.4), ((Generator.p + Generator[name in ('g0', 'g2')].p) - ((supply(Generator[carrier = 'wind']) / Generator.efficiency) + (Generator[carrier = 'wind'].p_nom_opt / optimal_capacity(Generator))))))": {
+   "refusal": "check"
+  },
+  "min(where((Generator.p_max_pu > 0.4 or Generator.efficiency > 0), (((supply(Generator[carrier = 'wind']) - Generator[carrier = 'wind'].p_nom_opt) - Generator.carrier.co2_emissions) + ((Generator.efficiency - optimal_capacity(Generator)) - Generator.carrier.co2_emissions))))": {
+   "is_held": true,
+   "value": -39.0
+  },
+  "min(where((Generator.p_nom - Generator.p_nom > 0 and Generator.marginal_cost > 0), (0.5 - ((supply(Generator) - Generator.p) * (Generator.p_nom + supply(Generator))))))": {
+   "refusal": "check"
+  },
+  "min(where((Generator.p_nom - Generator.p_nom > 0 or Generator.p_nom - Generator.p_nom > 0), 2))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where((Generator.p_nom - Generator.p_nom > 0 or Generator.p_nom / Generator.efficiency > 1), Generator.marginal_cost))": {
+   "end": 69,
+   "position": 68,
+   "refusal": "zero"
+  },
+  "min(where((supply(Generator) > 1 and Generator.p_nom / Generator.efficiency > 1), (abs((Generator.carrier.co2_emissions - opex(Generator))) / ((supply(Generator) - supply(Generator[carrier = 'wind'])) * 0.5))))": {
+   "end": 54,
+   "position": 53,
+   "refusal": "zero"
+  },
+  "min(where((supply(Generator) > 1 or Generator.p_max_pu > 0.4), Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(Generator.efficiency > 0, optimal_capacity(Generator)))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "min(where(Generator.marginal_cost > 0, (0.5 * supply(Generator[carrier = 'wind']))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.marginal_cost > 0, 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "min(where(Generator.marginal_cost > 0, supply(Generator[carrier = 'wind'])))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.marginal_cost > 0, where(supply(Generator) > 1, Generator.p_max_pu)))": {
+   "is_held": true,
+   "value": 1.0
+  },
+  "min(where(Generator.p > 100, Generator.p))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.p > 5, ((where(Generator.p > 5, Generator.p) + supply(Generator)) / Generator.p_nom)))": {
+   "refusal": "check"
+  },
+  "min(where(Generator.p > 5, (supply(Generator[carrier = 'wind']) + Generator.carrier.co2_emissions)))": {
+   "is_held": true,
+   "value": 24.0
+  },
+  "min(where(Generator.p > 5, Generator.p, -Generator.p))": {
+   "is_held": true,
+   "value": -5.0
+  },
+  "min(where(Generator.p > 5, where(Generator.p_nom / Generator.efficiency > 1, Generator.marginal_cost)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(Generator.p_max_pu > 0.4, (Generator.p_nom / Generator[name in ('g0', 'g2')].p)))": {
+   "end": 54,
+   "position": 53,
+   "refusal": "zero"
+  },
+  "min(where(Generator.p_max_pu > 0.4, 0.5))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "min(where(Generator.p_max_pu > 0.4, Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(Generator.p_max_pu > 0.4, where(Generator.p_nom - Generator.p_nom > 0, abs(0.5))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.p_nom - Generator.p_nom > 0, (supply(Generator[carrier = 'wind']) + Generator[carrier = 'wind'].p_nom_opt)))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.p_nom - Generator.p_nom > 0, where((Generator.p_nom - Generator.p_nom > 0 and Generator.p_nom / Generator.efficiency > 1), (Generator.carrier.co2_emissions / Generator.p))))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(Generator.p_nom / Generator.efficiency > 1, Generator.efficiency))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "min(where(Generator.p_nom / Generator.efficiency > 1, Generator[carrier = 'wind'].p_nom_opt))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "min(where(Generator.p_nom / Generator.efficiency > 1, abs(Generator[carrier = 'wind'].p_nom_opt)))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "min(where(Generator.p_nom / Generator.efficiency > 1, where(Generator.p > 5, (Generator.marginal_cost * (Generator.p_max_pu - supply(Generator[carrier = 'wind']))))))": {
+   "refusal": "check"
+  },
+  "min(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(not Generator.marginal_cost > 0, opex(Generator)))": {
+   "is_held": false,
+   "value": null
+  },
+  "min(where(not Generator.p_max_pu > 0.4, (Generator.p_max_pu + ((Generator.p - Generator.marginal_cost) + (0.5 - Generator.p)))))": {
+   "is_held": true,
+   "value": 0.75
+  },
+  "min(where(not Generator.p_max_pu > 0.4, Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(not Generator.p_nom - Generator.p_nom > 0, where((supply(Generator) > 1 and Generator.p_max_pu > 0.4), ((optimal_capacity(Generator) / Generator.p_max_pu) / supply(Generator)))))": {
+   "is_held": true,
+   "value": 1.6666666666666667
+  },
+  "min(where(not Generator.p_nom / Generator.efficiency > 1, Generator.p_max_pu))": {
+   "end": 31,
+   "position": 30,
+   "refusal": "zero"
+  },
+  "min(where(not supply(Generator) > 1, supply(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "min(where(supply(Generator) > 1, ((Generator.p_nom - opex(Generator)) * opex(Generator))))": {
+   "is_held": true,
+   "value": -3096000.0
+  },
+  "min(where(supply(Generator) > 1, Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 0.5
+  },
+  "sum((((Generator.p_max_pu / Generator[name in ('g0', 'g2')].p) + (Generator.carrier.co2_emissions + Generator.p)) - where(not Generator.p_nom / Generator.efficiency > 1, 2)))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "sum((((opex(Generator) - Generator[name in ('g0', 'g2')].p) * (optimal_capacity(Generator) * 0.5)) + ((opex(Generator) / Generator.carrier.co2_emissions) + (supply(Generator) + Generator.p))))": {
+   "refusal": "check"
+  },
+  "sum(((0.5 / 2) + (Generator.p_max_pu - (Generator.p_nom * 2))))": {
+   "is_held": true,
+   "value": -Infinity
+  },
+  "sum(((2 / Generator.marginal_cost) / Generator.carrier.co2_emissions))": {
+   "end": 9,
+   "position": 8,
+   "refusal": "zero"
+  },
+  "sum(((supply(Generator) * Generator.marginal_cost) + ((Generator[name in ('g0', 'g2')].p + Generator.marginal_cost) / (Generator[carrier = 'wind'].p_nom_opt / Generator[name in ('g0', 'g2')].p))))": {
+   "refusal": "check"
+  },
+  "sum((2 / (Generator.marginal_cost / (Generator.marginal_cost - opex(Generator)))))": {
+   "end": 35,
+   "position": 34,
+   "refusal": "zero"
+  },
+  "sum((optimal_capacity(Generator) * (0.5 * Generator.carrier.co2_emissions)))": {
+   "is_held": true,
+   "value": 34.0
+  },
+  "sum((supply(Generator) - Generator.p_nom))": {
+   "is_held": true,
+   "value": -450.8
+  },
+  "sum((where((Generator.p > 5 or Generator.p_nom / Generator.efficiency > 1), (supply(Generator[carrier = 'wind']) + Generator.p_nom)) / Generator.p))": {
+   "end": 48,
+   "position": 47,
+   "refusal": "zero"
+  },
+  "sum((where(Generator.p_nom / Generator.efficiency > 1, Generator.carrier.co2_emissions) * ((Generator.p_max_pu - Generator.carrier.co2_emissions) / 2)))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "sum(-Generator.p)": {
+   "is_held": true,
+   "value": -163.5
+  },
+  "sum(2)": {
+   "is_held": true,
+   "value": 2.0
+  },
+  "sum(Bus.marginal_price)": {
+   "is_held": true,
+   "value": 385.0
+  },
+  "sum(Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 610.0
+  },
+  "sum(Generator.carrier.co2_emissions * Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 234.0
+  },
+  "sum(Generator.carrier.co2_emissions)": {
+   "is_held": true,
+   "value": 1.3
+  },
+  "sum(Generator.marginal_cost / where(Generator.marginal_cost > 0, Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 3.0
+  },
+  "sum(Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 85.0
+  },
+  "sum(Generator.p * 0.9279221811391891)": {
+   "is_held": true,
+   "value": 151.71527661625743
+  },
+  "sum(Generator.p * 2 - 1)": {
+   "is_held": true,
+   "value": 306.0
+  },
+  "sum(Generator.p * Bus['south'].marginal_price)": {
+   "is_held": true,
+   "value": 2730.0
+  },
+  "sum(Generator.p * Generator.bus.marginal_price)": {
+   "is_held": true,
+   "value": 3810.0
+  },
+  "sum(Generator.p * Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 137.9
+  },
+  "sum(Generator.p * Link.p)": {
+   "is_held": true,
+   "value": 275.0
+  },
+  "sum(Generator.p * total_timestep_weight())": {
+   "is_held": true,
+   "value": 1144.5
+  },
+  "sum(Generator.p + Link.p)": {
+   "is_held": true,
+   "value": 112.0
+  },
+  "sum(Generator.p + Link['line'].p_nom)": {
+   "is_held": true,
+   "value": 394.5
+  },
+  "sum(Generator.p + where(1 < 0, 1 / 0))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator.p - mean(Generator.p, over=components))": {
+   "is_held": true,
+   "value": -3.552713678800501e-15
+  },
+  "sum(Generator.p / (0.9279221811391891 - 0.9279221811391892))": {
+   "is_held": true,
+   "value": -1.4726770781501522e+18
+  },
+  "sum(Generator.p / Generator.bus.marginal_price)": {
+   "end": 17,
+   "position": 16,
+   "refusal": "zero"
+  },
+  "sum(Generator.p / Generator.efficiency)": {
+   "is_held": true,
+   "value": 263.0
+  },
+  "sum(Generator.p / Generator['g0'].p_nom)": {
+   "is_held": true,
+   "value": 2.04375
+  },
+  "sum(Generator.p / objective())": {
+   "is_held": true,
+   "value": 0.03783408538701839
+  },
+  "sum(Generator.p / sum(Generator.p, over=time))": {
+   "is_held": true,
+   "value": 3.0
+  },
+  "sum(Generator.p)": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(Generator.p_max_pu * Generator.capital_cost)": {
+   "is_held": true,
+   "value": 4.48
+  },
+  "sum(Generator.p_max_pu)": {
+   "is_held": true,
+   "value": 17.35
+  },
+  "sum(Generator.p_nom * Generator['g0'].p)": {
+   "is_held": true,
+   "value": NaN
+  },
+  "sum(Generator.p_nom + where(Generator.p > 0, Generator.p, Generator.p_nom))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(Generator.p_nom - Link.p_nom + supply())": {
+   "is_held": true,
+   "value": 346.0
+  },
+  "sum(Generator.p_nom - Link.p_nom)": {
+   "is_held": true,
+   "value": 73.0
+  },
+  "sum(Generator.p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(Generator['g0'].bus.marginal_price)": {
+   "is_held": true,
+   "value": 225.0
+  },
+  "sum(Generator['g0'].p / Generator['g1'].p_nom)": {
+   "is_held": true,
+   "value": 2.125
+  },
+  "sum(Generator['g0'].p)": {
+   "is_held": true,
+   "value": 85.0
+  },
+  "sum(Generator['g0'].p_nom)": {
+   "is_held": true,
+   "value": 80.0
+  },
+  "sum(Generator['g1'].p)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator['g3'].p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(Generator['nowhere'].p)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator['nowhere'].p_nom)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)": {
+   "end": 46,
+   "position": 45,
+   "refusal": "zero"
+  },
+  "sum(Generator[carrier = 'nuclear'].p_nom + 1)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator[carrier = 'wind'].p * Generator.carrier.co2_emissions)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator[carrier = 'wind'].p_nom_opt)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(Generator[name in ('g0', 'g2')].p + Generator.marginal_cost / Generator.efficiency)": {
+   "end": 65,
+   "position": 64,
+   "refusal": "zero"
+  },
+  "sum(Generator[name in ('g0', 'g2')].p)": {
+   "is_held": true,
+   "value": 135.5
+  },
+  "sum(Generator[name in ('g2', 'g3')].p_nom_opt + Generator.marginal_cost / Generator.efficiency)": {
+   "end": 73,
+   "position": 72,
+   "refusal": "zero"
+  },
+  "sum(abs(((0.5 - Generator.p_max_pu) + supply(Generator[carrier = 'wind']))))": {
+   "refusal": "check"
+  },
+  "sum(abs(((Generator.p_nom * opex(Generator)) / abs(opex(Generator)))))": {
+   "end": 46,
+   "position": 45,
+   "refusal": "zero"
+  },
+  "sum(abs((abs(Generator.carrier.co2_emissions) - (2 * supply(Generator)))))": {
+   "is_held": true,
+   "value": 174.0
+  },
+  "sum(abs((opex(Generator) / opex(Generator))))": {
+   "end": 26,
+   "position": 25,
+   "refusal": "zero"
+  },
+  "sum(abs(Generator.p - 10))": {
+   "is_held": true,
+   "value": 166.5
+  },
+  "sum(abs(supply()))": {
+   "is_held": true,
+   "value": 120.2
+  },
+  "sum(abs(supply(Generator)))": {
+   "is_held": true,
+   "value": 89.2
+  },
+  "sum(abs(where(Generator.p > 0, Generator.p, Generator.p_nom)))": {
+   "is_held": true,
+   "value": 263.5
+  },
+  "sum(capacity_factor())": {
+   "is_held": true,
+   "value": 0.7897763347763348
+  },
+  "sum(capacity_factor(Generator) * Generator.p_nom)": {
+   "is_held": true,
+   "value": 12.742857142857142
+  },
+  "sum(capacity_factor(Generator))": {
+   "is_held": true,
+   "value": 0.31214285714285717
+  },
+  "sum(capacity_factor(Generator['g0']))": {
+   "is_held": true,
+   "value": 0.09642857142857143
+  },
+  "sum(capacity_factor(Generator[carrier = 'wind']))": {
+   "is_held": true,
+   "value": 0.18
+  },
+  "sum(curtailment(Generator) * Generator.marginal_cost)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(curtailment(Generator) + supply(Generator))": {
+   "is_held": true,
+   "value": 556.2
+  },
+  "sum(curtailment(Generator))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(curtailment(Generator['g0']))": {
+   "is_held": true,
+   "value": 435.0
+  },
+  "sum(curtailment(Generator[carrier = 'wind']))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(market_value())": {
+   "is_held": true,
+   "value": 23.57142857142857
+  },
+  "sum(market_value(Generator))": {
+   "is_held": true,
+   "value": 23.57142857142857
+  },
+  "sum(market_value(Generator[carrier = 'wind']))": {
+   "is_held": true,
+   "value": 13.571428571428571
+  },
+  "sum(max(Generator.p, over=time))": {
+   "is_held": true,
+   "value": 54.0
+  },
+  "sum(max(opex(Generator), over=time))": {
+   "is_held": true,
+   "value": 1900.0
+  },
+  "sum(mean(opex(Generator), over=components))": {
+   "is_held": true,
+   "value": 1475.0
+  },
+  "sum(mean(opex(Generator), over=time))": {
+   "is_held": true,
+   "value": 374.125
+  },
+  "sum(min(Generator.p_max_pu, over=components))": {
+   "is_held": true,
+   "value": 4.15
+  },
+  "sum(objective())": {
+   "is_held": true,
+   "value": 4321.5
+  },
+  "sum(opex() + Generator.p_nom - Link.p_nom)": {
+   "is_held": true,
+   "value": 2992.0
+  },
+  "sum(opex())": {
+   "is_held": true,
+   "value": 3052.0
+  },
+  "sum(opex(Generator))": {
+   "is_held": true,
+   "value": 2950.0
+  },
+  "sum(optimal_capacity())": {
+   "is_held": true,
+   "value": 160.0
+  },
+  "sum(optimal_capacity(Generator))": {
+   "is_held": true,
+   "value": 140.0
+  },
+  "sum(optimal_capacity(Generator['g2']))": {
+   "is_held": true,
+   "value": 20.0
+  },
+  "sum(revenue(Generator))": {
+   "is_held": true,
+   "value": 882.0
+  },
+  "sum(sum(Generator.p))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(sum(Generator.p, over=components))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(sum(Generator.p, over=time))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(sum(supply(Generator), over=time) / optimal_capacity(Generator))": {
+   "is_held": true,
+   "value": 2.185
+  },
+  "sum(sum(where(Generator.p > 1, Generator.p), over=time))": {
+   "is_held": true,
+   "value": 160.5
+  },
+  "sum(supply() * 2)": {
+   "is_held": true,
+   "value": 240.4
+  },
+  "sum(supply() * Generator.efficiency)": {
+   "is_held": true,
+   "value": 46.800000000000004
+  },
+  "sum(supply() * Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 2950.0
+  },
+  "sum(supply() * Generator.p_nom / Link.p_nom)": {
+   "is_held": true,
+   "value": 617.1428571428571
+  },
+  "sum(supply() * Generator.p_nom)": {
+   "is_held": true,
+   "value": 5224.0
+  },
+  "sum(supply() + Generator.p_nom - Link.p_nom)": {
+   "is_held": true,
+   "value": 346.0
+  },
+  "sum(supply() - Link.p_nom)": {
+   "is_held": true,
+   "value": -30.0
+  },
+  "sum(supply() / optimal_capacity())": {
+   "is_held": true,
+   "value": 5.528434343434343
+  },
+  "sum(supply())": {
+   "is_held": true,
+   "value": 120.2
+  },
+  "sum(supply(Generator) * Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 2950.0
+  },
+  "sum(supply(Generator) * Link.p)": {
+   "is_held": true,
+   "value": 162.0
+  },
+  "sum(supply(Generator) / Generator.efficiency)": {
+   "end": 23,
+   "position": 22,
+   "refusal": "zero"
+  },
+  "sum(supply(Generator) / optimal_capacity(Generator['g0']))": {
+   "is_held": true,
+   "value": 1.115
+  },
+  "sum(supply(Generator) / supply(Generator['g0']))": {
+   "end": 23,
+   "position": 22,
+   "refusal": "zero"
+  },
+  "sum(supply(Generator))": {
+   "is_held": true,
+   "value": 89.2
+  },
+  "sum(supply(Generator['g0']))": {
+   "is_held": true,
+   "value": 54.0
+  },
+  "sum(supply(Generator[carrier = 'wind']) * Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(supply(Generator[carrier = 'wind']))": {
+   "is_held": true,
+   "value": 25.2
+  },
+  "sum(total_timestep_weight())": {
+   "is_held": true,
+   "value": 7.0
+  },
+  "sum(where((Generator.p > 5 and Generator.marginal_cost > 0), Generator.efficiency))": {
+   "is_held": true,
+   "value": 1.2000000000000002
+  },
+  "sum(where((Generator.p > 5 and supply(Generator) > 1), Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 150.0
+  },
+  "sum(where((Generator.p_max_pu > 0.4 and Generator.efficiency > 0), Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 2.8000000000000003
+  },
+  "sum(where((Generator.p_max_pu > 0.4 and Generator.marginal_cost > 0), where((Generator.p_nom / Generator.efficiency > 1 and Generator.p_max_pu > 0.4), Generator[carrier = 'wind'].p_nom_opt)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where((Generator.p_max_pu > 0.4 and Generator.p_nom - Generator.p_nom > 0), (Generator.carrier.co2_emissions / (Generator[carrier = 'wind'].p_nom_opt + Generator.p))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where((Generator.p_max_pu > 0.4 and Generator.p_nom / Generator.efficiency > 1), where(Generator.p_nom / Generator.efficiency > 1, abs(where(not Generator.p > 5, optimal_capacity(Generator))))))": {
+   "end": 57,
+   "position": 56,
+   "refusal": "zero"
+  },
+  "sum(where((Generator.p_max_pu > 0.4 or Generator.p_max_pu > 0.4), (Generator[carrier = 'wind'].p_nom_opt - where(Generator.p_nom - Generator.p_nom > 0, Generator.marginal_cost))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where((Generator.p_nom - Generator.p_nom > 0 and Generator.p > 5), (Generator.p_max_pu - (Generator.carrier.co2_emissions - optimal_capacity(Generator)))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where((Generator.p_nom - Generator.p_nom > 0 and Generator.p_max_pu > 0.4), where((Generator.p_nom - Generator.p_nom > 0 and Generator.p_nom - Generator.p_nom > 0), where((Generator.marginal_cost > 0 or Generator.p_nom - Generator.p_nom > 0), Generator[name in ('g0', 'g2')].p))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where((Generator.p_nom / Generator.efficiency > 1 and Generator.marginal_cost > 0), (where(Generator.marginal_cost > 0, (Generator.carrier.co2_emissions + supply(Generator))) * where((Generator.marginal_cost > 0 and supply(Generator) > 1), Generator.marginal_cost))))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "sum(where((Generator.p_nom / Generator.efficiency > 1 or Generator.p_nom - Generator.p_nom > 0), opex(Generator)))": {
+   "end": 28,
+   "position": 27,
+   "refusal": "zero"
+  },
+  "sum(where((supply(Generator) > 1 and Generator.p > 5), where((Generator.p_nom / Generator.efficiency > 1 or Generator.p > 5), where(Generator.marginal_cost > 0, (Generator.p_max_pu - supply(Generator[carrier = 'wind']))))))": {
+   "refusal": "check"
+  },
+  "sum(where((supply(Generator) > 1 and Generator.p_nom - Generator.p_nom > 0), (((Generator[name in ('g0', 'g2')].p * supply(Generator[carrier = 'wind'])) - (Generator.p_max_pu / 2)) - Generator.carrier.co2_emissions)))": {
+   "refusal": "check"
+  },
+  "sum(where((supply(Generator) > 1 or Generator.p_max_pu > 0.4), (supply(Generator) / opex(Generator))))": {
+   "end": 83,
+   "position": 82,
+   "refusal": "zero"
+  },
+  "sum(where((supply(Generator) > 1 or supply(Generator) > 1), Generator.marginal_cost))": {
+   "is_held": true,
+   "value": 450.0
+  },
+  "sum(where(1 < 2, 3, 4))": {
+   "is_held": true,
+   "value": 3.0
+  },
+  "sum(where(1 > 2, 1 / 0) + Generator.p_nom)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(1 > 2, 1, 2) + Generator.p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.bus.marginal_price > 40, Generator.bus.marginal_price, 0))": {
+   "is_held": true,
+   "value": 210.0
+  },
+  "sum(where(Generator.bus.marginal_price > 40, Generator.p))": {
+   "is_held": true,
+   "value": 118.0
+  },
+  "sum(where(Generator.efficiency > 0 and Generator.marginal_cost > 0, Generator.p))": {
+   "is_held": true,
+   "value": 85.0
+  },
+  "sum(where(Generator.efficiency > 0 or Generator.marginal_cost > 0, Generator.p))": {
+   "is_held": true,
+   "value": 135.5
+  },
+  "sum(where(Generator.efficiency > 0, ((opex(Generator) * 2) - where(Generator.p_nom / Generator.efficiency > 1, 0.5))))": {
+   "is_held": true,
+   "value": 5398.0
+  },
+  "sum(where(Generator.efficiency > 0, (2 / (where((Generator.marginal_cost > 0 and Generator.marginal_cost > 0), Generator.p_nom) / Generator.efficiency))))": {
+   "is_held": true,
+   "value": 0.01
+  },
+  "sum(where(Generator.efficiency > 0, (where(Generator.p_nom / Generator.efficiency > 1, (supply(Generator) + 2)) - ((0.5 / supply(Generator[carrier = 'wind'])) - (Generator.p_nom - Generator[carrier = 'wind'].p_nom_opt)))))": {
+   "refusal": "check"
+  },
+  "sum(where(Generator.efficiency > 0, Generator.p / Generator.efficiency))": {
+   "is_held": true,
+   "value": 263.0
+  },
+  "sum(where(Generator.efficiency > 0, Generator.p))": {
+   "is_held": true,
+   "value": 135.5
+  },
+  "sum(where(Generator.efficiency > 0, Generator.p_nom / Generator.efficiency, Generator.p_nom))": {
+   "is_held": true,
+   "value": 260.0
+  },
+  "sum(where(Generator.efficiency > 0, supply()))": {
+   "is_held": true,
+   "value": 79.2
+  },
+  "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions))": {
+   "is_held": true,
+   "value": 54.0
+  },
+  "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))": {
+   "is_held": true,
+   "value": 160.2
+  },
+  "sum(where(Generator.marginal_cost > 0, optimal_capacity(Generator)))": {
+   "is_held": true,
+   "value": 120.0
+  },
+  "sum(where(Generator.p / Generator.efficiency > 0, Generator.p_nom))": {
+   "is_held": true,
+   "value": 600.0
+  },
+  "sum(where(Generator.p > 0, Generator.p * 2, Generator.p_nom + 1))": {
+   "is_held": true,
+   "value": 429.0
+  },
+  "sum(where(Generator.p > 0, Generator.p + where(Generator.p_nom > 0, Generator.p)))": {
+   "is_held": true,
+   "value": 327.0
+  },
+  "sum(where(Generator.p > 0, Generator.p, 0) + where(Generator.p_nom > 0, Generator.p_nom, 0))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, Generator.p, Generator.p_nom))": {
+   "is_held": true,
+   "value": 263.5
+  },
+  "sum(where(Generator.p > 0, Generator.p, Generator['g0'].p_nom))": {
+   "is_held": true,
+   "value": 323.5
+  },
+  "sum(where(Generator.p > 0, Generator.p, where(Generator.p_max_pu > 0.5, Generator.p_nom)))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(where(Generator.p > 0, Generator.p, where(Generator.p_nom > 0, 1)))": {
+   "is_held": true,
+   "value": 165.5
+  },
+  "sum(where(Generator.p > 0, Generator.p_nom, curtailment(Generator)))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, Generator.p_nom, mean(Generator.p, over=time)))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, Generator.p_nom, sum(Generator.p, over=components)))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, Generator.p_nom, supply(Generator['g2'])))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, abs(where(Generator.p_nom > 0, Generator.p))))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(where(Generator.p > 0, curtailment(Generator), Generator.p_nom))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 0, max(Generator.p, over=components), Generator.p_nom))": {
+   "is_held": true,
+   "value": 360.0
+  },
+  "sum(where(Generator.p > 0, mean(Generator.p, over=time), Generator.p_nom))": {
+   "is_held": true,
+   "value": 244.14285714285714
+  },
+  "sum(where(Generator.p > 0, sum(Generator.p), Generator.p_nom))": {
+   "is_held": true,
+   "value": 3206.5
+  },
+  "sum(where(Generator.p > 0, sum(Generator.p, over=components), Generator.p_nom))": {
+   "is_held": true,
+   "value": 565.0
+  },
+  "sum(where(Generator.p > 0, supply(Generator), opex(Generator)))": {
+   "is_held": true,
+   "value": 79.2
+  },
+  "sum(where(Generator.p > 0, supply(Generator['g2']), Generator.p_nom))": {
+   "is_held": true,
+   "value": 175.6
+  },
+  "sum(where(Generator.p > 0, where(Generator.efficiency > 0, Generator.p), where(Generator.efficiency > 0, Generator.p) * 2))": {
+   "is_held": true,
+   "value": 135.5
+  },
+  "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p) * 2))": {
+   "is_held": true,
+   "value": 327.0
+  },
+  "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(where(Generator.p > 1, sum(Generator.p, over=time)))": {
+   "is_held": true,
+   "value": 857.5
+  },
+  "sum(where(Generator.p > 100, Generator.p))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p > 2, Link.p))": {
+   "is_held": true,
+   "value": 23.0
+  },
+  "sum(where(Generator.p > 5, Generator.p * 2, Generator.p))": {
+   "is_held": true,
+   "value": 281.0
+  },
+  "sum(where(Generator.p > 5, Generator.p))": {
+   "is_held": true,
+   "value": 117.5
+  },
+  "sum(where(Generator.p > 5, Generator.p, 0) + Generator.p_nom)": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator.p > 5, Generator.p, 0))": {
+   "is_held": true,
+   "value": 117.5
+  },
+  "sum(where(Generator.p > 5, abs((Generator.p_max_pu - (0.5 * 0.5)))))": {
+   "is_held": true,
+   "value": 3.5
+  },
+  "sum(where(Generator.p > 5, abs((optimal_capacity(Generator) * (Generator.marginal_cost * Generator.p_max_pu)))))": {
+   "is_held": true,
+   "value": 12000.0
+  },
+  "sum(where(Generator.p > 5, curtailment(Generator)))": {
+   "is_held": true,
+   "value": 162.5
+  },
+  "sum(where(Generator.p_max_pu > 0.4, ((Generator[carrier = 'wind'].p_nom_opt * (Generator.efficiency / Generator.carrier.co2_emissions)) - ((Generator[name in ('g0', 'g2')].p + Generator.p) / abs(optimal_capacity(Generator))))))": {
+   "end": 101,
+   "position": 100,
+   "refusal": "zero"
+  },
+  "sum(where(Generator.p_max_pu > 0.4, (Generator[carrier = 'wind'].p_nom_opt - (abs(Generator.p) - supply(Generator)))))": {
+   "refusal": "check"
+  },
+  "sum(where(Generator.p_max_pu > 0.4, (optimal_capacity(Generator) / (Generator.p_max_pu * (2 * Generator.carrier.co2_emissions)))))": {
+   "end": 66,
+   "position": 65,
+   "refusal": "zero"
+  },
+  "sum(where(Generator.p_max_pu > 0.4, opex(Generator)))": {
+   "is_held": true,
+   "value": 2700.0
+  },
+  "sum(where(Generator.p_max_pu > 0.5, Generator.p, Generator.p_nom))": {
+   "is_held": true,
+   "value": 263.5
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom != 0, Generator.p))": {
+   "is_held": true,
+   "value": 28.0
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom == 0, Generator.p))": {
+   "is_held": true,
+   "value": 135.5
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom > 0, (Generator[name in ('g0', 'g2')].p * ((0.5 * Generator.p) - (Generator.p - optimal_capacity(Generator))))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom > 0, Generator.p))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom > 0, Generator[carrier = 'wind'].p_nom_opt))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p_nom - Generator.p_nom > 0, abs(((supply(Generator[carrier = 'wind']) * optimal_capacity(Generator)) + (Generator.marginal_cost / 2)))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "sum(where(Generator.p_nom / Generator.efficiency > 1, (((Generator[carrier = 'wind'].p_nom_opt / optimal_capacity(Generator)) + abs(Generator[carrier = 'wind'].p_nom_opt)) - supply(Generator[carrier = 'wind']))))": {
+   "end": 27,
+   "position": 26,
+   "refusal": "zero"
+  },
+  "sum(where(Generator.p_nom / Generator.efficiency > 1, ((supply(Generator[carrier = 'wind']) - Generator[name in ('g0', 'g2')].p) / Generator.p_nom)))": {
+   "refusal": "check"
+  },
+  "sum(where(Generator.p_nom > 0, Generator.p, Generator.p_max_pu))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(where(Generator.p_nom > 0, supply() - Link.p_nom))": {
+   "is_held": true,
+   "value": -2.0
+  },
+  "sum(where(Generator.p_nom > 0, supply(), 0))": {
+   "is_held": true,
+   "value": 89.2
+  },
+  "sum(where(Generator.p_nom > 60, Generator.p_nom, 0))": {
+   "is_held": true,
+   "value": Infinity
+  },
+  "sum(where(Generator['g0'].p > 5, Generator.p))": {
+   "is_held": true,
+   "value": 122.0
+  },
+  "sum(where(Link.p > 2, Generator.p))": {
+   "is_held": true,
+   "value": 75.0
+  },
+  "sum(where(abs(Generator.p / Generator.efficiency) > 0, Generator.p_nom))": {
+   "is_held": true,
+   "value": 600.0
+  },
+  "sum(where(capacity_factor(Generator) > 0.5, capacity_factor(Generator)))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(not Generator.efficiency > 0.5, Generator.p))": {
+   "is_held": true,
+   "value": 85.0
+  },
+  "sum(where(not Generator.p_nom / Generator.efficiency > 1, (supply(Generator[carrier = 'wind']) - Generator.marginal_cost)))": {
+   "end": 31,
+   "position": 30,
+   "refusal": "zero"
+  },
+  "sum(where(not supply(Generator) > 1, abs(((0.5 / 2) * supply(Generator[carrier = 'wind'])))))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(objective() > 100, Generator.p))": {
+   "is_held": true,
+   "value": 163.5
+  },
+  "sum(where(supply() > 0, Generator.p_nom - Link.p_nom))": {
+   "is_held": true,
+   "value": 438.0
+  },
+  "sum(where(supply() > 1, supply()))": {
+   "is_held": true,
+   "value": 119.2
+  },
+  "sum(where(supply() > 1, supply(), 0))": {
+   "is_held": true,
+   "value": 119.2
+  },
+  "sum(where(supply(Generator) > 1, supply(Generator), 0))": {
+   "is_held": true,
+   "value": 88.2
+  },
+  "sum(where(supply(Generator) > 1, supply(Generator[carrier = 'wind'])))": {
+   "is_held": true,
+   "value": 25.2
+  },
+  "sum(where(supply(Generator) > 1, where(Generator.efficiency > 0, supply(Generator[carrier = 'wind']))))": {
+   "is_held": true,
+   "value": 25.2
+  },
+  "sum(where(where(Generator.efficiency > 0, Generator.p_nom) > 0, Generator.p_nom / Generator.efficiency))": {
+   "is_held": true,
+   "value": 220.0
+  }
+ },
+ "default-filtered": {
+  "mean(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)": {
+   "is_held": false,
+   "value": null
+  },
+  "sum(Generator[carrier = 'nuclear'].p / Generator.efficiency)": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)": {
+   "is_held": true,
+   "value": 0.0
+  }
+ },
+ "no_energy_weighting": {
+  "mean(Generator.p)": {
+   "is_held": true,
+   "value": 7.458333333333333
+  },
+  "mean(revenue(Generator))": {
+   "is_held": true,
+   "value": 55.125
+  },
+  "mean(where(Generator.p > 1, revenue(Generator)))": {
+   "is_held": true,
+   "value": 96.66666666666667
+  },
+  "mean(where(revenue(Generator) > 1, Generator.p))": {
+   "is_held": true,
+   "value": 12.25
+  }
+ },
+ "no_objective": {
+  "max(Generator.p + objective())": {
+   "is_held": false,
+   "value": null
+  },
+  "mean(Generator.p * objective())": {
+   "is_held": false,
+   "value": null
+  },
+  "sum(Generator.p / (objective() - objective()))": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(Generator.p / objective())": {
+   "is_held": true,
+   "value": 0.0
+  },
+  "sum(where(objective() > 100, Generator.p))": {
+   "is_held": true,
+   "value": 0.0
+  }
+ },
+ "zero_weight": {
+  "mean(Generator.p)": {
+   "is_held": false,
+   "value": null
+  }
+ }
+}

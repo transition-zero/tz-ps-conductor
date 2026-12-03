@@ -45,14 +45,6 @@ from tz_ps_expressions._tree import (
     iterate_calls,
     iterate_references,
 )
-from tz_ps_expressions.evaluation import (
-    OBJECTIVE_WEIGHTING,
-    PRICE,
-    SOLVED_SUFFIX,
-    ValueSource,
-    calculate_derived_value,
-    find_solved_attribute,
-)
 from tz_ps_expressions.problems import (
     list_constraint_problems,
     list_derived_form_problems,
@@ -61,6 +53,13 @@ from tz_ps_expressions.problems import (
     list_form_problems,
     list_quantity_match_counts,
     list_syntax_problems,
+)
+from tz_ps_expressions.value_source import (
+    OBJECTIVE_WEIGHTING,
+    PRICE,
+    SOLVED_SUFFIX,
+    ValueSource,
+    find_solved_attribute,
 )
 
 logging.getLogger(__name__).addHandler(logging.NullHandler())
@@ -102,7 +101,6 @@ __all__ = [
     "ValueSource",
     "build_constraint_shape",
     "build_derived_shape",
-    "calculate_derived_value",
     "calculate_hours",
     "find_solved_attribute",
     "is_one_name",
