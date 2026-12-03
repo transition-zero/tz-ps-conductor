@@ -53,13 +53,10 @@ import {
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
-import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
 	FOLDED_CARD,
 	GROUPS_KEPT,
-	HEADER_LABEL,
-	HEADER_TOGGLE,
 	NARROW_CARD,
 	PREFERRED_PLOT,
 	SMALLEST_CHART,
@@ -109,7 +106,6 @@ import {
 	Maximize2Icon,
 	PlusIcon,
 	SlidersHorizontal,
-	Table2Icon,
 } from "@/ui/icons";
 import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
@@ -214,8 +210,6 @@ export function ChartCard({
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
 	const titleId = useId();
-	const dataId = useId();
-	const [showData, setShowData] = useState(false);
 	const words = useMemo(
 		() => ({
 			descriptions: [...catalogue.descriptions, ...catalogue.referenced],
@@ -269,7 +263,7 @@ export function ChartCard({
 		return () => observer.disconnect();
 	}, [card]);
 	const folded = band !== Band.Wide;
-	// The full view's card has no menu to take Show data, so it keeps it in the header.
+	// The full view's card has no menu to take the header's actions, so it keeps them.
 	const narrow =
 		(band === Band.Unmeasured || band === Band.Narrow) && menu !== undefined;
 	const header = useRef<HTMLElement>(null);
@@ -784,12 +778,6 @@ export function ChartCard({
 	const ownActions = (
 		<>
 			<CardMenuItem onClick={() => onEdit?.()}>{t`Customise`}</CardMenuItem>
-			<CardMenuItem
-				disabled={dataDisabled}
-				onClick={() => setShowData(!showData)}
-			>
-				{showData ? t`Hide data` : t`Show data`}
-			</CardMenuItem>
 			<ChartCardExportSubmenu
 				disabled={dataDisabled || exporter.busy}
 				noImage={!chart}
@@ -892,28 +880,6 @@ export function ChartCard({
 									onClick={() => onEdit()}
 								/>
 							)}
-					<Tooltip disabled={!folded}>
-						<TooltipTrigger
-							render={
-								<button
-									type="button"
-									className={cn(HEADER_TOGGLE, menu && MOVED)}
-									disabled={dataDisabled}
-									aria-expanded={showData}
-									aria-controls={showData ? dataId : undefined}
-									onClick={() => setShowData(!showData)}
-								/>
-							}
-						>
-							<Table2Icon />
-							<span className={HEADER_LABEL}>
-								{showData ? t`Hide data` : t`Show data`}
-							</span>
-						</TooltipTrigger>
-						<TooltipContent>
-							{showData ? t`Hide data` : t`Show data`}
-						</TooltipContent>
-					</Tooltip>
 					<ChartCardExport
 						disabled={dataDisabled || exporter.busy}
 						noImage={!chart}
@@ -992,25 +958,6 @@ export function ChartCard({
 						</div>
 					) : (
 						limits
-					)}
-					{showData && (
-						<div id={dataId}>
-							{ready && (
-								<ChartData
-									project={project}
-									name={name}
-									network={network}
-									current={current}
-									request={tableRequest}
-									settings={settings}
-									window={shown}
-									period={period}
-									carriers={carriers}
-									label={title}
-									fullView={fullHeight !== undefined}
-								/>
-							)}
-						</div>
 					)}
 				</div>
 			</ChartCardBody>

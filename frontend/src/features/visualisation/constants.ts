@@ -4,7 +4,7 @@ export const FACET_LIMIT = 12;
 export const X_LIMIT = 100;
 export const ZOOM_PAUSE = 350;
 /**
- * A card header's text toggle, Customise and Show data: underlined while open, and an
+ * A card header's text toggle, such as Customise or Export: underlined while open, and an
  * icon alone in a card under `@2xl` (42rem) wide. Its label takes HEADER_LABEL.
  */
 export const HEADER_TOGGLE =

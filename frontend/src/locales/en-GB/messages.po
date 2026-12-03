@@ -4905,10 +4905,6 @@ msgstr "Hide advanced types"
 msgid "Hide components list"
 msgstr "Hide components list"
 
-#: src/features/visualisation/chart-card.tsx
-msgid "Hide data"
-msgstr "Hide data"
-
 #: src/features/visualisation/customise.tsx
 msgid "Hide settings"
 msgstr "Hide settings"
@@ -5486,10 +5482,6 @@ msgstr "Loading custom constraints"
 msgid "Loading dashboards"
 msgstr "Loading dashboards"
 
-#: src/features/visualisation/chart-data.tsx
-msgid "Loading data"
-msgstr "Loading data"
-
 #: src/features/networks/constraints-card.tsx
 msgid "Loading global constraints"
 msgstr "Loading global constraints"
@@ -5798,7 +5790,6 @@ msgid "NaN count"
 msgstr "NaN count"
 
 #: src/features/visualisation/chart-card.tsx
-#: src/features/visualisation/chart-data.tsx
 msgid "Narrow it with a filter."
 msgstr "Narrow it with a filter."
 
@@ -5998,7 +5989,6 @@ msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
 
 #: src/features/visualisation/chart-card.tsx
-#: src/features/visualisation/chart-data.tsx
 msgid "No component gives this formula a value."
 msgstr "No component gives this formula a value."
 
@@ -6310,7 +6300,6 @@ msgid "Nothing running"
 msgstr "Nothing running"
 
 #: src/features/visualisation/chart-card.tsx
-#: src/features/visualisation/chart-data.tsx
 msgid "Nothing to chart"
 msgstr "Nothing to chart"
 
@@ -7607,10 +7596,6 @@ msgstr "Show all types"
 msgid "Show components list"
 msgstr "Show components list"
 
-#: src/features/visualisation/chart-card.tsx
-msgid "Show data"
-msgstr "Show data"
-
 #: src/features/components/components-page.tsx
 msgid "Show every row"
 msgstr "Show every row"
@@ -8765,7 +8750,6 @@ msgid "This draft holds over {cap} values."
 msgstr "This draft holds over {cap} values."
 
 #: src/features/visualisation/chart-card.tsx
-#: src/features/visualisation/chart-data.tsx
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
@@ -8953,7 +8937,6 @@ msgid "Too many values"
 msgstr "Too many values"
 
 #: src/features/visualisation/chart-card.tsx
-#: src/features/visualisation/chart-data.tsx
 msgid "Too much data"
 msgstr "Too much data"
 
