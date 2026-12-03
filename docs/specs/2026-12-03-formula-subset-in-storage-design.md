@@ -144,14 +144,27 @@ A built-in the framework declares as a formula over other values expands into th
 which the planner then compiles as any other formula. PyPSA declares `curtailment` that
 way.
 
-`capacity_factor` and `market_value` are not declared formulas. The core works each out as
-a total over the whole horizon divided by another figure, which is a reduction inside the
-formula. One flat aggregate answers one reduction, at the end, so it cannot answer either.
+`capacity_factor` and `market_value` are not declared formulas. The core writes each with a
+reduction over time inside it:
+
+- `capacity_factor` is `sum(supply({components}), over=time) / (optimal_capacity({components})
+  * total_timestep_weight())`.
+- `market_value` is `sum(revenue({components}), over=time) / sum(supply({components}), over=time)`.
+
+A statement holds one set of cells and reduces it once, at the end, so it answers neither.
 Both are refused by name, and the refusal says that the built-in adds a value up over the
 horizon inside the formula.
 
-The work they need is an inner reduction, which is a second aggregate over the first.
-Size: about 120 lines in the planner and the statement, plus a conformance row for each.
+**The work they need is a reduction inside a formula,** not a change for these two names.
+A `sum(..., over=time)` inside a formula answers one number for each component, which the
+rest of the formula then reads as a value with no time axis. The statement needs a second
+set of cells for the inside of that reduction, reduced to one row for each component and
+joined as a leaf of the outer set. The gate refuses every inner reduction today, so the
+same work answers `sum(Generator.p, over=time)` inside any formula.
+
+Size: 250 to 350 lines over the planner, the statement and the gate, plus the conformance
+rows. **How a statement carries a second set of cells is a decision the owner must take
+before the work starts,** because it changes the shape every later part builds on.
 
 ### 8. A formula whose two values both vary over time
 
@@ -233,8 +246,8 @@ the limit.
 
 ## What this part leaves to a later one
 
-- **`capacity_factor` and `market_value`**, which need a reduction inside the formula. See
-  decision 7.
+- **A reduction inside a formula**, which `capacity_factor` and `market_value` need, and
+  which the gate refuses for every formula today. See decision 7.
 - **A `where` whose branches read different stored values,** which needs an optional leaf
   and a held expression for each cell. See decision 6.
 - **The reduction over time inside the statement.** The grouped statement answers one
