@@ -277,6 +277,14 @@ class _NewVersion:
             return self.content
         return None
 
+    def find_network_as_written(self) -> NetworkModel | None:
+        """The model this write stores, for a write that holds a whole network, and None
+        for every other form. The document of such a write is this model serialized."""
+        network = self.whole_network
+        if network is None:
+            return None
+        return build_whole_network_to_write(self.key, network, self.status)
+
     @property
     def series_values(self) -> dict[SeriesIdentity, FloatArray]:
         network = self.whole_network
@@ -769,6 +777,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 run_values=None,
                 fills_results=False,
                 reads_series=False,
+                network=new.find_network_as_written(),
             )
             self._write_document_onto_held_partitions(
                 path,
@@ -791,6 +800,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 run_values=new.run_values,
                 fills_results=_holds_results(document),
+                network=new.find_network_as_written(),
             )
             self._write_document(
                 path,
@@ -841,9 +851,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """What the new version holds. Only a whole model builds a NetworkModel; the
         other forms read the parent document and never make one."""
-        network = new.whole_network
-        if network is not None:
-            written = build_whole_network_to_write(new.key, network, new.status)
+        written = new.find_network_as_written()
+        if written is not None:
             return written.serialize_with_series_lengths()
         parent = self._build_document(payload, path)
         content = new.content
@@ -1097,6 +1106,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
             read_series=series.read,
             read_run_values=None,
             fills_results=network.status is NetworkStatus.SUCCEEDED,
+            network=network,
         )
         if not figures:
             return network
@@ -1112,9 +1122,13 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         run_values: StoredObject | Path | None,
         fills_results: bool,
         reads_series: bool = True,
+        network: NetworkModel | None = None,
     ) -> dict[str, Any]:
         """``series.document`` with each figure this write can fill in its metadata. The
-        run values are copied out first, because a measure is read from a file."""
+        run values are copied out first, because a measure is read from a file.
+
+        ``network`` is the model ``series.document`` was serialized from, where this write
+        had one, which saves it a parse of the whole document."""
         with ExitStack() as stack:
             copied = self._find_staged_run_values(stack, run_values)
             return build_document_with_figures(
@@ -1127,6 +1141,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 ),
                 fills_results=fills_results,
                 computed_measures=read_computed_measures(copied, self._limits),
+                network=network,
             )
 
     @staticmethod

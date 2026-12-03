@@ -18,7 +18,7 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import Framework, get_framework_or_fallback
 from tz_ps_models.measures import Measure
-from tz_ps_models.network import parse_network_without_series
+from tz_ps_models.network import NetworkModel, parse_network_without_series
 from tz_ps_models.run_result import OBJECTIVE, OBJECTIVE_CONSTANT
 from tz_ps_models.run_values import (
     COMPONENT_KEY,
@@ -197,11 +197,21 @@ def build_version_values(
     read_run_values: RunValuesReader,
     *,
     is_solved: bool = True,
+    network: NetworkModel | None = None,
 ) -> VersionValues | None:
     """``document`` is in the form that ``NetworkModel.serialize_with_series_lengths``
     writes. The lookup reads it without its series, so a network in memory and the same
-    network saved give the same cells."""
-    model = parse_network_without_series(document)
+    network saved give the same cells.
+
+    ``network`` is the model ``document`` was serialized from, where the caller holds it.
+    ``NetworkModel.build_without_series`` then gives the lookup its model, and the
+    document is not parsed again.
+    """
+    model = (
+        parse_network_without_series(document)
+        if network is None
+        else network.build_without_series()
+    )
     framework = get_framework_or_fallback(model.framework_name)
     lookup = framework.find_value_lookup(model)
     if lookup is None:

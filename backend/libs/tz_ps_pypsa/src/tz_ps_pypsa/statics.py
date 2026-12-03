@@ -1,6 +1,9 @@
 import logging
+from collections.abc import Iterator, Mapping, Sequence
 from typing import Any, NamedTuple
 
+import numpy as np
+import numpy.typing as npt
 import pandas as pd
 from pydantic import ValidationError
 from tz_ps_models import (
@@ -126,9 +129,103 @@ def _log_case_clashes(
         )
 
 
-def _build_unmapped_values(
-    statics: pd.DataFrame, component_name: Any, undeclared: tuple[str, ...], component_type: str
-) -> dict[str, Any]:
+class _RowValues(NamedTuple):
+    """What each row of a static frame holds of its own, one mapping for each row in frame
+    order and an empty one for each row this pass builds no component from. Worked out
+    column by column: a frame of 43,788 rows and 30 declared attributes costs 30 passes
+    over the frame rather than 1.3 million cell reads."""
+
+    attributes: list[dict[str, Any]]
+    """The declared attributes whose value is not the framework's default."""
+
+    unmapped: list[dict[str, Any]]
+    """The columns the framework declares nothing about."""
+
+
+def _build_row_values(
+    statics: pd.DataFrame,
+    defaults: Mapping[str, Any],
+    undeclared: Sequence[str],
+    component_type: str,
+    names_to_keep: set[str] | None,
+) -> _RowValues:
+    built = _build_built_rows_mask(statics, names_to_keep)
+    return _RowValues(
+        _build_attributes_by_row(statics, _list_mapped_fields(statics, defaults), defaults, built),
+        _build_unmapped_by_row(statics, undeclared, component_type, built),
+    )
+
+
+def _build_built_rows_mask(
+    statics: pd.DataFrame, names_to_keep: set[str] | None
+) -> npt.NDArray[np.bool_]:
+    """Which rows this pass builds a component from. A row the type selection dropped, and
+    a row with no name, are left out, so no value of theirs is read or reported."""
+    wanted = [
+        not _has_no_name(name) and (names_to_keep is None or name in names_to_keep)
+        for name in statics.index
+    ]
+    return np.array(wanted, dtype=bool)
+
+
+def _list_mapped_fields(statics: pd.DataFrame, defaults: Mapping[str, Any]) -> list[str]:
+    """The declared attributes a row holds under their own name. ``itertuples`` renames a
+    column that is not a Python identifier to a positional ``_1``, so a row never held
+    such a column under the name the registry declares."""
+    first = next(iter(statics.head(1).itertuples(index=True)), None)
+    row_fields: frozenset[str] = frozenset(getattr(first, "_fields", ()))
+    columns = frozenset(statics.columns)
+    return [field for field in defaults if field in columns and field in row_fields]
+
+
+def _build_attributes_by_row(
+    statics: pd.DataFrame,
+    fields: Sequence[str],
+    defaults: Mapping[str, Any],
+    built: npt.NDArray[np.bool_],
+) -> list[dict[str, Any]]:
+    held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
+    for field in fields:
+        for position, value in _iterate_non_default_values(statics[field], defaults[field], built):
+            held[position][field] = value
+    return held
+
+
+def _iterate_non_default_values(
+    values: pd.Series, default: Any, built: npt.NDArray[np.bool_]
+) -> Iterator[tuple[int, Any]]:
+    """Each row whose value is not the framework's default, by position."""
+    return _iterate_values_at(values, _build_non_default_mask(values, default) & built)
+
+
+def _build_non_default_mask(values: pd.Series, default: Any) -> npt.NDArray[np.bool_]:
+    """``_is_scalar_equal`` negated, over the whole column at once.
+
+    A column that holds anything but numbers is read cell by cell, so a cell holding a
+    list still raises the ValueError that stops the import: ``pd.isna`` answers an array
+    for one, and a truth test on that raises.
+    """
+    if not pd.api.types.is_numeric_dtype(values):
+        return np.array([not _is_scalar_equal(value, default) for value in values], dtype=bool)
+    if _is_missing(default):
+        return ~values.isna().to_numpy()
+    return ~np.asarray(values == default, dtype=bool)
+
+
+def _iterate_values_at(
+    values: pd.Series, wanted: npt.NDArray[np.bool_]
+) -> Iterator[tuple[int, Any]]:
+    positions = np.flatnonzero(wanted)
+    taken = (_as_python_scalar(value) for value in values.iloc[positions])
+    return zip(positions.tolist(), taken, strict=True)
+
+
+def _build_unmapped_by_row(
+    statics: pd.DataFrame,
+    undeclared: Sequence[str],
+    component_type: str,
+    built: npt.NDArray[np.bool_],
+) -> list[dict[str, Any]]:
     """The values of the columns the framework declares nothing about.
 
     Carried in the component's ``unmapped`` field rather than as attributes: a
@@ -141,27 +238,35 @@ def _build_unmapped_values(
     renames a column that is not a Python identifier to a positional ``_1``, and an
     undeclared column is precisely where a name like ``x-coord`` turns up.
     """
-    values: dict[str, Any] = {}
+    names = statics.index
+    held: list[dict[str, Any]] = [{} for _ in range(len(statics))]
     for column in undeclared:
-        raw = statics.at[component_name, column]
-        if raw is None or _is_missing(raw):
-            continue
-        value = _as_python_scalar(raw)
-        if not ComponentModel.is_metadata_value(value):
-            # The field holds scalars, so a date or an array cannot travel in it. Said
-            # out loud rather than dropped quietly - and skipped here rather than left
-            # to fail validation, because the generic fallback validates this field too
-            # and would raise from inside its own handler, failing the whole file.
-            logger.warning(
-                "The value is a %s, which a component cannot hold, so it was not imported",
-                type(value).__name__,
-                extra=NetworkFileWarning.build_log_extra(
-                    component_type, str(component_name), column
-                ),
-            )
-            continue
-        values[column] = value
-    return values
+        for position, value in _iterate_held_values(statics[column], built):
+            if ComponentModel.is_metadata_value(value):
+                held[position][column] = value
+            else:
+                _log_unstorable_value(value, component_type, str(names[position]), column)
+    return held
+
+
+def _iterate_held_values(
+    values: pd.Series, built: npt.NDArray[np.bool_]
+) -> Iterator[tuple[int, Any]]:
+    return _iterate_values_at(values, ~values.isna().to_numpy() & built)
+
+
+def _log_unstorable_value(
+    value: Any, component_type: str, component_name: str, column: str
+) -> None:
+    """The field holds scalars, so a date or an array cannot travel in it. Said out loud
+    rather than dropped quietly - and skipped rather than left to fail validation, because
+    the generic fallback validates this field too and would raise from inside its own
+    handler, failing the whole file."""
+    logger.warning(
+        "The value is a %s, which a component cannot hold, so it was not imported",
+        type(value).__name__,
+        extra=NetworkFileWarning.build_log_extra(component_type, component_name, column),
+    )
 
 
 def _is_missing(value: Any) -> bool:
@@ -326,6 +431,7 @@ def _import_statics(
     refused: set[ComponentKey] = set()
     undeclared = _build_undeclared_columns(statics, declared)
     _log_case_clashes(undeclared, declared, component_type)
+    rows = _build_row_values(statics, defaults, undeclared, component_type, names_to_keep)
     try:
         for position, component in enumerate(statics.itertuples(index=True)):
             component_name = component[0]
@@ -341,18 +447,12 @@ def _import_statics(
                 ]
                 _log_unnamed_row(component, component_type, defaults, populated_undeclared)
                 continue
-            metadata = {
-                field: _as_python_scalar(getattr(component, field))
-                for field, default in defaults.items()
-                if _is_non_default(component, field, default)
-            }
 
             ## Build and validate a component
+            metadata = rows.attributes[position]
             metadata["name"] = component_name
             metadata["component_type"] = component_type
-            metadata["unmapped"] = _build_unmapped_values(
-                statics, component_name, undeclared, component_type
-            )
+            metadata["unmapped"] = rows.unmapped[position]
             built = _build_component(metadata, component_type)
             if built.component is None:
                 kept.add(built.problems)

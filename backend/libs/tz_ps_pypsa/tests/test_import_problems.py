@@ -508,14 +508,19 @@ class TestAnErrorTheSeriesPassDoesNotType:
         assert [problem.type for problem in problems] == ["value-required"]
 
 
-class TestAnErrorOneRowOfAGroupDoesNotType:
-    def test_it_keeps_the_problems_the_earlier_rows_of_that_group_found(self) -> None:
+class TestAnErrorAStaticColumnOfAGroupDoesNotType:
+    def test_it_keeps_the_problems_the_earlier_groups_found_and_none_of_its_own(self) -> None:
         # Arrange
         # A list in a static column is a fault no pass of this rung types: pd.isna
-        # answers an array, whose truth test raises. The refused row comes first, so its
-        # problem is the only words the user has about the file.
+        # answers an array, whose truth test raises. The reader reads a column at a time,
+        # so the fault stops its group before any row of that group is built: the refused
+        # row of that group keeps no problem, and the problem of the group before it is
+        # the only words the user has about the file.
         network = _build_network(
-            [_build_generators({"solar": {"bus": 5}, "wind": {"p_max_pu": [1.0, 2.0]}})]
+            [
+                _build_generators({"solar": {"bus": 5}}),
+                _build_generators({"wind": {"bus": 6}, "gale": {"p_max_pu": [1.0, 2.0]}}),
+            ]
         )
 
         # Act

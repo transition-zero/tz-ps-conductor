@@ -595,6 +595,22 @@ class NetworkModel(NamedModel):
         awaiting.add_series_values(series_values)
         return awaiting.build_network()
 
+    def build_without_series(self) -> NetworkModel:
+        """This network with every per-timestep series dropped.
+
+        It must answer what ``parse_network_without_series`` answers for the document this
+        network serializes to: a caller that holds the model takes this rather than
+        parsing that document again.
+        """
+        built: NetworkModel = self.model_copy()
+        built._components = {}
+        built._install_components(
+            [_build_component_without_series(held) for held in self._components.values()]
+        )
+        if built.status is NetworkStatus.NOT_RUN and not built.metadata:
+            built._drop_every_output()
+        return built
+
     def iterate_series_values(self) -> Iterator[tuple[SeriesIdentity, FloatArray]]:
         """The array each series holds, with no copy."""
         for key, component in self._components_by_key():
@@ -1332,6 +1348,13 @@ _LENGTH = "length"
 STORAGE_TAGS = ("form", _LENGTH)
 """What a warehouse adds to a parameter it stores (``NetworkDocument.document``), which a
 ``Parameter`` refuses as an extra field."""
+
+
+def _build_component_without_series(component: ComponentModel) -> ComponentModel:
+    copied: ComponentModel = component.model_copy()
+    for attribute in component.list_series_attributes():
+        copied.remove_parameter(attribute)
+    return copied
 
 
 def parse_network_without_series(document: Mapping[str, Any]) -> NetworkModel:

@@ -554,3 +554,44 @@ class TestExtractingManyBlobsAtOnce:
         raised = self._extract_in_a_thread(repo, commit_sha, destinations)
 
         assert isinstance(raised[0], GitCommandError)
+
+
+class TestWriteObjectsFromFiles:
+    def test_it_answers_one_hash_for_each_path_in_the_order_given(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        # Arrange
+        # More paths than one process takes, so the answers come back from several.
+        files = []
+        for index in range(_git.HASH_PROCESS_COUNT * 8):
+            path = tmp_path / "files" / f"part-{index}.bin"
+            path.parent.mkdir(exist_ok=True)
+            path.write_bytes(f"part {index}".encode())
+            files.append(path)
+
+        # Act
+        hashes = _git.write_objects_from_files(repo, files)
+
+        # Assert
+        assert hashes == [_git.write_object(repo, path.read_bytes()) for path in files]
+
+    def test_many_paths_are_shared_over_several_processes_in_order(self) -> None:
+        # Arrange
+        paths = [Path(f"/files/part-{index}.bin") for index in range(100)]
+
+        # Act
+        chunks = _git._build_hash_chunks(paths)
+
+        # Assert
+        assert len(chunks) == _git.HASH_PROCESS_COUNT
+        assert [path for chunk in chunks for path in chunk] == paths
+
+    def test_a_few_paths_go_to_one_process(self) -> None:
+        # Arrange
+        paths = [Path(f"/files/part-{index}.bin") for index in range(4)]
+
+        # Act
+        chunks = _git._build_hash_chunks(paths)
+
+        # Assert
+        assert chunks == [paths]

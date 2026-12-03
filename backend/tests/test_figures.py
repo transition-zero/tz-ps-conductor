@@ -504,3 +504,31 @@ def test_a_sum_over_nothing_is_held_so_the_count_comes_from_the_operand() -> Non
     assert (zero.values[0][0], bool(zero.is_held[0][0])) == (0.0, True)
     assert int(no_rows.is_held.sum()) == 0
     assert int(one_row.is_held.sum()) == 1
+
+
+def test_a_write_that_holds_the_model_stores_the_same_figures_as_one_that_does_not() -> None:
+    """A save that holds the model gives it to the figures rather than parsing the
+    document it is about to store, so no figure may move."""
+    # Arrange
+    network = _build_pypsa_network()
+    network.add_component("Carrier", "wind")
+    network.add_component(
+        "Generator", "wind1", bus="b0", carrier="wind", p_nom=40.0, p_max_pu=[0.3, 0.7]
+    )
+    document = network.model.serialize_with_series_lengths()
+
+    # Act
+    from_the_document = build_figure_metadata(
+        document, read_series=None, read_run_values=None, fills_results=False
+    )
+    from_the_model = build_figure_metadata(
+        document,
+        read_series=None,
+        read_run_values=None,
+        fills_results=False,
+        network=network.model,
+    )
+
+    # Assert
+    assert from_the_document != {}
+    assert from_the_model == from_the_document

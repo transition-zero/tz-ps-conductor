@@ -938,6 +938,16 @@ class ComponentModel(NamedModel):
             )
         self.set_parameter(parameter, check_capability=False)
 
+    def list_series_attributes(self) -> list[str]:
+        """Every attribute whose value in force is a per-timestep series, from both
+        stores."""
+        explicit = [
+            attribute
+            for attribute, parameter in self._explicit_parameters.items()
+            if parameter.value_kind is ValueKind.SERIES
+        ]
+        return [*self._series_field_names(), *explicit]
+
     def _series_field_names(self) -> list[str]:
         """The attributes whose current value is a series."""
         names = [f for f in self._list_set_fields() if is_series_value(getattr(self, f, None))]
@@ -946,8 +956,11 @@ class ComponentModel(NamedModel):
         return names
 
     def _list_set_fields(self) -> list[str]:
-        # An unset field holds its default, which is never a series.
-        return [f for f in self.__pydantic_fields_set__ if f in type(self).model_fields]
+        # An unset field holds its default, which is never a series. ``model_fields`` is
+        # read once: it is a class property, so reading it inside the loop costs one call
+        # for each field of each component.
+        declared = type(self).model_fields
+        return [f for f in self.__pydantic_fields_set__ if f in declared]
 
     def _store_series(self, attribute: str, values: FloatArray) -> None:
         # An empty series means "no series": clear the field.

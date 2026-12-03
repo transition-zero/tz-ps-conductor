@@ -36,10 +36,12 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import lru_cache
+from functools import lru_cache, partial
+from math import ceil
 from pathlib import Path
 from tempfile import TemporaryFile
 from typing import IO, Any, NamedTuple, NoReturn
@@ -584,9 +586,23 @@ def write_object(root: Path, data: bytes) -> str:
     return _run_git(["hash-object", "-w", "--stdin"], cwd=root, input_bytes=data).decode().strip()
 
 
+HASH_PROCESS_COUNT = 4
+"""How many ``hash-object`` processes share the paths of one call. One process hashes and
+copies the files one after another, so a save of a year of hourly values waits on about
+120 copies in a row."""
+
+_SMALLEST_HASH_CHUNK = 8
+"""Fewer paths than this go to one process, which starts no process the copies do not pay
+for."""
+
+
 def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     """One ``hash-object`` for every path, answering in the order given. ``--no-filters``
     stores each file's own bytes whatever ``core.autocrlf`` says.
+
+    The paths are shared over ``HASH_PROCESS_COUNT`` processes, each taking the next
+    stretch of the list, so the answers of the processes in order are the answers of the
+    paths in order.
 
     Each object is stored uncompressed, loose or, above ``core.bigFileThreshold``,
     streamed into a pack: a series read extracts a whole partition, which
@@ -599,6 +615,22 @@ def write_objects_from_files(root: Path, paths: Sequence[Path]) -> list[str]:
     for path in paths:
         if not path.is_absolute() or any(character in str(path) for character in "\n\r"):
             raise ValueError(f"{path!r} cannot be passed to git on a line of its own")
+    chunks = _build_hash_chunks(paths)
+    if len(chunks) == 1:
+        return _write_objects_in_one_process(root, chunks[0])
+    with ThreadPoolExecutor(max_workers=len(chunks)) as pool:
+        hashed = list(pool.map(partial(_write_objects_in_one_process, root), chunks))
+    return [sha for chunk in hashed for sha in chunk]
+
+
+def _build_hash_chunks(paths: Sequence[Path]) -> list[Sequence[Path]]:
+    """The paths in order, split into one stretch for each process."""
+    count = min(HASH_PROCESS_COUNT, max(1, len(paths) // _SMALLEST_HASH_CHUNK))
+    size = ceil(len(paths) / count)
+    return [paths[start : start + size] for start in range(0, len(paths), size)]
+
+
+def _write_objects_in_one_process(root: Path, paths: Sequence[Path]) -> list[str]:
     listing = "".join(f"{path}\n" for path in paths)
     output = _run_git(
         [
