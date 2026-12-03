@@ -356,11 +356,8 @@ def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
             return
     logger.info("running git gc on %s", root)
     # GIT_DIR, so a root with no repository fails rather than gc collecting a parent's.
-    _run_git(
-        ["gc", "--prune=now", "--quiet"],
-        cwd=root,
-        environment={"GIT_DIR": str(root / ".git")},
-    )
+    # Relative to cwd: a relative root joined again would name `root/root/.git`.
+    _run_git(["gc", "--prune=now", "--quiet"], cwd=root, environment={"GIT_DIR": ".git"})
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
 

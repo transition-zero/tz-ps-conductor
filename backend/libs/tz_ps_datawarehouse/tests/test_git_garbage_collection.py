@@ -73,6 +73,8 @@ def test_a_gc_within_a_day_of_the_last_one_prunes_nothing(tmp_path: Path) -> Non
     marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
+    an_hour_ago = time.time() - 60 * 60
+    os.utime(marker, (an_hour_ago, an_hour_ago))
     last_ran = marker.stat().st_mtime
 
     # Act
@@ -108,8 +110,6 @@ def test_a_gc_at_exactly_a_day_after_the_last_one_prunes_nothing(tmp_path: Path)
     marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
     marker.parent.mkdir(parents=True, exist_ok=True)
     marker.touch()
-    a_day_ago = time.time() - DAY
-    os.utime(marker, (a_day_ago, a_day_ago))
     last_ran = marker.stat().st_mtime
 
     # Act
@@ -171,6 +171,33 @@ def test_a_root_with_no_repository_fails_rather_than_collecting_a_parent_one(
 
     # Assert
     assert is_stored(tmp_path, dangling)
+
+
+def test_a_relative_root_collects_its_own_repository_and_no_other(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.chdir(tmp_path)
+    root = Path("data")
+    commit = delete_a_network(root)
+    nested = root / "data"
+    nested.mkdir()
+    git(nested, "init", "--quiet")
+    dangling = subprocess.run(
+        _git._build_git_command(["hash-object", "-w", "--stdin"]),
+        cwd=nested,
+        input="nothing names this",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+
+    # Act
+    _git.run_garbage_collection_when_due(root, root / "state" / _git.GARBAGE_COLLECTION_MARKER)
+
+    # Assert
+    assert not is_stored(root, commit)
+    assert is_stored(nested, dangling)
 
 
 def test_the_git_persistence_runs_gc_as_its_housekeeping(tmp_path: Path) -> None:

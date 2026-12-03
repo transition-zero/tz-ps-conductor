@@ -198,6 +198,9 @@ def test_startup_housekeeping_runs_under_the_root_lock_and_before_the_first_writ
     def _lock() -> None:
         ran.append("lock")
 
+    def _warehouse() -> None:
+        ran.append("warehouse")
+
     def _housekeep() -> None:
         ran.append("gc")
 
@@ -209,6 +212,7 @@ def test_startup_housekeeping_runs_under_the_root_lock_and_before_the_first_writ
         ran.append("runner")
 
     monkeypatch.setattr(app_module, "start_root_lock", _lock)
+    monkeypatch.setattr(app_module, "get_warehouse", _warehouse)
     monkeypatch.setattr(app_module, "run_start_up_housekeeping", _housekeep)
     monkeypatch.setattr(app_module, "write_demo_project_at_first_start", _seed)
     monkeypatch.setattr(app_module, "get_runner", _runner)
@@ -218,7 +222,7 @@ def test_startup_housekeeping_runs_under_the_root_lock_and_before_the_first_writ
         pass
 
     # Assert
-    assert ran == ["lock", "gc", "seed", "runner"]
+    assert ran == ["lock", "warehouse", "gc", "seed", "runner"]
 
 
 def test_a_failed_housekeeping_is_logged_and_the_server_still_serves(
