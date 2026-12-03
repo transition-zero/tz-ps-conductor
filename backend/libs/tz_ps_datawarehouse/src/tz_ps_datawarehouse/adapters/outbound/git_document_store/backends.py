@@ -71,7 +71,7 @@ class _FileWarehouseBackend(ABC):
             heartbeat_store=self.build_heartbeat_store(storage),
             stop=warehouse.stop,
             scheduled_jobs=self.build_scheduled_jobs(warehouse),
-            housekeeping=self.build_housekeeping(storage),
+            run_housekeeping=self.build_housekeeping(storage),
         )
 
     def build_scheduled_jobs(self, warehouse: Warehouse) -> ScheduledJobs | None:

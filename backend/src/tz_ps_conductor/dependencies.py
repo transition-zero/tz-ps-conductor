@@ -299,9 +299,9 @@ def get_warehouse() -> Warehouse:
 
 
 def run_start_up_housekeeping() -> None:
-    housekeeping = get_persistence().housekeeping
-    if housekeeping is not None:
-        housekeeping()
+    run_housekeeping = get_persistence().run_housekeeping
+    if run_housekeeping is not None:
+        run_housekeeping()
 
 
 def stop_persistence() -> None:

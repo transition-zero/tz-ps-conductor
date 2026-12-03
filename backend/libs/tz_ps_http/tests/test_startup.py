@@ -172,8 +172,12 @@ def test_startup_runs_git_gc_on_a_git_storage_root(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
-    _store_state_under(monkeypatch, tmp_path / "data")
-    marker = tmp_path / "data" / "state" / GARBAGE_COLLECTION_MARKER
+    root = tmp_path / "data"
+    monkeypatch.setenv(
+        ENV_VAR, json.dumps({"storage": {"root_path": str(root), "warehouse_kind": "GIT"}})
+    )
+    clear_dependencies()
+    marker = root / "state" / GARBAGE_COLLECTION_MARKER
 
     # Act
     with TestClient(build_app()) as client:
@@ -183,13 +187,16 @@ def test_startup_runs_git_gc_on_a_git_storage_root(
     assert marker.exists()
 
 
-def test_startup_housekeeping_runs_before_the_demo_project_is_written(
+def test_startup_housekeeping_runs_under_the_root_lock_and_before_the_first_writes(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     # Arrange
     _store_state_under(monkeypatch, tmp_path / "data")
     ran: list[str] = []
     app_module = sys.modules["tz_ps_http.app"]
+
+    def _lock() -> None:
+        ran.append("lock")
 
     def _housekeep() -> None:
         ran.append("gc")
@@ -198,15 +205,20 @@ def test_startup_housekeeping_runs_before_the_demo_project_is_written(
         ran.append("seed")
         return False
 
+    def _runner() -> None:
+        ran.append("runner")
+
+    monkeypatch.setattr(app_module, "start_root_lock", _lock)
     monkeypatch.setattr(app_module, "run_start_up_housekeeping", _housekeep)
     monkeypatch.setattr(app_module, "write_demo_project_at_first_start", _seed)
+    monkeypatch.setattr(app_module, "get_runner", _runner)
 
     # Act
     with TestClient(build_app()):
         pass
 
     # Assert
-    assert ran == ["gc", "seed"]
+    assert ran == ["lock", "gc", "seed", "runner"]
 
 
 def test_a_failed_housekeeping_is_logged_and_the_server_still_serves(

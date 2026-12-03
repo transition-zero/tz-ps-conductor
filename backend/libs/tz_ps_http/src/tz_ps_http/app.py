@@ -876,8 +876,6 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
 
 
 def _run_start_up_housekeeping() -> None:
-    """Before the demo project and the runner, the first writes; a failure must not stop
-    the server, since it leaves the storage as it was."""
     try:
         run_start_up_housekeeping()
     except Exception:

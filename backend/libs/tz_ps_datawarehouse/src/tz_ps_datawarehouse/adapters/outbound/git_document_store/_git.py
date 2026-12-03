@@ -342,16 +342,13 @@ GARBAGE_COLLECTION_MARKER = "git-gc-ran"
 
 
 def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
-    """Runs `git gc --prune=now` when `marker` is absent or older than the interval.
-
-    The prune drops every unreachable object at once, a deleted network's commits among
-    them, so nothing may write the repository while it runs: call it only where the
-    process holds the root and has not yet taken a write."""
-    if (
-        marker.exists()
-        and time.time() - marker.stat().st_mtime < GARBAGE_COLLECTION_INTERVAL.total_seconds()
-    ):
-        return
+    """`--prune=now` drops an unreachable object at once, so it also drops the loose
+    objects of a save that has not yet published its ref: call it only while nothing else
+    writes the repository. A marker dated in the future counts as due."""
+    if marker.exists():
+        age = time.time() - marker.stat().st_mtime
+        if 0 <= age <= GARBAGE_COLLECTION_INTERVAL.total_seconds():
+            return
     logger.info("running git gc on %s", root)
     _run_git(["gc", "--prune=now", "--quiet"], cwd=root)
     marker.parent.mkdir(parents=True, exist_ok=True)

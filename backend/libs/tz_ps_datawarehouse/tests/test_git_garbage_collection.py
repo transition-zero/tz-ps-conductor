@@ -4,7 +4,9 @@ import os
 import subprocess
 import time
 from pathlib import Path
+from unittest.mock import patch
 
+import pytest
 from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_persistence
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
@@ -17,15 +19,16 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_warehouse import (
     GitJsonProjectWarehouse,
 )
+from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey("acme", "baseline")
-DAY = _git.GARBAGE_COLLECTION_INTERVAL.total_seconds()
+DAY = 24 * 60 * 60
 
 
 def delete_a_network(root: Path) -> str:
-    """Saves a network and deletes it, and answers the commit its deletion left unreachable."""
+    """Answers the commit the delete left unreachable."""
     networks = GitJsonNetworkWarehouse(root)
     GitJsonProjectWarehouse(root, networks).create(ProjectModel(name=KEY.project))
     network = NetworkModel(project_name=KEY.project, name=KEY.name, framework_name="pypsa")
@@ -41,15 +44,13 @@ def delete_a_network(root: Path) -> str:
 
 def git(root: Path, *args: str) -> str:
     return subprocess.run(
-        ["git", *args], cwd=root, capture_output=True, text=True, check=True
+        _git._build_git_command(list(args)), cwd=root, capture_output=True, text=True, check=True
     ).stdout.strip()
 
 
 def is_stored(root: Path, sha: str) -> bool:
-    return (
-        subprocess.run(["git", "cat-file", "-e", sha], cwd=root, capture_output=True).returncode
-        == 0
-    )
+    command = _git._build_git_command(["cat-file", "-e", sha])
+    return subprocess.run(command, cwd=root, capture_output=True).returncode == 0
 
 
 def test_a_first_gc_prunes_the_commits_a_network_delete_left(tmp_path: Path) -> None:
@@ -99,14 +100,59 @@ def test_a_gc_more_than_a_day_after_the_last_one_prunes_and_moves_the_marker(
     assert marker.stat().st_mtime > a_day_and_a_minute_ago + 60
 
 
+def test_a_gc_at_exactly_a_day_after_the_last_one_prunes_nothing(tmp_path: Path) -> None:
+    # Arrange
+    commit = delete_a_network(tmp_path)
+    marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    now = time.time()
+    os.utime(marker, (now - DAY, now - DAY))
+
+    # Act
+    with patch("time.time", return_value=now):
+        _git.run_garbage_collection_when_due(tmp_path, marker)
+
+    # Assert
+    assert is_stored(tmp_path, commit)
+
+
+def test_a_marker_dated_in_the_future_counts_as_due(tmp_path: Path) -> None:
+    # Arrange
+    commit = delete_a_network(tmp_path)
+    marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
+    a_day_ahead = time.time() + DAY
+    os.utime(marker, (a_day_ahead, a_day_ahead))
+
+    # Act
+    _git.run_garbage_collection_when_due(tmp_path, marker)
+
+    # Assert
+    assert not is_stored(tmp_path, commit)
+
+
+def test_a_failed_gc_writes_no_marker(tmp_path: Path) -> None:
+    # Arrange
+    marker = tmp_path / "state" / _git.GARBAGE_COLLECTION_MARKER
+
+    # Act
+    with pytest.raises(GitCommandError):
+        _git.run_garbage_collection_when_due(tmp_path, marker)
+
+    # Assert
+    assert not marker.exists()
+
+
 def test_the_git_persistence_runs_gc_as_its_housekeeping(tmp_path: Path) -> None:
     # Arrange
     storage = StorageConfig(warehouse_kind=WarehouseKind.GIT, root_path=str(tmp_path))
     persistence = build_persistence(build_warehouse_dependencies(storage))
-    assert persistence.housekeeping is not None
+    assert persistence.run_housekeeping is not None
 
     # Act
-    persistence.housekeeping()
+    persistence.run_housekeeping()
 
     # Assert
     assert (storage.state_path / _git.GARBAGE_COLLECTION_MARKER).exists()
@@ -118,5 +164,5 @@ def test_a_non_versioned_persistence_has_no_housekeeping(tmp_path: Path) -> None
 
     persistence = build_persistence(build_warehouse_dependencies(storage))
 
-    assert persistence.housekeeping is None
+    assert persistence.run_housekeeping is None
     persistence.stop()

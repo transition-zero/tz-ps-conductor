@@ -326,5 +326,4 @@ that the networks design leaves to PR D.
 - Networks and versions paging: #327.
 - A `PUT` replace, once a series read route exists: the network overview or component-editing epic.
 - Undo of a network delete: git tombstones (Decision 4, option B).
-- **Run `git gc` periodically** (the follow-on to Decision 4), done in #423. `serve` runs `git gc --prune=now` as start-up housekeeping, on the git warehouse only, before it takes a write, when the last gc was more than a day ago.
 - **Cleaning up a network's runs when it is deleted** (the follow-on to Decision 3). Today the run records stay, and their results answer 409 `results-expired`. The follow-on removes them instead. It needs a delete in the run store, with a migration (`_migrations/versions/0001-0003`), a rule for queued and running runs (refuse, cancel or let them fail), and a cross-store step that runs after the network delete, since the two stores cannot share one transaction. It is #422.
