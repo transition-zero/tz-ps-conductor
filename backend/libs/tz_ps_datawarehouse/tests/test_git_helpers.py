@@ -8,6 +8,7 @@ import logging
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import pytest
@@ -447,3 +448,109 @@ class TestCachedDocumentsStayWithinTheirByteBudget:
 
         # Assert
         assert first == second == (1, b"Z" * 200)
+
+
+class TestExtractingManyBlobsAtOnce:
+    """One ``cat-file --batch`` process writes every file a read wants, because starting
+    a git process for each one costs about 14 ms."""
+
+    @staticmethod
+    def _build_commit(repo: Path, contents: dict[str, bytes]) -> str:
+        entries = {name: _git.write_object(repo, data) for name, data in contents.items()}
+        return _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
+
+    def test_each_blob_lands_in_its_own_file(self, repo: Path, tmp_path: Path) -> None:
+        contents = {f"series/part-{number}.parquet": bytes([number]) * 100 for number in range(5)}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {name: scratch / name for name in contents})
+
+        assert {name: (scratch / name).read_bytes() for name in contents} == contents
+
+    def test_a_blob_holding_a_newline_keeps_its_bytes(self, repo: Path, tmp_path: Path) -> None:
+        """``--batch`` ends each blob with a newline of its own, so a blob ending in one
+        would read short if the reader looked for the end rather than counting."""
+        contents = {"a.bin": b"one\ntwo\n", "b.bin": b"\n\n\n"}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {name: scratch / name for name in contents})
+
+        assert {name: (scratch / name).read_bytes() for name in contents} == contents
+
+    def test_a_blob_larger_than_one_read_block_arrives_whole(
+        self, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(_git, "_BATCH_CHUNK_BYTES", 8)
+        contents = {"big.bin": bytes(range(256)) * 40}
+        commit_sha = self._build_commit(repo, contents)
+        scratch = tmp_path / "out"
+
+        _git.extract_blobs(repo, commit_sha, {"big.bin": scratch / "big.bin"})
+
+        assert (scratch / "big.bin").read_bytes() == contents["big.bin"]
+
+    def test_nothing_to_extract_starts_no_process(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        def _refuse(*args: object, **kwargs: object) -> None:
+            raise AssertionError("extract_blobs started a process for no entry")
+
+        monkeypatch.setattr(subprocess, "Popen", _refuse)
+
+        _git.extract_blobs(repo, "0" * 40, {})
+
+    def test_a_failed_read_reports_what_git_wrote(self, tmp_path: Path) -> None:
+        """git fails before it answers, and its own words are the only sign of why."""
+        outside = tmp_path / "no-repository"
+        outside.mkdir()
+
+        with pytest.raises(GitCommandError) as failure:
+            _git.extract_blobs(outside, "0" * 40, {"a.bin": tmp_path / "a.bin"})
+
+        assert "not a git repository" in str(failure.value)
+
+    def test_an_entry_the_commit_does_not_hold_is_reported(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        commit_sha = self._build_commit(repo, {"a.bin": b"one"})
+
+        with pytest.raises(GitCommandError):
+            _git.extract_blobs(repo, commit_sha, {"ghost.bin": tmp_path / "ghost.bin"})
+
+    @staticmethod
+    def _extract_in_a_thread(
+        repo: Path, commit_sha: str, destinations: dict[str, Path]
+    ) -> list[BaseException]:
+        """``extract_blobs`` on a worker, so a test fails rather than hangs. It answers
+        what the call raised, which is empty when the call returned."""
+        raised: list[BaseException] = []
+
+        def _extract() -> None:
+            try:
+                _git.extract_blobs(repo, commit_sha, destinations)
+            except BaseException as error:  # noqa: BLE001
+                raised.append(error)
+
+        worker = Thread(target=_extract, daemon=True)
+        worker.start()
+        worker.join(60)
+        assert not worker.is_alive(), "extract_blobs did not return"
+        return raised
+
+    def test_a_missing_entry_among_many_is_reported_rather_than_blocking(
+        self, repo: Path, tmp_path: Path
+    ) -> None:
+        """The request is larger than the pipe buffer, so git stops reading it while this
+        process reads the answers. A failed read must kill git, or the writer thread waits
+        for ever on a pipe that nothing drains."""
+        blob_sha = _git.write_object(repo, b"x" * 100)
+        entries = {f"part-{number}.bin": blob_sha for number in range(6_000)}
+        commit_sha = _git.commit_tree(repo, _git.write_tree(repo, entries), None, "t", "", 1)
+        destinations = {"ghost.bin": tmp_path / "ghost.bin"}
+        destinations.update({name: tmp_path / name for name in entries})
+
+        raised = self._extract_in_a_thread(repo, commit_sha, destinations)
+
+        assert isinstance(raised[0], GitCommandError)

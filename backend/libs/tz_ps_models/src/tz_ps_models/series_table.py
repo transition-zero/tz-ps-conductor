@@ -46,6 +46,19 @@ class HeldSeries(NamedTuple):
 
 
 @dataclass(frozen=True)
+class SeriesSummary:
+    """``minimum``, ``maximum``, ``mean`` and ``total`` count only the finite values, and
+    are None when the series holds none."""
+
+    length: int
+    non_finite_count: int
+    minimum: float | None
+    maximum: float | None
+    mean: float | None
+    total: float | None
+
+
+@dataclass(frozen=True)
 class SeriesIndex:
     """The input series, or the output series, one version holds, read from its document
     alone."""
@@ -87,10 +100,13 @@ class SeriesSelection:
         return (
             _is_kept(self.attributes, identity.attribute)
             and _is_kept(self.component_names, identity.component_name)
-            and _is_kept(
-                frozenset(_normalise_component_type(name) for name in self.component_types),
-                _normalise_component_type(identity.component_type),
-            )
+            and self.is_type_selected(identity.component_type)
+        )
+
+    def is_type_selected(self, component_type: str) -> bool:
+        return _is_kept(
+            frozenset(_normalise_component_type(name) for name in self.component_types),
+            _normalise_component_type(component_type),
         )
 
 

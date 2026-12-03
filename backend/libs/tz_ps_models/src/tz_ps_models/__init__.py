@@ -42,7 +42,11 @@ from tz_ps_models.derived_values import (
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    ConstraintCheckError,
+    ConstraintError,
     ConstraintsNotSupportedError,
+    ConstraintSyntaxError,
+    DivisionByZeroError,
     GroupOrderError,
     Inconsistency,
     InvalidComponentSelectionError,
@@ -94,6 +98,8 @@ from tz_ps_models.framework import Framework, get_series_fields, is_writable_out
 from tz_ps_models.grouped_values import (
     TIME_KEY,
     Aggregate,
+    FilterCondition,
+    FilterMatch,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -101,6 +107,7 @@ from tz_ps_models.grouped_values import (
     OverTime,
     ReducedTime,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
 )
 from tz_ps_models.job import (
@@ -110,6 +117,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -251,6 +259,7 @@ from tz_ps_models.series_table import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     SolvedSeriesFile,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
@@ -403,12 +412,19 @@ __all__ = [
     "PartYearInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "ConstraintCheckError",
+    "ConstraintError",
+    "ConstraintSyntaxError",
+    "DivisionByZeroError",
     "UnknownMethodError",
     "MethodNotApplicableError",
     "MethodAvailability",
     "MethodPrecondition",
     "MethodWrites",
     "RunMethod",
+    "BuiltIn",
+    "COMPONENTS_PLACEHOLDER",
+    "Measure",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -478,6 +494,8 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "FilterCondition",
+    "FilterMatch",
     "GroupedSeries",
     "GroupedValues",
     "GroupKey",
@@ -485,6 +503,7 @@ __all__ = [
     "OverTime",
     "ReducedTime",
     "TimeWindow",
+    "ValueFilter",
     "ValueQuery",
     "RunValueTable",
     "COMPONENT_KEY",
@@ -510,6 +529,7 @@ __all__ = [
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",
+    "SeriesSummary",
     "SolvedSeriesFile",
     "ObjectKey",
     "Outcome",

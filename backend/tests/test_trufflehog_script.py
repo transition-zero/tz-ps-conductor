@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -106,3 +107,15 @@ def test_an_install_that_fails_three_times_fails_the_hook_without_a_scan(
     assert run.fetches == 3
     assert run.scans == []
     assert "could not be installed after 3 attempts" in run.stderr
+
+
+def test_the_hook_pins_the_same_trufflehog_version_as_ci() -> None:
+    script = _SCRIPT.read_text(encoding="utf-8")
+    workflow = (REPOSITORY / ".github" / "workflows" / "secret-scan.yml").read_text(
+        encoding="utf-8"
+    )
+
+    [hook] = re.findall(r'^TRUFFLEHOG_VERSION="\$\{TRUFFLEHOG_VERSION:-(.+)\}"$', script, re.M)
+    [ci] = re.findall(r"uses: trufflesecurity/trufflehog@[0-9a-f]{40} # v(\S+)$", workflow, re.M)
+
+    assert hook == ci

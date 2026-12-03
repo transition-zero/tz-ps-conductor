@@ -7,9 +7,14 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Any, Final
 
+from tz_ps_calliope import CalliopeFramework
 from tz_ps_calliope.constraints import CELL_DIMENSIONS, TIMESTEPS, ConstraintLookup
-from tz_ps_expressions import ConstraintSyntaxError, list_form_problems, parse_constraint
+from tz_ps_expressions import (
+    list_form_problems,
+    parse_constraint,
+)
 from tz_ps_models import (
+    ConstraintSyntaxError,
     CustomConstraint,
     NetworkModel,
     ProblemSeverity,
@@ -84,11 +89,12 @@ def build_compiled_constraints(network: NetworkModel) -> tuple[CompiledConstrain
     check refuses on this network, or that holds no decision variable on it, so a caller
     can report every one. A quantity matching nothing counts as 0."""
     lookup = ConstraintLookup(network)
+    framework = CalliopeFramework()
     compiled: list[CompiledConstraint] = []
     refusals: list[ConstraintRefusal] = []
     for index, constraint in enumerate(network.constraints):
         try:
-            compiled.append(_build_compiled_constraint(lookup, index, constraint))
+            compiled.append(_build_compiled_constraint(lookup, framework, index, constraint))
         except UnresolvedConstraintsError as refused:
             refusals.extend(refused.refusals)
     if refusals:
@@ -97,7 +103,10 @@ def build_compiled_constraints(network: NetworkModel) -> tuple[CompiledConstrain
 
 
 def _build_compiled_constraint(
-    lookup: ConstraintLookup, index: int, constraint: CustomConstraint
+    lookup: ConstraintLookup,
+    framework: CalliopeFramework,
+    index: int,
+    constraint: CustomConstraint,
 ) -> CompiledConstraint:
     try:
         parsed = parse_constraint(constraint.expression)
@@ -105,7 +114,7 @@ def _build_compiled_constraint(
         raise build_refusal_error(constraint.name, _DOES_NOT_RESOLVE) from refusal
     errors = [
         problem.message
-        for problem in list_form_problems(parsed, lookup)
+        for problem in list_form_problems(parsed, lookup, framework)
         if problem.severity is ProblemSeverity.ERROR
     ]
     if errors:
