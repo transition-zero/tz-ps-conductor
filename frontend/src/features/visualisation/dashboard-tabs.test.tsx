@@ -433,7 +433,9 @@ test("the bar says Saved with the dashboard's card count", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Assert
-	expect(await screen.findByRole("status")).toHaveTextContent(
-		"0 cards · Saved",
+	// Drag and drop adds status regions of its own when it is ready.
+	expect(await screen.findByText("0 cards · Saved")).toHaveAttribute(
+		"role",
+		"status",
 	);
 });
