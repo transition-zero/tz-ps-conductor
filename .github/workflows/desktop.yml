@@ -119,7 +119,7 @@ jobs:
       || !github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
       && (github.event_name != 'pull_request'
-      || github.event.pull_request.head.repo.full_name == github.repository)
+      || github.event.pull_request.head.repo.full_name != github.repository)
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
     # A Windows leg runs two update tests of about 19 min each after a 20 min build.
     timeout-minutes: 90
@@ -260,7 +260,7 @@ jobs:
   fork-checks:
     if: >-
       github.event_name == 'pull_request'
-      && github.event.pull_request.head.repo.full_name != github.repository
+      && github.event.pull_request.head.repo.full_name == github.repository
       && (!github.event.pull_request.draft
       || github.event.pull_request.base.ref == 'main')
     runs-on: ${{ matrix.os }}
