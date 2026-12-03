@@ -3278,10 +3278,10 @@ test("dragging a card's left edge draws it growing leftwards from its right edge
 	);
 	expect(floating.style.right).toBe("0px");
 	expect(floating.style.left).toBe("");
-	expect(floating.style.width).toBe(outline.style.width);
+	expect(floating.style.width).toBe("812px");
 });
 
-test("while a card is resized it takes each size it snaps to, so its chart lays out once per step and no card draws again", async () => {
+test("a resized card follows the pointer, and its content lays out again every step and when the pointer rests", async () => {
 	// Arrange
 	stubResizable(628);
 	serve([
@@ -3296,31 +3296,36 @@ test("while a card is resized it takes each size it snaps to, so its chart lays 
 	await settle();
 	const handle = slot.querySelector('[data-resize="se"]') as HTMLElement;
 	const floating = slot.firstElementChild as HTMLElement;
+	const content = () =>
+		floating.firstElementChild?.firstElementChild as HTMLElement;
 	chartRenders.clear();
-	const sizes = new Set<string>();
-	const labels = new Set<string>();
+	const boxes = new Set<string>();
+	const layouts = new Set<string>();
 
 	// Act
 	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 404 });
 	for (let move = 1; move <= 10; move++) {
 		fireEvent.pointerMove(handle, {
-			clientX: 1240 - move * 20,
-			clientY: 404 + move * 10,
+			clientX: 1240 - move * 4,
+			clientY: 404 + move * 4,
 		});
-		sizes.add(`${floating.style.width} × ${floating.style.height}`);
-		labels.add(screen.getByText(/ wide · \d+ rows$/).textContent ?? "");
+		boxes.add(`${floating.style.width} × ${floating.style.height}`);
+		layouts.add(`${content().style.width} × ${content().style.height}`);
 	}
 
 	// Assert
-	expect(screen.getByText("1/3 wide · 9 rows")).toBeVisible();
+	expect(boxes.size).toBe(10);
+	expect(floating.style.width).toBe("572px");
+	expect(layouts.size).toBe(2);
+	expect(content().style.width).toBe("588px");
 	expect(Object.fromEntries(chartRenders)).toEqual({});
-	expect(sizes.size).toBe(labels.size);
-	expect(sizes.size).toBeLessThan(10);
+	expect(screen.getByText("1/2 wide · 8 rows")).toBeVisible();
 	const outline = slot.querySelector(".border-dashed") as HTMLElement;
-	expect(floating.style.width).toBe(outline.style.width);
-	expect(floating.style.height).toBe(outline.style.height);
-	expect(floating.firstElementChild).toHaveClass("size-full");
-	fireEvent.pointerUp(handle, { clientX: 1040, clientY: 504 });
+	expect(outline.style.height).toBe(heightOf(8));
+	await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+	expect(content().style.width).toBe("572px");
+	expect(content().style.height).toBe("444px");
+	fireEvent.pointerUp(handle, { clientX: 1200, clientY: 444 });
 	await settle();
 	expect(chartRenders.get("installed-capacity")).toBeGreaterThan(0);
 });
@@ -3344,7 +3349,7 @@ test("dragging a card's left edge stops at the grid's left edge", async () => {
 		widthOf(9, 1240),
 		2,
 	);
-	expect(floating.style.width).toBe(outline.style.width);
+	expect(floating.style.width).toBe("928px");
 });
 
 test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
@@ -3363,7 +3368,7 @@ test("dragging a card's top edge draws it growing upwards from its bottom edge",
 	expect(outline.style.height).toBe(heightOf(8));
 	expect(outline.style.left).toBe("0px");
 	expect(floating.style.bottom).toBe("0px");
-	expect(floating.style.height).toBe(heightOf(8));
+	expect(floating.style.height).toBe("464px");
 });
 
 test.each([

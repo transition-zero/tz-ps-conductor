@@ -146,6 +146,9 @@ function covers(answer: GroupedValues | undefined, window: ChartWindow) {
 	);
 }
 
+const Band = { Unmeasured: 0, Narrow: 1, Folded: 2, Wide: 3 } as const;
+type Band = (typeof Band)[keyof typeof Band];
+
 export interface ChartCardProps {
 	project: string;
 	name: string;
@@ -235,24 +238,35 @@ export function ChartCard({
 		},
 		[cardRef],
 	);
-	const [width, setWidth] = useState(0);
+	// Which of the header's widths the card is under, not its width: a resize draws the card
+	// again only when it crosses one, and its plot follows its own size.
+	const [band, setBand] = useState<Band>(Band.Unmeasured);
 	useLayoutEffect(() => {
 		if (card === null) return;
+		const rem =
+			Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
+			16;
+		const bandOf = (width: number): Band =>
+			width === 0
+				? Band.Unmeasured
+				: width < NARROW_CARD * rem
+					? Band.Narrow
+					: width < FOLDED_CARD * rem
+						? Band.Folded
+						: Band.Wide;
 		// Measured before paint: the observer's first report renders after it, and the header
 		// would show its narrow layout for a frame.
-		setWidth(card.clientWidth);
+		setBand(bandOf(card.clientWidth));
 		const observer = new ResizeObserver(([entry]) => {
-			if (entry) setWidth(entry.contentRect.width);
+			if (entry) setBand(bandOf(entry.contentRect.width));
 		});
 		observer.observe(card);
 		return () => observer.disconnect();
 	}, [card]);
-	const rem =
-		Number.parseFloat(getComputedStyle(document.documentElement).fontSize) ||
-		16;
-	const folded = width < FOLDED_CARD * rem;
+	const folded = band !== Band.Wide;
 	// The full view's card has no menu to take Show data, so it keeps it in the header.
-	const narrow = width < NARROW_CARD * rem && menu !== undefined;
+	const narrow =
+		(band === Band.Unmeasured || band === Band.Narrow) && menu !== undefined;
 	const header = useRef<HTMLElement>(null);
 	const [body, setBody] = useState<HTMLDivElement | null>(null);
 	const [content, setContent] = useState<HTMLDivElement | null>(null);
@@ -268,7 +282,10 @@ export function ChartCard({
 	const [filtersAsked, setFiltersAsked] = useState(0);
 	const noSnapshots = overTime && period.length === 0;
 	const ready =
-		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
+		near &&
+		settings.value !== null &&
+		!noSnapshots &&
+		(!overTime || band !== Band.Unmeasured);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
 	const inGrid = fullHeight === undefined;
 	const groups = inGrid ? GROUPS_KEPT[settings.cols] : X_LIMIT;
