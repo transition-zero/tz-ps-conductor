@@ -121,13 +121,17 @@ def add_chart_tools(server: MCPServer, cap: ResponseCap, *, has_view: bool) -> N
         the current version; a formula that reads a result needs a solved version, which
         get_results_summary names.
 
-        One call draws one chart. Make each call on its own, never several in one batch
-        or script, because a client shows the view of one call. ``client_shows_view``
-        true means the user sees the chart: say in a sentence or two what it shows, and
-        do not repeat it as a table, an image or a chart of text characters. False means
-        the client declared no view: write the numbers as a table, and say that
-        Conductor's Visualisation tab holds the chart. Never draw a chart of text
-        characters.
+        One call draws one chart, and the chart shows in the chat at the place of the
+        call. So build a reply of several charts in this order: the text that introduces
+        a chart, the call, the text that explains what the chart shows, then the next
+        chart in the same way. Make each call on its own, never several in one batch or
+        script, and do not make every call first and write all the text after.
+
+        ``client_shows_view`` true means the user sees the chart: say in a sentence or
+        two what it shows, and do not repeat it as a table, an image or a chart of text
+        characters. False means the client declared no view: write the numbers as a
+        table, and say that Conductor's Visualisation tab holds the chart. Never draw a
+        chart of text characters.
         """
         held = as_expected_version(version_id)
         with raise_refusals_as_tool_errors():
