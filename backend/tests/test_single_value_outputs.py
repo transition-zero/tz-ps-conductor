@@ -175,6 +175,19 @@ def _build_index_of_two_spellings(solved: SeriesIndex, other_length: int) -> Ser
     )
 
 
+def test_a_series_of_a_blank_component_type_is_left_out(solved: SeriesIndex) -> None:
+    """The lookup refuses a blank type rather than answering None, so the read would raise
+    where a series read leaves such a series out."""
+    # Arrange
+    index = SeriesIndex(solved.record, (HeldSeries(SeriesIdentity("", "gen_0", "mu_lower"), 1),))
+
+    # Act
+    found = _build_single_value_keys(index, _build_spellings(index))
+
+    # Assert
+    assert found == set()
+
+
 def test_a_key_two_spellings_hold_at_different_lengths_is_left_out(solved: SeriesIndex) -> None:
     """A read answers the declared spelling alone, and the key cannot say which spelling it
     came from, so the window would take the longer series' first value as its only one."""

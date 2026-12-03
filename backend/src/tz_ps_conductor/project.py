@@ -2056,9 +2056,14 @@ def _build_single_value_keys(
     A key two stored spellings of one type both hold is left out unless both hold one
     value: the read answers the declared spelling alone, and the window would take its
     first value as though the series held nothing else.
+
+    A blank component type names no type, and the lookup refuses one, so it is left out
+    here as ``_build_staged_rows`` leaves it out of a series read.
     """
     held_lengths: dict[_SeriesKey, set[int]] = {}
     for held in index.series:
+        if not held.identity.component_type.strip():
+            continue
         declared = spellings.find_declared_type(held.identity.component_type)
         if declared is None:
             continue
