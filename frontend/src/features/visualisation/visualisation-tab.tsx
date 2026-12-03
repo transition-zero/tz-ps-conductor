@@ -898,17 +898,12 @@ function VisualisationTabChart({
 						handle={
 							<VisualisationTabGrip handleRef={handleRef} title={title} />
 						}
-						menu={(onReset, moved) => (
-							<ChartCardMenu
-								title={title}
-								{...actions}
-								onFit={fit}
-								onReset={
-									canReset(props.settings, presets) ? onReset : undefined
-								}
-								moved={moved}
-							/>
-						)}
+						menu={(onReset) => ({
+							title,
+							...actions,
+							onFit: fit,
+							onReset: canReset(props.settings, presets) ? onReset : undefined,
+						})}
 					/>
 				)
 			}

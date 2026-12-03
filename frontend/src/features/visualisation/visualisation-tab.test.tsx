@@ -2677,6 +2677,93 @@ test("moving a card past one the version hides leaves the hidden card in its slo
 	);
 });
 
+test("a right-click on a card opens its menu there, with the header's actions first", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const installed = await card("Installed capacity by carrier");
+	await card("Marginal cost by carrier");
+
+	// Act
+	fireEvent.contextMenu(
+		within(installed).getByRole("heading", {
+			name: "Installed capacity by carrier",
+		}),
+		{ clientX: 200, clientY: 120 },
+	);
+
+	// Assert
+	const menu = await screen.findByRole("menu");
+	expect(
+		within(menu)
+			.getAllByRole("menuitem")
+			.map((each) => each.textContent),
+	).toEqual([
+		"Customise",
+		"Show data",
+		"Export",
+		"Full view",
+		"Width",
+		"Taller",
+		"Shorter",
+		"Fit height",
+		"Duplicate",
+		"Remove",
+	]);
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+});
+
+test.each([
+	["Shift+F10", "{Shift>}{F10}{/Shift}"],
+	["the context menu key", "{ContextMenu}"],
+])("%s on a card's focused control opens its menu", async (_, keys) => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const installed = await card("Installed capacity by carrier");
+	act(() =>
+		within(installed)
+			.getByRole("button", { name: "Drag Installed capacity by carrier" })
+			.focus(),
+	);
+
+	// Act
+	await userEvent.keyboard(keys);
+
+	// Assert
+	expect(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Fit height",
+		}),
+	).toBeVisible();
+});
+
+test("an item of a card's right-click menu acts on that card", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const marginal = await card("Marginal cost by carrier");
+
+	// Act
+	fireEvent.contextMenu(marginal, { clientX: 700, clientY: 300 });
+	await userEvent.click(
+		within(await screen.findByRole("menu")).getByRole("menuitem", {
+			name: "Remove",
+		}),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(
+			screen.queryByRole("region", { name: "Marginal cost by carrier" }),
+		).toBeNull(),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
+	await pastSavePause();
+	expect(savedIds()).toEqual(["installed-capacity"]);
+});
+
 test("Shorter is off at 5 rows, and Width lists the six widths with the card's own checked", async () => {
 	// Arrange
 	serve([

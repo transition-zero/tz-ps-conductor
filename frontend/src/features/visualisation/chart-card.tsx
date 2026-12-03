@@ -39,9 +39,19 @@ import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import type { CardSearch } from "@/features/shell/tab-links";
 import {
+	CardContextMenu,
+	CardMenuItem,
+	CardMenuSeparator,
+} from "@/features/visualisation/card-menu-parts";
+import {
 	ChartCardExport,
 	ChartCardExportSubmenu,
 } from "@/features/visualisation/chart-card-export";
+import {
+	ChartCardMenu,
+	ChartCardMenuItems,
+	type ChartCardMenuProps,
+} from "@/features/visualisation/chart-card-menu";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
 import { ChartData } from "@/features/visualisation/chart-data";
 import {
@@ -93,7 +103,6 @@ import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
-import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	FunnelIcon,
 	FunnelXIcon,
@@ -156,10 +165,10 @@ export interface ChartCardProps {
 	catalogue: CustomiseCatalogue;
 	handle?: ReactNode;
 	/**
-	 * The card's menu, given Reset to preset, undefined where the card cannot be reset,
-	 * and the header's actions a narrow card moves into it.
+	 * The card's menu, given Reset to preset, undefined where the card cannot be reset.
+	 * Its ⋯ button and a right-click on the card both open it.
 	 */
-	menu?: (onReset: (() => void) | undefined, moved: ReactNode) => ReactNode;
+	menu?: (onReset: (() => void) | undefined) => ChartCardMenuProps;
 	/** Opens the card's editor; left out in the editor itself. */
 	onEdit?: (search?: CardSearch) => void;
 	/** In the editor: where its settings go, on which tab, and how to hide them. */
@@ -769,7 +778,30 @@ export function ChartCard({
 		},
 		store,
 	});
-	return (
+	const menuProps = menu?.(onReset);
+	// The header's actions as menu items: a narrow header moves them into the ⋯ menu, and
+	// the right-click menu always has them.
+	const ownActions = (
+		<>
+			<CardMenuItem onClick={() => onEdit?.()}>{t`Customise`}</CardMenuItem>
+			<CardMenuItem
+				disabled={dataDisabled}
+				onClick={() => setShowData(!showData)}
+			>
+				{showData ? t`Hide data` : t`Show data`}
+			</CardMenuItem>
+			<ChartCardExportSubmenu
+				disabled={dataDisabled || exporter.busy}
+				noImage={!chart}
+				onExport={exporter.run}
+			/>
+			<CardMenuItem onClick={() => onEdit?.({ panel: "hidden" })}>
+				{t`Full view`}
+			</CardMenuItem>
+			<CardMenuSeparator />
+		</>
+	);
+	const section = (
 		<section
 			ref={ref}
 			data-slot="chart-card"
@@ -907,30 +939,11 @@ export function ChartCard({
 							<TooltipContent>{t`Full view`}</TooltipContent>
 						</Tooltip>
 					)}
-					{menu?.(
-						onReset,
-						narrow && (
-							<>
-								<DropdownMenuItem onClick={() => onEdit?.()}>
-									{t`Customise`}
-								</DropdownMenuItem>
-								<DropdownMenuItem
-									disabled={dataDisabled}
-									onClick={() => setShowData(!showData)}
-								>
-									{showData ? t`Hide data` : t`Show data`}
-								</DropdownMenuItem>
-								<ChartCardExportSubmenu
-									disabled={dataDisabled || exporter.busy}
-									noImage={!chart}
-									onExport={exporter.run}
-								/>
-								<DropdownMenuItem onClick={() => onEdit?.({ panel: "hidden" })}>
-									{t`Full view`}
-								</DropdownMenuItem>
-								<DropdownMenuSeparator />
-							</>
-						),
+					{menuProps && (
+						<ChartCardMenu
+							{...menuProps}
+							moved={narrow ? ownActions : undefined}
+						/>
 					)}
 				</div>
 			</header>
@@ -1003,6 +1016,14 @@ export function ChartCard({
 			</ChartCardBody>
 			{exporter.frame}
 		</section>
+	);
+	return menuProps ? (
+		<CardContextMenu
+			items={<ChartCardMenuItems {...menuProps} moved={ownActions} />}
+			render={section}
+		/>
+	) : (
+		section
 	);
 }
 
