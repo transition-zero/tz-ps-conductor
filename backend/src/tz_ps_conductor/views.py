@@ -74,11 +74,16 @@ class NetworkViews:
 
 
 def copy_views(warehouse: ViewWarehouse, source: NetworkKey, target: NetworkKey) -> None:
-    """What ``source`` has saved, with the same ids. A source that has saved none writes
-    nothing."""
+    """What ``source`` has saved, with the same ids, ahead of any view saved to ``target``
+    before they arrive. A source that has saved none writes nothing."""
     stored = warehouse.find(source)
     if stored is not None:
-        warehouse.save(target, lambda held: held, seed=stored)
+        copied = {view.id for view in stored}
+        warehouse.save(
+            target,
+            lambda held: [*stored, *(view for view in held if view.id not in copied)],
+            seed=stored,
+        )
 
 
 def _build_guard(view_id: str, expected_revision: str | None) -> ViewGuard | None:
