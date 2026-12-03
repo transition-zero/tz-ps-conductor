@@ -107,6 +107,24 @@ function chartFor(
 	}
 }
 
+// Made outside ChartPanel on purpose: a closure made inside it shares the scope that holds
+// the last scene, and a definition keeps its closures, so each scene would keep the one
+// before it alive.
+const formatters = (
+	i18n: ReturnType<typeof useLingui>["i18n"],
+): Pick<PanelInput, "formatTick" | "formatValue"> => ({
+	formatTick: (value, step) => formatTick(i18n, value, step),
+	formatValue: (value) => formatValue(i18n, value),
+});
+
+const surfaceCallbacks = (
+	setScene: (scene: ChartScene) => void,
+	setSlice: (slice: PieSlice | null) => void,
+): Pick<Surface, "onRender" | "onSlice"> => ({
+	onRender: (context) => setScene(context.scene),
+	onSlice: setSlice,
+});
+
 export function ChartPanel({
 	type,
 	title,
@@ -200,8 +218,7 @@ export function ChartPanel({
 			yTicks,
 			labelRoom,
 			pinAxis,
-			formatTick: (value, step) => formatTick(i18n, value, step),
-			formatValue: (value) => formatValue(i18n, value),
+			...formatters(i18n),
 			cursor,
 			columns,
 			width: chartWidth,
@@ -228,8 +245,7 @@ export function ChartPanel({
 				width,
 				// The pinned axis strip takes its height from the plot, so the panel keeps its own.
 				height: pinAxis ? height - PINNED_STRIP : height,
-				onRender: (context) => setScene(context.scene),
-				onSlice: setSlice,
+				...surfaceCallbacks(setScene, setSlice),
 			}),
 			total:
 				type === "pie"
