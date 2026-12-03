@@ -69,6 +69,8 @@ export interface CardFrameProps {
 	onResize: (cols: ChartCardCols, rows: number) => void;
 	/** Double-clicking the bottom edge. */
 	onFit?: () => void;
+	/** The card is as tall as its content: it keeps no height and has no top or bottom handle. */
+	fitHeight?: boolean;
 	children: (handleRef: Ref<HTMLElement>) => ReactNode;
 }
 
@@ -84,6 +86,7 @@ export function CardFrame({
 	grid,
 	onResize,
 	onFit,
+	fitHeight = false,
 	children,
 }: CardFrameProps) {
 	const { t, i18n } = useLingui();
@@ -94,6 +97,7 @@ export function CardFrame({
 		grid,
 		leastRows,
 		leastCols,
+		fixedRows: fitHeight,
 		onResize,
 	});
 	const area = grid();
@@ -119,7 +123,11 @@ export function CardFrame({
 			data-cols={cols}
 			data-rows={rows}
 			className="group/frame relative min-w-0 shrink-0"
-			style={{ width: cardWidthStyle(drawn), height: cardHeight(rows) }}
+			style={{
+				width: cardWidthStyle(drawn),
+				// A card as tall as its content keeps its place's height while it is resized.
+				height: fitHeight ? resize?.height : cardHeight(rows),
+			}}
 		>
 			{/* The card takes the size it snaps to above its place, so the others move only on
 			release and its content lays out once per step, not per pointer move. */}
@@ -131,7 +139,7 @@ export function CardFrame({
 						width: area
 							? cardWidth(resize.cols, area.clientWidth)
 							: resize.width,
-						height: cardHeight(resize.rows),
+						height: fitHeight ? undefined : cardHeight(resize.rows),
 					}
 				}
 			>
@@ -156,8 +164,13 @@ export function CardFrame({
 						)}
 					/>
 				)}
+				{resize && fitHeight && (
+					<div className="pointer-events-none absolute inset-0 z-30 rounded-lg border-2 border-brand border-dashed" />
+				)}
 				{!isDragging &&
-					EDGES.map(({ edge, className }) => (
+					EDGES.filter(
+						({ edge }) => !fitHeight || (edge !== "n" && edge !== "s"),
+					).map(({ edge, className }) => (
 						<button
 							type="button"
 							tabIndex={-1}
@@ -168,6 +181,7 @@ export function CardFrame({
 								"absolute z-10 touch-none border border-brand bg-card opacity-0 transition-opacity group-focus-within/frame:opacity-100 group-hover/frame:opacity-100",
 								resize && "opacity-100",
 								className,
+								fitHeight && "cursor-ew-resize",
 							)}
 							{...handle(edge, cols, rows)}
 							onDoubleClick={edge === "s" ? onFit : undefined}
@@ -176,14 +190,16 @@ export function CardFrame({
 			</div>
 			{resize && area && (
 				<>
-					<div
-						className="pointer-events-none absolute z-30 rounded-lg border-2 border-brand border-dashed"
-						style={{
-							...anchor,
-							width: cardWidth(resize.cols, area.clientWidth),
-							height: cardHeight(resize.rows),
-						}}
-					/>
+					{!fitHeight && (
+						<div
+							className="pointer-events-none absolute z-30 rounded-lg border-2 border-brand border-dashed"
+							style={{
+								...anchor,
+								width: cardWidth(resize.cols, area.clientWidth),
+								height: cardHeight(resize.rows),
+							}}
+						/>
+					)}
 					{createPortal(
 						<div
 							aria-hidden
@@ -205,9 +221,13 @@ export function CardFrame({
 							className="pointer-events-none fixed z-50 rounded-md bg-foreground px-2 py-1 font-medium text-background text-xs"
 							style={{ left: resize.x + 14, top: resize.y + 14 }}
 						>
-							{resize.cols === 12
-								? t`Full width · ${resize.rows} rows`
-								: t`${widthName(i18n, resize.cols)} wide · ${resize.rows} rows`}
+							{fitHeight
+								? resize.cols === 12
+									? t`Full width`
+									: t`${widthName(i18n, resize.cols)} wide`
+								: resize.cols === 12
+									? t`Full width · ${resize.rows} rows`
+									: t`${widthName(i18n, resize.cols)} wide · ${resize.rows} rows`}
 						</div>,
 						document.body,
 					)}

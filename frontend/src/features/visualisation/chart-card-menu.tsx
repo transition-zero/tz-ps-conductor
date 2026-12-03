@@ -23,7 +23,8 @@ export interface ChartCardMenuProps {
 	/** The narrowest width offered, in twelfths. */
 	leastCols?: ChartCardCols;
 	onWidth: (cols: ChartCardCols) => void;
-	onTaller: () => void;
+	/** Left out, with Shorter, on a card as tall as its content. */
+	onTaller?: () => void;
 	/** Left out on a card at its smallest height. */
 	onShorter?: () => void;
 	onFit?: () => void;
@@ -83,16 +84,20 @@ export function ChartCardMenu({
 						</DropdownMenuRadioGroup>
 					</DropdownMenuSubContent>
 				</DropdownMenuSub>
-				<DropdownMenuItem closeOnClick={false} onClick={onTaller}>
-					{t`Taller`}
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					closeOnClick={false}
-					disabled={onShorter === undefined}
-					onClick={onShorter}
-				>
-					{t`Shorter`}
-				</DropdownMenuItem>
+				{onTaller && (
+					<>
+						<DropdownMenuItem closeOnClick={false} onClick={onTaller}>
+							{t`Taller`}
+						</DropdownMenuItem>
+						<DropdownMenuItem
+							closeOnClick={false}
+							disabled={onShorter === undefined}
+							onClick={onShorter}
+						>
+							{t`Shorter`}
+						</DropdownMenuItem>
+					</>
+				)}
 				{onFit && (
 					<DropdownMenuItem onClick={onFit}>{t`Fit height`}</DropdownMenuItem>
 				)}

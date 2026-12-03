@@ -543,6 +543,11 @@ msgid "{0} unchanged"
 msgstr "{0} unchanged"
 
 #. placeholder {0}: widthName(i18n, resize.cols)
+#: src/features/visualisation/card-frame.tsx
+msgid "{0} wide"
+msgstr "{0} wide"
+
+#. placeholder {0}: widthName(i18n, resize.cols)
 #. placeholder {1}: resize.rows
 #: src/features/visualisation/card-frame.tsx
 msgid "{0} wide · {1} rows"
@@ -4817,6 +4822,10 @@ msgstr "Full"
 #: src/features/visualisation/table-card.tsx
 msgid "Full view"
 msgstr "Full view"
+
+#: src/features/visualisation/card-frame.tsx
+msgid "Full width"
+msgstr "Full width"
 
 #. placeholder {0}: resize.rows
 #: src/features/visualisation/card-frame.tsx

@@ -2677,6 +2677,72 @@ test("a new metric reads a run fact, shown at its dashboard size, and Add puts i
 	expect(bodies.filter(({ body }) => body.group_by?.length === 0)).toEqual([]);
 });
 
+test("a text card is as tall as its heading and note: no top or bottom handle, and no height in its menu", async () => {
+	// Arrange
+	serve([
+		{
+			kind: "text",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			heading: "Context",
+			note: "One line.",
+		},
+		presetCard("installed-capacity"),
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const text = await card("Context");
+	const slot = frameOf(text) as HTMLElement;
+	const menu = await cardMenu("Context");
+
+	// Assert
+	expect(slot.style.height).toBe("");
+	expect(frameOf(await card(/Installed capacity/))?.style.height).toBe(
+		heightOf(7),
+	);
+	expect(
+		[...slot.querySelectorAll("[data-resize]")].map((each) =>
+			each.getAttribute("data-resize"),
+		),
+	).toEqual(["e", "w", "nw", "ne", "sw", "se"]);
+	expect(within(menu).getByRole("menuitem", { name: "Width" })).toBeVisible();
+	expect(within(menu).queryByRole("menuitem", { name: "Taller" })).toBeNull();
+	expect(within(menu).queryByRole("menuitem", { name: "Shorter" })).toBeNull();
+	expect(
+		within(menu).queryByRole("menuitem", { name: "Fit height" }),
+	).toBeNull();
+});
+
+test("a text card's corner changes its width only, and saves only the width", async () => {
+	// Arrange
+	stubResizable(0);
+	serve([
+		{
+			kind: "text",
+			id: "context",
+			cols: 6,
+			rows: 4,
+			heading: "Context",
+			note: "One line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Context")) as HTMLElement;
+	const corner = slot.querySelector('[data-resize="se"]') as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(corner, { clientX: 612, clientY: 404 });
+	fireEvent.pointerMove(corner, { clientX: 812, clientY: 704 });
+
+	// Assert
+	expect(screen.getByText("2/3 wide")).toBeVisible();
+	fireEvent.pointerUp(corner, { clientX: 812, clientY: 704 });
+	await waitFor(() => expect(savedCard("context")).toMatchObject({ cols: 8 }));
+	expect(savedCard("context")).toMatchObject({ rows: 4 });
+});
+
 test("a text card shows its heading and note as typed, with HTML shown as text", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });

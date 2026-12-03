@@ -968,14 +968,16 @@ function VisualisationTabCharts({
 	const sizing = (card: Card | ChartSettings, least: number) => ({
 		cols: card.cols,
 		onWidth: (cols: ChartCardCols) => size(card.id, () => ({ cols })),
-		onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
-		onShorter:
-			card.rows > least
-				? () =>
-						size(card.id, (held) => ({
-							rows: Math.max(least, held.rows - 1),
-						}))
-				: undefined,
+		...(!fitsContent(card) && {
+			onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
+			onShorter:
+				card.rows > least
+					? () =>
+							size(card.id, (held) => ({
+								rows: Math.max(least, held.rows - 1),
+							}))
+					: undefined,
+		}),
 	});
 	return page(
 		<>
@@ -1019,6 +1021,7 @@ function VisualisationTabCharts({
 									{...frame(card, index)}
 									leastRows={least}
 									leastCols={leastCols}
+									fitHeight={fitsContent(card)}
 								>
 									{(handleRef) => {
 										if (editing !== undefined) return null;
@@ -1154,6 +1157,10 @@ function VisualisationTabCharts({
 
 const NEW_CARD = "new";
 const KINDS: readonly Card["kind"][] = ["chart", "table", "metric", "text"];
+
+// A text card is as tall as its heading and note; the rows it stores are not read.
+const fitsContent = (card: Card | ChartSettings) =>
+	"kind" in card && card.kind === "text";
 
 // A text card starts a row tall with a heading alone, and two with a note.
 const textAdded = (card: TextCardContent): TextCardContent => ({
