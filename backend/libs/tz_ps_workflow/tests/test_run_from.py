@@ -30,10 +30,12 @@ from tz_ps_workflow import (
     WorkflowRun,
     get_workflow_run,
 )
+from tz_ps_workflow._launch import build_run_handle
 from tz_ps_workflow._run_starts import ReusedOutput, RunStart
 from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
+from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
 
 _REUSE_STEPS = """\
@@ -1014,3 +1016,24 @@ def test_a_reused_row_logs_one_line_that_names_the_run_that_recorded_its_output(
     )
     assert f"step 'first' reused the output of the run {earlier.run_id}" in messages
     assert not any(message.startswith("pass 'count/2' started") for message in messages)
+
+
+def test_the_handle_the_api_builds_reads_a_reused_step_as_the_run_itself_does(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The HTTP routes build a handle of their own, and a save or a preview of a reused step
+    goes through it, so it must find the run that recorded the output as the run does."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    again = get_finished_run(_build_workflow(steps).run_from(earlier, "count/3"))
+    store = get_workflow_run_store()
+    assert _list_reuses(again)["first"] == (StepStatus.REUSED, earlier.run_id)
+
+    # Act
+    handle = build_run_handle(
+        store.get(again.run_id), store, get_object_store(), Project.build_default_factory()
+    )
+
+    # Assert
+    assert handle.get_step_output("first") == again.get_step_output("first")
+    assert handle.get_step_preview("first") == again.get_step_preview("first")

@@ -92,7 +92,7 @@ class RunStart:
         meets it, because the run may not take its path."""
         if self.step_key is None:
             return
-        for row_key in _list_needed_keys(graph, self.step_key):
+        for row_key in _iterate_needed_keys(graph, self.step_key):
             if not outputs.has_output_of_run(self.get_reused_from(row_key), row_key):
                 raise self._build_not_found_error(row_key)
 
@@ -174,24 +174,25 @@ def _is_before(row_key: str, start_key: str, order: Mapping[str, int]) -> bool:
     return False
 
 
-def _list_needed_keys(graph: WorkflowGraph, step_key: str) -> list[str]:
+def _iterate_needed_keys(graph: WorkflowGraph, step_key: str) -> Iterator[str]:
     """Each row before the start whose output the run reads: each RECORD step and each loop
     before the start in each block that holds it, and each pass before the start's pass in each
-    loop around it. A step in a condition is left out."""
+    loop around it. A step in a condition is left out. It yields, so a start key that names a
+    pass far past the end of its loop builds no key after the first one that is absent."""
     parts = parse_step_key(step_key)
-    needed: list[str] = []
     steps: Sequence[Step] = graph.steps
     pass_key = ""
     for step_id, pass_part in zip(parts[::2], [*parts[1::2], None], strict=False):
-        needed.extend(pass_key + step.step_id for step in _iterate_steps_before(steps, step_id))
+        for step in _iterate_steps_before(steps, step_id):
+            yield pass_key + step.step_id
         if pass_part is None:
-            break
+            return
         loop = _get_loop(steps, step_id)
         loop_key = pass_key + step_id
-        needed.extend(build_pass_row_key(loop_key, number) for number in range(1, int(pass_part)))
+        for number in range(1, int(pass_part)):
+            yield build_pass_row_key(loop_key, number)
         pass_key = build_pass_key(loop_key, int(pass_part))
         steps = loop.steps
-    return needed
 
 
 def _iterate_steps_before(steps: Sequence[Step], step_id: str) -> Iterator[Step]:

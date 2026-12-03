@@ -134,7 +134,21 @@ class StepOutputs:
         return self.load_output(step_key, self._read_record(run_id, step_key))
 
     def has_output_of_run(self, run_id: str, step_key: str) -> bool:
-        return self._object_store.exists(_build_record_key(run_id, step_key))
+        """The record and every object that it names, because a run of a release that kept the
+        network of a solve alone holds a record whose network is gone, and a start that read
+        the record alone would fail at its first reuse."""
+        try:
+            record = self._read_record(run_id, step_key)
+        except StepOutputNotRecordedError:
+            return False
+        return self._has_every_network(json.loads(record)[_VALUE])
+
+    def _has_every_network(self, node: JsonValue) -> bool:
+        return all(
+            self._object_store.exists(key)
+            for keys in _iterate_network_keys(node)
+            for key in (keys.topology, keys.series)
+        )
 
     def load_output(self, step_key: str, record: str) -> object:
         node = json.loads(record)[_VALUE]

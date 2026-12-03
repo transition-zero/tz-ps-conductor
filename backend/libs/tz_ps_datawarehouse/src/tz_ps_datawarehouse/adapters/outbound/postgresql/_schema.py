@@ -552,6 +552,7 @@ WORKFLOW_STEPS = Table(
     Column("item", Text, nullable=True),
     Column("reused_from_run_id", Text, nullable=True),
     UniqueConstraint("run_id", "step_key"),
+    Index("ix_workflow_steps_reused_from", "reused_from_run_id"),
 )
 
 EXECUTOR_HEARTBEATS = Table(

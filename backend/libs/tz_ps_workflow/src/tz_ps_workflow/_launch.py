@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from uuid import uuid4
 
@@ -43,7 +43,11 @@ from tz_ps_workflow._step_previews import StepPreviews
 from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
-from tz_ps_workflow.errors import EarlierRunNotEndedError, TypeMismatchError
+from tz_ps_workflow.errors import (
+    EarlierRunNotEndedError,
+    EarlierRunNotStoredError,
+    TypeMismatchError,
+)
 
 
 @dataclass(frozen=True)
@@ -84,7 +88,11 @@ def run_workflow_from(
         request.solve_params if arguments.solve_params is None else arguments.solve_params
     )
     project = request.project
-    assert project is not None  # the request model refuses a stored run with no project
+    if project is None:
+        raise EarlierRunNotStoredError(
+            f"the earlier run {record.run_id!r} names no project, and a run from a step runs in "
+            "the project of the run that it continues"
+        )
     run_arguments = RunArguments(
         project,
         values,
@@ -118,7 +126,7 @@ def run_workflow(
     held = _find_run_already_held(idempotency_key)
     if held is not None and idempotency_key is not None:
         _validate_retry_matches(held, graph, arguments, idempotency_key)
-        return _build_handle(get_workflow_run_store(), held.run_id)
+        return _build_handle(get_workflow_run_store(), held)
     up_to_step_key = validate_stop_key(graph, arguments.up_to)
     steps = build_required_steps(graph)
     values = _build_values(graph, arguments)
@@ -144,7 +152,7 @@ def run_workflow(
         run_id, request, executor_id=executor.executor_id, idempotency_key=idempotency_key
     )
     if recorded.run_id != run_id:
-        return _build_handle(store, recorded.run_id)
+        return _build_handle(store, recorded)
     ended = build_run_end(run_id)
     try:
         executor.submit_workflow_run(run_id)
@@ -154,22 +162,24 @@ def run_workflow(
         )
         set_run_end(run_id)
         raise
-    outputs = _build_handle_outputs(store, recorded, graph)
+    finder = _build_recording_runs(store, recorded)
+    outputs = StepOutputs(run_id, get_object_store(), build_output_types(graph), finder)
     contents = RunContents(graph, values, run_params, outputs)
-    previews = StepPreviews(run_id, get_object_store())
+    previews = StepPreviews(run_id, get_object_store(), finder)
     projects = Project.build_default_factory()
     return WorkflowRun(
         run_id, store, previews, projects, lambda: contents, ended, read_takeover_seconds()
     )
 
 
-def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
+def _build_handle(store: WorkflowRunStore, record: WorkflowRunRecord) -> WorkflowRun:
     """A handle to a run this call did not start, read from storage, as a retry under a key
     the store already holds gets."""
+    run_id = record.run_id
     return WorkflowRun(
         run_id,
         store,
-        StepPreviews(run_id, get_object_store()),
+        StepPreviews(run_id, get_object_store(), _build_recording_runs(store, record)),
         Project.build_default_factory(),
         lambda: _load_contents(store, run_id),
         find_run_end(run_id),
@@ -177,11 +187,16 @@ def _build_handle(store: WorkflowRunStore, run_id: str) -> WorkflowRun:
     )
 
 
+def _build_recording_runs(
+    store: WorkflowRunStore, record: WorkflowRunRecord
+) -> Callable[[str], str] | None:
+    return build_recording_run_finder(record, _OwnSteps(store, record.run_id).list_steps, store)
+
+
 def _build_handle_outputs(
     store: WorkflowRunStore, record: WorkflowRunRecord, graph: WorkflowGraph
 ) -> StepOutputs:
-    own_steps = _OwnSteps(store, record.run_id)
-    finder = build_recording_run_finder(record, own_steps.list_steps, store)
+    finder = _build_recording_runs(store, record)
     return StepOutputs(record.run_id, get_object_store(), build_output_types(graph), finder)
 
 
@@ -212,8 +227,7 @@ def get_workflow_run(run_id: str) -> WorkflowRun:
     error of stored code that this process cannot parse, and the status reads still."""
     get_runner()
     store = get_workflow_run_store()
-    store.get(run_id)
-    return _build_handle(store, run_id)
+    return _build_handle(store, store.get(run_id))
 
 
 def build_run_handle(
@@ -225,22 +239,27 @@ def build_run_handle(
     """A handle to a run, for a caller that already holds the stores and the project factory.
     It starts no durable runtime, so an await of it reads the store at an interval and wakes
     on no end of this process."""
-    previews = StepPreviews(record.run_id, object_store)
+    finder = _build_recording_runs(store, record)
     return WorkflowRun(
         record.run_id,
         store,
-        previews,
+        StepPreviews(record.run_id, object_store, finder),
         projects,
-        lambda: _build_contents(record, object_store),
+        lambda: _build_contents(record, object_store, finder),
         None,
         read_takeover_seconds(),
     )
 
 
-def _build_contents(record: WorkflowRunRecord, object_store: ObjectStore) -> RunContents:
+def _build_contents(
+    record: WorkflowRunRecord, object_store: ObjectStore, finder: Callable[[str], str] | None
+) -> RunContents:
     stored = load_stored_run(record, object_store)
     return RunContents(
-        stored.graph, stored.values, stored.solve_params, stored.build_outputs(object_store, None)
+        stored.graph,
+        stored.values,
+        stored.solve_params,
+        stored.build_outputs(object_store, finder),
     )
 
 

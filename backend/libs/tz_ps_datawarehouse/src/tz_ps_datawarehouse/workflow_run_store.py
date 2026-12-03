@@ -171,12 +171,15 @@ class WorkflowRunStore(Protocol):
     def list_runs_with_unused_outputs(self, unused_since: datetime) -> list[WorkflowRunRecord]:
         """Each ended run whose step outputs are still there and whose last use is before
         ``unused_since``, the least recently used first. A live run is never listed, whatever
-        its age, so no deletion by a clock can reach a run that a replay continues."""
+        its age, so no deletion by a clock can reach a run that a replay continues. Nor is a
+        run whose outputs another run reads: a run from a step reuses them where they are, and
+        starting it moves no use of the run it continues."""
         ...
 
     def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
         """Marks the run's step outputs deleted, guarded on ``used_at`` still being the last
-        use. CONFLICT when a read moved it, or when they are already marked."""
+        use and on no other run reading them. CONFLICT when a read moved it, when a run from a
+        step of this one started after the listing, or when they are already marked."""
         ...
 
     def list_saved_step_outputs(

@@ -625,8 +625,8 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
   no executor owns it. It also leaves an ended workflow as it is, so a run whose durable
   workflow ended while the store holds no end for it fails with the note `its durable
   workflow ended before the run recorded its end`.
-- **`record_steps` writes 100 rows in one statement on SQLite,** because a row binds 8
-  values and an old SQLite takes 999, and 4,000 on PostgreSQL, because asyncpg takes
+- **`record_steps` writes 99 rows in one statement on SQLite,** because a row binds 10
+  values and an old SQLite takes 999, and 3,000 on PostgreSQL, because asyncpg takes
   32,767.
 - **A step reports an infeasible outcome by answering a `FeasibilityReport`** whose
   `is_feasible` is False; its `StepRecord.detail` holds the reason. `SolveResult` is the

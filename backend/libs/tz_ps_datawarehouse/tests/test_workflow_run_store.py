@@ -1305,6 +1305,51 @@ def test_a_run_whose_outputs_are_deleted_is_not_listed_again(store: WorkflowRunS
     assert store.get(_RUN).outputs_deleted_at is not None
 
 
+def _reuse_the_outputs_of(store: WorkflowRunStore, reader: str, earlier: str) -> None:
+    _end_run(store, earlier)
+    _end_run(store, reader)
+    store.record_steps(
+        reader, [_build_ended("load", StepStatus.REUSED, reused_from_run_id=earlier)]
+    )
+
+
+def test_a_run_whose_outputs_another_run_reads_is_not_listed(store: WorkflowRunStore) -> None:
+    """A run from a step reads the outputs of the run it continues where they are, and its
+    start moves no use of that run, so the clock alone would take them from it."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == [_RUN]
+
+
+def test_a_run_is_listed_again_once_the_run_that_reads_it_loses_its_own_outputs(
+    store: WorkflowRunStore,
+) -> None:
+    """Each run of a chain of runs from a step holds the run below it until its own outputs
+    go, so the chain goes from its newest run down."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+    used_at = store.get(_RUN).outputs_used_at
+    assert store.mark_outputs_deleted(_RUN, used_at) is RecordResult.APPLIED
+
+    listed = store.list_runs_with_unused_outputs(datetime(2099, 1, 1, tzinfo=UTC))
+
+    assert [record.run_id for record in listed] == ["run-0"]
+
+
+def test_a_run_that_starts_from_a_step_after_the_listing_refuses_the_deletion(
+    store: WorkflowRunStore,
+) -> None:
+    """The sweep marks after it lists, so a run from a step that starts in between must
+    refuse the mark rather than lose the outputs that it reads."""
+    _reuse_the_outputs_of(store, reader=_RUN, earlier="run-0")
+    used_at = store.get("run-0").outputs_used_at
+
+    assert store.mark_outputs_deleted("run-0", used_at) is RecordResult.CONFLICT
+
+    assert store.get("run-0").outputs_deleted_at is None
+
+
 def test_a_use_the_sweep_did_not_read_refuses_the_deletion(store: WorkflowRunStore) -> None:
     """The read wins, or it raises; never half a run."""
     _end_run(store)
