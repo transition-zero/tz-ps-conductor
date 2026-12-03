@@ -1,0 +1,192 @@
+"""The readable contract: each formula answered both ways on one version, and the two
+answers compared. A reviewer reads this table to see what the statement promises."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+
+import pytest
+from tz_ps_models import DivisionByZeroError
+
+FORMULAS = [
+    "sum(Generator.p)",
+    "mean(Generator.p)",
+    "max(Generator.p)",
+    "min(Generator.p)",
+    "sum(Generator.p * Generator.p_max_pu)",
+    "sum(Generator.p * 2 - 1)",
+    "sum(-Generator.p)",
+    "sum(abs(Generator.p - 10))",
+    "sum(Generator.p_nom)",
+    "mean(Generator.p_nom)",
+    "max(Generator.efficiency)",
+    "min(Generator.efficiency)",
+    "sum(Generator.marginal_cost)",
+    "sum(Generator.carrier.co2_emissions)",
+    "sum(supply(Generator))",
+    "mean(supply(Generator))",
+    "max(supply(Generator))",
+    "sum(optimal_capacity(Generator))",
+    "mean(optimal_capacity(Generator))",
+    "sum(supply(Generator) * Generator.marginal_cost)",
+    "sum(supply(Generator[carrier = 'wind']))",
+    "sum(Generator.p / Generator.efficiency)",
+    "sum(where(Generator.efficiency > 0, Generator.p))",
+    "sum(where(Generator.p > 5, Generator.p))",
+    "mean(where(Generator.p > 5, Generator.p))",
+    "max(where(Generator.p > 100, Generator.p))",
+    "min(where(Generator.p > 100, Generator.p))",
+    "sum(where(Generator.p > 100, Generator.p))",
+    "sum(where(Generator.efficiency > 0 and Generator.marginal_cost > 0, Generator.p))",
+    "sum(where(Generator.efficiency > 0 or Generator.marginal_cost > 0, Generator.p))",
+    "sum(where(not Generator.efficiency > 0.5, Generator.p))",
+    "sum(where(Generator.efficiency > 0, Generator.p / Generator.efficiency))",
+    "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+    "sum(Generator.p_max_pu)",
+    "mean(Generator.p * Generator.p_max_pu)",
+    "sum(Generator[carrier = 'wind'].p * Generator.carrier.co2_emissions)",
+    "sum(supply(Generator[carrier = 'wind']) * Generator.marginal_cost)",
+    "sum(Generator.marginal_cost / where(Generator.marginal_cost > 0, Generator.marginal_cost))",
+    "sum(where(where(Generator.efficiency > 0, Generator.p_nom) > 0, "
+    "Generator.p_nom / Generator.efficiency))",
+    "sum(where(Generator.p / Generator.efficiency > 0, Generator.p_nom))",
+    "sum(where(abs(Generator.p / Generator.efficiency) > 0, Generator.p_nom))",
+    "sum(where(Generator.p_nom - Generator.p_nom > 0, Generator.p))",
+    "sum(where(Generator.p_nom - Generator.p_nom == 0, Generator.p))",
+    "sum(where(Generator.p_nom - Generator.p_nom != 0, Generator.p))",
+    "min(Generator.p_nom - Generator.p_nom)",
+    "max(Generator.p_nom - Generator.p_nom)",
+    "mean(Generator.p > 5)",
+    "mean(not Generator.p > 5)",
+    "mean(Generator.p > 5 and Generator.efficiency > 0)",
+    "mean(Generator.p > 5 or Generator.marginal_cost > 0)",
+    "mean(Generator.p_nom > 0)",
+    "mean(supply(Generator) > 1)",
+    "mean(opex(Generator) > 0)",
+    "mean(where(opex(Generator) > 0, Generator.p))",
+    "mean(abs(where(opex(Generator) > 0, Generator.p)))",
+    "sum(Generator.p / (0.9279221811391891 - 0.9279221811391892))",
+    "sum(Generator.p * 0.9279221811391891)",
+    "mean(Generator.p_max_pu > 0.9279221811391891)",
+    "mean(where(opex(Generator) > 0, Generator.p) * 2)",
+    "sum(Generator[carrier = 'nuclear'].p_nom + 1)",
+    "sum(where(1 > 2, 1 / 0) + Generator.p_nom)",
+    "max(where(1 > 2, 1 / 0) + Generator.p)",
+    "sum(Generator.p + where(1 < 0, 1 / 0))",
+    "mean(revenue(Generator))",
+    "sum(revenue(Generator))",
+    "mean(Bus.marginal_price)",
+    "sum(Bus.marginal_price)",
+    "mean(supply(Generator) + revenue(Generator))",
+    "mean(revenue(Generator) + supply(Generator))",
+    "mean(where(Generator.efficiency > 0, revenue(Generator)))",
+    "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency "
+    "* Generator.carrier.co2_emissions))",
+]
+"""The last one is the run summary's CO₂ figure, which is why this epic exists.
+
+The five that read `Generator.p_nom - Generator.p_nom` make a NaN, because g3's capacity
+is an infinity. numpy answers false for every comparison that reads a NaN, and true for
+`not equal`, where DuckDB holds a NaN above every number and two NaNs equal; and numpy's
+`min` answers the NaN where DuckDB's own skips it.
+
+Six are a share of hours, which is a mean of a condition: it counts 1 where the condition
+holds and 0 where it does not, over the cells every value it reads holds. No other
+reduction takes a condition, because the language itself refuses one there.
+
+Three divide two numbers under a condition that reads no component. The condition holds
+for no cell, so neither path refuses them.
+
+Seven read money or a bus price, which reduce over time by the objective weighting and
+not by the one that counts energy. Only a mean divides by a weighting, and a value that
+reads money keeps money's weighting however the two are added, so each order is here.
+
+Four more hold a rule that is easy to get wrong. ``sum(Generator.p_max_pu)`` reads one
+component that stores no series and one that stores a series of nothing but gaps. The two
+with a filter read components that another part of the same formula does not. The two with
+a ``where`` inside a division read a divisor that the condition leaves out, so neither path
+refuses them.
+"""
+
+REFUSED_BY_BOTH = [
+    "sum(supply(Generator) / Generator.efficiency)",
+    "mean(supply(Generator) / Generator.efficiency)",
+    "max(supply(Generator) / Generator.efficiency)",
+    "sum(Generator[name in ('g0', 'g2')].p + Generator.marginal_cost / Generator.efficiency)",
+    "sum(Generator[name in ('g2', 'g3')].p_nom_opt + Generator.marginal_cost "
+    "/ Generator.efficiency)",
+    "sum(where(Generator.p_nom / Generator.efficiency > 0, Generator.p_nom))",
+    "sum(Generator[carrier = 'nuclear'].p_nom + 1 / 0)",
+]
+"""A zero divisor in a cell both sides hold. ``Generator.p / Generator.efficiency`` is not
+one of these: the generator whose efficiency is zero holds no dispatch, so neither path
+takes that cell and both answer a number.
+
+The last three hold a filter that keeps g1 out of the formula's own cells. A division
+reads only its own two sides, so g1's zero efficiency still refuses the whole formula. The
+last one of all divides two numbers, which reads no component at all, so a filter that
+matches nothing does not keep it from being read.
+"""
+
+
+@pytest.mark.parametrize("text", FORMULAS)
+def test_the_statement_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
+FILTERED_FORMULAS = [
+    "sum(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)",
+    "sum(Generator[carrier = 'nuclear'].p / Generator.efficiency)",
+    "mean(Generator[carrier = 'nuclear'].p / Generator.marginal_cost)",
+]
+"""A query filter can leave one side of a division matching no component. The two sides
+then line up on nothing, so neither path reads the zero that g2 holds in marginal_cost and
+g1 holds in efficiency, and the formula answers without refusing."""
+
+
+@pytest.mark.parametrize("text", FILTERED_FORMULAS)
+def test_a_division_over_no_shared_component_refuses_on_neither_path(
+    text: str, validate_same_answer_under_a_filter: Callable[[str], None]
+) -> None:
+    validate_same_answer_under_a_filter(text)
+
+
+WEIGHTED_BY_NAME = [
+    "mean(where(revenue(Generator) > 1, Generator.p))",
+    "mean(where(Generator.p > 1, revenue(Generator)))",
+    "mean(Generator.p)",
+    "mean(revenue(Generator))",
+]
+"""Formulas a framework that names no weighting for energy answers. A value over time
+carries a weighting even where it counts 1 at every timestep, so a ``where`` must not hand
+it the condition's."""
+
+
+@pytest.mark.parametrize("text", WEIGHTED_BY_NAME)
+def test_a_value_over_time_keeps_its_own_weighting(
+    text: str, validate_same_answer_without_an_energy_weighting: Callable[[str], None]
+) -> None:
+    validate_same_answer_without_an_energy_weighting(text)
+
+
+def test_a_mean_over_cells_that_weigh_nothing_holds_nothing(
+    validate_same_answer_at_zero_weight: Callable[[str], None],
+) -> None:
+    """A mean divides by the weight of the cells it counted, so cells that weigh nothing
+    answer nothing, not zero."""
+    validate_same_answer_at_zero_weight("mean(Generator.p)")
+
+
+@pytest.mark.parametrize("text", REFUSED_BY_BOTH)
+def test_a_zero_divisor_refuses_the_formula_both_ways(
+    text: str,
+    calculate_engine: Callable[[str], tuple[float | None, bool]],
+    read_statement: Callable[[str], tuple[float | None, bool]],
+) -> None:
+    with pytest.raises(DivisionByZeroError):
+        calculate_engine(text)
+
+    with pytest.raises(DivisionByZeroError):
+        read_statement(text)

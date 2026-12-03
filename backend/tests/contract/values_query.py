@@ -13,10 +13,23 @@ from fastapi.testclient import TestClient
 from jsonschema import Draft202012Validator
 from tz_ps_datawarehouse import SolveResult
 from tz_ps_duckdb_filesystem import RUN_VALUES_URL, SERIES_URL, StoredObjectFileSystem
+from tz_ps_expression_sql import UnsupportedPart
 from tz_ps_expressions import calculate_derived_value
-from tz_ps_models import NetworkKey, ObjectKey, RunAttempt
-from tz_ps_models.expressions import Cells
+from tz_ps_models import (
+    Aggregate,
+    BuiltIn,
+    FilterCondition,
+    NetworkKey,
+    ObjectKey,
+    Parameter,
+    RunAttempt,
+    ValueFilter,
+    ValueKind,
+    ValueQuery,
+)
+from tz_ps_models.expressions import Cells, FilterOperator
 from tz_ps_ports import NetworkHandover
+from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.in_memory_object_store import InMemoryObjectStore
 from tz_ps_testing.paths import REPOSITORY
 from tz_ps_testing.three_node import THREE_NODE_TIMESTEPS, build_three_node_components
@@ -38,6 +51,7 @@ from tests.steps.api_client import (
 from tz_ps_conductor import Network, Project, grouped_values, value_queries
 from tz_ps_conductor.dependencies import get_evaluation_lock, get_warehouse
 from tz_ps_conductor.derived_value_results import VersionValues
+from tz_ps_conductor.errors import InvalidValueQueryError
 
 _CONTRACT = yaml.safe_load(
     (REPOSITORY / "contracts" / "openapi" / "core-api.yaml").read_text(encoding="utf-8")
@@ -53,6 +67,10 @@ _GENERATORS = (
 )
 _AVAILABLE = "Generator.marginal_cost * Generator.p_max_pu"
 """Per generator and snapshot: g1 10 5 5 0, g2 10 10 20 20, g3 0 6 12 30, g4 5 5 5 5."""
+
+_DIVIDED = "Generator.marginal_cost / Generator.p_max_pu"
+"""g1 holds a p_max_pu of zero at the last snapshot and g3 at the first, so a division by
+it refuses the formula unless a condition leaves those two cells out."""
 
 
 @pytest.fixture
@@ -127,6 +145,19 @@ def _write_weightings(client: TestClient, weights: list[float]) -> None:
 def _query(client: TestClient, body: Mapping[str, Any], version: str | None = None) -> Any:
     url = f"{network_url()}/values:query" + ("" if version is None else f"?version={version}")
     return client.post(url, json=body)
+
+
+def _query_in_storage(
+    client: TestClient, body: Mapping[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> Any:
+    """A request only the compiled path can answer: one cell is over the limit the engine's
+    path meets, so a 200 proves storage worked the formula out and not the engine. The
+    limit goes back, so a later request of the same test reaches the engine."""
+    held = grouped_values.MAX_QUERY_CELLS
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    answer = _query(client, body)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", held)
+    return answer
 
 
 def _answer(client: TestClient, body: Mapping[str, Any]) -> dict[str, Any]:
@@ -360,6 +391,169 @@ def test_a_plain_measure_is_grouped_in_storage_and_not_counted_as_cells(
     _assert_problem(engine, 422, "query-too-large")
 
 
+def test_a_scalar_formula_is_worked_out_in_storage_and_not_counted_as_cells(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A formula that states its own reduction answers however many values it reads, and
+    the same formula without one still meets the limit."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+
+    # Act
+    compiled = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+    engine = _query(inputs, {"expression": _AVAILABLE})
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+
+
+def test_a_scalar_formula_answers_what_the_engine_answers(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One formula, both ways: storage works it out, then the engine does, and the two
+    answer the same number."""
+    # Arrange
+    body = {"expression": f"sum({_AVAILABLE})"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(inputs, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+def test_a_share_of_hours_is_worked_out_in_storage(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A mean of a condition counts the hours it holds for, which is how a user asks what
+    share of the time a plant runs. Storage works it out, so the cell limit never applies.
+
+    The four generators hold a p_max_pu above 0.4 for 6, 8, 2 and 8 of the 8 weighted hours
+    each, which is 24 of 32, so the share is 0.75. The same formula is refused when it must
+    go to the engine, because that builds the whole grid.
+    """
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"expression": "mean(Generator.p_max_pu > 0.4)"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query(inputs, body)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    _assert_problem(engine, 422, "query-too-large")
+    ((_, shares),) = _series(compiled.json())
+    assert shares == pytest.approx([0.75])
+
+
+def test_a_scalar_formula_that_divides_by_zero_is_refused_as_an_invalid_formula(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """g1 holds a p_max_pu of zero at the last snapshot, and storage finds it. The refusal
+    reaches the client in the form the engine's takes: the same status, the same problem
+    and the same place in the text."""
+    # Arrange
+    text = f"sum({_DIVIDED})"
+
+    # Act
+    response = _query_in_storage(inputs, {"expression": text}, monkeypatch)
+
+    # Assert
+    problem = _assert_problem(response, 422, "invalid-derived-values")
+    (error,) = problem["errors"]
+    assert error["location"] == "body.expression"
+    assert error["position"] == text.index("/")
+
+
+def test_a_scalar_formula_whose_where_leaves_the_zero_divisor_out_answers_both_ways(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A condition inside the formula decides which cells the division reads, so neither
+    path refuses it, and both answer the same number."""
+    # Arrange
+    body = {"expression": f"sum(where(Generator.p_max_pu > 0, {_DIVIDED}))"}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(inputs, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(inputs, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "sum(supply(Generator))",
+        "max(supply(Generator))",
+        "sum(where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency))",
+    ],
+    ids=["sum", "max", "the co2 shape"],
+)
+def test_a_scalar_formula_over_a_measure_answers_what_the_engine_answers(
+    client: TestClient, solved: str, text: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A solved version keeps its measures where the warehouse keeps run values, so this is
+    the one check that the statement reads them from the file the solve wrote."""
+    # Arrange
+    body = {"expression": text}
+
+    def refuse_every_plan(*_: object) -> UnsupportedPart:
+        return UnsupportedPart("this test sends the formula to the engine", 0, 0)
+
+    # Act
+    compiled = _query_in_storage(client, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "build_aggregate_plan", refuse_every_plan)
+    engine = _query(client, body)
+
+    # Assert
+    assert compiled.status_code == 200, compiled.text
+    assert engine.status_code == 200, engine.text
+    ((_, compiled_values),) = _series(compiled.json())
+    ((_, engine_values),) = _series(engine.json())
+    assert compiled_values == pytest.approx(engine_values)
+    assert compiled_values != [0.0]
+
+
+def test_a_scalar_formula_reads_no_series_into_memory(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    def read_nothing(*_: object) -> None:
+        raise AssertionError("a series was read into memory")
+
+    monkeypatch.setattr(Project, "_read_result_series", read_nothing)
+
+    # Act
+    response = _query(inputs, {"expression": f"sum({_AVAILABLE})"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+
+
 def test_a_formula_over_the_limit_is_refused_before_any_series_is_read(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -484,6 +678,50 @@ def test_a_built_in_is_counted_by_the_grids_it_reads(
 
 
 @pytest.mark.parametrize(
+    ("expression", "grids_over_time"),
+    [
+        pytest.param("curtailment(Generator)", 2, id="a-formula"),
+        pytest.param("capacity_factor(Generator)", 1, id="a-generic-built-in"),
+    ],
+)
+def test_a_built_in_is_counted_by_each_value_its_formula_reads(
+    client: TestClient,
+    solved: str,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+    grids_over_time: int,
+) -> None:
+    # Arrange
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    # Each reads one capacity besides its grids over time.
+    count = generators * (grids_over_time * snapshots + 1)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
+
+    # Act
+    held = _query(client, {"expression": expression})
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
+    refused = _query(client, {"expression": expression})
+
+    # Assert
+    assert held.status_code == 200, held.text
+    _assert_problem(refused, 422, "query-too-large")
+
+
+@pytest.mark.parametrize(
+    ("built_in", "unit"),
+    [("curtailment", "MWh"), ("capacity_factor", "p.u."), ("market_value", "currency/MWh")],
+)
+def test_a_built_in_answers_its_unit(
+    client: TestClient, solved: str, built_in: str, unit: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": f"{built_in}(Generator)", "group_by": ["component"]})
+
+    # Assert
+    assert answer["unit"] == unit
+
+
+@pytest.mark.parametrize(
     ("body", "entered"),
     [
         pytest.param({"group_by": ["carrier"]}, 0, id="summed-in-storage"),
@@ -548,6 +786,122 @@ def test_a_mean_of_opex_is_counted_with_its_start_up_and_shut_down_grids(
 
     # Act
     response = _query(client, {"expression": "mean(opex(Generator))"})
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
+def _declare_own(monkeypatch: pytest.MonkeyPatch, formula: str) -> None:
+    own = BuiltIn(
+        name="own",
+        description="A built-in of the test's own.",
+        unit="p.u.",
+        formula=formula,
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (own,)))
+
+
+def test_a_built_in_that_reads_only_inputs_answers_on_an_unsolved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.p_max_pu")
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.p_max_pu"})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert _series(response.json()) == _series(inline.json())
+
+
+def test_what_the_network_shows_about_a_built_in_s_formula_is_refused_on_the_call(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, "{components}.ramp_limit_up")
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+    inline = _query(inputs, {"expression": "Generator.ramp_limit_up"})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    (written,) = _assert_problem(inline, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (written["message"], 4)
+
+
+def test_a_built_in_over_a_type_the_network_holds_none_of_reports_nothing(
+    inputs: TestClient,
+) -> None:
+    # Arrange
+    body = {"derived_values": [{"name": "x", "expression": "curtailment()"}]}
+
+    # Act
+    response = post(inputs, f"{network_url()}/derived-values:check", body)
+
+    # Assert
+    assert response.status_code == 200, response.text
+    (checked,) = response.json()["derived_values"]
+    assert checked["problems"] == []
+
+
+@pytest.mark.parametrize(
+    "formula",
+    [
+        pytest.param("supply({components})", id="a-measure"),
+        pytest.param("{components}.p_nom_opt", id="a-solved-attribute"),
+    ],
+)
+def test_a_built_in_that_reads_a_result_needs_a_solved_network(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch, formula: str
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, formula)
+
+    # Act
+    response = _query(inputs, {"expression": "own(Generator)"})
+
+    # Assert
+    _assert_problem(response, 409, "network-not-solved")
+
+
+def test_a_misspelt_filter_in_a_built_in_s_formula_refuses_the_call_as_not_yet(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    _declare_own(monkeypatch, '{components}[carier="gas"].p_max_pu')
+
+    # Act
+    response = _query(inputs, {"expression": "2 * own(Generator)"})
+
+    # Assert
+    (error,) = _assert_problem(response, 422, "invalid-derived-values")["errors"]
+    assert (error["message"], error["position"]) == (
+        "`own` can't be used in a derived value yet.",
+        4,
+    )
+
+
+def test_a_mean_over_time_of_a_built_in_counts_its_formula_as_inside_the_mean(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    operating_cost = BuiltIn(
+        name="operating_cost",
+        description="Each component's opex, under a name of its own.",
+        unit="currency",
+        formula="opex({components})",
+        component_types=frozenset({"Generator"}),
+    )
+    monkeypatch.setattr(PyPSAFramework, "built_ins", property(lambda _: (operating_cost,)))
+    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 5 * generators * snapshots - 1)
+
+    # Act
+    response = _query(client, {"expression": "mean(operating_cost(Generator), over=time)"})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
@@ -886,8 +1240,8 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     # Arrange
     held: list[weakref.ref[Cells]] = []
 
-    def calculate(*arguments: Any) -> Cells:
-        cells = calculate_derived_value(*arguments)
+    def calculate(*arguments: Any, **options: Any) -> Cells:
+        cells = calculate_derived_value(*arguments, **options)
         held.append(weakref.ref(cells))
         return cells
 
@@ -902,3 +1256,714 @@ def test_the_grid_is_released_before_the_evaluation_lock(
     # Assert
     assert response.status_code == status, response.text
     assert released == [True]
+
+
+@pytest.fixture
+def filtered_network(client: TestClient) -> TestClient:
+    """Five generators on two buses, g5 with no carrier; only wind is a Carrier."""
+    _expect_ok(create_project(client))
+    _expect_ok(create_network(client, timesteps=_SNAPSHOTS))
+    buses = (
+        {"component_type": "Bus", "name": "b1", "location": "DE", "v_nom": 380.0},
+        {"component_type": "Bus", "name": "b2", "location": "FR", "v_nom": 220.0},
+        {"component_type": "Carrier", "name": "wind", "co2_emissions": 0.0},
+    )
+    generators = (
+        {"component_type": "Generator", "name": "g1", "carrier": "gas", "bus": "b1", "p_nom": 10.0},
+        {
+            "component_type": "Generator",
+            "name": "g2",
+            "carrier": "wind",
+            "bus": "b1",
+            "p_nom": 20.0,
+            "p_nom_extendable": True,
+        },
+        {
+            "component_type": "Generator",
+            "name": "g3",
+            "carrier": "wind",
+            "bus": "b2",
+            "p_nom": 30.0,
+        },
+        {
+            "component_type": "Generator",
+            "name": "g4",
+            "carrier": "solar",
+            "bus": "b2",
+            "p_nom": 5.0,
+        },
+        {"component_type": "Generator", "name": "g5", "bus": "b2", "p_nom": 50.0},
+    )
+    for response in add_components(client, (*buses, *generators)):
+        _expect_ok(response)
+    return client
+
+
+def _filter(
+    *conditions: tuple[str, str, Sequence[str | None]], match: str = "all"
+) -> dict[str, Any]:
+    return {
+        "component_type": "Generator",
+        "match": match,
+        "conditions": [
+            {"key": key, "operator": operator, "values": values}
+            for key, operator, values in conditions
+        ],
+    }
+
+
+@pytest.mark.parametrize(
+    ("value_filter", "kept"),
+    [
+        pytest.param(_filter(("carrier", "in", ["wind"])), ["g2", "g3"], id="in"),
+        pytest.param(
+            _filter(("carrier", "not in", ["wind"])),
+            ["g1", "g4", "g5"],
+            id="not-in-keeps-a-component-with-no-value",
+        ),
+        pytest.param(_filter(("bus.location", "in", ["DE"])), ["g1", "g2"], id="in-through-bus"),
+        pytest.param(
+            _filter(("bus.location", "not in", ["DE"])), ["g3", "g4", "g5"], id="not-in-through-bus"
+        ),
+        pytest.param(_filter(("p_nom_extendable", "in", ["True"])), ["g2"], id="a-yes-no-key"),
+        pytest.param(
+            _filter(("carrier", "in", ["wind"]), ("bus.location", "in", ["FR"])),
+            ["g3"],
+            id="all-intersects",
+        ),
+        pytest.param(
+            _filter(("carrier", "in", ["gas"]), ("bus.location", "in", ["FR"]), match="any"),
+            ["g1", "g3", "g4", "g5"],
+            id="any-unites",
+        ),
+        pytest.param(_filter(), ["g1", "g2", "g3", "g4", "g5"], id="no-conditions-keeps-all"),
+        pytest.param(_filter(("p_nom", ">", ["20"])), ["g3", "g5"], id="greater"),
+        pytest.param(_filter(("p_nom", ">=", ["20"])), ["g2", "g3", "g5"], id="greater-equal"),
+        pytest.param(_filter(("p_nom", "<", ["20"])), ["g1", "g4"], id="less"),
+        pytest.param(_filter(("p_nom", "<=", ["20"])), ["g1", "g2", "g4"], id="less-equal"),
+        pytest.param(_filter(("p_nom", "=", ["20"])), ["g2"], id="equal"),
+        pytest.param(_filter(("p_nom", "!=", ["20"])), ["g1", "g3", "g4", "g5"], id="not-equal"),
+        pytest.param(_filter(("bus.v_nom", ">", ["300"])), ["g1", "g2"], id="greater-via-bus"),
+        pytest.param(
+            _filter(("bus.v_nom", ">=", ["220"])),
+            ["g1", "g2", "g3", "g4", "g5"],
+            id="greater-equal-via-bus",
+        ),
+        pytest.param(_filter(("bus.v_nom", "<", ["380"])), ["g3", "g4", "g5"], id="less-via-bus"),
+        pytest.param(
+            _filter(("bus.v_nom", "<=", ["220"])), ["g3", "g4", "g5"], id="less-equal-via-bus"
+        ),
+        pytest.param(_filter(("bus.v_nom", "=", ["380"])), ["g1", "g2"], id="equal-via-bus"),
+        pytest.param(
+            _filter(("bus.v_nom", "!=", ["380"])), ["g3", "g4", "g5"], id="not-equal-via-bus"
+        ),
+        pytest.param(_filter(("carrier", "in", [None])), ["g5"], id="in-null-keeps-no-value"),
+        pytest.param(
+            _filter(("carrier", "in", ["gas", None])), ["g1", "g5"], id="in-a-value-or-null"
+        ),
+        pytest.param(
+            _filter(("carrier", "not in", [None])),
+            ["g1", "g2", "g3", "g4"],
+            id="not-in-null-drops-no-value",
+        ),
+        pytest.param(
+            _filter(("p_nom_max", ">", ["100"])),
+            ["g1", "g2", "g3", "g4", "g5"],
+            id="a-number-default-compares-as-a-number",
+        ),
+        pytest.param(
+            _filter(("carrier.co2_emissions", "!=", ["1"])),
+            ["g2", "g3"],
+            id="not-equal-keeps-only-a-target-that-holds-a-value",
+        ),
+    ],
+)
+def test_a_filter_keeps_only_the_components_its_conditions_match(
+    filtered_network: TestClient, value_filter: dict[str, Any], kept: list[str]
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {"expression": "Generator.p_nom", "group_by": ["component"], "filter": value_filter},
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == kept
+
+
+def test_a_filtered_formula_answers_what_the_same_selection_answers(
+    filtered_network: TestClient,
+) -> None:
+    # Arrange
+    body = {"group_by": ["bus"], "aggregate": "max"}
+    value_filter = _filter(("carrier", "in", ["wind", "solar"]))
+
+    # Act
+    filtered = _answer(
+        filtered_network, {"expression": "Generator.p_nom", "filter": value_filter, **body}
+    )
+    selected = _answer(
+        filtered_network, {"expression": 'Generator[carrier in ("wind", "solar")].p_nom', **body}
+    )
+
+    # Assert
+    assert filtered["keys"] == selected["keys"]
+    assert filtered["series"] == selected["series"]
+
+
+def test_a_filtered_plain_measure_is_grouped_in_storage_as_the_same_selection(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
+    body = {"group_by": ["carrier"]}
+    value_filter = _filter(("bus", "in", ["SA"]))
+
+    # Act
+    filtered = _answer(client, {"expression": "supply(Generator)", "filter": value_filter, **body})
+    selected = _answer(client, {"expression": 'supply(Generator[bus in ("SA")])', **body})
+
+    # Assert
+    assert filtered["keys"] == selected["keys"]
+    assert _series(filtered) == [
+        (groups, pytest.approx(values)) for groups, values in _series(selected)
+    ]
+
+
+def test_a_filter_brings_a_formula_under_the_cell_limit(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 4 + 4 * 4 - 1)
+    value_filter = _filter(("carrier", "in", ["wind"]))
+
+    # Act
+    unfiltered = _query(inputs, {"expression": _AVAILABLE})
+    filtered = _query(inputs, {"expression": _AVAILABLE, "filter": value_filter})
+
+    # Assert
+    _assert_problem(unfiltered, 422, "query-too-large")
+    assert filtered.status_code == 200, filtered.text
+
+
+@pytest.mark.parametrize(
+    ("body", "keys", "series"),
+    [
+        pytest.param({"filter": _filter()}, [], [([], [5.0])], id="every-component"),
+        pytest.param(
+            {"filter": _filter(("carrier", "in", ["wind"]))}, [], [([], [2.0])], id="matched"
+        ),
+        pytest.param(
+            {"filter": _filter(), "group_by": ["bus"]},
+            [{"by": "bus", "values": ["b2", "b1"], "total": 2, "has_other": False}],
+            [([], [3.0, 2.0])],
+            id="by-bus",
+        ),
+        pytest.param(
+            {
+                "filter": _filter(("bus.location", "in", ["DE"]), match="any"),
+                "group_by": ["carrier"],
+            },
+            [{"by": "carrier", "values": ["gas", "wind"], "total": 2, "has_other": False}],
+            [([], [1.0, 1.0])],
+            id="by-carrier-matched",
+        ),
+        pytest.param(
+            {
+                "filter": _filter(),
+                "group_by": ["carrier"],
+                "limits": {"carrier": {"count": 1, "other": True}},
+            },
+            [{"by": "carrier", "values": ["wind"], "total": 4, "has_other": True}],
+            [([], [2.0, 3.0])],
+            id="a-limit-with-other",
+        ),
+        pytest.param(
+            {"expression": "Generator.p_nom", "group_by": ["bus"]},
+            [{"by": "bus", "values": ["b2", "b1"], "total": 2, "has_other": False}],
+            [([], [3.0, 2.0])],
+            id="a-formula-with-no-filter",
+        ),
+    ],
+)
+def test_a_count_answers_how_many_components_fall_in_each_group(
+    filtered_network: TestClient,
+    body: dict[str, Any],
+    keys: list[dict[str, Any]],
+    series: list[tuple[list[int], list[float]]],
+) -> None:
+    # Act
+    answer = _answer(filtered_network, {"aggregate": "count", **body})
+
+    # Assert
+    assert answer["keys"] == keys
+    assert _series(answer) == series
+    assert answer["unit"] is None
+    assert answer["varies_over_time"] is False
+    assert answer["time"] is None
+    assert answer["results_run_id"] is None
+    assert answer["aggregate"] == "count"
+    assert answer["component_types"] == ["Generator"]
+
+
+def test_a_count_of_a_filter_that_keeps_nothing_answers_zero(filtered_network: TestClient) -> None:
+    # Act
+    answer = _answer(
+        filtered_network, {"aggregate": "count", "filter": _filter(("carrier", "in", ["coal"]))}
+    )
+
+    # Assert
+    assert _series(answer) == [([], [0.0])]
+    assert answer["component_types"] == []
+
+
+def test_a_count_of_a_filter_echoes_no_expression(filtered_network: TestClient) -> None:
+    # Act
+    answer = _answer(filtered_network, {"aggregate": "count", "filter": _filter()})
+
+    # Assert
+    assert answer["expression"] == ""
+
+
+def test_a_count_of_a_filter_is_read_outside_the_evaluation_lock(
+    filtered_network: TestClient,
+) -> None:
+    # Arrange
+    lock = _CountedLock()
+    filtered_network.app.dependency_overrides[get_evaluation_lock] = lambda: lock  # type: ignore[attr-defined]
+
+    # Act
+    response = _query(
+        filtered_network,
+        {"aggregate": "count", "group_by": ["carrier"], "filter": _filter(("p_nom", ">", ["1"]))},
+    )
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert lock.entered == 0
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param(
+            {"filter": _filter(("colour", "in", ["red"]))},
+            "body.filter.conditions.0.key",
+            id="a-key-the-type-does-not-hold",
+        ),
+        pytest.param(
+            {"filter": _filter(("bus.location.x", "in", ["DE"]))},
+            "body.filter.conditions.0.key",
+            id="a-second-step",
+        ),
+        pytest.param(
+            {"filter": _filter(("carrier.location", "in", ["DE"]))},
+            "body.filter.conditions.0.key",
+            id="a-step-through-no-reference",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom_opt", ">", ["1"]))},
+            "body.filter.conditions.0.key",
+            id="an-output-field",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_max_pu", ">", ["0.5"]))},
+            "body.filter.conditions.0.key",
+            id="a-key-that-varies-over-time",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", "in", ["10"]))},
+            "body.filter.conditions.0.operator",
+            id="in-on-a-number",
+        ),
+        pytest.param(
+            {"filter": _filter(("carrier", ">", ["1"]))},
+            "body.filter.conditions.0.operator",
+            id="a-comparison-on-text",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom_extendable", "=", ["1"]))},
+            "body.filter.conditions.0.operator",
+            id="a-comparison-on-yes-no",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", "in", ["10"]), ("p_nom", ">", ["1", "2"]), match="any")},
+            "body.filter.conditions.0.operator",
+            id="the-first-refusal-is-answered",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", ">", ["1", "2"]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-of-two-values",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", ">", ["big"]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-of-text",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", ">", [None]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-with-null",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", "!=", ["NaN"]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-with-nan",
+        ),
+        pytest.param(
+            {"filter": _filter(("p_nom", "<", ["inf"]))},
+            "body.filter.conditions.0.values",
+            id="a-comparison-with-infinity",
+        ),
+        pytest.param(
+            {"filter": _filter(("carrier.", "in", ["gas"]))},
+            "body.filter.conditions.0.key",
+            id="a-key-with-an-empty-step",
+        ),
+        pytest.param(
+            {"filter": {**_filter(), "component_type": "Bus"}},
+            "body.filter.component_type",
+            id="a-type-the-formula-does-not-read",
+        ),
+        pytest.param(
+            {"filter": _filter(("carrier", "in", ["coal"])), "group_by": ["not_a_field"]},
+            "body.group_by",
+            id="a-key-the-formula-does-not-hold-when-nothing-is-kept",
+        ),
+    ],
+)
+def test_a_filter_the_network_refuses_answers_validation_failed_at_the_field(
+    filtered_network: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(filtered_network, {"expression": "Generator.p_nom", **body})
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]
+
+
+@pytest.mark.parametrize(
+    ("body", "location"),
+    [
+        pytest.param({"aggregate": "count"}, "body.aggregate", id="a-count-of-nothing"),
+        pytest.param(
+            {"aggregate": "count", "filter": {**_filter(), "component_type": "Nowhere"}},
+            "body.filter.component_type",
+            id="a-type-the-framework-lacks",
+        ),
+        pytest.param({"filter": _filter()}, "body.expression", id="no-expression-and-no-count"),
+        pytest.param(
+            {"aggregate": "count", "filter": _filter(), "group_by": ["time"]},
+            "body.group_by",
+            id="a-count-by-time",
+        ),
+        pytest.param(
+            {"aggregate": "count", "filter": _filter(), "time": {"offset": 1}},
+            "body.time",
+            id="a-count-in-a-window",
+        ),
+        pytest.param(
+            {"aggregate": "count", "filter": _filter(), "split_by_sign": True},
+            "body.split_by_sign",
+            id="a-count-split-by-sign",
+        ),
+        pytest.param(
+            {
+                "aggregate": "count",
+                "filter": _filter(("carrier", "in", ["coal"])),
+                "group_by": ["not_a_field"],
+            },
+            "body.group_by",
+            id="a-key-the-type-does-not-hold-when-nothing-is-kept",
+        ),
+        pytest.param(
+            {
+                "aggregate": "count",
+                "expression": "Generator.p_nom",
+                "filter": _filter(("carrier", "in", ["coal"])),
+                "group_by": ["not_a_field"],
+            },
+            "body.group_by",
+            id="a-key-the-formula-does-not-hold-when-nothing-is-kept",
+        ),
+        pytest.param(
+            {"aggregate": "count", "filter": _filter(), "over_time": "sum"},
+            "body.over_time",
+            id="a-count-reduced-over-time",
+        ),
+        pytest.param(
+            {"aggregate": "count", "expression": "Generator.p", "time": {"offset": 1}},
+            "body.time",
+            id="a-count-in-a-window-before-the-formula-is-read",
+        ),
+        pytest.param(
+            {"aggregate": "count", "expression": "supply(Generator)", "group_by": ["time"]},
+            "body.group_by",
+            id="a-count-by-time-before-the-formula-is-read",
+        ),
+        pytest.param(
+            {"aggregate": "count", "expression": "sum(Generator.p_nom)"},
+            "body.aggregate",
+            id="a-count-of-a-formula-with-no-components",
+        ),
+        pytest.param(
+            {"aggregate": "count", "expression": 'Generator["g1"].p_nom'},
+            "body.aggregate",
+            id="a-count-of-one-named-component",
+        ),
+    ],
+)
+def test_a_count_the_query_cannot_answer_answers_validation_failed(
+    filtered_network: TestClient, body: dict[str, Any], location: str
+) -> None:
+    # Act
+    response = _query(filtered_network, body)
+
+    # Assert
+    problem = _assert_problem(response, 422, "validation-failed")
+    assert [error["location"] for error in problem["errors"]] == [location]
+
+
+@pytest.mark.parametrize(
+    ("carriers", "values"),
+    [
+        pytest.param(["gas", "wind"], {"g1": 20.0, "g2": 30.0, "g3": 40.0}, id="named-kept"),
+        pytest.param(["wind"], {"g2": 30.0, "g3": 40.0}, id="named-left-out"),
+    ],
+)
+def test_a_filter_leaves_a_reference_to_one_named_component_a_single_value(
+    filtered_network: TestClient, carriers: list[str], values: dict[str, float]
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": 'Generator["g1"].p_nom + Generator.p_nom',
+            "group_by": ["component"],
+            "filter": _filter(("carrier", "in", carriers)),
+        },
+    )
+
+    # Assert
+    (key,) = answer["keys"]
+    (series,) = answer["series"]
+    assert dict(zip(key["values"], series["values"], strict=True)) == values
+
+
+@pytest.mark.parametrize(
+    ("value_filter", "keys", "series"),
+    [
+        pytest.param(
+            _filter(),
+            [{"by": "bus.location", "values": ["FR", "DE"], "total": 2, "has_other": False}],
+            [([], [3.0, 2.0])],
+            id="every-value",
+        ),
+        pytest.param(
+            _filter(("carrier", "in", ["wind"])),
+            [{"by": "bus.location", "values": ["DE", "FR"], "total": 2, "has_other": False}],
+            [([], [1.0, 1.0])],
+            id="under-the-other-rows",
+        ),
+    ],
+)
+def test_a_count_groups_by_a_key_one_step_through_a_reference(
+    filtered_network: TestClient,
+    value_filter: dict[str, Any],
+    keys: list[dict[str, Any]],
+    series: list[tuple[list[int], list[float]]],
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {"aggregate": "count", "group_by": ["bus.location"], "filter": value_filter},
+    )
+
+    # Assert
+    assert answer["keys"] == keys
+    assert _series(answer) == series
+
+
+def test_a_formula_the_language_refuses_is_answered_before_its_filter(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    response = _query(
+        filtered_network,
+        {"expression": "Generator.p_nom +", "filter": _filter(("colour", "in", ["red"]))},
+    )
+
+    # Assert
+    _assert_problem(response, 422, "invalid-derived-values")
+
+
+def test_a_filter_and_a_selection_of_the_formula_both_apply(filtered_network: TestClient) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": 'Generator[carrier in ("wind", "solar")].p_nom',
+            "group_by": ["component"],
+            "filter": _filter(("bus.location", "in", ["FR"])),
+        },
+    )
+
+    # Assert
+    assert sorted(answer["keys"][0]["values"]) == ["g3", "g4"]
+
+
+@pytest.mark.parametrize(
+    ("expression", "carriers"),
+    [
+        pytest.param("Generator.p_nom + Generator.p_nom", ["coal"], id="keeps-nothing"),
+        pytest.param(
+            'Generator[carrier="gas"].p_nom + Generator[carrier in ("gas", "wind")].p_nom',
+            ["wind"],
+            id="removes-the-only-shared-component",
+        ),
+    ],
+)
+def test_a_filtered_formula_that_keeps_nothing_answers_no_rows(
+    filtered_network: TestClient, expression: str, carriers: list[str]
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": expression,
+            "group_by": ["carrier"],
+            "filter": _filter(("carrier", "in", carriers)),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+    assert answer["component_types"] == []
+
+
+def test_a_count_of_a_filtered_formula_that_keeps_nothing_answers_zero(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "aggregate": "count",
+            "expression": "Generator.p_nom + Generator.p_nom",
+            "filter": _filter(("carrier", "in", ["coal"])),
+        },
+    )
+
+    # Assert
+    assert _series(answer) == [([], [0.0])]
+
+
+def test_an_operator_a_number_key_cannot_take_is_refused_at_the_operator(
+    filtered_network: TestClient,
+) -> None:
+    # Arrange
+    query = ValueQuery(
+        aggregate=Aggregate.COUNT,
+        filter=ValueFilter(
+            "Generator", conditions=(FilterCondition("p_nom", FilterOperator.LIKE, ("1*",)),)
+        ),
+    )
+
+    # Act
+    with pytest.raises(InvalidValueQueryError) as refused:
+        Project.get(PROJECT).read_grouped_values(NETWORK, query)
+
+    # Assert
+    assert refused.value.field == "filter.conditions.0.operator"
+
+
+def test_a_count_of_a_formula_counts_only_the_components_that_hold_a_value(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {"aggregate": "count", "expression": "where(Generator.p_nom > 15, Generator.p_nom)"},
+    )
+
+    # Assert
+    assert _series(answer) == [([], [3.0])]
+
+
+def test_a_number_held_as_a_constant_is_compared_as_its_value(client: TestClient) -> None:
+    # Arrange
+    network = Network(name=NETWORK, framework="pypsa")
+    network.add_component("Bus", "b1")
+    network.add_component("Generator", "constant", bus="b1")
+    network.add_component("Generator", "static", bus="b1", p_nom=50.0)
+    held = network.find_component("Generator", "constant")
+    assert held is not None
+    held.set_parameter(
+        Parameter(attribute="p_nom", value_kind=ValueKind.CONSTANT, values=(1000.0,))
+    )
+    Project.create(PROJECT).save_network(network, title="inputs")
+
+    # Act
+    answer = _answer(
+        client,
+        {
+            "expression": "Generator.p_nom",
+            "group_by": ["component"],
+            "filter": _filter(("p_nom", ">", ["100"])),
+        },
+    )
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["constant"]
+
+
+def test_a_number_s_text_default_reads_as_no_value_in_a_formula(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network, {"expression": "Generator.p_nom_max", "group_by": ["component"]}
+    )
+
+    # Assert
+    assert _series(answer) == [([], [None] * 5)]
+
+
+def test_a_count_of_a_formula_that_reads_results_names_their_run(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"aggregate": "count", "expression": "supply(Generator)"})
+
+    # Assert
+    assert answer["results_run_id"] == solved
+
+
+def test_a_key_is_not_checked_against_a_reference_to_one_named_component(
+    filtered_network: TestClient,
+) -> None:
+    # Act
+    answer = _answer(
+        filtered_network,
+        {
+            "expression": 'Generator.p_nom * Bus["b1"].v_nom',
+            "group_by": ["p_nom_extendable"],
+            "filter": _filter(("carrier", "in", ["coal"])),
+        },
+    )
+
+    # Assert
+    assert answer["series"] == []
+
+
+def test_a_plain_measure_grouped_through_a_reference_reads_the_target_s_values(
+    client: TestClient, solved: str
+) -> None:
+    # Act
+    answer = _answer(client, {"expression": "supply(Generator)", "group_by": ["bus.carrier"]})
+
+    # Assert
+    (key,) = answer["keys"]
+    assert key["values"] == ["AC"]

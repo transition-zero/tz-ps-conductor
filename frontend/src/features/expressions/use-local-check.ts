@@ -7,6 +7,7 @@ import {
 import {
 	checkConstraint,
 	type FindAttribute,
+	type FindMeasure,
 } from "@tz-ps-conductor/sdk/expressions/check";
 import { namedReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
@@ -14,10 +15,13 @@ import type {
 	ConstraintCheckProblem,
 	ConstraintQuantity,
 	FieldDescription,
+	FrameworkMeasures,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkConstraintVocabularyQueryOptions,
+	getGetFrameworkMeasuresQueryOptions,
+	getGetFrameworkQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import { useMemo, useState } from "react";
@@ -25,7 +29,10 @@ import { componentTypeQueryOptions } from "@/features/components/utils";
 import { fieldOfFilterKey, wordsOf } from "@/features/expressions/utils";
 
 // The framework's name as the server writes it in a refusal.
-const FRAMEWORKS: Record<string, string> = { pypsa: "PyPSA" };
+const FRAMEWORKS: Record<string, string> = {
+	pypsa: "PyPSA",
+	calliope: "Calliope",
+};
 
 interface Facts {
 	find: FindAttribute;
@@ -59,6 +66,19 @@ export function useLocalCheck({
 		...getGetFrameworkConstraintVocabularyQueryOptions(framework),
 		enabled: !blank,
 	}).data?.quantities;
+	const measuresRead = useQuery({
+		...getGetFrameworkMeasuresQueryOptions(framework),
+		enabled: !blank,
+	});
+	// A failed read leaves the measures to the server's check.
+	const measures =
+		measuresRead.data ?? (measuresRead.isError ? NO_MEASURES : undefined);
+	const frameworkRead = useQuery({
+		...getGetFrameworkQueryOptions(framework),
+		enabled: !blank,
+	});
+	const declaredName = frameworkRead.data?.name;
+	const nameFailed = frameworkRead.isError;
 	const named = useMemo(() => namedReferences(expression), [expression]);
 	const [asked, setAsked] = useState<readonly string[]>([]);
 	const tokenOf = (type: string) =>
@@ -161,9 +181,28 @@ export function useLocalCheck({
 		if (unknown.length > 0) {
 			return { problems: unknown, wanted: facts.wanted };
 		}
-		const result = checkConstraint(expression, facts.find);
+		const shownName =
+			declaredName ?? (nameFailed ? (label ?? framework) : undefined);
+		// The checker asks only of a call the language does not name, and refuses one
+		// the framework does not declare by the framework's name.
+		let callsUnsure = false;
+		const find = measures === undefined ? undefined : measureFinder(measures);
+		const result = checkConstraint(
+			expression,
+			facts.find,
+			(name) => {
+				const found = find?.(name);
+				callsUnsure ||=
+					find === undefined ||
+					(found === undefined && shownName === undefined);
+				return found;
+			},
+			shownName ?? framework,
+		);
 		const refusal =
-			"refusal" in result && !facts.isUnsure() ? result.refusal : undefined;
+			"refusal" in result && !facts.isUnsure() && !callsUnsure
+				? result.refusal
+				: undefined;
 		return {
 			problems:
 				refusal === undefined
@@ -174,6 +213,9 @@ export function useLocalCheck({
 	}, [
 		blank,
 		vocabulary,
+		measures,
+		declaredName,
+		nameFailed,
 		types,
 		asked,
 		described,
@@ -196,6 +238,25 @@ export function useLocalCheck({
 		setAsked([...asked, ...wanted]);
 	}
 	return checked.problems;
+}
+
+const NO_MEASURES: FrameworkMeasures = { measures: [], built_ins: [] };
+
+function measureFinder({
+	measures,
+	built_ins,
+}: FrameworkMeasures): FindMeasure {
+	return (name) => {
+		const found = [...measures, ...built_ins].find(
+			(measure) => measure.name === name,
+		);
+		return (
+			found && {
+				overTime: found.dimensions.includes("time"),
+				componentTypes: found.component_types ?? undefined,
+			}
+		);
+	};
 }
 
 function descriptionsOf(

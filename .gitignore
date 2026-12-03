@@ -297,10 +297,14 @@ terraform.rc
 
 # Claude Code worktrees (created by EnterWorktree)
 .claude/worktrees/
+# One person's own Claude Code settings
+.claude/settings.local.json
 
 ## Frontend
 node_modules
 /frontend/a11y-report/
+# `tsc --noEmit` writes it beside the config it reads.
+*.tsbuildinfo
 dist-ssr
 *.local
 .nitro

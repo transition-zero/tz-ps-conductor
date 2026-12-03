@@ -106,10 +106,10 @@ def _(lifecycle_context: LifecycleContext, group: str, names: str) -> None:
     assert [held["name"] for held in body[_member(group)]] == _split(names), body
 
 
-@then("the framework publishes no measures and no built-ins")
+@then("the framework publishes no measures")
 def _(lifecycle_context: LifecycleContext) -> None:
     body = _body(lifecycle_context)
-    assert body == {"measures": [], "built_ins": []}, body
+    assert body["measures"] == [], body
 
 
 def _member(group: str) -> str:

@@ -19,6 +19,7 @@ dependencies = [
     "tz-ps-models",
     "tz-ps-ports",
     "tz-ps-duckdb-filesystem",
+    "tz-ps-expression-sql",
 ]
 
 [project.optional-dependencies]
@@ -54,6 +55,7 @@ packages = ["src/tz_ps_datawarehouse"]
 tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
+tz-ps-expression-sql = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

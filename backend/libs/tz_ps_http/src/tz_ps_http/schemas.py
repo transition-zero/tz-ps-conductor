@@ -19,7 +19,6 @@ from pydantic import (
 )
 from pydantic.json_schema import SkipJsonSchema
 from pydantic_core import InitErrorDetails, PydanticCustomError
-from tz_ps_expressions import find_measure
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
@@ -30,6 +29,7 @@ from tz_ps_models import (
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
+    FilterMatch,
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
@@ -1581,16 +1581,44 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
+class FilterConditionOperator(StrEnum):
+    IN = "in"
+    NOT_IN = "not in"
+    GREATER = ">"
+    GREATER_EQUAL = ">="
+    LESS = "<"
+    LESS_EQUAL = "<="
+    EQUAL = "="
+    NOT_EQUAL = "!="
+
+
+class FilterCondition(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    key: Annotated[str, Field(min_length=1)]
+    operator: FilterConditionOperator
+    values: list[str | None]
+
+
+class ValueFilter(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    component_type: Annotated[str, Field(min_length=1)]
+    match: FilterMatch = FilterMatch.ALL
+    conditions: list[FilterCondition] = []
+
+
 class ValueQuery(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    expression: Annotated[str, Field(min_length=1)]
+    expression: Annotated[str, Field(min_length=1)] = ""
     group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
     aggregate: Aggregate = Aggregate.SUM
     over_time: OverTime | None = None
     time: TimeWindow | None = None
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
+    filter: ValueFilter | None = None
 
 
 class ReducedTime(BaseModel):
@@ -1659,14 +1687,6 @@ class MeasureQuery(BaseModel):
     group_by: list[str] = [COMPONENT_TYPE_KEY, COMPONENT_KEY]
     filters: dict[str, list[str]] = {}
     over_time: bool = False
-
-    @field_validator("measures")
-    @classmethod
-    def _validate_declared_measures(cls, measures: list[str]) -> list[str]:
-        unknown = [name for name in measures if find_measure(name) is None]
-        if unknown:
-            raise ValueError(f"no measure is called {', '.join(map(repr, unknown))}")
-        return measures
 
 
 class MeasureRow(BaseModel):
