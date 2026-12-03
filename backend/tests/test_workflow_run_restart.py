@@ -19,8 +19,17 @@ from typing import Any, Final
 import httpx
 import pytest
 import tz_ps_pypsa
+from tz_ps_datawarehouse import StorageConfig, build_workflow_run_store
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_testing.workflow_runs import build_raise_gas_workflow
+from tz_ps_testing.workflow_runs import (
+    PROVING_BASE_MW,
+    PROVING_FIRST_GAS_MW,
+    PROVING_GAS_PRICE,
+    PROVING_HOURS,
+    PROVING_PEAK_HOUR,
+    PROVING_PEAK_MW,
+    build_raise_gas_workflow,
+)
 
 from tests.acceptance.support.server import (
     ConductorServer,
@@ -36,10 +45,6 @@ _PROJECT: Final = "Demo"
 _NETWORK: Final = "short-of-supply"
 
 _WORKFLOW: Final = "raise-gas"
-
-_HOURS: Final = 24
-
-_PEAK_HOUR: Final = 18
 
 _PASS_THAT_IS_STOPPED: Final = 3
 
@@ -70,7 +75,7 @@ def _create_the_proving_network(client: httpx.Client) -> None:
     raises it over several passes."""
     _post(client, "/projects", {"name": _PROJECT})
     networks = f"/projects/{_PROJECT}/networks"
-    timesteps = [f"2030-01-01T{hour:02d}:00" for hour in range(_HOURS)]
+    timesteps = [f"2030-01-01T{hour:02d}:00" for hour in range(PROVING_HOURS)]
     _post(
         client,
         networks,
@@ -87,15 +92,16 @@ def _create_the_proving_network(client: httpx.Client) -> None:
             "component_type": "Generator",
             "name": "gas",
             "bus": "bus",
-            "p_nom": 30.0,
-            "marginal_cost": 50.0,
+            "p_nom": PROVING_FIRST_GAS_MW,
+            "marginal_cost": PROVING_GAS_PRICE,
         },
     )
 
 
 def _patch_the_load_series(client: httpx.Client, networks: str) -> None:
     """A component body carries no series; a series travels in the network's series PATCH."""
-    load = [60.0 + 40.0 * (hour == _PEAK_HOUR) for hour in range(_HOURS)]
+    peak = PROVING_PEAK_MW - PROVING_BASE_MW
+    load = [PROVING_BASE_MW + peak * (hour == PROVING_PEAK_HOUR) for hour in range(PROVING_HOURS)]
     answered = client.patch(
         f"{networks}/{_NETWORK}/series", json={"loads": {"p_set": {"demand": load}}}
     )
@@ -165,6 +171,11 @@ def test_a_restart_during_pass_3_continues_at_pass_3_and_repeats_no_earlier_pass
         # Every assertion then passes on a run that no restart ever touched.
         assert before[_build_solve_key(_PASS_THAT_IS_STOPPED)]["status"] == "running", before
         assert _read_status(client, run_id) == "running"
+
+    # The first server is gone, so this state cannot change. A run that ended in it would
+    # make every assertion below pass with no restart behind them.
+    stopped = build_workflow_run_store(StorageConfig.model_validate(dict(storage))).get(run_id)
+    assert not stopped.status.is_terminal, stopped.status
 
     # Act: the server stopped cleanly above, and a second one starts on the same storage.
     with start_server(storage) as second, _build_client(second) as client:

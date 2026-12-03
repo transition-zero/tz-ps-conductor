@@ -19,6 +19,7 @@ from tz_ps_models import (
     WorkflowRunStatus,
 )
 from tz_ps_testing.workflow_runs import (
+    PROVING_FIRST_GAS_MW,
     PROVING_GAS_PRICE,
     get_finished_run,
     save_proving_network,
@@ -43,7 +44,6 @@ from tz_ps_conductor.project import Project
 
 _PROJECT: Final = "Demo"
 _NETWORK: Final = "short-of-supply"
-_FIRST_GAS_MW: Final = 30.0
 _STEP_MW: Final = 20.0
 _GAS: Final = ComponentKey(component_type="Generator", name="gas")
 _LOG_LINES: Final = 1000
@@ -185,7 +185,7 @@ def _list_pass_numbers(first: int, last: int) -> list[int]:
 
 
 def _calculate_gas_mw_of_pass(pass_number: int) -> float:
-    return _FIRST_GAS_MW + _STEP_MW * (pass_number - 1)
+    return PROVING_FIRST_GAS_MW + _STEP_MW * (pass_number - 1)
 
 
 def _build_gas_and_status(network: Network) -> tuple[object, NetworkStatus]:

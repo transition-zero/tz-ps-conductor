@@ -299,11 +299,15 @@ def get_warehouse() -> Warehouse:
 
 
 def stop_persistence() -> None:
-    global _persistence
+    global _persistence, _workflow_engine, _workflow_engine_discovered
     with _lock:
         if _persistence is not None:
             _persistence.stop()
         _persistence = None
+        # The engine holds the workflow run store this persistence built, so a kept engine
+        # would read through a store that has stopped.
+        _workflow_engine = None
+        _workflow_engine_discovered = False
 
 
 def start_root_lock() -> None:
