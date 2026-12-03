@@ -121,13 +121,14 @@ already-exists, conflict and refused-change errors. A file the server cannot rea
 refusal that names it. The SDK reports any other exception as a crash, with a generic
 message, so an internal bug never reads as a refusal.
 
-- `list_projects` lists every project: name, description, when it was created, and how
-  many networks it holds. It does not embed the networks.
-- `list_networks` lists each project's networks, with no values. `project` and
-  `network` keep only the names that hold the text.
-- `get_network` reads one network's facts, the same facts as one entry of
-  `list_networks` plus the project name, and no values. `project` and `network` are
-  exact names. `version_id` omitted reads the current version.
+- `list_projects` lists one page of projects: name, description, when it was created,
+  and how many networks it holds. It does not embed the networks.
+- `list_networks` lists one page of networks, by project then name, with no values. Each
+  row holds its project, so a project with no network shows only in `list_projects`.
+  `project` and `network` keep only the names that hold the text.
+- `get_network` reads one network's facts, the same facts as one row of `list_networks`,
+  and no values. `project` and `network` are exact names. `version_id` omitted reads the
+  current version.
 
 #1425 adds the tools that build a network. Each calls `Project` in this process, and a
 refusal writes nothing. Each version a tool saves over HTTP is described by its request
@@ -202,9 +203,12 @@ its history. Each edit batch is one version, and one that changes nothing writes
   type does not declare. Its edits go through the same sequence; a copy that writes a
   series hands them to `write_series` with `build_components_change_from_edits`.
 - `list_versions`, `compare_versions` and `restore_version` read and restore the history.
-  `list_versions` names the version a copied network's first version came from.
-  `compare_versions` answers names and changed fields, not the whole bodies the HTTP
-  comparison answers.
+  `list_versions` lists one page of versions, newest first, and names the version a
+  copied network's first version came from. `compare_versions` answers names and changed
+  fields, not the whole bodies the HTTP comparison answers: one page of `changes`, each a
+  component, a series or a constraint in its group, and `counts`, which holds how many
+  members each change of each group holds, whatever the page. `group` keeps the changes
+  of one group: a component type, `series` or `custom_constraints`.
 
 Every tool that changes a network requires `expected_version_id`, `add_components`,
 `write_series` and `set_timesteps` included, so a client always reads a network before it
@@ -248,7 +252,9 @@ so one fits the smallest tool-output limit of the clients measured so far (Claud
 25,000 tokens by default). A capped tool sends its text block as compact JSON, not the
 SDK's indented form, so the cap measures the text a client receives. A page that would
 be larger comes back with fewer whole rows, and every page answers `next_offset`, which
-is null on the last one.
+is null on the last one. A listing of projects, networks, versions or changes takes a
+`limit` of 50 by default and 200 at most, as an HTTP listing does, and its `total` counts
+every row.
 
 ### Where the UI shows a type
 
@@ -366,6 +372,11 @@ left is never read under.
   component's series is small, so this was left.
 - A comparison of series values. `compare_versions` lists a series added, removed or of
   another length, but not one whose values alone changed.
+- The derived values and the snapshot weightings in `compare_versions`, which
+  `Project.compare_versions` compares.
+- A `list_networks` that reads only its page. It reads every network's record before it
+  takes one page, because the warehouse's paged `list_summaries` holds no description and
+  filters on the network name only.
 - A warning for a `keep` of `slice_timesteps` that leaves gaps, in the tool and in
   `POST …/timesteps:slice` alike: storage and ramp limits then link timesteps that are
   not next to each other.
