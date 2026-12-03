@@ -8,7 +8,7 @@ from collections.abc import Iterator
 import pytest
 import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
-from tz_ps_models import NetworkRef, StepStatus, WorkflowRunStatus
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, WorkflowRunStatus
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
@@ -101,3 +101,10 @@ def test_a_cancel_during_a_solve_stops_the_solve_and_runs_no_later_step(
     with pytest.raises(StepOutputNotRecordedError):
         run.get_step_output("solve")
     assert len(Project.get("Demo").list_versions("enough-supply")) == 1
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/input") == []
+    assert _list_keys_under(f"workflow-run/{run.run_id}/solve/output") == []
+
+
+def _list_keys_under(prefix: str) -> list[str]:
+    object_store = dependencies.get_object_store()
+    return [str(key) for key in object_store.iterate_keys_under(ObjectKey(prefix))]

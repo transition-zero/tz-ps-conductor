@@ -282,11 +282,23 @@ async def _run_solve(
     except IdempotencyConflictError:
         # A process from before a solve's target named run values submitted this step's run.
         run = await asyncio.to_thread(submit, target=handovers.target_without_run_values)
-    await _solve_unless_cancelled(run, current)
+    try:
+        await _solve_unless_cancelled(run, current)
+    except RunCancelledError:
+        await _discard_the_cancelled_solve(handovers, current)
+        raise
     outcome = run.find_outcome()
     # Awaiting a run returns once it has an outcome.
     assert outcome is not None
     return run.run_id, outcome
+
+
+async def _discard_the_cancelled_solve(handovers: SolveHandovers, current: CurrentStep) -> None:
+    """The step raises before the discards that follow a solve, and nothing deletes a
+    handover the step owns: the runner's own cancel frees the objects under ``handover/``
+    alone."""
+    for keys in (handovers.input, handovers.target):
+        await asyncio.to_thread(discard_solve_handover, keys, current.object_store)
 
 
 @step(
