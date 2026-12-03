@@ -19,7 +19,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { HttpResponse } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { useNewNetwork } from "@/features/networks/use-new-network";
 import {
 	act,
@@ -229,6 +236,7 @@ test("a created network's page opens while the read of that network is still in 
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	onTestFinished(() => release());
 	server.use(
 		getCreateNetworkMockHandler(async ({ params, request }) => {
 			const data = (await request.json()) as NetworkCreate;

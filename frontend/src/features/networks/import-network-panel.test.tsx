@@ -27,7 +27,14 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getListRunsMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { delay, HttpResponse, http } from "msw";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import { useImportQueue } from "@/features/networks/use-import-queue";
 import {
 	readStoredImports,
@@ -347,6 +354,7 @@ test("an imported network's page opens while the read of that network is still i
 	const held = new Promise<void>((resolve) => {
 		release = resolve;
 	});
+	onTestFinished(() => release());
 	server.use(
 		getGetNetworkMockHandler(async ({ params }) => {
 			const name = String(params.name);
@@ -354,13 +362,20 @@ test("an imported network's page opens while the read of that network is still i
 			return getGetNetworkResponseMock({
 				project: String(params.project),
 				name,
+				description: "Saved since the import",
 			});
 		}),
 	);
 	const { router } = await startImport();
 
 	// Act
-	current = succeeded();
+	current = succeeded(undefined, {
+		network: getGetNetworkResponseMock({
+			project: "vn",
+			name: "scigrid-de 2",
+			description: "As the import wrote it",
+		}),
+	});
 	await poll();
 
 	// Assert
@@ -368,7 +383,9 @@ test("an imported network's page opens while the read of that network is still i
 		await screen.findByRole("heading", { level: 1, name: "scigrid-de 2" }),
 	).toBeVisible();
 	expect(pathOf(router)).toBe("/projects/vn/networks/scigrid-de 2");
+	expect(screen.getByText("As the import wrote it")).toBeVisible();
 	release();
+	expect(await screen.findByText("Saved since the import")).toBeVisible();
 });
 
 test("a finished import forgets what was cached under its name", async () => {

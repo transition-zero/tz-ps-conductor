@@ -7,6 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/imports/imports.msw";
 import type { NetworkImport } from "@tz-ps-conductor/sdk/generated/model/networkImport";
 import {
+	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 	getListAllNetworksMockHandler,
 	getListNetworksMockHandler,
@@ -363,12 +364,9 @@ test("Open in the tray shows Page not found when the network is gone", async () 
 		toFake: ["setInterval", "clearInterval"],
 	});
 	server.use(
-		http.get("*/projects/:project/networks/:name", () =>
-			HttpResponse.json(
-				{ type: "about:blank", title: "Not Found", status: 404 },
-				{ status: 404 },
-			),
-		),
+		getGetNetworkMockHandler(() => {
+			throw problem(404, "network-not-found", "No such network.");
+		}),
 	);
 	await showTray(anImport());
 	// The import holds the network it wrote, and the tray can open it long after a delete.

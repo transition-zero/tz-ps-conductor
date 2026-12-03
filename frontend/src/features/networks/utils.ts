@@ -37,17 +37,20 @@ export function forgetCachedNetwork(
 	);
 }
 
+// Stamps the seed as old as a read can be, so every page reads the network again.
+const ALREADY_STALE = 0;
+
 /**
- * It must follow `forgetCachedNetwork`, which drops a seed written before it. The seed
- * is already stale, so a route's `staleTime: "static"` read takes it and waits on
- * nothing, while the page reads the network again behind what it draws. An import
- * carries the version it wrote, which a save in another tab leaves behind.
+ * Answers the read the page that opens next makes, so that page waits on nothing.
+ * `forgetCachedNetwork` drops this seed, so call that first. The seed is stale, so the
+ * page reads the network again behind what it draws: an import carries the version it
+ * wrote, which a save in another tab leaves behind.
  */
 export function seedCachedNetwork(queryClient: QueryClient, network: Network) {
 	queryClient.setQueryData(
 		getGetNetworkQueryKey(network.project, network.name),
 		network,
-		{ updatedAt: 0 },
+		{ updatedAt: ALREADY_STALE },
 	);
 }
 
