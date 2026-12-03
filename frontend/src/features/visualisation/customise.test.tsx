@@ -1,10 +1,6 @@
 import { getGetCapabilitiesMockHandler } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities.msw";
 import { getListComponentsMockHandler } from "@tz-ps-conductor/sdk/generated/components/components.msw";
-import { getListNetworkDashboardsQueryKey } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
 import type {
-	Card,
-	DashboardPage,
-	DashboardWrite,
 	FieldDescription,
 	GroupedValues,
 	Network,
@@ -24,6 +20,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
+import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import axe from "axe-core";
 import { HttpResponse } from "msw";
 import {
@@ -41,6 +38,8 @@ import {
 	GROUPS_KEPT,
 	SAVE_PAUSE,
 } from "@/features/visualisation/constants";
+import type { DashboardList } from "@/features/visualisation/dashboards";
+import type { Card, Dashboard } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import {
 	ALL_ON_ONE,
@@ -328,7 +327,7 @@ function withChanged(id: string, change: Partial<ChartSettings>) {
 
 const puts = () =>
 	dashboards.state.requests.flatMap(({ method, body }) =>
-		method === "PUT" ? [body as DashboardWrite] : [],
+		method === "PUT" ? [body as Pick<Dashboard, "name" | "cards">] : [],
 	);
 
 async function expectSaved(expected: object) {
@@ -3481,8 +3480,8 @@ test("the number box saves 300 ms after the last key, though its card redraws me
 	fireEvent.change(box, { target: { value: "250" } });
 	await act(() => vi.advanceTimersByTime(200));
 	act(() =>
-		queryClient.setQueryData<DashboardPage>(
-			getListNetworkDashboardsQueryKey("gb", "zonal"),
+		queryClient.setQueryData<DashboardList>(
+			getListNetworkViewsQueryKey("gb", "zonal"),
 			(page) =>
 				page && {
 					items: page.items.map((each) => ({
@@ -4070,7 +4069,7 @@ test("a change made on an earlier version keeps the filter another tab saved sin
 	}));
 	await act(() =>
 		queryClient.invalidateQueries({
-			queryKey: getListNetworkDashboardsQueryKey("gb", "zonal"),
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
 		}),
 	);
 

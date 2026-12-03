@@ -1,24 +1,27 @@
+import type {
+	View,
+	ViewPreset,
+	ViewWrite,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { getListFrameworkViewPresetsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import {
-	getCreateNetworkDashboardMockHandler,
-	getDeleteNetworkDashboardMockHandler,
-	getGetNetworkDashboardMockHandler,
-	getListNetworkDashboardsMockHandler,
-	getReorderNetworkDashboardsMockHandler,
-	getRestoreDefaultNetworkDashboardMockHandler,
-	getWriteNetworkDashboardMockHandler,
-} from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
+	getCreateNetworkViewMockHandler,
+	getDeleteNetworkViewMockHandler,
+	getGetNetworkViewMockHandler,
+	getListNetworkViewsMockHandler,
+	getReorderNetworkViewsMockHandler,
+	getWriteNetworkViewMockHandler,
+} from "@tz-ps-conductor/sdk/generated/views/views.msw";
+import { HttpResponse } from "msw";
 import type {
 	Card,
-	CardPreset,
+	CardContent,
 	ChartCard,
-	ChartCardContent,
 	Dashboard,
-	DashboardWrite,
 	Formula,
 	MetricCard,
-} from "@tz-ps-conductor/sdk/generated/model";
-import { getListFrameworkCardPresetsMockHandler } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
-import { HttpResponse } from "msw";
+} from "@/features/visualisation/model";
+import { readView, writeView } from "@/features/visualisation/views";
 
 const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
@@ -43,10 +46,10 @@ function preset(
 	component_type: string,
 	value: Formula,
 	x: string,
-	type: ChartCardContent["type"],
+	type: ChartCard["type"],
 	result: boolean,
-	rest: Partial<ChartCardContent> = {},
-): CardPreset {
+	rest: Partial<ChartCard> = {},
+): ChartPreset {
 	return {
 		id,
 		title,
@@ -71,8 +74,14 @@ function preset(
 	};
 }
 
-/** The PyPSA presets as the backend declares them. */
-export const PRESETS: readonly CardPreset[] = [
+interface ChartPreset {
+	id: string;
+	title: string;
+	card: Extract<CardContent, { kind: "chart" }>;
+}
+
+/** The PyPSA charts as a preset adds them, with the size and type each was drawn at. */
+export const CHART_PRESETS: readonly ChartPreset[] = [
 	preset(
 		"dispatch",
 		"Dispatch over time by carrier",
@@ -268,13 +277,99 @@ export const PRESETS: readonly CardPreset[] = [
 	),
 ];
 
+/** The PyPSA metrics as a preset adds them. */
+export const METRIC_PRESETS: readonly {
+	id: string;
+	title: string;
+	card: Extract<CardContent, { kind: "metric" }>;
+}[] = [
+	[
+		"co2",
+		"CO₂",
+		"Generator",
+		`sum(${EMISSIONS})`,
+		"calculated:total-emissions",
+		"t",
+	],
+	[
+		"total-curtailment",
+		"Total curtailment",
+		"Generator",
+		"sum(curtailment(Generator))",
+		"calculated:total-curtailment",
+		"MWh",
+	],
+	[
+		"peak-line-loading",
+		"Peak line loading",
+		"Line",
+		"100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+		"calculated:peak-line-loading",
+		"%",
+	],
+].map(
+	([
+		id = "",
+		title = "",
+		component_type = "",
+		expression = "",
+		formula = "",
+		unit = "",
+	]) => ({
+		id,
+		title,
+		card: {
+			kind: "metric",
+			cols: 3,
+			rows: 2,
+			label: title,
+			source: {
+				kind: "formula",
+				component_type,
+				value: { id: formula, name: title, expression, unit },
+				aggregate: "sum",
+				filter: null,
+			},
+			trend: false,
+		},
+	}),
+);
+
+/** The PyPSA presets as the backend declares them. */
+export const PRESETS: readonly ViewPreset[] = [
+	...CHART_PRESETS.map(({ id, title, card }) => ({
+		id,
+		title,
+		query: {
+			component_type: card.component_type,
+			expression: card.value?.expression ?? "",
+			group_by: [card.x, card.colour].filter(
+				(key): key is string => key !== null,
+			),
+			aggregate: card.aggregate,
+		},
+	})),
+	...METRIC_PRESETS.map(({ id, title, card }) => ({
+		id,
+		title,
+		query: {
+			component_type:
+				card.source.kind === "formula" ? card.source.component_type : null,
+			expression:
+				card.source.kind === "formula" ? card.source.value.expression : "",
+			group_by: [],
+			aggregate: "sum" as const,
+		},
+	})),
+];
+
 /** A chart card made from a preset, as the default dashboard holds it. */
 export function presetCard(
 	id: string,
 	change: Partial<ChartCard> = {},
 ): ChartCard {
-	const found = PRESETS.find((each) => each.id === id);
-	if (found?.card.kind !== "chart") throw new Error(`no chart preset ${id}`);
+	const found = CHART_PRESETS.find((each) => each.id === id);
+	if (!found) throw new Error(`no chart preset ${id}`);
 	return { ...found.card, id, ...change };
 }
 
@@ -288,7 +383,7 @@ export const OBJECTIVE_CARD: MetricCard = {
 	trend: false,
 };
 
-export const DEFAULT_CARDS: readonly Card[] = PRESETS.map(({ id }) =>
+export const DEFAULT_CARDS: readonly Card[] = CHART_PRESETS.map(({ id }) =>
 	presetCard(id),
 );
 
@@ -309,12 +404,18 @@ export const ALL_ON_ONE = [
 
 /** The two dashboards a PyPSA network starts with. */
 export const DEFAULT_DASHBOARDS = [
-	{ id: "default", name: "Overview", cards: [...INPUT_CARDS] },
+	{
+		id: "default",
+		name: "Overview",
+		cards: [...INPUT_CARDS],
+		layout: "default",
+	},
 	{
 		id: "results",
 		name: "Results",
 		cards: [...RESULT_CARDS],
 		needs_results: true,
+		layout: "results",
 	},
 ];
 
@@ -328,18 +429,38 @@ function problem(status: number, slug: string, detail: string) {
 export interface DashboardRequest {
 	method: string;
 	dashboard?: string;
+	/** A view's name and cards as the dashboards read them, or the body as sent. */
 	body?: unknown;
 	ifMatch: string | null;
 }
 
+type Stored = Pick<Dashboard, "id" | "name" | "cards"> &
+	Partial<Pick<Dashboard, "needs_results" | "layout">>;
+
+const viewOf = (dashboard: Dashboard): View => ({
+	id: dashboard.id,
+	revision: dashboard.revision,
+	...writeView(dashboard),
+});
+
+/** What a view body asks for, as the tests compare it: its layout only where it has one. */
+const askedFor = (body: ViewWrite) => {
+	const { name, needs_results, layout, cards } = readView({
+		id: "",
+		revision: "",
+		...body,
+	});
+	return { name, cards, needs_results, ...(layout !== null && { layout }) };
+};
+
 /**
- * A network's dashboards as the server keeps them: the framework's default until
- * `items` is given, revisions that move on each write, and the refusals the contract
+ * A network's views as the server keeps them, read and written as dashboards: the
+ * two a PyPSA network starts with until `items` is given, an empty list for a network
+ * that has saved none, revisions that move on each write, and the refusals the contract
  * names. `requests` holds each write as it arrived.
  */
 export function dashboardsServer(
-	items: readonly (Pick<Dashboard, "id" | "name" | "cards"> &
-		Partial<Pick<Dashboard, "needs_results">>)[] = DEFAULT_DASHBOARDS,
+	items: readonly Stored[] = DEFAULT_DASHBOARDS,
 ) {
 	let revision = 0;
 	let made = 0;
@@ -348,8 +469,8 @@ export function dashboardsServer(
 		dashboards: items.map(
 			(each): Dashboard => ({
 				needs_results: false,
+				layout: null,
 				...each,
-				is_default: each.id === "default" || each.id === "results",
 				revision: stamp(),
 			}),
 		),
@@ -357,7 +478,7 @@ export function dashboardsServer(
 	};
 	const find = (id: string) => {
 		const found = state.dashboards.find((each) => each.id === id);
-		if (!found) throw problem(404, "dashboard-not-found", "No such dashboard.");
+		if (!found) throw problem(404, "view-not-found", "No such view.");
 		return found;
 	};
 	const guard = (request: Request, held: Dashboard) => {
@@ -366,7 +487,7 @@ export function dashboardsServer(
 			throw problem(
 				412,
 				"precondition-failed",
-				"The dashboard changed since it was read.",
+				"The view changed since it was read.",
 			);
 	};
 	const unique = (name: string, but?: string) => {
@@ -377,105 +498,84 @@ export function dashboardsServer(
 					each.name.toLowerCase() === name.trim().toLowerCase(),
 			)
 		)
-			throw problem(
-				409,
-				"dashboard-exists",
-				"Another dashboard has this name.",
-			);
+			throw problem(409, "view-exists", "Another view has this name.");
 	};
 	const note = async (request: Request, dashboard?: string) => {
 		const text = await request.clone().text();
+		const body = text === "" ? undefined : JSON.parse(text);
 		state.requests.push({
 			method: request.method,
 			dashboard,
-			body: text === "" ? undefined : JSON.parse(text),
+			body: body?.panels ? askedFor(body) : body,
 			ifMatch: request.headers.get("if-match"),
 		});
 	};
 	const handlers = [
-		getListFrameworkCardPresetsMockHandler(({ params }) => ({
+		getListFrameworkViewPresetsMockHandler(({ params }) => ({
 			items:
 				String(params.framework).toLowerCase() === "pypsa" ? [...PRESETS] : [],
 		})),
-		getListNetworkDashboardsMockHandler(() => ({ items: state.dashboards })),
-		getGetNetworkDashboardMockHandler(({ params }) =>
-			find(String(params.dashboard)),
+		getListNetworkViewsMockHandler(() => ({
+			items: state.dashboards.map(viewOf),
+			total: state.dashboards.length,
+		})),
+		getGetNetworkViewMockHandler(({ params }) =>
+			viewOf(find(String(params.view))),
 		),
-		getCreateNetworkDashboardMockHandler(async ({ request }) => {
+		getCreateNetworkViewMockHandler(async ({ request }) => {
 			await note(request);
-			const body = (await request.json()) as DashboardWrite;
+			const body = (await request.json()) as ViewWrite;
 			if (state.dashboards.length >= 12)
-				throw problem(422, "too-many-dashboards", "A network holds 12.");
+				throw problem(422, "too-many-views", "A network holds 12.");
 			unique(body.name);
-			const created: Dashboard = {
+			const created = readView({
+				...body,
 				id: `d${++made}`,
 				name: body.name.trim(),
-				cards: body.cards,
-				is_default: false,
-				needs_results: body.needs_results ?? false,
 				revision: stamp(),
-			};
+			});
 			state.dashboards = [...state.dashboards, created];
-			return created;
+			return viewOf(created);
 		}),
-		getWriteNetworkDashboardMockHandler(async ({ request, params }) => {
-			const id = String(params.dashboard);
+		getWriteNetworkViewMockHandler(async ({ request, params }) => {
+			const id = String(params.view);
 			await note(request, id);
-			const held = find(id);
-			guard(request, held);
-			const body = (await request.json()) as DashboardWrite;
+			guard(request, find(id));
+			const body = (await request.json()) as ViewWrite;
 			unique(body.name, id);
-			const written: Dashboard = {
-				...held,
+			const written = readView({
+				...body,
+				id,
 				name: body.name.trim(),
-				cards: body.cards,
-				needs_results: body.needs_results ?? held.needs_results,
-				is_default:
-					held.is_default &&
-					JSON.stringify(held.cards) === JSON.stringify(body.cards),
 				revision: stamp(),
-			};
+			});
 			state.dashboards = state.dashboards.map((each) =>
 				each.id === id ? written : each,
 			);
-			return written;
+			return viewOf(written);
 		}),
-		getDeleteNetworkDashboardMockHandler(async ({ request, params }) => {
-			const id = String(params.dashboard);
+		getDeleteNetworkViewMockHandler(async ({ request, params }) => {
+			const id = String(params.view);
 			await note(request, id);
 			guard(request, find(id));
 			if (state.dashboards.length === 1)
-				throw problem(422, "last-dashboard", "A network keeps one dashboard.");
+				throw problem(422, "last-view", "A network keeps one view.");
 			state.dashboards = state.dashboards.filter((each) => each.id !== id);
 		}),
-		getReorderNetworkDashboardsMockHandler(async ({ request }) => {
+		getReorderNetworkViewsMockHandler(async ({ request }) => {
 			await note(request);
 			const { ids } = (await request.json()) as { ids: string[] };
 			if (
 				ids.length !== state.dashboards.length ||
 				new Set(ids).size !== ids.length
 			)
-				throw problem(422, "validation-failed", "Name every dashboard once.");
+				throw problem(422, "validation-failed", "Name every view once.");
 			state.dashboards = ids.map(find);
-			return { items: state.dashboards };
+			return {
+				items: state.dashboards.map(viewOf),
+				total: state.dashboards.length,
+			};
 		}),
-		getRestoreDefaultNetworkDashboardMockHandler(
-			async ({ request, params }) => {
-				const id = String(params.dashboard);
-				await note(request, id);
-				const held = find(id);
-				const restored: Dashboard = {
-					...held,
-					cards: [...(held.needs_results ? RESULT_CARDS : INPUT_CARDS)],
-					is_default: true,
-					revision: stamp(),
-				};
-				state.dashboards = state.dashboards.map((each) =>
-					each.id === id ? restored : each,
-				);
-				return restored;
-			},
-		),
 	];
 	return { state, handlers };
 }

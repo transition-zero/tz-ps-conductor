@@ -1,6 +1,5 @@
 import { useSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
-import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type ReactNode,
 	type Ref,
@@ -17,6 +16,7 @@ import {
 	cardWidth,
 	widthName,
 } from "@/features/visualisation/grid";
+import type { ChartCardCols } from "@/features/visualisation/model";
 import {
 	type ResizeEdge,
 	useCardResize,

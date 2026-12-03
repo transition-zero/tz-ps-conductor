@@ -1,37 +1,57 @@
 import { t } from "@lingui/core/macro";
 import type { QueryClient } from "@tanstack/react-query";
 import { notFound } from "@tanstack/react-router";
-import { getListNetworkDashboardsQueryOptions } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards";
-import type { Dashboard } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	getListNetworkViewsQueryKey,
+	listNetworkViews,
+} from "@tz-ps-conductor/sdk/generated/views/views";
 import type { CardSearch } from "@/features/shell/tab-links";
+import type { Dashboard } from "@/features/visualisation/model";
+import { readView, STARTING_IDS } from "@/features/visualisation/views";
 import { isApiNotFound } from "@/lib/errors";
 import { toast } from "@/ui/toast";
 
+export interface DashboardList {
+	items: Dashboard[];
+}
+
 /**
- * The read of a network's dashboards. A card keeps its object across a save, since its
- * chart's settings and its filter rows' ids are held against it, so the answer is never
- * merged into the last one.
+ * The read of a network's views as dashboards. A card keeps its object across a save,
+ * since its chart's settings and its filter rows' ids are held against it, so the
+ * answer is never merged into the last one.
  */
 export const dashboardsQueryOptions = (project: string, name: string) => ({
-	...getListNetworkDashboardsQueryOptions(project, name),
+	queryKey: getListNetworkViewsQueryKey(project, name),
+	queryFn: async ({
+		signal,
+	}: {
+		signal: AbortSignal;
+	}): Promise<DashboardList> => ({
+		items: (await listNetworkViews(project, name, { signal })).items.map(
+			readView,
+		),
+	}),
 	structuralSharing: false,
 });
 
 /**
- * A network's dashboards for a route's `beforeLoad`: none where the read failed, which
- * the tab then reports with a way to try again.
+ * The ids of a network's dashboards for a route's `beforeLoad`, each with the starting
+ * view it was saved from: the starting views' where nothing is saved, and none where
+ * the read failed, which the tab then reports with a way to try again.
  */
 export async function loadDashboards(
 	queryClient: QueryClient,
 	project: string,
 	name: string,
-): Promise<Dashboard[]> {
+): Promise<Pick<Dashboard, "id" | "layout">[]> {
 	try {
 		const page = await queryClient.query({
 			...dashboardsQueryOptions(project, name),
 			staleTime: "static",
 		});
-		return page.items;
+		return page.items.length > 0
+			? page.items
+			: STARTING_IDS.map((id) => ({ id, layout: id }));
 	} catch (error) {
 		if (isApiNotFound(error)) throw notFound();
 		return [];
@@ -80,3 +100,10 @@ export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 export interface CardEditing extends CardSearch {
 	card: string;
 }
+
+/** `href`, an address under the starting view `from`, under the view saved from it. */
+export const savedLink = (href: string, from: string, to: string) =>
+	href.replace(
+		`/visualisation/${encodeURIComponent(from)}`,
+		`/visualisation/${encodeURIComponent(to)}`,
+	);

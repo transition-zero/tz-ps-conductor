@@ -13,7 +13,6 @@ import {
 import { highlight } from "@tz-ps-conductor/sdk/expressions/highlight";
 import { namedReferences as parseReferences } from "@tz-ps-conductor/sdk/expressions/names";
 import type {
-	ChartCardCols,
 	ComponentBody,
 	ComponentTypeDescription,
 	DerivedValue,
@@ -53,6 +52,7 @@ import {
 	filterTitle,
 	valueFilter,
 } from "@/features/visualisation/filters";
+import type { ChartCardCols } from "@/features/visualisation/model";
 
 // Every card checks and captions its formula on every render, and a dashboard draws every
 // card again on each change: each formula is parsed once.

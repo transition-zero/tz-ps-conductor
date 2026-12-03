@@ -5,13 +5,13 @@ import { isSortable, useSortable } from "@dnd-kit/react/sortable";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
-import type { Dashboard } from "@tz-ps-conductor/sdk/generated/model";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { dashboardLink } from "@/features/shell/tab-links";
 import {
 	copyName,
 	newDashboardName,
 } from "@/features/visualisation/dashboards";
+import type { Dashboard } from "@/features/visualisation/model";
 import type { dashboardActions } from "@/features/visualisation/use-dashboards";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
@@ -37,7 +37,6 @@ import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs";
 import { toast } from "@/ui/toast";
 
 // The dashboards a network starts with, each of which Restore default puts back.
-const DEFAULT_IDS = ["default", "results"];
 
 // A press that moves this far drags the tab; a shorter one is a click that opens it.
 const DRAG_DISTANCE = 5;
@@ -249,6 +248,7 @@ export function DashboardTabs({
 						.add(dashboard.name, dashboard.cards, {
 							at,
 							needsResults: dashboard.needs_results,
+							layout: dashboard.layout,
 						})
 						.then((restored) => open(restored.id))
 						.catch(failed(t`The dashboard was not brought back`));
@@ -381,7 +381,7 @@ export function DashboardTabs({
 								at < dashboards.length - 1 ? () => move(shown.id, 1) : undefined
 							}
 							onRestore={
-								DEFAULT_IDS.includes(shown.id) && !shown.is_default
+								actions.canRestore(shown)
 									? () =>
 											actions
 												.restoreDefault(shown.id)
@@ -495,7 +495,7 @@ function DashboardTab({
 					} catch (error) {
 						const problem = problemOf(error);
 						setRefusal(
-							problem?.type === "/problems/dashboard-exists"
+							problem?.type === "/problems/view-exists"
 								? t`Another dashboard has this name`
 								: (problem?.detail ?? t`The dashboard was not renamed`),
 						);

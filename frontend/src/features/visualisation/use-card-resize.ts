@@ -1,4 +1,3 @@
-import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	type PointerEvent as ReactPointerEvent,
 	useEffect,
@@ -6,6 +5,7 @@ import {
 	useState,
 } from "react";
 import { snapCols, snapRows } from "@/features/visualisation/grid";
+import type { ChartCardCols } from "@/features/visualisation/model";
 
 export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 

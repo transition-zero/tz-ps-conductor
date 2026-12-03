@@ -1,11 +1,12 @@
+import type { ViewPreset } from "@tz-ps-conductor/sdk/generated/model";
+import { NO_FILTER } from "@/features/visualisation/constants";
 import type {
 	Card,
-	CardPreset,
 	ChartCard,
 	ChartCardCols,
-} from "@tz-ps-conductor/sdk/generated/model";
-import { NO_FILTER } from "@/features/visualisation/constants";
+} from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { presetContent } from "@/features/visualisation/views";
 
 export type ChartPreset = ChartSettings & { title: string };
 
@@ -74,15 +75,18 @@ export function cardOf(settings: ChartSettings): ChartCard {
 	return card;
 }
 
-const PRESETS = new WeakMap<readonly CardPreset[], ChartPreset[]>();
+const PRESETS = new WeakMap<readonly ViewPreset[], ChartPreset[]>();
 
 /** A framework's chart presets as settings, each under its preset's id. */
-export function chartPresets(presets: readonly CardPreset[]): ChartPreset[] {
+export function chartPresets(presets: readonly ViewPreset[]): ChartPreset[] {
 	let charts = PRESETS.get(presets);
 	if (!charts) {
-		charts = presets.flatMap(({ id, title, card }) =>
-			card.kind === "chart" ? [{ ...settingsOf({ ...card, id }), title }] : [],
-		);
+		charts = presets.flatMap((preset) => {
+			const card = presetContent(preset);
+			return card.kind === "chart"
+				? [{ ...settingsOf({ ...card, id: preset.id }), title: preset.title }]
+				: [];
+		});
 		PRESETS.set(presets, charts);
 	}
 	return charts;

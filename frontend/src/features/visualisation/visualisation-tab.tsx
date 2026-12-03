@@ -9,20 +9,15 @@ import {
 import { isSortable } from "@dnd-kit/react/sortable";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { notFound, useNavigate } from "@tanstack/react-router";
+import { notFound, useLocation, useNavigate } from "@tanstack/react-router";
 import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/capabilities/capabilities";
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
-import type {
-	Card,
-	ChartCardCols,
-	Dashboard,
-	Network,
-} from "@tz-ps-conductor/sdk/generated/model";
+import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetFrameworkComponentTypeQueryOptions,
 	getGetFrameworkMeasuresQueryOptions,
-	getListFrameworkCardPresetsQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
+	getListFrameworkViewPresetsQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type ReactNode,
@@ -71,9 +66,18 @@ import {
 } from "@/features/visualisation/chart-card-menu";
 import { SMALLEST_CHART } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
-import { type CardEditing, sayGone } from "@/features/visualisation/dashboards";
+import {
+	type CardEditing,
+	savedLink,
+	sayGone,
+} from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
 import { drawnCols, unfitted } from "@/features/visualisation/grid";
+import type {
+	Card,
+	ChartCardCols,
+	Dashboard,
+} from "@/features/visualisation/model";
 import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
@@ -175,7 +179,7 @@ function VisualisationTabDashboards({
 		conflicts,
 		saving,
 		unsaved,
-	} = useDashboards(project, name);
+	} = useDashboards(project, name, network.framework);
 	// A version with no solve hides the dashboards that show results.
 	const solved = network.results_run_id != null;
 	const dashboards = all?.filter(
@@ -184,16 +188,39 @@ function VisualisationTabDashboards({
 	const shown = dashboards?.find(({ id }) => id === dashboard);
 	const first = dashboards?.[0]?.id;
 	const hidden = all?.some(({ id }) => id === dashboard) ?? false;
+	const saved = all?.find(({ layout }) => layout === dashboard)?.id;
+	const location = useLocation();
+	// A starting view saved under the id the server gave it.
+	useEffect(() => {
+		if (dashboard === undefined || saved === undefined || shown !== undefined)
+			return;
+		void navigate({
+			href: savedLink(location.href, dashboard, saved),
+			replace: true,
+			resetScroll: false,
+		});
+	}, [dashboard, saved, shown, navigate, location.href]);
 	// A dashboard deleted elsewhere or hidden on this version, or the dashboards read after
 	// the tab opened without one.
 	useEffect(() => {
-		if (first === undefined || shown !== undefined) return;
+		if (first === undefined || shown !== undefined || saved !== undefined)
+			return;
 		if (dashboard !== undefined && !hidden) sayGone();
 		void navigate({
 			...dashboardLink(project, name, version ?? null, first),
 			replace: true,
 		});
-	}, [first, shown, dashboard, hidden, navigate, project, name, version]);
+	}, [
+		first,
+		shown,
+		saved,
+		dashboard,
+		hidden,
+		navigate,
+		project,
+		name,
+		version,
+	]);
 	if (dashboards === undefined || shown === undefined)
 		return (
 			<>
@@ -215,8 +242,9 @@ function VisualisationTabDashboards({
 	return (
 		<>
 			<VisualisationTabCharts
-				// A card's focus and scroll belong to its dashboard.
-				key={shown.id}
+				// A card's focus and scroll belong to its dashboard, which keeps them when
+				// its starting view is first saved.
+				key={shown.layout ?? shown.id}
 				network={network}
 				version={version}
 				dashboard={shown}
@@ -432,7 +460,7 @@ function VisualisationTabCharts({
 		enabled: cards.length > 0,
 	});
 	const presetCards = useQuery({
-		...getListFrameworkCardPresetsQueryOptions(framework),
+		...getListFrameworkViewPresetsQueryOptions(framework),
 		enabled: cards.length > 0,
 	});
 	const presets = useMemo(
@@ -852,7 +880,9 @@ const placeholderLabel = (card: Card) =>
 			? card.heading
 			: card.kind === "table"
 				? (card.title ?? "")
-				: "";
+				: card.kind === "unreadable"
+					? card.label
+					: "";
 
 // A placeholder is as short as a metric card, the smallest the default holds.
 const PLACEHOLDER_ROWS = 2;
