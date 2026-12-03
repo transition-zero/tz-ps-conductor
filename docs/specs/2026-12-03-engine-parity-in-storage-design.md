@@ -61,7 +61,7 @@ already hold the charge, and nothing divides by the weighting again, so the form
 compiles and answers what the engine answers. The engine decides the same way.
 
 A reduction over the components keeps the time axis, so the cells around it still divide by
-the weighting and the reduction must answer a part of its own. That case is left undone.
+the weighting and the reduction must answer a part of its own. Section 5 does that.
 
 ## 4. A where that reads a shared value in one branch
 
@@ -78,25 +78,41 @@ timestep to join on.
 An optional leaf never leads a statement, because it adds no row of its own. That already
 held for a leaf read per component, and now holds for a shared leaf too.
 
+## 5. A once-charged part through a reduction over the components
+
+A reduction over the components leaves one value for each timestep, and the cells around
+it divide by the weighting. Each of those values must therefore carry a once-charged part
+of its own.
+
+**Decided: such a reduction answers a second column beside its value,** named
+`<alias>_once`. A sum adds the once-charged parts of its cells. A mean divides that total
+by what it counted, as the engine does. A maximum, a minimum and a count answer no part,
+again as the engine does.
+
+Two shapes close with it. `mean(sum(opex(Generator), over=components))` reads the column.
+`mean(opex(), over=components)` reads none, because nothing outside it divides by the
+weighting; it was refused only because the gate refused every mean of `opex` over the
+components.
+
 ## How much parity is left
 
 A measurement, not a judgement. 4,000 formulas were built from the generated conformance
 suite's own grammar, with the leaves widened to name a bare measure, a link, a measure of
-one named component, a generic built-in and a reduction. Each formula went to both paths.
+one named component, a generic built-in, the objective and a reduction. The same 4,000
+formulas went to both paths three times: before this part, after sections 1 to 4, and
+after section 5. Only the compiler changed between the runs.
 
-| Outcome | Count |
-| --- | --- |
-| Both paths answer | 2,821 |
-| The language refuses, so no gap | 897 |
-| The engine answers and the statement refuses | 282 |
+| Outcome | Before | After 1 to 4 | After 5 |
+| --- | --- | --- | --- |
+| Both paths answer | 2,288 | 2,425 | 2,476 |
+| The language refuses, so no gap | 1,478 | 1,478 | 1,478 |
+| The engine answers and the statement refuses | 234 | 97 | 46 |
 
-Every one of the 282 is one of three refusals, and the run found no fourth:
+Every one of the 46 that are left is one refusal, and the run found no second:
 
 | Refusal | Count |
 | --- | --- |
-| a mean over the components of `opex` | 171 |
-| a value reading several component types beside two values reading one each | 73 |
-| a sum over the components of `opex` inside a mean | 38 |
+| a value reading several component types beside two values reading one each | 46 |
 
 The measurement covers the aggregate path alone. The cells a derived value answers are a
 shape the compiler does not build at all, so no formula of that path reaches a statement.
@@ -110,10 +126,6 @@ shape the compiler does not build at all, so no formula of that path reaches a s
   type, so the next operation pairs by name alone. The plan lines the whole formula up on
   one axis, which cannot do both. Giving each operation its own axis is about 150 to 250
   lines in the planner, and it changes how every formula aligns.
-- **A once-charged part through a reduction over the components.** Both `mean(opex(),
-  over=components)`, which the gate refuses, and `mean(sum(opex(Generator),
-  over=components))`, which the planner refuses, need the reduction to answer a
-  once-charged part of its own: about 60 to 120 lines over the planner and the statement.
 - **The cells a derived value answers.** The derived-values results route answers one value
   for each component and each timestep, not one number for each group. The compiler builds
   aggregates alone, so that route still reads the engine. A cells plan, a cells statement,

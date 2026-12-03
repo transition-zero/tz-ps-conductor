@@ -5,7 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from tz_ps_expressions import (
-    COMPONENTS,
     Call,
     Comparison,
     Condition,
@@ -38,19 +37,11 @@ _RUN_LEVEL = frozenset({"objective", "total_timestep_weight"})
 """A function that answers one number of the whole version, which a plan reads before the
 statement runs."""
 
-_WHERE_ARGUMENTS = 2
-
 _MEAN = "mean"
 
 _COUNTING = frozenset({_MEAN, "count"})
 """A reduction that reads a condition as 1 where it holds and 0 where it does not, which
 is how a share of hours is written."""
-
-_OPEX = "opex"
-"""A start-up and a shut-down are charged once, however many hours their snapshot stands
-for, so a mean of opex divides that part of the value by the number of snapshots instead
-of by the weighting. A mean over the components keeps the time axis, and the cells it
-leaves would each have to carry that part of their own."""
 
 _NOT_YET = "which one aggregate does not do yet"
 
@@ -89,9 +80,6 @@ def find_unsupported_part(expression: Expression, framework: Framework) -> Unsup
         return _build_part(
             f"a {expression.function} with no argument has no value to answer", expression
         )
-    refusal = _find_once_charged_measure(expression)
-    if refusal is not None:
-        return refusal
     held = expression.arguments[0]
     if expression.function in _COUNTING and isinstance(
         held, Comparison | LogicalOperation | LogicalNot
@@ -114,44 +102,6 @@ def find_unsupported_value_part(
     if isinstance(expression, Comparison | LogicalOperation | LogicalNot):
         return _find_unsupported_condition(expression, framework)
     return _find_unsupported_operand(expression, framework)
-
-
-def _find_once_charged_measure(root: Call) -> UnsupportedPart | None:
-    """A mean over the components leaves one value per timestep, and each of those would
-    have to carry a start-up and shut-down part of its own.
-
-    Only the value a mean reads carries that part. A condition answers 1 or 0, and a
-    ``where`` reads its condition for which cells to keep and nothing else, so ``opex``
-    inside either one reaches the mean as neither a cost nor a count.
-    """
-    if root.function != _MEAN or root.over != COMPONENTS:
-        return None
-    return _find_once_charged_value(root.arguments[0])
-
-
-def _find_once_charged_value(node: Expression) -> UnsupportedPart | None:
-    """The walk follows the value a mean reads and stops at a condition, which answers 1
-    or 0 and carries no cost. A scan of every call under the node would read a condition
-    too, and refuse a formula whose mean the aggregate answers."""
-    match node:
-        case Negation(operand=operand):
-            return _find_once_charged_value(operand)
-        case Operation():
-            return _find_once_charged_value(node.left) or _find_once_charged_value(node.right)
-        case Call():
-            return _find_once_charged_call(node)
-        case _:
-            return None
-
-
-def _find_once_charged_call(node: Call) -> UnsupportedPart | None:
-    if node.function == _OPEX:
-        return _build_part(
-            f"a mean over the components of {_OPEX}, which charges a start-up once, {_NOT_YET}",
-            node,
-        )
-    read = node.arguments[1:_WHERE_ARGUMENTS] if node.function == _WHERE else node.arguments
-    return next((found for found in map(_find_once_charged_value, read) if found is not None), None)
 
 
 def _find_unsupported_operand(node: Expression, framework: Framework) -> UnsupportedPart | None:
@@ -216,9 +166,6 @@ def _find_unsupported_inner_reduction(node: Call, framework: Framework) -> Unsup
     outermost reduction does."""
     if not node.arguments:
         return _build_part(f"a {node.function} with no argument has no value to answer", node)
-    refusal = _find_once_charged_measure(node)
-    if refusal is not None:
-        return refusal
     held = node.arguments[0]
     if node.function in _COUNTING and isinstance(held, Comparison | LogicalOperation | LogicalNot):
         return _find_unsupported_condition(held, framework)
