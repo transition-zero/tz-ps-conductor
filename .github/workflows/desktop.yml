@@ -39,9 +39,6 @@ on:
       RUNNER_STATUS_TOKEN:
         description: A token with Self-hosted runners read on the organization, to see whether the self-hosted Mac is online
         required: false
-      TZ_HIGHS_TOKEN:
-        description: A token with Contents read on the TZ-HiGHS release's repository, while it is private
-        required: false
       USER_PILOT_TOKEN:
         description: The Userpilot app token, stamped into a release build so its product tips can load
         required: false
@@ -145,7 +142,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: false
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           # A push or same-repository pull_request run reads the repository's secrets
           # too, so the token is stamped only when a release calls with a version.
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
@@ -270,7 +266,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
           azure_tenant_id: ${{ secrets.AZURE_TENANT_ID }}
           azure_client_id: ${{ secrets.AZURE_CLIENT_ID }}
@@ -338,7 +333,6 @@ jobs:
         uses: ./.github/actions/desktop-build
         with:
           sign: true
-          tz_highs_token: ${{ secrets.TZ_HIGHS_TOKEN }}
           user_pilot_token: ${{ inputs.version != '' && secrets.USER_PILOT_TOKEN || '' }}
           csc_link: ${{ secrets.CSC_LINK }}
           csc_key_password: ${{ secrets.CSC_KEY_PASSWORD }}

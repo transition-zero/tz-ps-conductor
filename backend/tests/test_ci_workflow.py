@@ -236,14 +236,12 @@ def test_ci_lists_the_changes_from_the_merge_base_to_the_pr_head() -> None:
     assert "ci_changes.py" in select["run"]
 
 
-def test_ci_builds_the_desktop_app_unsigned_with_only_the_token_it_needs() -> None:
+def test_ci_builds_the_desktop_app_unsigned_with_no_secret() -> None:
     [name] = [name for name, workflow in _suite_jobs().items() if workflow == "desktop.yml"]
     job = _ci_jobs()[name]
 
     assert job["with"] == {"version": "", "wheel_version": "", "sign": False}
-    assert {key: _compact(value) for key, value in job["secrets"].items()} == {
-        "TZ_HIGHS_TOKEN": "${{secrets.TZ_HIGHS_TOKEN}}"
-    }
+    assert "secrets" not in job
 
 
 def test_the_tests_gate_waits_for_every_suite_whatever_their_result() -> None:

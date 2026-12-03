@@ -42,58 +42,58 @@ export const PYTHONS: Record<string, Pin> = {
 	},
 };
 
-const TZ_HIGHS_REPO = "transition-zero/TZ-HiGHS-prep";
-const TZ_HIGHS_TAG = "v1.0.0";
-const TZ_HIGHS_VERSION = "1.0.0+highs1.16.0";
+const TZ_HIGHS_RELEASE =
+	"https://github.com/transition-zero/TZ-HiGHS/releases/download/v1.0.0";
+const TZ_HIGHS_VERSION = "1.0.0%2Bhighs1.16.0";
 
-function tzHighsAssets(
+function tzHighsPins(
 	highspy: [string, string],
 	extras: [string, string],
-): readonly ReleaseAsset[] {
+): readonly Pin[] {
 	return [
 		{
-			name: `tz_highspy-${TZ_HIGHS_VERSION}-cp313-cp313-${highspy[0]}.whl`,
+			url: `${TZ_HIGHS_RELEASE}/tz_highspy-${TZ_HIGHS_VERSION}-cp313-cp313-${highspy[0]}.whl`,
 			sha256: highspy[1],
 		},
 		{
-			name: `tz_highspy_extras-${TZ_HIGHS_VERSION}-py3-none-${extras[0]}.whl`,
+			url: `${TZ_HIGHS_RELEASE}/tz_highspy_extras-${TZ_HIGHS_VERSION}-py3-none-${extras[0]}.whl`,
 			sha256: extras[1],
 		},
-	].map((asset) => ({ repo: TZ_HIGHS_REPO, tag: TZ_HIGHS_TAG, ...asset }));
+	];
 }
 
 const MANYLINUX = "manylinux_2_24_x86_64.manylinux_2_28_x86_64";
 
 // Installed over upstream highspy, whose import name it keeps.
-const TZ_HIGHS: Record<string, readonly ReleaseAsset[]> = {
-	"darwin-arm64": tzHighsAssets(
+const TZ_HIGHS: Record<string, readonly Pin[]> = {
+	"darwin-arm64": tzHighsPins(
 		[
 			"macosx_11_0_arm64",
-			"3623cfc0708489568bde5cc04c7233edd5012fd9d72579118bb6f2ad2f504fb5",
+			"05b31465c83b986d1fcf9ad8f6f2c95d1e7edb2e55e8169b15c28f50ebd9c8a9",
 		],
 		[
 			"macosx_11_0_arm64",
-			"c2f3b1b4564ba5e7958577cc909d51a5abfa814cda6b5ceaa3ef92c19ebd1825",
+			"93fc65f4a89c1b75a9263c6ecd991ee17a113f822aa13cf1ef7e814c23899c23",
 		],
 	),
-	"linux-x64": tzHighsAssets(
+	"linux-x64": tzHighsPins(
 		[
 			MANYLINUX,
-			"4e0b0ffd6aa52a82a54f0227a00f482ad3d380ed3822621911038a638157d117",
+			"a04a35aeac4797bf810bd5deed408723dbaa09939a3d6d245bffe69736d78155",
 		],
 		[
 			MANYLINUX,
-			"e9ae2d4fce55b8c26877422f4973e6d1cec24b960ddd3dafb5a79483c26cac56",
+			"de2ba6e9ba6f5656b3632a507c547f0f7965f58e56ce812d108820bb368a9c11",
 		],
 	),
-	"win32-x64": tzHighsAssets(
+	"win32-x64": tzHighsPins(
 		[
 			"win_amd64",
-			"4beccd15312a6a0b96208771e79636248ceb55bb214d3d2e687e5dba58fedbfa",
+			"3d19c39b1105d5b66aa78649c6baf2453d450ef1760c41c7a8fd24d2a4a01765",
 		],
 		[
 			"win_amd64",
-			"f528f85c3d9e39a2c2f369f189b09f832dc24d444482de422cdf7b4e7248e737",
+			"61ddff82baf8b73ce9a238d699cbaeab4b444d4cc5013b52a966fa680eae71f3",
 		],
 	),
 };
@@ -172,57 +172,6 @@ export async function fetchPinned(
 		);
 	}
 	return file;
-}
-
-export interface ReleaseAsset {
-	readonly repo: string;
-	readonly tag: string;
-	readonly name: string;
-	readonly sha256: string;
-}
-
-export interface ReleaseSource {
-	readonly apiBase: string;
-	readonly token?: string;
-}
-
-/** Through the API rather than the download URL, which a private repository's release
- * does not serve to a token. */
-export async function fetchReleaseAsset(
-	asset: ReleaseAsset,
-	cache: string,
-	source: ReleaseSource,
-): Promise<string> {
-	const authorization: Record<string, string> =
-		source.token === undefined
-			? {}
-			: { Authorization: `Bearer ${source.token}` };
-	let url = "";
-	if (!existsSync(path.join(cache, asset.name))) {
-		const release = `${source.apiBase}/repos/${asset.repo}/releases/tags/${asset.tag}`;
-		const response = await fetch(release, {
-			headers: { Accept: "application/vnd.github+json", ...authorization },
-		});
-		if (!response.ok) {
-			throw new Error(
-				`${asset.repo} release ${asset.tag} answered ${response.status}; set GH_TOKEN to a token that can read ${asset.repo}`,
-			);
-		}
-		const { assets } = (await response.json()) as {
-			assets: { name: string; url: string }[];
-		};
-		const found = assets.find((candidate) => candidate.name === asset.name);
-		if (found === undefined) {
-			throw new Error(
-				`${asset.repo} release ${asset.tag} has no asset ${asset.name}`,
-			);
-		}
-		url = found.url;
-	}
-	return fetchPinned({ url, sha256: asset.sha256 }, cache, {
-		headers: { Accept: "application/octet-stream", ...authorization },
-		file: asset.name,
-	});
 }
 
 function run(command: string, args: readonly string[], cwd?: string): void {
@@ -357,13 +306,9 @@ export async function buildPayload(options: PayloadOptions): Promise<void> {
 	run(python, ["-I", "-c", "import tz_ps_app.__main__"]);
 
 	// 3b. TZ-HiGHS in place of upstream HiGHS
-	const source = {
-		apiBase: "https://api.github.com",
-		token: process.env.GH_TOKEN || undefined,
-	};
 	const tzHighsWheels: string[] = [];
-	for (const asset of tzHighs) {
-		tzHighsWheels.push(await fetchReleaseAsset(asset, cache, source));
+	for (const pin of tzHighs) {
+		tzHighsWheels.push(await fetchPinned(pin, cache));
 	}
 	run("uv", [
 		"pip",
