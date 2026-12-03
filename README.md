@@ -45,6 +45,9 @@ uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
 
+`vX.Y.Z` is the release's tag. A pre-release's wheel spells its version as Python does, so
+`v1.0.0-rc.2` ships `tz_ps_conductor-1.0.0rc2-py3-none-any.whl`.
+
 It opens http://127.0.0.1:8080/ and keeps its data under `~/tz-ps-conductor`.
 [Running a release](backend/README.md#running-a-release) has the flags, the storage
 layout, nightly builds and PostgreSQL; [Run it in Docker](backend/README.md#run-it-in-docker)

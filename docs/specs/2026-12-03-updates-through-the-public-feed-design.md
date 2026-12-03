@@ -57,7 +57,7 @@ A dmg install leaves no cached `update.zip`, so deltas start from the second upd
    - An unsigned install: Squirrel.Mac installs only an update whose signature matches the running app's. Users on an ad-hoc build download the signed app by hand once.
    - macOS refuses the update: fall back to the download page, and point to the log.
 
-The first update after a dmg install is a full download, and later ones are deltas. `MacUpdater` takes a delta only from a cached `update.zip`, which it saves after each download, and a dmg install leaves none. Windows has no such gap, as its installer leaves a copy of itself in the updater's cache.
+The first update after a dmg install is a full download, and later ones are deltas while the release they update from still holds its blockmap; a pruned nightly's is gone. `MacUpdater` takes a delta only from a cached `update.zip`, which it saves after each download, and a dmg install leaves none. Windows has no such gap, as its installer leaves a copy of itself in the updater's cache.
 
 ## Mock-ups
 
