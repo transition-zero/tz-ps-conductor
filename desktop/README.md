@@ -39,7 +39,7 @@ gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.A
   ```
 
 - **Linux.** Make the file executable and run it: `chmod +x tz-ps-conductor-*.AppImage`,
-  then `./tz-ps-conductor-X.Y.Z-linux-x64.AppImage`. An AppImage needs FUSE 2; if it will
+  then `./tz-ps-conductor-X.Y.Z-linux-x86_64.AppImage`. An AppImage needs FUSE 2; if it will
   not start, install your distribution's `libfuse2` package.
 
 ### Data, config and logs

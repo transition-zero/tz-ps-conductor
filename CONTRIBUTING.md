@@ -523,7 +523,7 @@ keeps as the artifact `desktop-app-<OS>`:
 | OS | Installer | Blockmap | Update metadata |
 | --- | --- | --- | --- |
 | Windows | `tz-ps-conductor-X.Y.Z-win-x64.exe` | `….exe.blockmap` | `latest.yml` |
-| Linux | `tz-ps-conductor-X.Y.Z-linux-x64.AppImage` | inside the AppImage | `latest-linux.yml` |
+| Linux | `tz-ps-conductor-X.Y.Z-linux-x86_64.AppImage` | inside the AppImage | `latest-linux.yml` |
 | macOS | `tz-ps-conductor-X.Y.Z-mac-arm64.dmg` | `….dmg.blockmap` | `latest-mac.yml` |
 
 The updater in the app reads these files, so the release is the update feed. A
@@ -551,7 +551,10 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
 - an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
-  Mac offers the page of the new `.dmg`.
+  Mac offers the page of the new `.dmg`;
+- the **Download** links in the root README name this release's installers. They name
+  one version, and a stable release deletes its release candidates, so links left on a
+  candidate stop working.
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
 While the repository is private every in-place update is a full download. Once it is

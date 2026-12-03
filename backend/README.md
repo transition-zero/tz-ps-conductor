@@ -94,9 +94,10 @@ Everything is kept under `~/tz-ps-conductor`.
 | `config.json` | Optional. See [Configuration](#configuration). |
 
 Versions are kept in git when `git` is on the path. Without it, and with
-`storage.warehouse_kind` unset, Conductor still starts: it keeps one version of each
-network, has no `.git/`, and logs a warning saying so. A config that sets
-`warehouse_kind` to `GIT` needs git, and Conductor will not start without it.
+`storage.warehouse_kind` unset and `storage.warehouse_settings` at its defaults,
+Conductor still starts: it keeps one version of each network, has no `.git/`, and logs a
+warning saying so. A config that sets `warehouse_kind` to `GIT`, or sets any warehouse
+setting, needs git, and Conductor will not start without it.
 Install git and restart to keep versions from then on; the projects and networks already
 stored are taken into git on that start.
 
@@ -158,9 +159,11 @@ with open sea on every side. It joins the other islands of that coast to the ice
 The map page then shows a coast, not an island. A bus with no position reads as
 longitude 0, latitude 0. The map page treats that pair as unset and draws no point.
 
-A start writes nothing when the root already holds a project, and nothing when the root
-records that the seed ran, so a person who deletes every project keeps an empty app. The
-record is a marker file under the root's `state/` directory.
+A start writes nothing when the root records that the seed ran, and nothing when the root
+holds a project other than `Demo`, so a person who deletes every project keeps an empty
+app. The record is a marker file under the root's `state/` directory, written last. A root
+that holds `Demo` alone and no marker had its first seed cut short, so the next start
+writes the demo networks it lacks.
 
 To switch the seed off, put `{"seed": {"demo_data": false}}` in the config, or set the
 environment variable `TZ_PS_CONDUCTOR_SEED` to `0`, which replaces that field.
@@ -592,7 +595,8 @@ The same import through the API, with the container above and its `Demo` project
 ```bash
 curl -s -F file=@backend/tests/fixtures/example_3.nc \
   'localhost:8080/api/projects/Demo/networks:import?name=example_3&format=pypsa-netcdf'
-curl -s localhost:8080/api/imports/<id>    # repeat until "status" is "succeeded" or "failed"
+IMPORT_ID=...    # the "id" the upload answered with
+curl -s "localhost:8080/api/imports/$IMPORT_ID"    # repeat until "status" is "succeeded" or "failed"
 ```
 
 The upload answers 202 with the import's `id`, and a `Location` header that points to
