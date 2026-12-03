@@ -209,6 +209,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     VersionContent,
     as_finite_aggregate,
+    build_metadata_without_figures,
     list_selected_versions,
     validate_update_arguments,
     validate_version_text,
@@ -1244,9 +1245,11 @@ def _build_metadata_with_figures(
 ) -> dict[str, Any]:
     """A first version's metadata with each figure the model answers (#2801). The model
     holds its own series here, and no run values, so a measure reads none."""
+    kept = build_metadata_without_figures(document.get("metadata", {}))
+    document = {**document, "metadata": kept}
     series = WrittenSeries(document, series_values=dict(network.iterate_series_values()))
     return {
-        **document.get("metadata", {}),
+        **kept,
         **build_figure_metadata(
             document,
             read_series=series.read,

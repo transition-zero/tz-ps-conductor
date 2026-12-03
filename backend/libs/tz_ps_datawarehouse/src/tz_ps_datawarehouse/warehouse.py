@@ -300,21 +300,29 @@ def build_network_as_written(
     return network.model_copy(update=changed) if changed else network
 
 
+def build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """``metadata`` less every figure a caller's copy of a model carries.
+
+    A caller that read a version, changed a value on the model and wrote the model back
+    would otherwise store the figure of the value it replaced. The digest covers the
+    definition, not the values, so the write would keep that figure rather than work it
+    out again. Every path that takes a whole model from a caller applies this.
+    """
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
+def build_network_without_figures(network: NetworkModel) -> NetworkModel:
+    kept = build_metadata_without_figures(network.metadata)
+    if len(kept) == len(network.metadata):
+        return network
+    without_figures: NetworkModel = network.model_copy(update={"metadata": kept})
+    return without_figures
+
+
 def build_whole_network_to_write(
     key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
 ) -> NetworkModel:
-    """``build_network_as_written``, less every figure the caller's copy carries.
-
-    A caller that read a version, changed a value on the model and saved the whole model
-    back would otherwise store the figure of the value it replaced, under the same digest,
-    so the write would keep it rather than work it out again.
-    """
-    written = build_network_as_written(key, network, status)
-    kept = {name: value for name, value in written.metadata.items() if not is_a_figure_key(name)}
-    if len(kept) == len(written.metadata):
-        return written
-    without_figures: NetworkModel = written.model_copy(update={"metadata": kept})
-    return without_figures
+    return build_network_without_figures(build_network_as_written(key, network, status))
 
 
 def list_selected_versions(

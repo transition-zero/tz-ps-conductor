@@ -302,7 +302,7 @@ export function InstalledCapacity({
 					<h3 className="text-sm font-semibold text-foreground">
 						{t`Installed capacity`}
 					</h3>
-					{total !== 0 && !explained && (
+					{loaded && failed.length === 0 && !explained && (
 						<span className="text-sm text-foreground-secondary tabular-nums">
 							{power(total)}
 						</span>

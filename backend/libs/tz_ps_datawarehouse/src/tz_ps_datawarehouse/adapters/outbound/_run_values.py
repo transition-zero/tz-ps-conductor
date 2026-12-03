@@ -221,20 +221,25 @@ def _read_failures(connection: duckdb.DuckDBPyConnection, path: Path) -> dict[st
     }
 
 
-def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset[str]:
+def read_computed_measures(path: Path | None, limits: DuckdbLimits) -> frozenset[str] | None:
     """Each measure the file records as computed, including one that yielded no rows. A
     measure outside this set read nothing, so a figure over it is not worked out rather
-    than a number summed from no cells."""
+    than a number summed from no cells.
+
+    None where the footer could not be read at all, which says nothing about any measure.
+    An empty set says the file was read and names no computed measure.
+    """
     if path is None or not path.is_file():
         return frozenset()
     try:
         with _open_connection(limits) as connection:
             return frozenset(_read_computed_measures(connection, path))
     except Exception:
-        # The caller works a figure out from this, and a figure never fails a write: an
-        # unreadable footer leaves every measure unnamed, so each one is not worked out.
-        logger.warning("the run values at %s name no computed measure", path, exc_info=True)
-        return frozenset()
+        # The caller works a figure out from this, and a figure never fails a write. The
+        # read of the values themselves fails the same way, which stores the figure as
+        # fillable, so the filling job answers it once the file can be read.
+        logger.warning("the run values at %s could not be read", path, exc_info=True)
+        return None
 
 
 def read_run_value_table(

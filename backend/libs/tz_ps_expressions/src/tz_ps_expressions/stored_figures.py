@@ -52,10 +52,10 @@ _TIMESTEPS = "timesteps"
 
 
 def _build_refusals() -> tuple[type[BaseException], ...]:
-    """What a figure the write cannot answer raises: the engine's own refusals and a value
-    the source does not hold are ValueError and RuntimeError, and a measure read that
-    outgrows its memory limit is DuckDB's. A refusal stores "not worked out" and never
-    fails the write.
+    """What a figure no write can answer raises: the engine's own refusals and a value the
+    source does not hold are ValueError and RuntimeError, and a measure read that outgrows
+    its memory limit is DuckDB's. Each one answers the same on the next pass, so the entry
+    is stored as worked out and holds no value. A refusal never fails the write.
 
     DuckDB is imported here, not at module level: building a warehouse must load no driver,
     which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds. An `except`
@@ -67,7 +67,20 @@ def _build_refusals() -> tuple[type[BaseException], ...]:
         import duckdb
     except ModuleNotFoundError:
         return (ValueError, RuntimeError)
-    return (ValueError, RuntimeError, duckdb.Error)
+    return (ValueError, RuntimeError, duckdb.OutOfMemoryException)
+
+
+def _build_read_failures() -> tuple[type[BaseException], ...]:
+    """What a read that could answer on another pass raises: a full disk, an unreadable
+    file and a lost connection are all DuckDB's. The entry is stored as fillable, so the
+    filling job reads it again once storage recovers. Without this a passing failure would
+    leave the figure unanswered until its definition moved.
+    """
+    try:
+        import duckdb
+    except ModuleNotFoundError:
+        return ()
+    return (duckdb.Error,)
 
 
 def build_figure_key(name: str) -> str:
@@ -424,6 +437,13 @@ def _calculate_figure_entry(
     except _build_refusals() as refusal:
         logger.warning("figure %r is not worked out: %s", figure.name, refusal)
         return StoredFigure(None, 0, digest)
+    except _build_read_failures() as unreadable:
+        logger.warning(
+            "figure %r could not be read, so the filling job answers it: %s",
+            figure.name,
+            unreadable,
+        )
+        return StoredFigure(None, 0, digest, is_fillable=True)
 
 
 def _calculate_figure_value(

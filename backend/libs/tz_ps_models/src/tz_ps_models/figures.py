@@ -56,9 +56,11 @@ class Figure:
         return self.group_by is not None
 
     def hash_definition(self) -> str:
-        """A digest of everything the stored value depends on: the expression, and for a
-        grouped figure the key and the reduction. A stored figure under another digest
-        reads as absent, so a change to the grouping is worked out again rather than
-        serving the old number. ``unit`` is left out: it never changes a value."""
+        """A digest of everything the stored value depends on: the expression, whether the
+        figure reads a solve's results, and for a grouped figure the key and the
+        reduction. A stored figure under another digest reads as absent, so a change to
+        any of them is worked out again rather than serving the old number. ``unit`` is
+        left out: it never changes a value."""
         grouped = "" if self.group_by is None else f"{self.group_by}\x00{self.aggregate}"
-        return hashlib.sha256(f"{self.expression}\x00{grouped}".encode()).hexdigest()
+        definition = f"{self.expression}\x00{self.is_result_figure}\x00{grouped}"
+        return hashlib.sha256(definition.encode()).hexdigest()

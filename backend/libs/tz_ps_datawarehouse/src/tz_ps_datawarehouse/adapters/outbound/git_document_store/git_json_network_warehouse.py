@@ -229,6 +229,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     VersionContent,
     build_network_as_written,
+    build_network_without_figures,
     build_whole_network_to_write,
     list_selected_versions,
     validate_network_name,
@@ -777,10 +778,12 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         run_values = save.run_values
         document = build_document_with_figures(
             save.document,
-            # A save that keeps the parent's partitions carries no reader for them, so it
-            # reads no series: without this a figure over one would take the framework
-            # default and store a wrong number.
-            read_series=None if save.keeps_parent_partitions else series.read,
+            # A save that keeps the parent's partitions carries no reader for them, and a
+            # save that carries some of them extracted only the files its own series sit
+            # in. Either way a figure over a series this write cannot read would sum the
+            # cells it did read and store that as the whole number, so neither reads one:
+            # the figure is stored as not worked out and the filling job answers it.
+            read_series=None if save.keeps_parent_partitions or save.carried_files else series.read,
             read_run_values=None
             if run_values is None
             else lambda query: read_run_value_table(run_values, save.document, query, self._limits),
@@ -1140,6 +1143,7 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         project exists before delegating here - mirrors
         JsonNetworkWarehouse._create_the_first_version.
         """
+        network = build_network_without_figures(network)
         key = network.network_key
         project, name = _build_segments(key)
         current_ref = GitJsonNetworkWarehouse.build_network_current_ref(project, name)

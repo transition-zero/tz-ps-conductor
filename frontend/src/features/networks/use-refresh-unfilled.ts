@@ -27,7 +27,12 @@ export function useRefreshUnfilled(
 				? getGetNetworkQueryKey(project, name)
 				: getGetNetworkVersionQueryKey(project, name, version);
 		const timer = setInterval(() => {
-			void queryClient.invalidateQueries({ queryKey: key, exact: true });
+			// A read still running keeps going: cancelling it would start another, and a read
+			// slower than this interval would then never finish.
+			void queryClient.invalidateQueries(
+				{ queryKey: key, exact: true },
+				{ cancelRefetch: false },
+			);
 		}, EVERY_MS);
 		return () => clearInterval(timer);
 	}, [unfilled, project, name, version, queryClient]);

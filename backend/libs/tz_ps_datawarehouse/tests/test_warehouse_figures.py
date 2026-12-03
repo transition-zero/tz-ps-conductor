@@ -10,6 +10,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
+import duckdb
 import numpy as np
 import pytest
 from tz_ps_datawarehouse import (
@@ -230,6 +231,43 @@ class TestTheWriteThatStoresAFigure:
         assert (held_of_empty["value"], held_of_empty["held_cells"]) == (0.0, 0)
         assert (held_of_zero["value"], held_of_zero["held_cells"]) == (0.0, 1)
 
+    def test_a_new_network_s_own_figure_metadata_is_worked_out_again(
+        self, networks: NetworkWarehouse, projects: ProjectWarehouse
+    ) -> None:
+        """A caller that copies a network it read still holds the figures of the version
+        it read. The write works each one out from the document it stores, so the
+        caller's number never reaches storage."""
+        # Arrange
+        projects.create(ProjectModel(name="other"))
+        copied = _build_network(count=1, is_solved=False, capacity=7.0).model_copy(
+            update={"project_name": "other", "name": "copied", "metadata": _build_stale_capacity()}
+        )
+
+        # Act
+        networks.add(copied, "a network a caller copied")
+
+        # Assert
+        held = json.loads(
+            str(networks.get_record(NetworkKey("other", "copied")).metadata["figure:capacity"])
+        )
+        assert held["value"] == 7.0
+
+    def test_a_saved_network_s_own_figure_metadata_is_worked_out_again(
+        self, warehouse: NetworkWarehouse, count: int
+    ) -> None:
+        """A caller reads a version, edits it and saves the whole network back, so its
+        metadata still carries the figures the read answered."""
+        # Arrange
+        network = _build_network(count=count, is_solved=True, capacity=80.0).model_copy(
+            update={"metadata": _build_stale_capacity()}
+        )
+
+        # Act
+        warehouse.update(KEY, network, "save the whole network back")
+
+        # Assert
+        assert _read_figures(warehouse)["capacity"]["value"] == 80.0
+
     def test_an_edit_moves_the_figure_it_changes(self, warehouse: NetworkWarehouse) -> None:
         # Act
         warehouse.update(KEY, _build_capacity_change(80.0), "raise the capacity")
@@ -377,6 +415,35 @@ class TestTheWriteThatStoresAFigure:
             "hash": CAPACITY.hash_definition(),
             "rows": None,
         }
+
+    def test_a_read_that_fails_leaves_the_figure_for_the_filling_job(
+        self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A full disk or a lost connection reads a value no engine refused, so the figure
+        must be read again once storage recovers."""
+        # Arrange
+        monkeypatch.setattr(stored_figures, "calculate_figure", _fail_the_read)
+
+        # Act
+        warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
+
+        # Assert
+        stored = _read_figures(warehouse)["capacity"]
+        assert (stored["value"], stored["fillable"]) == (None, True)
+
+    def test_a_figure_the_engine_refuses_is_not_left_for_the_filling_job(
+        self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The same refusal answers on every later pass, so the filling job must not read
+        the figure again."""
+        # Arrange
+        monkeypatch.setattr(stored_figures, "calculate_figure", _refuse_the_figure)
+
+        # Act
+        warehouse.update(KEY, _build_capacity_change(80.0), "an edit")
+
+        # Assert
+        assert "fillable" not in _read_figures(warehouse)["capacity"]
 
     def test_a_document_the_parse_refuses_still_saves_the_version(
         self, warehouse: NetworkWarehouse, monkeypatch: pytest.MonkeyPatch
@@ -543,6 +610,16 @@ def _answer_infinity(expression: Any, source: Any, framework: str) -> FigureAnsw
     )
 
 
+def _fail_the_read(expression: Any, source: Any, framework: str) -> FigureAnswer:
+    """What a read that could answer on another pass raises."""
+    raise duckdb.IOException("the disk is full")
+
+
+def _refuse_the_figure(expression: Any, source: Any, framework: str) -> FigureAnswer:
+    """What a figure no write can answer raises."""
+    raise ValueError("this figure names a value the source does not hold")
+
+
 def _build_capacity_change(capacity: float) -> ComponentsChange:
     """The generator with a new capacity, keeping the series the parent holds for it: a
     put component may hold no series of its own."""
@@ -660,3 +737,11 @@ def _build_series_change(series: dict[SeriesIdentity, tuple[float, ...]]) -> Ser
     parquet = StoredObject(InMemoryObjectStore(), ObjectKey("upload/a-request/series.parquet"))
     write_series_parquet(parquet, series)
     return SeriesChange(parquet)
+
+
+def _build_stale_capacity() -> dict[str, str]:
+    """Metadata holding a capacity figure under the hash the framework declares, with a
+    number no network here answers, as a caller's stale copy carries."""
+    return {
+        build_figure_key("capacity"): StoredFigure(99.0, 1, CAPACITY.hash_definition()).serialize()
+    }

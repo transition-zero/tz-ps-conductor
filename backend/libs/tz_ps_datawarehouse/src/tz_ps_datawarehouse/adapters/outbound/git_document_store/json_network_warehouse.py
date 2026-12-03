@@ -29,7 +29,7 @@ import json
 import logging
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
@@ -227,6 +227,7 @@ from tz_ps_datawarehouse.warehouse import (
     TimestepsChange,
     VersionContent,
     build_network_as_written,
+    build_network_without_figures,
     build_whole_network_to_write,
     list_selected_versions,
     validate_network_name,
@@ -565,7 +566,15 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _copy_or_write_aggregates(self, path: Path, fresh: str, aggregates: Path | None) -> None:
         destination = build_aggregates_path(path, fresh)
         if aggregates is not None and aggregates.is_file():
-            copyfile(aggregates, destination)
+            # The copy is best effort, as the write that made the file is: git has
+            # committed this version already, and a record without the file reads its
+            # partitions.
+            try:
+                copyfile(aggregates, destination)
+            except OSError as uncopied:
+                logger.warning("the series aggregates of this version are not copied: %s", uncopied)
+                with suppress(OSError):
+                    destination.unlink(missing_ok=True)
             return
         held = StoredSeries(build_series_directory(path, fresh), self._limits)
         write_stored_aggregates(held, destination, self._limits)
@@ -1080,6 +1089,7 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     def _build_network_with_figures(self, network: NetworkModel) -> NetworkModel:
         """The model with each figure this write can fill in its metadata (#2801). A whole
         model holds its own series, and no run values, so a measure reads none."""
+        network = build_network_without_figures(network)
         document = network.serialize_with_series_lengths()
         series = WrittenSeries(document, series_values=dict(network.iterate_series_values()))
         figures = build_figure_metadata(
@@ -1105,9 +1115,8 @@ class JsonNetworkWarehouse(NetworkWarehouse):
     ) -> dict[str, Any]:
         """``series.document`` with each figure this write can fill in its metadata. The
         run values are copied out first, because a measure is read from a file."""
-        with TemporaryDirectory() as scratch:
-            held = Path(scratch) / _SCRATCH_RUN_VALUES
-            copied = held if copy_run_values(run_values, held) else None
+        with ExitStack() as stack:
+            copied = self._find_staged_run_values(stack, run_values)
             return build_document_with_figures(
                 series.document,
                 read_series=series.read if reads_series else None,
@@ -1119,6 +1128,22 @@ class JsonNetworkWarehouse(NetworkWarehouse):
                 fills_results=fills_results,
                 computed_measures=read_computed_measures(copied, self._limits),
             )
+
+    @staticmethod
+    def _find_staged_run_values(
+        stack: ExitStack, run_values: StoredObject | Path | None
+    ) -> Path | None:
+        """The run values on local disk, and None where the system's temporary storage
+        cannot take them. A figure over a measure is then stored as not worked out, rather
+        than refusing a save that warehouse storage could hold."""
+        if run_values is None:
+            return None
+        try:
+            held = Path(stack.enter_context(TemporaryDirectory())) / _SCRATCH_RUN_VALUES
+            return held if copy_run_values(run_values, held) else None
+        except OSError as unavailable:
+            logger.warning("the run values of this write are not staged: %s", unavailable)
+            return None
 
     def _build_stored_series(self, payload: dict[str, Any], path: Path) -> StoredSeries:
         name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))

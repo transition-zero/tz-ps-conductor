@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -160,7 +161,10 @@ def write_stored_aggregates(
             )
     except (duckdb.Error, OSError) as unwritable:
         logger.warning("the series aggregates of this version are not written: %s", unwritable)
-        destination.unlink(missing_ok=True)
+        # A failed removal must not refuse the save either: the file the statement left
+        # behind is read as nothing stored.
+        with suppress(OSError):
+            destination.unlink(missing_ok=True)
         return False
     return destination.is_file()
 
