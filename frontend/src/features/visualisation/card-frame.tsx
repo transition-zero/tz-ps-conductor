@@ -168,7 +168,12 @@ export function CardFrame({
 				>
 					<div
 						className={resize ? "absolute" : "size-full"}
-						style={resize && laid && { ...anchor, ...laid }}
+						style={
+							resize && laid
+								? { ...anchor, ...laid }
+								: // Off screen, the browser skips the card's style, layout and paint.
+									{ contentVisibility: "auto" }
+						}
 					>
 						{content}
 					</div>

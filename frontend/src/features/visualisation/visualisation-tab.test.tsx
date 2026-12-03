@@ -2908,6 +2908,25 @@ test("Remove says which card went, and Undo puts it back in its place with its i
 	);
 });
 
+test("a card's content is skipped off screen, and its handles and ring stay outside what is skipped", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const chart = await card("Installed capacity by carrier");
+
+	// Assert
+	const skipped = chart.closest<HTMLElement>(
+		'[style*="content-visibility: auto"]',
+	);
+	expect(skipped).not.toBeNull();
+	const slot = frameOf(chart) as HTMLElement;
+	expect(slot.contains(skipped)).toBe(true);
+	for (const handle of slot.querySelectorAll("[data-resize]"))
+		expect(skipped?.contains(handle)).toBe(false);
+});
+
 test("a card is drawn at its own width only where the grid is wide enough, and keeps it", async () => {
 	// Arrange
 	const resizeGrid = stubGridWidth(1240);
