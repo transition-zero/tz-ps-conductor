@@ -1890,7 +1890,7 @@ test("the strip names the months the axis runs through", async () => {
 
 function monthly(count: number) {
 	return Array.from({ length: count }, (_, month) =>
-		new Date(Date.UTC(2019, 1 + month, 1)).toISOString().slice(0, 19),
+		new Date(Date.UTC(2019, month, 1)).toISOString().slice(0, 19),
 	);
 }
 
@@ -1944,4 +1944,24 @@ test("a month the axis barely touches gives way to the next month's label", asyn
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual(["Feb"]);
+});
+
+test("a yearly axis names the month of each year", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: [
+			"2019-10-01T00:00:00",
+			"2020-10-01T00:00:00",
+			"2021-10-01T00:00:00",
+		],
+	};
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 3 snapshots/);
+
+	// Assert
+	const months = dialog.getByRole("list", { name: "Months" });
+	expect(within(months).getAllByRole("listitem")).toHaveLength(3);
 });

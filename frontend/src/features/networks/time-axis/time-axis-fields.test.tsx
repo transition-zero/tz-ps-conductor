@@ -788,3 +788,30 @@ test("a file with a header previews the header, then its first 3 and last 3 labe
 		"132027-01-01T11:00",
 	]);
 });
+
+test("a file whose labels are refused still previews its header apart", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const hours = Array.from(
+		{ length: 6 },
+		(_, hour) => `2027-01-01T${String(hour).padStart(2, "0")}:00`,
+	);
+	const rows = ["timestep", ...hours, hours[5]];
+
+	// Act
+	await chooseFile(user, "repeated.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"1timestep",
+		"22027-01-01T00:00",
+		"32027-01-01T01:00",
+		"42027-01-01T02:00",
+		"⋯ 1 more row",
+		"62027-01-01T04:00",
+		"72027-01-01T05:00",
+		"82027-01-01T05:00",
+	]);
+});

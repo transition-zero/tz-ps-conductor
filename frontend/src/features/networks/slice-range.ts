@@ -37,11 +37,17 @@ export function endFor(
 }
 
 // The moment just past the range: the next snapshot's, or one last step past the end.
+// The step is a calendar unit where the last gap is one, so a month of 30 days on a
+// monthly axis is followed by a month, not by another 30 days.
 function stopAfter(times: readonly number[], to: number): number {
 	const next = times[to + 1];
 	if (next !== undefined) return next;
 	const at = times[to] ?? 0;
-	return at + (at - (times[to - 1] ?? at));
+	const previous = times[to - 1] ?? at;
+	const unit = [...UNITS]
+		.reverse()
+		.find((each) => addLength(previous, 1, each) === at);
+	return unit === undefined ? at + (at - previous) : addLength(at, 1, unit);
 }
 
 /**

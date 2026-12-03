@@ -844,11 +844,12 @@ function SliceStrip({
 	flat: readonly number[];
 }) {
 	const { t, i18n } = useLingui();
+	const monthOf = (time: number) =>
+		new Date(time).getUTCFullYear() * 12 + new Date(time).getUTCMonth();
 	const starts =
 		times?.flatMap((time, index) => {
 			const previous = times[index - 1];
-			return previous === undefined ||
-				new Date(previous).getUTCMonth() !== new Date(time).getUTCMonth()
+			return previous === undefined || monthOf(previous) !== monthOf(time)
 				? [index]
 				: [];
 		}) ?? [];

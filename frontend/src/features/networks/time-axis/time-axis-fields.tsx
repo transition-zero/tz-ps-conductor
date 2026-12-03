@@ -37,7 +37,13 @@ import {
 	type TimeAxisValue,
 	timeAxisProblem,
 } from "@/features/networks/time-axis/utils";
-import { type CsvTable, isDateLike, parseCsv, readLabels } from "@/lib/csv";
+import {
+	type CsvTable,
+	hasLabelsHeader,
+	isDateLike,
+	parseCsv,
+	readLabels,
+} from "@/lib/csv";
 import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
@@ -556,11 +562,7 @@ function CsvLabels({
 				<RowsPreview
 					table={table}
 					column={column}
-					header={
-						labels !== undefined &&
-						"labels" in labels &&
-						labels.header !== undefined
-					}
+					header={hasLabelsHeader(table, column)}
 				/>
 			)}
 		</>

@@ -111,6 +111,17 @@ function isLabelsHeader(first: string, second: string | undefined): boolean {
 	);
 }
 
+/**
+ * Whether a column's first row is a header rather than a label, by the rule
+ * `readLabels` skips it by, whether or not the labels under it are kept.
+ */
+export function hasLabelsHeader(table: CsvTable, column: number): boolean {
+	const [first, second] = table.rows.map(({ cells }) =>
+		unguardFormula((cells[column] ?? "").trim()),
+	);
+	return first !== undefined && isLabelsHeader(first, second);
+}
+
 export function readLabels(table: CsvTable, column: number): LabelsRead {
 	const cells = table.rows.map(({ row, cells }) => ({
 		row,
