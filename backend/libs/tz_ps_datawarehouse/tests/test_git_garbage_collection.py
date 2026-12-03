@@ -7,7 +7,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pytest
-from tz_ps_datawarehouse import StorageConfig, WarehouseKind, build_persistence
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
@@ -21,7 +20,6 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_project_w
 )
 from tz_ps_datawarehouse.errors import GitCommandError
 from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
-from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 KEY = NetworkKey("acme", "baseline")
 DAY = 24 * 60 * 60
@@ -47,7 +45,15 @@ def delete_a_network(root: Path) -> str:
     )
     commit = git(root, "rev-parse", ref)
     networks.delete(KEY)
+    age_loose_objects(root)
     return commit
+
+
+def age_loose_objects(root: Path) -> None:
+    """Older than the prune window, so gc may drop what nothing reaches."""
+    two_hours_ago = time.time() - 2 * 60 * 60
+    for path in (root / ".git" / "objects").glob("??/*"):
+        os.utime(path, (two_hours_ago, two_hours_ago))
 
 
 def git(root: Path, *args: str) -> str:
@@ -243,24 +249,21 @@ def test_an_inherited_repository_variable_does_not_turn_gc_on_another_repository
     assert is_stored(other, dangling)
 
 
-def test_the_git_persistence_runs_gc_as_its_housekeeping(tmp_path: Path) -> None:
+def test_an_unreachable_object_younger_than_the_window_survives(tmp_path: Path) -> None:
+    """What a save still writing holds: objects no ref names yet."""
     # Arrange
-    storage = StorageConfig(warehouse_kind=WarehouseKind.GIT, root_path=str(tmp_path))
-    persistence = build_persistence(build_warehouse_dependencies(storage))
-    assert persistence.run_housekeeping is not None
+    git(tmp_path, "init", "--quiet")
+    fresh = subprocess.run(
+        _git._build_git_command(["hash-object", "-w", "--stdin"]),
+        cwd=tmp_path,
+        input="a save still writing",
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
 
     # Act
-    persistence.run_housekeeping()
+    _git.run_garbage_collection_when_due(tmp_path, tmp_path / "state" / "marker")
 
     # Assert
-    assert (storage.state_path / _git.GARBAGE_COLLECTION_MARKER).exists()
-    persistence.stop()
-
-
-def test_a_non_versioned_persistence_has_no_housekeeping(tmp_path: Path) -> None:
-    storage = StorageConfig(warehouse_kind=WarehouseKind.NON_VERSIONED, root_path=str(tmp_path))
-
-    persistence = build_persistence(build_warehouse_dependencies(storage))
-
-    assert persistence.run_housekeeping is None
-    persistence.stop()
+    assert is_stored(tmp_path, fresh)

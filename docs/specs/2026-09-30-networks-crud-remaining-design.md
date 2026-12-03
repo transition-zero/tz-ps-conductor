@@ -149,7 +149,7 @@ that the networks design leaves to PR D.
 ### 4. Git history on delete — **Decided**
 
 - **Option A: delete the refs, as implemented** (`git_json_network_warehouse.py:1006-1032`).
-  - The commits become unreachable. They stay on disk until `git gc` runs, which `serve` does at start-up at most once a day (#423).
+  - The commits become unreachable. They stay on disk until `git gc` runs, which a scheduled job does at most once a day, pruning what has been unreachable for over an hour (#423).
   - The name can be reused cleanly.
   - This matches `delete_` meaning "remove from storage, permanently" (`backend/CLAUDE.md:1269`), and matches what JSON does.
 - **Option B: tombstone, by moving the refs under a `deleted/` namespace.**

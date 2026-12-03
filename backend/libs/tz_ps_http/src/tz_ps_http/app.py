@@ -97,7 +97,6 @@ from tz_ps_conductor import (
     get_import_store,
     get_runner,
     get_warehouse,
-    run_start_up_housekeeping,
     start_root_lock,
     stop_persistence,
     stop_root_lock,
@@ -897,7 +896,6 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         # A versioned backend opens its storage here, so an unusable root stops
         # startup before the runner recovers jobs against it.
         get_warehouse()
-        _run_start_up_housekeeping()
         get_import_store()
         _write_the_demo_project()
         # Logged here and not at start: get_warehouse() is what configures logging.
@@ -913,13 +911,6 @@ async def _build_dependencies(_app: FastAPI) -> AsyncIterator[None]:
         raise
     # Outside the try, so a failed stop here does not run the stops a second time.
     await _stop_dependencies()
-
-
-def _run_start_up_housekeeping() -> None:
-    try:
-        run_start_up_housekeeping()
-    except Exception:
-        logger.exception("start-up housekeeping failed, so the app starts without it")
 
 
 def _write_the_demo_project() -> None:

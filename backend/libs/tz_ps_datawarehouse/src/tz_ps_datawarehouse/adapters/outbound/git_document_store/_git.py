@@ -9,8 +9,9 @@ Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
-One deletes content: `git gc --prune=now` (run_garbage_collection_when_due), only as
-start-up housekeeping, since it drops a save's objects before the save's ref names them.
+One deletes content: `git gc` (run_garbage_collection_when_due), which prunes only
+objects older than `GARBAGE_COLLECTION_PRUNE_WINDOW`, so a save still writing keeps its
+objects though no ref names them yet.
 
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
@@ -342,6 +343,8 @@ def write_packed_refs(root: Path) -> None:
 
 
 GARBAGE_COLLECTION_INTERVAL = timedelta(days=1)
+GARBAGE_COLLECTION_PRUNE_WINDOW = "1.hour.ago"
+"""Longer than any save takes, so gc is safe beside a writer that holds no lock."""
 GARBAGE_COLLECTION_MARKER = "git-gc-ran"
 """A file under the storage root's `state/` directory; its mtime is when gc last ran."""
 
@@ -357,9 +360,7 @@ _REPOSITORY_SELECTION_VARIABLES = (
 
 
 def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
-    """`--prune=now` drops an unreachable object at once, so it also drops the loose
-    objects of a save that has not yet published its ref: call it only while nothing else
-    writes the repository. A marker dated in the future counts as due."""
+    """A marker dated in the future counts as due."""
     if marker.exists():
         age = time.time() - marker.stat().st_mtime
         if 0 <= age <= GARBAGE_COLLECTION_INTERVAL.total_seconds():
@@ -369,7 +370,7 @@ def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
     # Relative to cwd: a relative root joined again would name `root/root/.git`.
     # Unset, so a variable inherited from a git hook cannot turn gc on another repository.
     _run_git(
-        ["gc", "--prune=now", "--quiet"],
+        ["gc", f"--prune={GARBAGE_COLLECTION_PRUNE_WINDOW}", "--quiet"],
         cwd=root,
         environment={"GIT_DIR": ".git"},
         unset=_REPOSITORY_SELECTION_VARIABLES,
