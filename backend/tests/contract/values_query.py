@@ -1039,19 +1039,20 @@ def test_the_answer_carries_its_version_as_the_etag(inputs: TestClient) -> None:
     assert response.headers["ETag"] == f'"{response.json()["version_id"]}"'
 
 
-def test_a_measure_with_no_selection_that_several_component_types_hold_is_refused(
+def test_a_measure_with_no_selection_that_several_component_types_hold_is_answered(
     client: TestClient, solved: str
 ) -> None:
-    """Storage is the one way a value query is answered, and one statement reads one
-    component type, so a measure with no selection is refused at the call that names it."""
+    """A statement names each row by its component type and its name, so a measure with no
+    selection reads every type that holds it. ``supply()`` written on its own takes the
+    plain measure read and not a statement, so the two paths answer the same numbers."""
     # Act
-    response = _query(client, {"expression": "supply() * 1"})
+    answered = _answer(client, {"expression": "supply() * 1", "group_by": ["component_type"]})
 
     # Assert
-    problem = _assert_problem(response, 422, "invalid-derived-values")
-    (error,) = problem["errors"]
-    assert "a measure with no selection that 4 component types hold" in error["message"]
-    assert (error["position"], error["end"]) == (0, len("supply()"))
+    plain = _answer(client, {"expression": "supply()", "group_by": ["component_type"]})
+    assert answered["keys"] == plain["keys"]
+    assert answered["series"] == plain["series"]
+    assert answered["component_types"] == plain["component_types"]
 
 
 def test_a_built_in_the_framework_declares_is_worked_out_in_storage(

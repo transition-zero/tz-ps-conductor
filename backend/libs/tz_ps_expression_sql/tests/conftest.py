@@ -133,22 +133,30 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
 
 # g3 holds no supply at all, and g2 holds none at the third timestep: a measure holds the
 # two kinds of gap a series holds.
-MEASURES_OVER_TIME: dict[tuple[str, str], list[float]] = {
-    ("supply", "g0"): [12.0, 36.0, 0.0, 6.0],
-    ("supply", "g1"): [1.0, 2.0, 3.0, 4.0],
-    ("supply", "g2"): [0.0, 24.0, math.nan, 1.2],
-    ("opex", "g0"): [600.0, 1800.0, 0.0, 300.0],
-    ("opex", "g1"): [25.0, 50.0, 75.0, 100.0],
-    ("revenue", "g0"): [120.0, 360.0, 0.0, 60.0],
-    ("revenue", "g2"): [0.0, 240.0, 90.0, 12.0],
+MEASURES_OVER_TIME: dict[tuple[str, str, str], list[float]] = {
+    ("supply", "Generator", "g0"): [12.0, 36.0, 0.0, 6.0],
+    ("supply", "Generator", "g1"): [1.0, 2.0, 3.0, 4.0],
+    ("supply", "Generator", "g2"): [0.0, 24.0, math.nan, 1.2],
+    ("supply", "Link", "g0"): [5.0, 6.0, 7.0, 8.0],
+    ("supply", "Link", "line"): [2.0, 0.0, math.nan, 3.0],
+    ("opex", "Generator", "g0"): [600.0, 1800.0, 0.0, 300.0],
+    ("opex", "Generator", "g1"): [25.0, 50.0, 75.0, 100.0],
+    ("opex", "Link", "line"): [7.0, 8.0, 9.0, 10.0],
+    ("revenue", "Generator", "g0"): [120.0, 360.0, 0.0, 60.0],
+    ("revenue", "Generator", "g2"): [0.0, 240.0, 90.0, 12.0],
 }
 """``revenue`` is money, so a reduction over time weighs it by the objective weighting and
-not by the one that counts energy."""
+not by the one that counts energy.
 
-MEASURE_TOTALS: dict[tuple[str, str], float] = {
-    ("optimal_capacity", "g0"): 80.0,
-    ("optimal_capacity", "g1"): 40.0,
-    ("optimal_capacity", "g2"): 20.0,
+A link holds ``supply`` too, and one link carries a generator's name, so a measure with no
+selection reads two types and must keep the two ``g0`` rows apart."""
+
+MEASURE_TOTALS: dict[tuple[str, str, str], float] = {
+    ("optimal_capacity", "Generator", "g0"): 80.0,
+    ("optimal_capacity", "Generator", "g1"): 40.0,
+    ("optimal_capacity", "Generator", "g2"): 20.0,
+    ("optimal_capacity", "Link", "g0"): 9.0,
+    ("optimal_capacity", "Link", "line"): 11.0,
 }
 
 
@@ -241,35 +249,47 @@ class ConformanceSource:
         return [held.get(name) for name in names]
 
     def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
-        return [("Generator", name) for name in self._list_holders(measure)]
+        return self._list_holders(measure)
 
-    def _list_holders(self, measure: Measure) -> list[str]:
+    def _list_holders(self, measure: Measure) -> list[tuple[str, str]]:
         """Only a component the version holds a row of the measure for, as a run values
         read with no selection answers."""
         held = MEASURES_OVER_TIME if measure.is_over_time else MEASURE_TOTALS
-        return [name for measure_name, name in held if measure_name == measure.name]
+        return [
+            (component_type, name)
+            for measure_name, component_type, name in held
+            if measure_name == measure.name
+        ]
 
     def read_measure(self, measure: Measure, selection: Selection | None) -> Cells:
-        names = (
-            self.list_matches(selection) if selection is not None else self._list_holders(measure)
+        covered = (
+            [(selection.component_type, name) for name in self.list_matches(selection)]
+            if selection is not None
+            else self._list_holders(measure)
         )
         width = TIMESTEPS if measure.is_over_time else 1
-        values = np.zeros((len(names), width))
-        is_held = np.zeros((len(names), width), dtype=np.bool_)
-        for row, name in enumerate(names):
-            found = self._find_measure(measure, name)
+        values = np.zeros((len(covered), width))
+        is_held = np.zeros((len(covered), width), dtype=np.bool_)
+        for row, (component_type, name) in enumerate(covered):
+            found = self._find_measure(measure, component_type, name)
             if found is None:
                 continue
             values[row] = found
             is_held[row] = ~np.isnan(values[row])
         return Cells(
-            values, is_held, tuple(names), ("Generator",) * len(names), measure.is_over_time
+            values,
+            is_held,
+            tuple(name for _, name in covered),
+            tuple(component_type for component_type, _ in covered),
+            measure.is_over_time,
         )
 
-    def _find_measure(self, measure: Measure, name: str) -> list[float] | float | None:
+    def _find_measure(
+        self, measure: Measure, component_type: str, name: str
+    ) -> list[float] | float | None:
         if measure.is_over_time:
-            return MEASURES_OVER_TIME.get((measure.name, name))
-        return MEASURE_TOTALS.get((measure.name, name))
+            return MEASURES_OVER_TIME.get((measure.name, component_type, name))
+        return MEASURE_TOTALS.get((measure.name, component_type, name))
 
 
 def create_tables(connection: duckdb.DuckDBPyConnection) -> None:
@@ -304,17 +324,17 @@ def _build_series_rows() -> list[tuple[Any, ...]]:
 
 def _build_measure_rows() -> list[tuple[Any, ...]]:
     rows: list[tuple[Any, ...]] = [
-        ("Generator", name, measure, step, value)
-        for (measure, name), values in MEASURES_OVER_TIME.items()
+        (component_type, name, measure, step, value)
+        for (measure, component_type, name), values in MEASURES_OVER_TIME.items()
         for step, value in enumerate(values)
     ]
     rows.extend(
-        ("Generator", name, measure, None, value)
-        for (measure, name), value in MEASURE_TOTALS.items()
+        (component_type, name, measure, None, value)
+        for (measure, component_type, name), value in MEASURE_TOTALS.items()
     )
     rows.extend(
-        ("Generator", name, measure, None, float(np.nansum(values)))
-        for (measure, name), values in MEASURES_OVER_TIME.items()
+        (component_type, name, measure, None, float(np.nansum(values)))
+        for (measure, component_type, name), values in MEASURES_OVER_TIME.items()
     )
     return rows
 
