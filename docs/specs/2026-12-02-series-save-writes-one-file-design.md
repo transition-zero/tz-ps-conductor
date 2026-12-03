@@ -127,16 +127,19 @@ read, a series aggregate, and a formula aggregate over the components its plan n
 file's name gives the count its partition was split into, so the read hashes the wanted
 component names under that count and needs nothing more from the document. A partition
 holding a file not named `group_{group}_of_{count}_{part}.parquet`, or files of two
-counts, is read whole. So is a file outside the hive layout, because no partition names
-it.
+counts, is read whole. A read from disk also opens each file outside the hive layout,
+because no partition names it.
 
-A read checks the narrowed files before it trusts them. They must hold each index from 0
-to the length the document gives less one, for each wanted series, in rows that hold a
-value. If they do not, that partition's read goes to every file of the partition. The
-check reads the name, index and value columns of the narrowed files.
+A read checks the narrowed files before it trusts them. For each wanted series, they must
+hold as many rows with a value as the length the document gives, from index 0 to that
+length less one. If they do not, that partition's read goes to every file of the
+partition. The check reads the name, index and value columns of the narrowed files. It
+counts rows, not distinct indexes, because a distinct count runs out of memory at a limit
+that the read itself fits in.
 
-The git backend narrows by file name before it extracts an older version, and extracts
-the rest of a partition only when that check fails.
+The git backend narrows by file name before it extracts a version's files from a commit.
+It extracts the rest of a partition only when that check fails. It extracts no file
+outside the hive layout, as before this change.
 
 ## What this leaves out
 

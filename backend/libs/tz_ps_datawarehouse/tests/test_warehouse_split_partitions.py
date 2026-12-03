@@ -27,7 +27,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _git,
+    _series_aggregates,
     json_network_warehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._series_aggregates import (
+    AggregatesBySeries,
 )
 from tz_ps_duckdb_filesystem import SERIES_URL, StoredObjectFileSystem
 from tz_ps_models import (
@@ -260,6 +264,9 @@ def test_an_older_version_of_a_split_network_still_reads_its_own_series(
 
 READ_GENERATOR = "Generator-3"
 
+ANSWERED_GENERATOR = "Generator-1"
+"""In another group than ``READ_GENERATOR``."""
+
 MISPLACED_GENERATOR = "Generator-4"
 """The group after its own holds other generators, so a read that looks there opens a file
 and counts its rows."""
@@ -307,15 +314,38 @@ def _read_one_series(
 def _read_one_mean(
     networks: NetworkWarehouse, component_name: str, version_id: VersionId | None = None
 ) -> float | None:
+    return _read_means(networks, [component_name], version_id)[component_name]
+
+
+def _read_means(
+    networks: NetworkWarehouse, component_names: list[str], version_id: VersionId | None = None
+) -> dict[str, float | None]:
     found = networks.read_series_aggregates(
         KEY,
         [SeriesAggregate.MEAN],
         version_id=version_id,
-        selection=SeriesSelection(component_names=frozenset({component_name})),
+        selection=SeriesSelection(component_names=frozenset(component_names)),
     )
-    return found.aggregates[SeriesIdentity("Generator", component_name, ATTRIBUTE)][
-        SeriesAggregate.MEAN
-    ]
+    return {
+        name: found.aggregates[SeriesIdentity("Generator", name, ATTRIBUTE)][SeriesAggregate.MEAN]
+        for name in component_names
+    }
+
+
+def _forget_the_stored_aggregates_of(monkeypatch: pytest.MonkeyPatch, component_name: str) -> None:
+    """A read from now on finds no stored aggregate of the component, as for a series the
+    write could not aggregate."""
+    read = _series_aggregates.read_stored_aggregates
+
+    def _read_without(*arguments: Any) -> AggregatesBySeries:
+        found = read(*arguments)
+        return {
+            identity: values
+            for identity, values in found.items()
+            if identity.component_name != component_name
+        }
+
+    monkeypatch.setattr(_series_aggregates, "read_stored_aggregates", _read_without)
 
 
 def test_a_read_of_one_series_opens_no_file_of_another_group(
@@ -403,6 +433,37 @@ def test_an_aggregate_of_an_older_version_extracts_the_files_of_one_group(
 
     assert found == pytest.approx(float(np.mean(_build_values(3))))
     assert names
+    assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
+
+
+def test_an_aggregate_of_an_older_version_extracts_only_what_no_stored_aggregate_answers(
+    one_file_for_each_generator: None,
+    warehouse: NetworkWarehouse,
+    writes_json_records: bool,
+    keeps_every_version: bool,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+) -> None:
+    if not writes_json_records:
+        pytest.skip("this backend stores rows, not parquet files")
+    assert _calculate_group_of(ANSWERED_GENERATOR) != _calculate_group_of(READ_GENERATOR)
+    parent = _write_a_second_version(warehouse)
+    _forget_the_stored_aggregates_of(monkeypatch, READ_GENERATOR)
+    names = request.getfixturevalue("extracted")
+    wanted = [READ_GENERATOR, ANSWERED_GENERATOR]
+
+    if not keeps_every_version:
+        with pytest.raises(VersionNotFoundError):
+            _read_means(warehouse, wanted, parent)
+        return
+    found = _read_means(warehouse, wanted, parent)
+
+    assert found == pytest.approx(
+        {
+            READ_GENERATOR: float(np.mean(_build_values(3))),
+            ANSWERED_GENERATOR: float(np.mean(_build_values(1))),
+        }
+    )
     assert {_find_group_of(name) for name in names} == {_calculate_group_of(READ_GENERATOR)}
 
 

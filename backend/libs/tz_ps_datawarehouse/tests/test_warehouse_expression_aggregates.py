@@ -23,7 +23,7 @@ from tz_ps_datawarehouse import (
     VersionNotFoundError,
 )
 from tz_ps_datawarehouse.adapters.outbound import _series_files
-from tz_ps_datawarehouse.adapters.outbound._series_files import calculate_group, find_group_file
+from tz_ps_datawarehouse.adapters.outbound._series_files import GroupFile, find_group_file
 from tz_ps_datawarehouse.config import DEFAULT_MAX_INLINE_SERIES_LENGTH
 from tz_ps_expression_sql import AggregatePlan, UnsupportedPart, build_aggregate_plan
 from tz_ps_expressions import (
@@ -412,11 +412,6 @@ def split_stored(
     return networks
 
 
-def _is_in_the_group_of(file: str, component_name: str) -> bool:
-    found = find_group_file(file)
-    return found is not None and found.group == calculate_group(component_name, found.count)
-
-
 def test_a_formula_over_one_component_opens_no_file_of_another_group(
     split_stored: NetworkWarehouse,
     writes_json_records: bool,
@@ -439,6 +434,7 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
     split_stored: NetworkWarehouse,
     writes_json_records: bool,
     keeps_every_version: bool,
+    is_in_the_group_of: Callable[[str, str], bool],
     request: pytest.FixtureRequest,
 ) -> None:
     if not (writes_json_records and keeps_every_version):
@@ -451,7 +447,7 @@ def test_a_formula_over_one_component_extracts_the_files_of_its_group(
 
     assert answer.value == pytest.approx(LONG * (LONG + 1) / 2)
     assert extracted
-    assert all(_is_in_the_group_of(name, "north") for name in extracted)
+    assert all(is_in_the_group_of(name, "north") for name in extracted)
 
 
 def test_the_network_writes_its_series_partition_as_two_files(
@@ -462,10 +458,9 @@ def test_the_network_writes_its_series_partition_as_two_files(
     if not writes_json_records:
         pytest.skip("this backend stores rows, not parquet files")
 
-    found = [find_group_file(file.name) for file in tmp_path.rglob("attribute=p_set/*.parquet")]
+    found = {find_group_file(file.name) for file in tmp_path.rglob("attribute=p_set/*.parquet")}
 
-    assert found
-    assert {file.count for file in found if file is not None} == {2}
+    assert found == {GroupFile(0, 2), GroupFile(1, 2)}
 
 
 def test_a_formula_answers_the_whole_series_where_its_group_file_holds_another(

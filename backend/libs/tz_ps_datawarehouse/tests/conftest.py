@@ -935,6 +935,12 @@ def _is_in_the_group_of(file: str, component_name: str) -> bool:
 
 
 @pytest.fixture()
+def is_in_the_group_of() -> Callable[[str, str], bool]:
+    """Whether a file's name puts it in the group the component hashes to."""
+    return _is_in_the_group_of
+
+
+@pytest.fixture()
 def corrupt_every_file_of_another_group(tmp_path: Path) -> Callable[[str, str], int]:
     """Writes over each file of an attribute's partition that the component's group does not
     name, and answers how many. Each file keeps its mtime, so the git mirror still holds the

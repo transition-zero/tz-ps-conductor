@@ -77,6 +77,8 @@ _WANTED_FROM_THE_UPDATE = "wanted_from_the_update"
 _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
 
+_WANTED_TO_CHECK = "wanted_to_check"
+
 _KEPT_TIMESTEPS = "kept_timesteps"
 _SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
 
@@ -488,7 +490,7 @@ class StoredSeries:
         series' groups. A partition whose narrowed files hold a wanted series short of its
         length gives every file, so a file that breaks its name's promise cannot make a
         read answer a short series."""
-        files = self.list_partition_files({build_partition_of(identity) for identity in lengths})
+        files = self.list_partition_files({build_partition_pair(identity) for identity in lengths})
         partitions = build_partition_files(
             [self.build_relative_name(file) for file in files], list(lengths)
         )
@@ -501,15 +503,16 @@ class StoredSeries:
         lengths: Mapping[SeriesIdentity, int],
     ) -> list[tuple[str, str]]:
         """Each narrowed partition whose narrowed files, read from this directory, do not
-        hold each index from 0 to its length less one of a series ``lengths`` names."""
+        hold a series ``lengths`` names in as many rows as its length, from index 0 to its
+        length less one."""
         narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
-        checked = [identity for identity in lengths if build_partition_of(identity) in narrowed]
+        checked = [identity for identity in lengths if build_partition_pair(identity) in narrowed]
         if not checked:
             return []
         files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
         held = self._read_held_indexes(checked, files) if files else {}
         short = {
-            build_partition_of(identity)
+            build_partition_pair(identity)
             for identity in checked
             if held.get(identity) != _HeldIndexes.build_whole(lengths[identity])
         }
@@ -519,7 +522,7 @@ class StoredSeries:
         self, wanted: Sequence[SeriesIdentity], files: Sequence[Path]
     ) -> dict[SeriesIdentity, _HeldIndexes]:
         with _open_connection(self.limits) as connection:
-            _create_wanted_table(connection, wanted, _WANTED_FROM_THE_PREVIOUS_VERSION)
+            _create_wanted_table(connection, wanted, _WANTED_TO_CHECK)
             return _read_held_indexes_of_wanted_series(connection, files)
 
     def build_path(self, relative: str) -> Path:
@@ -553,7 +556,7 @@ def build_partition_files(
             [
                 identity.component_name
                 for identity in wanted
-                if build_partition_of(identity) == pair
+                if build_partition_pair(identity) == pair
             ],
         )
         for pair, files in by_pair.items()
@@ -578,12 +581,12 @@ def list_files_to_read(
     ]
 
 
-def build_partition_of(identity: SeriesIdentity) -> tuple[str, str]:
+def build_partition_pair(identity: SeriesIdentity) -> tuple[str, str]:
     return identity.component_type, identity.attribute
 
 
 class _HeldIndexes(NamedTuple):
-    distinct: int
+    rows: int
     lowest: int
     highest: int
 
@@ -596,11 +599,12 @@ def _read_held_indexes_of_wanted_series(
     connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
 ) -> dict[SeriesIdentity, _HeldIndexes]:
     identity = ", ".join(_IDENTITY_COLUMNS)
+    # count(*), not count(DISTINCT ...): a distinct count holds every index of every series,
+    # and runs out of memory at a limit the read itself fits in.
     found = connection.execute(
-        f"SELECT {identity}, count(DISTINCT timestep_index), min(timestep_index), "
-        "max(timestep_index) "
+        f"SELECT {identity}, count(*), min(timestep_index), max(timestep_index) "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true) "
-        f"SEMI JOIN {_WANTED_FROM_THE_PREVIOUS_VERSION} USING ({identity}) "
+        f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "
         f"WHERE {_IS_HELD} "
         "GROUP BY ALL"
     ).fetchall()
