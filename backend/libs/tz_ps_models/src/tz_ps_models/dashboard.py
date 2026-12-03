@@ -237,8 +237,6 @@ class CardPreset(_Stored):
 
 
 class DashboardContent(_Stored):
-    """What a client writes of a dashboard."""
-
     name: DashboardName
     cards: Annotated[tuple[Card, ...], Field(max_length=MAXIMUM_CARDS)]
 

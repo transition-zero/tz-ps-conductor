@@ -373,7 +373,6 @@ IfMatch = Annotated[VersionId | None, Depends(parse_if_match)]
 
 
 def parse_revision_if_match(if_match: IfMatch = None) -> str | None:
-    """A dashboard's revision, read as ``parse_if_match`` reads a version's."""
     return None if if_match is None else str(if_match)
 
 

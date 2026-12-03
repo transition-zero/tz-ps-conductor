@@ -1,5 +1,3 @@
-"""What every dashboard adapter shares: the rules of a save, and the stored document."""
-
 from __future__ import annotations
 
 from collections.abc import Sequence
