@@ -42,7 +42,6 @@ import {
 	ImportDialog,
 } from "@/features/components/import-dialog";
 import { ResultsBanner } from "@/features/components/results-banner";
-import { ResultsSwitch } from "@/features/components/results-switch";
 import {
 	TypeCard,
 	TypeCardHeader,
@@ -50,45 +49,29 @@ import {
 } from "@/features/components/type-card";
 import { TypeList } from "@/features/components/type-list";
 import { useAddWay } from "@/features/components/use-add-way";
-import { useColumnChoice } from "@/features/components/use-column-choice";
+import { useColumnViews } from "@/features/components/use-column-views";
 import { useDeleteComponents } from "@/features/components/use-delete-components";
 import type { EditScope } from "@/features/components/use-edit-scope";
-import { useResultsShown } from "@/features/components/use-results-shown";
-import { useStatisticFields } from "@/features/components/use-statistic-fields";
-import { useStatisticValues } from "@/features/components/use-statistic-values";
 import { useTypeEditScope } from "@/features/components/use-type-edit-scope";
 import { useTypeList } from "@/features/components/use-type-list";
 import { useTypeReferences } from "@/features/components/use-type-references";
+import { useTypeSeries } from "@/features/components/use-type-series";
 import {
 	canStartSeries,
 	carrierColours,
 	componentRowsQueryOptions,
 	componentSeriesQueryOptions,
-	defaultColumns,
-	defaultOutputs,
-	defaultStatistics,
 	deletedReferenceIn,
-	draftOnlySeries,
 	exportShown,
 	gridFields,
-	inDeclaredOrder,
-	isStatisticName,
-	outputKeysOf,
-	outputSeriesOf,
-	outputValuesBeside,
 	readOnlyNames,
 	referenceFields,
 	referenceRowsQueryOptions,
-	statisticKind,
 	stepsOf,
-	type TypeSeries,
 	tableOf,
 	tickId,
-	withOutputs,
-	withoutRemoved,
-	withSeries,
-	withStatistics,
 } from "@/features/components/utils";
+import { ViewPicker } from "@/features/components/view-picker";
 import {
 	CUSTOM_CONSTRAINTS,
 	GLOBAL_CONSTRAINTS,
@@ -107,13 +90,7 @@ import {
 	sameArray,
 	seriesPart,
 } from "@/features/drafts/record";
-import {
-	axisCompatible,
-	axisFingerprint,
-	fallbackOf,
-	seriesAt,
-	seriesPartAt,
-} from "@/features/drafts/series-draft";
+import { fallbackOf, seriesAt } from "@/features/drafts/series-draft";
 import {
 	createIdOf,
 	draftKey,
@@ -159,14 +136,12 @@ import {
 	Trash2Icon,
 	XIcon,
 } from "@/ui/icons";
-import { toast } from "@/ui/toast";
+import { toast, useToastContainer } from "@/ui/toast";
 
-const NO_SERIES: TypeSeries = {};
 const NO_ROWS: ComponentBody[] = [];
 const NO_REFUSALS: readonly BatchRefusal[] = [];
 const NO_TICKS: string[] = [];
 const NO_TIMESTEPS: readonly string[] = [];
-const NO_COLUMNS: ReadonlySet<string> = new Set();
 
 // Whether the draft part that sent what was refused still holds it: an edit taken back
 // by Undo, or a field set back, leaves nothing to mark. A cell the save did not send
@@ -323,6 +298,7 @@ export function ComponentsPageCard({
 	const [quickFilter, setQuickFilter] = useState("");
 	const [full, setFull] = useState(false);
 	const fullView = useRef<HTMLDivElement>(null);
+	useToastContainer(full ? fullView : undefined);
 	useEffect(() => {
 		if (!full) return;
 		// Tab stays in the full view, which covers the page. An Escape a form, a menu, a
@@ -460,13 +436,6 @@ export function ComponentsPageCard({
 		() => overlayRows(draft, type, componentType, items, references),
 		[draft, type, componentType, items, references],
 	);
-	const drafted = useMemo(
-		() =>
-			new Set(
-				draftRows.flatMap((row) => (row.status === undefined ? [] : [row.key])),
-			),
-		[draftRows],
-	);
 	const bodies = useMemo(
 		() =>
 			draftRows.flatMap((row) =>
@@ -522,50 +491,13 @@ export function ComponentsPageCard({
 			),
 		);
 	}, [loadedRows, items]);
-	const indexed = current?.held;
-	const savedSeries =
-		indexed !== undefined && Object.hasOwn(indexed, type)
-			? (indexed[type] ?? NO_SERIES)
-			: NO_SERIES;
-	const recordSeries = seriesPart(record);
-	// The network's axis counts a series only where the series part rests on its version.
-	const timesteps =
-		network.data !== undefined &&
-		network.data.version_id === recordSeries?.baseVersion
-			? network.data.timesteps?.length
-			: undefined;
-	const shownAxis = network.data?.timesteps;
-	// A removal is laid over the series only where the series part rests on the shown
-	// version and axis.
-	const removalsApply =
-		networkVersion !== undefined &&
-		(recordSeries?.baseVersion ?? record?.baseVersion ?? networkVersion) ===
-			networkVersion &&
-		(recordSeries?.baseAxis === undefined ||
-			shownAxis === undefined ||
-			axisCompatible(recordSeries.baseAxis, axisFingerprint(shownAxis)));
-	const draftSeries = useMemo(
-		() => draftOnlySeries(savedSeries, recordSeries, type, timesteps),
-		[savedSeries, recordSeries, type, timesteps],
-	);
-	const series = useMemo(
-		() =>
-			withoutRemoved(
-				withSeries(savedSeries, draftSeries),
-				removalsApply
-					? seriesPartAt(recordSeries, current?.version ?? "", undefined)
-					: undefined,
-				type,
-			),
-		[
-			savedSeries,
-			draftSeries,
-			recordSeries,
-			removalsApply,
-			current?.version,
-			type,
-		],
-	);
+	const { savedSeries, draftSeries, series, removalsApply } = useTypeSeries({
+		type,
+		held: current?.held,
+		record,
+		network: network.data,
+		versionId: current?.version,
+	});
 	const fields = useMemo(
 		() =>
 			description.data === undefined
@@ -574,44 +506,49 @@ export function ComponentsPageCard({
 		[description.data, bodies, series],
 	);
 	const solved = current?.outputs?.status === "succeeded";
-	const outputValues = useMemo(
-		() => outputValuesBeside(current?.outputs, drafted),
-		[current?.outputs, drafted],
-	);
-	const outputSeries = useMemo(
-		() => outputSeriesOf(current?.outputs),
-		[current?.outputs],
-	);
-	const outputKeys = useMemo(
-		() => outputKeysOf(current?.outputs),
-		[current?.outputs],
-	);
-	// The network read at the rows' version, so its run and its custom statistics are
-	// theirs; the last one stays listed while the next version's is read.
-	const atRowsOptions = networkOverviewQueryOptions(
+	const globalResults = useGlobalConstraintResults({
 		project,
 		name,
-		current?.version,
-	);
-	const atRows = useQuery({
-		...atRowsOptions,
-		// Its own cache entry beside the current version, whose save reads it fresh.
-		queryKey:
-			version === undefined
-				? [...atRowsOptions.queryKey, "statistics"]
-				: atRowsOptions.queryKey,
-		enabled: current !== undefined,
+		versionId: current?.version,
+		solved,
+		shown: type === GLOBAL_CONSTRAINTS,
 	});
-	const [listedFrom, setListedFrom] = useState(atRows.data);
-	if (atRows.data !== undefined && atRows.data !== listedFrom)
-		setListedFrom(atRows.data);
-	const statisticSource =
-		atRows.data !== undefined && atRows.data.version_id === current?.version
-			? atRows.data
-			: undefined;
-	const axis = statisticSource?.timesteps ?? undefined;
-	const axisError =
-		statisticSource === undefined && atRows.isError ? atRows.error : undefined;
+	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
+	const {
+		atRows,
+		statisticSource,
+		axis,
+		axisError,
+		outputSeries,
+		shownSeries,
+		shownFields,
+		listed,
+		columnFields,
+		visible,
+		choose,
+		reveal,
+		countShown,
+		shownOutputs,
+		statisticsWait,
+		picker,
+	} = useColumnViews({
+		project,
+		name,
+		version,
+		framework,
+		type,
+		componentType,
+		description: description.data,
+		typeItems,
+		fields,
+		rows: draftRows,
+		bodies,
+		series,
+		versionId: current?.version,
+		outputs: current?.outputs,
+		ready: showsGrid,
+		beside: globals?.beside,
+	});
 	const shownVersion = current?.version;
 	const hoverCard = useMemo(
 		(): SeriesCardContext | undefined =>
@@ -628,138 +565,12 @@ export function ComponentsPageCard({
 					},
 		[shownVersion, project, name, version, type, axis, axisError],
 	);
-	const [resultsShown, showResults] = useResultsShown(solved);
-	const globalResults = useGlobalConstraintResults({
-		project,
-		name,
-		versionId: current?.version,
-		solved,
-		shown: resultsShown && type === GLOBAL_CONSTRAINTS,
-	});
-	const globals = type === GLOBAL_CONSTRAINTS ? globalResults : undefined;
-	const {
-		fields: statisticFields,
-		measuresKnown,
-		probe,
-	} = useStatisticFields(
-		framework,
-		componentType,
-		listedFrom?.derived_values,
-		resultsShown,
-	);
-	const withResults = useMemo(
-		() =>
-			description.data === undefined
-				? []
-				: [
-						...withOutputs(description.data, fields, outputKeys),
-						...statisticFields,
-					],
-		[description.data, fields, outputKeys, statisticFields],
-	);
-	const hasOutputs = withResults.length > fields.length;
-	const shownFields = resultsShown ? withResults : fields;
-	const shownSeries = useMemo(
-		() => ({ ...outputSeries, ...series }),
-		[outputSeries, series],
-	);
-	const listed = useMemo(
-		() =>
-			description.data === undefined
-				? []
-				: [
-						...inDeclaredOrder(
-							description.data,
-							shownFields.filter((each) => !isStatisticName(each.name)),
-						),
-						...shownFields.filter((each) => isStatisticName(each.name)),
-					],
-		[description.data, shownFields],
-	);
-	const defaultsFor = useCallback(
-		(inputs: ReadonlySet<string>) =>
-			description.data === undefined
-				? []
-				: [
-						...defaultOutputs(description.data, withResults, inputs),
-						...defaultStatistics(componentType).filter((name) =>
-							statisticFields.some((each) => each.name === name),
-						),
-					],
-		[description.data, withResults, componentType, statisticFields],
-	);
-	const defaults = useMemo(() => {
-		const inputs = defaultColumns(fields, bodies, series);
-		return new Set([...inputs, ...defaultsFor(inputs)]);
-	}, [fields, bodies, series, defaultsFor]);
-	const outputNames = useMemo(
-		() =>
-			new Set(
-				withResults.filter((each) => each.is_output).map((each) => each.name),
-			),
-		[withResults],
-	);
-	const pinned = useMemo(
-		() =>
-			new Set(
-				fields
-					.filter((each) => each.required === true)
-					.map((each) => each.name),
-			),
-		[fields],
-	);
-	const [visible, choose, reveal] = useColumnChoice(
-		framework,
-		type,
-		defaults,
-		pinned,
-		{
-			names: outputNames,
-			known: outputKeys.length > 0,
-			inView: resultsShown,
-			defaultsFor,
-		},
-	);
-	const networkRef = useMemo(() => ({ project, name }), [project, name]);
-	// A chosen statistic counts before it is listed, as only that read lists it.
-	const showsStatistic =
-		solved && resultsShown && [...visible].some(isStatisticName);
-	const waitingOnNetwork = showsStatistic && statisticSource === undefined;
-	// A chosen built-in measure is listed only once the framework's measures are read.
-	const waitingOnMeasures =
-		showsStatistic &&
-		!measuresKnown &&
-		[...visible].some((each) => statisticKind(each) === "measure");
-	const networkFailure = atRows.error;
-	const statistics = useStatisticValues({
-		runId: solved ? (statisticSource?.results_run_id ?? undefined) : undefined,
-		solved: solved && statisticSource !== undefined,
-		sourceErrors: [waitingOnNetwork ? networkFailure : null],
-		versionId: current?.version,
-		network: networkRef,
-		componentType,
-		fields: statisticFields,
-		measuresKnown,
-		probe,
-		shown: resultsShown ? visible : NO_COLUMNS,
-	});
-	const statisticsWait =
-		statistics.loading ||
-		globals?.loading === true ||
-		waitingOnMeasures ||
-		(waitingOnNetwork && networkFailure === null);
-	const shownOutputs = useMemo(
-		() => withStatistics(outputValues, drafted, statistics.values),
-		[outputValues, drafted, statistics.values],
-	);
-	// A hidden statistic is never read, so it has no column for an export of all of them.
-	const columnFields = useMemo(
-		() =>
-			shownFields.filter(
-				(each) => !isStatisticName(each.name) || visible.has(each.name),
-			),
-		[shownFields, visible],
-	);
+	// The Global constraints' results sit beside mu, so only an export holding mu waits.
+	const allColumnsWait = statisticsWait || globals?.loading === true;
+	const shownColumnsWait =
+		statisticsWait ||
+		(globals?.loading === true &&
+			Object.keys(globals.beside).some((field) => visible.has(field)));
 	// A field the grid has no column for is found, and marked, on the row's name.
 	const columnOf = useCallback(
 		(field: string | undefined) =>
@@ -1397,23 +1208,10 @@ export function ComponentsPageCard({
 	}, [editing]);
 	const shownRows = view?.count ?? liveRows;
 	const narrowed = view?.filtered ?? false;
-	// The export writes `name` too, which `fields` never holds.
-	const besideCount = (shows: (field: string) => boolean) =>
-		Object.entries(globals?.beside ?? {}).reduce(
-			(count, [field, columns]) => count + (shows(field) ? columns.length : 0),
-			0,
-		);
-	const shownColumnCount =
-		1 +
-		shownFields.filter((each) => visible.has(each.name)).length +
-		besideCount(
-			(field) =>
-				visible.has(field) && columnFields.some((each) => each.name === field),
-		);
-	const allColumnCount =
-		1 +
-		columnFields.length +
-		besideCount((field) => columnFields.some((each) => each.name === field));
+	const shownColumnCount = countShown(visible);
+	const allColumnCount = countShown(
+		new Set(columnFields.map((each) => each.name)),
+	);
 	const onlyCount = i18n.number(only.size);
 	const exportCsv = (allColumns: boolean) =>
 		exportShown(grid.current, {
@@ -1491,13 +1289,7 @@ export function ComponentsPageCard({
 										{t`Updating…`}
 									</span>
 								)}
-								{hasOutputs && (
-									<ResultsSwitch
-										shown={resultsShown}
-										disabled={!loaded}
-										onChange={showResults}
-									/>
-								)}
+								<ViewPicker {...picker} disabled={!showsGrid} />
 								<ColumnChooser
 									container={full ? fullView : undefined}
 									fields={listed}
@@ -1526,7 +1318,8 @@ export function ComponentsPageCard({
 									filtered={narrowed}
 									shownColumns={shownColumnCount}
 									allColumns={allColumnCount}
-									disabled={!showsGrid || statisticsWait}
+									disabled={!showsGrid || shownColumnsWait}
+									allColumnsDisabled={allColumnsWait}
 									onExport={exportCsv}
 								/>
 								{writes && (
@@ -1558,7 +1351,7 @@ export function ComponentsPageCard({
 										status={current?.outputs?.status}
 									/>
 								)}
-							{resultsShown && globals?.failure !== undefined && (
+							{solved && globals?.failure !== undefined && (
 								<p
 									role="alert"
 									className="shrink-0 border-b px-4 py-2 text-sm text-destructive"
@@ -1678,7 +1471,7 @@ export function ComponentsPageCard({
 										</>
 									)}
 									<SelectionBarAction
-										disabled={statisticsWait}
+										disabled={shownColumnsWait}
 										onClick={exportTicked}
 									>
 										<DownloadIcon />

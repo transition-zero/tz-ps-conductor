@@ -2,11 +2,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Protocol, cast, override
+from typing import Any, Final, Protocol, cast, override
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     NetworkRenameNotSupportedError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     RunNotFoundError,
     RunValuesNotKeptError,
     SeriesChangeRefusedError,
@@ -33,6 +34,10 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    WorkflowAlreadyExistsError,
+    WorkflowChangedError,
+    WorkflowNotFoundError,
+    WorkflowRunInProgressError,
     WorkflowRunNotFoundError,
 )
 from tz_ps_models import (
@@ -61,11 +66,16 @@ from tz_ps_runner import (
     RunWroteNoResultsError,
 )
 from tz_ps_workflow import (
+    DuplicateStepNameError,
+    InvalidRunValuesError,
     NetworkNotInOutputError,
     StepOutputExpiredError,
     StepOutputNotKeptError,
     StepOutputNotRecordedError,
+    StepPackageBrokenError,
     StepPreviewNotFoundError,
+    UnannouncedStepModuleError,
+    UnknownStepError,
 )
 
 from tz_ps_conductor import (
@@ -118,13 +128,17 @@ from tz_ps_conductor.telemetry import (
 )
 from tz_ps_http.config import HttpServerConfig
 from tz_ps_http.correlation import CorrelationIdMiddleware, get_correlation_id
+from tz_ps_http.cross_site import CrossSiteMiddleware, CrossSitePolicy, Refusal, RefusalKind
 from tz_ps_http.errors import (
     BatchRefusedError,
     ComponentNameReservedError,
     ComponentTypeMismatchError,
     ComponentTypeNotFoundError,
     FrameworkNotFoundError,
+    InvalidWorkflowError,
     PreconditionFailedError,
+    PreconditionRequiredError,
+    UnreadableWorkflowError,
     UnreportableObjectiveError,
     UnsupportedMediaTypeError,
     WorkflowRunUnreadableError,
@@ -146,6 +160,8 @@ from tz_ps_http.schemas import (
     build_problem_schemas,
     build_streamed_body_schemas,
 )
+from tz_ps_http.segments import ENTITY_TAG_PATTERN
+from tz_ps_http.workflow_routes import router as workflow_router
 
 # RFC 9457's security considerations: an error the app did not map must not put its own
 # exception message on the wire.
@@ -290,6 +306,21 @@ def _build_failing_attributes(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]} if errors else {}
 
 
+def _build_workflow_fault(exc: Exception) -> dict[str, Any]:
+    """One `LocatedError` naming the path in the document, under `body.workflow`, so a
+    client points at the node the builder refused. A location that already starts at the
+    body names a field of a request that carries no document, such as a copy's
+    destination name."""
+    refusal = cast(InvalidWorkflowError, exc)
+    held = (
+        (refusal.location,)
+        if refusal.location.startswith("body.")
+        else ("body", "workflow", refusal.location)
+    )
+    located = LocatedError(location=_build_location(held), message=str(refusal))
+    return {"errors": [located.model_dump()]}
+
+
 def _build_refused_series(exc: Exception) -> dict[str, Any]:
     """The location is the series' own identifier, because a series is not a body field
     with a path to name."""
@@ -429,6 +460,26 @@ def _build_refused_solve_params(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump() for error in errors]}
 
 
+def _build_live_workflow_run(exc: Exception) -> dict[str, Any]:
+    return {"run_id": cast(WorkflowRunInProgressError, exc).run_id}
+
+
+def _build_refused_run_values_detail(exc: Exception) -> str:
+    count = len(cast(InvalidRunValuesError, exc).failures)
+    return f"the run values hold {count} problem{'' if count == 1 else 's'}"
+
+
+def _build_refused_run_values(exc: Exception) -> dict[str, Any]:
+    errors = [
+        LocatedError(
+            location=_build_location(("body", "values", failure.variable)),
+            message=failure.message,
+        )
+        for failure in cast(InvalidRunValuesError, exc).failures
+    ]
+    return {"errors": [error.model_dump() for error in errors]}
+
+
 def _build_method_not_applicable_detail(exc: Exception) -> str:
     return cast(MethodNotApplicableError, exc).reason.unmet_detail
 
@@ -485,6 +536,11 @@ class Problem:
         }
         return JSONResponse(status_code=self.status, content=body, media_type=PROBLEM_JSON)
 
+
+# Each of the four means one thing to a modeller: this server does not have the step.
+_STEP_NOT_AVAILABLE = Problem(
+    422, "step-not-available", "Step not available on this server", str, log_detail=str
+)
 
 _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     NetworkNotFoundError: Problem(404, "network-not-found", "Network not found"),
@@ -704,6 +760,41 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
     PreconditionFailedError: Problem(
         412, "precondition-failed", "Network changed since the version the If-Match names"
     ),
+    WorkflowChangedError: Problem(
+        412, "precondition-failed", "Workflow changed since the version the If-Match names"
+    ),
+    PreconditionRequiredError: Problem(428, "precondition-required", "If-Match is required"),
+    WorkflowNotFoundError: Problem(404, "workflow-not-found", "Workflow not found"),
+    WorkflowRunInProgressError: Problem(
+        409,
+        "workflow-run-in-progress",
+        "Workflow has a run in progress",
+        str,
+        _build_live_workflow_run,
+    ),
+    InvalidRunValuesError: Problem(
+        422,
+        "invalid-workflow-values",
+        "Invalid workflow values",
+        _build_refused_run_values_detail,
+        _build_refused_run_values,
+        log_detail=str,
+    ),
+    UnannouncedStepModuleError: _STEP_NOT_AVAILABLE,
+    UnknownStepError: _STEP_NOT_AVAILABLE,
+    StepPackageBrokenError: _STEP_NOT_AVAILABLE,
+    DuplicateStepNameError: _STEP_NOT_AVAILABLE,
+    WorkflowAlreadyExistsError: Problem(409, "workflow-exists", "Workflow already exists"),
+    UnreadableWorkflowError: Problem(
+        409, "workflow-unreadable", "The server cannot read the stored code of this workflow"
+    ),
+    ProjectHasWorkflowsError: Problem(409, "project-has-workflows", "Project still has workflows"),
+    InvalidWorkflowError: Problem(
+        422,
+        "invalid-workflow",
+        "Not a workflow the fluent API accepts",
+        members=_build_workflow_fault,
+    ),
     StorageUnwritableError: Problem(
         503, "storage-unavailable", "Storage is not writable", _storage_is_not_writable
     ),
@@ -730,6 +821,15 @@ _PROBLEM_BY_STATUS = {
     404: Problem(404, "not-found", "Not found"),
     405: Problem(405, "method-not-allowed", "Method not allowed"),
 }
+
+_PROBLEM_BY_REFUSAL = {
+    RefusalKind.MISDIRECTED: Problem(421, "misdirected-request", "Misdirected request"),
+    RefusalKind.CROSS_SITE: Problem(403, "cross-site-request", "Cross-site request"),
+}
+
+
+def _build_refusal_response(request: Request, refusal: Refusal) -> JSONResponse:
+    return _PROBLEM_BY_REFUSAL[refusal.kind].respond(request, refusal.detail)
 
 
 def _find_problem(error: Exception) -> Problem | None:
@@ -908,11 +1008,12 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp: McpSettings | None = None,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
-    """Takes ``allowed_origins`` rather than reading config: the module-level ``app``
-    is built at import, before ``tz-ps-conductor serve`` has put its flags in place.
-    ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds them from the
-    config when ``mcp`` is absent."""
+    """Takes ``allowed_origins`` and ``cross_site`` rather than reading config: the
+    module-level ``app`` is built at import, before ``tz-ps-conductor serve`` has put its
+    flags in place. ``mcp`` when given is the endpoint's settings; ``serves_mcp`` builds
+    them from the config when ``mcp`` is absent."""
     app = FastAPI(
         title="TransitionZero Open Core API",
         version=get_release().version,
@@ -926,6 +1027,10 @@ def build_app(
         telemetry={"auto_configure": False},
     )
     app.add_middleware(GZipMiddleware, compresslevel=_GZIP_LEVEL)
+    # Added before CorrelationIdMiddleware so it runs inside it: a refusal is a problem
+    # document, whose instance is the request's id.
+    if cross_site is not None:
+        app.add_middleware(CrossSiteMiddleware, policy=cross_site, refuse=_build_refusal_response)
     app.add_middleware(CorrelationIdMiddleware)
     if allowed_origins:
         app.add_middleware(
@@ -934,7 +1039,8 @@ def build_app(
             allow_methods=["*"],
             allow_headers=["*"],
         )
-    app.include_router(router, prefix=API_PREFIX)
+    for registered in _ROUTERS:
+        app.include_router(registered, prefix=API_PREFIX)
     for error_type, problem in _PROBLEM_BY_ERROR.items():
         app.add_exception_handler(error_type, problem.build_handler())
     app.add_exception_handler(BatchRefusedError, _handle_refused_batch)
@@ -988,17 +1094,64 @@ def _set_openapi_description(app: FastAPI) -> None:
         # A route reading its body as it streams names its schema by hand, so none files it.
         schemas.update(build_streamed_body_schemas())
         _remove_validation_responses(document, silent_about_validation)
+        _set_the_if_match_parameters(document)
         return document
 
     app.openapi = openapi  # type: ignore[method-assign]
 
 
+_IF_MATCH_IS_REQUIRED: Final = frozenset({"save_workflow", "restore_workflow_version"})
+"""Each operation that answers 428 for a write with no ``If-Match``.
+
+FastAPI reads a parameter's ``required`` from its default, and a required header makes a
+request without it answer the framework's own 422. Decision 5 of #1438 asks for 428 with
+the remedy in it, so the route takes the header as optional and the document says what the
+route enforces.
+"""
+
+
+_IF_MATCH_SCHEMA: Final[dict[str, Any]] = {"type": "string", "pattern": ENTITY_TAG_PATTERN}
+"""The contract's own schema for the header: one strong entity-tag.
+
+``parse_if_match`` reads the field as a ``list[str]`` so a repeated one is refused rather
+than read, and FastAPI describes that as an array. The document must publish the shape a
+client sends, so it goes back to the contract's string here.
+"""
+
+
+def _set_the_if_match_parameters(document: dict[str, Any]) -> None:
+    """Sets the served ``If-Match`` back to the contract: one patterned string, and required
+    on each operation that answers 428 without it."""
+    for operation in _iterate_operations(document):
+        for parameter in operation.get("parameters", []):
+            if parameter.get("in") != "header" or parameter.get("name", "").lower() != "if-match":
+                continue
+            parameter["schema"] = dict(_IF_MATCH_SCHEMA)
+            if operation.get("operationId") in _IF_MATCH_IS_REQUIRED:
+                parameter["required"] = True
+
+
+def _iterate_operations(document: dict[str, Any]) -> Iterator[dict[str, Any]]:
+    for methods in document.get("paths", {}).values():
+        for method, operation in methods.items():
+            if method in _METHODS:
+                yield operation
+
+
+_METHODS: Final = frozenset({"get", "put", "post", "patch", "delete", "head", "options"})
+
+
+_ROUTERS = (router, workflow_router)
+"""Every router the app registers, in order. A new routes module joins this tuple."""
+
+
 def _list_operations_without_a_validation_response() -> set[str]:
-    """Read off the router rather than `app.routes`, which holds the included router
+    """Read off each router rather than `app.routes`, which holds the included router
     itself rather than the routes in it."""
     return {
         route.operation_id
-        for route in router.routes
+        for registered in _ROUTERS
+        for route in registered.routes
         if isinstance(route, APIRoute) and route.operation_id and 422 not in route.responses
     }
 

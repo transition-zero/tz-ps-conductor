@@ -1094,7 +1094,17 @@ export function ComponentGrid({
 				headerName: t`Identity`,
 				band: GREY_BAND,
 				muted: true,
-				children: identity ?? [
+				children: identity?.map((column) =>
+					column.colId === "name" && editable
+						? {
+								...column,
+								editable: (row: DraftRow) =>
+									row.status !== "deleted" &&
+									scope.current?.rename !== undefined,
+								editor: NameEditor,
+							}
+						: column,
+				) ?? [
 					{
 						colId: "name",
 						headerName: "name",

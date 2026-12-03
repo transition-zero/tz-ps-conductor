@@ -297,6 +297,7 @@ test("the range menu offers Set selected cells, Fill down, Clear to the static v
 			.map((item) => item.firstChild?.textContent),
 	).toEqual([
 		"Copy",
+		"Copy with headers",
 		"Paste",
 		"Set selected cells…",
 		"Fill down",
@@ -1176,7 +1177,7 @@ test("a range of timesteps only offers no Paste, Fill down or Clear, which would
 		within(menu).getByRole("menuitem", { name: /^Clear to the static value/ }),
 	).toHaveAttribute("aria-disabled", "true");
 	expect(
-		within(menu).getByRole("menuitem", { name: /^Copy/ }),
+		within(menu).getByRole("menuitem", { name: /^Copy(?! with)/ }),
 	).not.toHaveAttribute("aria-disabled", "true");
 });
 

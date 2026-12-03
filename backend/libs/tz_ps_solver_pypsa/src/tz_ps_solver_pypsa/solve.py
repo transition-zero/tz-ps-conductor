@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import gc
+import importlib
+import importlib.util
 import logging
 import time
 from collections.abc import Collection, Mapping
@@ -45,6 +47,15 @@ if TYPE_CHECKING:
     import pypsa
 
 logger = logging.getLogger(__name__)
+
+# This module is the solve runtime a solve process imports before its memory limit, so
+# Gurobi's library reserves its memory then, as the other solve libraries do. A gurobipy
+# that is found but cannot load must not fail a solve by another solver.
+if importlib.util.find_spec("gurobipy") is not None:
+    try:
+        importlib.import_module("gurobipy")
+    except Exception:
+        logger.warning("gurobipy cannot be imported, so Gurobi cannot solve here", exc_info=True)
 
 _OPTIMAL_CONDITION = "optimal"
 

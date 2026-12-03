@@ -813,7 +813,7 @@ export function SeriesPageValues({
 				},
 			};
 			return [
-				[own.copy, own.paste, set, own.fillDown].filter(
+				[own.copy, own.copyWithHeaders, own.paste, set, own.fillDown].filter(
 					(item) => item !== undefined,
 				),
 				[

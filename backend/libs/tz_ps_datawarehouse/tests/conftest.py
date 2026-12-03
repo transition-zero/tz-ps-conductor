@@ -43,6 +43,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     encode_segment,
 )
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+    has_git_project_record,
+    has_json_project,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_warehouse import (
     GitJsonNetworkWarehouse,
 )
@@ -520,6 +524,14 @@ class _Warehouses(NamedTuple):
     keeps_run_values: bool = True
     """False for a backend that keeps no run values, which the run values tests assert."""
 
+    stores_series_aggregates: bool = True
+    """False for a backend that works each series aggregate out where it keeps the values,
+    rather than keeping it beside them."""
+
+    reads_a_series_at_a_write: bool = True
+    """False for a backend whose write cannot read the series the version will hold, so a
+    figure over one is stored as not worked out for the filling job to answer."""
+
     corrupt_a_network: Callable[[NetworkKey], None] | None = None
     """Leaves the stored document of a network unreadable. None for a backend that stores
     rows, not documents."""
@@ -543,11 +555,14 @@ def _open_projects(storage: StorageConfig) -> ProjectWarehouse:
 
 def _json_warehouses(root: Path) -> _Warehouses:
     networks = JsonNetworkWarehouse(root)
-    projects = JsonProjectWarehouse(root, networks)
+    workflows = JsonWorkflowWarehouse(
+        root, partial(has_json_project, root), networks.rename_every_pending_project
+    )
+    projects = JsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
         projects,
-        JsonWorkflowWarehouse(root, projects.exists),
+        workflows,
         keeps_every_version=False,
         records_a_rename_version=False,
         open_projects_again=partial(
@@ -587,11 +602,14 @@ def _commit_a_git_network_blob(root: Path, key: NetworkKey, blob: bytes) -> None
 
 def _git_warehouses(root: Path) -> _Warehouses:
     networks = GitJsonNetworkWarehouse(root)
-    projects = GitJsonProjectWarehouse(root, networks)
+    workflows = GitJsonWorkflowWarehouse(
+        root, partial(has_git_project_record, root), networks.rename_every_pending_project
+    )
+    projects = GitJsonProjectWarehouse(root, networks, workflows)
     return _Warehouses(
         networks,
         projects,
-        GitJsonWorkflowWarehouse(root, projects.exists),
+        workflows,
         keeps_every_version=True,
         records_a_rename_version=True,
         open_projects_again=partial(_open_projects, _build_file_storage(root, WarehouseKind.GIT)),
@@ -621,6 +639,8 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        stores_series_aggregates=False,
+        reads_a_series_at_a_write=False,
     )
 
 
@@ -766,6 +786,16 @@ def update_index(_both_warehouses: _Warehouses) -> Callable[[], None]:
 def needs_series(_both_warehouses: _Warehouses) -> None:
     if not _both_warehouses.stores_series:
         pytest.skip("this backend stores no series yet")
+
+
+@pytest.fixture()
+def reads_a_series_at_a_write(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.reads_a_series_at_a_write
+
+
+@pytest.fixture()
+def stores_series_aggregates(_both_warehouses: _Warehouses) -> bool:
+    return _both_warehouses.stores_series_aggregates
 
 
 @dataclass(frozen=True)

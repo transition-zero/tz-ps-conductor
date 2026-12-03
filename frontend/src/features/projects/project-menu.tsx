@@ -6,13 +6,15 @@ import {
 	getListProjectsQueryKey,
 	useDeleteProject,
 } from "@tz-ps-conductor/sdk/generated/projects/projects";
+import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import { forgetProjectOnDelete } from "@/features/drafts/forget-on-delete";
 import { track } from "@/features/product-tips/track";
 import { useProjectAction } from "@/features/projects/use-project-action";
 import { useRefreshLists } from "@/features/projects/use-refresh-lists";
 import { useRenameProject } from "@/features/projects/use-rename-project";
-import { problemOf } from "@/lib/errors";
+import { isApiNotFound, problemOf } from "@/lib/errors";
 import {
 	removeListItems,
 	removePath,
@@ -109,18 +111,25 @@ export function ProjectMenuDialogs() {
 				project: name,
 				params: count > 0 ? { cascade: true } : undefined,
 			});
+			track("projects_deleted", { count: 1 });
 		} catch (error) {
-			void refresh();
-			return (
-				problemOf(error)?.detail ?? t`Could not delete the project. Try again.`
-			);
+			if (!isApiNotFound(error)) {
+				void refresh();
+				return (
+					problemOf(error)?.detail ??
+					t`Could not delete the project. Try again.`
+				);
+			}
 		}
-		track("projects_deleted", { count: 1 });
 		await queryClient.cancelQueries({ queryKey: [path] });
 		removeListItems<Project>(queryClient, path, (item) => item.name === name);
 		toast.add({ title: t`Deleted ${name}`, type: "success" });
 		await onDeleted?.();
 		removePath(queryClient, getGetProjectQueryKey(name)[0]);
+		queryClient.removeQueries({
+			queryKey: getListRunsQueryKey({ project: name }),
+		});
+		void forgetProjectOnDelete(name);
 		void refresh();
 	};
 

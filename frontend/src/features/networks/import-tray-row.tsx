@@ -2,12 +2,14 @@ import { useLingui } from "@lingui/react/macro";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	getGetImportQueryKey,
+	getGetImportQueryOptions,
 	useCancelImport,
 } from "@tz-ps-conductor/sdk/generated/imports/imports";
 import { getListNetworksQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { Elapsed } from "@/components/elapsed";
 import { TrayRow } from "@/components/tray-row";
 import { CANT_CHECK_AFTER } from "@/features/networks/constants";
+import { ImportFailureNotice } from "@/features/networks/import-failure-notice";
 import { ImportMessageList } from "@/features/networks/import-message-list";
 import { useImportFailureAction } from "@/features/networks/use-import-failure-action";
 import { useImportFailureWords } from "@/features/networks/use-import-failure-words";
@@ -169,9 +171,41 @@ function LostRow({ entry }: { entry: TrayEntry }) {
 	);
 }
 
+// The stored entry keeps the first problem only, so the import itself is read again for
+// every problem and every warning.
+function FailedRowReason({ entry }: { entry: TrayEntry }) {
+	const words = useImportFailureWords();
+	const { data: imported } = useQuery(
+		getGetImportQueryOptions(entry.id, {
+			query: {
+				// Another tab can end an import this tab last read as running, so only a
+				// finished record stays fresh.
+				staleTime: (query) => {
+					const held = query.state.data;
+					return held && isFinished(held.status) ? Number.POSITIVE_INFINITY : 0;
+				},
+				// The rows unmount with the panel, so the record must outlive the five
+				// minutes the default keeps it for.
+				gcTime: Number.POSITIVE_INFINITY,
+			},
+		}),
+	);
+	if (imported && isFinished(imported.status))
+		return (
+			<ImportFailureNotice imported={imported} className="text-destructive" />
+		);
+	if (entry.problem)
+		return (
+			<ImportMessageList
+				className="text-destructive"
+				messages={[entry.problem]}
+			/>
+		);
+	return <span className="text-destructive">{words}</span>;
+}
+
 function FailedRow({ entry }: { entry: TrayEntry }) {
 	const { t } = useLingui();
-	const words = useImportFailureWords();
 	const forget = useImportTray((state) => state.forget);
 	const failureAction = useImportFailureAction();
 	const names = useQuery({
@@ -191,14 +225,7 @@ function FailedRow({ entry }: { entry: TrayEntry }) {
 			title={t`Couldn't import ${name}`}
 			note={entry.file_name}
 		>
-			{entry.problem ? (
-				<ImportMessageList
-					className="text-destructive"
-					messages={[entry.problem]}
-				/>
-			) : (
-				<span className="text-destructive">{words}</span>
-			)}
+			<FailedRowReason entry={entry} />
 			<div className="mt-1 flex gap-3">
 				<button
 					type="button"

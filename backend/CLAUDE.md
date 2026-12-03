@@ -106,8 +106,8 @@ nothing else broke, because `src/` and `libs/` are imported widely.
 
 - **A test must be shown to fail for the reason its name gives.** Name the one change to
   production code that should break it, make that change, watch that test fail, then
-  restore. `.claude/skills/nightly/prove-the-test.md` has the loop and the usual ways a
-  fixture fails to tell two things apart.
+  restore. `prove-the-test.md` has the loop and the usual ways a fixture fails to tell
+  two things apart.
 - **A test that needs Calliope is a Calliope test,** which CI runs in a shard of its own,
   the only one that installs Calliope. `conftest.py` marks a test `calliope` when its
   file's path holds `calliope`; a test in another file takes `@pytest.mark.calliope`, and
@@ -323,6 +323,14 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   (`tz_ps_ports` for a plug-in seam, `tz_ps_datawarehouse` for a storage contract);
   otherwise it stays in the library that raises it. How to name one is under **Naming →
   An error type**.
+- **An error two packages raise lives in `tz_ps_models`,** under `ModelsError` with the
+  rest, because every package depends on that one and none may import a sibling for an
+  error type. The four a formula refuses with sit there: `ConstraintError`,
+  `ConstraintSyntaxError`, `ConstraintCheckError` and `DivisionByZeroError`. The parser and
+  the engine in `tz_ps_expressions` raise the first three, and both `tz_ps_expressions` and
+  `tz_ps_datawarehouse` raise `DivisionByZeroError`, because a formula is worked out in
+  either place (owner, 2026-12-01). Callers catch them as one family, so they keep one base
+  class and the same `message`, `position` and `end`.
 - **A library turns a third-party error into its own typed error,** as `Network` turns the
   framework's `pydantic.ValidationError` into `InvalidComponentAttributesError`. An error
   no transport maps is a 500.
@@ -362,6 +370,13 @@ section keeps only what none of them states.
   at once swap their warnings and can leave every later warning silenced. Never read the
   version back after the write either: a failed read answers an error for a version that
   was written.
+- **A stored workflow's write routes are the one exception to that read-back rule,** and
+  they take it because the body holds the module's text and its JSON form, which no write
+  result carries: `restore_version` answers the version facts alone, and a form that does
+  not read back is an answer (`unreadable_reason`), not a failure. The cost is real: a
+  project rename takes no `If-Match` and moves the project's workflows, so one that
+  commits between the write and the read answers 404 for a version that was written. A new
+  route does not join this exception without the same reason and the same cost.
 - **A listing that pages takes `PageLimit` and `PageOffset` and answers `total`, `limit`
   and `offset` beside `items`.** A component read takes `ComponentPageLimit` instead
   (`list_components`, `get_component_columns`). `RunLogLimit` is not `PageLimit`: its
@@ -538,6 +553,12 @@ section keeps only what none of them states.
     newer one wrote.
   - No change reaches the git history, so both layouts must be read for ever.
 
+  **How many files a partition is written as is not the document format** (owner,
+  2026-12-02, #2969). Every reader already takes `{partition}/**/*.parquet` and reads file
+  by file, so a partition split over several files reads the same on both backends and in
+  an older app. `_series_files.py` holds the split, and a partition written before it is
+  read as it stands and split at its first series save.
+
 ### Runs & durability
 
 The run and job contracts are the `RunStore` docstrings
@@ -548,17 +569,15 @@ The run and job contracts are the `RunStore` docstrings
   give it that guard before one does.
 - **Bump `APPLICATION_VERSION` (`tz_ps_durable_runner/runtime.py`) when a step, a
   parameter, or a type a step returns changes in `solve_durably`, `import_durably`,
-  `export_durably` or `write_missing_measures_durably`,** a type another package owns
-  included (`ImportOutcome`, `NetworkFileWarning`, `ExportOutcome`, `MeasuresWritten`). DBOS
+  `export_durably`, `write_missing_measures_durably` or `write_missing_figures_durably`,**
+  a type another package owns included (`ImportOutcome`, `NetworkFileWarning`,
+  `ExportOutcome`, `MeasuresWritten`, `FiguresWritten`). DBOS
   recovers only a workflow whose version matches, replays by step position and
   deserializes the recorded arguments and results, so a change without a bump replays
   into the wrong step or raises `TypeError`. A change inside a step, such as the solve
   process or the log capture in `_solve_once`, needs none. Start-up fails the solves a
   bump strands and runs the stranded imports again from the staged file (owner,
   2026-10-10).
-- **Bump `APPLICATION_VERSION` too when a framework's measures, or how they are worked
-  out, change.** The measures backfill records each measure it could not work out under
-  that version and does not try it again until the version moves (owner, 2026-11-04).
 - **The run store logs its submit and replay lines inside its own `set_log_context`,**
   because `Runner.solve` and the routes hold only the request id, so the run and job ids
   are not yet set where those lines are made.
@@ -788,6 +807,13 @@ agreement on the parquet; the solver's use of DuckDB binds that solver alone.
   to its place in one array, so DuckDB neither sorts the values nor holds them all. **Do
   not add an `ORDER BY` to the read:** a sort of ten million values measured 50 to 100
   bytes for each value.
+- **A second way to answer a read matches the reader it replaces, not the strictest reader
+  here** (owner, 2026-12-01). `read_expression_aggregate` answers what the reader a value
+  query uses answers, for the files the shipped writers produce, and refuses only a shape
+  it cannot answer the same way. That reader (`write_input_series` into
+  `read_staged_series`) checks no index, so a short series, a missing timestep and a row
+  past the horizon are read, where `read_series_arrays` and `_series_aggregates` refuse the
+  first two. Checking stored data further belongs to those readers, and is its own ticket.
 
 ## Naming
 
@@ -856,8 +882,8 @@ test skips it (owner, 2026-10-23).
 | `log_` | Write a message to the log about a condition, and change nothing | writes nothing | a path that must also raise |
 | `raise_` | Raise the exception it is given, after recording it | raises, always | an exception the caller raises itself |
 
-**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`. Each names an action
-of the domain, so it takes no row.
+**Domain verbs:** `solve`, `publish`, `commit`, `submit`, `discover`, `replay`. Each names an
+action of the domain, so it takes no row.
 
 **Step verbs:** `check`, `tally`. Each names a stage of a workflow, so it may lead the name
 of a function that has the `@step` decorator, and of no other function. A step that leads
@@ -1086,6 +1112,9 @@ above and stand as they are.
 - **An HTTP route function is named by its `operation_id`.**
   `contracts/openapi/core-api.yaml` publishes that name, so the table does not reach it. A
   `list_...` route answering a page envelope rather than a `list` is correct.
+- **An MCP tool function is named by the tool name it publishes.** An MCP client calls
+  `slice_timesteps`, `compare_versions` or `restore_version` by that name, so the table
+  does not reach a function under `@server.tool`.
 - **The composition root keeps `build_x()` and `get_x()`.** `build_x` reads the config and
   `get_x` builds the dependency rather than raising (memoised, but for the two staging
   spaces, under **Reaching a dependency**), and only

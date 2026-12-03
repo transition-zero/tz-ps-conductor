@@ -17,6 +17,7 @@ from tz_ps_conductor.seed import DEMO_DATA_ENTRY_POINT_GROUP
 
 _SERVE = BACKEND / "scripts" / "serve.sh"
 _WAREHOUSE_URL = "postgresql+asyncpg://composer@db-host/composer"
+_FAKE_INDEX = "https://index.invalid/simple/"
 _RESTORE_LOCKED_HIGHS = " --reinstall-package highspy --reinstall-package highspy-extras"
 _EXTRA_MARKER = re.compile(r"""extra\s*==\s*["']([^"']+)["']""")
 
@@ -167,7 +168,7 @@ def test_serve_leaves_the_private_build_to_overwrite_the_locked_solver(tmp_path:
     _install_private_highs(tmp_path)
 
     # Act
-    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1"})
+    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1", "TZ_HIGHSPY_INDEX": _FAKE_INDEX})
 
     # Assert
     assert run.returncode == 0
@@ -176,24 +177,37 @@ def test_serve_leaves_the_private_build_to_overwrite_the_locked_solver(tmp_path:
 
 def test_serve_installs_the_private_solver_after_the_sync(tmp_path: Path) -> None:
     # Act
-    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1"})
+    run = _run_serve(tmp_path, {"TZ_HIGHSPY": "1", "TZ_HIGHSPY_INDEX": _FAKE_INDEX})
 
     # Assert
     assert run.returncode == 0
     assert run.calls[0].startswith("sync ")
     install = run.calls[1]
+    tokens = install.split()
     assert install.startswith("pip install ")
-    assert "--no-deps" in install.split()
+    assert "--no-deps" in tokens
     assert f"--python {_venv(tmp_path)}" in install
-    assert "--default-index" in install
-    assert (
-        "https://oauth2accesstoken@europe-west4-python.pkg.dev/tz-ml-dev/tz-python/simple/"
-        in install
-    )
-    assert "tz-highspy" in install.split()
-    assert "tz-highspy-extras" in install.split()
-    assert not any("==" in part for part in install.split())
+    assert tokens[tokens.index("--default-index") + 1] == _FAKE_INDEX
+    assert "tz-highspy" in tokens
+    assert "tz-highspy-extras" in tokens
+    assert not any("==" in part for part in tokens)
     assert run.calls[-1] == "run --no-sync tz-ps-http"
+
+
+@pytest.mark.parametrize("index", [None, ""])
+def test_serve_refuses_the_private_solver_with_no_index(tmp_path: Path, index: str | None) -> None:
+    # Arrange
+    environment = {"TZ_HIGHSPY": "1"}
+    if index is not None:
+        environment["TZ_HIGHSPY_INDEX"] = index
+
+    # Act
+    run = _run_serve(tmp_path, environment)
+
+    # Assert
+    assert run.returncode == 64
+    assert "TZ_HIGHSPY=1 needs TZ_HIGHSPY_INDEX" in run.stderr
+    assert run.calls == []
 
 
 def test_serve_refuses_a_database_it_does_not_know(tmp_path: Path) -> None:

@@ -23,9 +23,14 @@ from sqlalchemy import (
     collate,
     false,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from tz_ps_models import UNASSIGNED_PROJECT_TOKEN
+
+from tz_ps_datawarehouse.adapters.outbound._workflow_run_statements import (
+    LIVE_RUN_OF_A_STORED_WORKFLOW,
+)
 
 METADATA = MetaData(
     naming_convention={
@@ -492,10 +497,20 @@ WORKFLOW_RUNS = Table(
     Column("is_cancel_requested", Boolean, nullable=False, server_default=false()),
     Column("project", Text, nullable=True),
     Column("workflow_name", Text, nullable=True),
+    Column("workflow_version_id", Text, nullable=True),
+    Column("idempotency_key", Text, nullable=True),
     # The least-recently-used cache of step outputs: a read moves the use, and the sweep
     # marks the deletion with a write guarded on the use it read.
     Column("outputs_used_at", DateTime(timezone=True), nullable=True),
     Column("outputs_deleted_at", DateTime(timezone=True), nullable=True),
+    Index("ux_workflow_runs_idempotency_key", "idempotency_key", unique=True),
+    Index(
+        "ux_workflow_runs_live_workflow",
+        "project",
+        "workflow_name",
+        unique=True,
+        postgresql_where=text(LIVE_RUN_OF_A_STORED_WORKFLOW),
+    ),
 )
 
 WORKFLOW_RUN_SAVES = Table(

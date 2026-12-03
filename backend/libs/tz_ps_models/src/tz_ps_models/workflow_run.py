@@ -6,7 +6,7 @@ from datetime import datetime
 from enum import StrEnum
 from typing import Annotated, Final
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue
+from pydantic import AfterValidator, BaseModel, ConfigDict, JsonValue, model_validator
 
 from tz_ps_models.errors import InvalidSolveParamsError, SolveParamFailure
 from tz_ps_models.types import StorableText, validate_storable_text
@@ -122,18 +122,31 @@ class WorkflowRunRequest(BaseModel):
     holds the value of each variable as JSON. ``steps`` holds the version of each step, which
     the stored module does not. ``solve_params`` holds the run's solve params under the name
     that each framework registers. ``project`` and ``workflow_name`` are ``None`` on a run
-    that the store held before it recorded them."""
+    that the store held before it recorded them, and ``workflow_version_id`` is ``None``
+    on a run of a workflow that no project stores."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: StorableText | None = None
     workflow_name: StorableText | None = None
+    workflow_version_id: StorableText | None = None
     code_hash: StorableText
     values: Annotated[Mapping[str, JsonValue], AfterValidator(_validate_storable_values)]
     steps: tuple[RequiredStep, ...] = ()
     solve_params: Annotated[
         Mapping[str, Mapping[str, JsonValue]], AfterValidator(_validate_storable_solve_params)
     ] = {}
+
+    @model_validator(mode="after")
+    def _validate_a_version_names_its_workflow(self) -> WorkflowRunRequest:
+        """A run of a stored workflow version is guarded by a unique index on the project
+        and the workflow name, and a unique index treats a NULL as distinct, so a version
+        without both would never be guarded."""
+        if self.workflow_version_id is not None and None in (self.project, self.workflow_name):
+            raise ValueError(
+                "a run that names a workflow version names its project and its workflow too"
+            )
+        return self
 
 
 class WorkflowRunState(BaseModel):
