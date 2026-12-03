@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, DefaultView, NetworkModel
+from tz_ps_models import ComponentModel, NetworkModel
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -26,7 +26,6 @@ from tz_ps_models.framework import (
     is_writable_outside_a_solve,
 )
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
-from tz_ps_models.view import build_default_views, build_run_fact_panel
 
 
 class MockFramework(Framework):
@@ -569,60 +568,5 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
 
 
-def test_a_framework_that_declares_no_panels_starts_with_an_empty_overview_then_the_run_facts() -> (
-    None
-):
-    # Arrange
-    framework = MockFramework("stub")
-
-    # Act
-    overview, results = framework.default_views
-
-    # Assert
-    assert framework.view_presets == ()
-    assert (overview.id, overview.name, overview.needs_results, overview.panels) == (
-        "default",
-        "Overview",
-        False,
-        (),
-    )
-    assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
-    assert [panel.model_dump() for panel in results.panels] == [
-        {
-            "id": "objective",
-            "kind": "metric",
-            "cols": 3,
-            "rows": 2,
-            "label": "Objective",
-            "source": {"kind": "run_fact", "name": "objective"},
-            "trend": False,
-        },
-        {
-            "id": "solve-time",
-            "kind": "metric",
-            "cols": 3,
-            "rows": 2,
-            "label": "Solve time",
-            "source": {"kind": "run_fact", "name": "solve_seconds"},
-            "trend": False,
-        },
-    ]
-
-
-class _RelabelledFramework(MockFramework):
-    @property
-    def default_views(self) -> tuple[DefaultView, ...]:
-        return build_default_views(
-            (), (build_run_fact_panel("objective", "Total cost", "objective"),)
-        )
-
-
-def test_the_revision_moves_with_the_default_views() -> None:
-    # Arrange
-    plain, relabelled = MockFramework("stub"), _RelabelledFramework("stub")
-
-    # Act
-    revisions = (plain.revision, relabelled.revision)
-
-    # Assert
-    assert revisions[0] != revisions[1]
+def test_a_framework_offers_no_view_preset_unless_it_declares_one() -> None:
+    assert MockFramework("stub").view_presets == ()

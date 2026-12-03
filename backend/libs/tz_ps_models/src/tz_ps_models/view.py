@@ -20,7 +20,6 @@ from pydantic import (
 )
 
 from tz_ps_models.grouped_values import MAXIMUM_EXPRESSIONS, Aggregate, FilterMatch
-from tz_ps_models.run_facts import OBJECTIVE_FACT, SOLVE_SECONDS_FACT
 from tz_ps_models.types import StorableText, validate_storable_text
 
 MAXIMUM_PANELS = 40
@@ -221,27 +220,6 @@ def build_panel(panel_id: str, content: PanelContent) -> Panel:
     return _PANELS_BY_KIND[content.kind].model_validate({**content.model_dump(), "id": panel_id})
 
 
-def build_run_fact_panel(panel_id: str, label: str, name: str) -> MetricPanel:
-    """A quarter of the width and two rows, the size a single number takes."""
-    return MetricPanel(
-        id=panel_id,
-        kind="metric",
-        cols=3,
-        rows=2,
-        label=label,
-        source=RunFactSource(kind="run_fact", name=name),
-        trend=False,
-    )
-
-
-OBJECTIVE_PANEL = build_run_fact_panel("objective", "Objective", OBJECTIVE_FACT)
-
-RUN_FACT_PANELS: tuple[Panel, ...] = (
-    OBJECTIVE_PANEL,
-    build_run_fact_panel("solve-time", "Solve time", SOLVE_SECONDS_FACT),
-)
-
-
 class ViewPreset(_Stored):
     id: StorableText
     title: StorableText
@@ -264,26 +242,8 @@ class ViewContent(_Stored):
         return self
 
 
-class DefaultView(ViewContent):
-    """A view a framework's network starts with, and goes back to on a restore."""
-
-    id: Annotated[StorableText, Field(min_length=1)]
-
-
-def build_default_views(
-    overview: tuple[Panel, ...], results: tuple[Panel, ...]
-) -> tuple[DefaultView, ...]:
-    return (
-        DefaultView(id="default", name="Overview", panels=overview),
-        DefaultView(id="results", name="Results", panels=results, needs_results=True),
-    )
-
-
 class View(ViewContent):
     id: Annotated[StorableText, Field(min_length=1)]
     needs_results: bool
-    is_default: bool
-    """True while the panels are the framework's default, unedited."""
     revision: Annotated[StorableText, Field(min_length=1)]
-    """Moves whenever the name, the panels, ``needs_results`` or ``is_default`` do. A
-    warehouse assigns it."""
+    """Moves whenever the name, the panels or ``needs_results`` do. A warehouse assigns it."""

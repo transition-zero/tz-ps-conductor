@@ -1,14 +1,7 @@
-"""A network's views, and the rules a write to them keeps.
-
-A network that has saved none answers its framework's default views, built on each
-read, so it follows a later change to that default. Its first write of any kind stores
-them, with the write applied; from then on each is a view like any other.
-"""
+"""A network's views, and the rules a write to them keeps."""
 
 from __future__ import annotations
 
-import hashlib
-import json
 from collections.abc import Sequence
 from uuid import uuid4
 
@@ -18,7 +11,6 @@ from tz_ps_datawarehouse import (
     ViewWarehouse,
 )
 from tz_ps_models import NetworkKey, View, ViewContent
-from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import (
     LastViewError,
@@ -33,32 +25,15 @@ _UNSAVED = "unsaved"
 """The revision of a view a change adds, which the warehouse replaces as it stores."""
 
 
-def build_default_views(framework_name: str) -> tuple[View, ...]:
-    """Each revision is a digest of the view, so it moves only when the framework's
-    default does, and a first save can be guarded on it."""
-    return tuple(
-        View(
-            **default.model_dump(),
-            is_default=True,
-            revision=hashlib.sha256(
-                json.dumps(default.model_dump(mode="json"), sort_keys=True).encode("utf-8")
-            ).hexdigest(),
-        )
-        for default in get_framework_or_fallback(framework_name).default_views
-    )
-
-
 class NetworkViews:
-    def __init__(self, warehouse: ViewWarehouse, key: NetworkKey, framework_name: str) -> None:
+    def __init__(self, warehouse: ViewWarehouse, key: NetworkKey) -> None:
         """Internal: use ``Project.get_views``."""
         self._warehouse = warehouse
         self._key = key
-        self._framework_name = framework_name
 
     def list(self) -> Sequence[View]:
         """In tab order. Writes nothing."""
-        stored = self._warehouse.find(self._key)
-        return build_default_views(self._framework_name) if stored is None else stored
+        return self._warehouse.find(self._key) or ()
 
     def get(self, view_id: str) -> View:
         return _get(self.list(), view_id)
@@ -74,8 +49,6 @@ class NetworkViews:
         self, view_id: str, content: ViewContent, *, expected_revision: str | None = None
     ) -> View:
         """Replace the name and the panels, and ``needs_results`` where ``content`` sets it.
-        The view stops being the default once its panels change, and stays so until
-        ``restore_default``.
 
         Raises ViewNotFoundError, ViewAlreadyExistsError, and ViewChangedError
         when the view is not at ``expected_revision``. None saves over whatever is
@@ -93,21 +66,13 @@ class NetworkViews:
         once."""
         return self._save(_build_reorder(view_ids))
 
-    def restore_default(self, view_id: str) -> View:
-        """Put the panels of the framework's current default on the view, keeping its
-        name. ``Framework.default_views`` says which default. Raises
-        ViewNotFoundError."""
-        defaults = build_default_views(self._framework_name)
-        return _get(self._save(_build_default_restore(view_id, defaults)), view_id)
-
     def _save(self, change: ViewsChange, guard: ViewGuard | None = None) -> Sequence[View]:
-        seed = build_default_views(self._framework_name)
-        return self._warehouse.save(self._key, change, seed=seed, guard=guard)
+        return self._warehouse.save(self._key, change, seed=(), guard=guard)
 
 
 def copy_views(warehouse: ViewWarehouse, source: NetworkKey, target: NetworkKey) -> None:
     """What ``source`` has saved, with the same ids. A source that has saved none writes
-    nothing, so the copy follows its framework's default as the source does."""
+    nothing."""
     stored = warehouse.find(source)
     if stored is not None:
         warehouse.save(target, lambda held: held, seed=stored)
@@ -138,7 +103,6 @@ def _build_addition(view_id: str, content: ViewContent) -> ViewsChange:
         added = View(
             id=view_id,
             name=content.name,
-            is_default=False,
             revision=_UNSAVED,
             panels=content.panels,
             needs_results=content.needs_results,
@@ -156,7 +120,6 @@ def _build_update(view_id: str, content: ViewContent) -> ViewsChange:
             update={
                 "name": content.name,
                 "panels": content.panels,
-                "is_default": current.is_default and content.panels == current.panels,
                 "needs_results": content.needs_results
                 if "needs_results" in content.model_fields_set
                 else current.needs_results,
@@ -185,16 +148,3 @@ def _build_reorder(view_ids: Sequence[str]) -> ViewsChange:
         return [by_id[view_id] for view_id in view_ids]
 
     return update_order
-
-
-def _build_default_restore(view_id: str, defaults: Sequence[View]) -> ViewsChange:
-    def restore(held: Sequence[View]) -> Sequence[View]:
-        current = _get(held, view_id)
-        matching = next(
-            (default for default in defaults if default.needs_results == current.needs_results),
-            defaults[0],
-        )
-        restored = current.model_copy(update={"panels": matching.panels, "is_default": True})
-        return [restored if view.id == view_id else view for view in held]
-
-    return restore

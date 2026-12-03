@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_models import ChartPanelContent, MetricPanel, ViewPreset
+from tz_ps_models import ChartPanelContent
 from tz_ps_pypsa import PyPSAFramework
 
 _EMISSIONS = (
@@ -350,100 +350,3 @@ def test_a_preset_over_time_is_full_width_and_any_other_half() -> None:
 
     # Assert
     assert (sizes, other_sizes) == ({(12, 9)}, {(6, 7)})
-
-
-def _list_presets(*, result: bool) -> list[ViewPreset]:
-    return [
-        preset
-        for preset in PyPSAFramework().view_presets
-        if isinstance(preset.panel, ChartPanelContent) and preset.panel.result is result
-    ]
-
-
-def test_the_overview_holds_every_preset_that_reads_inputs_alone() -> None:
-    # Act
-    overview = PyPSAFramework().default_views[0]
-
-    # Assert
-    assert (overview.id, overview.name, overview.needs_results) == ("default", "Overview", False)
-    assert [panel.id for panel in overview.panels] == [
-        preset.id for preset in _list_presets(result=False)
-    ]
-    assert [panel.model_dump(exclude={"id"}) for panel in overview.panels] == [
-        preset.panel.model_dump() for preset in _list_presets(result=False)
-    ]
-
-
-def test_results_opens_with_four_metrics_then_every_preset_that_needs_a_solve() -> None:
-    # Act
-    results = PyPSAFramework().default_views[1]
-
-    # Assert
-    assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
-    panels = results.panels
-    metrics = panels[:4]
-    assert all(isinstance(panel, MetricPanel) for panel in metrics)
-    assert [(panel.id, panel.cols, panel.rows) for panel in metrics] == [
-        ("objective", 3, 2),
-        ("co2", 3, 2),
-        ("total-curtailment", 3, 2),
-        ("peak-line-loading", 3, 2),
-    ]
-    assert [panel.id for panel in panels[4:]] == [
-        preset.id for preset in _list_presets(result=True)
-    ]
-    assert [panel.model_dump(exclude={"id"}) for panel in panels[4:]] == [
-        preset.panel.model_dump() for preset in _list_presets(result=True)
-    ]
-
-
-def test_the_default_metrics_read_the_objective_fact_and_the_run_summary_formulas() -> None:
-    # Act
-    sources = [
-        panel.source.model_dump()
-        for panel in PyPSAFramework().default_views[1].panels[:4]
-        if isinstance(panel, MetricPanel)
-    ]
-
-    # Assert
-    assert sources == [
-        {"kind": "run_fact", "name": "objective"},
-        {
-            "kind": "formula",
-            "component_type": "Generator",
-            "value": {
-                "id": "calculated:total-emissions",
-                "name": "CO₂",
-                "expression": f"sum({_EMISSIONS})",
-                "unit": "t",
-            },
-            "aggregate": "sum",
-            "filter": None,
-        },
-        {
-            "kind": "formula",
-            "component_type": "Generator",
-            "value": {
-                "id": "calculated:total-curtailment",
-                "name": "Total curtailment",
-                "expression": "sum(curtailment(Generator))",
-                "unit": "MWh",
-            },
-            "aggregate": "sum",
-            "filter": None,
-        },
-        {
-            "kind": "formula",
-            "component_type": "Line",
-            "value": {
-                "id": "calculated:peak-line-loading",
-                "name": "Peak line loading",
-                "expression": (
-                    "100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))"
-                ),
-                "unit": "%",
-            },
-            "aggregate": "sum",
-            "filter": None,
-        },
-    ]

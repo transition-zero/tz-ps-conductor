@@ -287,8 +287,7 @@ class Project:
         """The views of one of this project's networks, which belong to the network
         and to none of its versions: a write to them saves no version and changes no
         result. Raises NetworkNotFoundError."""
-        record = self.get_network_record(name)
-        return NetworkViews(self._warehouse.views, record.key, record.framework_name)
+        return NetworkViews(self._warehouse.views, self.get_network_record(name).key)
 
     def has_network(self, name: str) -> bool:
         return self._warehouse.networks.exists(NetworkKey(project=self.name, name=name))

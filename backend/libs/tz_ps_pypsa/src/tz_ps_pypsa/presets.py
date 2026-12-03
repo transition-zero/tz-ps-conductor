@@ -1,21 +1,13 @@
 from __future__ import annotations
 
 from tz_ps_models import (
-    OBJECTIVE_PANEL,
-    Aggregate,
     ChartAggregate,
-    ChartPanel,
     ChartPanelContent,
     ChartResolution,
     ChartType,
     ChartXLimit,
     Formula,
-    FormulaSource,
-    MetricPanel,
-    Panel,
     ViewPreset,
-    build_default_views,
-    build_panel,
 )
 
 _TIME = "time"
@@ -269,69 +261,5 @@ PANEL_PRESETS = (
         ChartType.COLUMN,
         result=False,
         aggregate=ChartAggregate.MEAN,
-    ),
-)
-
-
-def _build_formula_panel(panel_id: str, component_type: str, value: Formula) -> MetricPanel:
-    return MetricPanel(
-        id=panel_id,
-        kind="metric",
-        cols=3,
-        rows=2,
-        label=value.name,
-        source=FormulaSource(
-            kind="formula",
-            component_type=component_type,
-            value=value,
-            aggregate=Aggregate.SUM,
-            filter=None,
-        ),
-        trend=False,
-    )
-
-
-_DEFAULT_METRICS: tuple[Panel, ...] = (
-    OBJECTIVE_PANEL,
-    _build_formula_panel(
-        "co2",
-        "Generator",
-        Formula(
-            id="calculated:total-emissions",
-            name="CO₂",
-            expression=f"sum({_EMISSIONS})",
-            unit="t",
-        ),
-    ),
-    _build_formula_panel(
-        "total-curtailment",
-        "Generator",
-        Formula(
-            id="calculated:total-curtailment",
-            name="Total curtailment",
-            expression="sum(curtailment(Generator))",
-            unit="MWh",
-        ),
-    ),
-    _build_formula_panel(
-        "peak-line-loading",
-        "Line",
-        Formula(
-            id="calculated:peak-line-loading",
-            name="Peak line loading",
-            # A share of the optimised capacity, shown as a percentage.
-            expression="100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
-            unit="%",
-        ),
-    ),
-)
-
-_PRESET_PANELS = tuple(build_panel(preset.id, preset.panel) for preset in PANEL_PRESETS)
-
-DEFAULT_VIEWS = build_default_views(
-    tuple(panel for panel in _PRESET_PANELS if isinstance(panel, ChartPanel) and not panel.result),
-    (
-        *_DEFAULT_METRICS,
-        *(panel for panel in _PRESET_PANELS if isinstance(panel, ChartPanel) and panel.result),
     ),
 )

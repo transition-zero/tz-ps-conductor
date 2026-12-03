@@ -294,14 +294,12 @@ from tz_ps_models.types import (
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
 from tz_ps_models.view import (
     MAXIMUM_PANELS,
-    OBJECTIVE_PANEL,
     ChartAggregate,
     ChartPanel,
     ChartPanelContent,
     ChartResolution,
     ChartType,
     ChartXLimit,
-    DefaultView,
     Formula,
     FormulaSource,
     MetricPanel,
@@ -321,7 +319,6 @@ from tz_ps_models.view import (
     View,
     ViewContent,
     ViewPreset,
-    build_default_views,
     build_panel,
 )
 from tz_ps_models.workflow import (
@@ -347,7 +344,6 @@ logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
     "MAXIMUM_EXPRESSIONS",
-    "OBJECTIVE_PANEL",
     "GroupedColumn",
     "RunFact",
     "build_run_facts",
@@ -366,7 +362,6 @@ __all__ = [
     "ChartXLimit",
     "View",
     "ViewContent",
-    "DefaultView",
     "Formula",
     "FormulaSource",
     "MetricPanel",
@@ -379,7 +374,6 @@ __all__ = [
     "TextPanel",
     "TextPanelContent",
     "build_panel",
-    "build_default_views",
     "OBJECTIVE_FACT",
     "SOLVE_SECONDS_FACT",
     "HELD_AS_CURVE",

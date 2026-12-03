@@ -902,6 +902,7 @@ class ViewPresetPage(BaseModel):
 
 class ViewPage(BaseModel):
     items: list[View]
+    total: int
 
 
 class ViewOrder(BaseModel):

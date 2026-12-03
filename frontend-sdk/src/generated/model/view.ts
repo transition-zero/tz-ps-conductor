@@ -56,7 +56,7 @@ import type { Panel } from './panel.ts';
 
 export interface View {
   /**
-     * Set by the server and never by the client. `default` for the Overview a network starts with, and `results` for its Results.
+     * Set by the server and never by the client.
      * @minLength 1
      */
   id: string;
@@ -66,12 +66,10 @@ export interface View {
      * @maxLength 60
      */
   name: string;
-  /** Whether the panels are the framework's default, unedited. False from the first write that changes the panels, and true again once the default is restored. */
-  is_default: boolean;
   /** True when the view shows a solve's results. A client hides it on a version with no solve. */
   needs_results: boolean;
   /**
-     * Opaque. Moves whenever the view's name, panels, `needs_results` or `is_default` do, and not when the views are reordered. The `ETag` of the view is this value in double quotes, which an `If-Match` on a later write repeats.
+     * Opaque. Moves whenever the view's name, panels or `needs_results` do, and not when the views are reordered. The `ETag` of the view is this value in double quotes, which an `If-Match` on a later write repeats.
      * @minLength 1
      */
   revision: string;

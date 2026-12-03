@@ -197,53 +197,22 @@ def _add(
     return post(client, _views_url(), {"name": name, "panels": panels or [], **fields})
 
 
-def _default_panels(view_id: str = "default") -> list[dict[str, Any]]:
-    default = next(held for held in PyPSAFramework().default_views if held.id == view_id)
-    return [panel.model_dump(mode="json") for panel in default.panels]
+def _create(client: TestClient, name: str = "Home", **fields: Any) -> str:
+    created = _add(client, name, **fields)
+    assert created.status_code == 201, created.text
+    view_id: str = created.json()["id"]
+    return view_id
 
 
-_DEFAULTS = [("default", "Overview", True, False), ("results", "Results", True, True)]
-
-
-def _describe(listed: list[dict[str, Any]]) -> list[tuple[str, str, bool, bool]]:
-    return [
-        (held["id"], held["name"], held["is_default"], held["needs_results"]) for held in listed
-    ]
-
-
-def test_a_network_that_has_saved_none_answers_its_frameworks_defaults_and_writes_nothing(
+def test_a_network_that_has_saved_none_answers_no_view_and_writes_nothing(
     network: TestClient,
 ) -> None:
     # Act
-    listed = _list(network)
-    one = get(network, _view_url("results"))
+    response = get(network, _views_url())
 
     # Assert
-    assert _describe(listed) == _DEFAULTS
-    assert [held["panels"] for held in listed] == [_default_panels(), _default_panels("results")]
-    assert one.json() == listed[1]
-    assert one.headers["ETag"] == f'"{listed[1]["revision"]}"'
-    assert get_warehouse().views.find(_KEY) is None
-
-
-@pytest.mark.calliope
-def test_a_calliope_network_starts_with_an_empty_overview_then_its_run_facts(
-    client: TestClient,
-) -> None:
-    # Arrange
-    _expect_ok(create_project(client))
-    _expect_ok(create_network(client, framework="calliope"))
-
-    # Act
-    listed = _list(client)
-
-    # Assert
-    assert _describe(listed) == _DEFAULTS
-    assert listed[0]["panels"] == []
-    assert [(panel["label"], panel["source"]) for panel in listed[1]["panels"]] == [
-        ("Objective", {"kind": "run_fact", "name": "objective"}),
-        ("Solve time", {"kind": "run_fact", "name": "solve_seconds"}),
-    ]
+    assert response.status_code == 200, response.text
+    assert response.json() == {"items": [], "total": 0}
     assert get_warehouse().views.find(_KEY) is None
 
 
@@ -258,13 +227,14 @@ def test_a_saved_view_reads_back_and_leaves_the_networks_version_and_results_alo
     before = get(client, network_url()).json()
     versions = get(client, f"{network_url()}/versions").json()
     panels = [_text_panel(), _metric_panel("sum((("), _table_panel(), _chart_panel()]
+    view_id = _create(client)
 
     # Act
-    written = put(client, _view_url("default"), {"name": "  Costs ", "panels": panels})
+    written = put(client, _view_url(view_id), {"name": "  Costs ", "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
-    read = get(client, _view_url("default"))
+    read = get(client, _view_url(view_id))
     assert read.json() == written.json()
     assert read.headers["ETag"] == written.headers["ETag"] == f'"{read.json()["revision"]}"'
     assert (read.json()["name"], read.json()["panels"]) == ("Costs", panels)
@@ -278,7 +248,12 @@ def test_a_saved_view_reads_back_and_leaves_the_networks_version_and_results_alo
     assert get(client, f"{network_url()}/versions").json() == versions
 
 
-def test_the_first_write_keeps_the_default_as_an_ordinary_view(network: TestClient) -> None:
+def test_a_created_view_is_placed_last_under_an_id_the_server_gives(
+    network: TestClient,
+) -> None:
+    # Arrange
+    first = _create(network)
+
     # Act
     created = _add(network, "Costs", [_text_panel()])
 
@@ -286,33 +261,26 @@ def test_the_first_write_keeps_the_default_as_an_ordinary_view(network: TestClie
     assert created.status_code == 201, created.text
     _validate(created.json(), "View")
     assert created.headers["ETag"] == f'"{created.json()["revision"]}"'
-    assert created.json()["id"] != "default"
-    assert (created.json()["is_default"], created.json()["panels"]) == (False, [_text_panel()])
-    listed = _list(network)
-    assert _describe(listed) == [*_DEFAULTS, (created.json()["id"], "Costs", False, False)]
-    assert [held["panels"] for held in listed[:2]] == [
-        _default_panels(),
-        _default_panels("results"),
-    ]
-    assert delete(network, _view_url("default")).status_code == 204
-    assert [held["id"] for held in _list(network)] == ["results", created.json()["id"]]
+    assert created.json()["panels"] == [_text_panel()]
+    assert [held["id"] for held in _list(network)] == [first, created.json()["id"]]
 
 
 def test_a_save_that_names_a_stale_revision_is_refused(network: TestClient) -> None:
     # Arrange
-    read = get(network, _view_url("default")).headers["ETag"]
+    view_id = _create(network)
+    read = get(network, _view_url(view_id)).headers["ETag"]
     body = {"name": "Costs", "panels": [_text_panel()]}
-    first = network.put(_view_url("default"), json=body, headers={"If-Match": read})
+    first = network.put(_view_url(view_id), json=body, headers={"If-Match": read})
     assert first.status_code == 200, first.text
 
     # Act
     stale = network.put(
-        _view_url("default"),
+        _view_url(view_id),
         json={"name": "Late", "panels": []},
         headers={"If-Match": read},
     )
     current = network.put(
-        _view_url("default"),
+        _view_url(view_id),
         json={"name": "On time", "panels": []},
         headers={"If-Match": first.headers["ETag"]},
     )
@@ -336,15 +304,15 @@ def test_a_delete_that_names_a_stale_revision_is_refused(network: TestClient) ->
 
     # Assert
     _assert_problem(stale, 412, "precondition-failed")
-    assert len(_list(network)) == 3
+    assert len(_list(network)) == 1
 
 
 def test_a_save_without_if_match_is_unconditional(network: TestClient) -> None:
     # Arrange
-    put(network, _view_url("default"), {"name": "First", "panels": []})
+    view_id = _create(network, "First")
 
     # Act
-    second = put(network, _view_url("default"), {"name": "Second", "panels": []})
+    second = put(network, _view_url(view_id), {"name": "Second", "panels": []})
 
     # Assert
     assert second.status_code == 200, second.text
@@ -356,6 +324,7 @@ def test_a_name_another_view_holds_ignoring_case_is_refused(
     network: TestClient, taken: str
 ) -> None:
     # Arrange
+    _create(network, "Overview")
     created = _add(network, "Costs")
 
     # Act
@@ -365,20 +334,23 @@ def test_a_name_another_view_holds_ignoring_case_is_refused(
     # Assert
     _assert_problem(added, 409, "view-exists")
     _assert_problem(renamed, 409, "view-exists")
-    assert [held["name"] for held in _list(network)] == ["Overview", "Results", "Costs"]
+    assert [held["name"] for held in _list(network)] == ["Overview", "Costs"]
 
 
 def test_a_view_may_keep_its_own_name_in_another_case(network: TestClient) -> None:
+    # Arrange
+    view_id = _create(network, "Overview")
+
     # Act
-    renamed = put(network, _view_url("default"), {"name": "OVERVIEW", "panels": []})
+    renamed = put(network, _view_url(view_id), {"name": "OVERVIEW", "panels": []})
 
     # Assert
     assert renamed.status_code == 200, renamed.text
 
 
-def test_a_thirteenth_view_is_refused_counting_both_defaults(network: TestClient) -> None:
+def test_a_thirteenth_view_is_refused(network: TestClient) -> None:
     # Arrange
-    for index in range(10):
+    for index in range(12):
         _expect_ok(_add(network, f"View {index}"))
 
     # Act
@@ -391,10 +363,12 @@ def test_a_thirteenth_view_is_refused_counting_both_defaults(network: TestClient
 
 def test_the_only_view_cannot_be_deleted(network: TestClient) -> None:
     # Arrange
-    _expect_ok(delete(network, _view_url("results")))
+    _create(network, "Overview")
+    results = _create(network, "Results")
+    _expect_ok(delete(network, _view_url(results)))
 
     # Act
-    last = delete(network, _view_url("default"))
+    last = delete(network, _view_url(_list(network)[0]["id"]))
 
     # Assert
     _assert_problem(last, 422, "last-view")
@@ -407,13 +381,27 @@ def test_a_view_the_network_does_not_hold_is_not_found(network: TestClient) -> N
         get(network, _view_url("absent")),
         put(network, _view_url("absent"), {"name": "Costs", "panels": []}),
         delete(network, _view_url("absent")),
-        post(network, f"{_view_url('absent')}:restore-default"),
     ]
 
     # Assert
     for answer in answers:
         _assert_problem(answer, 404, "view-not-found")
     assert get_warehouse().views.find(_KEY) is None
+
+
+def test_no_route_restores_a_default(network: TestClient) -> None:
+    # Arrange
+    view_id = _create(network)
+
+    # Act
+    answer = post(network, f"{_view_url(view_id)}:restore-default")
+
+    # Assert
+    assert answer.status_code in (404, 405), answer.text
+    assert (
+        "/projects/{project}/networks/{name}/views/{view}:restore-default"
+        not in (_CONTRACT["paths"])
+    )
 
 
 def test_the_views_of_a_network_that_does_not_exist_are_not_found(client: TestClient) -> None:
@@ -430,11 +418,13 @@ def test_the_views_of_a_network_that_does_not_exist_are_not_found(client: TestCl
 
 def test_a_reorder_answers_the_views_in_the_order_sent(network: TestClient) -> None:
     # Arrange
-    costs = _add(network, "Costs").json()["id"]
-    prices = _add(network, "Prices").json()["id"]
+    overview = _create(network, "Overview")
+    results = _create(network, "Results")
+    costs = _create(network, "Costs")
+    prices = _create(network, "Prices")
 
     # Act
-    order = [prices, "results", "default", costs]
+    order = [prices, results, overview, costs]
     reordered = post(network, f"{_views_url()}:reorder", {"ids": order})
 
     # Assert
@@ -447,9 +437,9 @@ def test_a_reorder_answers_the_views_in_the_order_sent(network: TestClient) -> N
 @pytest.mark.parametrize(
     "ids",
     [
-        ["default", "results"],
-        ["default", "results", "{costs}", "{costs}"],
-        ["default", "results", "{costs}", "absent"],
+        ["{overview}"],
+        ["{overview}", "{costs}", "{costs}"],
+        ["{overview}", "{costs}", "absent"],
         [],
     ],
     ids=["one-left-out", "one-twice", "one-unknown", "none"],
@@ -458,31 +448,24 @@ def test_a_reorder_that_does_not_name_every_view_once_is_refused(
     network: TestClient, ids: list[str]
 ) -> None:
     # Arrange
-    costs: str = _add(network, "Costs").json()["id"]
+    named = {"{overview}": _create(network, "Overview"), "{costs}": _create(network, "Costs")}
 
     # Act
     refused = post(
-        network,
-        f"{_views_url()}:reorder",
-        {"ids": [costs if held == "{costs}" else held for held in ids]},
+        network, f"{_views_url()}:reorder", {"ids": [named.get(held, held) for held in ids]}
     )
 
     # Assert
     problem = _assert_problem(refused, 422, "validation-failed")
     assert [error["location"] for error in problem["errors"]] == ["body.ids"]
-    assert [held["id"] for held in _list(network)] == ["default", "results", costs]
+    assert [held["id"] for held in _list(network)] == list(named.values())
 
 
 def test_a_reorder_leaves_the_revision_of_each_view_valid(network: TestClient) -> None:
     # Arrange
+    overview = _create(network, "Overview")
     created = _add(network, "Costs")
-    _expect_ok(
-        post(
-            network,
-            f"{_views_url()}:reorder",
-            {"ids": [created.json()["id"], "results", "default"]},
-        )
-    )
+    _expect_ok(post(network, f"{_views_url()}:reorder", {"ids": [created.json()["id"], overview]}))
 
     # Act
     saved = network.put(
@@ -495,59 +478,14 @@ def test_a_reorder_leaves_the_revision_of_each_view_valid(network: TestClient) -
     assert saved.status_code == 200, saved.text
 
 
-def test_a_view_stays_the_default_until_its_panels_change(network: TestClient) -> None:
-    # Act
-    renamed = put(network, _view_url("default"), {"name": "Home", "panels": _default_panels()})
-    edited = put(network, _view_url("default"), {"name": "Home", "panels": [_text_panel()]})
-    put_back = put(network, _view_url("default"), {"name": "Home", "panels": _default_panels()})
-
-    # Assert
-    assert [renamed.json()["is_default"], edited.json()["is_default"]] == [True, False]
-    assert put_back.json()["is_default"] is False
-
-
-def test_restoring_the_default_puts_back_the_panels_of_the_default_that_matches(
-    network: TestClient,
-) -> None:
-    # Arrange
-    put(network, _view_url("default"), {"name": "Home", "panels": [_text_panel()]})
-    put(network, _view_url("results"), {"name": "Run", "panels": [_text_panel()]})
-    costs = _add(network, "Costs", [_text_panel()]).json()["id"]
-    prices = _add(network, "Prices", [_text_panel()], needs_results=True).json()["id"]
-
-    # Act
-    restored = [
-        post(network, f"{_view_url(view_id)}:restore-default")
-        for view_id in ("default", "results", costs, prices)
-    ]
-
-    # Assert
-    for answer in restored:
-        assert answer.status_code == 200, answer.text
-        _validate(answer.json(), "View")
-        assert answer.headers["ETag"] == f'"{answer.json()["revision"]}"'
-    assert _describe([answer.json() for answer in restored]) == [
-        ("default", "Home", True, False),
-        ("results", "Run", True, True),
-        (costs, "Costs", True, False),
-        (prices, "Prices", True, True),
-    ]
-    assert [answer.json()["panels"] for answer in restored] == [
-        _default_panels(),
-        _default_panels("results"),
-        _default_panels(),
-        _default_panels("results"),
-    ]
-    assert _list(network) == [answer.json() for answer in restored]
-
-
 def test_needs_results_is_saved_as_sent_and_kept_by_a_write_that_leaves_it_out(
     network: TestClient,
 ) -> None:
     # Act
+    overview = _create(network, "Overview")
     created = _add(network, "Prices", needs_results=True)
     kept = put(network, _view_url(created.json()["id"]), {"name": "Spend", "panels": []})
-    results_kept = put(network, _view_url("results"), {"name": "Run", "panels": []})
+    overview_kept = put(network, _view_url(overview), {"name": "Home", "panels": []})
     cleared = put(
         network,
         _view_url(created.json()["id"]),
@@ -558,10 +496,10 @@ def test_needs_results_is_saved_as_sent_and_kept_by_a_write_that_leaves_it_out(
     # Assert
     assert created.status_code == 201, created.text
     assert [
-        answer.json()["needs_results"] for answer in (created, kept, results_kept, cleared, plain)
-    ] == [True, True, True, False, False]
+        answer.json()["needs_results"] for answer in (created, kept, overview_kept, cleared, plain)
+    ] == [True, True, False, False, False]
     assert cleared.json()["revision"] != kept.json()["revision"]
-    assert [held["needs_results"] for held in _list(network)] == [False, True, False, False]
+    assert [held["needs_results"] for held in _list(network)] == [False, False, False]
 
 
 def test_a_table_of_twenty_four_columns_and_its_row_filter_read_back_as_sent(
@@ -577,12 +515,13 @@ def test_a_table_of_twenty_four_columns_and_its_row_filter_read_back_as_sent(
     panels = [{**_table_panel(), "columns": columns, "row_filter": row_filter}]
 
     # Act
-    written = put(network, _view_url("default"), {"name": "Costs", "panels": panels})
+    view_id = _create(network)
+    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
     _validate(written.json(), "View")
-    assert get(network, _view_url("default")).json()["panels"] == panels
+    assert get(network, _view_url(view_id)).json()["panels"] == panels
 
 
 def test_a_table_sent_without_a_row_filter_reads_back_with_an_empty_one(
@@ -592,11 +531,12 @@ def test_a_table_sent_without_a_row_filter_reads_back_with_an_empty_one(
     sent = {key: held for key, held in _table_panel().items() if key != "row_filter"}
 
     # Act
-    written = put(network, _view_url("default"), {"name": "Costs", "panels": [sent]})
+    view_id = _create(network)
+    written = put(network, _view_url(view_id), {"name": "Costs", "panels": [sent]})
 
     # Assert
     assert written.status_code == 200, written.text
-    assert get(network, _view_url("default")).json()["panels"] == [_table_panel()]
+    assert get(network, _view_url(view_id)).json()["panels"] == [_table_panel()]
 
 
 def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: TestClient) -> None:
@@ -604,11 +544,12 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
     panels = [_metric_panel("sum(((")]
 
     # Act
-    written = put(network, _view_url("default"), {"name": "Costs", "panels": panels})
+    view_id = _create(network)
+    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
-    assert get(network, _view_url("default")).json()["panels"] == panels
+    assert get(network, _view_url(view_id)).json()["panels"] == panels
 
 
 def test_a_table_panel_with_no_title_of_its_own_keeps_null(network: TestClient) -> None:
@@ -616,11 +557,12 @@ def test_a_table_panel_with_no_title_of_its_own_keeps_null(network: TestClient) 
     panels = [{**_table_panel(), "title": None}]
 
     # Act
-    written = put(network, _view_url("default"), {"name": "Costs", "panels": panels})
+    view_id = _create(network)
+    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
-    assert get(network, _view_url("default")).json()["panels"] == panels
+    assert get(network, _view_url(view_id)).json()["panels"] == panels
 
 
 def test_a_table_panel_sorted_by_its_rows_keeps_a_null_column(network: TestClient) -> None:
@@ -628,11 +570,12 @@ def test_a_table_panel_sorted_by_its_rows_keeps_a_null_column(network: TestClien
     panels = [{**_table_panel(), "sort": {"column": None, "descending": False}}]
 
     # Act
-    written = put(network, _view_url("default"), {"name": "Costs", "panels": panels})
+    view_id = _create(network)
+    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
-    assert get(network, _view_url("default")).json()["panels"] == panels
+    assert get(network, _view_url(view_id)).json()["panels"] == panels
 
 
 @pytest.mark.parametrize(
@@ -690,16 +633,20 @@ def test_a_table_panel_sorted_by_its_rows_keeps_a_null_column(network: TestClien
 def test_a_body_the_schema_refuses_is_a_validation_problem(
     network: TestClient, body: dict[str, Any]
 ) -> None:
+    # Arrange
+    view_id = _create(network)
+    before = _list(network)
+
     # Act
     answers = [
-        put(network, _view_url("default"), body),
+        put(network, _view_url(view_id), body),
         post(network, _views_url(), body),
     ]
 
     # Assert
     for answer in answers:
         _assert_problem(answer, 422, "validation-failed")
-    assert get_warehouse().views.find(_KEY) is None
+    assert _list(network) == before
 
 
 @pytest.mark.parametrize(
@@ -719,8 +666,10 @@ def test_the_published_schema_and_the_route_take_the_same_names(
     body = {"name": name, "panels": []}
     rooted = {"$ref": "#/components/schemas/ViewWrite", "components": _CONTRACT["components"]}
 
+    view_id = _create(network)
+
     # Act
-    written = put(network, _view_url("default"), body)
+    written = put(network, _view_url(view_id), body)
 
     # Assert
     assert Draft202012Validator(rooted).is_valid(body) is is_taken
@@ -732,7 +681,7 @@ def test_the_published_schema_and_the_route_take_the_same_names(
 def _save_two_views(client: TestClient) -> list[dict[str, Any]]:
     _expect_ok(create_project(client))
     _expect_ok(create_network(client))
-    _expect_ok(put(client, _view_url("default"), {"name": "Home", "panels": [_text_panel()]}))
+    _expect_ok(_add(client, "Home", [_text_panel()]))
     _expect_ok(_add(client, "Costs", [_chart_panel()]))
     return _list(client)
 
@@ -768,7 +717,7 @@ def test_a_deleted_network_takes_its_views_with_it(client_on_each_kind: TestClie
     # Assert
     _assert_problem(get(client, _views_url()), 404, "network-not-found")
     _expect_ok(create_network(client))
-    assert _describe(_list(client)) == _DEFAULTS
+    assert _list(client) == []
     assert get_warehouse().views.find(_KEY) is None
 
 
@@ -785,7 +734,8 @@ def test_a_copy_has_the_views_of_its_source_with_the_same_ids(
     # Assert
     assert copied.status_code == 201, copied.text
     assert _list(client, "copy") == saved
-    _expect_ok(put(client, f"{_views_url('copy')}/default", {"name": "Mine", "panels": []}))
+    copied_id = saved[0]["id"]
+    _expect_ok(put(client, f"{_views_url('copy')}/{copied_id}", {"name": "Mine", "panels": []}))
     assert _list(client) == saved
 
 
@@ -796,7 +746,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     # Assert
     assert copied.status_code == 201, copied.text
     assert get_warehouse().views.find(NetworkKey(project=PROJECT, name="copy")) is None
-    assert _describe(_list(network, "copy")) == _DEFAULTS
+    assert _list(network, "copy") == []
 
 
 def test_pypsa_answers_its_nineteen_view_presets(client: TestClient) -> None:
@@ -844,17 +794,13 @@ _ONE_OF_EACH_TYPE: tuple[dict[str, Any], ...] = (
 )
 
 
-def test_every_formula_of_the_pypsa_default_and_presets_passes_the_check(
+def test_every_formula_of_the_pypsa_presets_passes_the_check(
     network: TestClient,
 ) -> None:
     # Arrange
     for added in add_components(network, _ONE_OF_EACH_TYPE):
         _expect_ok(added)
-    panels = [
-        *_default_panels(),
-        *_default_panels("results"),
-        *(preset["panel"] for preset in _read_presets(network)),
-    ]
+    panels = [preset["panel"] for preset in _read_presets(network)]
     formulas = [
         panel["value"] if panel["kind"] == "chart" else panel["source"].get("value")
         for panel in panels
@@ -869,7 +815,7 @@ def test_every_formula_of_the_pypsa_default_and_presets_passes_the_check(
 
     # Assert
     assert checked.status_code == 200, checked.text
-    assert len(derived) == 41
+    assert len(derived) == 19
     refused = {
         sent["expression"]: [problem["message"] for problem in held["problems"]]
         for sent, held in zip(derived, checked.json()["derived_values"], strict=True)
@@ -888,13 +834,13 @@ def _read_presets(client: TestClient) -> list[dict[str, Any]]:
 def test_the_views_of_another_network_of_the_project_are_its_own(network: TestClient) -> None:
     # Arrange
     _expect_ok(post(network, networks_url(), {"name": "other", "framework": "pypsa"}))
-    _expect_ok(put(network, _view_url("default"), {"name": "Costs", "panels": []}))
+    _create(network, "Costs")
 
     # Act
     listed = _list(network, "other")
 
     # Assert
-    assert _describe(listed) == _DEFAULTS
+    assert listed == []
 
 
 def _find_enum(held: dict[str, Any], definitions: dict[str, Any]) -> list[Any] | None:

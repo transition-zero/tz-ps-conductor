@@ -52,7 +52,6 @@ def _build_view(view_id: str, name: str, note: str = "") -> View:
     return View(
         id=view_id,
         name=name,
-        is_default=False,
         needs_results=False,
         revision=f"sent-{view_id}",
         panels=(panel,),

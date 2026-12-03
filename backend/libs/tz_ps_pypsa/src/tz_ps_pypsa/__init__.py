@@ -7,7 +7,6 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
-    DefaultView,
     Figure,
     Measure,
     NetworkModel,
@@ -31,7 +30,7 @@ from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
 from tz_ps_pypsa.parameters import list_parameter_types
-from tz_ps_pypsa.presets import DEFAULT_VIEWS, PANEL_PRESETS
+from tz_ps_pypsa.presets import PANEL_PRESETS
 from tz_ps_pypsa.solve_options import PYPSA_SOLVE_OPTIONS
 
 
@@ -62,10 +61,6 @@ class PyPSAFramework(Framework):
     @property
     def view_presets(self) -> tuple[ViewPreset, ...]:
         return PANEL_PRESETS
-
-    @property
-    def default_views(self) -> tuple[DefaultView, ...]:
-        return DEFAULT_VIEWS
 
     @property
     def snapshot_weighting_names(self) -> tuple[str, ...]:

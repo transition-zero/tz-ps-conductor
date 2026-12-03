@@ -1261,13 +1261,14 @@ def copy_network(
     tags=["views"],
     description=(
         "The network's views in tab order, each whole. A network that has saved none "
-        "answers its framework's default views, built on each read. Writes nothing."
+        "answers none. Writes nothing."
     ),
 )
 def list_network_views(
     project: ProjectSegment, name: NetworkNameSegment, projects: ProjectsDep
 ) -> schemas.ViewPage:
-    return schemas.ViewPage(items=[*projects.get(project).get_views(name).list()])
+    listed = projects.get(project).get_views(name).list()
+    return schemas.ViewPage(items=[*listed], total=len(listed))
 
 
 @router.post(
@@ -1315,7 +1316,7 @@ def reorder_network_views(
     projects: ProjectsDep,
 ) -> schemas.ViewPage:
     reordered = projects.get(project).get_views(name).update_order(body.ids)
-    return schemas.ViewPage(items=[*reordered])
+    return schemas.ViewPage(items=[*reordered], total=len(reordered))
 
 
 @router.get(
@@ -1384,29 +1385,6 @@ def delete_network_view(
     if_match: RevisionIfMatch = None,
 ) -> None:
     projects.get(project).get_views(name).delete(view, expected_revision=if_match)
-
-
-@router.post(
-    "/projects/{project}/networks/{name}/views/{view}:restore-default",
-    operation_id="restore_default_network_view",
-    response_model=View,
-    responses=schemas.build_problem_responses(404, 500, 503),
-    tags=["views"],
-    description=(
-        "Put the panels of the framework's current default whose `needs_results` matches the "
-        "view's on it, keeping its name, and mark it the default again."
-    ),
-)
-def restore_default_network_view(
-    project: ProjectSegment,
-    name: NetworkNameSegment,
-    view: ViewSegment,
-    response: Response,
-    projects: ProjectsDep,
-) -> View:
-    restored = projects.get(project).get_views(name).restore_default(view)
-    _set_etag(response, restored.revision)
-    return restored
 
 
 JSON_MEDIA_TYPE = "application/json"

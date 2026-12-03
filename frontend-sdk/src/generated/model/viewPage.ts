@@ -55,6 +55,11 @@
 import type { View } from './view.ts';
 
 export interface ViewPage {
-  /** The network's views in tab order, each whole. Never empty. */
+  /** The network's views in tab order, each whole. Empty for a network that has saved none. */
   items: View[];
+  /**
+     * How many views the network holds, all of them in `items`.
+     * @minimum 0
+     */
+  total: number;
 }

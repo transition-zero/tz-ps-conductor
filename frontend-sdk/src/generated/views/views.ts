@@ -137,16 +137,8 @@ export const getListNetworkViewsUrl = (project: string,
 
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export const listNetworkViews = async (project: string,
@@ -198,16 +190,8 @@ export type ListNetworkViewsQueryError = ErrorType<Error>
 
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -223,16 +207,8 @@ export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetwor
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -248,16 +224,8 @@ export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetwor
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -267,16 +235,8 @@ export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetwor
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViews<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -322,16 +282,8 @@ export type ListNetworkViewsSuspenseQueryError = ErrorType<Error>
 
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -341,16 +293,8 @@ export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof li
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -360,16 +304,8 @@ export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof li
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -379,16 +315,8 @@ export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof li
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The network's views in tab order, each whole. A view belongs to the
- * network and to none of its versions.
- *
- * A network that has saved none answers its framework's default views,
- * each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
- * `default`), the charts of the network's inputs, then `Results` (id
- * `results`, `needs_results: true`), the run's figures and every chart that
- * needs a solve. They are built on each read, so they follow a later change to
- * that default, and the read writes nothing. The network's first write of any
- * kind stores them as ordinary views that keep their ids, with the write
- * applied.
+ * network and to none of its versions. A network that has saved none answers
+ * none, and the read writes nothing.
  * @summary List a network's views.
  */
 export function useListNetworkViewsSuspense<TData = Awaited<ReturnType<typeof listNetworkViews>>, TError = ErrorType<Error>>(
@@ -764,9 +692,6 @@ export const getWriteNetworkViewUrl = (project: string,
  * Saves the name and the panels sent in place of the view's own, and
  * `needs_results` when it is sent. Saves no version of the network and leaves
  * its results alone.
- *
- * The view's `is_default` turns false on the first write that changes its
- * panels, and stays false until its default is restored.
  * @summary Replace a view's name and panels.
  */
 export const writeNetworkView = async (project: string,
@@ -825,9 +750,6 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  * Saves the name and the panels sent in place of the view's own, and
  * `needs_results` when it is sent. Saves no version of the network and leaves
  * its results alone.
- *
- * The view's `is_default` turns false on the first write that changes its
- * panels, and stays false until its default is restored.
  * @summary Replace a view's name and panels.
  */
 export const useWriteNetworkView = <TError = ErrorType<Error>,
@@ -914,89 +836,4 @@ export const useDeleteNetworkView = <TError = ErrorType<Error>,
         TContext
       > => {
       return useMutation(getDeleteNetworkViewMutationOptions(options), queryClient);
-    }
-    export const getRestoreDefaultNetworkViewUrl = (project: string,
-    name: string,
-    view: string,) => {
-
-
-
-
-  return `/projects/${encodeURIComponent(String(project))}/networks/${encodeURIComponent(String(name))}/views/${encodeURIComponent(String(view))}:restore-default`
-}
-
-/**
- * Replaces the view's panels with those of its framework's current default
- * whose `needs_results` matches the view's (Results for a view that
- * needs results, Overview for any other), and sets `is_default` to true. The
- * view keeps its name, its `needs_results` and its place.
- * @summary Put the framework's default panels back on a view.
- */
-export const restoreDefaultNetworkView = async (project: string,
-    name: string,
-    view: string, options?: Parameters<typeof customFetch>[1]): Promise<View> => {
-
-  return customFetch<View>(getRestoreDefaultNetworkViewUrl(project,name,view),
-  {
-    ...options,
-    method: 'POST'
-
-
-  }
-);}
-
-
-
-
-
-export const getRestoreDefaultNetworkViewMutationKey = () => ['restoreDefaultNetworkView'] as const;
-
-export const getRestoreDefaultNetworkViewMutationOptions = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreDefaultNetworkView>>, TError,RestoreDefaultNetworkViewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof restoreDefaultNetworkView>>, TError,RestoreDefaultNetworkViewMutationVariables, TContext> => {
-
-const mutationKey = getRestoreDefaultNetworkViewMutationKey();
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof restoreDefaultNetworkView>>, RestoreDefaultNetworkViewMutationVariables> = (props) => {
-          const {project,name,view} = props ?? {};
-
-          return  restoreDefaultNetworkView(project,name,view,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type RestoreDefaultNetworkViewMutationResult = NonNullable<Awaited<ReturnType<typeof restoreDefaultNetworkView>>>
-
-    export type RestoreDefaultNetworkViewMutationError = ErrorType<Error>
-    export type RestoreDefaultNetworkViewMutationVariables = {project: string;name: string;view: string}
-
-    /**
- * Replaces the view's panels with those of its framework's current default
- * whose `needs_results` matches the view's (Results for a view that
- * needs results, Overview for any other), and sets `is_default` to true. The
- * view keeps its name, its `needs_results` and its place.
- * @summary Put the framework's default panels back on a view.
- */
-export const useRestoreDefaultNetworkView = <TError = ErrorType<Error>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof restoreDefaultNetworkView>>, TError,RestoreDefaultNetworkViewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof restoreDefaultNetworkView>>,
-        TError,
-        RestoreDefaultNetworkViewMutationVariables,
-        TContext
-      > => {
-      return useMutation(getRestoreDefaultNetworkViewMutationOptions(options), queryClient);
     }

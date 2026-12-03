@@ -73,11 +73,10 @@ import {
   getGetNetworkViewResponseMock,
   getListNetworkViewsResponseMock,
   getReorderNetworkViewsResponseMock,
-  getRestoreDefaultNetworkViewResponseMock,
   getWriteNetworkViewResponseMock
 } from './views.faker.ts';
 
-export { getListNetworkViewsResponseMock, getCreateNetworkViewResponseMock, getReorderNetworkViewsResponseMock, getGetNetworkViewResponseMock, getWriteNetworkViewResponseMock, getRestoreDefaultNetworkViewResponseMock } from './views.faker.ts';
+export { getListNetworkViewsResponseMock, getCreateNetworkViewResponseMock, getReorderNetworkViewsResponseMock, getGetNetworkViewResponseMock, getWriteNetworkViewResponseMock } from './views.faker.ts';
 
 
 export const getListNetworkViewsMockHandler = (overrideResponse?: ViewPage | ((info: Parameters<HttpResponseResolver<{ project: string; name: string }>>[0]) => Promise<ViewPage> | ViewPage), options?: RequestHandlerOptions) => {
@@ -149,24 +148,11 @@ export const getDeleteNetworkViewMockHandler = (overrideResponse?: void | ((info
       })
   }, options)
 }
-
-export const getRestoreDefaultNetworkViewMockHandler = (overrideResponse?: View | ((info: Parameters<HttpResponseResolver<{ project: string; name: string; view: string }>>[0]) => Promise<View> | View), options?: RequestHandlerOptions) => {
-  return http.post<{ project: string; name: string; view: string }>('*/projects/:project/networks/:name/views/:view\\:restore-default', async (info: Parameters<HttpResponseResolver<{ project: string; name: string; view: string }>>[0]) => {
-
-
-    return HttpResponse.json(overrideResponse !== undefined
-    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
-    : getRestoreDefaultNetworkViewResponseMock(),
-      { status: 200
-      })
-  }, options)
-}
 export const getViewsMock = () => [
   getListNetworkViewsMockHandler(),
   getCreateNetworkViewMockHandler(),
   getReorderNetworkViewsMockHandler(),
   getGetNetworkViewMockHandler(),
   getWriteNetworkViewMockHandler(),
-  getDeleteNetworkViewMockHandler(),
-  getRestoreDefaultNetworkViewMockHandler()
+  getDeleteNetworkViewMockHandler()
 ]

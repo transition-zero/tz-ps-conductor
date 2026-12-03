@@ -1093,8 +1093,7 @@ export const getListFrameworkViewPresetsUrl = (framework: string,) => {
 
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export const listFrameworkViewPresets = async (framework: string, options?: Parameters<typeof customFetch>[1]): Promise<ViewPresetPage> => {
@@ -1143,8 +1142,7 @@ export type ListFrameworkViewPresetsQueryError = ErrorType<void | Error>
 
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1159,8 +1157,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1175,8 +1172,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1185,8 +1181,7 @@ export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof li
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresets<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1230,8 +1225,7 @@ export type ListFrameworkViewPresetsSuspenseQueryError = ErrorType<void | Error>
 
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1240,8 +1234,7 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1250,8 +1243,7 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(
@@ -1260,8 +1252,7 @@ export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<t
   ):  UseSuspenseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
  * The panels a view of one of the framework's networks may add ready-made,
- * in the order the framework declares them. The framework's default view
- * is defined beside them.
+ * in the order the framework declares them.
  * @summary List the ready-made panels a framework offers.
  */
 export function useListFrameworkViewPresetsSuspense<TData = Awaited<ReturnType<typeof listFrameworkViewPresets>>, TError = ErrorType<void | Error>>(

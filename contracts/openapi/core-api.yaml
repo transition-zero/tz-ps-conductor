@@ -1559,34 +1559,32 @@ components:
 
     ViewPage:
       type: object
-      required: [items]
+      required: [items, total]
       properties:
         items:
           type: array
           items: {$ref: '#/components/schemas/View'}
-          description: The network's views in tab order, each whole. Never empty.
+          description: >-
+            The network's views in tab order, each whole. Empty for a network that
+            has saved none.
+        total:
+          type: integer
+          minimum: 0
+          description: How many views the network holds, all of them in `items`.
 
     View:
       type: object
-      required: [id, name, is_default, needs_results, revision, panels]
+      required: [id, name, needs_results, revision, panels]
       properties:
         id:
           type: string
           minLength: 1
-          description: >-
-            Set by the server and never by the client. `default` for the Overview a
-            network starts with, and `results` for its Results.
+          description: Set by the server and never by the client.
         name:
           type: string
           minLength: 1
           maxLength: 60
           description: Unique among the network's views, ignoring case.
-        is_default:
-          type: boolean
-          description: >-
-            Whether the panels are the framework's default, unedited. False from the
-            first write that changes the panels, and true again once the default is
-            restored.
         needs_results:
           type: boolean
           description: >-
@@ -1596,8 +1594,8 @@ components:
           type: string
           minLength: 1
           description: >-
-            Opaque. Moves whenever the view's name, panels, `needs_results` or
-            `is_default` do, and not when the views are reordered. The `ETag` of
+            Opaque. Moves whenever the view's name, panels or `needs_results` do,
+            and not when the views are reordered. The `ETag` of
             the view is this value in double quotes, which an `If-Match` on a later
             write repeats.
         panels:
@@ -7360,16 +7358,8 @@ paths:
       summary: List a network's views.
       description: |
         The network's views in tab order, each whole. A view belongs to the
-        network and to none of its versions.
-
-        A network that has saved none answers its framework's default views,
-        each with `is_default: true`: for PyPSA and Calliope, `Overview` (id
-        `default`), the charts of the network's inputs, then `Results` (id
-        `results`, `needs_results: true`), the run's figures and every chart that
-        needs a solve. They are built on each read, so they follow a later change to
-        that default, and the read writes nothing. The network's first write of any
-        kind stores them as ordinary views that keep their ids, with the write
-        applied.
+        network and to none of its versions. A network that has saved none answers
+        none, and the read writes nothing.
       responses:
         '200':
           description: The network's views.
@@ -7538,9 +7528,6 @@ paths:
         Saves the name and the panels sent in place of the view's own, and
         `needs_results` when it is sent. Saves no version of the network and leaves
         its results alone.
-
-        The view's `is_default` turns false on the first write that changes its
-        panels, and stays false until its default is restored.
       parameters:
         - $ref: '#/components/parameters/ViewIfMatch'
       requestBody:
@@ -7625,46 +7612,6 @@ paths:
             The view is the network's only one (`/problems/last-view`), or
             the `If-Match` is not one strong entity-tag
             (`/problems/validation-failed`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '500':
-          description: The stored views cannot be read (`stored-network-unreadable`).
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-        '503':
-          description: The server cannot reach or write to its storage.
-          content:
-            application/problem+json:
-              schema: {$ref: '#/components/schemas/Error'}
-
-  /projects/{project}/networks/{name}/views/{view}:restore-default:
-    parameters:
-      - $ref: '#/components/parameters/ProjectName'
-      - $ref: '#/components/parameters/NetworkName'
-      - $ref: '#/components/parameters/ViewId'
-    post:
-      tags: [views]
-      operationId: restore_default_network_view
-      summary: Put the framework's default panels back on a view.
-      description: |
-        Replaces the view's panels with those of its framework's current default
-        whose `needs_results` matches the view's (Results for a view that
-        needs results, Overview for any other), and sets `is_default` to true. The
-        view keeps its name, its `needs_results` and its place.
-      responses:
-        '200':
-          description: The view with the framework's current default panels.
-          headers:
-            ETag: {$ref: '#/components/headers/ViewETag'}
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/View'}
-        '404':
-          description: >-
-            Project, network or view not found (`project-not-found`,
-            `network-not-found`, `view-not-found`).
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -10037,8 +9984,7 @@ paths:
       summary: List the ready-made panels a framework offers.
       description: |
         The panels a view of one of the framework's networks may add ready-made,
-        in the order the framework declares them. The framework's default view
-        is defined beside them.
+        in the order the framework declares them.
       parameters:
         - $ref: '#/components/parameters/IfNoneMatch'
       responses:

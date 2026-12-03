@@ -173,7 +173,6 @@ def test_the_views_of_a_stopped_project_rename_answer_under_the_new_name_once_it
         View(
             id="default",
             name="Overview",
-            is_default=True,
             needs_results=False,
             revision="first",
             panels=(TextPanel(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
@@ -204,7 +203,6 @@ def test_a_view_save_under_the_old_project_finishes_the_stopped_rename_first(
         View(
             id="default",
             name="Overview",
-            is_default=True,
             needs_results=False,
             revision="first",
             panels=(),
