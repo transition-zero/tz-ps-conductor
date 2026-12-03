@@ -222,12 +222,15 @@ export class Welcome {
 		if (restart !== 1) {
 			return { outcome: "cancelled" };
 		}
-		preferences.welcomeShown = true;
 		let result: WelcomeApply;
 		try {
+			preferences.welcomeShown = true;
 			result = await this.#save(settings);
 		} catch (error) {
-			preferences.welcomeShown = false;
+			try {
+				// Resets in memory even when the file cannot be written.
+				preferences.welcomeShown = false;
+			} catch {}
 			throw error;
 		}
 		if (

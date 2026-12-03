@@ -611,6 +611,28 @@ test("counts a configured Git program as Git found", async () => {
 	expect(view).toMatchObject({ history: true, gitFound: true });
 });
 
+test("keeps the welcome usable when its preference cannot be written at apply", async () => {
+	// Arrange
+	mkdirSync(path.join(scratch, "preferences.json"));
+	const { call, preferences } = setUp();
+	await call("set", { aiClients: true });
+
+	// Act
+	const failed = await call("apply").then(
+		() => false,
+		() => true,
+	);
+	const after = await call("set", { history: false }).then(
+		() => "answered",
+		(error: Error) => error.message,
+	);
+
+	// Assert
+	expect(failed).toBe(true);
+	expect(preferences.welcomeShown).toBe(false);
+	expect(after).toBe("answered");
+});
+
 test("dismissing marks the welcome shown and drops what was staged", async () => {
 	// Arrange
 	const { call, preferences } = setUp();
