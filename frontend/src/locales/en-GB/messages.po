@@ -1222,10 +1222,6 @@ msgstr "{held} is already in use."
 msgid "{held}, or {each}"
 msgstr "{held}, or {each}"
 
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
-msgstr "{hidden, plural, one {# result chart is hidden until this version is solved} other {# result charts are hidden until this version is solved}}"
-
 #: src/features/series/series-page.tsx
 msgid "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
 msgstr "{holding, plural, one {{range} · # holds a series} other {{range} · # hold a series}}"
@@ -2505,6 +2501,7 @@ msgid "and {more} more"
 msgstr "and {more} more"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Another dashboard has this name"
 msgstr "Another dashboard has this name"
 
@@ -3836,6 +3833,7 @@ msgid "Dashboard {number}"
 msgstr "Dashboard {number}"
 
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Dashboard name"
 msgstr "Dashboard name"
 
@@ -7098,6 +7096,10 @@ msgstr "Removed"
 msgid "removed · {note}"
 msgstr "removed · {note}"
 
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Removed {title}"
+msgstr "Removed {title}"
+
 #: src/features/map/map-legend.tsx
 msgid "Removed in your draft, drawn where it was saved"
 msgstr "Removed in your draft, drawn where it was saved"
@@ -7112,6 +7114,10 @@ msgstr "Rename"
 #: src/features/components/view-picker.tsx
 msgid "Rename {name}"
 msgstr "Rename {name}"
+
+#: src/features/visualisation/visualisation-tab.tsx
+msgid "Rename dashboard"
+msgstr "Rename dashboard"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"
@@ -8009,6 +8015,7 @@ msgid "Solve settings"
 msgstr "Solve settings"
 
 #: src/features/components/use-column-views.ts
+#: src/features/visualisation/chart-card.tsx
 msgid "Solve the network to see results."
 msgstr "Solve the network to see results."
 
@@ -9312,6 +9319,7 @@ msgstr "under {value}"
 #: src/features/components/use-saved-views.ts
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Undo"
 msgstr "Undo"
 

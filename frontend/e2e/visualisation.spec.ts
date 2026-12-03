@@ -134,8 +134,7 @@ const buckets = (page: Page) =>
 		),
 	);
 
-const hidden =
-	/^\d+ result charts? (is|are) hidden until this version is solved$/;
+const SOLVE_FIRST = "Solve the network to see results.";
 
 const order = (page: Page) =>
 	page
@@ -183,7 +182,7 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 		).toBeVisible();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
-		await expect(page.getByText(hidden)).toBeVisible();
+		await expect(card(page, "dispatch").getByText(SOLVE_FIRST)).toBeVisible();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
@@ -371,11 +370,10 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 			`/projects/${project}/networks/${network}/versions/${unsolved}/visualisation`,
 		);
 
-		await expect(page.getByText(hidden)).toBeVisible();
 		await expect(
 			page.getByRole("region", { name: "Run summary" }),
 		).toBeHidden();
-		await expect(card(page, "dispatch")).toBeHidden();
+		await expect(card(page, "dispatch").getByText(SOLVE_FIRST)).toBeVisible();
 		await card(page, "demand").scrollIntoViewIfNeeded();
 		await expect(plot(page, "demand", "Demand over time")).toBeVisible();
 	});

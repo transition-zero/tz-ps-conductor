@@ -30,10 +30,6 @@ export const cardHeight = (rows: number) =>
 export const cardWidth = (cols: number, grid: number) =>
 	((grid - 11 * CARD_GAP) / 12) * cols + (cols - 1) * CARD_GAP;
 
-/** The CSS width of a card `cols` twelfths wide. */
-export const cardWidthStyle = (cols: number) =>
-	`calc((100% - ${11 * CARD_GAP}px) / 12 * ${cols} + ${(cols - 1) * CARD_GAP}px)`;
-
 /**
  * The width a card is drawn at on a grid `grid` pixels wide: full on a narrow one, half
  * or full on a middling one, and its own above that. The stored width never changes.

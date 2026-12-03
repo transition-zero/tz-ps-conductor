@@ -7,7 +7,6 @@ import {
 	type DragStartEvent,
 } from "@dnd-kit/react";
 import { isSortable } from "@dnd-kit/react/sortable";
-import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
 import { notFound, useNavigate } from "@tanstack/react-router";
@@ -31,12 +30,14 @@ import {
 	type ReactNode,
 	type Ref,
 	useEffect,
+	useId,
 	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
 import { createPortal } from "react-dom";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -118,6 +119,7 @@ import {
 import { isApiNotFound } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
+import { Editable, EditableInput, EditablePreview } from "@/ui/editable";
 import {
 	GripVerticalIcon,
 	InfoIcon,
@@ -125,6 +127,7 @@ import {
 	TriangleAlertIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
+import { toast } from "@/ui/toast";
 
 export function VisualisationTab({
 	project,
@@ -244,6 +247,7 @@ function VisualisationTabDashboards({
 				page={page}
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
+				onRename={(next) => actions.rename(shown.id, next)}
 				notice={
 					conflicts.includes(shown.id) && (
 						<div
@@ -301,6 +305,7 @@ function VisualisationTabCharts({
 	page: pageFilter,
 	saveState,
 	onChange,
+	onRename,
 	notice,
 	children,
 }: {
@@ -311,6 +316,7 @@ function VisualisationTabCharts({
 	page: PageSearch;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
+	onRename: (name: string) => Promise<void>;
 	/** Shown above the cards. */
 	notice: ReactNode;
 	children: ReactNode;
@@ -507,18 +513,22 @@ function VisualisationTabCharts({
 		[carriers.data],
 	);
 
+	const results = [capabilities, measures];
 	const reads = [
 		summaries,
 		presetCards,
-		...(solved ? [capabilities, measures] : []),
+		...(solved ? results : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
 	const failed = refreshing ? [] : reads.filter((read) => read.isError);
-	// A type whose description fails leaves out only the charts that read it, and a
-	// referenced type's only its filter attributes; either shows the banner.
-	const undescribed = [...descriptions, ...referenced].filter(
-		(read) => read.isError,
-	);
+	// A type whose description fails leaves out only the charts that read it, a
+	// referenced type's only its filter attributes, and on an unsolved version the
+	// measures' only the charts that read one; each shows the banner.
+	const undescribed = [
+		...descriptions,
+		...referenced,
+		...(solved ? [] : results),
+	].filter((read) => read.isError);
 	const add = (kind: Card["kind"]) => edit(NEW_CARD, { kind });
 	const filterable = framework.toLowerCase() === "pypsa";
 	const pageContext = useMemo(
@@ -530,11 +540,14 @@ function VisualisationTabCharts({
 	);
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
-			<div
-				ref={setTitleRow}
-				className="flex flex-wrap items-center justify-end gap-2"
-			>
-				<h1 className="me-auto font-semibold text-2xl">{t`Visualisation`}</h1>
+			<div ref={setTitleRow} className="flex items-center gap-2">
+				<div className="me-auto flex min-w-0 items-center gap-2 text-2xl">
+					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
+					<span aria-hidden className="shrink-0 text-muted-foreground">
+						/
+					</span>
+					<VisualisationTabTitle name={dashboard.name} onRename={onRename} />
+				</div>
 				<PageFilter
 					network={network}
 					page={pageFilter}
@@ -582,7 +595,9 @@ function VisualisationTabCharts({
 		);
 	if (
 		reads.some((read) => read.data === undefined) ||
-		descriptions.some((read) => read.data === undefined && !read.isError)
+		[...descriptions, ...results].some(
+			(read) => read.data === undefined && !read.isError,
+		)
 	)
 		return page(
 			<div role="status" aria-label={t`Loading charts`}>
@@ -608,30 +623,17 @@ function VisualisationTabCharts({
 		builtIns: new Set(measures.data?.built_ins.map(({ name }) => name)),
 		presets,
 	};
+	const measureNames = catalogue.measures.map((measure) => measure.name);
 	const drawn = availableCharts(
 		charts,
-		solved,
+		true,
 		catalogue.descriptions,
-		catalogue.measures.map((measure) => measure.name),
+		measureNames,
 	);
-	// Only the count waits on these reads, so a slow or failed one holds up no chart.
-	const hidden =
-		solved || !capabilities.data || !measures.data
-			? 0
-			: availableCharts(
-					charts,
-					true,
-					catalogue.descriptions,
-					catalogue.measures.map((measure) => measure.name),
-				).length - drawn.length;
-	const hiddenNotice = hidden > 0 && (
-		<p className="text-muted-foreground text-sm">
-			{plural(hidden, {
-				one: "# result chart is hidden until this version is solved",
-				other: "# result charts are hidden until this version is solved",
-			})}
-		</p>
-	);
+	// A chart that reads results keeps its place on an unsolved version, waiting for a solve.
+	const drawable = solved
+		? drawn
+		: availableCharts(drawn, false, catalogue.descriptions, measureNames);
 	const describeFailed = undescribed.length > 0 && (
 		<ReadFailed
 			error={undescribed[0]?.error}
@@ -735,6 +737,15 @@ function VisualisationTabCharts({
 				name={name}
 				network={network}
 				settings={editedChart}
+				unsolved={
+					!solved &&
+					availableCharts(
+						[editedChart],
+						false,
+						catalogue.descriptions,
+						measureNames,
+					).length === 0
+				}
 				carriers={looks}
 				catalogue={catalogue}
 				current={current}
@@ -909,7 +920,6 @@ function VisualisationTabCharts({
 			<>
 				{describeFailed}
 				{editor}
-				{hiddenNotice}
 			</>,
 		);
 	const order = shown.map(({ id }) => id);
@@ -997,17 +1007,36 @@ function VisualisationTabCharts({
 					<div
 						ref={setGrid}
 						data-dashboard-grid
-						className="relative flex flex-wrap items-start gap-4"
+						className="relative grid auto-rows-11 grid-cols-12 gap-4"
 					>
 						{shown.map((card, index) => {
 							const previous = shown[index - 1];
 							const next = shown[index + 1];
 							const { id } = card;
 							const remove = () => {
+								const at = cards.findIndex((each) => each.id === id);
+								const removed = cards[at];
+								if (removed === undefined) return;
 								onChange((held) => held.filter((each) => each.id !== id));
 								setFocus(
 									[next, previous].flatMap((each) => (each ? [each.id] : [])),
 								);
+								const title = titled(card);
+								const toastId: string = toast.add({
+									title: t`Removed ${title}`,
+									actionProps: {
+										children: t`Undo`,
+										onClick: () => {
+											toast.close(toastId);
+											onChange((held) =>
+												held.some((each) => each.id === id)
+													? [...held]
+													: [...held.slice(0, at), removed, ...held.slice(at)],
+											);
+											setFocus([id]);
+										},
+									},
+								});
 							};
 							if ("kind" in card) {
 								const least =
@@ -1118,6 +1147,7 @@ function VisualisationTabCharts({
 									name={name}
 									network={network}
 									settings={card}
+									unsolved={!drawable.includes(card)}
 									carriers={looks}
 									catalogue={catalogue}
 									current={current}
@@ -1162,7 +1192,6 @@ function VisualisationTabCharts({
 					onPick={add}
 				/>
 			</div>
-			{hiddenNotice}
 		</>,
 	);
 }
@@ -1228,6 +1257,63 @@ const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
 };
 // A table is never narrower than half the grid.
 const TABLE_COLS = 6;
+
+function VisualisationTabTitle({
+	name,
+	onRename,
+}: {
+	name: string;
+	onRename: (name: string) => Promise<void>;
+}) {
+	const { t } = useLingui();
+	const refusalId = useId();
+	const [refusal, setRefusal] = useState<string>();
+	return (
+		<Editable
+			value={name}
+			onEditingChange={(next) => {
+				if (!next) setRefusal(undefined);
+			}}
+			onCancel={() => setRefusal(undefined)}
+			onSubmit={async (next) => {
+				setRefusal(undefined);
+				try {
+					await onRename(next);
+				} catch (error) {
+					setRefusal(t`Another dashboard has this name`);
+					throw error;
+				}
+			}}
+			aria-label={t`Dashboard name`}
+			className="relative -ms-2 font-semibold"
+		>
+			<OverflowTooltip
+				text={name}
+				render={
+					<EditablePreview
+						aria-label={t`Rename dashboard`}
+						className="truncate whitespace-nowrap"
+					/>
+				}
+			/>
+			<EditableInput
+				maxLength={60}
+				aria-invalid={refusal !== undefined}
+				aria-describedby={refusal === undefined ? undefined : refusalId}
+				className="h-9 min-w-24"
+			/>
+			{refusal !== undefined && (
+				<p
+					id={refusalId}
+					role="alert"
+					className="absolute start-0 top-full mt-1.5 rounded-md border border-border-strong bg-popover px-2 py-1 font-normal text-destructive text-xs whitespace-nowrap shadow-float"
+				>
+					{refusal}
+				</p>
+			)}
+		</Editable>
+	);
+}
 
 function VisualisationTabGrip({
 	handleRef,
