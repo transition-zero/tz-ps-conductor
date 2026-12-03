@@ -806,44 +806,37 @@ def test_a_measure_with_no_selection_is_counted_as_every_component_it_covers(
     _assert_problem(response, 422, "query-too-large")
 
 
-def test_a_built_in_is_counted_by_the_grids_it_reads(
+def test_a_built_in_the_framework_declares_is_worked_out_in_storage(
     client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """``curtailment`` is a formula PyPSA declares over other values, so the planner
+    expands it and storage answers it. One cell is over the limit the engine's path meets,
+    so a 200 proves that storage answered and counted no cell."""
     # Arrange
-    generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 2 * generators * snapshots - 1)
+    monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", 1)
 
     # Act
     response = _query(client, {"expression": "curtailment(Generator)"})
 
     # Assert
-    _assert_problem(response, 422, "query-too-large")
+    assert response.status_code == 200, response.text
 
 
-@pytest.mark.parametrize(
-    ("expression", "grids_over_time"),
-    [
-        pytest.param("curtailment(Generator)", 2, id="a-formula"),
-        pytest.param("capacity_factor(Generator)", 1, id="a-generic-built-in"),
-    ],
-)
-def test_a_built_in_is_counted_by_each_value_its_formula_reads(
-    client: TestClient,
-    solved: str,
-    monkeypatch: pytest.MonkeyPatch,
-    expression: str,
-    grids_over_time: int,
+def test_a_generic_built_in_is_counted_by_each_value_its_formula_reads(
+    client: TestClient, solved: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """``capacity_factor`` adds a value up over the horizon inside the formula, which one
+    aggregate does not answer, so it keeps the engine and counts its cells."""
     # Arrange
     generators, snapshots = 4, len(THREE_NODE_TIMESTEPS)
-    # Each reads one capacity besides its grids over time.
-    count = generators * (grids_over_time * snapshots + 1)
+    # It reads one capacity besides its one grid over time.
+    count = generators * (snapshots + 1)
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count)
 
     # Act
-    held = _query(client, {"expression": expression})
+    held = _query(client, {"expression": "capacity_factor(Generator)"})
     monkeypatch.setattr(grouped_values, "MAX_QUERY_CELLS", count - 1)
-    refused = _query(client, {"expression": expression})
+    refused = _query(client, {"expression": "capacity_factor(Generator)"})
 
     # Assert
     assert held.status_code == 200, held.text
