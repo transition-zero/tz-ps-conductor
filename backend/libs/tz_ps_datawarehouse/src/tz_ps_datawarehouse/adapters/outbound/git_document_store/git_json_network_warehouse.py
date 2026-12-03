@@ -585,6 +585,11 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
     def write_packed_refs(self) -> None:
         _git.write_packed_refs(self._root)
 
+    def run_garbage_collection_when_due(self) -> None:
+        _git.run_garbage_collection_when_due(
+            self._root, self._root / STATE_DIRECTORY / _git.GARBAGE_COLLECTION_MARKER
+        )
+
     def update_index(self) -> None:
         """Puts in step each row whose ``current`` ref moved or went without this warehouse."""
         self._index.update_index()

@@ -6,7 +6,7 @@ from tz_ps_conductor import get_config
 from tz_ps_http.app import build_app
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.cross_site import build_cross_site_policy
-from tz_ps_http.mcp import is_mcp_served
+from tz_ps_http.mcp import find_mcp_own_address, is_mcp_served
 
 
 def main() -> None:
@@ -16,6 +16,7 @@ def main() -> None:
         build_app(
             allowed_origins=server.allowed_origins,
             serves_mcp=serves_mcp,
+            mcp_own_address=find_mcp_own_address(),
             cross_site=build_cross_site_policy(server),
         ),
         host=server.host,

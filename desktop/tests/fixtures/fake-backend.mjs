@@ -188,7 +188,16 @@ function listRuns() {
 		.map((status, index) => ({ id: `run-${index}`, status }));
 }
 
+// Read at start, as the backend reads its config, so a save that waits keeps the old answer.
+const servesMcp =
+	config !== undefined && JSON.parse(config).mcp?.enabled === true;
+
 const server = createServer((request, response) => {
+	if (request.url === "/api/capabilities") {
+		response.setHeader("content-type", "application/json");
+		response.end(JSON.stringify({ mcp_server: { is_available: servesMcp } }));
+		return;
+	}
 	if (request.url?.startsWith("/api/runs")) {
 		const runs = listRuns();
 		response.setHeader("content-type", "application/json");
