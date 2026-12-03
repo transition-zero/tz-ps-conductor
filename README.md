@@ -21,6 +21,12 @@ Conductor is an app for building models of power systems and solving them.
 It runs on one laptop with no other service, and the same code runs against a cloud
 database and object store.
 
+![The results of a solve: the objective, curtailment and dispatch over a year](docs/images/results.png)
+
+| Edit components and their time series | Add constraints in the expression language |
+| --- | --- |
+| ![The components table, with a bus's hourly price in the side panel](docs/images/components.png) | ![Three custom constraints, each written as an expression](docs/images/constraints.png) |
+
 ## Try it
 
 The repository is private, so downloading a release needs a GitHub account with read
