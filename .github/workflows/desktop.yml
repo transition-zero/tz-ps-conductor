@@ -121,7 +121,8 @@ jobs:
       && (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs an update test of about 19 min after a 20 min build.
+    # A Windows leg runs an update test of about 19 min after a 20 min build; the rest is
+    # headroom for a slow hosted runner.
     timeout-minutes: 90
     strategy:
       fail-fast: false

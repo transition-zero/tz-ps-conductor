@@ -21,15 +21,13 @@ export function noReleaseOnChannel(
  * provider's constructor. */
 export interface ChannelFeedOptions {
 	readonly provider: "custom";
-	readonly updateProvider: ChannelProviderClass;
+	readonly updateProvider: typeof PublicChannelProvider;
 	readonly owner: string;
 	readonly repo: string;
 	readonly updateChannel: UpdateChannel;
 	readonly host?: string;
 	readonly protocol?: "http" | "https";
 }
-
-export type ChannelProviderClass = typeof PublicChannelProvider;
 
 // builder-util-runtime's CancellationToken, which is electron-updater's dependency, not ours.
 type Cancellation = unknown;
@@ -42,8 +40,8 @@ type Request = (
 /** electron-updater's GitHub provider asks for `…/releases/latest` once the updater
  * allows no pre-release. The provider here answers that request itself, with the
  * newest release on the app's channel from GitHub's list, and leaves electron-updater
- * to read its update metadata and download it. Without this, a pre-release channel is
- * never offered its stable release.
+ * to read its update metadata and download it. Without this, every channel is offered
+ * only the newest stable release.
  *
  * The provider asks for latest*.yml, but a pre-release's own metadata is named for its
  * label (rc.yml, beta-linux.yml): the provider points the request there. Only a nightly

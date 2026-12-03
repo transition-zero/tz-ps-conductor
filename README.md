@@ -104,9 +104,10 @@ distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 
 `newer_release` is the newest release on that channel when it is newer than the running
 build, otherwise `null`: a stable install is offered releases, a pre-release install the
-pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it as a banner with the
-commands above. The server looks it up through GitHub's REST API, without a token. The lookup runs in the background, so the first answer after a start
-has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it
+as a banner with the commands above. The server looks it up through GitHub's REST API,
+without a token. The lookup runs in the background, so the first answer after a start has
+no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
 five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
 failed. To switch the check off, see
 [Checking for a newer release](backend/README.md#checking-for-a-newer-release).
@@ -189,7 +190,7 @@ and in an AppImage it downloads the update in the background and installs it whe
 quit, unless a run is queued or running; then the download waits for a later quit. macOS
 cannot update an unsigned app in place: the app tells you a newer release exists, and
 opens its page so you can download the new `.dmg` and replace the app. On Windows and in an
-AppImage the download is a delta: only the blocks that changed since your version. The check
+AppImage the download is normally a delta: only the blocks that changed since your version. The check
 needs no GitHub account. When it fails, the app does not: **Help → Releases Page** opens the
 releases for a manual download.
 
@@ -529,7 +530,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 
 Every desktop job writes the installer, installed and Python sizes to its job summary.
 A user who installed a nightly that has since been pruned gets one full download for their
-next update, since the updater needs the old release's blockmap for a partial one.
+next update, since the updater needs the old release's blockmap for a partial one, unless
+the app updated itself to that nightly and kept its blockmap.
 
 ## Generated artefacts
 

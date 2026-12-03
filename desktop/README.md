@@ -91,7 +91,7 @@ and the log notes it.
 
 The app picks the newest release on its channel from the repository's list of releases
 (`src/update-providers.ts`), and electron-updater then reads and downloads that release.
-Windows and Linux updates download only the blocks that changed, by single-range requests
+Windows and Linux updates normally download only the blocks that changed, by single-range requests
 to `…/releases/download/<tag>/<name>`. On macOS the app finds the newest release on the
 channel that carries an arm64 dmg and offers its page; you replace the app by hand.
 

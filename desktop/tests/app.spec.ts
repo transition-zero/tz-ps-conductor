@@ -534,14 +534,20 @@ test("restarts a crashed backend and offers its log", async () => {
 	const { app, page, root, backendPids } = await launch();
 	await expectHomePage(page);
 	await app.evaluate(({ dialog, shell }) => {
-		const seen = globalThis as { offered?: string[]; opened?: string[] };
+		const seen = globalThis as {
+			offered?: string[];
+			details?: (string | undefined)[];
+			opened?: string[];
+		};
 		seen.offered = [];
+		seen.details = [];
 		seen.opened = [];
 		dialog.showMessageBox = (async (
 			...args: Parameters<typeof dialog.showMessageBox>
 		) => {
 			const options = args.at(-1) as Electron.MessageBoxOptions;
 			seen.offered?.push(options.message);
+			seen.details?.push(options.detail);
 			return { response: 0, checkboxChecked: false };
 		}) as typeof dialog.showMessageBox;
 		shell.openPath = async (opened: string) => {
@@ -966,6 +972,13 @@ test("a build that cannot update itself says so on Check for Updates and links t
 			offered: ["Conductor cannot check for updates"],
 			opened: [`${github.url}/${OWNER}/${REPO}/releases`],
 		});
+	expect(
+		await app.evaluate(
+			() => (globalThis as { details?: (string | undefined)[] }).details,
+		),
+	).toEqual([
+		"This build cannot update itself. New versions are on the releases page.",
+	]);
 	expect(await updateState(page)).toMatchObject({ status: "unavailable" });
 	await expectHomePage(page);
 	await app.close();

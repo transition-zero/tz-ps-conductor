@@ -30,7 +30,6 @@ export interface ServedRequest {
 	readonly path: string;
 	readonly status: number;
 	readonly range?: string;
-	/** The asset whose content storage served. */
 	readonly asset?: string;
 	readonly bytes: number;
 }
@@ -93,7 +92,6 @@ export async function startFakeGitHub(
 			id: asset.id,
 			name: asset.name,
 			size: statSync(asset.file).size,
-			url: `${url}${apiPath}/releases/assets/${asset.id}`,
 			browser_download_url: `${url}${repoPath}/releases/download/${asset.release.tag}/${asset.name}`,
 		};
 	}
@@ -116,7 +114,7 @@ export async function startFakeGitHub(
 		if ((request.headers.range ?? "").includes(",")) {
 			response.statusCode = 501;
 			response.end();
-			return { status: 501, bytes: 0, asset: asset.name };
+			return { status: 501, bytes: 0 };
 		}
 		const content = readFileSync(asset.file);
 		const range = /^bytes=(\d+)-(\d*)$/.exec(request.headers.range ?? "");

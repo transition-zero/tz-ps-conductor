@@ -491,6 +491,32 @@ test("reports the download, then the update ready to install", async () => {
 	]);
 });
 
+test("a download that fails ends in an error, and leaves no rejection unhandled", async () => {
+	// Arrange
+	const unhandled: unknown[] = [];
+	const record = (reason: unknown) => unhandled.push(reason);
+	process.on("unhandledRejection", record);
+	const failure = new Error("the download failed");
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-available", { version: "1.3.0" });
+		const downloadPromise = Promise.reject(failure);
+		setImmediate(() => it.emit("error", failure));
+		return { cancellationToken: { cancel: () => {} }, downloadPromise };
+	});
+	const { updates } = controller({ updater });
+
+	// Act
+	await updates.check();
+	await new Promise((resolve) => setTimeout(resolve, 20));
+	process.off("unhandledRejection", record);
+
+	// Assert
+	expect({ status: updates.state.status, unhandled }).toEqual({
+		status: "error",
+		unhandled: [],
+	});
+});
+
 test("cancels a nightly download on switching to stable, and installs none that finishes anyway", async () => {
 	// Arrange
 	let cancelled = 0;

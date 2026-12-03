@@ -22,7 +22,7 @@ So the private provider, the `gh` token and every message about `gh auth login` 
 
 ### 2. The backend's release lookup reads GitHub's REST API without a token. **Decided**
 
-`update_check.py` tries `gh api` first. Unauthenticated REST allows 60 requests an hour per address; the lookup is cached for an hour (`FOUND_CACHE_SECONDS`), so one process makes about one an hour.
+`update_check.py` tried `gh api` first. Unauthenticated REST allows 60 requests an hour per address; the lookup is cached for an hour (`FOUND_CACHE_SECONDS`), so one process makes about one an hour.
 
 ### 3. The signing account. **Decided: ship on the personal account**
 
