@@ -1,8 +1,10 @@
+import { getWriteNetworkDashboardMockHandler } from "@tz-ps-conductor/sdk/generated/dashboards/dashboards.msw";
 import type { Network } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { HttpResponse, http } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { dashboardsServer, OBJECTIVE_CARD } from "@/test/dashboards";
 import {
@@ -229,6 +231,101 @@ test("a double click renames a tab in place: Enter saves and Escape cancels", as
 	expect(dashboards.state.requests).toHaveLength(1);
 });
 
+// Holds every dashboard write until the returned function is called; the server then
+// answers as it would have.
+function holdWrites() {
+	let release = () => {};
+	const gate = new Promise<void>((resolve) => {
+		release = resolve;
+	});
+	server.use(
+		http.put("*/projects/:project/networks/:name/dashboards/:dashboard", () =>
+			gate.then(() => undefined),
+		),
+	);
+	return release;
+}
+
+async function renameTo(from: string, to: string) {
+	await userEvent.dblClick(await tab(from));
+	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
+	await userEvent.clear(field);
+	await userEvent.type(field, `${to}{Enter}`);
+}
+
+test("a renamed tab shows its new name at once and keeps it while the save is in flight", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	const release = holdWrites();
+
+	// Act
+	await renameTo("Overview", "Summary");
+
+	// Assert
+	expect(await tab("Summary")).toHaveAttribute("aria-selected", "true");
+	expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
+	expect(dashboards.state.requests).toEqual([]);
+	release();
+	await waitFor(() => expect(dashboards.state.requests).toHaveLength(1));
+	expect(await tab("Summary")).toBeVisible();
+	expect(dashboards.state.dashboards[0]?.name).toBe("Summary");
+});
+
+test("a rename the server refuses for another reason puts the old name back, and Retry renames", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	server.use(
+		getWriteNetworkDashboardMockHandler(
+			() => {
+				throw HttpResponse.json(
+					{
+						type: "about:blank",
+						title: "Down",
+						status: 503,
+						detail: "The store is away.",
+					},
+					{
+						status: 503,
+						headers: { "content-type": "application/problem+json" },
+					},
+				);
+			},
+			{ once: true },
+		),
+	);
+
+	// Act
+	await renameTo("Overview", "Summary");
+
+	// Assert
+	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();
+	expect(await tab("Overview")).toBeVisible();
+	expect(screen.queryByRole("textbox", { name: "Dashboard name" })).toBeNull();
+	await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+	expect(await tab("Summary")).toBeVisible();
+	await waitFor(() =>
+		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
+	);
+});
+
+test("a rename after the dashboard changed elsewhere shows the notice", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await tab("Overview");
+	dashboards.state.dashboards = dashboards.state.dashboards.map((each) =>
+		each.id === "default" ? { ...each, revision: "elsewhere" } : each,
+	);
+
+	// Act
+	await renameTo("Overview", "Summary");
+
+	// Assert
+	expect(
+		await screen.findByText("This dashboard changed elsewhere."),
+	).toBeVisible();
+	expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
+});
+
 test("renaming to a name in use keeps the field open and says why", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
@@ -248,6 +345,8 @@ test("renaming to a name in use keeps the field open and says why", async () => 
 	expect(reopened).toHaveValue("dispatch");
 	expect(reopened).toBeInvalid();
 	expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
+	await userEvent.keyboard("{Escape}");
+	expect(await tab("Overview")).toBeVisible();
 });
 
 test("Duplicate posts a copy named for the dashboard and opens it", async () => {
