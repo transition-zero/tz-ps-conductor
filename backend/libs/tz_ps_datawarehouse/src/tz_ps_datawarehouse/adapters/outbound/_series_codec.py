@@ -504,7 +504,8 @@ class StoredSeries:
     ) -> list[tuple[str, str]]:
         """Each narrowed partition whose narrowed files, read from this directory, do not
         hold a series ``lengths`` names in as many rows as its length, from index 0 to its
-        length less one."""
+        length less one, whose indexes add up to the total of the indexes 0 to that length
+        less one."""
         narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
         checked = [identity for identity in lengths if build_partition_pair(identity) in narrowed]
         if not checked:
@@ -585,20 +586,24 @@ class _HeldIndexes(NamedTuple):
     rows: int
     lowest: int
     highest: int
+    index_total: int
 
     @classmethod
     def build_whole(cls, length: int) -> _HeldIndexes:
-        return cls(length, 0, length - 1)
+        return cls(length, 0, length - 1, length * (length - 1) // 2)
 
 
 def _read_held_indexes_of_wanted_series(
     connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
 ) -> dict[SeriesIdentity, _HeldIndexes]:
     identity = ", ".join(_IDENTITY_COLUMNS)
-    # count(*), not count(DISTINCT ...): a distinct count holds every index of every series,
-    # and runs out of memory at a limit the read itself fits in.
+    # count(*) and sum(timestep_index), not count(DISTINCT ...): a distinct count holds every
+    # index of every series, and runs out of memory at a limit the read itself fits in. The
+    # sum turns away a series that repeats one index in place of another, but two indexes
+    # that swap the same amount still pass.
     found = connection.execute(
-        f"SELECT {identity}, count(*), min(timestep_index), max(timestep_index) "
+        f"SELECT {identity}, count(*), min(timestep_index), max(timestep_index), "
+        "sum(timestep_index) "
         f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
         "hive_types_autocast=false) "
         f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "

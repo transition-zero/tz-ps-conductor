@@ -632,6 +632,18 @@ class TestTheFilesAReadOpens:
 
         assert sorted(dataset.list_files_holding({self._NORTH: 2})) == sorted([damaged, other])
 
+    def test_a_group_file_that_repeats_an_index_in_place_of_another_is_not_read_alone(
+        self, dataset: StoredSeries
+    ) -> None:
+        """The row count, the lowest index and the highest index all match a whole series
+        of length 3, and only the total of the indexes tells index 1 from a second 0."""
+        damaged = self._write_group_file(
+            dataset, 1, "('north', 0, 1.0), ('north', 0, 5.0), ('north', 2, 3.0)"
+        )
+        other = self._write_group_file(dataset, 0, "('north', 1, 9.0), ('west', 0, 5.0)")
+
+        assert sorted(dataset.list_files_holding({self._NORTH: 3})) == sorted([damaged, other])
+
     def test_a_damaged_partition_leaves_another_partition_at_its_group_file(
         self, dataset: StoredSeries
     ) -> None:

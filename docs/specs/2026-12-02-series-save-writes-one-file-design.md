@@ -132,11 +132,15 @@ because no partition names it.
 
 A read checks the narrowed files before it trusts them. For each wanted series, they must
 hold as many rows with a value as the length the document gives, from index 0 to that
+length less one, and those indexes must add up to the total of the indexes 0 to that
 length less one. If they do not, that partition's read goes to every file of the
 partition. The check reads the name, index and value columns of the narrowed files. It
-counts rows, not distinct indexes, because a distinct count runs out of memory at a limit
-that the read itself fits in. The check does not open the other groups' files, so it does
-not find a second copy of a series in another group's file, which no writer makes.
+counts rows and adds the indexes, rather than counting distinct indexes, because a
+distinct count runs out of memory at a limit that the read itself fits in. The total of
+the indexes turns away a series that holds one index twice in place of another, but two
+indexes that move by the same amount in opposite directions still pass. The check does
+not open the other groups' files, so it does not find a second copy of a series in
+another group's file, which no writer makes.
 
 When a formula wants most groups of a partition, the check and the read each open those
 files, so the read can cost almost two passes of the partition.
