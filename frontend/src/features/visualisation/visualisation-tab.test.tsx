@@ -50,7 +50,7 @@ import {
 	SAVE_PAUSE,
 	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
-import { rowsFor } from "@/features/visualisation/grid";
+import { rowsFor, cardWidth as widthOf } from "@/features/visualisation/grid";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
 import {
@@ -2877,13 +2877,16 @@ test("a chart over time too short for its overview strip draws none, and draws o
 	).toBeVisible();
 });
 
-// A 1240px grid: a half-width card is 612px wide, and 7 rows are 404px tall.
-function stubResizable() {
+// A 1240px grid from x 0: a half-width card is 612px wide, and 7 rows are 404px tall.
+// The card's left edge is at `left`; at 628 it is the right half of its row.
+function stubResizable(left: number) {
 	stubGridWidth(1240);
 	const stubbed = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
+		if (this.matches("[data-dashboard-grid]"))
+			return new DOMRect(0, 0, 1240, 2000);
 		return this.matches("[data-chart-id]")
-			? new DOMRect(0, 0, 612, 404)
+			? new DOMRect(left, 0, 612, 404)
 			: stubbed.call(this);
 	};
 	onTestFinished(() => {
@@ -2891,8 +2894,8 @@ function stubResizable() {
 	});
 }
 
-async function resizable(title: string) {
-	stubResizable();
+async function resizable(title: string, left = 628) {
+	stubResizable(left);
 	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
 	await renderWithRouter({ initialLocation: PAGE });
 	const slot = frameOf(await card(title)) as HTMLElement;
@@ -2933,12 +2936,12 @@ test("dragging a card's left edge to the left widens it", async () => {
 	const { slot, handle } = await resizable("Installed capacity by carrier");
 
 	// Act
-	fireEvent.pointerDown(handle("w"), { clientX: 0, clientY: 200 });
-	fireEvent.pointerMove(handle("w"), { clientX: -200, clientY: 260 });
+	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
+	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
 
 	// Assert
 	expect(screen.getByText("2/3 wide · 7 rows")).toBeVisible();
-	fireEvent.pointerUp(handle("w"), { clientX: -200, clientY: 260 });
+	fireEvent.pointerUp(handle("w"), { clientX: 428, clientY: 260 });
 	expect(slot).toHaveAttribute("data-cols", "8");
 	await waitFor(() =>
 		expect(savedCard("installed-capacity")).toMatchObject({
@@ -2946,6 +2949,69 @@ test("dragging a card's left edge to the left widens it", async () => {
 			rows: 7,
 		}),
 	);
+});
+
+test("dragging a card's left edge draws it growing leftwards from its right edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("w"), { clientX: 628, clientY: 200 });
+	fireEvent.pointerMove(handle("w"), { clientX: 428, clientY: 260 });
+
+	// Assert
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(outline.style.right).toBe("0px");
+	expect(outline.style.left).toBe("");
+	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
+		widthOf(8, 1240),
+		2,
+	);
+	expect(floating.style.right).toBe("0px");
+	expect(floating.style.left).toBe("");
+	expect(floating.style.width).toBe("812px");
+});
+
+test("dragging a card's left edge stops at the grid's left edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable(
+		"Installed capacity by carrier",
+		316,
+	);
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("nw"), { clientX: 316, clientY: 0 });
+	fireEvent.pointerMove(handle("nw"), { clientX: -500, clientY: 0 });
+
+	// Assert
+	expect(screen.getByText("3/4 wide · 7 rows")).toBeVisible();
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(Number.parseFloat(outline.style.width)).toBeCloseTo(
+		widthOf(9, 1240),
+		2,
+	);
+	expect(floating.style.width).toBe("928px");
+});
+
+test("dragging a card's top edge draws it growing upwards from its bottom edge", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+	const floating = slot.firstElementChild as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(handle("n"), { clientX: 900, clientY: 0 });
+	fireEvent.pointerMove(handle("n"), { clientX: 900, clientY: -60 });
+
+	// Assert
+	const outline = slot.querySelector(".border-dashed") as HTMLElement;
+	expect(outline.style.bottom).toBe("0px");
+	expect(outline.style.top).toBe("");
+	expect(outline.style.height).toBe(heightOf(8));
+	expect(outline.style.left).toBe("0px");
+	expect(floating.style.bottom).toBe("0px");
+	expect(floating.style.height).toBe("464px");
 });
 
 test.each([

@@ -10,6 +10,7 @@ import { snapCols, snapRows } from "@/features/visualisation/grid";
 export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
 
 export interface CardResize {
+	edge: ResizeEdge;
 	/** The card's size as the pointer has it, in pixels. */
 	width: number;
 	height: number;
@@ -23,7 +24,8 @@ export interface CardResize {
 
 /**
  * Resizes a card by its edges and corners. A card's place comes from its order, so every
- * edge changes its size only: the left and top ones grow it as the right and bottom do.
+ * edge changes its size only; while a left or top one is dragged the card is drawn from
+ * its right or bottom edge, and a left one stops at the grid's left edge.
  * `onResize` is called once, on release, and only for a new size; Escape or a cancelled
  * pointer puts the card back.
  */
@@ -47,6 +49,8 @@ export function useCardResize({
 		height: number;
 		cols: ChartCardCols;
 		rows: number;
+		/** How far the card may reach leftwards from its right edge, for a left edge. */
+		room: number;
 		target: Element;
 		pointer: number;
 	}>(undefined);
@@ -100,10 +104,14 @@ export function useCardResize({
 				height: box.height,
 				cols,
 				rows,
+				room: edge.includes("w")
+					? box.right - (grid()?.getBoundingClientRect().left ?? 0)
+					: Number.POSITIVE_INFINITY,
 				target: event.currentTarget,
 				pointer: event.pointerId,
 			};
 			show({
+				edge,
 				width: box.width,
 				height: box.height,
 				cols,
@@ -128,16 +136,18 @@ export function useCardResize({
 				: from.edge.startsWith("n")
 					? -dy
 					: 0;
+			const room = Math.min(width, from.room);
 			const next = {
-				width: Math.min(width, Math.max(0, from.width + sideways)),
+				width: Math.min(room, Math.max(0, from.width + sideways)),
 				height: Math.max(0, from.height + down),
 			};
 			show({
+				edge: from.edge,
 				...next,
 				cols:
 					from.edge === "n" || from.edge === "s"
 						? from.cols
-						: snapCols(next.width, width),
+						: snapCols(next.width, width, room),
 				rows:
 					from.edge === "e" || from.edge === "w"
 						? from.rows

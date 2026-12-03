@@ -44,10 +44,20 @@ export function drawnCols(cols: ChartCardCols, grid: number): ChartCardCols {
 	return cols;
 }
 
-/** The nearest of the six widths to `width` pixels, on a grid `grid` pixels wide. */
-export function snapCols(width: number, grid: number): ChartCardCols {
-	let best: ChartCardCols = 12;
-	for (const cols of CARD_WIDTHS)
+/**
+ * The nearest of the six widths to `width` pixels, on a grid `grid` pixels wide, that is
+ * no wider than `room`.
+ */
+export function snapCols(
+	width: number,
+	grid: number,
+	room = grid,
+): ChartCardCols {
+	const fits = CARD_WIDTHS.filter(
+		(cols) => cardWidth(cols, grid) <= room + 0.5,
+	);
+	let best: ChartCardCols = fits.at(-1) ?? 3;
+	for (const cols of fits)
 		if (
 			Math.abs(cardWidth(cols, grid) - width) <
 			Math.abs(cardWidth(best, grid) - width)
