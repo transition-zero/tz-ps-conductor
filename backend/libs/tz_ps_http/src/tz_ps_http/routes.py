@@ -5,6 +5,7 @@ import hashlib
 import itertools
 import json
 import mimetypes
+import re
 from collections.abc import (
     AsyncIterator,
     Callable,
@@ -3794,8 +3795,14 @@ def _is_unchanged(etag: str, if_none_match: str | None) -> bool:
     return "*" in offered or etag in offered
 
 
+_OFFERED_TAG = re.compile(r'W/"[^"]*"|"[^"]*"|\*')
+"""One entity-tag of an ``If-None-Match``: a quoted tag, weak or strong, or a bare star. A
+tag may hold the comma that separates two of them, so the list is read tag by tag rather
+than split on every comma."""
+
+
 def _parse_offered_tags(if_none_match: str) -> set[str]:
-    return {tag.strip().removeprefix("W/") for tag in if_none_match.split(",")}
+    return {tag.removeprefix("W/") for tag in _OFFERED_TAG.findall(if_none_match)}
 
 
 def _is_any_tag_offered(if_none_match: str | None) -> bool:

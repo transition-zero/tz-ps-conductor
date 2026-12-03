@@ -7070,7 +7070,7 @@ paths:
             schema: {$ref: '#/components/schemas/SeriesCsvSelection'}
       responses:
         '200':
-          description: The series, at the version the body names.
+          description: The series, at the version the body and the `ETag` name.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
             Content-Disposition:
