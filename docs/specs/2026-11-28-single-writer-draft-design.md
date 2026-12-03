@@ -63,11 +63,25 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - **Saves are broadcast (decision 12):** every write that makes a version says so (a save, a restore, Import a sheet, the time axis and its slice, the weightings and the description). A rename says `renamed` instead, which readers already follow. A reader re-reads the draft before it reads the new version, as the writer clears the saved draft before it says so, so the old draft never shows as stale. A read that fails is tried three times, 200 ms apart; if none succeeds the reader keeps the old version and its draft, which agree, and an error toast with a Reload action says so. Reload reads the draft again, and on success reads the new version.
 - **The network's pages mount once the lock is asked for,** or already held, as after a rename's hold, so a page's first write waits for the answer rather than being refused.
 
+## Writes no claim governs
+
+A tab that is not on a network's pages holds no claim of it: the project's list of networks, Quick look, and a tab opened straight on an earlier version. Its writes on the network run through `holdNetwork`, which takes the network's lock for the write's length and refuses while another tab holds it ("Another tab has X open."). Where this tab does claim the network, `holdNetwork` runs as `holdHandover` does.
+
+- **Rename from the list** holds the old name's lock, fences the draft and takes the new name's lock (the rename's reservation), so the move is checked as a writer's.
+- **Delete, from the list or in bulk**, holds each network's lock; a network another tab has open is left, with a notice, and the rest are deleted. No tab is told, since none holds it.
+- **Quick look's Snapshots and Weightings**, and **Restore from an earlier version**, hold the lock while they write.
+- **A project rename** is refused while another tab has any network of the project open, as the rename would strand it: a tab on a network's pages holds the draft's lock, or, on an earlier version, a presence lock of its own (`conductor.present/<draft key>/<id>`). Otherwise it holds the lock of each network with a draft here while it renames, and moves only those drafts; with Web Locks, a move needs a held lock of its source.
+- **A project rename** is also refused when this browser cannot read its stored drafts, as a draft it could not list would be left under the old name, unheld.
+- **Take over during such a write**: the holding tab answers `releasing`, as a writer does, and `released` once the write settles, so the taker waits rather than steals. A write whose lock is stolen anyway is reported as it landed.
+- **Unapplied input on Take over** (decision 4): a cell's editor is committed; a panel's, the inspector's, the header's and a constraint panel's input is dropped, and its dialog or panel closes. Apply is the person's confirmation of a form, which may be incomplete.
+
 ## Changes by package
 
 - `frontend/src/features/drafts/`:
   - a new `draft-lock.ts` for the lock, Take over and handover, and `use-draft-lock.ts`, which takes and frees it with the network layout;
-  - a new `use-draft-access.ts`, the one source of the reader state (decision 13);
+  - a new `use-draft-access.ts`, the one source of the reader state (decision 13), built on a new `use-draft-access-of.ts`, a network's access from the lock, and a new `use-writes-network.ts`;
+  - `draft-lock.ts`'s `holdNetwork` and `holdProject` for the writes no claim governs, and `markPresent` for a tab's presence on a network's pages;
+  - a new `take-over-button.tsx`, the Take over control the banner, the Stale band, the series panel and Restore share;
   - the "Editing in another tab" banner;
   - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
   - `use-draft-undo.ts` and `draft-header-controls.tsx`;
@@ -81,7 +95,7 @@ Only the writer renames a network in place (decision 9). It takes the new name's
   - `features/shell/` (`network-tabs.tsx`, `crumbs.tsx`, `network-menu.tsx`);
   - `features/runs/` (`run-controls.tsx`, `use-solve-gate.ts`);
   - `features/networks/` (`overview-header.tsx`, `network-menu.tsx`).
-- `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`.
+- `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`; `other-tabs.ts`, another tab that takes the network over or hears the drafts' channel.
 - `frontend/e2e/`: a new `draft-lock.spec.ts`.
 - `frontend/src/locales/`: the new strings.
 - `docs/specs/`: the design, committed with sub-issue 1. `2026-11-10-one-draft-for-components-and-series-design.md` gets a pointer where it describes syncing every tab.
@@ -100,6 +114,7 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 | Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
 | Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
 | A rename in place holds the new name first, moves the draft there, and its readers follow | Vitest, lock + store: the hold, its refusals and release, an edit under each name after the move; Overview header: a refused hold sends no rename; a reader follows a rename and back, and reads no further name once it has left; a draft on the renamed version moves onto the rename's version, one behind it stays stale |
+| A write no claim governs holds the network's lock, and is refused while another tab holds it | Vitest per surface: the list's rename and delete, bulk delete, Quick look's facts, Restore from an earlier version, project rename (and an earlier-version tab blocking it); lock API: a held write answers Take over, survives a steal, waits for a leaving claim, and refuses a same-tab collision |
 | Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
 
 ## What sub-issue 1 leaves to later parts
@@ -114,7 +129,12 @@ Only the writer renames a network in place (decision 9). It takes the new name's
 - Without Web Locks, a claim of a network made under a renamed one's old name whose clearing of the mark the browser refuses has each edit refused, with the notice, until the page is reloaded.
 - The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
 
-## What sub-issue 2's first part leaves to later parts
+## What sub-issue 2 leaves to later parts
 
-- Take over drops the old writer's unapplied panel and inspector input, and closes its open dialogs; decision 4 has it commit open editors first. Only grid cell editors are committed.
-- The renames and the restore that no claim governs, above.
+- A tab that opens a network of a project while the project is renamed, between the check and the rename, is left on the old name.
+- A project's deletion does not check its networks' locks, and a network deleted from the list tells no tab: one open on an earlier version of it learns of it only when it next reads the network.
+- A rename from the list holds the new name's lock for the 10 s a claim has to adopt it, though no claim follows on the list.
+- `useRenameProject` reports a refusal it decided as a returned message, and the server's as a thrown error.
+- A rename's hold of its new name answers Take over only while a write runs under it, not in the rest of its 10 s.
+- A draft left behind in this browser for a network deleted elsewhere is still moved, and held, by a project rename, so a fence the browser refuses for it refuses the whole rename.
+- Bulk delete's notice names the networks it left without their project.

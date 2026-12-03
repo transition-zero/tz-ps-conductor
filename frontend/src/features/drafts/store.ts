@@ -2163,9 +2163,10 @@ async function moveDraftBetween(
 ): Promise<"moved" | "kept" | "none" | "refused"> {
 	const source = draftKey(fromProject, from);
 	const target = draftKey(toProject, to);
-	// A rename where no claim governs the draft, as from the project's list, moves it
-	// unchecked.
+	// Where Web Locks exists a move needs this tab to hold the source's lock, as a claim
+	// or `holdNetwork` does; without it every tab moves drafts unchecked.
 	const unclaimed = !access.has(source);
+	if (unclaimed && "locks" in navigator) return "refused";
 	if (!(await decided(source)) || refusedHere(source, undefined, unclaimed))
 		return "refused";
 	await Promise.all([load(source), load(target)]);
@@ -2296,33 +2297,50 @@ async function moveDraftBetween(
 	return "moved";
 }
 
-// The draft keys of the project's networks, stored or held by this tab.
-async function keysIn(project: string): Promise<string[]> {
+/**
+ * The networks of the project with a draft stored here, or loaded in this tab. Rejects
+ * when the stored drafts cannot be read, unless `tolerant`, which counts only the
+ * drafts this tab holds.
+ */
+export async function projectDrafts(
+	project: string,
+	tolerant = false,
+): Promise<string[]> {
+	const prefix = `${project}/`;
 	let stored: IDBValidKey[] = [];
 	try {
 		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
-	} catch {
-		// The drafts this tab holds still count.
+	} catch (error) {
+		if (!tolerant) throw error;
 	}
-	return [...new Set([...stored, ...loaded.keys()])].filter(
-		(key): key is string =>
-			typeof key === "string" && key.startsWith(`${project}/`),
-	);
+	return [
+		...new Set(
+			[...stored, ...loaded.keys()].flatMap((key) =>
+				typeof key === "string" && key.startsWith(prefix)
+					? [key.slice(prefix.length)]
+					: [],
+			),
+		),
+	];
 }
 
 // Moves every draft of the project's networks to the project's new name, each as
-// `moveDraft` does, and gives each network's outcome.
+// `moveDraft` does, and gives each network's outcome; with `held`, only those
+// networks', as the ones whose locks a rename holds.
 export async function moveProjectDrafts(
 	from: string,
 	to: string,
+	held?: ReadonlySet<string>,
 ): Promise<
 	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
 > {
-	const names = (await keysIn(from)).map((key) => key.slice(`${from}/`.length));
 	return Promise.all(
-		names.map(async (network) => ({
+		(await projectDrafts(from, true)).map(async (network) => ({
 			network,
-			moved: await moveDraftBetween(from, network, to, network),
+			moved:
+				held === undefined || held.has(network)
+					? await moveDraftBetween(from, network, to, network)
+					: ("refused" as const),
 		})),
 	);
 }
@@ -2376,7 +2394,9 @@ export async function forgetDrafts(
 ): Promise<void> {
 	const keys =
 		network === undefined
-			? await keysIn(project)
+			? (await projectDrafts(project, true)).map((each) =>
+					draftKey(project, each),
+				)
 			: [draftKey(project, network)];
 	if (keys.length === 0) return;
 	const begun = generation;

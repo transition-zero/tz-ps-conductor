@@ -72,6 +72,21 @@ msgstr "{0, plural, one {{1} of # column matched} other {{2} of # columns matche
 msgid "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 msgstr "{0, plural, one {{inUse} is already in use, so nothing was added.} other {{inUse} are already in use, so nothing was added.}}"
 
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+msgstr "{0, plural, one {{list} was left: another tab has it open.} other {{list} were left: other tabs have them open.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+msgstr "{0, plural, one {{list} was left: it is still being saved here. Try again.} other {{list} were left: they are still being saved here. Try again.}}"
+
+#. placeholder {0}: names.length
+#: src/features/networks/delete-networks-bar.tsx
+msgid "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+msgstr "{0, plural, one {{list} was left. Try again.} other {{list} were left. Try again.}}"
+
 #. placeholder {0}: headers.length
 #: src/features/components/import-dialog.tsx
 msgid "{0, plural, one {{listed} is a statistic and is ignored.} other {# columns are statistics and are ignored: {listed}.}}"
@@ -2417,10 +2432,18 @@ msgstr "Another tab changed this draft, so your change was not stored."
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
 
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has {network} open."
+msgstr "Another tab has {network} open."
+
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
 msgid "Another tab has a network named {to} open, so this one was not renamed."
 msgstr "Another tab has a network named {to} open, so this one was not renamed."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab has a network of {project} open."
+msgstr "Another tab has a network of {project} open."
 
 #: src/features/drafts/draft-lock.ts
 #: src/features/drafts/store.ts
@@ -7930,6 +7953,10 @@ msgstr "Status"
 msgid "Step"
 msgstr "Step"
 
+#: src/features/drafts/draft-lock.ts
+msgid "Still saving {network}. Try again."
+msgstr "Still saving {network}. Try again."
+
 #: src/features/networks/import-queue.tsx
 #: src/features/networks/import-tray-row.tsx
 msgid "Stop"
@@ -8672,6 +8699,22 @@ msgstr "These now hold a series, which the panel does not edit: {names}. Put bac
 msgid "These versions hold the same inputs."
 msgstr "These versions hold the same inputs."
 
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check the project's networks. Try again."
+msgstr "This browser could not check the project's networks. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not check whether another tab has {network} open. Try again."
+msgstr "This browser could not check whether another tab has {network} open. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not read the drafts of {project}. Try again."
+msgstr "This browser could not read the drafts of {project}. Try again."
+
+#: src/features/drafts/draft-lock.ts
+msgid "This browser could not reserve {network}, so nothing was renamed. Try again."
+msgstr "This browser could not reserve {network}, so nothing was renamed. Try again."
+
 #: src/features/networks/network-menu.tsx
 #: src/features/networks/overview-header.tsx
 msgid "This browser could not reserve the name {to}, so the network was not renamed. Try again."
@@ -8745,6 +8788,10 @@ msgstr "This network has no snapshots."
 #: src/features/history/compare-versions.tsx
 msgid "This network has one version"
 msgstr "This network has one version"
+
+#: src/features/drafts/draft-lock.ts
+msgid "This network is no longer open in this tab, so nothing was changed."
+msgstr "This network is no longer open in this tab, so nothing was changed."
 
 #: src/features/networks/quick-look.tsx
 msgid "This network no longer exists."

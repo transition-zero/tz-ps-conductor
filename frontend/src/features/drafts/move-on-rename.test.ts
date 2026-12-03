@@ -1,6 +1,10 @@
 import { afterEach, expect, test, vi } from "vitest";
 import { editField, emptyDraft } from "@/features/drafts/draft";
-import { reserveDraft } from "@/features/drafts/draft-lock";
+import {
+	holdNetwork,
+	holdProject,
+	reserveDraft,
+} from "@/features/drafts/draft-lock";
 import {
 	moveDraftOnRename,
 	moveProjectDraftsOnRename,
@@ -15,10 +19,19 @@ import "@/i18n";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
 import { toast } from "@/ui/toast";
 
+// As the project's list renames: holding the old name's lock, with the new name's.
 async function renameDraft(from: string, to: string) {
-	const reservation = await reserveDraft("gb", from, to);
-	if (typeof reservation === "string") throw new Error(reservation);
-	await moveDraftOnRename("gb", from, to, reservation);
+	const held = await holdNetwork(
+		"gb",
+		from,
+		async () => {
+			const reservation = await reserveDraft("gb", from, to);
+			if (typeof reservation === "string") throw new Error(reservation);
+			await moveDraftOnRename("gb", from, to, reservation);
+		},
+		true,
+	);
+	if (!held.ran) throw new Error(held.why);
 }
 
 const KEY = "conductor:chart-lists";
@@ -90,7 +103,9 @@ test("a project rename that this browser will not save the charts for still move
 	});
 
 	// Act
-	await moveProjectDraftsOnRename("gb", "uk");
+	await holdProject("gb", (held) =>
+		moveProjectDraftsOnRename("gb", "uk", held),
+	);
 	await draftsSettled();
 
 	// Assert

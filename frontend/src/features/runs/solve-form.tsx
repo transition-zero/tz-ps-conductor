@@ -32,7 +32,7 @@ import {
 	writeRefusal,
 	writesNetwork,
 } from "@/features/drafts/draft-lock";
-import { useDraftAccess } from "@/features/drafts/use-draft-access";
+import { useWritesNetwork } from "@/features/drafts/use-writes-network";
 import { FieldHelp } from "@/features/forms/field-help";
 import { FloatingField } from "@/features/forms/floating-field";
 import {
@@ -345,7 +345,7 @@ function OptionsForm({
 	// The save landed but the network moved on before the solve: nothing is left to try.
 	const [overtaken, setOvertaken] = useState(false);
 	const [methods] = useState(declared);
-	const writes = useDraftAccess() === "writer";
+	const writes = useWritesNetwork({ project, name });
 
 	const optionsOf = (method: string) =>
 		methods.find((each) => each.name === method)?.options ?? [];

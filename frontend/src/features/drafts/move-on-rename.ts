@@ -65,9 +65,10 @@ export async function moveDraftOnRename(
 export async function moveProjectDraftsOnRename(
 	from: string,
 	to: string,
+	held?: ReadonlySet<string>,
 ): Promise<void> {
 	moveProjectChartLists(from, to);
-	for (const { network, moved } of await moveProjectDrafts(from, to)) {
+	for (const { network, moved } of await moveProjectDrafts(from, to, held)) {
 		if (moved === "kept") {
 			toast.add({
 				title: t`${network} in ${to} already had a draft in this browser, so the draft made in ${from} was not moved.`,

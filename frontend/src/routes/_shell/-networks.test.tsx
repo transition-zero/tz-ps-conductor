@@ -12,6 +12,7 @@ import {
 import { HttpResponse } from "msw";
 import { beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { gridTestId } from "@/components/data-grid/testing";
+import { holdNetwork } from "@/features/drafts/draft-lock";
 import { DRAFT_STORE, draftKey, draftsSettled } from "@/features/drafts/store";
 import { useChartLists } from "@/features/visualisation/use-chart-lists";
 import { storedInIndexedDb, storeInIndexedDb } from "@/test/indexed-db";
@@ -26,6 +27,7 @@ import {
 } from "@/test/render";
 import { server } from "@/test/server";
 import { startUserpilot } from "@/test/usage-events";
+import { holdElsewhere } from "@/test/web-locks";
 
 const problem = (status: number, detail: string) =>
 	HttpResponse.json(
@@ -599,6 +601,109 @@ test("when one of three answers 409, it comes back with a toast naming it and th
 		expect(rowNames().slice(0, 3)).toEqual(["gb/n002", "gb/n003", "gb/n004"]),
 	);
 	expect(await screen.findByText("1–50 of 118")).toBeVisible();
+});
+
+test("a bulk delete leaves a network another tab has open, says so, and deletes the rest", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	holdElsewhere("conductor.draft/gb/n003");
+	holdElsewhere("conductor.draft/gb/n004");
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n004", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(4);
+
+	// Assert
+	expect(
+		await screen.findByText("n003, n004 were left: other tabs have them open."),
+	).toBeVisible();
+	expect(screen.queryByText("Another tab has n003 open.")).toBeNull();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(deleted.sort()).toEqual(["n001", "n005"]);
+	await waitFor(() =>
+		expect(rowNames().slice(0, 4)).toEqual([
+			"gb/n002",
+			"gb/n003",
+			"gb/n004",
+			"gb/n006",
+		]),
+	);
+});
+
+test("a bulk delete leaves a network whose lock the browser refuses, says so, and deletes the rest", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	const request = navigator.locks.request.bind(navigator.locks) as (
+		...args: unknown[]
+	) => Promise<unknown>;
+	const refuse = vi
+		.spyOn(navigator.locks, "request")
+		.mockImplementation(((name: string, ...rest: unknown[]) =>
+			name === "conductor.draft/gb/n003"
+				? Promise.reject(new DOMException("Not active.", "InvalidStateError"))
+				: request(name, ...rest)) as typeof navigator.locks.request);
+	onTestFinished(() => refuse.mockRestore());
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003", "n005"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(3);
+
+	// Assert
+	expect(await screen.findByText("n003 was left. Try again.")).toBeVisible();
+	expect(await screen.findByText("Deleted 2 networks")).toBeVisible();
+	expect(deleted.sort()).toEqual(["n001", "n005"]);
+});
+
+test("a bulk delete leaves a network a write in this tab still holds, and says it is still being saved", async () => {
+	// Arrange
+	const deleted: string[] = [];
+	server.use(
+		getDeleteNetworkMockHandler(({ params }) => {
+			deleted.push(String(params.name));
+			networks = networks.filter((n) => n.name !== params.name);
+		}),
+	);
+	let finish = () => {};
+	void holdNetwork(
+		"gb",
+		"n003",
+		() =>
+			new Promise<void>((resolve) => {
+				finish = resolve;
+			}),
+	);
+	onTestFinished(() => finish());
+	await renderWithRouter({ initialLocation: "/networks" });
+	await screen.findByText("1–50 of 120");
+	for (const name of ["n001", "n003"]) await tickRow(name);
+
+	// Act
+	await confirmDelete(2);
+
+	// Assert
+	expect(
+		await screen.findByText(
+			"n003 was left: it is still being saved here. Try again.",
+		),
+	).toBeVisible();
+	expect(await screen.findByText("Deleted 1 network")).toBeVisible();
+	expect(deleted).toEqual(["n001"]);
 });
 
 test("a refused delete whose page was read again meanwhile does not come back a second time", async () => {
