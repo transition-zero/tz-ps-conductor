@@ -217,7 +217,11 @@ def _commit_the_rename(reads: _git.CachedReads, intent: NetworkRenameIntent, tip
     partition is extracted."""
     root = reads.root
     old_entry = f"{encode_segment(intent.old)}.json"
-    document = json.loads(reads.read_blob_at_path(tip, old_entry))
+    # The figures the filling job added live in a ref keyed by the old commit, and this
+    # makes a new one, so they go into the document the rename writes.
+    document = _git.read_document_with_added_figures(
+        root, tip, json.loads(reads.read_blob_at_path(tip, old_entry))
+    )
     document["name"] = intent.new
     blob_sha = _git.write_object(root, (json.dumps(document, indent=2) + "\n").encode("utf-8"))
     entries = [

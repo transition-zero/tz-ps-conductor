@@ -11,6 +11,8 @@ license = "Apache-2.0"
 # calls it on each write, so an extra would leave the bare distribution unable to store a
 # network. It reads and writes parquet on its own, so there is no pyarrow here.
 # numpy: a write gives DuckDB the model's own float64 arrays, in parts.
+# tz-ps-expressions: every write works each headline figure out through the expression
+# engine (owner, 2026-12-01), so the engine is on the write path and not an extra.
 dependencies = [
     "duckdb>=1.1,<2",
     "filelock>=3.13",
@@ -20,6 +22,7 @@ dependencies = [
     "tz-ps-ports",
     "tz-ps-duckdb-filesystem",
     "tz-ps-expression-sql",
+    "tz-ps-expressions",
 ]
 
 [project.optional-dependencies]
@@ -56,6 +59,7 @@ tz-ps-models = { workspace = true }
 tz-ps-ports = { workspace = true }
 tz-ps-duckdb-filesystem = { workspace = true }
 tz-ps-expression-sql = { workspace = true }
+tz-ps-expressions = { workspace = true }
 tz-ps-testing = { workspace = true }
 
 [tool.pytest.ini_options]

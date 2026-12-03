@@ -9,6 +9,7 @@ from tz_ps_models import (
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    Figure,
     Measure,
     NetworkModel,
     RunMethod,
@@ -25,6 +26,7 @@ from tz_ps_pypsa._constants import (
 )
 from tz_ps_pypsa.cards import CARD_PRESETS, DEFAULT_CARDS
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.figures import FIGURES
 from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
@@ -88,6 +90,10 @@ class PyPSAFramework(Framework):
     @property
     def built_ins(self) -> tuple[BuiltIn, ...]:
         return BUILT_INS
+
+    @property
+    def figures(self) -> tuple[Figure, ...]:
+        return FIGURES
 
     @property
     def money_unit(self) -> str:

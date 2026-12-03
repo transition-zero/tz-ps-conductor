@@ -187,7 +187,7 @@ Mock-ups of what this epic adds, with invented data. Where their look differs fr
 
 - **No read can serve a chart.** The series reads answer raw values with no bound, and `POST /runs/{id}/measures:query` only sums measures, with no time reduction and no limit on groups. `generators/p` on a network of the 2019 size is 23.2 million values.
 - **The expression engine holds a whole grid in memory** (`calculate_derived_value` in `backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`), so a large formula must be refused before it is read, not after.
-- **A measure read per component is a Python float per value** (`RunValueGroup.values` is a tuple; `VersionValues.read_measure` in `backend/src/tz_ps_conductor/derived_value_results.py`). A plain measure must take the grouped read instead.
+- **A measure read per component is a Python float per value** (`RunValueGroup.values` is a tuple; `VersionValues.read_measure` in `backend/libs/tz_ps_expressions/src/tz_ps_expressions/version_values.py`). A plain measure must take the grouped read instead.
 - **The route that works unsaved formulas out is scoped to a run** (`POST /runs/{id}/derived-values:calculate`), so it cannot answer a formula of inputs before a solve. The library can (`Network.calculate_derived_value`).
 - **One zero divisor refuses a whole formula** (`DivisionByZeroError`) unless `where` leaves the cell out, so preset formulas that divide carry a `where` guard.
 - **Both routes render `Placeholder`,** and nothing in `frontend-next/` yet reads a version's `results_run_id` to decide what a page shows.

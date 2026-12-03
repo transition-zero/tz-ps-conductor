@@ -875,6 +875,23 @@ class FrameworkMeasures(BaseModel):
     built_ins: list[MeasureDescription]
 
 
+class FigureDescription(BaseModel):
+    name: str
+    expression: str
+    unit: str
+    is_result_figure: bool
+    group_by: str | None
+    aggregate: Aggregate | None
+    hash: str
+    """The digest the stored figure of this expression carries, so a client can tell a
+    figure worked out from this definition from one a release left behind."""
+    component_tokens: list[str]
+
+
+class FrameworkFigures(BaseModel):
+    figures: list[FigureDescription]
+
+
 class FrameworkPage(BaseModel):
     items: list[Framework]
 

@@ -15,7 +15,7 @@ Feature: PyPSA fixes the optimal capacities or dispatch of a solved version
     Then the run succeeded
     When network "baseline" of "acme" is fetched
     Then the network names no run as the source of its results
-    And the network reports status "not_run" and no metadata
+    And the network reports status "not_run" and no metadata from a solve
     And generator "gas" of "acme"/"baseline" holds a p_nom of 30.0 and is not extendable
 
     Examples:

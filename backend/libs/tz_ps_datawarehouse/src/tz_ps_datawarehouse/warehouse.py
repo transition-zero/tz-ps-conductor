@@ -29,6 +29,7 @@ from datetime import datetime
 from typing import Any, Protocol, TypeAlias
 
 from tz_ps_expression_sql import AggregatePlan
+from tz_ps_expressions import is_a_figure_key
 from tz_ps_models import (
     AuthoringStep,
     ColumnSelection,
@@ -300,6 +301,31 @@ def build_network_as_written(
     if status is not None and network.status is not status:
         changed["status"] = status
     return network.model_copy(update=changed) if changed else network
+
+
+def build_metadata_without_figures(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """``metadata`` less every figure a caller's copy of a model carries.
+
+    A caller that read a version, changed a value on the model and wrote the model back
+    would otherwise store the figure of the value it replaced. The digest covers the
+    definition, not the values, so the write would keep that figure rather than work it
+    out again. Every path that takes a whole model from a caller applies this.
+    """
+    return {name: value for name, value in metadata.items() if not is_a_figure_key(name)}
+
+
+def build_network_without_figures(network: NetworkModel) -> NetworkModel:
+    kept = build_metadata_without_figures(network.metadata)
+    if len(kept) == len(network.metadata):
+        return network
+    without_figures: NetworkModel = network.model_copy(update={"metadata": kept})
+    return without_figures
+
+
+def build_whole_network_to_write(
+    key: NetworkKey, network: NetworkModel, status: NetworkStatus | None
+) -> NetworkModel:
+    return build_network_without_figures(build_network_as_written(key, network, status))
 
 
 def list_selected_versions(
@@ -1012,6 +1038,21 @@ class NetworkWarehouse(Protocol):
         """
         ...
 
+    def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
+    ) -> None:
+        """Store each of ``figures`` on version ``version_id``, in the metadata every read
+        of that version answers, in place of what it held under that name.
+
+        The version keeps its id and everything else it holds: this is how a figure a
+        write could not work out gains its value later (#2801, decision 5). A key is
+        ``build_figure_key(name)`` and its value the stored object of decision 12; a
+        caller that holds neither writes nothing here.
+
+        Raises NetworkNotFoundError and VersionNotFoundError, as ``get_record`` does.
+        """
+        ...
+
     def record_measure_failures(
         self, key: NetworkKey, failures: Sequence[MeasureFailure], *, version_id: VersionId
     ) -> None:
@@ -1318,6 +1359,10 @@ class AsyncNetworkWarehouse(Protocol):
 
     async def update_run_values(
         self, key: NetworkKey, run_values: StoredObject, *, version_id: VersionId
+    ) -> None: ...
+
+    async def write_figures(
+        self, key: NetworkKey, figures: Mapping[str, str], *, version_id: VersionId
     ) -> None: ...
 
     async def record_measure_failures(
