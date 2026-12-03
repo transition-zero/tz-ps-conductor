@@ -338,6 +338,29 @@ def test_a_lost_record_written_again_by_another_save_meanwhile_keeps_that_save_s
     assert _git.find_ref_sha(tmp_path, marker) is not None
 
 
+def test_a_lost_record_written_again_just_before_the_stale_marker_goes_keeps_the_new_marker(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks, _, _ = _store_a_network_with_views(tmp_path)
+    _lose_the_record(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
+    marker = _git.build_network_mirror_ref(*git_json_network_warehouse._build_segments(_KEY))
+    delete = _git.delete_ref_unless_moved
+
+    def publish_first(root: Path, ref: str, expected: str) -> None:
+        monkeypatch.setattr(_git, "delete_ref_unless_moved", delete)
+        networks.publish_missing_record(_KEY)
+        delete(root, ref, expected)
+
+    monkeypatch.setattr(_git, "delete_ref_unless_moved", publish_first)
+
+    # Act
+    networks.publish_missing_record(_KEY)
+
+    # Assert
+    assert _git.find_ref_sha(tmp_path, marker) is not None
+
+
 def test_a_marker_git_fails_to_delete_where_no_one_moved_it_stops_the_publish(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
