@@ -4,7 +4,7 @@ import type {
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getPreviewNetworkExpressionMutationKey,
+	getGetNetworkQueryKey,
 	previewNetworkExpression,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import type { ExpressionPreviewSource } from "@/features/expressions/expression-reference";
@@ -24,9 +24,7 @@ export function networkPreview(
 	const { project, name, version_id } = network;
 	return {
 		queryKey: [
-			...getPreviewNetworkExpressionMutationKey(),
-			project,
-			name,
+			`${getGetNetworkQueryKey(project, name)[0]}/expressions:preview`,
 			version_id,
 			mode,
 			draft ?? null,

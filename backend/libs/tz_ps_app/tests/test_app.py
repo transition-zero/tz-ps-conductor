@@ -10,6 +10,7 @@ from tz_ps_http import build_app as build_api_app
 _INDEX_HTML = "<!doctype html><title>Conductor</title>"
 _ASSET_JS = "console.log('asset');"
 _FAVICON_SVG = "<svg xmlns='http://www.w3.org/2000/svg'/>"
+_NOTICES_TXT = "Third-party notices for the Conductor web interface"
 
 
 @pytest.fixture
@@ -18,6 +19,7 @@ def built_client(tmp_path: Path) -> TestClient:
     (static_dir / "assets").mkdir(parents=True)
     (static_dir / "index.html").write_text(_INDEX_HTML, encoding="utf-8")
     (static_dir / "favicon.svg").write_text(_FAVICON_SVG, encoding="utf-8")
+    (static_dir / "THIRD_PARTY_NOTICES.txt").write_text(_NOTICES_TXT, encoding="utf-8")
     (static_dir / "assets" / "x.js").write_text(_ASSET_JS, encoding="utf-8")
     return TestClient(build_app(static_dir=static_dir))
 
@@ -81,6 +83,13 @@ def test_a_file_at_the_top_of_the_build_is_served_as_itself(built_client: TestCl
     assert response.status_code == 200
     assert response.text == _FAVICON_SVG
     assert response.headers["cache-control"] == "no-cache"
+
+
+def test_the_third_party_notices_are_served_as_text(built_client: TestClient) -> None:
+    response = built_client.get("/THIRD_PARTY_NOTICES.txt")
+
+    assert response.text == _NOTICES_TXT
+    assert response.headers["content-type"].startswith("text/plain")
 
 
 def test_an_api_path_reaches_the_api(built_client: TestClient) -> None:

@@ -18,6 +18,7 @@ import uvicorn
 from fastapi import FastAPI
 from tz_ps_demo_data import DEMO_PROJECT
 from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
+from tz_ps_http.cross_site import build_cross_site_policy
 from tz_ps_http.mcp import is_mcp_served
 from uvicorn.config import STARTUP_FAILURE
 
@@ -165,7 +166,11 @@ def serve(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
             )
         http_server = get_config(HttpServerConfig)
         serves_mcp = is_mcp_served(http_server.host)
-        app = build_app(allowed_origins=http_server.allowed_origins, serves_mcp=serves_mcp)
+        app = build_app(
+            allowed_origins=http_server.allowed_origins,
+            serves_mcp=serves_mcp,
+            cross_site=build_cross_site_policy(http_server),
+        )
         _set_lifespan_startup_reporting(app)
         server = _ReportingServer(
             uvicorn.Config(

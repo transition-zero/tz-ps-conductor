@@ -1,4 +1,5 @@
 import { I18nProvider } from "@lingui/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { expect, test } from "vitest";
@@ -6,8 +7,16 @@ import type { EditScope } from "@/features/components/use-edit-scope";
 import { useRangeWrites } from "@/features/components/use-range-writes";
 import { i18n } from "@/i18n";
 
+// The hook reads the names a reference column offers, so it needs a query client. A
+// scope with no range open asks for nothing.
+const client = new QueryClient({
+	defaultOptions: { queries: { retry: false } },
+});
+
 const wrapper = ({ children }: { children: ReactNode }) => (
-	<I18nProvider i18n={i18n}>{children}</I18nProvider>
+	<I18nProvider i18n={i18n}>
+		<QueryClientProvider client={client}>{children}</QueryClientProvider>
+	</I18nProvider>
 );
 
 const scope = (key: string) => ({ key }) as unknown as EditScope;

@@ -37,12 +37,7 @@ export function ImportMessageList({
 	const { t } = useLingui();
 	return (
 		<>
-			{/* Base UI takes a drag on a toast as a swipe that closes it, so a drag
-			    inside this list would close the toast instead of scrolling it. */}
-			<ScrollArea
-				data-base-ui-swipe-ignore=""
-				className="flex max-h-40 min-h-0 flex-col"
-			>
+			<ScrollArea className="flex max-h-40 min-h-0 flex-col">
 				<ul className={cn("flex flex-col gap-0.5", className)}>
 					{keyed(messages).map(({ key, line }) => (
 						<li key={key} className="wrap-anywhere whitespace-pre-wrap">

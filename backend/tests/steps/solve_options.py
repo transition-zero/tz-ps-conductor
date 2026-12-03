@@ -1,21 +1,31 @@
 from __future__ import annotations
 
+import functools
 import json
+import sys
 from dataclasses import dataclass
+from pathlib import Path
+from types import ModuleType
 from typing import Any
 
 import linopy
 import pytest
 from httpx2 import Response
-from pytest_bdd import parsers, then, when
+from pytest_bdd import given, parsers, then, when
 
-from tests.steps.api_client import get, network_url, post
+from tests.steps.api_client import build_config, get, network_url, post
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
+from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies
+
+_GUROBI = "gurobi"
+_GUROBI_LICENCE_VARIABLE = "GRB_LICENSE_FILE"
+_LICENCE_TEXT = "LICENSEID=1\n"
 
 
 @dataclass
 class SolveOptionsContext:
     first: Response | None = None
+    gurobi_licence_file: Path | None = None
 
 
 @pytest.fixture
@@ -62,15 +72,89 @@ def _(
     )
 
 
+def _forget_the_gurobi_licence_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A delenv of an absent variable records nothing to restore, so it is set first.
+    monkeypatch.setenv(_GUROBI_LICENCE_VARIABLE, "unset")
+    monkeypatch.delenv(_GUROBI_LICENCE_VARIABLE)
+
+
+@given("no Gurobi licence file is named")
+def _(monkeypatch: pytest.MonkeyPatch) -> None:
+    _forget_the_gurobi_licence_file(monkeypatch)
+
+
 @then(
     parsers.parse(
-        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed here'
+        'option "{name}" is a string defaulting to "{default}", offering the solvers licensed '
+        "here but gurobi"
     )
 )
 def _(lifecycle_context: LifecycleContext, name: str, default: str) -> None:
     option = _find_option(lifecycle_context, name)
     assert (option["value_type"], option["default"]) == ("string", default), option
-    assert option["allowed_values"] == list(linopy.licensed_solvers), option
+    # linopy's own licensed list would open a gurobipy.Env() here.
+    others = [solver for solver in linopy.solvers.available_solvers if solver != _GUROBI]
+    statuses = linopy.solvers.check_solver_licenses(*others) if others else {}
+    assert option["allowed_values"] == [solver for solver in others if statuses[solver].ok], option
+
+
+@given("the config names a Gurobi package folder and a licence file that exists")
+def _(
+    solve_options_context: SolveOptionsContext,
+    monkeypatch: pytest.MonkeyPatch,
+    request: pytest.FixtureRequest,
+    tmp_path: Path,
+    default_storage: dict[str, object],
+) -> None:
+    # The start-up changes the path and the variable for the whole process. linopy caches
+    # which solvers are installed for the process, so it reads them before the stand-in is
+    # there.
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    _forget_the_gurobi_licence_file(monkeypatch)
+    list(linopy.available_solvers)
+    request.addfinalizer(functools.partial(_restore_gurobipy, sys.modules.get("gurobipy")))
+    package_path = tmp_path / "solvers" / "gurobipy-14.0.0-cp313"
+    (package_path / "gurobipy").mkdir(parents=True)
+    (package_path / "gurobipy" / "__init__.py").write_text("", encoding="utf-8")
+    licence_file = tmp_path / "gurobi.lic"
+    licence_file.write_text(_LICENCE_TEXT, encoding="utf-8")
+    section = {"package_path": str(package_path), "licence_file": str(licence_file)}
+    monkeypatch.setenv(ENV_VAR, json.dumps(build_config(default_storage, {"gurobi": section})))
+    clear_dependencies()
+    solve_options_context.gurobi_licence_file = licence_file
+
+
+def _restore_gurobipy(previous: ModuleType | None) -> None:
+    sys.modules.pop("gurobipy", None)
+    if previous is not None:
+        sys.modules["gurobipy"] = previous
+
+
+def _get_gurobi_licence_file(context: SolveOptionsContext) -> Path:
+    assert context.gurobi_licence_file is not None, "the config names no Gurobi licence file"
+    return context.gurobi_licence_file
+
+
+@when("the Gurobi licence file is removed")
+def _(solve_options_context: SolveOptionsContext) -> None:
+    _get_gurobi_licence_file(solve_options_context).unlink()
+
+
+@when("the Gurobi licence file is put back")
+def _(solve_options_context: SolveOptionsContext) -> None:
+    _get_gurobi_licence_file(solve_options_context).write_text(_LICENCE_TEXT, encoding="utf-8")
+
+
+@then(parsers.parse('option "{name}" offers "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    assert value in option["allowed_values"], option
+
+
+@then(parsers.parse('option "{name}" does not offer "{value}"'))
+def _(lifecycle_context: LifecycleContext, name: str, value: str) -> None:
+    option = _find_option(lifecycle_context, name)
+    assert value not in option["allowed_values"], option
 
 
 @then(

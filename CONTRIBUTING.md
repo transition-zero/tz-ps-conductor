@@ -85,7 +85,7 @@ Search the open issues first. If the problem is new, open an issue that says:
 - The smallest input that reproduces it. A network file cut down to the components that
   matter is worth far more than a large one. Say so if the model is not yours to share,
   and describe its shape instead.
-- The log. `~/tz-ps-composer/logs/tz-ps-conductor.log` holds it, and **Help → Open Logs**
+- The log. `~/tz-ps-conductor/logs/tz-ps-conductor.log` holds it, and **Help → Open Logs**
   opens that folder in the desktop app.
 
 For a security problem, do not open an issue. [`SECURITY.md`](SECURITY.md) says where to
@@ -105,8 +105,10 @@ Two decisions always come before the code:
   option looks obviously better: the point is that the choice is recorded and owned.
 - **A design larger than one pull request.** Write it down as
   `docs/specs/YYYY-MM-DD-<topic>-design.md`, and commit that document with the work it
-  describes, so a reviewer reads the design and the code together. A feature larger than
-  one pull request is an epic: one issue holds the design, and a sub-issue holds each part.
+  describes, so a reviewer reads the design and the code together. A maintainer runs a
+  feature larger than one pull request as an epic: one issue holds the design, and a
+  sub-issue holds each part. If you are not a maintainer, describe such a feature in an
+  issue instead.
 
 ## Making the change
 
@@ -115,9 +117,10 @@ Two decisions always come before the code:
 Branch from `main`, and open a pull request back to `main`. Name a branch
 `issue-<number>-<short-slug>`, or a short slug alone when there is no issue.
 
-Keep a pull request to one subject. Work larger than one pull request becomes a stack:
-each rung is a pull request onto the rung below, and the bottom rung merges to `main`
-first. Merge a stack from the bottom up.
+Keep a pull request to one subject. If you are not a maintainer, send each change as a
+single pull request off `main`. A maintainer can split larger work into a stack: each rung
+is a pull request onto the rung below, and the bottom rung merges to `main` first. Merge a
+stack from the bottom up.
 
 **To bring new work from `main` into a pull request under review, merge `main` into it. Do
 not rebase it.** A rebase rewrites the commits a reviewer already read, and it detaches
@@ -148,6 +151,29 @@ hook that adds the trailer to every commit message that has none, from your conf
 name and address. `git commit -s` adds one too, and the hook never adds a second.
 `git commit --no-verify` does not bypass the hook: `--no-verify` skips the `pre-commit` and
 `commit-msg` hook types, and not this one.
+
+**Commit with your GitHub noreply address.** Anyone can read this repository's history:
+the name and address of each commit's author and committer, and every line of its
+message, `Signed-off-by` and `Co-authored-by` trailers included. Before your first commit
+here, set git's address to the noreply one shown under your own GitHub **Settings >
+Emails**. Copy it from there, as its form differs between accounts:
+
+```bash
+git config user.email "<your noreply address>"
+```
+
+An `author.email` or `committer.email` setting, or a `GIT_AUTHOR_EMAIL` or
+`GIT_COMMITTER_EMAIL` variable, overrides that address. Check that both lines below show
+the noreply address:
+
+```bash
+git var GIT_AUTHOR_IDENT
+git var GIT_COMMITTER_IDENT
+```
+
+The hook signs off with the same address, so the trailer matches the author, as the DCO
+check requires. You can also turn on **Block command line pushes that expose my email** on
+that page. It checks a commit's author address, not the text of its message.
 
 The DCO workflow checks every commit a pull request adds, and fails when one carries no
 trailer. `scripts/check_dco.sh` runs the same check in a terminal:
@@ -258,18 +284,14 @@ Across every subproject:
 
 ### The files an agent reads
 
-Conductor is built with coding agents, and two kinds of file here are written for them
-rather than for you:
+Conductor is built with coding agents, and some files here are written for them rather
+than for you: the agent definitions in `.claude/agents/`, and the `CLAUDE.md` files.
+**A `CLAUDE.md`** holds the rules, traps and constraints of the
+directory it sits in, the ones that no code, test, docstring or config file states. There
+are 14 of them.
 
-- **A `CLAUDE.md`** holds the rules, traps and constraints of the directory it sits in,
-  the ones that no code, test, docstring or config file states. There are 18 of them.
-- **`.claude/skills/`** holds this repository's own procedures, each one a script and its
-  instructions: `stack` moves a stack's rungs, `epic` runs the epic process, `pr-steward`
-  takes a reviewed pull request to merge, and `nightly` triages issues. Each has tests,
-  which `make lint` runs.
-
-Neither is required reading to send a patch. Both are required reading before you change a
-convention, because the rule you are about to break is probably written in one of them.
+They are not required reading to send a patch. They are required reading before you change
+a convention, because the rule you are about to break is probably written in one of them.
 
 ### Comments and docstrings
 
