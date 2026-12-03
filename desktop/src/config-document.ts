@@ -68,6 +68,9 @@ export interface OwnedSettings {
 	readonly "logging.file.level": string;
 	readonly "telemetry.enabled": boolean;
 	readonly "telemetry.endpoint": string | undefined;
+	/** `null` is the document's own, which the backend refuses. */
+	readonly "gurobi.package_path": string | null | undefined;
+	readonly "gurobi.licence_file": string | null | undefined;
 }
 
 export type OwnedKey = keyof OwnedSettings;
@@ -87,6 +90,8 @@ export const DEFAULT_SETTINGS: OwnedSettings = {
 	"logging.file.level": "INFO",
 	"telemetry.enabled": false,
 	"telemetry.endpoint": undefined,
+	"gurobi.package_path": undefined,
+	"gurobi.licence_file": undefined,
 };
 
 const OWNED_KEYS = Object.keys(DEFAULT_SETTINGS) as OwnedKey[];
@@ -230,10 +235,12 @@ export function readOwnedSettings(document: ConfigDocument): OwnedSettings {
 	for (const key of OWNED_KEYS) {
 		const value = readAt(document, key.split("."));
 		settings[key] =
-			key === "logging.file"
+			key === "logging.file" || isGurobiKey(key)
 				? value === null
 					? null
-					: undefined
+					: key === "logging.file"
+						? undefined
+						: (value ?? undefined)
 				: (value ?? DEFAULT_SETTINGS[key]);
 	}
 	if (readAt(document, ["compute", "solve_memory_unlimited"]) == null) {
@@ -368,6 +375,7 @@ export function describeSolvesRange(machine: Machine): string {
 export function validateSettings(
 	settings: OwnedSettings,
 	machine: Machine,
+	platform: NodeJS.Platform = process.platform,
 ): Partial<Record<OwnedKey, string>> {
 	const errors: Partial<Record<OwnedKey, string>> = {};
 	const fraction = settings["compute.solve_memory_fraction"];
@@ -434,7 +442,58 @@ export function validateSettings(
 		errors["storage.warehouse_settings.git_path"] =
 			"Used only with version history on";
 	}
+	for (const key of GUROBI_KEYS) {
+		const error = checkGurobiPath(settings, key, platform);
+		if (error !== undefined) {
+			errors[key] = error;
+		}
+	}
 	return errors;
+}
+
+const GUROBI_KEYS = ["gurobi.package_path", "gurobi.licence_file"] as const;
+
+function isGurobiKey(key: OwnedKey): key is (typeof GUROBI_KEYS)[number] {
+	return (GUROBI_KEYS as readonly string[]).includes(key);
+}
+
+/** The backend refuses one key without the other, a null, and a path that is not
+ * absolute once `~` is expanded. Python's rules differ by platform: on Windows `\foo` has
+ * no drive, so it is not absolute, and `~\` expands. */
+function checkGurobiPath(
+	settings: OwnedSettings,
+	key: (typeof GUROBI_KEYS)[number],
+	platform: NodeJS.Platform,
+): string | undefined {
+	const value = settings[key];
+	const other =
+		settings[GUROBI_KEYS.find((name) => name !== key) as typeof key];
+	if (value === undefined) {
+		return other === undefined
+			? undefined
+			: key === "gurobi.package_path"
+				? "Set the Gurobi folder too, or remove the licence file"
+				: "Set the licence file too, or remove the Gurobi folder";
+	}
+	return typeof value === "string" &&
+		!value.includes("\0") &&
+		isAbsoluteConfigPath(value, platform)
+		? undefined
+		: "Use an absolute path";
+}
+
+function isAbsoluteConfigPath(
+	value: string,
+	platform: NodeJS.Platform,
+): boolean {
+	if (platform === "win32") {
+		return (
+			/^~([\\/]|$)/.test(value) ||
+			/^[A-Za-z]:[\\/]/.test(value) ||
+			/^[\\/]{2}[^\\/]+[\\/]+[^\\/]+/.test(value)
+		);
+	}
+	return value.startsWith("/") || value === "~" || value.startsWith("~/");
 }
 
 /** Never repeats the endpoint, which can carry a password. */
@@ -574,8 +633,16 @@ export function isMapping(value: unknown): value is ConfigDocument {
 	return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-export function expandHome(value: string, home: string): string {
-	return value === "~" || value.startsWith("~/")
-		? path.join(home, value.slice(1))
+/** `~\` expands too on Windows, as Python's `expanduser` does. */
+export function expandHome(
+	value: string,
+	home: string,
+	platform: NodeJS.Platform = process.platform,
+): string {
+	const windows = platform === "win32";
+	return value === "~" ||
+		value.startsWith("~/") ||
+		(windows && value.startsWith("~\\"))
+		? (windows ? path.win32 : path.posix).join(home, value.slice(1))
 		: value;
 }

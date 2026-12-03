@@ -342,7 +342,7 @@ test("a series only the draft holds, on another version, says so on its card wit
 	expect(within(shown).getByText("p_max_pu · 3 steps · p.u.")).toBeVisible();
 	expect(
 		within(shown).getByText(
-			"Your draft holds this series on another version. Re-apply the draft to see it.",
+			"Your draft holds this series on another version. Move your changes to the latest version to see it.",
 		),
 	).toBeVisible();
 	expect(within(shown).queryByText("Mean")).toBeNull();
@@ -1185,6 +1185,7 @@ test("an indexed output whose chip is hidden on an edited row is not counted in 
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
+		columns: { generators: ["p_max_pu", "p"] },
 	});
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
 		baseVersion: "v7",

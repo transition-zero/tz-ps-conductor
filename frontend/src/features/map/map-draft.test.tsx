@@ -258,7 +258,7 @@ test("a draft the network has moved past draws the saved current map", async () 
 	await openMap();
 
 	// Assert
-	await screen.findByRole("region", { name: "Stale draft" });
+	await screen.findByRole("region", { name: "Draft behind" });
 	expect(names("buses")).toEqual(["North", "Capital", "South"]);
 	expect(names("branches")).not.toContain("n-e");
 	expect(mapReads).not.toContain("v1");
@@ -272,7 +272,7 @@ test("a draft whose series rest on another version draws the saved current map",
 	await openMap();
 
 	// Assert
-	await screen.findByRole("region", { name: "Stale draft" });
+	await screen.findByRole("region", { name: "Draft behind" });
 	expect(names("buses")).toEqual(["North", "Capital", "South"]);
 	expect(names("branches")).not.toContain("n-e");
 });
@@ -810,7 +810,7 @@ describe("the Split table", () => {
 			{ baseVersion: "v1" },
 		);
 		await openMap();
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		await userEvent.click(screen.getByRole("button", { name: "Split" }));
 		await userEvent.click(tab(/^Lines/));
 		const struck = await row("Lines", /^c-s/);
@@ -883,7 +883,7 @@ describe("the Split table", () => {
 			{ baseVersion: "v1" },
 		);
 		await openMap();
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		await userEvent.click(screen.getByRole("button", { name: "Split" }));
 		await userEvent.click(tab(/^Generators/));
 
@@ -952,7 +952,7 @@ describe("the Split table", () => {
 			{ baseVersion: "v1" },
 		);
 		await openMap();
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		rightClick("buses", named("buses", "North"));
 		await userEvent.click(
 			within(await screen.findByRole("menu")).getByRole("menuitem", {
@@ -1815,7 +1815,7 @@ describe("marks and ghosts", () => {
 		await openMap();
 
 		// Assert
-		await screen.findByRole("region", { name: "Stale draft" });
+		await screen.findByRole("region", { name: "Draft behind" });
 		expect(names("branches")).toContain("c-s");
 		expect(ghostNames("branches")).toEqual([]);
 		expect(marked("buses")).toEqual([]);

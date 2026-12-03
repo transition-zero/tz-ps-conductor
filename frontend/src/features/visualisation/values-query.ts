@@ -1,7 +1,11 @@
 import { queryOptions } from "@tanstack/react-query";
-import type { Network, ValueQuery } from "@tz-ps-conductor/sdk/generated/model";
+import type {
+	Network,
+	ValueFilter,
+	ValueQuery,
+} from "@tz-ps-conductor/sdk/generated/model";
 import {
-	getQueryNetworkValuesUrl,
+	getGetNetworkQueryKey,
 	queryNetworkValues,
 } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { RUNNING_CHARTS } from "@/features/visualisation/constants";
@@ -47,25 +51,53 @@ export function valuesQueryOptions(
 	network: Pick<Network, "version_id" | "results_run_id">,
 	body: ValueQuery,
 ) {
+	return queryOptionsOf(project, name, network, body, true);
+}
+
+/** How many components `filter` keeps, grouped by `groupBy`; outside the charts' queue. */
+export function countQueryOptions(
+	project: string,
+	name: string,
+	network: Pick<Network, "version_id" | "results_run_id">,
+	filter: ValueFilter,
+	groupBy: string[] = [],
+) {
+	return queryOptionsOf(
+		project,
+		name,
+		network,
+		{ aggregate: "count", group_by: groupBy, filter },
+		false,
+	);
+}
+
+function queryOptionsOf(
+	project: string,
+	name: string,
+	network: Pick<Network, "version_id" | "results_run_id">,
+	body: ValueQuery,
+	queued: boolean,
+) {
 	const version = network.version_id ?? undefined;
+	const read = (signal: AbortSignal) =>
+		queryNetworkValues(
+			project,
+			name,
+			body,
+			version === undefined ? undefined : { version },
+			{ signal },
+		);
 	return queryOptions({
 		// The key pins the version, its run and the body, so an answer never changes.
 		staleTime: "static",
 		queryKey: [
-			getQueryNetworkValuesUrl(project, name),
+			// Under the network's own key, so `removePath` on the network reaches it.
+			`${getGetNetworkQueryKey(project, name)[0]}/values:query`,
 			version ?? null,
 			network.results_run_id ?? null,
 			body,
 		] as const,
 		queryFn: ({ signal }) =>
-			inTurn(signal, () =>
-				queryNetworkValues(
-					project,
-					name,
-					body,
-					version === undefined ? undefined : { version },
-					{ signal },
-				),
-			),
+			queued ? inTurn(signal, () => read(signal)) : read(signal),
 	});
 }
