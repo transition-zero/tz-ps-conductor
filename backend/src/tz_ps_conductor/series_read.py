@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from tz_ps_models import (
+    ExtendedFloat,
     NetworkRecord,
     SeriesIdentity,
     SeriesSelection,
@@ -107,21 +108,35 @@ class NetworkSeriesRead:
         finally:
             self.discard()
 
-    def read_finite_single_values(self) -> dict[str, dict[str, dict[str, float]]]:
+    def read_single_values(self) -> dict[str, dict[str, dict[str, ExtendedFloat]]]:
         """The one value of each series, keyed url token, attribute, component name, with
-        any that is not a finite number left out. The values become Python floats, so
-        stage only series of one value."""
+        one that is not a finite number as its ``ExtendedFloat`` spelling. The values
+        become Python floats, so stage only series of one value."""
         body = json.loads(b"".join(self.iterate_json()))
         return {
             token: {
                 attribute: {
                     component: values[0]
                     for component, values in by_component.items()
-                    if len(values) == 1 and not isinstance(values[0], str)
+                    if len(values) == 1
                 }
                 for attribute, by_component in by_attribute.items()
             }
             for token, by_attribute in body["series"].items()
+        }
+
+    def read_finite_single_values(self) -> dict[str, dict[str, dict[str, float]]]:
+        """``read_single_values``, with any that is not a finite number left out."""
+        return {
+            token: {
+                attribute: {
+                    component: value
+                    for component, value in by_component.items()
+                    if not isinstance(value, str)
+                }
+                for attribute, by_component in by_attribute.items()
+            }
+            for token, by_attribute in self.read_single_values().items()
         }
 
     def iterate_item_json(self) -> Iterator[bytes]:

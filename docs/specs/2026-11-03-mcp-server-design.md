@@ -178,8 +178,10 @@ its history. Each edit batch is one version, and one that changes nothing writes
   undeclared type, so only the five numbers of each series on the page become Python
   floats. A mean or total that overflows is null, and `total` is the plain sum of the
   finite values, which ignores the snapshot weightings. The query still aggregates every
-  selected series, so a page costs as much as the whole selection. No tool reads a series' values: an hourly year is about 50,000
-  tokens of JSON, which would crowd out everything else a client holds.
+  selected series, so a page costs as much as the whole selection. No tool reads an input
+  series' values: an hourly year is about 50,000 tokens of JSON, which would crowd out
+  everything else a client holds. An output series is read one window at a time, by
+  `read_output_series` below.
 - `add_components`, `update_components` and `remove_components` build `ComponentEdit`s
   and let `Project.update_components_from_edits` apply them, as the component routes
   do, so one sequence serves both transports.
@@ -218,6 +220,36 @@ skips it, as it skips a route. The checks the component routes and the edit tool
 are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 `mcp/tool_support.py`.
 
+#1427 adds the tools that solve a network and read its results. Its own design,
+`2026-11-26-mcp-read-results-design.md`, holds each contract, the caps and the decisions.
+
+- `solve_network` runs one method of the network's framework on one stored version, which
+  the client must name, and answers the run at once. It takes each method the framework
+  declares, so a client can optimise, fix the dispatch and then run a power flow.
+  `Network.solve` checks the method, its options and its preconditions, as `POST …/runs`
+  does. `idempotency_key` is optional.
+- `get_run` waits as `get_import` does, and answers the run's state, `writes` (whether
+  the version it wrote holds results or new inputs) and one page of the log. `list_runs`
+  finds a run whose id the client does not hold, and `cancel_run` is `Runner.cancel`.
+- `get_results_summary` answers the objective, each constraint and each component's
+  output constants, by group. With no `version_id` it reads the version
+  `Project.get_results` answers, and says so in `selection_reason`. A constraint with a
+  row for each cell answers how many rows it holds and how many cells bind.
+- `read_output_series` reads one output attribute of up to 20 named components over one
+  window of timesteps, with the snapshot weightings of that window.
+- `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
+  of one custom constraint, through `Project.read_run_values` grouped by component type,
+  component and bus, so each group is one row.
+- `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
+  `get_export` waits for it and writes the file into the export folder (see below).
+
+A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
+so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
+25,000 tokens by default). A capped tool sends its text block as compact JSON, not the
+SDK's indented form, so the cap measures the text a client receives. A page that would
+be larger comes back with fewer whole rows, and every page answers `next_offset`, which
+is null on the last one.
+
 ### Where the UI shows a type
 
 The UI lists a network's component types by default, except those whose
@@ -247,6 +279,25 @@ The folder may not be, hold or sit inside the storage root's `imports` folder, w
 server stages uploads and deletes them, so start-up refuses such a setting. A user who
 tidies the import folder then cannot delete a staged file, and a tool cannot read one.
 
+### The export folder
+
+`get_export` writes a file only into the export folder: `mcp.export_folder`, or the
+storage root's `mcp-exports` folder when that is unset. The server creates the default
+folder at start-up and never a configured one, as for the import folder. It may not be,
+hold or sit inside the `imports` staging folder or the import folder.
+
+The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
+each character of the two names outside letters, digits, `.`, `_` and `-` written as
+`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+file is an export's by the export id its name ends in, never by the rest. `get_export`
+copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
+whole. A copy that outlasts its call goes on: that call, and any call during the copy,
+answers the status `writing`, and a later call answers the file. Start-up removes each
+`.part` file.
+
+An export the server has not written out is kept only until the server restarts, as an
+export nobody downloaded is: `get_export` is then refused, and the client exports again.
+
 ### Size limits
 
 An HTTP upload keeps `http_server.max_import_bytes`, 1 GiB by default, as the network file
@@ -273,8 +324,9 @@ left is never read under.
   client: the exact tool list and which tools are read-only, `list_projects`,
   `get_network`, a network built through the tools that the API reads and solves, an
   import from the import folder at version 1, a refusal of a path outside it, a batch of
-  edits as one version, and a stale `expected_version_id` refused after an edit in the
-  UI.
+  edits as one version, a stale `expected_version_id` refused after an edit in the
+  UI, a solve followed to its end, its results read as a summary and in pages, and an
+  export written into the export folder.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
@@ -285,7 +337,9 @@ left is never read under.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
-  and summary tools and the Advanced fields instructions.
+  and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
+  `test_read_results.py` and `test_export_results.py` cover the run, result and export
+  tools.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
@@ -296,8 +350,14 @@ left is never read under.
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
 - Framework resources and prompts.
-- Paged reads of a solve's results.
-- A read of a window of a series' values, and an export of series to a file in the
+- A measurement, in a real client, of how many tokens a full page of each exact read
+  costs. The two caps are estimates until then.
+- The complete definitions of the custom constraints at a pinned version, which a safe
+  partial edit needs because `update_constraints` replaces the whole list.
+- A read of the snapshot weightings of a version with no results.
+- A cancel of an export, and a file name of the user's own for it.
+- Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
+- A read of a window of an input series' values, and an export of series to a file in the
   import folder, which a client then reads with its own tools. A write of series from a
   CSV in the import folder, so a long series costs no tokens to write either.
 - A copy of a curve between components.

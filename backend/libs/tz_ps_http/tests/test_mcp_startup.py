@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 from tz_ps_http.app import build_app
 from tz_ps_http.mcp import config as mcp_settings
 
@@ -41,3 +42,12 @@ def test_mcp_enabled_on_a_host_that_is_not_loopback_is_logged_at_start_up(
 
     # Assert
     assert (f"{host} is not a loopback host" in caplog.text) is warns
+
+
+def test_a_response_cap_that_is_not_positive_is_refused() -> None:
+    # Act
+    with pytest.raises(ValidationError) as refused:
+        mcp_settings.McpConfig(max_response_bytes=0)
+
+    # Assert
+    assert "max_response_bytes" in str(refused.value)
