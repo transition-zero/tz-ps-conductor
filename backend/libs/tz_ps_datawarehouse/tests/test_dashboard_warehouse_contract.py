@@ -50,7 +50,12 @@ def _add_network(networks: NetworkWarehouse, key: NetworkKey) -> None:
 def _build_dashboard(dashboard_id: str, name: str, note: str = "") -> Dashboard:
     card = TextCard(id="note", kind="text", cols=6, rows=2, heading="Heading", note=note)
     return Dashboard(
-        id=dashboard_id, name=name, is_default=False, revision=f"sent-{dashboard_id}", cards=(card,)
+        id=dashboard_id,
+        name=name,
+        is_default=False,
+        needs_results=False,
+        revision=f"sent-{dashboard_id}",
+        cards=(card,),
     )
 
 
@@ -118,6 +123,24 @@ def test_a_dashboard_reads_back_whole(dashboards: DashboardWarehouse) -> None:
     held = dashboards.find(_KEY)
     assert held is not None
     assert held[1].model_dump(exclude={"revision"}) == _COSTS.model_dump(exclude={"revision"})
+
+
+def test_needs_results_reads_back_from_storage(
+    dashboards: DashboardWarehouse, open_dashboards_again: Callable[[], DashboardWarehouse]
+) -> None:
+    # Arrange
+    results = _build_dashboard("results", "Results").model_copy(update={"needs_results": True})
+
+    # Act
+    dashboards.save(_KEY, lambda held: [*held, results], seed=_SEED)
+
+    # Assert
+    held = open_dashboards_again().find(_KEY)
+    assert held is not None
+    assert [(dashboard.id, dashboard.needs_results) for dashboard in held] == [
+        ("default", False),
+        ("results", True),
+    ]
 
 
 def test_a_save_to_a_network_that_does_not_exist_is_refused_and_stores_nothing(

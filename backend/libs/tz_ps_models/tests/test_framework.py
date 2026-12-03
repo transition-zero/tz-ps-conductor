@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import Card, ComponentModel, NetworkModel
+from tz_ps_models import ComponentModel, DefaultDashboard, NetworkModel
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -17,7 +17,7 @@ from tz_ps_models.component import (
     TypeSection,
     TypeVisibility,
 )
-from tz_ps_models.dashboard import build_run_fact_card
+from tz_ps_models.dashboard import build_default_dashboards, build_run_fact_card
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
@@ -569,16 +569,25 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
 
 
-def test_a_framework_that_declares_no_cards_starts_with_the_two_run_facts() -> None:
+def test_a_framework_that_declares_no_cards_starts_with_an_empty_overview_then_the_run_facts() -> (
+    None
+):
     # Arrange
     framework = MockFramework("stub")
 
     # Act
-    cards = [card.model_dump() for card in framework.default_cards]
+    overview, results = framework.default_dashboards
 
     # Assert
     assert framework.card_presets == ()
-    assert cards == [
+    assert (overview.id, overview.name, overview.needs_results, overview.cards) == (
+        "default",
+        "Overview",
+        False,
+        (),
+    )
+    assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
+    assert [card.model_dump() for card in results.cards] == [
         {
             "id": "objective",
             "kind": "metric",
@@ -602,11 +611,13 @@ def test_a_framework_that_declares_no_cards_starts_with_the_two_run_facts() -> N
 
 class _RelabelledFramework(MockFramework):
     @property
-    def default_cards(self) -> tuple[Card, ...]:
-        return (build_run_fact_card("objective", "Total cost", "objective"),)
+    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
+        return build_default_dashboards(
+            (), (build_run_fact_card("objective", "Total cost", "objective"),)
+        )
 
 
-def test_the_revision_moves_with_the_default_cards() -> None:
+def test_the_revision_moves_with_the_default_dashboards() -> None:
     # Arrange
     plain, relabelled = MockFramework("stub"), _RelabelledFramework("stub")
 

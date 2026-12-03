@@ -2524,8 +2524,17 @@ def test_several_formulas_refuse_what_only_one_formula_takes(
     assert [error["location"] for error in problem["errors"]] == [location]
 
 
-@pytest.mark.parametrize("count", [0, 1, 7], ids=["none", "one", "seven"])
-def test_fewer_than_two_or_more_than_six_formulas_are_refused(
+def test_twenty_four_formulas_answer_twenty_four_columns(inputs: TestClient) -> None:
+    # Act
+    response = _query(inputs, {"expressions": [_EVERY_CAPITAL_COST] * 24, "group_by": ["carrier"]})
+
+    # Assert
+    assert response.status_code == 200, response.text
+    assert len(response.json()["columns"]) == 24
+
+
+@pytest.mark.parametrize("count", [0, 1, 25], ids=["none", "one", "twenty-five"])
+def test_fewer_than_two_or_more_than_twenty_four_formulas_are_refused(
     inputs: TestClient, count: int
 ) -> None:
     # Act
@@ -2585,8 +2594,8 @@ def test_each_of_several_formulas_is_worked_out_under_the_evaluation_lock(
     assert lock.entered == 3
 
 
-@pytest.mark.parametrize("count", [1, 7], ids=["one", "seven"])
-def test_a_query_built_in_python_takes_two_to_six_formulas_too(
+@pytest.mark.parametrize("count", [1, 25], ids=["one", "twenty-five"])
+def test_a_query_built_in_python_takes_two_to_twenty_four_formulas_too(
     inputs: TestClient, count: int
 ) -> None:
     # Arrange

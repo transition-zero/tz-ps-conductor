@@ -38,7 +38,9 @@ from tz_ps_models import (
 from tz_ps_ports import ScheduledJob, ScheduledJobs, UnknownScheduledJobError
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
-_DASHBOARD = Dashboard(id="default", name="Overview", is_default=True, revision="first", cards=())
+_DASHBOARD = Dashboard(
+    id="default", name="Overview", is_default=True, needs_results=False, revision="first", cards=()
+)
 DELETED = NetworkKey(project="acme", name="baseline")
 KEPT = NetworkKey(project="other", name="baseline")
 CRON = "0 0 * * * *"

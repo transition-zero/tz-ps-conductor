@@ -77,6 +77,7 @@ _SEED = (
         id="default",
         name="Overview",
         is_default=True,
+        needs_results=False,
         revision="first",
         cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="Heading", note=""),),
     ),

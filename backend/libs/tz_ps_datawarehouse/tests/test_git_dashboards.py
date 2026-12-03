@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -31,7 +32,15 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
 )
-from tz_ps_models import Dashboard, NetworkKey, NetworkModel, ProjectModel, TextCard
+from tz_ps_models import (
+    Dashboard,
+    Formula,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    TableCard,
+    TextCard,
+)
 
 _KEY = NetworkKey(project="acme", name="baseline")
 _SEED = (
@@ -39,6 +48,7 @@ _SEED = (
         id="default",
         name="Overview",
         is_default=True,
+        needs_results=False,
         revision="first",
         cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="Heading", note=""),),
     ),
@@ -110,6 +120,67 @@ def test_dashboards_that_cannot_be_read_are_a_corrupt_record(tmp_path: Path, sto
     with pytest.raises(CorruptRecordError):
         dashboards.save(_KEY, lambda held: held, seed=_SEED)
     assert build_dashboards_path(record).read_text(encoding="utf-8") == stored
+
+
+def test_a_dashboard_stored_before_needs_results_existed_reads_it_as_false(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=_KEY.project))
+    networks.add(
+        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
+    )
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    path = build_dashboards_path(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
+    document = json.loads(path.read_text(encoding="utf-8"))
+    for stored in document["dashboards"]:
+        del stored["needs_results"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    # Act
+    held = dashboards.find(_KEY)
+
+    # Assert
+    assert held == _SEED
+
+
+def test_a_table_stored_before_row_filter_existed_reads_an_empty_one(tmp_path: Path) -> None:
+    # Arrange
+    networks = GitJsonNetworkWarehouse(tmp_path)
+    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=_KEY.project))
+    networks.add(
+        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
+    )
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    table = TableCard(
+        id="table",
+        kind="table",
+        cols=12,
+        rows=8,
+        title=None,
+        component_type="Generator",
+        group_by="carrier",
+        columns=(Formula(id="f1", name="p_nom", expression="Generator.p_nom", unit=None),),
+        sort=None,
+        total=False,
+        filter=None,
+        row_filter=(),
+    )
+    seed = (_SEED[0].model_copy(update={"cards": (table,)}),)
+    dashboards.save(_KEY, lambda held: held, seed=seed)
+    path = build_dashboards_path(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
+    document = json.loads(path.read_text(encoding="utf-8"))
+    del document["dashboards"][0]["cards"][0]["row_filter"]
+    path.write_text(json.dumps(document), encoding="utf-8")
+
+    # Act
+    held = dashboards.find(_KEY)
+
+    # Assert
+    assert held is not None
+    assert held[0].cards == (table,)
 
 
 def test_a_project_rename_carries_the_dashboards_of_a_network_whose_mirror_record_is_gone(

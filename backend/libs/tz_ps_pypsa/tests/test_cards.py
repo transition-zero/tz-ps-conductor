@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from tz_ps_models import ChartCardContent, MetricCard
+from tz_ps_models import CardPreset, ChartCardContent, MetricCard
 from tz_ps_pypsa import PyPSAFramework
 
 _EMISSIONS = (
@@ -352,14 +352,35 @@ def test_a_preset_over_time_is_full_width_and_any_other_half() -> None:
     assert (sizes, other_sizes) == ({(12, 9)}, {(6, 7)})
 
 
-def test_the_default_dashboard_opens_with_four_metrics_then_every_preset() -> None:
-    # Arrange
-    framework = PyPSAFramework()
+def _list_presets(*, result: bool) -> list[CardPreset]:
+    return [
+        preset
+        for preset in PyPSAFramework().card_presets
+        if isinstance(preset.card, ChartCardContent) and preset.card.result is result
+    ]
 
+
+def test_the_overview_holds_every_preset_that_reads_inputs_alone() -> None:
     # Act
-    cards = framework.default_cards
+    overview = PyPSAFramework().default_dashboards[0]
 
     # Assert
+    assert (overview.id, overview.name, overview.needs_results) == ("default", "Overview", False)
+    assert [card.id for card in overview.cards] == [
+        preset.id for preset in _list_presets(result=False)
+    ]
+    assert [card.model_dump(exclude={"id"}) for card in overview.cards] == [
+        preset.card.model_dump() for preset in _list_presets(result=False)
+    ]
+
+
+def test_results_opens_with_four_metrics_then_every_preset_that_needs_a_solve() -> None:
+    # Act
+    results = PyPSAFramework().default_dashboards[1]
+
+    # Assert
+    assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
+    cards = results.cards
     metrics = cards[:4]
     assert all(isinstance(card, MetricCard) for card in metrics)
     assert [(card.id, card.cols, card.rows) for card in metrics] == [
@@ -368,9 +389,9 @@ def test_the_default_dashboard_opens_with_four_metrics_then_every_preset() -> No
         ("total-curtailment", 3, 2),
         ("peak-line-loading", 3, 2),
     ]
-    assert [card.id for card in cards[4:]] == [preset.id for preset in framework.card_presets]
+    assert [card.id for card in cards[4:]] == [preset.id for preset in _list_presets(result=True)]
     assert [card.model_dump(exclude={"id"}) for card in cards[4:]] == [
-        preset.card.model_dump() for preset in framework.card_presets
+        preset.card.model_dump() for preset in _list_presets(result=True)
     ]
 
 
@@ -378,7 +399,7 @@ def test_the_default_metrics_read_the_objective_fact_and_the_run_summary_formula
     # Act
     sources = [
         card.source.model_dump()
-        for card in PyPSAFramework().default_cards[:4]
+        for card in PyPSAFramework().default_dashboards[1].cards[:4]
         if isinstance(card, MetricCard)
     ]
 

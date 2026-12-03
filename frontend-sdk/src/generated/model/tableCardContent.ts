@@ -55,11 +55,12 @@
 import type { Formula } from './formula.ts';
 import type { TableCardContentCols } from './tableCardContentCols.ts';
 import type { TableCardContentKind } from './tableCardContentKind.ts';
+import type { TableRowCondition } from './tableRowCondition.ts';
 import type { TableSort } from './tableSort.ts';
 import type { ValueFilter } from './valueFilter.ts';
 
 /**
- * A table of up to six formulas side by side over one grouping. As `TableCard`, without an `id`.
+ * A table of up to 24 formulas side by side over one grouping. As `TableCard`, without an `id`.
  */
 export interface TableCardContent {
   /** Always `table`, for a table card. */
@@ -85,7 +86,7 @@ export interface TableCardContent {
   /**
      * The formula of each column, in order, read in one `values:query`.
      * @minItems 1
-     * @maxItems 6
+     * @maxItems 24
      */
   columns: Formula[];
   /** What the rows are ordered by, a column or their names, or null for the order they are answered in. */
@@ -94,4 +95,6 @@ export interface TableCardContent {
   total: boolean;
   /** The card's own filter, as `values:query` takes it, or null for none. */
   filter: ValueFilter | null;
+  /** Conditions on the table's value columns, which the client applies to the values once they are worked out, keeping a row that meets every one. The server checks their shape alone and never applies them. Left out, empty. */
+  row_filter?: TableRowCondition[];
 }
