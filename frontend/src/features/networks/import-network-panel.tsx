@@ -772,7 +772,7 @@ function ImportProgress({
 	return (
 		<div className="grid grid-cols-1 gap-4">
 			<DialogHeader>
-				<DialogTitle>
+				<DialogTitle className="wrap-anywhere">
 					{status === "failed"
 						? t`Could not import ${name}`
 						: status === "cancelled"
