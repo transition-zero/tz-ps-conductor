@@ -572,7 +572,7 @@ export function ImportNetworkPanel({
 				event.preventDefault();
 				if (ready && !isSubmitting) void form.handleSubmit();
 			}}
-			className="grid gap-4"
+			className="grid grid-cols-1 gap-4"
 		>
 			{file ? (
 				<div className="rounded-lg border bg-background px-3.5 py-3">
@@ -770,7 +770,7 @@ function ImportProgress({
 		"mt-3 rounded-sm border border-destructive/40 bg-destructive/10 px-3 py-2 text-destructive";
 
 	return (
-		<div className="grid gap-4">
+		<div className="grid grid-cols-1 gap-4">
 			<DialogHeader>
 				<DialogTitle>
 					{status === "failed"
