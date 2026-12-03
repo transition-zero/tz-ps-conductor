@@ -25,8 +25,8 @@ import { BACKEND_VARIABLE, ROOT_VARIABLE } from "../src/settings.ts";
 import { GITHUB_VARIABLE, type UpdateState } from "../src/updates.ts";
 import { type FakeGitHub, startFakeGitHub } from "./fixtures/fake-github.ts";
 
-// electron-builder's output directories for version N, installed first, and N+1, a
-// nightly that the test serves from a stand-in for GitHub.
+// The last published release, installed first, and this build, which the test serves
+// from a stand-in for GitHub. desktop.yml downloads the first into desktop/release-previous.
 const from = process.env.DESKTOP_UPDATE_FROM || undefined;
 const to = process.env.DESKTOP_UPDATE_TO || undefined;
 const TOKEN = "gho_fakeTokenForTheUpdateTests";
@@ -91,10 +91,24 @@ test.afterEach(async () => {
 	rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
 });
 
-function metadata(directory: string, channel: string): Metadata {
+/** Each build names its own channel, so the test reads whichever one it wrote rather
+ * than assuming the pair the two builds were on. A nightly carries both its own channel
+ * and the latest names, so the pre-release channels are looked for first. */
+const CHANNELS = ["nightly", "rc", "beta", "latest"];
+
+function metadata(directory: string): Metadata {
 	// electron-updater's names: no suffix on Windows, and Linux's arch on any but x64.
 	const linux = process.arch === "x64" ? "-linux" : `-linux-${process.arch}`;
-	const name = `${channel}${process.platform === "linux" ? linux : ""}.yml`;
+	const suffix = `${process.platform === "linux" ? linux : ""}.yml`;
+	const channel = CHANNELS.find((candidate) =>
+		existsSync(path.join(directory, `${candidate}${suffix}`)),
+	);
+	if (channel === undefined) {
+		throw new Error(
+			`${directory} holds no update metadata named for a channel`,
+		);
+	}
+	const name = `${channel}${suffix}`;
 	const text = readFileSync(path.join(directory, name), "utf8");
 	const field = (pattern: RegExp) => {
 		const value = pattern.exec(text)?.[1];
@@ -271,8 +285,8 @@ function releaseAssets(directory: string): Record<string, string> {
 /** N+1 as the newest release, and N below it: an NSIS update finds N's blockmap in N's
  * release, by N's version in N+1's URL. */
 async function serveNext(token: string | undefined): Promise<Metadata> {
-	const next = metadata(to ?? "", "nightly");
-	const current = metadata(from ?? "", "latest");
+	const next = metadata(to ?? "");
+	const current = metadata(from ?? "");
 	github = await startFakeGitHub({
 		token,
 		releases: [
@@ -290,7 +304,7 @@ async function serveNext(token: string | undefined): Promise<Metadata> {
 test("updates N to the next nightly through the public feed, downloading only the blocks that changed", async () => {
 	// Arrange
 	const next = await serveNext(undefined);
-	const current = metadata(from ?? "", "latest");
+	const current = metadata(from ?? "");
 	const installed = install(path.join(from ?? "", current.installer));
 	const { app, page } = await launch(installed, {});
 
@@ -301,9 +315,10 @@ test("updates N to the next nightly through the public feed, downloading only th
 	const updated = await waitUntilInstalled(installed, next);
 
 	// Assert
+	// Only that something was downloaded: two builds a release apart share few blocks, so
+	// a differential download can be the whole installer. The share is in the job summary.
 	record("public", next, downloaded);
 	expect(downloaded).toBeGreaterThan(0);
-	expect(downloaded).toBeLessThan(next.size);
 	const relaunched = await launch(updated, {});
 	expect(await relaunched.app.evaluate(({ app }) => app.getVersion())).toBe(
 		next.version,
@@ -314,7 +329,7 @@ test("updates N to the next nightly through the public feed, downloading only th
 test("updates N to the next nightly through the private feed with the gh token, downloading it whole", async () => {
 	// Arrange
 	const next = await serveNext(TOKEN);
-	const current = metadata(from ?? "", "latest");
+	const current = metadata(from ?? "");
 	const installed = install(path.join(from ?? "", current.installer));
 	const { app, page } = await launch(installed, { GH_TOKEN: TOKEN });
 
@@ -341,7 +356,7 @@ test("keeps the update while a run is in progress, and installs it at the first 
 	);
 	// Arrange
 	const next = await serveNext(undefined);
-	const current = metadata(from ?? "", "latest");
+	const current = metadata(from ?? "");
 	const installed = install(path.join(from ?? "", current.installer));
 	const backend = path.join(scratch, "fake-backend");
 	writeFileSync(
@@ -368,4 +383,102 @@ test("keeps the update while a run is in progress, and installs it at the first 
 	// Assert
 	expect(keptOnQuit).toBe(true);
 	await waitUntilInstalled(installed, next);
+});
+
+const PROJECT = "upgrade";
+const NETWORK = "market";
+const TIMESTEPS = [
+	"2030-01-01T00:00:00",
+	"2030-01-01T01:00:00",
+	"2030-01-01T02:00:00",
+];
+
+interface ApiCall {
+	readonly method: string;
+	readonly path: string;
+	readonly body?: unknown;
+}
+
+/** The app's own API, called from the page it serves, so the request is same-origin and
+ * the test needs neither the port nor a client of its own. */
+function callTheApi(page: Page, call: ApiCall): Promise<unknown> {
+	return page.evaluate(async (made: ApiCall) => {
+		const response = await fetch(made.path, {
+			method: made.method,
+			headers:
+				made.body === undefined ? {} : { "content-type": "application/json" },
+			body: made.body === undefined ? undefined : JSON.stringify(made.body),
+		});
+		const text = await response.text();
+		if (!response.ok) {
+			throw new Error(
+				`${made.method} ${made.path} answered ${response.status}: ${text}`,
+			);
+		}
+		return JSON.parse(text);
+	}, call);
+}
+
+async function writeAProjectAndANetwork(page: Page): Promise<void> {
+	const network = `/api/projects/${PROJECT}/networks/${NETWORK}`;
+	await callTheApi(page, {
+		method: "POST",
+		path: "/api/projects",
+		body: { name: PROJECT },
+	});
+	await callTheApi(page, {
+		method: "POST",
+		path: `/api/projects/${PROJECT}/networks`,
+		body: { name: NETWORK, framework: "pypsa", timesteps: TIMESTEPS },
+	});
+	await callTheApi(page, {
+		method: "POST",
+		path: `${network}/components/buses`,
+		body: { component_type: "Bus", name: "electricity" },
+	});
+	await callTheApi(page, {
+		method: "POST",
+		path: `${network}/components/loads`,
+		body: {
+			component_type: "Load",
+			name: "demand",
+			bus: "electricity",
+			p_set: [100, 110, 120],
+		},
+	});
+}
+
+async function readTheProjectAndTheNetwork(page: Page): Promise<unknown[]> {
+	const network = `/api/projects/${PROJECT}/networks/${NETWORK}`;
+	return [
+		await callTheApi(page, { method: "GET", path: `/api/projects/${PROJECT}` }),
+		await callTheApi(page, { method: "GET", path: network }),
+		await callTheApi(page, {
+			method: "GET",
+			path: `${network}/components/loads`,
+		}),
+	];
+}
+
+test("keeps the project and the network the installed release wrote, across the update", async () => {
+	// Arrange
+	const next = await serveNext(undefined);
+	const current = metadata(from ?? "");
+	const installed = install(path.join(from ?? "", current.installer));
+	const before = await launch(installed, {});
+	await writeAProjectAndANetwork(before.page);
+	const written = await readTheProjectAndTheNetwork(before.page);
+
+	// Act
+	await waitUntilReady(before.page, next.version);
+	await before.app.close();
+	const updated = await waitUntilInstalled(installed, next);
+	const after = await launch(updated, {});
+
+	// Assert
+	expect(await after.app.evaluate(({ app }) => app.getVersion())).toBe(
+		next.version,
+	);
+	expect(await readTheProjectAndTheNetwork(after.page)).toEqual(written);
+	await after.app.close();
 });

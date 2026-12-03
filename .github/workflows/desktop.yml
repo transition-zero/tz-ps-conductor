@@ -6,7 +6,10 @@ name: Desktop
 # this workflow and attach those artifacts to the release they create.
 # A push or a signing call builds the macOS app on the self-hosted Mac, whose runner group
 # admits only workflows running from main; a PR from this repository or an unsigned call
-# builds it on GitHub's macOS runner instead. Only sign-mac and sign-windows name the
+# builds it on GitHub's macOS runner instead.
+# The update test installs the last published release and updates it to this build, so
+# every run that packages a nightly waits for it, the nightly release included
+# (owner, 2026-11-16). Only sign-mac and sign-windows name the
 # release environment, which holds the signing secrets. A PR reaches this through
 # ci.yml, whose `tests` is the required check. A fork PR runs fork-checks in place of
 # package: until TZ-HiGHS is public, its payload needs TZ_HIGHS_TOKEN, which GitHub
@@ -121,7 +124,7 @@ jobs:
       && (github.event_name != 'pull_request'
       || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: ${{ matrix.os == 'macos-self-hosted' && fromJSON('["self-hosted", "macOS", "ARM64"]') || matrix.os }}
-    # A Windows leg runs two update tests of about 19 min each after a 20 min build.
+    # A Windows leg runs three update tests of about 19 min each after a 20 min build.
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -139,11 +142,64 @@ jobs:
       APP: ${{ matrix.os == 'windows-latest' && 'release/win-unpacked/Conductor.exe' || matrix.os == 'ubuntu-22.04' && 'release/linux-unpacked/tz-ps-composer-desktop' || 'release/mac-arm64/Conductor.app/Contents/MacOS/Conductor' }}
       # Electron needs a display, and the Linux runner has none.
       DISPLAY_WRAPPER: ${{ matrix.os == 'ubuntu-22.04' && 'xvfb-run -a' || '' }}
-      # Empty on a push or pull_request run, which builds 0.0.0 with a 0.0.0+dev wheel.
+      # Empty on a push or pull_request run; the step below then stamps the published
+      # release's version with the patch raised, so the update test has somewhere to go.
+      # The wheel stays 0.0.0+dev on such a run.
       APP_VERSION: ${{ inputs.version }}
       WHEEL_VERSION: ${{ inputs.wheel_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # N-1 for the update test: the newest published release that carries an installer
+      # and its latest*.yml for this OS, which is the newest nightly, because a release
+      # candidate publishes its own channel's names alone. Before the build, because the
+      # build under test must carry a higher version than that release: electron-updater
+      # refuses a downgrade, and a pull request run would otherwise stamp 0.0.0. The
+      # stamp is that release's version with the patch raised, never package.json's.
+      # The test runs only where the build under test is a nightly: an installed nightly
+      # takes a nightly or a stable build, and refuses a release candidate.
+      - name: Download the last published release, for the update test
+        id: previous
+        if: runner.os != 'macOS'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if [[ $RUNNER_OS == Windows ]]; then
+            metadata=latest.yml
+            suffix=-win-x64.exe
+          else
+            metadata=latest-linux.yml
+            suffix=-linux-x86_64.AppImage
+          fi
+          tag=$(gh api --method GET "repos/$GH_REPO/releases" -f per_page=30 --jq "
+            map(select(.draft | not)
+              | select(any(.assets[]; .name == \"$metadata\"))
+              | select(any(.assets[]; .name | endswith(\"$suffix\"))))
+            | .[0].tag_name // empty")
+          skip() {
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Update test skipped::$1"
+            echo "$1" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          if [[ -z $tag ]]; then
+            skip "No published release of $GH_REPO carries $metadata and an installer for $RUNNER_OS."
+          fi
+          gh release download "$tag" --dir release-previous --clobber \
+            --pattern "$metadata" --pattern "*$suffix" --pattern "*$suffix.blockmap"
+          previous=$(sed -n 's/^version: //p' "release-previous/$metadata" | head -1)
+          version=$APP_VERSION
+          if [[ -z $version ]]; then
+            IFS=. read -r major minor patch <<<"${previous%%-*}"
+            version="$major.$minor.$((patch + 1))-nightly.$(date -u +%Y%m%d)"
+            echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+          fi
+          if [[ $version != *-nightly.* ]]; then
+            skip "$version is not on the nightly channel, which an installed $previous would refuse."
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+          echo "Updating $previous to $version." >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build, test and package the app
         uses: ./.github/actions/desktop-build
@@ -197,28 +253,17 @@ jobs:
           DESKTOP_APP_EXECUTABLE: ${{ github.workspace }}/desktop/${{ env.APP }}
         run: $DISPLAY_WRAPPER pnpm exec playwright test --project app
 
-      # N+1 for the update test: this build again as the next patch's nightly, so the test
-      # takes the nightly path through both of electron-updater's GitHub providers. Only
-      # on a push or pull_request run, which builds 0.0.0; a release's own build is not
-      # held up by it.
-      - name: Build the next version, for the update test
-        if: runner.os != 'macOS' && env.APP_VERSION == ''
-        run: |
-          next=$(node -p 'const [major, minor, patch] = require("./package.json").version.split(".").map(Number); `${major}.${minor}.${patch + 1}-nightly.20261020`')
-          pnpm exec electron-builder --publish never -c.extraMetadata.version="$next" -c.directories.output=release-next
-          bash scripts/latest-metadata.sh release-next nightly
-
       # An AppImage mounts itself with FUSE 2, which the runner image leaves out.
       - name: Install FUSE 2
-        if: runner.os == 'Linux' && env.APP_VERSION == ''
+        if: runner.os == 'Linux' && steps.previous.outputs.found == 'true'
         working-directory: .
         run: sudo apt-get update && sudo apt-get install --yes libfuse2
 
-      - name: Update the installed app to the next version from a local feed
-        if: runner.os != 'macOS' && env.APP_VERSION == ''
+      - name: Update the last published release to this build from a local feed
+        if: steps.previous.outputs.found == 'true'
         env:
-          DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release
-          DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release-next
+          DESKTOP_UPDATE_FROM: ${{ github.workspace }}/desktop/release-previous
+          DESKTOP_UPDATE_TO: ${{ github.workspace }}/desktop/release
         run: |
           {
             echo "### ${RUNNER_OS} update downloads"
