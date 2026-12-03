@@ -550,15 +550,11 @@ def build_partition_files(
     by_pair: dict[tuple[str, str], list[str]] = {}
     for relative in relatives:
         by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
+    names_by_pair: dict[tuple[str, str], list[str]] = {}
+    for identity in wanted:
+        names_by_pair.setdefault(build_partition_pair(identity), []).append(identity.component_name)
     return {
-        pair: _build_partition_files_of(
-            files,
-            [
-                identity.component_name
-                for identity in wanted
-                if build_partition_pair(identity) == pair
-            ],
-        )
+        pair: _build_partition_files_of(files, names_by_pair.get(pair, []))
         for pair, files in by_pair.items()
     }
 

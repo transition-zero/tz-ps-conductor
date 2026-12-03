@@ -135,7 +135,11 @@ hold as many rows with a value as the length the document gives, from index 0 to
 length less one. If they do not, that partition's read goes to every file of the
 partition. The check reads the name, index and value columns of the narrowed files. It
 counts rows, not distinct indexes, because a distinct count runs out of memory at a limit
-that the read itself fits in.
+that the read itself fits in. The check does not open the other groups' files, so it does
+not find a second copy of a series in another group's file, which no writer makes.
+
+When a formula wants most groups of a partition, the check and the read each open those
+files, so the read can cost almost two passes of the partition.
 
 The git backend narrows by file name before it extracts a version's files from a commit.
 It extracts the rest of a partition only when that check fails. It extracts no file
