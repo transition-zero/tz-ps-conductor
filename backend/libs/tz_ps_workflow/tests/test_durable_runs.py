@@ -717,7 +717,7 @@ def test_a_run_whose_first_read_fails_ends_in_this_process_with_the_error_of_the
         ended.result()
 
 
-def test_a_clean_stop_leaves_no_beat_so_the_next_process_takes_its_runs_at_once() -> None:
+def test_a_clean_stop_leaves_no_beat() -> None:
     """Decision 5 of #1439: a deploy does not hold a run for the take-over limit."""
     # Arrange
     get_runner()
@@ -731,6 +731,29 @@ def test_a_clean_stop_leaves_no_beat_so_the_next_process_takes_its_runs_at_once(
     assert heartbeats.list_live_executor_ids(since=0.0) == []
 
 
+def test_a_run_of_a_cleanly_stopped_process_continues_at_once_on_the_default_limit(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """No short limit here: the run continues because the stop left no beat. With the beat
+    the next runtime would read the run as held, and wait the 300 seconds of the default."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", counted.wait_for_release, Var("start"), path=Var("path"))
+    run = workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls))
+    _wait_until(Path(f"{calls}.started").exists)
+    stop_runner()
+    Path(f"{calls}.released").touch()
+
+    # Act
+    get_runner()
+
+    # Assert
+    finished = get_finished_run(run)
+    assert finished.get_status().status is WorkflowRunStatus.SUCCEEDED
+    assert list_step_keys_and_statuses(finished) == [("wait", StepStatus.SUCCEEDED)]
+
+
 def test_a_stop_that_cannot_remove_its_beat_still_stops(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -738,8 +761,10 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     # Arrange
     get_runner()
     heartbeats = get_persistence().heartbeat_store
+    refused: list[str] = []
 
     def refuse(executor_id: str) -> None:
+        refused.append(executor_id)
         raise RuntimeError("database is locked")
 
     monkeypatch.setattr(heartbeats, "discard_beat", refuse)
@@ -748,4 +773,5 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     stop_runner()
 
     # Assert
+    assert refused != []
     assert heartbeats.list_live_executor_ids(since=0.0) != []

@@ -281,11 +281,8 @@ def stop_durable_runtime() -> None:
 
 
 def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:
-    """A clean stop leaves no beat, so the next process takes this one's runs in its first
-    cycle rather than after the take-over limit (decision 5 of #1439). It runs after
-    ``_stop_take_over``, which sets the loop's stop event, so no later cycle writes the beat
-    again. A crash leaves the beat, and waits it out as before. A failure to remove it costs
-    the next process that limit, and no more, so it is logged and not raised."""
+    """Runs after ``_stop_take_over``, or a cycle writes the beat again. A failure costs the
+    next process the take-over limit and no more, so it is logged."""
     try:
         runtime.heartbeats.discard_beat(executor_id)
     except Exception:
