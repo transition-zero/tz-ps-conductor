@@ -52,6 +52,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/ui/tabs";
 // A table reads at most this many formulas in its one request.
 const MOST_COLUMNS = 6;
 const FORMULA = "ƒ";
+// The Sort by choice for the rows' names, beside the formula columns' indices.
+const ROWS = "rows";
 
 export interface TableSettingsProps {
 	card: TableCard;
@@ -246,18 +248,38 @@ export function TableSettings({
 							id={`${id}-sort`}
 							icon={<ArrowDownUp />}
 							label={t`Sort by`}
-							value={String(card.sort?.column ?? "")}
-							items={card.columns.map((formula, index) => ({
-								value: String(index),
-								label: nameOf(i18n, formula),
-							}))}
+							value={
+								card.sort?.column === null
+									? ROWS
+									: String(card.sort?.column ?? "")
+							}
+							items={[
+								{
+									value: ROWS,
+									label:
+										groupings.find(({ key }) => key === card.group_by)?.label ??
+										card.group_by,
+								},
+								...card.columns.map((formula, index) => ({
+									value: String(index),
+									label: nameOf(i18n, formula),
+								})),
+							]}
 							onChange={(next) =>
 								onChange({
 									...card,
-									sort: {
-										column: Number(next),
-										descending: card.sort?.descending ?? true,
-									},
+									// Names read A to Z and a formula largest first, unless the sort
+									// moves from one formula to another.
+									sort:
+										next === ROWS
+											? { column: null, descending: false }
+											: {
+													column: Number(next),
+													descending:
+														card.sort?.column != null
+															? card.sort.descending
+															: true,
+												},
 								})
 							}
 						/>
@@ -266,15 +288,22 @@ export function TableSettings({
 							icon={null}
 							label={t`Order`}
 							value={card.sort?.descending === false ? "asc" : "desc"}
-							items={[
-								{ value: "desc", label: t`Largest first` },
-								{ value: "asc", label: t`Smallest first` },
-							]}
+							items={
+								card.sort?.column === null
+									? [
+											{ value: "asc", label: t`A to Z` },
+											{ value: "desc", label: t`Z to A` },
+										]
+									: [
+											{ value: "desc", label: t`Largest first` },
+											{ value: "asc", label: t`Smallest first` },
+										]
+							}
 							onChange={(next) =>
 								onChange({
 									...card,
 									sort: {
-										column: card.sort?.column ?? 0,
+										column: card.sort ? card.sort.column : null,
 										descending: next === "desc",
 									},
 								})

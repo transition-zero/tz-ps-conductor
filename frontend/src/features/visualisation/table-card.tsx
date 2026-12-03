@@ -50,6 +50,8 @@ const TOTAL = "\u0000total";
 interface TableRow {
 	id: string;
 	label: string;
+	/** Whether the row stands for components with no value for the rows' key. */
+	empty?: boolean;
 	colour?: string;
 	values: (number | null)[];
 }
@@ -68,6 +70,21 @@ function ordered(
 	const apart = rank(rowA, a) - rank(rowB, b);
 	if (apart !== 0) return descending ? -apart : apart;
 	return (a ?? 0) - (b ?? 0);
+}
+
+// Names in natural order (DE0 2 before DE0 10); the empty group, then the total, last.
+function named(
+	rowA: TableRow | undefined,
+	rowB: TableRow | undefined,
+	descending: boolean,
+) {
+	const rank = (row: TableRow | undefined) =>
+		row?.id === TOTAL ? 2 : row?.empty ? 1 : 0;
+	const apart = rank(rowA) - rank(rowB);
+	if (apart !== 0) return descending ? -apart : apart;
+	return (rowA?.label ?? "").localeCompare(rowB?.label ?? "", undefined, {
+		numeric: true,
+	});
 }
 
 export interface TableCardProps {
@@ -150,6 +167,7 @@ export function TableCard({
 		const made = key.values.map((value, at) => ({
 			id: `${value}`,
 			label: labels[at] ?? "",
+			empty: value === null,
 			colour:
 				key.by === "carrier" && value !== null
 					? carriers.get(value)?.colour
@@ -159,16 +177,19 @@ export function TableCard({
 		const sort = card.sort;
 		if (!sort) return made;
 		const sign = sort.descending ? -1 : 1;
+		const column = sort.column;
 		return made.sort(
 			(a, b) =>
 				sign *
-				ordered(
-					a.values[sort.column] ?? null,
-					b.values[sort.column] ?? null,
-					a,
-					b,
-					sort.descending,
-				),
+				(column === null
+					? named(a, b, sort.descending)
+					: ordered(
+							a.values[column] ?? null,
+							b.values[column] ?? null,
+							a,
+							b,
+							sort.descending,
+						)),
 		);
 	}, [answer, card.columns, card.sort, carriers, i18n]);
 	const totalLabel = t`Total`;
@@ -196,7 +217,9 @@ export function TableCard({
 				colId: "group",
 				headerName: rowsName,
 				pinned: "left",
-				sortable: false,
+				sortingOrder: ["asc", "desc"],
+				comparator: (_a, _b, rowA, rowB, descending) =>
+					named(rowA.data, rowB.data, descending),
 				valueGetter: ({ data }) => data?.label,
 				cellRenderer: ({ data }: { data?: TableRow }) => (
 					<span className="flex min-w-0 items-center gap-1.5">
@@ -325,20 +348,23 @@ export function TableCard({
 				uncounted={({ id }) => id === TOTAL}
 				sort={
 					card.sort && {
-						colId: `value-${card.sort.column}`,
+						colId:
+							card.sort.column === null ? "group" : `value-${card.sort.column}`,
 						direction: card.sort.descending ? "desc" : "asc",
 					}
 				}
-				onSortChange={(sort) => {
-					const column = sort ? Number(sort.colId.replace("value-", "")) : -1;
+				onSortChange={(sort) =>
 					onChange({
 						...card,
-						sort:
-							column >= 0
-								? { column, descending: sort?.direction === "desc" }
-								: null,
-					});
-				}}
+						sort: sort && {
+							column:
+								sort.colId === "group"
+									? null
+									: Number(sort.colId.replace("value-", "")),
+							descending: sort.direction === "desc",
+						},
+					})
+				}
 			/>
 		);
 	return (

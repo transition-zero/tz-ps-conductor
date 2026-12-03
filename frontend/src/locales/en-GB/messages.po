@@ -2195,6 +2195,10 @@ msgstr "A tab opened before an update holds them."
 msgid "a timed table of several columns opens Import a sheet"
 msgstr "a timed table of several columns opens Import a sheet"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "A to Z"
+msgstr "A to Z"
+
 #: src/features/expressions/reading.ts
 msgid "A variable."
 msgstr "A variable."
@@ -9878,6 +9882,10 @@ msgstr "Your series edits are on {seriesWere}."
 #: src/components/data-grid/locale-text.ts
 msgid "yyyy-mm-dd"
 msgstr "yyyy-mm-dd"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Z to A"
+msgstr "Z to A"
 
 #: src/features/map/map-menu.tsx
 msgid "Zoom here"

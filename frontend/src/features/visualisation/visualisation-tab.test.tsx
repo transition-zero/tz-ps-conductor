@@ -5134,6 +5134,105 @@ test("clicking a table's column header sorts by it, saves the sort, and a reload
 	).toHaveAttribute("aria-sort", "descending");
 });
 
+// Rows whose names sort differently as text and as numbers, and one with no name.
+function namedRowsAnswer(body: ValueQuery): GroupedValues {
+	return {
+		...tableAnswer(body),
+		keys: [
+			{
+				by: "bus",
+				values: ["DE0 10", "DE0 2", null, "AL0 0"],
+				total: 4,
+				has_other: false,
+			},
+		],
+	};
+}
+
+test.each([
+	[false, ["AL0 0", "DE0 2", "DE0 10", "—"]],
+	[true, ["DE0 10", "DE0 2", "AL0 0", "—"]],
+])(
+	"a table sorted by its rows orders their names naturally, empty last (descending %s)",
+	async (descending, order) => {
+		// Arrange
+		respond = namedRowsAnswer;
+		serve([{ ...TABLE, total: false, sort: { column: null, descending } }]);
+
+		// Act
+		await renderWithRouter({ initialLocation: PAGE });
+
+		// Assert
+		const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+		expect(rowLabels(grid)).toEqual(order);
+		expect(within(grid).getAllByRole("columnheader")[0]).toHaveAttribute(
+			"aria-sort",
+			descending ? "descending" : "ascending",
+		);
+	},
+);
+
+test("clicking a table's rows header sorts by their names, A to Z, and saves it", async () => {
+	// Arrange
+	respond = namedRowsAnswer;
+	serve([{ ...TABLE, total: false }]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Act
+	await userEvent.click(
+		within(
+			within(grid).getAllByRole("columnheader")[0] as HTMLElement,
+		).getByText("carrier"),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(rowLabels(grid)).toEqual(["AL0 0", "DE0 2", "DE0 10", "—"]),
+	);
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		sort: { column: null, descending: false },
+	});
+});
+
+test("Sort by offers the rows first, then the formulas, and the order reads for each", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([{ ...TABLE, sort: { column: null, descending: false } }]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("combobox", { name: /Sort by/ }),
+	);
+	const sortBy = texts(await screen.findAllByRole("option"));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	await userEvent.click(within(panel).getByRole("combobox", { name: /Order/ }));
+	const byRows = texts(await screen.findAllByRole("option"));
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	await pickIn(panel, "Sort by", "marginal_cost");
+	await userEvent.click(within(panel).getByRole("combobox", { name: /Order/ }));
+	const byFormula = texts(await screen.findAllByRole("option"));
+
+	// Assert
+	expect(sortBy).toEqual([
+		"carrier",
+		"p_nom",
+		"marginal_cost",
+		"Cost per efficiency",
+	]);
+	expect(byRows).toEqual(["A to Z", "Z to A"]);
+	expect(byFormula).toEqual(["Largest first", "Smallest first"]);
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		sort: { column: 1, descending: true },
+	});
+});
+
 test("Export on a table offers CSV alone, of exactly the rows and columns shown", async () => {
 	// Arrange
 	respond = tableAnswer;
@@ -5245,7 +5344,7 @@ test("a table holding six columns can take no seventh", async () => {
 	).toBeDisabled();
 });
 
-test("a new table is written on Add once it has a column, sorted by its first formula, largest first", async () => {
+test("a new table is written on Add once it has a column, sorted by its rows, A to Z", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([presetCard("installed-capacity")]);
@@ -5274,7 +5373,7 @@ test("a new table is written on Add once it has a column, sorted by its first fo
 		component_type: "Generator",
 		group_by: "carrier",
 		columns: [expect.objectContaining({ expression: "Generator.p_nom" })],
-		sort: { column: 0, descending: true },
+		sort: { column: null, descending: false },
 	});
 });
 

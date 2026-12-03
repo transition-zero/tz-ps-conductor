@@ -372,13 +372,15 @@ export function tableQuery(
 
 /**
  * A table's columns with one taken out or moved, its sort following the formula it
- * sorted by; a table whose sorted column goes sorts by its first, largest first.
+ * sorted by; a new table, and one whose sorted column goes, sorts by its rows, A to Z.
  */
 export function withColumns(
 	card: TableCard,
 	columns: TableCard["columns"],
 ): TableCard {
-	const sorted = card.sort && card.columns[card.sort.column];
+	const byRows = card.sort !== null && card.sort.column === null;
+	const sorted =
+		card.sort?.column != null ? card.columns[card.sort.column] : undefined;
 	const at = sorted ? columns.indexOf(sorted) : -1;
 	return {
 		...card,
@@ -386,9 +388,11 @@ export function withColumns(
 		sort:
 			columns.length === 0
 				? null
-				: at >= 0 && card.sort
-					? { ...card.sort, column: at }
-					: { column: 0, descending: true },
+				: byRows
+					? card.sort
+					: at >= 0 && card.sort
+						? { ...card.sort, column: at }
+						: { column: null, descending: false },
 	};
 }
 
