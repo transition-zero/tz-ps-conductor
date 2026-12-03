@@ -336,7 +336,7 @@ function WelcomeStep({
 	];
 	return (
 		<>
-			<div className="flex items-start justify-between gap-4">
+			<div className="flex items-center gap-8">
 				<img src={conductorIcon} alt="" className="size-12 rounded-xl" />
 				{steps}
 			</div>
