@@ -481,6 +481,14 @@ secrets and admits only `main`. A dry run from `main` signs and notarizes the
 macOS app but publishes nothing. A dry run from another branch builds it unsigned on
 GitHub's macOS runner.
 
+**Release tags.** A ruleset lets only the release app and the `admin` team create, move or
+delete a `v*` tag. The four jobs that write one (`release` and `prune` in `release.yml`,
+`publish` and `prune` in `nightly-release.yml`) name the `release` environment and write as the app, with a short-lived token minted from
+the environment's `RELEASE_APP_CLIENT_ID` variable and `RELEASE_APP_PRIVATE_KEY` secret.
+The app has "Contents: Read and write" alone and is installed on this repository only. Its
+key is never a repository or organisation secret, because a workflow on any branch could
+read one.
+
 The **Nightly release** workflow (`nightly-release.yml`) runs at 03:00 UTC, or by hand.
 It plans tonight's version from the newest release and skips when `main` has not moved
 since the last nightly. It then runs the backend's tests on Linux with every Python the
