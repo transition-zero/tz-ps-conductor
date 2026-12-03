@@ -52,13 +52,13 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { PanelContent } from './panelContent.ts';
+import type { PanelQuery } from './panelQuery.ts';
 
 export interface ViewPreset {
   /** A fixed slug, such as `dispatch`. Unique among the framework's presets. */
   id: string;
   /** English text a client may show, such as `Dispatch over time by carrier`. */
   title: string;
-  /** The panel the preset makes, to which a client adds an `id`. */
-  panel: PanelContent;
+  /** A quantity worth reading about a network of the framework. How to draw it is the client's to decide. */
+  query: PanelQuery;
 }

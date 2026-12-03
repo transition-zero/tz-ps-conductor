@@ -54,16 +54,6 @@
  */
 
 /**
- * The panel's width in twelfths of the view's: a quarter, a third, a half, two thirds, three quarters or the whole.
+ * How a client presents the view. Stored whole and read back unchanged.
  */
-export type MetricPanelContentCols = typeof MetricPanelContentCols[keyof typeof MetricPanelContentCols];
-
-
-export const MetricPanelContentCols = {
-  NUMBER_3: 3,
-  NUMBER_4: 4,
-  NUMBER_6: 6,
-  NUMBER_8: 8,
-  NUMBER_9: 9,
-  NUMBER_12: 12,
-} as const;
+export type ViewWriteDisplay = { [key: string]: unknown };

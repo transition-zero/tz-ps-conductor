@@ -52,22 +52,14 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { Formula } from './formula.ts';
-import type { FormulaSourceAggregate } from './formulaSourceAggregate.ts';
-import type { ValueFilter } from './valueFilter.ts';
 
-export interface FormulaSource {
-  /** Always `formula`, for a number read from a formula. */
-  kind: 'formula';
-  /**
-     * The component type the formula was picked from, or null for one that names none.
-     * @nullable
-     */
-  component_type: string | null;
-  /** The formula, read through `values:query` with no `group_by`. */
-  value: Formula;
-  /** How the formula's components combine, as `values:query` takes it. */
-  aggregate: FormulaSourceAggregate;
-  /** The panel's own filter, as `values:query` takes it, or null for none. */
-  filter: ValueFilter | null;
-}
+/**
+ * As `ValueQuery.over_time`.
+ */
+export type PanelQueryOverTime = typeof PanelQueryOverTime[keyof typeof PanelQueryOverTime] | null;
+
+
+export const PanelQueryOverTime = {
+  sum: 'sum',
+  mean: 'mean',
+} as const;

@@ -53,9 +53,10 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Panel } from './panel.ts';
+import type { ViewWriteDisplay } from './viewWriteDisplay.ts';
 
 /**
- * What a client writes of a view. A panel is checked for its shape alone: a formula that does not parse, a run fact no run lists and a component type the network lacks are all saved as sent.
+ * What a client writes of a view. A panel's `query` is checked for its types alone, so a formula that does not parse is saved as sent; a `display` is not checked at all. The view as stored, in JSON, holds at most 256 KiB, and no text inside it, a key of a `display` included, holds the NUL character.
  */
 export interface ViewWrite {
   /**
@@ -65,11 +66,11 @@ export interface ViewWrite {
      * @pattern \S
      */
   name: string;
+  /** How a client presents the view. Stored whole and read back unchanged. */
+  display: ViewWriteDisplay;
   /**
-     * At most 40 panels, in the order they flow, no two with one `id`.
+     * At most 40 panels, in their order, no two with one `id`.
      * @maxItems 40
      */
   panels: Panel[];
-  /** True when the view shows a solve's results; a client hides it on a version with no solve. Left out, false on a create, and the stored value on a write. */
-  needs_results?: boolean;
 }

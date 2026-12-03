@@ -52,36 +52,8 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { TextPanelCols } from './textPanelCols.ts';
-import type { TextPanelKind } from './textPanelKind.ts';
 
 /**
- * A heading and a short note.
+ * How a client presents the view, such as whether it needs a solve's results. The server stores it whole and never reads it.
  */
-export interface TextPanel {
-  /** Always `text`, for a text panel. */
-  kind: TextPanelKind;
-  /**
-     * Set by the client, and unique among the view's panels.
-     * @minLength 1
-     */
-  id: string;
-  /** The panel's width in twelfths of the view's: a quarter, a third, a half, two thirds, three quarters or the whole. */
-  cols: TextPanelCols;
-  /**
-     * The panel's height in rows of the view's grid.
-     * @minimum 1
-     * @maximum 24
-     */
-  rows: number;
-  /**
-     * A heading of at most 80 characters. May be empty.
-     * @maxLength 80
-     */
-  heading: string;
-  /**
-     * A plain note of at most 280 characters. May be empty.
-     * @maxLength 280
-     */
-  note: string;
-}
+export type ViewDisplay = { [key: string]: unknown };

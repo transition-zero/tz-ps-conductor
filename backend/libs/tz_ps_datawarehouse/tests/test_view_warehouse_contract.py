@@ -17,7 +17,7 @@ from tz_ps_datawarehouse import (
     ViewGuard,
     ViewWarehouse,
 )
-from tz_ps_models import NetworkKey, NetworkModel, ProjectModel, TextPanel, View
+from tz_ps_models import NetworkKey, NetworkModel, Panel, ProjectModel, View
 
 _RACE_SECONDS = 30.0
 """Upper bound on how long a test waits for an overtaking save to end."""
@@ -48,11 +48,11 @@ def _add_network(networks: NetworkWarehouse, key: NetworkKey) -> None:
 
 
 def _build_view(view_id: str, name: str, note: str = "") -> View:
-    panel = TextPanel(id="note", kind="text", cols=6, rows=2, heading="Heading", note=note)
+    panel = Panel(id="note", query=None, display={"kind": "text", "note": note})
     return View(
         id=view_id,
         name=name,
-        needs_results=False,
+        display={},
         revision=f"sent-{view_id}",
         panels=(panel,),
     )
@@ -123,11 +123,12 @@ def test_a_view_reads_back_whole(views: ViewWarehouse) -> None:
     assert held[1].model_dump(exclude={"revision"}) == _COSTS.model_dump(exclude={"revision"})
 
 
-def test_needs_results_reads_back_from_storage(
+def test_a_display_reads_back_from_storage_as_it_was_saved(
     views: ViewWarehouse, open_views_again: Callable[[], ViewWarehouse]
 ) -> None:
     # Arrange
-    results = _build_view("results", "Results").model_copy(update={"needs_results": True})
+    display = {"needs_results": True, "nested": [1, None, {"key": "value"}]}
+    results = _build_view("results", "Results").model_copy(update={"display": display})
 
     # Act
     views.save(_KEY, lambda held: [*held, results], seed=_SEED)
@@ -135,10 +136,7 @@ def test_needs_results_reads_back_from_storage(
     # Assert
     held = open_views_again().find(_KEY)
     assert held is not None
-    assert [(view.id, view.needs_results) for view in held] == [
-        ("default", False),
-        ("results", True),
-    ]
+    assert [(view.id, view.display) for view in held] == [("default", {}), ("results", display)]
 
 
 def test_a_save_to_a_network_that_does_not_exist_is_refused_and_stores_nothing(

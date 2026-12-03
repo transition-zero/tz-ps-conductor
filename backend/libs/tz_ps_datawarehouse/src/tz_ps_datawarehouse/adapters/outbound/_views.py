@@ -37,12 +37,6 @@ def serialize_views(views: Sequence[View]) -> dict[str, Any]:
 
 
 def parse_views(document: Any) -> tuple[View, ...]:
-    """Raises pydantic's ValidationError for a document that holds no list of views.
-    A view stored before ``needs_results`` existed reads it as false."""
+    """Raises pydantic's ValidationError for a document that holds no list of views."""
     held = document.get(_VIEWS_KEY) if isinstance(document, dict) else None
-    if isinstance(held, list):
-        held = [
-            {"needs_results": False, **stored} if isinstance(stored, dict) else stored
-            for stored in held
-        ]
     return _VIEWS.validate_python(held)

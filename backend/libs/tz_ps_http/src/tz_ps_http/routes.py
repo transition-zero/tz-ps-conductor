@@ -124,6 +124,7 @@ from tz_ps_models import (
     WorkflowRunRecord,
     build_run_facts,
     list_incoming_references,
+    query_body,
     validate_storable_text,
 )
 from tz_ps_models.float_array import normalise_metadata_value
@@ -1140,7 +1141,7 @@ def query_network_values(
 
 
 def _build_filter_conditions(
-    sent: Sequence[schemas.FilterCondition],
+    sent: Sequence[query_body.FilterCondition],
 ) -> tuple[FilterCondition, ...]:
     return tuple(
         FilterCondition(held.key, FilterOperator(held.operator), tuple(held.values))
@@ -1346,8 +1347,8 @@ def get_network_view(
     responses=schemas.build_problem_responses(404, 409, 412, 422, 500, 503),
     tags=["views"],
     description=(
-        "Replace the view's name and panels, and `needs_results` when it is sent, saving "
-        "no version of the network. A panel is checked for its shape alone. With `If-Match`, "
+        "Replace the view's name, display and panels, saving no version of the network. A "
+        "panel's query is checked for its types alone. With `If-Match`, "
         "refused unless the view is at that revision; without it, saved over whatever "
         "is held."
     ),
@@ -3786,8 +3787,8 @@ def list_framework_standard_types(
     responses={**schemas.build_problem_responses(404), **_NOT_MODIFIED},
     tags=["registry"],
     description=(
-        "The ready-made panels the framework offers a view of its networks, in the "
-        "order it declares them. Each is a panel without an id."
+        "The quantities the framework offers a view of its networks, each a title and a "
+        "query, in the order it declares them."
     ),
 )
 def list_framework_view_presets(

@@ -52,34 +52,17 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { FormulaSource } from './formulaSource.ts';
-import type { MetricPanelCols } from './metricPanelCols.ts';
-import type { MetricPanelKind } from './metricPanelKind.ts';
-import type { RunFactSource } from './runFactSource.ts';
 
 /**
- * One number, read from a run fact or from a formula.
+ * As `ValueQuery.aggregate`.
  */
-export interface MetricPanel {
-  /** Always `metric`, for a metric panel. */
-  kind: MetricPanelKind;
-  /**
-     * Set by the client, and unique among the view's panels.
-     * @minLength 1
-     */
-  id: string;
-  /** The panel's width in twelfths of the view's: a quarter, a third, a half, two thirds, three quarters or the whole. */
-  cols: MetricPanelCols;
-  /**
-     * The panel's height in rows of the view's grid.
-     * @minimum 1
-     * @maximum 24
-     */
-  rows: number;
-  /** The words shown with the number. */
-  label: string;
-  /** Where the number is read from. `kind` tells the two apart. */
-  source: RunFactSource | FormulaSource;
-  /** Whether the number is shown with its course over time. */
-  trend: boolean;
-}
+export type PanelQueryAggregate = typeof PanelQueryAggregate[keyof typeof PanelQueryAggregate];
+
+
+export const PanelQueryAggregate = {
+  sum: 'sum',
+  mean: 'mean',
+  max: 'max',
+  min: 'min',
+  count: 'count',
+} as const;

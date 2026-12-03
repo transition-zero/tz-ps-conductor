@@ -11,25 +11,7 @@ from httpx2 import Response
 from jsonschema import Draft202012Validator
 from pydantic import BaseModel
 from tz_ps_datawarehouse import WarehouseKind
-from tz_ps_models import (
-    ChartPanel,
-    ChartPanelContent,
-    Formula,
-    FormulaSource,
-    MetricPanel,
-    MetricPanelContent,
-    NetworkKey,
-    RunFactSource,
-    TablePanel,
-    TablePanelContent,
-    TableRowCondition,
-    TableSort,
-    TextPanel,
-    TextPanelContent,
-    View,
-    ViewContent,
-    ViewPreset,
-)
+from tz_ps_models import NetworkKey, Panel, PanelQuery, View, ViewContent, ViewPreset
 from tz_ps_pypsa import PyPSAFramework
 from tz_ps_testing.paths import REPOSITORY
 
@@ -116,75 +98,70 @@ def _list(client: TestClient, network: str = NETWORK) -> list[dict[str, Any]]:
 def _text_panel(panel_id: str = "note", note: str = "") -> dict[str, Any]:
     return {
         "id": panel_id,
-        "kind": "text",
-        "cols": 6,
-        "rows": 2,
-        "heading": "Heading",
-        "note": note,
+        "query": None,
+        "display": {"kind": "text", "cols": 6, "rows": 2, "heading": "Heading", "note": note},
     }
 
 
-def _formula(expression: str) -> dict[str, Any]:
-    return {"id": "f1", "name": "Value", "expression": expression, "unit": None}
+def _query(expression: str | None = None, **fields: Any) -> dict[str, Any]:
+    return {
+        "component_type": "Generator",
+        **({} if expression is None else {"expression": expression}),
+        "expressions": None,
+        "group_by": [],
+        "aggregate": "sum",
+        "over_time": None,
+        "filter": None,
+        **fields,
+    }
 
 
 def _metric_panel(expression: str) -> dict[str, Any]:
     return {
         "id": "metric",
-        "kind": "metric",
-        "cols": 3,
-        "rows": 2,
-        "label": "Value",
-        "source": {
-            "kind": "formula",
-            "component_type": "Generator",
-            "value": _formula(expression),
-            "aggregate": "sum",
-            "filter": None,
-        },
-        "trend": True,
+        "query": _query(expression),
+        "display": {"kind": "metric", "cols": 3, "rows": 2, "label": "Value", "trend": True},
     }
 
 
 def _table_panel() -> dict[str, Any]:
     return {
         "id": "table",
-        "kind": "table",
-        "cols": 12,
-        "rows": 8,
-        "title": "Capacity and supply by carrier",
-        "component_type": "Generator",
-        "group_by": "carrier",
-        "columns": [_formula("Generator.p_nom"), _formula("supply(Generator)")],
-        "sort": {"column": 1, "descending": True},
-        "total": True,
-        "filter": {
-            "component_type": "Generator",
-            "match": "any",
-            "conditions": [{"key": "carrier", "operator": "in", "values": ["gas", None]}],
+        "query": _query(
+            expressions=["Generator.p_nom", "supply(Generator)"],
+            group_by=["carrier"],
+            filter={
+                "component_type": "Generator",
+                "match": "any",
+                "conditions": [{"key": "carrier", "operator": "in", "values": ["gas", None]}],
+            },
+        ),
+        "display": {
+            "kind": "table",
+            "cols": 12,
+            "rows": 8,
+            "title": None,
+            "sort": {"column": None, "descending": True},
+            "total": True,
+            "row_filter": [{"column": "c1", "operator": ">=", "values": ["100"]}],
         },
-        "row_filter": [],
     }
 
 
 def _chart_panel() -> dict[str, Any]:
     return {
         "id": "chart",
-        "kind": "chart",
-        "cols": 8,
-        "rows": 7,
-        "preset": None,
-        "result": False,
-        "component_type": "Generator",
-        "value": _formula("Generator.p_nom"),
-        "x": "carrier",
-        "colour": None,
-        "facet": "bus",
-        "aggregate": "max",
-        "resolution": "weekly",
-        "type": "stacked-area",
-        "x_limit": "all",
-        "filter": None,
+        "query": _query("Generator.p_nom", group_by=["carrier", "bus"], aggregate="max"),
+        "display": {
+            "kind": "chart",
+            "cols": 8,
+            "rows": 7,
+            "type": "stacked-area",
+            "x": "carrier",
+            "facet": "bus",
+            "x_limit": "all",
+            "resolution": "weekly",
+        },
     }
 
 
@@ -194,7 +171,8 @@ def _add(
     panels: list[dict[str, Any]] | None = None,
     **fields: Any,
 ) -> Response:
-    return post(client, _views_url(), {"name": name, "panels": panels or [], **fields})
+    body = {"name": name, "display": {}, "panels": panels or [], **fields}
+    return post(client, _views_url(), body)
 
 
 def _create(client: TestClient, name: str = "Home", **fields: Any) -> str:
@@ -230,7 +208,7 @@ def test_a_saved_view_reads_back_and_leaves_the_networks_version_and_results_alo
     view_id = _create(client)
 
     # Act
-    written = put(client, _view_url(view_id), {"name": "  Costs ", "panels": panels})
+    written = put(client, _view_url(view_id), {"name": "  Costs ", "display": {}, "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
@@ -269,19 +247,19 @@ def test_a_save_that_names_a_stale_revision_is_refused(network: TestClient) -> N
     # Arrange
     view_id = _create(network)
     read = get(network, _view_url(view_id)).headers["ETag"]
-    body = {"name": "Costs", "panels": [_text_panel()]}
+    body = {"name": "Costs", "display": {}, "panels": [_text_panel()]}
     first = network.put(_view_url(view_id), json=body, headers={"If-Match": read})
     assert first.status_code == 200, first.text
 
     # Act
     stale = network.put(
         _view_url(view_id),
-        json={"name": "Late", "panels": []},
+        json={"name": "Late", "display": {}, "panels": []},
         headers={"If-Match": read},
     )
     current = network.put(
         _view_url(view_id),
-        json={"name": "On time", "panels": []},
+        json={"name": "On time", "display": {}, "panels": []},
         headers={"If-Match": first.headers["ETag"]},
     )
 
@@ -294,7 +272,9 @@ def test_a_save_that_names_a_stale_revision_is_refused(network: TestClient) -> N
 def test_a_delete_that_names_a_stale_revision_is_refused(network: TestClient) -> None:
     # Arrange
     created = _add(network, "Costs")
-    renamed = put(network, _view_url(created.json()["id"]), {"name": "Spend", "panels": []})
+    renamed = put(
+        network, _view_url(created.json()["id"]), {"name": "Spend", "display": {}, "panels": []}
+    )
     assert renamed.status_code == 200, renamed.text
 
     # Act
@@ -312,7 +292,7 @@ def test_a_save_without_if_match_is_unconditional(network: TestClient) -> None:
     view_id = _create(network, "First")
 
     # Act
-    second = put(network, _view_url(view_id), {"name": "Second", "panels": []})
+    second = put(network, _view_url(view_id), {"name": "Second", "display": {}, "panels": []})
 
     # Assert
     assert second.status_code == 200, second.text
@@ -329,7 +309,9 @@ def test_a_name_another_view_holds_ignoring_case_is_refused(
 
     # Act
     added = _add(network, taken)
-    renamed = put(network, _view_url(created.json()["id"]), {"name": taken, "panels": []})
+    renamed = put(
+        network, _view_url(created.json()["id"]), {"name": taken, "display": {}, "panels": []}
+    )
 
     # Assert
     _assert_problem(added, 409, "view-exists")
@@ -342,7 +324,7 @@ def test_a_view_may_keep_its_own_name_in_another_case(network: TestClient) -> No
     view_id = _create(network, "Overview")
 
     # Act
-    renamed = put(network, _view_url(view_id), {"name": "OVERVIEW", "panels": []})
+    renamed = put(network, _view_url(view_id), {"name": "OVERVIEW", "display": {}, "panels": []})
 
     # Assert
     assert renamed.status_code == 200, renamed.text
@@ -379,7 +361,7 @@ def test_a_view_the_network_does_not_hold_is_not_found(network: TestClient) -> N
     # Act
     answers = [
         get(network, _view_url("absent")),
-        put(network, _view_url("absent"), {"name": "Costs", "panels": []}),
+        put(network, _view_url("absent"), {"name": "Costs", "display": {}, "panels": []}),
         delete(network, _view_url("absent")),
     ]
 
@@ -470,7 +452,7 @@ def test_a_reorder_leaves_the_revision_of_each_view_valid(network: TestClient) -
     # Act
     saved = network.put(
         _view_url(created.json()["id"]),
-        json={"name": "Spend", "panels": []},
+        json={"name": "Spend", "display": {}, "panels": []},
         headers={"If-Match": created.headers["ETag"]},
     )
 
@@ -478,65 +460,35 @@ def test_a_reorder_leaves_the_revision_of_each_view_valid(network: TestClient) -
     assert saved.status_code == 200, saved.text
 
 
-def test_needs_results_is_saved_as_sent_and_kept_by_a_write_that_leaves_it_out(
-    network: TestClient,
-) -> None:
-    # Act
-    overview = _create(network, "Overview")
-    created = _add(network, "Prices", needs_results=True)
-    kept = put(network, _view_url(created.json()["id"]), {"name": "Spend", "panels": []})
-    overview_kept = put(network, _view_url(overview), {"name": "Home", "panels": []})
-    cleared = put(
-        network,
-        _view_url(created.json()["id"]),
-        {"name": "Spend", "panels": [], "needs_results": False},
-    )
-    plain = _add(network, "Costs")
-
-    # Assert
-    assert created.status_code == 201, created.text
-    assert [
-        answer.json()["needs_results"] for answer in (created, kept, overview_kept, cleared, plain)
-    ] == [True, True, False, False, False]
-    assert cleared.json()["revision"] != kept.json()["revision"]
-    assert [held["needs_results"] for held in _list(network)] == [False, False, False]
-
-
-def test_a_table_of_twenty_four_columns_and_its_row_filter_read_back_as_sent(
+def test_a_display_holds_what_the_client_sent_and_reads_back_unchanged(
     network: TestClient,
 ) -> None:
     # Arrange
-    columns = [{**_formula("Generator.p_nom"), "id": f"c{index}"} for index in range(24)]
-    row_filter = [
-        {"column": "c0", "operator": ">=", "values": ["100"]},
-        {"column": "c23", "operator": "not in", "values": [None]},
-        {"column": "a-column-the-table-lost", "operator": "<", "values": ["5"]},
-    ]
-    panels = [{**_table_panel(), "columns": columns, "row_filter": row_filter}]
+    display = {"needs_results": True, "a-key-no-client-knows": [1, {"nested": None}, "x"]}
+    panels = [{**_chart_panel(), "display": {**_chart_panel()["display"], "colour": "🎨"}}]
+
+    # Act
+    created = _add(network, "Prices", panels, display=display)
+
+    # Assert
+    assert created.status_code == 201, created.text
+    read = get(network, _view_url(created.json()["id"])).json()
+    assert (read["display"], read["panels"]) == (display, panels)
+
+
+def test_a_table_of_twenty_four_formulas_reads_back_as_sent(network: TestClient) -> None:
+    # Arrange
+    expressions = [f"Generator.p_nom * {index}" for index in range(24)]
+    panels = [{**_table_panel(), "query": {**_table_panel()["query"], "expressions": expressions}}]
 
     # Act
     view_id = _create(network)
-    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
+    written = put(network, _view_url(view_id), {"name": "Costs", "display": {}, "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
     _validate(written.json(), "View")
     assert get(network, _view_url(view_id)).json()["panels"] == panels
-
-
-def test_a_table_sent_without_a_row_filter_reads_back_with_an_empty_one(
-    network: TestClient,
-) -> None:
-    # Arrange
-    sent = {key: held for key, held in _table_panel().items() if key != "row_filter"}
-
-    # Act
-    view_id = _create(network)
-    written = put(network, _view_url(view_id), {"name": "Costs", "panels": [sent]})
-
-    # Assert
-    assert written.status_code == 200, written.text
-    assert get(network, _view_url(view_id)).json()["panels"] == [_table_panel()]
 
 
 def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: TestClient) -> None:
@@ -545,88 +497,67 @@ def test_a_panel_whose_formula_does_not_parse_is_saved_and_read_back(network: Te
 
     # Act
     view_id = _create(network)
-    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
+    written = put(network, _view_url(view_id), {"name": "Costs", "display": {}, "panels": panels})
 
     # Assert
     assert written.status_code == 200, written.text
     assert get(network, _view_url(view_id)).json()["panels"] == panels
 
 
-def test_a_table_panel_with_no_title_of_its_own_keeps_null(network: TestClient) -> None:
-    # Arrange
-    panels = [{**_table_panel(), "title": None}]
-
-    # Act
-    view_id = _create(network)
-    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
-
-    # Assert
-    assert written.status_code == 200, written.text
-    assert get(network, _view_url(view_id)).json()["panels"] == panels
-
-
-def test_a_table_panel_sorted_by_its_rows_keeps_a_null_column(network: TestClient) -> None:
-    # Arrange
-    panels = [{**_table_panel(), "sort": {"column": None, "descending": False}}]
-
-    # Act
-    view_id = _create(network)
-    written = put(network, _view_url(view_id), {"name": "Costs", "panels": panels})
-
-    # Assert
-    assert written.status_code == 200, written.text
-    assert get(network, _view_url(view_id)).json()["panels"] == panels
+def _with_query(**fields: Any) -> dict[str, Any]:
+    return {
+        "name": "Costs",
+        "display": {},
+        "panels": [{**_chart_panel(), "query": _query(**fields)}],
+    }
 
 
 @pytest.mark.parametrize(
     "body",
     [
-        {"name": "Costs", "panels": [_text_panel(f"note-{index}") for index in range(41)]},
-        {"name": "Costs", "panels": [_text_panel(), _text_panel()]},
-        {"name": " ", "panels": []},
-        {"name": "x" * 61, "panels": []},
-        {"name": "Costs", "panels": [{**_text_panel(), "cols": 5}]},
-        {"name": "Costs", "panels": [{**_text_panel(), "rows": 25}]},
-        {"name": "Costs", "panels": [{**_text_panel(), "width": "half"}]},
-        {"name": "Costs", "panels": [{**_table_panel(), "columns": []}]},
         {
             "name": "Costs",
-            "panels": [
-                {
-                    **_table_panel(),
-                    "columns": [{**_formula("1"), "id": f"c{index}"} for index in range(25)],
-                }
-            ],
+            "display": {},
+            "panels": [_text_panel(f"note-{index}") for index in range(41)],
         },
-        {
-            "name": "Costs",
-            "panels": [
-                {
-                    **_table_panel(),
-                    "row_filter": [{"column": "f1", "operator": "between", "values": ["1"]}],
-                }
-            ],
-        },
-        {"name": "Costs", "panels": [{**_table_panel(), "title": "x" * 81}]},
-        {
-            "name": "Costs",
-            "panels": [{key: held for key, held in _table_panel().items() if key != "title"}],
-        },
-        {"name": "Costs", "panels": [], "id": "mine"},
+        {"name": "Costs", "display": {}, "panels": [_text_panel(), _text_panel()]},
+        {"name": " ", "display": {}, "panels": []},
+        {"name": "x" * 61, "display": {}, "panels": []},
+        {"name": "Costs", "panels": []},
+        {"name": "Costs", "display": [], "panels": []},
+        {"name": "Costs", "display": {}, "panels": [{"id": "note", "display": {}}]},
+        {"name": "Costs", "display": {}, "panels": [{**_text_panel(), "width": "half"}]},
+        _with_query(expression="Generator.p_nom", aggregate="median"),
+        _with_query(expression="Generator.p_nom", over_time="max"),
+        _with_query(expressions=["Generator.p_nom"]),
+        _with_query(expressions=[f"Generator.p_nom * {index}" for index in range(25)]),
+        _with_query(expression="Generator.p_nom", group_by=["a", "b", "c", "d"]),
+        _with_query(expression="Generator.p_nom", time={"offset": 0}),
+        _with_query(
+            expression="Generator.p_nom",
+            filter={
+                "component_type": "Generator",
+                "conditions": [{"key": "carrier", "operator": "between", "values": ["1"]}],
+            },
+        ),
+        {"name": "Costs", "display": {}, "panels": [], "id": "mine"},
     ],
     ids=[
         "a-41st-panel",
         "two-panels-with-one-id",
         "a-blank-name",
         "a-name-of-61-characters",
-        "a-width-off-the-grid",
-        "25-rows",
+        "no-display",
+        "a-display-that-is-no-object",
+        "a-panel-with-no-query",
         "a-field-no-panel-holds",
-        "a-table-with-no-column",
-        "a-table-of-25-columns",
-        "a-row-condition-with-an-operator-no-filter-takes",
-        "a-table-title-of-81-characters",
-        "a-table-with-no-title",
+        "an-unknown-aggregate",
+        "an-unknown-over-time",
+        "one-expression-in-expressions",
+        "25-expressions",
+        "four-group-keys",
+        "a-time-window-the-page-supplies",
+        "a-condition-with-an-operator-no-filter-takes",
         "an-id-set-by-the-client",
     ],
 )
@@ -663,7 +594,7 @@ def test_the_published_schema_and_the_route_take_the_same_names(
     network: TestClient, name: str, is_taken: bool
 ) -> None:
     # Arrange
-    body = {"name": name, "panels": []}
+    body = {"name": name, "display": {}, "panels": []}
     rooted = {"$ref": "#/components/schemas/ViewWrite", "components": _CONTRACT["components"]}
 
     view_id = _create(network)
@@ -735,7 +666,13 @@ def test_a_copy_has_the_views_of_its_source_with_the_same_ids(
     assert copied.status_code == 201, copied.text
     assert _list(client, "copy") == saved
     copied_id = saved[0]["id"]
-    _expect_ok(put(client, f"{_views_url('copy')}/{copied_id}", {"name": "Mine", "panels": []}))
+    _expect_ok(
+        put(
+            client,
+            f"{_views_url('copy')}/{copied_id}",
+            {"name": "Mine", "display": {}, "panels": []},
+        )
+    )
     assert _list(client) == saved
 
 
@@ -749,7 +686,7 @@ def test_a_copy_of_a_network_that_has_saved_none_has_saved_none(network: TestCli
     assert _list(network, "copy") == []
 
 
-def test_pypsa_answers_its_nineteen_view_presets(client: TestClient) -> None:
+def test_pypsa_answers_its_twenty_two_view_presets_with_no_drawing(client: TestClient) -> None:
     # Act
     response = get(client, "/api/frameworks/pypsa/view-presets")
 
@@ -757,7 +694,9 @@ def test_pypsa_answers_its_nineteen_view_presets(client: TestClient) -> None:
     assert response.status_code == 200, response.text
     _validate(response.json(), "ViewPresetPage")
     items = response.json()["items"]
-    assert len(items) == 19
+    assert len(items) == 22
+    assert {key for item in items for key in item} == {"id", "title", "query"}
+    assert {key for item in items for key in item["query"]} == set(PanelQuery.model_fields)
     assert (items[0]["id"], items[0]["title"]) == ("dispatch", "Dispatch over time by carrier")
     assert items == [preset.model_dump(mode="json") for preset in PyPSAFramework().view_presets]
     unchanged = client.get(
@@ -800,14 +739,9 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
     # Arrange
     for added in add_components(network, _ONE_OF_EACH_TYPE):
         _expect_ok(added)
-    panels = [preset["panel"] for preset in _read_presets(network)]
-    formulas = [
-        panel["value"] if panel["kind"] == "chart" else panel["source"].get("value")
-        for panel in panels
-    ]
     derived = [
-        {"name": f"formula-{index}", "expression": formula["expression"]}
-        for index, formula in enumerate(held for held in formulas if held is not None)
+        {"name": f"formula-{index}", "expression": preset["query"]["expression"]}
+        for index, preset in enumerate(_read_presets(network))
     ]
 
     # Act
@@ -815,7 +749,7 @@ def test_every_formula_of_the_pypsa_presets_passes_the_check(
 
     # Assert
     assert checked.status_code == 200, checked.text
-    assert len(derived) == 19
+    assert len(derived) == 22
     refused = {
         sent["expression"]: [problem["message"] for problem in held["problems"]]
         for sent, held in zip(derived, checked.json()["derived_values"], strict=True)
@@ -858,19 +792,8 @@ def _find_enum(held: dict[str, Any], definitions: dict[str, Any]) -> list[Any] |
     [
         ("View", View),
         ("ViewWrite", ViewContent),
-        ("ChartPanel", ChartPanel),
-        ("ChartPanelContent", ChartPanelContent),
-        ("TablePanel", TablePanel),
-        ("TablePanelContent", TablePanelContent),
-        ("MetricPanel", MetricPanel),
-        ("MetricPanelContent", MetricPanelContent),
-        ("TextPanel", TextPanel),
-        ("TextPanelContent", TextPanelContent),
-        ("Formula", Formula),
-        ("TableSort", TableSort),
-        ("TableRowCondition", TableRowCondition),
-        ("RunFactSource", RunFactSource),
-        ("FormulaSource", FormulaSource),
+        ("Panel", Panel),
+        ("PanelQuery", PanelQuery),
         ("ViewPreset", ViewPreset),
     ],
 )
@@ -883,11 +806,11 @@ def test_the_contract_writes_each_view_schema_as_the_app_holds_it(
 
     # Assert
     assert set(documented["properties"]) == set(held["properties"])
-    assert set(documented["required"]) == set(held["required"])
+    assert set(documented.get("required", [])) == set(held.get("required", []))
     undescribed = [
         name for name, written in documented["properties"].items() if "description" not in written
     ]
     assert undescribed == []
     for name, written in documented["properties"].items():
         expected = _find_enum(held["properties"][name], held.get("$defs", {}))
-        assert written.get("enum") == expected, name
+        assert _find_enum(written, _CONTRACT["components"]["schemas"]) == expected, name

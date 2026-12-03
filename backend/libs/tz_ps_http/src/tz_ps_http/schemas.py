@@ -22,7 +22,6 @@ from pydantic_core import InitErrorDetails, PydanticCustomError
 from tz_ps_models import (
     COMPONENT_KEY,
     COMPONENT_TYPE_KEY,
-    MAXIMUM_EXPRESSIONS,
     Aggregate,
     Dimension,
     ExportFailureReason,
@@ -30,7 +29,6 @@ from tz_ps_models import (
     ExpressionMode,
     ExtendedFloat,
     FailureReason,
-    FilterMatch,
     ImportFailureReason,
     ImportPhase,
     ImportStatus,
@@ -68,6 +66,7 @@ from tz_ps_models import SolveOption as ModelSolveOption
 from tz_ps_models.constraints import validate_distinct_constraint_names
 from tz_ps_models.derived_values import validate_distinct_derived_value_names
 from tz_ps_models.expressions import AttributeKind
+from tz_ps_models.query_body import FilterCondition, QueryBody
 from tz_ps_models.values import MetadataValue, normalise_extended_float
 from tz_ps_ports import LoadFailureReason
 from tz_ps_workflow import SAVE_TITLE
@@ -1617,52 +1616,11 @@ class GroupLimit(BaseModel):
     other: bool = False
 
 
-class FilterConditionOperator(StrEnum):
-    IN = "in"
-    NOT_IN = "not in"
-    GREATER = ">"
-    GREATER_EQUAL = ">="
-    LESS = "<"
-    LESS_EQUAL = "<="
-    EQUAL = "="
-    NOT_EQUAL = "!="
-
-
-class FilterCondition(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    key: Annotated[str, Field(min_length=1)]
-    operator: FilterConditionOperator
-    values: list[str | None]
-
-
-class ValueFilter(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    component_type: Annotated[str, Field(min_length=1)]
-    match: FilterMatch = FilterMatch.ALL
-    conditions: list[FilterCondition] = []
-
-
-class ValueQuery(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    expression: Annotated[str, Field(min_length=1)] = ""
-    group_by: Annotated[list[Annotated[str, Field(min_length=1)]], Field(max_length=3)] = []
-    aggregate: Aggregate = Aggregate.SUM
-    over_time: OverTime | None = None
+class ValueQuery(QueryBody):
     time: TimeWindow | None = None
     limits: dict[str, GroupLimit] = {}
     split_by_sign: bool = False
-    filter: ValueFilter | None = None
     page_conditions: list[FilterCondition] = []
-    expressions: (
-        Annotated[
-            list[Annotated[str, Field(min_length=1)]],
-            Field(min_length=2, max_length=MAXIMUM_EXPRESSIONS),
-        ]
-        | None
-    ) = None
 
 
 class ReducedTime(BaseModel):

@@ -689,10 +689,9 @@ export const getWriteNetworkViewUrl = (project: string,
 }
 
 /**
- * Saves the name and the panels sent in place of the view's own, and
- * `needs_results` when it is sent. Saves no version of the network and leaves
- * its results alone.
- * @summary Replace a view's name and panels.
+ * Saves the name, the display and the panels sent in place of the view's own.
+ * Saves no version of the network and leaves its results alone.
+ * @summary Replace a view's name, display and panels.
  */
 export const writeNetworkView = async (project: string,
     name: string,
@@ -747,10 +746,9 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type WriteNetworkViewMutationVariables = {project: string;name: string;view: string;data: ViewWrite}
 
     /**
- * Saves the name and the panels sent in place of the view's own, and
- * `needs_results` when it is sent. Saves no version of the network and leaves
- * its results alone.
- * @summary Replace a view's name and panels.
+ * Saves the name, the display and the panels sent in place of the view's own.
+ * Saves no version of the network and leaves its results alone.
+ * @summary Replace a view's name, display and panels.
  */
 export const useWriteNetworkView = <TError = ErrorType<Error>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof writeNetworkView>>, TError,WriteNetworkViewMutationVariables, TContext>, request?: SecondParameter<typeof customFetch>}

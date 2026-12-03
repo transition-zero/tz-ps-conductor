@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import shutil
 from collections.abc import Callable
 from pathlib import Path
@@ -33,12 +32,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehous
     JsonViewWarehouse,
 )
 from tz_ps_models import (
-    Formula,
     NetworkKey,
     NetworkModel,
+    Panel,
     ProjectModel,
-    TablePanel,
-    TextPanel,
     View,
 )
 
@@ -47,9 +44,9 @@ _SEED = (
     View(
         id="default",
         name="Overview",
-        needs_results=False,
+        display={},
         revision="first",
-        panels=(TextPanel(id="note", kind="text", cols=6, rows=2, heading="Heading", note=""),),
+        panels=(Panel(id="note", query=None, display={"kind": "text", "note": ""}),),
     ),
 )
 
@@ -119,67 +116,6 @@ def test_views_that_cannot_be_read_are_a_corrupt_record(tmp_path: Path, stored: 
     with pytest.raises(CorruptRecordError):
         views.save(_KEY, lambda held: held, seed=_SEED)
     assert build_views_path(record).read_text(encoding="utf-8") == stored
-
-
-def test_a_view_stored_before_needs_results_existed_reads_it_as_false(
-    tmp_path: Path,
-) -> None:
-    # Arrange
-    networks = GitJsonNetworkWarehouse(tmp_path)
-    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=_KEY.project))
-    networks.add(
-        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
-    )
-    views = JsonViewWarehouse(tmp_path, networks)
-    views.save(_KEY, lambda held: held, seed=_SEED)
-    path = build_views_path(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
-    document = json.loads(path.read_text(encoding="utf-8"))
-    for stored in document["views"]:
-        del stored["needs_results"]
-    path.write_text(json.dumps(document), encoding="utf-8")
-
-    # Act
-    held = views.find(_KEY)
-
-    # Assert
-    assert held == _SEED
-
-
-def test_a_table_stored_before_row_filter_existed_reads_an_empty_one(tmp_path: Path) -> None:
-    # Arrange
-    networks = GitJsonNetworkWarehouse(tmp_path)
-    GitJsonProjectWarehouse(tmp_path, networks).create(ProjectModel(name=_KEY.project))
-    networks.add(
-        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
-    )
-    views = JsonViewWarehouse(tmp_path, networks)
-    table = TablePanel(
-        id="table",
-        kind="table",
-        cols=12,
-        rows=8,
-        title=None,
-        component_type="Generator",
-        group_by="carrier",
-        columns=(Formula(id="f1", name="p_nom", expression="Generator.p_nom", unit=None),),
-        sort=None,
-        total=False,
-        filter=None,
-        row_filter=(),
-    )
-    seed = (_SEED[0].model_copy(update={"panels": (table,)}),)
-    views.save(_KEY, lambda held: held, seed=seed)
-    path = build_views_path(build_network_record_path(tmp_path, _KEY.project, _KEY.name))
-    document = json.loads(path.read_text(encoding="utf-8"))
-    del document["views"][0]["panels"][0]["row_filter"]
-    path.write_text(json.dumps(document), encoding="utf-8")
-
-    # Act
-    held = views.find(_KEY)
-
-    # Assert
-    assert held is not None
-    assert held[0].panels == (table,)
 
 
 def test_a_project_rename_carries_the_views_of_a_network_whose_mirror_record_is_gone(

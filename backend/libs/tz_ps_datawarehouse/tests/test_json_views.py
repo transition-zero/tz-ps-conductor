@@ -26,7 +26,7 @@ _SEED = (
     View(
         id="default",
         name="Overview",
-        needs_results=False,
+        display={},
         revision="first",
         panels=(),
     ),

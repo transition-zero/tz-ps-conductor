@@ -52,14 +52,43 @@
  *
  * OpenAPI spec version: 0.1.0
  */
+import type { PanelQueryAggregate } from './panelQueryAggregate.ts';
+import type { PanelQueryOverTime } from './panelQueryOverTime.ts';
+import type { ValueFilter } from './valueFilter.ts';
 
 /**
- * Whether a chart not over time shows only its largest groups along `x`, or every one.
+ * The part of a `ValueQuery` a saved panel fixes, under the same rules; the page supplies `time` and `page_conditions`, and the client `limits` and `split_by_sign`. Checked for its types alone when it is saved, and in full when it is sent to `values:query`.
  */
-export type ChartPanelXLimit = typeof ChartPanelXLimit[keyof typeof ChartPanelXLimit];
-
-
-export const ChartPanelXLimit = {
-  largest: 'largest',
-  all: 'all',
-} as const;
+export interface PanelQuery {
+  /**
+     * The component type the panel is about, or null for none.
+     * @minLength 1
+     * @nullable
+     */
+  component_type?: string | null;
+  /**
+     * As `ValueQuery.expression`.
+     * @minLength 1
+     */
+  expression?: string;
+  /**
+     * As `ValueQuery.expressions`.
+     * @minItems 2
+     * @maxItems 24
+     * @nullable
+     * @items.minLength 1
+     */
+  expressions?: string[] | null;
+  /**
+     * As `ValueQuery.group_by`.
+     * @maxItems 3
+     * @items.minLength 1
+     */
+  group_by?: string[];
+  /** As `ValueQuery.aggregate`. */
+  aggregate?: PanelQueryAggregate;
+  /** As `ValueQuery.over_time`. */
+  over_time?: PanelQueryOverTime;
+  /** As `ValueQuery.filter`. */
+  filter?: ValueFilter | null;
+}

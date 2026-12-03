@@ -35,9 +35,9 @@ from tz_ps_models import (
     ComponentModel,
     NetworkKey,
     NetworkModel,
+    Panel,
     Parameter,
     ProjectModel,
-    TextPanel,
     View,
 )
 
@@ -76,9 +76,9 @@ _SEED = (
     View(
         id="default",
         name="Overview",
-        needs_results=False,
+        display={},
         revision="first",
-        panels=(TextPanel(id="note", kind="text", cols=6, rows=2, heading="Heading", note=""),),
+        panels=(Panel(id="note", query=None, display={"kind": "text", "note": ""}),),
     ),
 )
 

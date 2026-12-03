@@ -54,11 +54,6 @@
  */
 
 /**
- * Always `chart`, for a chart panel.
+ * How a client draws the panel: its kind, its size, which grouping key plays which part, its title. The server stores it whole and never reads it.
  */
-export type ChartPanelContentKind = typeof ChartPanelContentKind[keyof typeof ChartPanelContentKind];
-
-
-export const ChartPanelContentKind = {
-  chart: 'chart',
-} as const;
+export type PanelDisplay = { [key: string]: unknown };

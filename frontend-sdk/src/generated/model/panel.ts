@@ -52,12 +52,17 @@
  *
  * OpenAPI spec version: 0.1.0
  */
-import type { ChartPanel } from './chartPanel.ts';
-import type { MetricPanel } from './metricPanel.ts';
-import type { TablePanel } from './tablePanel.ts';
-import type { TextPanel } from './textPanel.ts';
+import type { PanelDisplay } from './panelDisplay.ts';
+import type { PanelQuery } from './panelQuery.ts';
 
-/**
- * One panel of a view. `kind` tells the four kinds apart.
- */
-export type Panel = ChartPanel | TablePanel | MetricPanel | TextPanel;
+export interface Panel {
+  /**
+     * The client's own, unique within the view.
+     * @minLength 1
+     */
+  id: string;
+  /** What the panel reads, as `POST .../values:query` takes it, or null for a panel that reads no values, such as a note or a fact of a run. */
+  query: PanelQuery | null;
+  /** How a client draws the panel: its kind, its size, which grouping key plays which part, its title. The server stores it whole and never reads it. */
+  display: PanelDisplay;
+}

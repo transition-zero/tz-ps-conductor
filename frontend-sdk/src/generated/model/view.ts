@@ -53,6 +53,7 @@
  * OpenAPI spec version: 0.1.0
  */
 import type { Panel } from './panel.ts';
+import type { ViewDisplay } from './viewDisplay.ts';
 
 export interface View {
   /**
@@ -66,15 +67,15 @@ export interface View {
      * @maxLength 60
      */
   name: string;
-  /** True when the view shows a solve's results. A client hides it on a version with no solve. */
-  needs_results: boolean;
   /**
-     * Opaque. Moves whenever the view's name, panels or `needs_results` do, and not when the views are reordered. The `ETag` of the view is this value in double quotes, which an `If-Match` on a later write repeats.
+     * Opaque. Moves whenever the view's name, display or panels do, and not when the views are reordered. The `ETag` of the view is this value in double quotes, which an `If-Match` on a later write repeats.
      * @minLength 1
      */
   revision: string;
+  /** How a client presents the view, such as whether it needs a solve's results. The server stores it whole and never reads it. */
+  display: ViewDisplay;
   /**
-     * The view's panels, in the order they flow into its twelve columns.
+     * The view's panels, in their order.
      * @maxItems 40
      */
   panels: Panel[];

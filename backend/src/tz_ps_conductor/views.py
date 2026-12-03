@@ -48,7 +48,7 @@ class NetworkViews:
     def update(
         self, view_id: str, content: ViewContent, *, expected_revision: str | None = None
     ) -> View:
-        """Replace the name and the panels, and ``needs_results`` where ``content`` sets it.
+        """Replace the name, the display and the panels.
 
         Raises ViewNotFoundError, ViewAlreadyExistsError, and ViewChangedError
         when the view is not at ``expected_revision``. None saves over whatever is
@@ -100,14 +100,7 @@ def _build_addition(view_id: str, content: ViewContent) -> ViewsChange:
         if len(held) >= MAXIMUM_VIEWS:
             raise TooManyViewsError(MAXIMUM_VIEWS)
         _validate_name_is_free(held, content.name, None)
-        added = View(
-            id=view_id,
-            name=content.name,
-            revision=_UNSAVED,
-            panels=content.panels,
-            needs_results=content.needs_results,
-        )
-        return [*held, added]
+        return [*held, View(id=view_id, revision=_UNSAVED, **dict(content))]
 
     return add
 
@@ -116,15 +109,7 @@ def _build_update(view_id: str, content: ViewContent) -> ViewsChange:
     def update(held: Sequence[View]) -> Sequence[View]:
         current = _get(held, view_id)
         _validate_name_is_free(held, content.name, view_id)
-        updated = current.model_copy(
-            update={
-                "name": content.name,
-                "panels": content.panels,
-                "needs_results": content.needs_results
-                if "needs_results" in content.model_fields_set
-                else current.needs_results,
-            }
-        )
+        updated = current.model_copy(update=dict(content))
         return [updated if view.id == view_id else view for view in held]
 
     return update
