@@ -287,6 +287,7 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
+			thin: { priority: "ends", minGap: LABEL_GAP },
 			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) => {
 				if (!last || (value !== 0 && value !== last)) return undefined;
 				// A point scale puts its end labels on the plot's edges.

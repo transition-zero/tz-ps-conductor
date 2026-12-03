@@ -1,22 +1,31 @@
 import { useLingui } from "@lingui/react/macro";
+import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
 import type { ReactNode } from "react";
+import { CARD_WIDTHS, widthName } from "@/features/visualisation/grid";
 import { Button } from "@/ui/button";
 import {
 	DropdownMenu,
 	DropdownMenuContent,
 	DropdownMenuItem,
+	DropdownMenuRadioGroup,
+	DropdownMenuRadioItem,
 	DropdownMenuSeparator,
+	DropdownMenuSub,
+	DropdownMenuSubContent,
+	DropdownMenuSubTrigger,
 	DropdownMenuTrigger,
 } from "@/ui/dropdown-menu";
 import { EllipsisIcon } from "@/ui/icons";
 
 export interface ChartCardMenuProps {
 	title: string;
-	width: "full" | "half";
-	onWidth: (width: "full" | "half") => void;
-	onMoveUp?: () => void;
-	onMoveDown?: () => void;
-	onDuplicate: () => void;
+	cols: ChartCardCols;
+	onWidth: (cols: ChartCardCols) => void;
+	onTaller: () => void;
+	/** Left out on a card at its smallest height. */
+	onShorter?: () => void;
+	onFit?: () => void;
+	onDuplicate?: () => void;
 	onReset?: () => void;
 	onRemove: () => void;
 	// The header's actions a narrow card moves to the top of its menu.
@@ -25,16 +34,17 @@ export interface ChartCardMenuProps {
 
 export function ChartCardMenu({
 	title,
-	width,
+	cols,
 	onWidth,
-	onMoveUp,
-	onMoveDown,
+	onTaller,
+	onShorter,
+	onFit,
 	onDuplicate,
 	onReset,
 	onRemove,
 	moved,
 }: ChartCardMenuProps) {
-	const { t } = useLingui();
+	const { t, i18n } = useLingui();
 	return (
 		<DropdownMenu>
 			<DropdownMenuTrigger
@@ -51,28 +61,44 @@ export function ChartCardMenu({
 			</DropdownMenuTrigger>
 			<DropdownMenuContent align="end" className="w-50">
 				{moved}
+				<DropdownMenuSub>
+					<DropdownMenuSubTrigger>{t`Width`}</DropdownMenuSubTrigger>
+					<DropdownMenuSubContent>
+						<DropdownMenuRadioGroup
+							value={cols}
+							onValueChange={(next) => onWidth(next as ChartCardCols)}
+						>
+							{CARD_WIDTHS.map((each) => (
+								<DropdownMenuRadioItem key={each} value={each}>
+									{widthName(i18n, each)}
+								</DropdownMenuRadioItem>
+							))}
+						</DropdownMenuRadioGroup>
+					</DropdownMenuSubContent>
+				</DropdownMenuSub>
+				<DropdownMenuItem closeOnClick={false} onClick={onTaller}>
+					{t`Taller`}
+				</DropdownMenuItem>
 				<DropdownMenuItem
-					onClick={() => onWidth(width === "full" ? "half" : "full")}
+					closeOnClick={false}
+					disabled={onShorter === undefined}
+					onClick={onShorter}
 				>
-					{width === "full" ? t`Half width` : t`Full width`}
+					{t`Shorter`}
 				</DropdownMenuItem>
-				<DropdownMenuItem disabled={onMoveUp === undefined} onClick={onMoveUp}>
-					{t`Move up`}
-				</DropdownMenuItem>
-				<DropdownMenuItem
-					disabled={onMoveDown === undefined}
-					onClick={onMoveDown}
-				>
-					{t`Move down`}
-				</DropdownMenuItem>
-				<DropdownMenuSeparator />
-				<DropdownMenuItem
-					onClick={onDuplicate}
-				>{t`Duplicate`}</DropdownMenuItem>
+				{onFit && (
+					<DropdownMenuItem onClick={onFit}>{t`Fit height`}</DropdownMenuItem>
+				)}
+				{(onDuplicate || onReset) && <DropdownMenuSeparator />}
+				{onDuplicate && (
+					<DropdownMenuItem onClick={onDuplicate}>
+						{t`Duplicate`}
+					</DropdownMenuItem>
+				)}
 				{onReset && (
-					<DropdownMenuItem
-						onClick={onReset}
-					>{t`Reset to preset`}</DropdownMenuItem>
+					<DropdownMenuItem onClick={onReset}>
+						{t`Reset to preset`}
+					</DropdownMenuItem>
 				)}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem variant="destructive" onClick={onRemove}>

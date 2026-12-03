@@ -3,9 +3,10 @@ import {
 	DragDropProvider,
 	type DragEndEvent,
 	type DragOverEvent,
+	DragOverlay,
 	type DragStartEvent,
 } from "@dnd-kit/react";
-import { isSortable, useSortable } from "@dnd-kit/react/sortable";
+import { isSortable } from "@dnd-kit/react/sortable";
 import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useQueries, useQuery } from "@tanstack/react-query";
@@ -14,6 +15,7 @@ import { getGetCapabilitiesQueryOptions } from "@tz-ps-conductor/sdk/generated/c
 import { getListComponentsQueryOptions } from "@tz-ps-conductor/sdk/generated/components/components";
 import type {
 	Card,
+	ChartCardCols,
 	Dashboard,
 	Network,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -23,13 +25,25 @@ import {
 	getListFrameworkCardPresetsQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import {
+	type ReactNode,
+	type Ref,
+	useEffect,
+	useLayoutEffect,
+	useMemo,
+	useRef,
+	useState,
+} from "react";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
 import { networkOverviewQueryOptions } from "@/features/networks/utils";
 import { dashboardLink } from "@/features/shell/tab-links";
+import {
+	CardFrame,
+	type CardFrameProps,
+} from "@/features/visualisation/card-frame";
 import {
 	blankChart,
 	chartPresets,
@@ -47,9 +61,11 @@ import {
 	ChartCardMenu,
 	type ChartCardMenuProps,
 } from "@/features/visualisation/chart-card-menu";
+import { SMALLEST_CHART } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import { sayGone } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
+import { drawnCols, unfitted } from "@/features/visualisation/grid";
 import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
@@ -62,7 +78,6 @@ import {
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
-import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	GripVerticalIcon,
@@ -248,6 +263,16 @@ function VisualisationTabCharts({
 		[cards],
 	);
 	const [added, setAdded] = useState<string>();
+	const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+	// 0 until measured, when every card is drawn at its own width.
+	const [gridWidth, setGridWidth] = useState(0);
+	useLayoutEffect(() => {
+		if (grid === null) return;
+		setGridWidth(grid.clientWidth);
+		const observer = new ResizeObserver(() => setGridWidth(grid.clientWidth));
+		observer.observe(grid);
+		return () => observer.disconnect();
+	}, [grid]);
 	// The cards, first match first, whose ⋯ menu takes focus once one mounts; with none
 	// showing, Add chart takes it.
 	const [focus, setFocus] = useState<readonly string[]>();
@@ -360,6 +385,7 @@ function VisualisationTabCharts({
 	);
 	const add = () => {
 		const chart = blankChart();
+		unfitted.add(chart.id);
 		onChange((held) => [...held, chart]);
 		setAdded(chart.id);
 	};
@@ -367,9 +393,14 @@ function VisualisationTabCharts({
 		<>
 			<div className="flex flex-wrap items-center justify-between gap-3">
 				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-				<Button ref={addRef} variant="outline" onClick={add}>
+				<Button
+					ref={addRef}
+					variant="outline"
+					onClick={add}
+					className="max-sm:px-2"
+				>
 					<PlusIcon />
-					{t`Add chart`}
+					<span className="max-sm:sr-only">{t`Add chart`}</span>
 				</Button>
 			</div>
 			{children}
@@ -527,6 +558,34 @@ function VisualisationTabCharts({
 						(title, at) => t`${title} dropped at position ${at} of ${total}.`,
 					),
 	};
+	const size = (id: string, change: (card: Card) => Partial<Card>) =>
+		onChange((held) =>
+			held.map((card) =>
+				card.id === id ? ({ ...card, ...change(card) } as Card) : card,
+			),
+		);
+	const frame = (card: Card | ChartSettings, index: number) => ({
+		id: card.id,
+		index,
+		cols: card.cols,
+		rows: card.rows,
+		drawn: drawnCols(card.cols, gridWidth || Number.POSITIVE_INFINITY),
+		grid: () => grid,
+		onResize: (cols: ChartCardCols, rows: number) =>
+			size(card.id, () => ({ cols, rows })),
+	});
+	const sizing = (card: Card | ChartSettings, least: number) => ({
+		cols: card.cols,
+		onWidth: (cols: ChartCardCols) => size(card.id, () => ({ cols })),
+		onTaller: () => size(card.id, (held) => ({ rows: held.rows + 1 })),
+		onShorter:
+			card.rows > least
+				? () =>
+						size(card.id, (held) => ({
+							rows: Math.max(least, held.rows - 1),
+						}))
+				: undefined,
+	});
 	return page(
 		<>
 			{describeFailed}
@@ -540,76 +599,94 @@ function VisualisationTabCharts({
 						onChange((held) => moveCard(held, from.id, to.id, order));
 				}}
 			>
-				<div className="@container">
-					<div className="grid grid-cols-1 gap-5 @3xl:grid-cols-2">
-						{shown.map((settings, index) => {
-							const previous = shown[index - 1];
-							const next = shown[index + 1];
-							const { id } = settings;
-							if ("kind" in settings)
-								return (
-									<VisualisationTabCard
-										key={id}
-										id={id}
-										index={index}
-										wide={settings.cols === 12}
-									>
-										<PlaceholderCard label={placeholderLabel(settings)} />
-									</VisualisationTabCard>
-								);
-							return (
-								<VisualisationTabChart
-									key={`${network.version_id}/${network.results_run_id}/${id}`}
-									index={index}
-									added={id === added}
-									onOpened={() => setAdded(undefined)}
-									project={project}
-									name={name}
-									network={network}
-									settings={settings}
-									carriers={looks}
-									catalogue={catalogue}
-									current={current}
-									onChange={(change) =>
-										onChange((held) => updateChart(held, id, change, !current))
-									}
-									onReset={() =>
-										onChange((held) => resetChart(held, id, presets, !current))
-									}
-									actions={{
-										width: settings.cols === 12 ? "full" : "half",
-										onWidth: (width) =>
-											onChange((held) =>
-												updateChart(held, id, {
-													cols: width === "full" ? 12 : 6,
-												}),
-											),
-										onMoveUp:
-											previous &&
-											(() =>
-												onChange((held) =>
-													moveCard(held, id, previous.id, order),
-												)),
-										onMoveDown:
-											next &&
-											(() =>
-												onChange((held) => moveCard(held, id, next.id, order))),
-										onDuplicate: () =>
-											onChange((held) => duplicateCard(held, id)),
-										onRemove: () => {
-											onChange((held) => held.filter((card) => card.id !== id));
-											setFocus(
-												[next, previous].flatMap((card) =>
-													card ? [card.id] : [],
-												),
-											);
-										},
-									}}
-								/>
+				<div
+					ref={setGrid}
+					data-dashboard-grid
+					className="relative flex flex-wrap items-start gap-4"
+				>
+					{shown.map((card, index) => {
+						const previous = shown[index - 1];
+						const next = shown[index + 1];
+						const { id } = card;
+						const remove = () => {
+							onChange((held) => held.filter((each) => each.id !== id));
+							setFocus(
+								[next, previous].flatMap((each) => (each ? [each.id] : [])),
 							);
-						})}
-					</div>
+						};
+						if ("kind" in card)
+							return (
+								<CardFrame
+									key={id}
+									{...frame(card, index)}
+									leastRows={PLACEHOLDER_ROWS}
+								>
+									{(handleRef) => (
+										<PlaceholderCard
+											label={placeholderLabel(card)}
+											handle={
+												<VisualisationTabGrip
+													handleRef={handleRef}
+													title={placeholderLabel(card)}
+												/>
+											}
+											menu={
+												<ChartCardMenu
+													title={placeholderLabel(card)}
+													{...sizing(card, PLACEHOLDER_ROWS)}
+													onRemove={remove}
+												/>
+											}
+										/>
+									)}
+								</CardFrame>
+							);
+						return (
+							<VisualisationTabChart
+								key={`${network.version_id}/${network.results_run_id}/${id}`}
+								frame={frame(card, index)}
+								added={id === added}
+								onOpened={() => setAdded(undefined)}
+								project={project}
+								name={name}
+								network={network}
+								settings={card}
+								carriers={looks}
+								catalogue={catalogue}
+								current={current}
+								onChange={(change) =>
+									onChange((held) => updateChart(held, id, change, !current))
+								}
+								onReset={() =>
+									onChange((held) => resetChart(held, id, presets, !current))
+								}
+								onFitted={(rows, cols) => size(id, () => ({ rows, cols }))}
+								actions={{
+									...sizing(card, SMALLEST_CHART.rows),
+									onDuplicate: () =>
+										onChange((held) => duplicateCard(held, id)),
+									onRemove: remove,
+								}}
+							/>
+						);
+					})}
 				</div>
+				<DragOverlay>
+					{(source) => {
+						const card = shown.find(({ id }) => id === source.id);
+						const box = source.element?.getBoundingClientRect();
+						return (
+							card && (
+								<div
+									className="flex items-start rounded-lg border bg-card px-4 py-3 font-medium text-sm shadow-float"
+									style={{ width: box?.width, height: box?.height }}
+								>
+									<span className="truncate">{titled(card)}</span>
+								</div>
+							)
+						);
+					}}
+				</DragOverlay>
 			</DragDropProvider>
 			{hiddenNotice}
 		</>,
@@ -625,43 +702,47 @@ const placeholderLabel = (card: Card) =>
 				? (card.title ?? "")
 				: "";
 
-function VisualisationTabCard({
-	id,
-	index,
-	wide,
-	children,
+// A placeholder is as short as a metric card, the smallest the default holds.
+const PLACEHOLDER_ROWS = 2;
+
+function VisualisationTabGrip({
+	handleRef,
+	title,
 }: {
-	id: string;
-	index: number;
-	wide: boolean;
-	children: ReactNode;
+	handleRef: Ref<HTMLElement>;
+	title: string;
 }) {
-	const { ref } = useSortable({ id, index });
+	const { t } = useLingui();
 	return (
-		<div
-			ref={ref}
-			data-chart-id={id}
-			className={cn("min-w-0", wide && "@3xl:col-span-2")}
+		<Button
+			ref={handleRef as Ref<HTMLButtonElement>}
+			variant="ghost"
+			size="icon-xs"
+			aria-label={t`Drag ${title}`}
+			aria-roledescription={t`sortable`}
+			className="-ms-1.5 cursor-grab text-muted-foreground"
 		>
-			{children}
-		</div>
+			<GripVerticalIcon />
+		</Button>
 	);
 }
 
 function VisualisationTabChart({
-	index,
+	frame,
 	added,
 	onOpened,
+	onFitted,
 	actions,
 	...props
 }: Omit<ChartCardProps, "handle" | "menu" | "defaultOpen"> & {
-	index: number;
+	frame: Omit<CardFrameProps, "children" | "leastRows">;
 	added: boolean;
 	onOpened: () => void;
-	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved">;
+	onFitted: (rows: number, cols: ChartCardCols) => void;
+	actions: Omit<ChartCardMenuProps, "title" | "onReset" | "moved" | "onFit">;
 }) {
-	const { t, i18n } = useLingui();
-	const { id, cols } = props.settings;
+	const { i18n } = useLingui();
+	const { id } = props.settings;
 	const { presets } = props.catalogue;
 	const title = titleOf(i18n, props.settings, {
 		descriptions: [
@@ -672,46 +753,50 @@ function VisualisationTabChart({
 		framework: props.network.framework,
 		presets,
 	});
-	const element = useRef<HTMLDivElement | null>(null);
-	const { ref, handleRef } = useSortable({ id, index });
+	const fitRef = useRef<() => number | undefined>(undefined);
+	const fit = () => {
+		const rows = fitRef.current?.();
+		if (rows !== undefined) onFitted(rows, props.settings.cols);
+	};
 	useEffect(() => {
 		if (!added) return;
-		element.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+		document
+			.querySelector(`[data-chart-id="${CSS.escape(id)}"]`)
+			?.scrollIntoView({ behavior: "smooth", block: "center" });
 		onOpened();
-	}, [added, onOpened]);
+	}, [added, onOpened, id]);
 	return (
-		<div
-			ref={(node) => {
-				element.current = node;
-				ref(node);
-			}}
-			data-chart-id={id}
-			className={cn("min-w-0", cols === 12 && "@3xl:col-span-2")}
-		>
-			<ChartCard
-				{...props}
-				defaultOpen={added}
-				handle={
-					<Button
-						ref={handleRef}
-						variant="ghost"
-						size="icon-xs"
-						aria-label={t`Drag ${title}`}
-						aria-roledescription={t`sortable`}
-						className="-ms-1.5 cursor-grab text-muted-foreground"
-					>
-						<GripVerticalIcon />
-					</Button>
-				}
-				menu={(onReset, moved) => (
-					<ChartCardMenu
-						title={title}
-						{...actions}
-						onReset={canReset(props.settings, presets) ? onReset : undefined}
-						moved={moved}
-					/>
-				)}
-			/>
-		</div>
+		<CardFrame {...frame} leastRows={SMALLEST_CHART.rows} onFit={fit}>
+			{(handleRef) => (
+				<ChartCard
+					{...props}
+					defaultOpen={added}
+					fitRef={fitRef}
+					onFirstDraw={
+						unfitted.has(id)
+							? () => {
+									unfitted.delete(id);
+									const rows = fitRef.current?.();
+									if (rows !== undefined)
+										onFitted(
+											rows,
+											props.settings.x === "time" ? 12 : props.settings.cols,
+										);
+								}
+							: undefined
+					}
+					handle={<VisualisationTabGrip handleRef={handleRef} title={title} />}
+					menu={(onReset, moved) => (
+						<ChartCardMenu
+							title={title}
+							{...actions}
+							onFit={fit}
+							onReset={canReset(props.settings, presets) ? onReset : undefined}
+							moved={moved}
+						/>
+					)}
+				/>
+			)}
+		</CardFrame>
 	);
 }

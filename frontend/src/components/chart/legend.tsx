@@ -12,6 +12,7 @@ export const ChartLegend = memo(function ChartLegend({
 	pie,
 	maxHeight,
 	dashes,
+	whole = false,
 }: {
 	entries: readonly ChartEntry[];
 	pie: boolean;
@@ -19,6 +20,8 @@ export const ChartLegend = memo(function ChartLegend({
 	maxHeight?: number;
 	/** Whether a dashed entry's swatch is a dash: true where its line is drawn dashed. */
 	dashes: boolean;
+	/** Every entry shows, wrapped, with no scroll of its own. */
+	whole?: boolean;
 }) {
 	const { t, i18n } = useLingui();
 	const shareId = useId();
@@ -53,7 +56,7 @@ export const ChartLegend = memo(function ChartLegend({
 	return (
 		<div className="flex min-h-0 flex-col">
 			<ScrollArea
-				className={cn("flex min-h-0 flex-col", !pie && "max-h-18")}
+				className={cn("flex min-h-0 flex-col", !pie && !whole && "max-h-18")}
 				style={pie ? { maxHeight } : undefined}
 			>
 				<div

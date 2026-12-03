@@ -42,13 +42,28 @@ import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { cardOf } from "@/features/visualisation/cards";
+import {
+	CARD_GAP,
+	CARD_ROW,
+	GROUPS_KEPT,
+	PREFERRED_PLOT,
+	SAVE_PAUSE,
+	ZOOM_STRIP_ROWS,
+} from "@/features/visualisation/constants";
+import { rowsFor } from "@/features/visualisation/grid";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { clipEvery } from "@/test/clipping";
-import { DEFAULT_CARDS, dashboardsServer, presetCard } from "@/test/dashboards";
+import {
+	DEFAULT_CARDS,
+	dashboardsServer,
+	OBJECTIVE_CARD,
+	presetCard,
+} from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
 import {
 	act,
 	cleanup,
+	fireEvent,
 	renderWithRouter,
 	screen,
 	userEvent,
@@ -278,6 +293,35 @@ function stubDrag() {
 		delete (document as Partial<Pick<Document, "getAnimations">>).getAnimations;
 		delete (Element.prototype as Partial<Element>).animate;
 	});
+}
+
+// jsdom lays nothing out, so the grid is 0px wide unless this says otherwise. The
+// returned function widens or narrows it, as a window resize would.
+function stubGridWidth(width: number) {
+	let now = width;
+	const stubbed = Object.getOwnPropertyDescriptor(
+		Element.prototype,
+		"clientWidth",
+	) as PropertyDescriptor;
+	Object.defineProperty(Element.prototype, "clientWidth", {
+		configurable: true,
+		get(this: Element) {
+			return this.matches("[data-dashboard-grid]")
+				? now
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(Element.prototype, "clientWidth", stubbed);
+	});
+	return (next: number) => {
+		now = next;
+		act(() => {
+			for (const { callback, target } of resizers)
+				if (target.matches("[data-dashboard-grid]"))
+					callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+		});
+	};
 }
 
 async function pickUp(title: string) {
@@ -919,17 +963,19 @@ test("a card sends the request its settings describe, and prints its caption and
 
 	// Assert
 	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByText("Sum of p_nom by bus, coloured by carrier");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
+	);
 	expect(sent("Generator.p_nom").map(({ body }) => body)).toContainEqual({
 		expression: "Generator.p_nom",
 		group_by: ["bus", "carrier"],
 		aggregate: "sum",
-		limits: { bus: { count: 100 } },
+		limits: { bus: { count: GROUPS_KEPT[6] } },
 		split_by_sign: true,
 	});
 	expect(
-		within(chart).getByText("Top 100 of 585 bus groups, by p_nom"),
-	).toBeTruthy();
+		within(chart).getByRole("button", { name: "Show all 585" }),
+	).toBeVisible();
 	expect(within(chart).queryByText(/^Largest .* by carrier$/)).toBeNull();
 	expect(within(chart).getByText("Generators")).toBeTruthy();
 	expect(within(chart).queryByText("1,423")).toBeNull();
@@ -2425,6 +2471,24 @@ async function choose(title: string, action: string) {
 	);
 }
 
+async function widthMenu(title: string) {
+	await userEvent.click(
+		within(await cardMenu(title)).getByRole("menuitem", { name: "Width" }),
+	);
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	return screen.getAllByRole("menu")[1] as HTMLElement;
+}
+
+const frameOf = (chart: HTMLElement) =>
+	chart.closest<HTMLElement>("[data-chart-id]");
+
+// jsdom folds a calc() as it is set.
+function folded(width: string) {
+	const probe = document.createElement("div");
+	probe.style.width = width;
+	return probe.style.width;
+}
+
 // The dashboard tabs scroll their open tab into view too.
 function cardsScrolled(scrolled: { mock: { contexts: unknown[] } }) {
 	return scrolled.mock.contexts.filter((each) =>
@@ -2453,12 +2517,12 @@ test("Add chart appends a blank half-width card, scrolls to it and asks for noth
 		).toHaveFocus(),
 	);
 	expect(within(added).getByText("Set up this chart")).toBeVisible();
-	expect(cardsScrolled(scrolled)).toEqual([added.parentElement]);
+	expect(cardsScrolled(scrolled)).toEqual([frameOf(added)]);
 	expect(
-		within(await cardMenu("New chart")).getByRole("menuitem", {
-			name: "Full width",
+		within(await widthMenu("New chart")).getByRole("menuitemradio", {
+			name: "1/2",
 		}),
-	).toBeVisible();
+	).toHaveAttribute("aria-checked", "true");
 	await settle();
 	expect(sent("")).toEqual([]);
 });
@@ -2582,31 +2646,30 @@ test("Reset to preset is in the menu of a default whose only change is a filter,
 	expect(titles()[0]).toBe("Installed capacity by carrier");
 });
 
-test("Duplicate, Move up, Move down and Full width change the list, and save it", async () => {
+test("Duplicate and Width change the list, and save it", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
 	await choose("Capacity by bus, coloured by carrier", "Duplicate");
-	await choose("Marginal cost by carrier", "Move up");
-	await choose("Installed capacity by carrier", "Move down");
-	await choose("Capital cost by carrier", "Full width");
+	const widths = await widthMenu("Capital cost by carrier");
+	await userEvent.click(
+		within(widths).getByRole("menuitemradio", { name: "Full" }),
+	);
 
 	// Assert
 	expect(titles()).toEqual([
-		"Capacity by bus, coloured by carrier",
 		"Installed capacity by carrier",
+		"Capacity by bus, coloured by carrier",
 		"p_nom by bus, coloured by carrier",
-		"Marginal cost by carrier",
 		"Availability over time by carrier",
+		"Marginal cost by carrier",
 		"Capital cost by carrier",
 	]);
 	expect(
-		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
-			name: "Half width",
-		}),
-	).toBeVisible();
+		within(widths).getByRole("menuitemradio", { name: "Full" }),
+	).toHaveAttribute("aria-checked", "true");
 	await waitFor(() => {
 		const cards = dashboards.state.dashboards[0]?.cards ?? [];
 		expect(cards).toHaveLength(DEFAULT_CARDS.length + 1);
@@ -2616,12 +2679,19 @@ test("Duplicate, Move up, Move down and Full width change the list, and save it"
 
 test("a card moved in one browser is in its new place after a reload in another", async () => {
 	// Arrange
+	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await choose("Marginal cost by carrier", "Move up");
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 5.",
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 5.");
+	await userEvent.keyboard(" ");
 	await waitFor(() =>
-		expect(savedIds()?.indexOf("marginal-cost")).toBeLessThan(
-			savedIds()?.indexOf("availability") ?? -1,
+		expect(savedIds()?.indexOf("installed-capacity")).toBeGreaterThan(
+			savedIds()?.indexOf("capacity-by-bus") ?? Number.POSITIVE_INFINITY,
 		),
 	);
 	cleanup();
@@ -2632,10 +2702,10 @@ test("a card moved in one browser is in its new place after a reload in another"
 	// Assert
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 	expect(titles()).toEqual([
-		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
-		"Marginal cost by carrier",
+		"Installed capacity by carrier",
 		"Availability over time by carrier",
+		"Marginal cost by carrier",
 		"Capital cost by carrier",
 	]);
 });
@@ -2647,11 +2717,18 @@ test("moving a card past one the version hides leaves the hidden card in its slo
 		presetCard("dispatch"),
 		presetCard("marginal-cost"),
 	]);
+	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
 
 	// Act
-	await choose("Marginal cost by carrier", "Move up");
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 2.",
+	);
+	await userEvent.keyboard("{ArrowDown}");
+	await announced("Installed capacity by carrier is at position 2 of 2.");
+	await userEvent.keyboard(" ");
 
 	// Assert
 	await waitFor(() =>
@@ -2663,25 +2740,419 @@ test("moving a card past one the version hides leaves the hidden card in its slo
 	);
 });
 
-test("Move up is off on the first card and Move down on the last", async () => {
+test("Shorter is off at 5 rows, and Width lists the six widths with the card's own checked", async () => {
 	// Arrange
+	serve([
+		presetCard("installed-capacity", { rows: 5 }),
+		presetCard("marginal-cost", { rows: 6, cols: 4 }),
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await screen.findByRole("heading", { name: "Marginal cost by carrier" });
 
 	// Act
-	const first = await cardMenu("Installed capacity by carrier");
+	const shortest = await cardMenu("Installed capacity by carrier");
 
 	// Assert
 	expect(
-		within(first).getByRole("menuitem", { name: "Move up" }),
+		within(shortest).getByRole("menuitem", { name: "Shorter" }),
 	).toHaveAttribute("aria-disabled", "true");
 	await userEvent.keyboard("{Escape}");
 	expect(
-		within(await cardMenu("Capital cost by carrier")).getByRole("menuitem", {
-			name: "Move down",
+		within(await cardMenu("Marginal cost by carrier")).getByRole("menuitem", {
+			name: "Shorter",
 		}),
-	).toHaveAttribute("aria-disabled", "true");
+	).not.toHaveAttribute("aria-disabled");
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	const widths = within(
+		await widthMenu("Marginal cost by carrier"),
+	).getAllByRole("menuitemradio");
+	expect(texts(widths)).toEqual(["1/4", "1/3", "1/2", "2/3", "3/4", "Full"]);
+	expect(
+		widths
+			.filter((item) => item.getAttribute("aria-checked") === "true")
+			.map(({ textContent }) => textContent),
+	).toEqual(["1/3"]);
 });
+
+const puts = () =>
+	dashboards.state.requests.filter(({ method }) => method === "PUT");
+
+const savedCard = (id: string) =>
+	dashboards.state.dashboards[0]?.cards.find((each) => each.id === id);
+
+const heightOf = (rows: number) =>
+	`${rows * CARD_ROW + (rows - 1) * CARD_GAP}px`;
+
+async function pastSavePause() {
+	await act(() => new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE)));
+	await settle();
+}
+
+test("Width from the menu saves the new width once, and Taller and Shorter change the height a row at a time, from the keyboard", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	const user = userEvent.setup();
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	act(() =>
+		screen
+			.getByRole("button", { name: "Installed capacity by carrier actions" })
+			.focus(),
+	);
+	await user.keyboard("{Enter}");
+	const menu = await screen.findByRole("menu");
+
+	// Act
+	act(() => within(menu).getByRole("menuitem", { name: "Width" }).focus());
+	await user.keyboard("{ArrowRight}");
+	await waitFor(() => expect(screen.getAllByRole("menu")).toHaveLength(2));
+	const widths = screen.getAllByRole("menu")[1] as HTMLElement;
+	act(() => within(widths).getByRole("menuitemradio", { name: "2/3" }).focus());
+	await user.keyboard("{Enter}");
+
+	// Assert
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 7 });
+	await user.keyboard("{Escape}{Escape}");
+	await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+	act(() =>
+		screen
+			.getByRole("button", { name: "Installed capacity by carrier actions" })
+			.focus(),
+	);
+	await user.keyboard("{Enter}");
+	const again = await screen.findByRole("menu");
+	act(() => within(again).getByRole("menuitem", { name: "Taller" }).focus());
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "8");
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "9");
+	act(() => within(again).getByRole("menuitem", { name: "Shorter" }).focus());
+	await user.keyboard("{Enter}");
+	expect(slot).toHaveAttribute("data-rows", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 8,
+		}),
+	);
+});
+
+test("a card's height is its rows, and stays when its width changes and when its data loads", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity", { rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	const slot = frameOf(chart);
+	expect(slot?.style.height).toBe(heightOf(7));
+
+	// Act
+	await within(chart).findByRole("img", {
+		name: "Installed capacity by carrier",
+	});
+	const drawn = slot?.style.height;
+	await userEvent.click(
+		within(await widthMenu("Installed capacity by carrier")).getByRole(
+			"menuitemradio",
+			{ name: "Full" },
+		),
+	);
+
+	// Assert
+	expect(drawn).toBe(heightOf(7));
+	expect(slot).toHaveAttribute("data-cols", "12");
+	expect(slot?.style.height).toBe(heightOf(7));
+});
+
+test("a chart by a category asks for as many groups as its width keeps, never for Other, and says so in its caption", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, buses: 37, carriers: 2 },
+	};
+	serve([presetCard("capacity-by-bus", { cols: 3 })]);
+	respond = (body) =>
+		body.expression === "Generator.p_nom"
+			? {
+					...answer(body),
+					keys: [
+						{
+							by: "bus",
+							values: Array.from(
+								{ length: body.limits?.bus?.count ?? 37 },
+								(_, index) => `bus ${index}`,
+							),
+							total: 37,
+							has_other: false,
+						},
+						{ by: "carrier", values: ["c0"], total: 1, has_other: false },
+					],
+					series: [
+						{
+							groups: [0],
+							values: Array.from(
+								{ length: body.limits?.bus?.count ?? 37 },
+								() => 5,
+							),
+							negative: null,
+						},
+					],
+				}
+			: answer(body);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Capacity by bus, coloured by carrier");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 12 of 37",
+	);
+
+	// Act
+	await userEvent.click(
+		within(await widthMenu("Capacity by bus, coloured by carrier")).getByRole(
+			"menuitemradio",
+			{ name: "1/2" },
+		),
+	);
+
+	// Assert
+	await within(chart).findByText(
+		`Sum of p_nom by bus, coloured by carrier · largest ${GROUPS_KEPT[6]} of 37`,
+	);
+	const limits = sent("Generator.p_nom").map(({ body }) => body.limits?.bus);
+	expect(limits).toContainEqual({ count: GROUPS_KEPT[3] });
+	expect(limits).toContainEqual({ count: GROUPS_KEPT[6] });
+	expect(limits).not.toContainEqual(expect.objectContaining({ other: true }));
+});
+
+test("a chart over time too short for its overview strip draws none, and draws one once it is tall enough", async () => {
+	// Arrange
+	serve([presetCard("availability", { rows: ZOOM_STRIP_ROWS - 1 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Availability over time by carrier");
+	await within(chart).findByRole("img", {
+		name: "Availability over time by carrier",
+	});
+	expect(chart.querySelector('[data-slot="chart-overview"]')).toBeNull();
+	expect(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	).toBeVisible();
+
+	// Act
+	const menu = await cardMenu("Availability over time by carrier");
+	for (let step = 0; step < 3; step++)
+		await userEvent.click(
+			within(menu).getByRole("menuitem", { name: "Taller" }),
+		);
+
+	// Assert
+	expect(frameOf(chart)).toHaveAttribute("data-rows", "9");
+	await waitFor(() =>
+		expect(chart.querySelector('[data-slot="chart-overview"]')).not.toBeNull(),
+	);
+	expect(
+		within(chart).getByRole("button", { name: /^Time window/ }),
+	).toBeVisible();
+});
+
+// A 1240px grid: a half-width card is 612px wide, and 7 rows are 404px tall.
+function stubResizable() {
+	stubGridWidth(1240);
+	const stubbed = Element.prototype.getBoundingClientRect;
+	Element.prototype.getBoundingClientRect = function (this: Element) {
+		return this.matches("[data-chart-id]")
+			? new DOMRect(0, 0, 612, 404)
+			: stubbed.call(this);
+	};
+	onTestFinished(() => {
+		Element.prototype.getBoundingClientRect = stubbed;
+	});
+}
+
+async function resizable(title: string) {
+	stubResizable();
+	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card(title)) as HTMLElement;
+	const handle = (edge: string) =>
+		slot.querySelector(`[data-resize="${edge}"]`) as HTMLElement;
+	return { slot, handle };
+}
+
+test("dragging a card's corner shows the size it snaps to, and saves that size once on release", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
+	fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+
+	// Assert
+	expect(screen.getByText("2/3 wide · 8 rows")).toHaveAttribute(
+		"role",
+		"status",
+	);
+	expect(slot.querySelector(".border-dashed")).toHaveStyle({
+		height: heightOf(8),
+	});
+	expect(puts()).toEqual([]);
+	fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+	expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
+	expect(slot).toHaveAttribute("data-cols", "8");
+	expect(slot.style.height).toBe(heightOf(8));
+	await waitFor(() => expect(puts()).toHaveLength(1));
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
+});
+
+test("dragging a card's left edge to the left widens it", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("w"), { clientX: 0, clientY: 200 });
+	fireEvent.pointerMove(handle("w"), { clientX: -200, clientY: 260 });
+
+	// Assert
+	expect(screen.getByText("2/3 wide · 7 rows")).toBeVisible();
+	fireEvent.pointerUp(handle("w"), { clientX: -200, clientY: 260 });
+	expect(slot).toHaveAttribute("data-cols", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 7,
+		}),
+	);
+});
+
+test.each([
+	["Escape", () => fireEvent.keyDown(document.body, { key: "Escape" })],
+	[
+		"a cancelled pointer",
+		(handle: HTMLElement) => fireEvent.pointerCancel(handle),
+	],
+])(
+	"%s during a resize puts the card back and saves nothing",
+	async (_, stop) => {
+		// Arrange
+		const { slot, handle } = await resizable("Installed capacity by carrier");
+		const width = slot.style.width;
+		fireEvent.pointerDown(handle("se"), { clientX: 612, clientY: 404 });
+		fireEvent.pointerMove(handle("se"), { clientX: 812, clientY: 464 });
+		expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+
+		// Act
+		act(() => stop(handle("se")));
+		fireEvent.pointerUp(handle("se"), { clientX: 812, clientY: 464 });
+
+		// Assert
+		expect(screen.queryByText("2/3 wide · 8 rows")).toBeNull();
+		expect(slot.style.width).toBe(width);
+		expect(slot.style.height).toBe(heightOf(7));
+		expect(slot).toHaveAttribute("data-cols", "6");
+		await pastSavePause();
+		expect(puts()).toEqual([]);
+	},
+);
+
+test("double-clicking a card's bottom edge and Fit height both give the plot its preferred height", async () => {
+	// Arrange
+	const HEADER = 45;
+	const CONTENT = 600;
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const fitted = async (title: string) => {
+		const chart = await card(title);
+		await within(chart).findByRole("img", { name: title });
+		Object.defineProperty(chart.querySelector("header"), "offsetHeight", {
+			value: HEADER,
+		});
+		Object.defineProperty(
+			chart.querySelector(
+				'[data-slot="chart-card-body"] [data-slot="scroll-area-viewport"] > div > div',
+			),
+			"offsetHeight",
+			{ value: CONTENT },
+		);
+		return frameOf(chart) as HTMLElement;
+	};
+	const installed = await fitted("Installed capacity by carrier");
+	const marginal = await fitted("Marginal cost by carrier");
+	const chrome = CONTENT - PREFERRED_PLOT;
+	const rows = rowsFor(HEADER + chrome + PREFERRED_PLOT + 2, 5);
+
+	// Act
+	fireEvent.doubleClick(
+		installed.querySelector('[data-resize="s"]') as HTMLElement,
+	);
+	await choose("Marginal cost by carrier", "Fit height");
+
+	// Assert
+	expect(rows).not.toBe(7);
+	expect(installed).toHaveAttribute("data-rows", String(rows));
+	expect(marginal).toHaveAttribute("data-rows", String(rows));
+	await waitFor(() => {
+		expect(savedCard("installed-capacity")?.rows).toBe(rows);
+		expect(savedCard("marginal-cost")?.rows).toBe(rows);
+	});
+});
+
+test("a metric card, which this build does not draw, keeps its place and says it needs a newer Conductor", async () => {
+	// Arrange
+	serve([OBJECTIVE_CARD, presetCard("installed-capacity")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	await card("Installed capacity by carrier");
+	const placeholder = document.querySelector(
+		`[data-chart-id="${OBJECTIVE_CARD.id}"]`,
+	) as HTMLElement;
+	expect(within(placeholder).getByText("Objective")).toBeVisible();
+	expect(
+		within(placeholder).getByText(
+			"This card needs a newer version of Conductor.",
+		),
+	).toBeVisible();
+	expect(placeholder.style.height).toBe(heightOf(OBJECTIVE_CARD.rows));
+	expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test.each([3, 4] as const)(
+	"a card %i twelfths wide and under 448px folds Customise into its menu",
+	async (cols) => {
+		// Arrange
+		cardWidth = 400;
+		serve([presetCard("installed-capacity", { cols })]);
+		await renderWithRouter({ initialLocation: PAGE });
+		const chart = await card("Installed capacity by carrier");
+
+		// Act
+		const menu = await cardMenu("Installed capacity by carrier");
+
+		// Assert
+		expect(
+			within(chart.querySelector("header") as HTMLElement).getByRole("button", {
+				name: "Customise",
+			}),
+		).toHaveClass("@max-md:hidden");
+		expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 4)).toEqual([
+			"Customise",
+			"Show data",
+			"Export",
+			"Full view",
+		]);
+		await userEvent.click(
+			within(menu).getByRole("menuitem", { name: "Customise" }),
+		);
+		expect(
+			await screen.findByRole("dialog", { name: "Customise" }),
+		).toBeVisible();
+	},
+);
 
 test("Remove acts at once, and an empty dashboard offers Add chart", async () => {
 	// Arrange
@@ -2724,18 +3195,37 @@ test("Remove moves focus to the next card's menu", async () => {
 	);
 });
 
-test("two half-width cards share a row only where the list itself is wide enough", async () => {
-	// Act
+test("a card is drawn at its own width only where the grid is wide enough, and keeps it", async () => {
+	// Arrange
+	const resizeGrid = stubGridWidth(1240);
+	serve([
+		presetCard("installed-capacity", { cols: 3 }),
+		presetCard("marginal-cost", { cols: 8 }),
+	]);
 	await renderWithRouter({ initialLocation: PAGE });
-	const half = await card("Installed capacity by carrier");
-	const full = await card("Availability over time by carrier");
+	const quarter = frameOf(await card("Installed capacity by carrier"));
+	const twoThirds = frameOf(await card("Marginal cost by carrier"));
+	const widths = () => [quarter?.style.width, twoThirds?.style.width];
+	expect(widths()).toEqual([
+		folded("calc((100% - 176px) / 12 * 3 + 32px)"),
+		folded("calc((100% - 176px) / 12 * 8 + 112px)"),
+	]);
+
+	// Act
+	resizeGrid(900);
 
 	// Assert
-	const grid = half.parentElement?.parentElement;
-	expect(grid).toHaveClass("@3xl:grid-cols-2");
-	expect(grid?.parentElement).toHaveClass("@container");
-	expect(half.parentElement).not.toHaveClass("@3xl:col-span-2");
-	expect(full.parentElement).toHaveClass("@3xl:col-span-2");
+	expect(widths()).toEqual([
+		folded("calc((100% - 176px) / 12 * 6 + 80px)"),
+		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
+	]);
+	resizeGrid(600);
+	expect(widths()).toEqual([
+		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
+		folded("calc((100% - 176px) / 12 * 12 + 176px)"),
+	]);
+	expect(quarter).toHaveAttribute("data-cols", "3");
+	expect(twoThirds).toHaveAttribute("data-cols", "8");
 });
 
 test("a card is moved by keyboard from its drag handle, and each step is announced", async () => {
@@ -2760,12 +3250,11 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 			"Installed capacity by carrier",
 		]),
 	);
-	expect(
-		within(await cardMenu("Installed capacity by carrier")).getByRole(
-			"menuitem",
-			{ name: "Move up" },
+	await waitFor(() =>
+		expect(savedIds()?.indexOf("installed-capacity")).toBeGreaterThan(
+			savedIds()?.indexOf("capacity-by-bus") ?? Number.POSITIVE_INFINITY,
 		),
-	).not.toHaveAttribute("aria-disabled");
+	);
 });
 
 test("Escape puts a dragged card back, and says where", async () => {
@@ -2953,7 +3442,7 @@ test("a version whose every chart reads results still says how many are hidden",
 	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
 });
 
-test("Show all on a bar chart grows it a row at a time, and scrolls it inside the card past 560px under a value axis that stays in view", async () => {
+test("Show all on a bar chart grows it a row at a time, and scrolls it inside its plot under a value axis that stays in view", async () => {
 	// Arrange
 	const buses = Array.from({ length: 40 }, (_, index) => `bus ${index}`);
 	serve([
@@ -2981,7 +3470,7 @@ test("Show all on a bar chart grows it a row at a time, and scrolls it inside th
 		await within(chart).findByRole("img", { name: "p_nom by bus" }),
 	).toHaveAttribute("viewBox", "0 0 600 680");
 	expect(chart.querySelector('[data-slot="chart-scroll"]')).toHaveStyle({
-		maxHeight: "560px",
+		maxHeight: `${PREFERRED_PLOT}px`,
 	});
 	const axis = chart.querySelector('[data-slot="chart-pinned-axis"]');
 	expect(axis).toHaveClass("sticky");
@@ -3424,7 +3913,8 @@ test("a card under 448px wide moves Export into its menu, as a submenu of the sa
 	await user.click(within(menu).getByRole("menuitem", { name: "Export" }));
 
 	// Assert
-	expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 3)).toEqual([
+	expect(texts(within(menu).getAllByRole("menuitem")).slice(0, 4)).toEqual([
+		"Customise",
 		"Show data",
 		"Export",
 		"Full view",
@@ -3561,7 +4051,9 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 			: answer(body);
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Capacity by bus, coloured by carrier");
-	await within(chart).findByText("Top 100 of 585 bus groups, by p_nom");
+	await within(chart).findByText(
+		"Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
+	);
 
 	// Act
 	await exportAs(chart, "Download SVG");
@@ -3577,10 +4069,11 @@ test("Download SVG of a chart limited to its largest groups says so under the pl
 	);
 	expect(lines).toEqual(
 		expect.arrayContaining([
-			"Top 100 of 585 bus groups, by p_nom",
+			"Generators · Sum of p_nom by bus, coloured by carrier · largest 25 of 585",
 			"Largest 1 of 13 by carrier",
 		]),
 	);
+	expect(lines.filter((line) => line?.startsWith("Top "))).toEqual([]);
 });
 
 test("Download SVG leaves out an entry hidden on the card", async () => {

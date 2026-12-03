@@ -92,11 +92,12 @@ export function valueQuery(
 	framework: string,
 	time?: TimeWindow,
 	panels = FACET_LIMIT,
+	groups = X_LIMIT,
 ): ValueQuery {
 	const { x, colour, facet, aggregate, value, type, xLimit } = settings;
 	const limits: ValueQueryLimits = {};
 	if (x !== "time" && x !== "" && xLimit !== "all")
-		limits[x] = { count: X_LIMIT };
+		limits[x] = { count: groups };
 	if (facet !== null) limits[facet] = { count: panels };
 	const filter = valueFilter(settings, framework);
 	return {

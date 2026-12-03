@@ -12,6 +12,7 @@ import type {
 import {
 	type CSSProperties,
 	type ReactNode,
+	type RefObject,
 	useCallback,
 	useEffect,
 	useId,
@@ -46,11 +47,16 @@ import { ChartData } from "@/features/visualisation/chart-data";
 import {
 	FACET_LIMIT,
 	FOLDED_CARD,
+	GROUPS_KEPT,
 	HEADER_LABEL,
 	HEADER_TOGGLE,
 	NARROW_CARD,
+	PREFERRED_PLOT,
+	SMALLEST_CHART,
+	SMALLEST_PLOT,
 	X_LIMIT,
 	ZOOM_PAUSE,
+	ZOOM_STRIP_ROWS,
 } from "@/features/visualisation/constants";
 import {
 	Customise,
@@ -61,6 +67,7 @@ import {
 	filterCaption,
 	isFilterable,
 } from "@/features/visualisation/filters";
+import { rowsFor } from "@/features/visualisation/grid";
 import { useChartExport } from "@/features/visualisation/use-chart-export";
 import { useNearViewport } from "@/features/visualisation/use-near-viewport";
 import {
@@ -105,9 +112,8 @@ import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
 
-// A horizontal bar chart grows by this much a row, and scrolls past MAX_HEIGHT in the list.
+// A horizontal bar chart grows by this much a row, and scrolls inside its plot.
 const ROW_HEIGHT = 18;
-const MAX_HEIGHT = 560;
 const FULL_PANELS = 40;
 const FULL_PANEL_HEIGHT = 240;
 // shortcut: room under a full view's plot for its header, legend, overview strip and
@@ -115,6 +121,9 @@ const FULL_PANEL_HEIGHT = 240;
 const FULL_CHROME = 230;
 // What a narrow card moves into its menu.
 const MOVED = "@max-md:hidden";
+// The overview strip and the gap above it, which Fit height leaves room for on a chart
+// too short to draw it yet.
+const STRIP_ROOM = 42;
 
 // The positions over time a request the server refused as too large asked for.
 const refusedPositions = (error: unknown, sent: ValueQuery) =>
@@ -159,8 +168,12 @@ export interface ChartCardProps {
 	onChange: (change: Partial<ChartSettings>) => void;
 	/** Puts the card's preset back. */
 	onReset: () => void;
-	/** The height a full view gives the card; left out, the card sits in the list. */
+	/** The height a full view gives the card; left out, the card fills its place in the grid. */
 	fullHeight?: number;
+	/** Set to what Fit height would make the card's rows, at its width now. */
+	fitRef?: RefObject<(() => number | undefined) | undefined>;
+	/** The first time the card draws its data. */
+	onFirstDraw?: () => void;
 	onStartOver?: () => void;
 }
 
@@ -178,6 +191,8 @@ export function ChartCard({
 	onChange,
 	onReset: resetPreset,
 	fullHeight,
+	fitRef,
+	onFirstDraw,
 	onStartOver,
 }: ChartCardProps) {
 	const { t, i18n } = useLingui();
@@ -230,6 +245,12 @@ export function ChartCard({
 	// The full view's card has no menu to take Show data, so it keeps it in the header.
 	const narrow = width < NARROW_CARD * rem && menu !== undefined;
 	const [fullView, setFullView] = useState(false);
+	const header = useRef<HTMLElement>(null);
+	const [body, setBody] = useState<HTMLDivElement | null>(null);
+	const [content, setContent] = useState<HTMLDivElement | null>(null);
+	// The plot takes the card's height left after everything else it shows.
+	const [plot, setPlot] = useState(PREFERRED_PLOT);
+	const plotNow = useRef(plot);
 
 	// Undefined until a zoom: the chart opens on the first week of a sub-daily period.
 	const [askedZoom, setAsked] = useState<ChartWindow | null>();
@@ -241,10 +262,12 @@ export function ChartCard({
 	const ready =
 		near && settings.value !== null && !noSnapshots && (!overTime || width > 0);
 	const panels = fullHeight === undefined ? FACET_LIMIT : FULL_PANELS;
+	const inGrid = fullHeight === undefined;
+	const groups = inGrid ? GROUPS_KEPT[settings.cols] : X_LIMIT;
 	// A resolution steps down only once the server refuses it: the series an answer
 	// holds are known only to the server, and differ by window.
 	const shape = JSON.stringify(
-		valueQuery(settings, network.framework, undefined, panels),
+		valueQuery(settings, network.framework, undefined, panels, groups),
 	);
 	// The chart whose first week held no values, which opens on the whole period instead.
 	const [emptyWeek, setEmptyWeek] = useState<string>();
@@ -300,6 +323,7 @@ export function ChartCard({
 				? timeQuery(period, settings.resolution, window, capOf(window))
 				: undefined,
 			panels,
+			groups,
 		);
 	const asking = request(asked);
 	const identity = chartOf(asking, settings.resolution);
@@ -463,7 +487,7 @@ export function ChartCard({
 				{t`Pick a component and a value to start.`}
 			</ChartCardState>
 		);
-	else if (!near) state = <ChartCardLoading title={title} />;
+	else if (!near) state = <ChartCardLoading title={title} fill={inGrid} />;
 	else if (noSnapshots)
 		state = (
 			<ChartCardState title={t`Nothing to chart`}>
@@ -540,18 +564,58 @@ export function ChartCard({
 				/>
 			</ChartCardState>
 		);
-	else if (!chart) state = <ChartCardLoading title={title} />;
+	else if (!chart) state = <ChartCardLoading title={title} fill={inGrid} />;
 
 	const positions = chart?.props.positions;
 	const rows =
 		settings.type === "bar" && positions?.kind === "groups"
 			? positions.names.length * ROW_HEIGHT
 			: 0;
-	let height: number | undefined = Math.max(HEIGHT, rows);
+	let height: number | undefined = Math.max(inGrid ? plot : HEIGHT, rows);
 	if (chart?.props.facets)
 		height = fullHeight === undefined ? undefined : FULL_PANEL_HEIGHT;
 	else if (fullHeight !== undefined)
 		height = Math.max(HEIGHT, rows, fullHeight - FULL_CHROME);
+	const stripHidden = inGrid && overTime && settings.rows < ZOOM_STRIP_ROWS;
+	const fits = inGrid && !chart?.props.facets;
+	useLayoutEffect(() => {
+		if (!fits || body === null || content === null) return;
+		const measure = () => {
+			const chrome = content.offsetHeight - plotNow.current;
+			const next = Math.max(
+				SMALLEST_PLOT,
+				Math.floor(body.clientHeight - chrome),
+			);
+			if (Math.abs(next - plotNow.current) < 1) return;
+			plotNow.current = next;
+			setPlot(next);
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(body);
+		observer.observe(content);
+		return () => observer.disconnect();
+	}, [fits, body, content]);
+	useLayoutEffect(() => {
+		if (fitRef === undefined) return;
+		fitRef.current = () => {
+			if (content === null || header.current === null) return undefined;
+			const chrome =
+				content.offsetHeight - plotNow.current + (stripHidden ? STRIP_ROOM : 0);
+			// The card's border, top and bottom.
+			const wanted = header.current.offsetHeight + chrome + PREFERRED_PLOT + 2;
+			return Math.max(
+				rowsFor(wanted, SMALLEST_CHART.rows),
+				overTime ? ZOOM_STRIP_ROWS : 0,
+			);
+		};
+	});
+	const drew = useRef(false);
+	useEffect(() => {
+		if (!chart || drew.current) return;
+		drew.current = true;
+		onFirstDraw?.();
+	});
 	const answered = query.isPlaceholderData ? undefined : query.data;
 	// The types the value reads, which a custom statistic may take from another type.
 	const read =
@@ -589,15 +653,19 @@ export function ChartCard({
 	const limited =
 		settings.x !== "time" &&
 		settings.x !== "" &&
-		(along ? along.total > X_LIMIT : settings.xLimit !== "largest");
+		(along ? along.total > groups : settings.xLimit !== "largest");
 	const total = along && i18n.number(along.total);
-	const top = i18n.number(X_LIMIT);
+	const top = i18n.number(groups);
 	const limitLine =
-		limited && along
-			? settings.xLimit === "all"
-				? t`All ${total} ${noun}, by ${by}`
-				: t`Top ${top} of ${total} ${noun}, by ${by}`
+		limited && along && settings.xLimit === "all"
+			? t`All ${total} ${noun}, by ${by}`
 			: undefined;
+	const largest =
+		limited && along && settings.xLimit !== "all"
+			? t`largest ${top} of ${total}`
+			: undefined;
+	const captioned =
+		[caption, largest].filter((part) => !!part).join(" · ") || undefined;
 	const keyLimits = chart
 		? limitTexts(
 				i18n,
@@ -634,7 +702,7 @@ export function ChartCard({
 		network: name,
 		title,
 		subtitle: [
-			[several ? t`Several types` : typeName, caption]
+			[several ? t`Several types` : typeName, captioned]
 				.filter(Boolean)
 				.join(" · "),
 			(overTime || answered?.varies_over_time) &&
@@ -672,9 +740,15 @@ export function ChartCard({
 			ref={ref}
 			data-slot="chart-card"
 			aria-labelledby={titleId}
-			className="@container flex min-w-0 flex-col rounded-lg border bg-card"
+			className={cn(
+				"@container flex min-w-0 flex-col rounded-lg border bg-card",
+				inGrid && "h-full",
+			)}
 		>
-			<header className="flex min-w-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+			<header
+				ref={header}
+				className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm"
+			>
 				{handle}
 				{several ? (
 					<span className="shrink-0 font-medium">{t`Several types`}</span>
@@ -734,6 +808,7 @@ export function ChartCard({
 						triggerRef={customiseRef}
 						folded={folded}
 						filtersAsked={filtersAsked}
+						className={menu && MOVED}
 					/>
 					<Tooltip disabled={!folded}>
 						<TooltipTrigger
@@ -792,6 +867,9 @@ export function ChartCard({
 						onReset,
 						narrow && (
 							<>
+								<DropdownMenuItem onClick={() => customiseRef.current?.click()}>
+									{t`Customise`}
+								</DropdownMenuItem>
 								<DropdownMenuItem
 									disabled={dataDisabled}
 									onClick={() => setShowData(!showData)}
@@ -812,64 +890,73 @@ export function ChartCard({
 					)}
 				</div>
 			</header>
-			<div className="flex min-w-0 flex-col gap-2 p-4">
-				{chart ? (
-					<ChartStoreContext value={store}>
-						<Chart
-							key={chartKey}
-							type={settings.type}
-							title={title}
-							{...chart.props}
-							height={height}
-							maxHeight={fullHeight === undefined ? MAX_HEIGHT : undefined}
-							period={overTime ? period : undefined}
-							silhouette={overTime ? wholeView?.silhouette : undefined}
-							onWindowChange={overTime ? onWindowChange : undefined}
-							caption={caption || undefined}
-						/>
-					</ChartStoreContext>
-				) : (
-					state
-				)}
-				{chart && state}
-				{chart ? (
-					<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
-						{limits}
-						{keyLimits.map((line) => (
-							<span key={line}>{line}</span>
-						))}
-						{filtered && (
-							<p className="flex min-w-0 items-center gap-1.5">
-								<FunnelIcon aria-hidden className="size-3.5 shrink-0" />
-								<span className="truncate" title={filtered}>
-									{filtered}
-								</span>
-							</p>
-						)}
-					</div>
-				) : (
-					limits
-				)}
-				{showData && (
-					<div id={dataId}>
-						{ready && (
-							<ChartData
-								project={project}
-								name={name}
-								network={network}
-								current={current}
-								request={tableRequest}
-								settings={settings}
-								window={shown}
-								period={period}
-								carriers={carriers}
-								label={title}
-								fullView={fullHeight !== undefined}
+			<ChartCardBody grid={inGrid} viewportRef={setBody}>
+				<div ref={setContent} className="flex min-w-0 flex-col gap-2 p-4">
+					{chart ? (
+						<ChartStoreContext value={store}>
+							<Chart
+								key={chartKey}
+								type={settings.type}
+								title={title}
+								{...chart.props}
+								height={height}
+								maxHeight={inGrid ? plot : undefined}
+								period={overTime ? period : undefined}
+								silhouette={
+									overTime && !stripHidden ? wholeView?.silhouette : undefined
+								}
+								onWindowChange={overTime ? onWindowChange : undefined}
+								caption={captioned}
+								whole
 							/>
-						)}
-					</div>
-				)}
-			</div>
+						</ChartStoreContext>
+					) : inGrid ? (
+						<div className="flex flex-col" style={{ minHeight: plot }}>
+							{state}
+						</div>
+					) : (
+						state
+					)}
+					{chart && state}
+					{chart ? (
+						<div className="flex min-w-0 flex-col gap-0.5 text-muted-foreground text-xs">
+							{limits}
+							{keyLimits.map((line) => (
+								<span key={line}>{line}</span>
+							))}
+							{filtered && (
+								<p className="flex min-w-0 items-center gap-1.5">
+									<FunnelIcon aria-hidden className="size-3.5 shrink-0" />
+									<span className="truncate" title={filtered}>
+										{filtered}
+									</span>
+								</p>
+							)}
+						</div>
+					) : (
+						limits
+					)}
+					{showData && (
+						<div id={dataId}>
+							{ready && (
+								<ChartData
+									project={project}
+									name={name}
+									network={network}
+									current={current}
+									request={tableRequest}
+									settings={settings}
+									window={shown}
+									period={period}
+									carriers={carriers}
+									label={title}
+									fullView={fullHeight !== undefined}
+								/>
+							)}
+						</div>
+					)}
+				</div>
+			</ChartCardBody>
 			{exporter.frame}
 		</section>
 	);
@@ -893,13 +980,13 @@ function ChartCardLimit({
 	);
 }
 
-function ChartCardLoading({ title }: { title: string }) {
+function ChartCardLoading({ title, fill }: { title: string; fill: boolean }) {
 	const { t } = useLingui();
 	return (
 		<div
 			role="status"
 			aria-label={t`Loading ${title}`}
-			className="flex h-70 flex-col gap-3"
+			className={cn("flex flex-col gap-3", fill ? "min-h-0 flex-1" : "h-70")}
 		>
 			<Skeleton className="w-full flex-1 bg-foreground/8" />
 			<Skeleton className="h-3 w-1/2 bg-foreground/8" />
@@ -986,5 +1073,28 @@ function ChartCardFullView({
 				</ScrollArea>
 			</DialogContent>
 		</Dialog>
+	);
+}
+
+// In the grid the card's height is fixed, so what does not fit scrolls.
+function ChartCardBody({
+	grid,
+	viewportRef,
+	children,
+}: {
+	grid: boolean;
+	viewportRef: (element: HTMLDivElement | null) => void;
+	children: ReactNode;
+}) {
+	return grid ? (
+		<ScrollArea
+			className="min-h-0 flex-1"
+			viewportRef={viewportRef}
+			data-slot="chart-card-body"
+		>
+			{children}
+		</ScrollArea>
+	) : (
+		children
 	);
 }

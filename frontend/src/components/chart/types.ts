@@ -119,6 +119,8 @@ export interface ChartProps extends PanelProps {
 	facets?: { panels: readonly ChartFacet[]; total: number };
 	/** A time chart shows it under the overview strip, beside Reset zoom. */
 	caption?: string;
+	/** Draws the legend and the caption whole, wrapped, for a container that scrolls. */
+	whole?: boolean;
 }
 
 export interface ChartPanelProps extends PanelProps {

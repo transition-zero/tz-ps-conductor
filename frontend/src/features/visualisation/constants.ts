@@ -22,6 +22,32 @@ export const FILTER_PAUSE = 300;
 // drag is one request.
 export const SAVE_PAUSE = 500;
 
+// The dashboard grid: a row's height and the gap between rows and columns, in pixels.
+export const CARD_ROW = 44;
+export const CARD_GAP = 16;
+// The grid widths, `@3xl` and `@5xl` in pixels, under which every card is full width,
+// and under which a card of half width or less is drawn at half.
+export const GRID_SINGLE = 768;
+export const GRID_HALVES = 1024;
+// A chart's plot never shrinks under the smallest height, and Fit height gives it the
+// preferred one, as a chart was drawn before cards had a height.
+export const SMALLEST_PLOT = 140;
+export const PREFERRED_PLOT = 280;
+// A chart over time with fewer rows than this drops its zoom strip.
+export const ZOOM_STRIP_ROWS = 7;
+// No bar by a category is narrower than this, its gap included, in pixels.
+export const SMALLEST_BAR = 8;
+// How many groups a chart by a category keeps at each width; full view keeps X_LIMIT.
+export const GROUPS_KEPT = {
+	3: 12,
+	4: 16,
+	6: 25,
+	8: 35,
+	9: 40,
+	12: 100,
+} as const;
+export const SMALLEST_CHART = { cols: 3, rows: 5 } as const;
+
 export const NO_FILTER: ChartFilter = Object.freeze({
 	match: "all",
 	conditions: Object.freeze([]),

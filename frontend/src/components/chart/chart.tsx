@@ -43,6 +43,7 @@ import type {
 } from "@/components/chart/types";
 import { ChartZoom } from "@/components/chart/zoom";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import { ScrollArea } from "@/ui/scroll-area";
 
@@ -104,6 +105,7 @@ function ChartLayout({
 	timeWindowControl = true,
 	zeroRows = false,
 	caption,
+	whole = false,
 	...panel
 }: ChartProps) {
 	const { t, i18n } = useLingui();
@@ -412,12 +414,17 @@ function ChartLayout({
 				<ChartLegend
 					entries={legendEntries}
 					pie
-					maxHeight={panel.height ?? HEIGHT}
+					maxHeight={whole ? undefined : (panel.height ?? HEIGHT)}
 					dashes={false}
 				/>
 			</div>
 		) : (
-			<ChartLegend entries={entries} pie={false} dashes={type === "line"} />
+			<ChartLegend
+				entries={entries}
+				pie={false}
+				dashes={type === "line"}
+				whole={whole}
+			/>
 		));
 
 	return (
@@ -481,8 +488,16 @@ function ChartLayout({
 			)}
 			{stripRow && (
 				// Fixed height, so Reset zoom appearing mid-drag cannot move the strip.
-				<div className="flex h-6 min-w-0 items-center gap-3 text-muted-foreground text-xs">
-					<p className="min-w-0 flex-1 truncate" title={caption}>
+				<div
+					className={cn(
+						"flex min-w-0 items-center gap-3 text-muted-foreground text-xs",
+						whole ? "min-h-6" : "h-6",
+					)}
+				>
+					<p
+						className={cn("min-w-0 flex-1", !whole && "truncate")}
+						title={caption}
+					>
 						{caption}
 					</p>
 					{timeWindow && (
@@ -494,7 +509,10 @@ function ChartLayout({
 			)}
 			{(facets || !pie) && legend}
 			{caption && !stripRow && (
-				<p className="truncate text-muted-foreground text-xs" title={caption}>
+				<p
+					className={cn("text-muted-foreground text-xs", !whole && "truncate")}
+					title={caption}
+				>
 					{caption}
 				</p>
 			)}

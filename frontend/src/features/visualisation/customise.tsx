@@ -154,6 +154,8 @@ export interface CustomiseProps {
 	folded?: boolean;
 	// Each change opens Customise on the Filters tab.
 	filtersAsked?: number;
+	// The trigger's own classes, as a narrow card hiding it for its menu's item.
+	className?: string;
 }
 
 const NONE = "";
@@ -318,7 +320,7 @@ function CustomiseDrawer({
 											? t`Customise, ${on}`
 											: undefined
 							}
-							className={HEADER_TOGGLE}
+							className={cn(HEADER_TOGGLE, props.className)}
 						/>
 					}
 				>

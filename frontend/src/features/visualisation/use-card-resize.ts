@@ -1,0 +1,158 @@
+import type { ChartCardCols } from "@tz-ps-conductor/sdk/generated/model";
+import {
+	type PointerEvent as ReactPointerEvent,
+	useEffect,
+	useRef,
+	useState,
+} from "react";
+import { snapCols, snapRows } from "@/features/visualisation/grid";
+
+export type ResizeEdge = "n" | "s" | "e" | "w" | "ne" | "nw" | "se" | "sw";
+
+export interface CardResize {
+	/** The card's size as the pointer has it, in pixels. */
+	width: number;
+	height: number;
+	/** The size it snaps to on release. */
+	cols: ChartCardCols;
+	rows: number;
+	/** Where the pointer is, in the viewport. */
+	x: number;
+	y: number;
+}
+
+/**
+ * Resizes a card by its edges and corners. A card's place comes from its order, so every
+ * edge changes its size only: the left and top ones grow it as the right and bottom do.
+ * `onResize` is called once, on release, and only for a new size; Escape or a cancelled
+ * pointer puts the card back.
+ */
+export function useCardResize({
+	card,
+	grid,
+	leastRows,
+	onResize,
+}: {
+	card: () => HTMLElement | null;
+	grid: () => HTMLElement | null;
+	leastRows: number;
+	onResize: (cols: ChartCardCols, rows: number) => void;
+}) {
+	const [resize, setResize] = useState<CardResize>();
+	const start = useRef<{
+		edge: ResizeEdge;
+		x: number;
+		y: number;
+		width: number;
+		height: number;
+		cols: ChartCardCols;
+		rows: number;
+		target: Element;
+		pointer: number;
+	}>(undefined);
+
+	const latest = useRef<CardResize>(undefined);
+	const show = (next: CardResize | undefined) => {
+		latest.current = next;
+		setResize(next);
+	};
+
+	const end = (keep: boolean) => {
+		const from = start.current;
+		const now = latest.current;
+		start.current = undefined;
+		show(undefined);
+		if (from?.target.hasPointerCapture?.(from.pointer))
+			from.target.releasePointerCapture(from.pointer);
+		if (
+			keep &&
+			now &&
+			from &&
+			(now.cols !== from.cols || now.rows !== from.rows)
+		)
+			onResize(now.cols, now.rows);
+	};
+
+	useEffect(() => {
+		if (resize === undefined) return;
+		const onEscape = (event: KeyboardEvent) => {
+			if (event.key !== "Escape") return;
+			event.preventDefault();
+			event.stopPropagation();
+			end(false);
+		};
+		window.addEventListener("keydown", onEscape, true);
+		return () => window.removeEventListener("keydown", onEscape, true);
+	});
+
+	const handle = (edge: ResizeEdge, cols: ChartCardCols, rows: number) => ({
+		onPointerDown(event: ReactPointerEvent<HTMLElement>) {
+			const box = card()?.getBoundingClientRect();
+			if (event.button !== 0 || box === undefined) return;
+			event.preventDefault();
+			event.stopPropagation();
+			event.currentTarget.setPointerCapture?.(event.pointerId);
+			start.current = {
+				edge,
+				x: event.clientX,
+				y: event.clientY,
+				width: box.width,
+				height: box.height,
+				cols,
+				rows,
+				target: event.currentTarget,
+				pointer: event.pointerId,
+			};
+			show({
+				width: box.width,
+				height: box.height,
+				cols,
+				rows,
+				x: event.clientX,
+				y: event.clientY,
+			});
+		},
+		onPointerMove(event: ReactPointerEvent<HTMLElement>) {
+			const from = start.current;
+			const width = grid()?.clientWidth;
+			if (from === undefined || width === undefined) return;
+			const dx = event.clientX - from.x;
+			const dy = event.clientY - from.y;
+			const sideways = from.edge.includes("e")
+				? dx
+				: from.edge.includes("w")
+					? -dx
+					: 0;
+			const down = from.edge.startsWith("s")
+				? dy
+				: from.edge.startsWith("n")
+					? -dy
+					: 0;
+			const next = {
+				width: Math.min(width, Math.max(0, from.width + sideways)),
+				height: Math.max(0, from.height + down),
+			};
+			show({
+				...next,
+				cols:
+					from.edge === "n" || from.edge === "s"
+						? from.cols
+						: snapCols(next.width, width),
+				rows:
+					from.edge === "e" || from.edge === "w"
+						? from.rows
+						: snapRows(next.height, leastRows),
+				x: event.clientX,
+				y: event.clientY,
+			});
+		},
+		onPointerUp() {
+			if (start.current) end(true);
+		},
+		onPointerCancel() {
+			if (start.current) end(false);
+		},
+	});
+
+	return { resize, handle };
+}

@@ -36,7 +36,11 @@ import {
 } from "vitest";
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
 import { cardOf, settingsOf } from "@/features/visualisation/cards";
-import { FILTER_PAUSE, SAVE_PAUSE } from "@/features/visualisation/constants";
+import {
+	FILTER_PAUSE,
+	GROUPS_KEPT,
+	SAVE_PAUSE,
+} from "@/features/visualisation/constants";
 import type { ChartSettings } from "@/features/visualisation/utils";
 import { DEFAULT_CARDS, dashboardsServer, presetCard } from "@/test/dashboards";
 import {
@@ -688,7 +692,9 @@ test("Show all N changes the request and is saved with the card", async () => {
 	current = { ...current, component_counts: { lines: 852 } };
 	await renderWithRouter({ initialLocation: PAGE });
 	const chart = await card("Line capacity");
-	await within(chart).findByText("Top 100 of 852 lines, by s_nom");
+	await within(chart).findByText(
+		new RegExp(` · largest ${GROUPS_KEPT[6]} of 852$`),
+	);
 
 	// Act
 	await userEvent.click(
@@ -938,7 +944,7 @@ test("a pie asks for its largest slices, with no Other slice", async () => {
 		expect(sent("Generator.p_nom")).toContainEqual(
 			expect.objectContaining({
 				group_by: ["bus"],
-				limits: { bus: { count: 100 } },
+				limits: { bus: { count: GROUPS_KEPT[6] } },
 			}),
 		),
 	);
@@ -1067,7 +1073,7 @@ test("leaving a summed value for one with groupings keeps None on the X axis", a
 	);
 });
 
-test("a failed Show all keeps the way back to the largest 100", async () => {
+test("a failed Show all keeps the way back to the largest groups", async () => {
 	// Arrange
 	respond = (body) => {
 		if (body.expression !== "Line.s_nom") return answer(body);
@@ -1114,7 +1120,9 @@ test("a failed Show all keeps the way back to the largest 100", async () => {
 
 	// Act
 	await userEvent.click(
-		within(chart).getByRole("button", { name: "Show the top 100" }),
+		within(chart).getByRole("button", {
+			name: `Show the top ${GROUPS_KEPT[6]}`,
+		}),
 	);
 
 	// Assert
@@ -1708,7 +1716,9 @@ test("a chart saved with the retired Others as one bar asks for its largest grou
 	const chart = await card("Line capacity");
 	await within(chart).findByRole("img", { name: "Line capacity" });
 	expect(sent("Line.s_nom")).toContainEqual(
-		expect.objectContaining({ limits: { component: { count: 100 } } }),
+		expect.objectContaining({
+			limits: { component: { count: GROUPS_KEPT[6] } },
+		}),
 	);
 });
 
@@ -2531,12 +2541,16 @@ test("a written formula's limit line keeps the formula's case", async () => {
 	await renderWithRouter({ initialLocation: PAGE });
 	const panel = await writeFormula("Line capacity");
 
-	// Act
 	await apply(panel, "Line.s_nom * 2");
+
+	// Act
+	await userEvent.click(
+		await screen.findByRole("button", { name: "Show all 852" }),
+	);
 
 	// Assert
 	expect(
-		await screen.findByText("Top 100 of 852 lines, by Line.s_nom * 2"),
+		await screen.findByText("All 852 lines, by Line.s_nom * 2"),
 	).toBeInTheDocument();
 });
 
