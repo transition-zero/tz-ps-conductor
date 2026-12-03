@@ -612,3 +612,20 @@ export function defaultSpan(): AxisSpan {
 		unit: "hours",
 	};
 }
+
+export function unitWord(unit: LengthUnit, count: number) {
+	switch (unit) {
+		case "minutes":
+			return plural(count, { one: "minute", other: "minutes" });
+		case "hours":
+			return plural(count, { one: "hour", other: "hours" });
+		case "days":
+			return plural(count, { one: "day", other: "days" });
+		case "weeks":
+			return plural(count, { one: "week", other: "weeks" });
+		case "months":
+			return plural(count, { one: "month", other: "months" });
+		case "years":
+			return plural(count, { one: "year", other: "years" });
+	}
+}

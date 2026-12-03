@@ -37,17 +37,16 @@ import {
 	type SliceUnit,
 	sliceUnits,
 } from "@/features/networks/slice-range";
+import { Choice } from "@/features/networks/time-axis/choice";
+import { TimeAxisFields } from "@/features/networks/time-axis/time-axis-fields";
 import {
-	Choice,
-	TimeAxisFields,
-	unitWord,
-} from "@/features/networks/time-axis/time-axis-fields";
-import {
+	type Connector,
 	isSameAxis,
 	spanOf,
 	stepChoiceOf,
 	timestepKey,
 	timestepLabel,
+	unitWord,
 } from "@/features/networks/time-axis/timesteps";
 import {
 	defaultTimeAxis,
@@ -500,8 +499,6 @@ function axisLookup(labels: readonly string[]) {
 	return { labels, indices, at, shown };
 }
 
-type Connector = "until" | "for";
-
 interface SliceValues {
 	from: string;
 	connector: Connector;
@@ -632,8 +629,8 @@ function SliceForm({
 		createChartStore(spanWindow(from ?? 0, (to ?? count - 1) + 1, count)),
 	);
 	const range = useRef({ from, to });
-	range.current = { from, to };
 	useEffect(() => {
+		range.current = { from, to };
 		if (from !== undefined && to !== undefined && to >= from)
 			store.getState().zoom(spanWindow(from, to + 1, count));
 	}, [store, from, to, count]);
@@ -752,7 +749,7 @@ function SliceForm({
 						<Label htmlFor="slice-end">{t`End`}</Label>
 						<Choice<Connector>
 							id="slice-end"
-							className="w-22"
+							className="w-16.5 gap-1 px-2"
 							value={values.connector}
 							items={[
 								{ value: "until", label: t`until` },
@@ -857,8 +854,19 @@ function SliceStrip({
 		}) ?? [];
 	// At most twelve labels, so a multi-year axis does not crowd them.
 	const every = Math.ceil(starts.length / 12);
-	const months =
+	const spaced =
 		starts.length > 1 ? starts.filter((_, at) => at % every === 0) : [];
+	// A month the axis barely touches gives way to the next label, and one too near
+	// the end would hang past the strip.
+	const months: number[] = [];
+	for (const index of spaced) {
+		const at = index / labels.length;
+		if (at > 0.95) continue;
+		const previous = months.at(-1);
+		if (previous !== undefined && at - previous / labels.length < 0.05)
+			months.pop();
+		months.push(index);
+	}
 	return (
 		<div className="grid gap-1">
 			<div className="rounded-sm border bg-muted">

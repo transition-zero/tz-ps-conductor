@@ -759,3 +759,32 @@ test("the preview names one skipped row in the singular", async () => {
 	await screen.findByRole("status");
 	expect(screen.getByText("⋯ 1 more row")).toBeInTheDocument();
 });
+
+test("a file with a header previews the header, then its first 3 and last 3 labels", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderWithQuery(<Harness />);
+	const rows = [
+		"when",
+		...Array.from(
+			{ length: 12 },
+			(_, hour) => `2027-01-01T${String(hour).padStart(2, "0")}:00`,
+		),
+	];
+
+	// Act
+	await chooseFile(user, "headed.csv", rows.join("\n"));
+
+	// Assert
+	await screen.findByRole("status");
+	expect(screen.getAllByRole("row").map((row) => row.textContent)).toEqual([
+		"1when",
+		"22027-01-01T00:00",
+		"32027-01-01T01:00",
+		"42027-01-01T02:00",
+		"⋯ 6 more rows",
+		"112027-01-01T09:00",
+		"122027-01-01T10:00",
+		"132027-01-01T11:00",
+	]);
+});

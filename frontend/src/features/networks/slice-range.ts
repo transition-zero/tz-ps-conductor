@@ -5,6 +5,10 @@ export type SliceUnit = "hours" | "days" | "weeks" | "months";
 const DAY = 86_400_000;
 const UNITS: readonly SliceUnit[] = ["hours", "days", "weeks", "months"];
 
+/**
+ * The units a slice's length can take: none for labels that are not dates, and no
+ * hours on an axis that steps a day or more.
+ */
 export function sliceUnits(times: readonly number[] | undefined): SliceUnit[] {
 	if (times === undefined) return [];
 	const [first, second] = times;
@@ -13,6 +17,11 @@ export function sliceUnits(times: readonly number[] | undefined): SliceUnit[] {
 		: [...UNITS];
 }
 
+/**
+ * The index of the last snapshot a length from `from` keeps, inclusive, and never past
+ * the end of the axis.
+ * @example endFor(hourlyDay, 0, 6, "hours") // 5
+ */
 export function endFor(
 	times: readonly number[],
 	from: number,
@@ -20,19 +29,26 @@ export function endFor(
 	unit: SliceUnit,
 ): number {
 	const stop = addLength(times[from] ?? 0, length, unit);
+	// A length no Date can hold gives NaN, which every comparison below would refuse.
+	if (!Number.isFinite(stop)) return times.length - 1;
 	let end = from;
 	while (end + 1 < times.length && (times[end + 1] ?? stop) < stop) end += 1;
 	return end;
 }
 
-// The moment just past the range: the next snapshot's, or one step past the last.
+// The moment just past the range: the next snapshot's, or one last step past the end.
 function stopAfter(times: readonly number[], to: number): number {
 	const next = times[to + 1];
 	if (next !== undefined) return next;
-	const step = (times[1] ?? 0) - (times[0] ?? 0);
-	return (times[to] ?? 0) + step;
+	const at = times[to] ?? 0;
+	return at + (at - (times[to - 1] ?? at));
 }
 
+/**
+ * The length that keeps the range from `from` to `to`: the largest unit that reaches
+ * its end exactly, or else the smallest unit's count rounded down, but at least one.
+ * @example lengthFor(hourlyDay, 0, 23, ["hours", "days"]) // { length: 1, unit: "days" }
+ */
 export function lengthFor(
 	times: readonly number[],
 	from: number,

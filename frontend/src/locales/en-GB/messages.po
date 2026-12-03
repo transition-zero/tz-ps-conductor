@@ -879,7 +879,7 @@ msgstr "{count, plural, one {# unsaved change} other {# unsaved changes}}"
 msgid "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 msgstr "{count, plural, one {Add # {one} to draft} other {Add # {other} to draft}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {day} other {days}}"
 msgstr "{count, plural, one {day} other {days}}"
 
@@ -891,7 +891,7 @@ msgstr "{count, plural, one {Draft · # unsaved change} other {Draft · # unsave
 msgid "{count, plural, one {Filled # cell} other {Filled # cells}}"
 msgstr "{count, plural, one {Filled # cell} other {Filled # cells}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {hour} other {hours}}"
 msgstr "{count, plural, one {hour} other {hours}}"
 
@@ -899,11 +899,11 @@ msgstr "{count, plural, one {hour} other {hours}}"
 msgid "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
 msgstr "{count, plural, one {Import {attribute} for # {one}} other {Import {attribute} for # {many}}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {minute} other {minutes}}"
 msgstr "{count, plural, one {minute} other {minutes}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {month} other {months}}"
 msgstr "{count, plural, one {month} other {months}}"
 
@@ -923,11 +923,11 @@ msgstr "{count, plural, one {Save stays off until it is fixed.} other {Save stay
 msgid "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
 msgstr "{count, plural, one {Saves your change as v{saving}, then solves v{saving}.} other {Saves your changes as v{saving}, then solves v{saving}.}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {week} other {weeks}}"
 msgstr "{count, plural, one {week} other {weeks}}"
 
-#: src/features/networks/time-axis/time-axis-fields.tsx
+#: src/features/networks/time-axis/timesteps.ts
 msgid "{count, plural, one {year} other {years}}"
 msgstr "{count, plural, one {year} other {years}}"
 

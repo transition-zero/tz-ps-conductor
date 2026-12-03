@@ -1849,7 +1849,7 @@ test("for a month follows the calendar", async () => {
 	expect(dialog.getByText("Ends 2019-01-31 00:00")).toBeInTheDocument();
 });
 
-test("the strip moves with the fields, and a drag on it picks an until end", async () => {
+test("the strip moves with the fields, and moving its handle picks an until end", async () => {
 	// Arrange
 	series = held(5);
 	current = { ...current, timesteps: hourly(72) };
@@ -1886,4 +1886,62 @@ test("the strip names the months the axis runs through", async () => {
 			.getAllByRole("listitem")
 			.map((item) => item.textContent),
 	).toEqual(["Jan", "Feb", "Mar"]);
+});
+
+function monthly(count: number) {
+	return Array.from({ length: count }, (_, month) =>
+		new Date(Date.UTC(2019, 1 + month, 1)).toISOString().slice(0, 19),
+	);
+}
+
+test("a length past the dates a clock can hold stops at the last snapshot", async () => {
+	// Arrange
+	series = held(5);
+	const { user, dialog } = await openDialog();
+
+	// Act
+	await sliceFor(user, dialog, "4000000", /^months?$/);
+
+	// Assert
+	expect(dialog.getByText("Ends 2019-01-01 23:00")).toBeInTheDocument();
+	expect(dialog.getByText("24 of 24 snapshots")).toBeInTheDocument();
+	expect(dialog.getByRole("button", { name: "Slice to range" })).toBeDisabled();
+});
+
+test("switching a monthly axis to for reads in months", async () => {
+	// Arrange
+	series = held(5);
+	current = { ...current, timesteps: monthly(12) };
+	const { user, dialog } = await openDialog(/^Snapshots 12 snapshots/);
+
+	// Act
+	await choose(user, dialog, "End", "for");
+
+	// Assert
+	expect(dialog.getByRole("textbox", { name: "Length" })).toHaveValue("12");
+	expect(
+		dialog.getByRole("combobox", { name: "Length unit" }),
+	).toHaveTextContent(/^months/);
+});
+
+test("a month the axis barely touches gives way to the next month's label", async () => {
+	// Arrange
+	series = held(5);
+	current = {
+		...current,
+		timesteps: Array.from({ length: 48 }, (_, hour) =>
+			new Date(Date.UTC(2019, 0, 31, 23 + hour)).toISOString().slice(0, 19),
+		),
+	};
+
+	// Act
+	const { dialog } = await openDialog(/^Snapshots 48 snapshots/);
+
+	// Assert
+	const months = dialog.getByRole("list", { name: "Months" });
+	expect(
+		within(months)
+			.getAllByRole("listitem")
+			.map((item) => item.textContent),
+	).toEqual(["Feb"]);
 });

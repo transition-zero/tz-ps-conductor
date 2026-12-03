@@ -8,6 +8,7 @@ import {
 	useRef,
 	useState,
 } from "react";
+import { Choice } from "@/features/networks/time-axis/choice";
 import {
 	type Connector,
 	everyProblem,
@@ -27,6 +28,7 @@ import {
 	startProblem,
 	UNITS,
 	type Unit,
+	unitWord,
 	untilProblem,
 } from "@/features/networks/time-axis/timesteps";
 import {
@@ -40,77 +42,17 @@ import { Button } from "@/ui/button";
 import { Input } from "@/ui/input";
 import { Label } from "@/ui/label";
 import { ScrollArea } from "@/ui/scroll-area";
-import {
-	Select,
-	SelectContent,
-	SelectItem,
-	SelectTrigger,
-	SelectValue,
-} from "@/ui/select";
 import { ToggleGroup, ToggleGroupItem } from "@/ui/toggle-group";
 
 const ROW = "flex flex-wrap items-center gap-2";
 const ROW_LABEL = "w-11 shrink-0 font-normal text-muted-foreground";
 const CONTROL = "bg-card";
 
-export function unitWord(unit: LengthUnit, count: number) {
-	switch (unit) {
-		case "minutes":
-			return plural(count, { one: "minute", other: "minutes" });
-		case "hours":
-			return plural(count, { one: "hour", other: "hours" });
-		case "days":
-			return plural(count, { one: "day", other: "days" });
-		case "weeks":
-			return plural(count, { one: "week", other: "weeks" });
-		case "months":
-			return plural(count, { one: "month", other: "months" });
-		case "years":
-			return plural(count, { one: "year", other: "years" });
-	}
-}
-
 function FieldError({ id, children }: { id: string; children?: string }) {
 	return children === undefined ? null : (
 		<span id={id} className="sr-only">
 			{children}
 		</span>
-	);
-}
-
-export function Choice<T extends string>({
-	value,
-	items,
-	onChange,
-	className,
-	...trigger
-}: {
-	value: T;
-	items: readonly { value: T; label: string }[];
-	onChange: (next: T) => void;
-	className: string;
-	id?: string;
-	"aria-label"?: string;
-}) {
-	return (
-		<Select
-			value={value}
-			items={items}
-			onValueChange={(next: T | null) => {
-				if (next !== null) onChange(next);
-			}}
-		>
-			<SelectTrigger className={`${CONTROL} ${className}`} {...trigger}>
-				<SelectValue />
-			</SelectTrigger>
-			<SelectContent>
-				{items.map((item) => (
-					<SelectItem key={item.value} value={item.value}>
-						{item.label}
-					</SelectItem>
-				))}
-			</SelectContent>
-		</Select>
 	);
 }
 
@@ -611,17 +553,35 @@ function CsvLabels({
 				)}
 			</div>
 			{table !== undefined && table.rows.length > 0 && (
-				<RowsPreview table={table} column={column} />
+				<RowsPreview
+					table={table}
+					column={column}
+					header={
+						labels !== undefined &&
+						"labels" in labels &&
+						labels.header !== undefined
+					}
+				/>
 			)}
 		</>
 	);
 }
 
-function RowsPreview({ table, column }: { table: CsvTable; column: number }) {
+function RowsPreview({
+	table,
+	column,
+	header,
+}: {
+	table: CsvTable;
+	column: number;
+	header: boolean;
+}) {
 	const { i18n } = useLingui();
 	const total = table.rows.length;
-	const skipped = total - 2 * PREVIEW_EDGE;
-	const head = skipped > 0 ? table.rows.slice(0, PREVIEW_EDGE) : table.rows;
+	const lead = header ? 1 : 0;
+	const skipped = total - lead - 2 * PREVIEW_EDGE;
+	const head =
+		skipped > 0 ? table.rows.slice(0, lead + PREVIEW_EDGE) : table.rows;
 	const tail = skipped > 0 ? table.rows.slice(-PREVIEW_EDGE) : [];
 	const columnNumbers = Array.from({ length: table.columns }, (_, i) => i);
 	const previewRow = ({ row, cells }: CsvTable["rows"][number]) => (

@@ -312,3 +312,33 @@ test("the strip has no accessibility violations", async () => {
 	// Assert
 	expect((await axe.run(container)).violations).toEqual([]);
 });
+
+test("dragging a handle of a strip with a minimum of one stops a snapshot from the other", () => {
+	// Arrange
+	const labels = Array.from(
+		{ length: 24 },
+		(_, hour) => `2019-01-01T${String(hour).padStart(2, "0")}:00:00`,
+	);
+	const store = createChartStore({ offset: 5, length: 10 });
+	vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(
+		DOMRect.fromRect({ width: 240, height: 34 }),
+	);
+	render(
+		<ChartStoreContext value={store}>
+			<ChartOverviewStrip
+				labels={labels}
+				silhouette={labels.map(() => 0)}
+				minLength={1}
+			/>
+		</ChartStoreContext>,
+	);
+	const { end } = handles();
+
+	// Act
+	fireEvent.pointerDown(end, { clientX: 150, button: 0, pointerId: 1 });
+	fireEvent.pointerMove(end, { clientX: 0, pointerId: 1 });
+	fireEvent.pointerUp(end, { clientX: 0, pointerId: 1 });
+
+	// Assert
+	expect(store.getState().window).toEqual({ offset: 5, length: 1 });
+});
