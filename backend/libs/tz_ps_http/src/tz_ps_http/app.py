@@ -18,7 +18,6 @@ from starlette.types import ExceptionHandler
 from tz_ps_datawarehouse import (
     ComponentsChangeRefusedError,
     CorruptRecordError,
-    DashboardChangedError,
     ExportNotFoundError,
     IdempotencyConflictError,
     ImportNotFoundError,
@@ -33,6 +32,7 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
@@ -109,18 +109,18 @@ from tz_ps_conductor import (
     write_demo_project_at_first_start,
 )
 from tz_ps_conductor.errors import (
-    DashboardAlreadyExistsError,
-    DashboardNotFoundError,
-    DashboardOrderMismatchError,
     ExportFileGoneError,
     ExportFinishedError,
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
-    LastDashboardError,
+    LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
-    TooManyDashboardsError,
+    TooManyViewsError,
+    ViewAlreadyExistsError,
+    ViewNotFoundError,
+    ViewOrderMismatchError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -410,7 +410,7 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
-def _build_refused_dashboard_order(exc: Exception) -> dict[str, Any]:
+def _build_refused_view_order(exc: Exception) -> dict[str, Any]:
     return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
 
 
@@ -589,19 +589,19 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
     ),
-    DashboardNotFoundError: Problem(404, "dashboard-not-found", "Dashboard not found"),
-    DashboardAlreadyExistsError: Problem(409, "dashboard-exists", "Dashboard already exists"),
-    DashboardChangedError: Problem(
-        412, "precondition-failed", "Dashboard changed since the revision the If-Match names"
+    ViewNotFoundError: Problem(404, "view-not-found", "View not found"),
+    ViewAlreadyExistsError: Problem(409, "view-exists", "View already exists"),
+    ViewChangedError: Problem(
+        412, "precondition-failed", "View changed since the revision the If-Match names"
     ),
-    TooManyDashboardsError: Problem(422, "too-many-dashboards", "Too many dashboards"),
-    LastDashboardError: Problem(422, "last-dashboard", "Dashboard is the network's only one"),
-    DashboardOrderMismatchError: Problem(
+    TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
+    LastViewError: Problem(422, "last-view", "View is the network's only one"),
+    ViewOrderMismatchError: Problem(
         422,
         "validation-failed",
         "Validation failed",
         lambda _exc: "the request is not valid",
-        _build_refused_dashboard_order,
+        _build_refused_view_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

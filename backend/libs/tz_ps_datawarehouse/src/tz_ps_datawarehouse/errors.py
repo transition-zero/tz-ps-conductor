@@ -128,14 +128,14 @@ class WorkflowChangedError(RuntimeError):
         self.found = found
 
 
-class DashboardChangedError(RuntimeError):
-    def __init__(self, key: NetworkKey, dashboard_id: str, expected: str, found: str) -> None:
+class ViewChangedError(RuntimeError):
+    def __init__(self, key: NetworkKey, view_id: str, expected: str, found: str) -> None:
         super().__init__(
-            f"the dashboard {dashboard_id!r} of the network {key.name!r} changed after "
+            f"the view {view_id!r} of the network {key.name!r} changed after "
             f"revision {expected!r} was read; it is now at revision {found!r}"
         )
         self.key = key
-        self.dashboard_id = dashboard_id
+        self.view_id = view_id
         self.expected = expected
         self.found = found
 

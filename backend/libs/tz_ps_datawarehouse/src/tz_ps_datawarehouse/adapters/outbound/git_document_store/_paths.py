@@ -78,7 +78,7 @@ WORKFLOWS_DIRECTORY = "workflows"
 SERIES_DIRECTORY = "series"
 PROJECT_FILE = "project.json"
 NETWORK_FILE = "network.json"
-DASHBOARDS_FILE = "dashboards.json"
+VIEWS_FILE = "views.json"
 WORKFLOW_FILE = "workflow.json"
 WORKFLOW_CODE_FILE = "workflow.py"
 """The current version's module, beside the document, so a person reading the directory
@@ -142,20 +142,20 @@ def build_network_record_path(root: Path, project: str, name: str) -> Path:
     return build_network_directory(root, project, name) / NETWORK_FILE
 
 
-def build_dashboards_path(record: Path) -> Path:
-    """Where a network's dashboards sit: one file beside its record, which names it no
+def build_views_path(record: Path) -> Path:
+    """Where a network's views sit: one file beside its record, which names it no
     more than it names its lock file, so every move and delete of the record sees to it."""
-    return record.parent / DASHBOARDS_FILE
+    return record.parent / VIEWS_FILE
 
 
-def rename_dashboards_if_present(old_record: Path, new_record: Path) -> None:
+def rename_views_if_present(old_record: Path, new_record: Path) -> None:
     """Call before the record itself moves, holding its lock. Safe to repeat: a move
-    already made finds no file to move. Dashboards already under the new name are the ones
+    already made finds no file to move. Views already under the new name are the ones
     kept, because a repeated move would otherwise put a later file over them."""
-    held = build_dashboards_path(old_record)
+    held = build_views_path(old_record)
     if not held.is_file():
         return
-    moved = build_dashboards_path(new_record)
+    moved = build_views_path(new_record)
     if moved.exists():
         held.unlink()
         return
@@ -163,26 +163,26 @@ def rename_dashboards_if_present(old_record: Path, new_record: Path) -> None:
     os.replace(held, moved)
 
 
-def discard_dashboards(record: Path) -> None:
+def discard_views(record: Path) -> None:
     """Call holding the record's lock."""
-    build_dashboards_path(record).unlink(missing_ok=True)
+    build_views_path(record).unlink(missing_ok=True)
 
 
-def discard_orphaned_dashboards(root: Path, project: str) -> None:
+def discard_orphaned_views(root: Path, project: str) -> None:
     """Call under the project's lock, before a rename starts moving networks into it.
-    Dashboards with no record beside them are what a stopped delete left, and a move
+    Views with no record beside them are what a stopped delete left, and a move
     keeps what it finds at its destination."""
     networks = build_project_directory(root, project) / NETWORKS_DIRECTORY
-    for held in networks.glob(f"*/{DASHBOARDS_FILE}"):
+    for held in networks.glob(f"*/{VIEWS_FILE}"):
         if not (held.parent / NETWORK_FILE).exists():
             held.unlink()
 
 
-def holds_dashboards_alone(record: Path) -> bool:
-    """Whether a network's directory holds its dashboards and no record. GIT writes no
+def holds_views_alone(record: Path) -> bool:
+    """Whether a network's directory holds its views and no record. GIT writes no
     publish marker beside one: its next start reads a marker with a directory and no
     record as a delete made where NON_VERSIONED reads, and deletes the network."""
-    return not record.exists() and build_dashboards_path(record).is_file()
+    return not record.exists() and build_views_path(record).is_file()
 
 
 def build_workflow_directory(root: Path, project: str, name: str) -> Path:

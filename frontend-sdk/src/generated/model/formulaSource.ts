@@ -68,6 +68,6 @@ export interface FormulaSource {
   value: Formula;
   /** How the formula's components combine, as `values:query` takes it. */
   aggregate: FormulaSourceAggregate;
-  /** The card's own filter, as `values:query` takes it, or null for none. */
+  /** The panel's own filter, as `values:query` takes it, or null for none. */
   filter: ValueFilter | null;
 }

@@ -24,8 +24,6 @@ from tz_ps_models import (
     COMPONENT_TYPE_KEY,
     MAXIMUM_EXPRESSIONS,
     Aggregate,
-    CardPreset,
-    Dashboard,
     Dimension,
     ExportFailureReason,
     ExportStatus,
@@ -58,6 +56,8 @@ from tz_ps_models import (
     TypeSection,
     TypeVisibility,
     ValueType,
+    View,
+    ViewPreset,
     WorkflowRunStatus,
     WorkflowVersionInfo,
     validate_addressable_name,
@@ -896,15 +896,15 @@ class FrameworkPage(BaseModel):
     items: list[Framework]
 
 
-class CardPresetPage(BaseModel):
-    items: list[CardPreset]
+class ViewPresetPage(BaseModel):
+    items: list[ViewPreset]
 
 
-class DashboardPage(BaseModel):
-    items: list[Dashboard]
+class ViewPage(BaseModel):
+    items: list[View]
 
 
-class DashboardOrder(BaseModel):
+class ViewOrder(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ids: list[Annotated[str, Field(min_length=1)]]

@@ -7,7 +7,7 @@ from collections.abc import Callable
 from typing import Any
 
 import pytest
-from tz_ps_models import ComponentModel, DefaultDashboard, NetworkModel
+from tz_ps_models import ComponentModel, DefaultView, NetworkModel
 from tz_ps_models.component import (
     ComponentType,
     ComponentTypeDisplay,
@@ -17,7 +17,6 @@ from tz_ps_models.component import (
     TypeSection,
     TypeVisibility,
 )
-from tz_ps_models.dashboard import build_default_dashboards, build_run_fact_card
 from tz_ps_models.errors import UnknownFrameworkError, UnsupportedFrameworkWarning
 from tz_ps_models.expressions import AttributeKind
 from tz_ps_models.framework import (
@@ -27,6 +26,7 @@ from tz_ps_models.framework import (
     is_writable_outside_a_solve,
 )
 from tz_ps_models.parameter import ParameterType, SeriesSupport, ValueType
+from tz_ps_models.view import build_default_views, build_run_fact_panel
 
 
 class MockFramework(Framework):
@@ -569,25 +569,25 @@ def test_an_output_family_member_is_not_writable_outside_a_solve() -> None:
     assert is_writable_outside_a_solve("Generator", "flow[carriers=Power]", "pypsa")
 
 
-def test_a_framework_that_declares_no_cards_starts_with_an_empty_overview_then_the_run_facts() -> (
+def test_a_framework_that_declares_no_panels_starts_with_an_empty_overview_then_the_run_facts() -> (
     None
 ):
     # Arrange
     framework = MockFramework("stub")
 
     # Act
-    overview, results = framework.default_dashboards
+    overview, results = framework.default_views
 
     # Assert
-    assert framework.card_presets == ()
-    assert (overview.id, overview.name, overview.needs_results, overview.cards) == (
+    assert framework.view_presets == ()
+    assert (overview.id, overview.name, overview.needs_results, overview.panels) == (
         "default",
         "Overview",
         False,
         (),
     )
     assert (results.id, results.name, results.needs_results) == ("results", "Results", True)
-    assert [card.model_dump() for card in results.cards] == [
+    assert [panel.model_dump() for panel in results.panels] == [
         {
             "id": "objective",
             "kind": "metric",
@@ -611,13 +611,13 @@ def test_a_framework_that_declares_no_cards_starts_with_an_empty_overview_then_t
 
 class _RelabelledFramework(MockFramework):
     @property
-    def default_dashboards(self) -> tuple[DefaultDashboard, ...]:
-        return build_default_dashboards(
-            (), (build_run_fact_card("objective", "Total cost", "objective"),)
+    def default_views(self) -> tuple[DefaultView, ...]:
+        return build_default_views(
+            (), (build_run_fact_panel("objective", "Total cost", "objective"),)
         )
 
 
-def test_the_revision_moves_with_the_default_dashboards() -> None:
+def test_the_revision_moves_with_the_default_views() -> None:
     # Arrange
     plain, relabelled = MockFramework("stub"), _RelabelledFramework("stub")
 

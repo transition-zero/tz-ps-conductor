@@ -12,14 +12,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import _json_renam
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     has_json_project,
 )
-from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_dashboard_warehouse import (
-    JsonDashboardWarehouse,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
     JsonNetworkWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
@@ -36,12 +36,12 @@ from tz_ps_datawarehouse.errors import (
 from tz_ps_models import (
     ComponentKey,
     ComponentModel,
-    Dashboard,
     NetworkKey,
     NetworkModel,
     Parameter,
     ProjectModel,
-    TextCard,
+    TextPanel,
+    View,
     WorkflowKey,
     WorkflowSave,
 )
@@ -160,7 +160,7 @@ def test_an_edit_made_while_a_stopped_project_rename_is_pending_is_kept_by_the_r
 
 
 @pytest.mark.parametrize("stop", _STOPS)
-def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_once_it_is_finished(
+def test_the_views_of_a_stopped_project_rename_answer_under_the_new_name_once_it_is_finished(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     stop: Callable[[pytest.MonkeyPatch, Path], None],
@@ -170,16 +170,16 @@ def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_on
     projects.create(ProjectModel(name=OLD.project))
     networks.add(_network(OLD), "create network")
     seed = (
-        Dashboard(
+        View(
             id="default",
             name="Overview",
             is_default=True,
             needs_results=False,
             revision="first",
-            cards=(TextCard(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
+            panels=(TextPanel(id="note", kind="text", cols=6, rows=2, heading="", note=""),),
         ),
     )
-    JsonDashboardWarehouse(tmp_path, networks).save(OLD, lambda held: held, seed=seed)
+    JsonViewWarehouse(tmp_path, networks).save(OLD, lambda held: held, seed=seed)
     with monkeypatch.context() as patch:
         stop(patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name))
         with pytest.raises(OSError):
@@ -189,11 +189,11 @@ def test_the_dashboards_of_a_stopped_project_rename_answer_under_the_new_name_on
     projects, networks = _open(tmp_path)
 
     # Assert
-    dashboards = JsonDashboardWarehouse(tmp_path, networks)
-    assert (dashboards.find(NEW), dashboards.find(OLD)) == (seed, None)
+    views = JsonViewWarehouse(tmp_path, networks)
+    assert (views.find(NEW), views.find(OLD)) == (seed, None)
 
 
-def test_a_dashboard_save_under_the_old_project_finishes_the_stopped_rename_first(
+def test_a_view_save_under_the_old_project_finishes_the_stopped_rename_first(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
@@ -201,17 +201,17 @@ def test_a_dashboard_save_under_the_old_project_finishes_the_stopped_rename_firs
     projects.create(ProjectModel(name=OLD.project))
     networks.add(_network(OLD), "create network")
     seed = (
-        Dashboard(
+        View(
             id="default",
             name="Overview",
             is_default=True,
             needs_results=False,
             revision="first",
-            cards=(),
+            panels=(),
         ),
     )
-    dashboards = JsonDashboardWarehouse(tmp_path, networks)
-    dashboards.save(OLD, lambda held: held, seed=seed)
+    views = JsonViewWarehouse(tmp_path, networks)
+    views.save(OLD, lambda held: held, seed=seed)
     with monkeypatch.context() as patch:
         _stop_rewriting_the_document(
             patch, _paths.build_network_record_path(tmp_path, OLD.project, OLD.name)
@@ -222,10 +222,10 @@ def test_a_dashboard_save_under_the_old_project_finishes_the_stopped_rename_firs
 
     # Act
     with pytest.raises(NetworkNotFoundError):
-        dashboards.save(OLD, lambda held: held, seed=other)
+        views.save(OLD, lambda held: held, seed=other)
 
     # Assert
-    assert (dashboards.find(NEW), dashboards.find(OLD)) == (seed, None)
+    assert (views.find(NEW), views.find(OLD)) == (seed, None)
     assert _json_rename.list_intents(tmp_path) == []
 
 

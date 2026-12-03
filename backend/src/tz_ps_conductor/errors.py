@@ -276,28 +276,26 @@ class InvalidFormulaError(ConductorError):
         self.field = field
 
 
-class DashboardNotFoundError(ConductorError):
-    def __init__(self, dashboard_id: str) -> None:
-        super().__init__(f"the network has no dashboard {dashboard_id!r}")
+class ViewNotFoundError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the network has no view {view_id!r}")
 
 
-class DashboardAlreadyExistsError(ConductorError):
+class ViewAlreadyExistsError(ConductorError):
     def __init__(self, name: str) -> None:
-        super().__init__(f"the network already has a dashboard named {name!r}")
+        super().__init__(f"the network already has a view named {name!r}")
 
 
-class TooManyDashboardsError(ConductorError):
+class TooManyViewsError(ConductorError):
     def __init__(self, maximum: int) -> None:
-        super().__init__(f"a network holds at most {maximum} dashboards")
+        super().__init__(f"a network holds at most {maximum} views")
 
 
-class LastDashboardError(ConductorError):
-    def __init__(self, dashboard_id: str) -> None:
-        super().__init__(
-            f"the dashboard {dashboard_id!r} is the network's only one, and a network keeps one"
-        )
+class LastViewError(ConductorError):
+    def __init__(self, view_id: str) -> None:
+        super().__init__(f"the view {view_id!r} is the network's only one, and a network keeps one")
 
 
-class DashboardOrderMismatchError(ConductorError):
+class ViewOrderMismatchError(ConductorError):
     def __init__(self, held: int) -> None:
-        super().__init__(f"the order must name each of the network's {held} dashboard(s) once")
+        super().__init__(f"the order must name each of the network's {held} view(s) once")

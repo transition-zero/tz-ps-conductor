@@ -44,7 +44,7 @@ export default defineConfig({
 					get_framework_component_type: {
 						query: { options: { staleTime: Infinity } },
 					},
-					list_framework_card_presets: {
+					list_framework_view_presets: {
 						query: { options: { staleTime: Infinity } },
 					},
 					// Orval mocks an enum inside an array item's oneOf as a list of values,
