@@ -163,20 +163,6 @@ def rename_dashboards_if_present(old_record: Path, new_record: Path) -> None:
     os.replace(held, moved)
 
 
-def rename_dashboards_left_behind(root: Path, old_project: str, new_project: str) -> None:
-    """Call under both project locks, once every network record has moved. GIT holds a
-    network whose mirror record is missing, and its dashboards sit where the record would
-    be."""
-    networks = build_project_directory(root, old_project) / NETWORKS_DIRECTORY
-    for held in sorted(networks.glob(f"*/{DASHBOARDS_FILE}")):
-        old_record = held.parent / NETWORK_FILE
-        new_record = build_network_record_path_from_segments(
-            root, encode_project_segment(new_project), held.parent.name
-        )
-        with record_lock(old_record):
-            rename_dashboards_if_present(old_record, new_record)
-
-
 def discard_dashboards(record: Path) -> None:
     """Call holding the record's lock."""
     build_dashboards_path(record).unlink(missing_ok=True)

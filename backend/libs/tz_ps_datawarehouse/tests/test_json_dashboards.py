@@ -3,8 +3,10 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from tz_ps_datawarehouse import NetworkNotFoundError
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import json_network_warehouse
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
+    NETWORK_FILE,
     build_dashboards_path,
     build_network_record_path,
 )
@@ -43,22 +45,50 @@ def _stop(*args: object, **kwargs: object) -> None:
     raise OSError("the process stopped here")
 
 
-def test_a_delete_stopped_after_its_record_went_leaves_no_dashboards_behind(
+def test_a_delete_whose_record_cannot_be_removed_keeps_the_dashboards(
     tmp_path: Path, networks: JsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Arrange
     networks.add(_build_network(), "create")
-    JsonDashboardWarehouse(tmp_path, networks).save(_KEY, lambda held: held, seed=_SEED)
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    unlink = Path.unlink
+
+    def refuse_the_record(path: Path, missing_ok: bool = False) -> None:
+        if path.name == NETWORK_FILE:
+            raise PermissionError(path)
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", refuse_the_record)
+
+    # Act
+    with pytest.raises(PermissionError):
+        networks.delete(_KEY)
+
+    # Assert
+    assert networks.exists(_KEY)
+    assert dashboards.find(_KEY) == _SEED
+
+
+def test_a_delete_stopped_before_the_dashboards_went_leaves_none_to_read(
+    tmp_path: Path, networks: JsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks.add(_build_network(), "create")
+    dashboards = JsonDashboardWarehouse(tmp_path, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
     record = build_network_record_path(tmp_path, _KEY.project, _KEY.name)
-    monkeypatch.setattr(json_network_warehouse, "discard_series_except", _stop)
+    monkeypatch.setattr(json_network_warehouse, "discard_dashboards", _stop)
 
     # Act
     with pytest.raises(OSError):
         networks.delete(_KEY)
 
     # Assert
-    assert not record.exists()
-    assert not build_dashboards_path(record).exists()
+    assert build_dashboards_path(record).exists()
+    assert dashboards.find(_KEY) is None
+    with pytest.raises(NetworkNotFoundError):
+        dashboards.save(_KEY, lambda held: held, seed=_SEED)
 
 
 def test_a_new_network_never_reads_dashboards_left_under_its_name(

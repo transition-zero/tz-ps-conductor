@@ -38,7 +38,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     encode_project_segment,
     list_network_record_paths,
     record_lock,
-    rename_dashboards_left_behind,
+    rename_dashboards_if_present,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
     build_project_current_ref,
@@ -287,6 +287,7 @@ def rename(
         mtime_ns = _UNCHECKED_MTIME_NS
         if starting or not _has_the_mirror_moved(root, intent):
             mtime_ns = _move_the_mirror(root, mirror, intent, project, workflow_records)
+        _rename_the_dashboards(root, intent, held)
         _update_every_ref(
             root,
             [
@@ -302,6 +303,20 @@ def rename(
         else:
             logger.warning("kept the first stamp of the rename of project %r", intent.old)
     return project.stored
+
+
+def _rename_the_dashboards(
+    root: Path, intent: RenameIntent, held: dict[tuple[str, str], _git.RecordRefs]
+) -> None:
+    """Call under ``hold_every_network``, before the refs move: once they have, no
+    intent is left to find these by. The JSON steps move the dashboards of a network
+    whose mirror record they find, and git holds networks whose record is missing."""
+    new_segment = encode_project_segment(intent.new)
+    for old_segment, name in held:
+        rename_dashboards_if_present(
+            build_network_record_path_from_segments(root, old_segment, name),
+            build_network_record_path_from_segments(root, new_segment, name),
+        )
 
 
 def _write_the_moved_rows(
@@ -380,9 +395,10 @@ def _hold_every_network_and_the_aliases(root: Path, old: str) -> Iterator[None]:
 
 
 @contextmanager
-def hold_every_network(root: Path, project: str) -> Iterator[None]:
-    """Every network of ``project`` that git or the mirror holds, sorted by path. Call
-    under the project lock, so no network of ``project`` arrives after the listing."""
+def hold_every_network(root: Path, project: str) -> Iterator[list[Path]]:
+    """The record path of every network of ``project`` that git or the mirror holds,
+    sorted, with each one's lock held. Call under the project lock, so no network of
+    ``project`` arrives after the listing."""
     segment = encode_project_segment(project)
     paths = {
         build_network_record_path_from_segments(root, segment, name)
@@ -392,7 +408,7 @@ def hold_every_network(root: Path, project: str) -> Iterator[None]:
     with ExitStack() as held:
         for path in sorted(paths):
             held.enter_context(record_lock(path))
-        yield
+        yield sorted(paths)
 
 
 def _build_project_move(root: Path, intent: RenameIntent) -> _ProjectMove:
@@ -462,7 +478,6 @@ def _move_the_mirror(
         _json_rename.write_intent(root, intent)
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(root, path, payload, intent.new)
-        rename_dashboards_left_behind(root, intent.old, intent.new)
         # Inside the intent, so a stop here is rolled forward with the networks.
         workflows = build_git_workflows(root)
         for record in records:

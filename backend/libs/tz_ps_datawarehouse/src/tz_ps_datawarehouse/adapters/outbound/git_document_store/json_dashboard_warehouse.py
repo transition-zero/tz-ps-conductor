@@ -65,6 +65,9 @@ class JsonDashboardWarehouse(DashboardWarehouse):
         while True:
             with record_lock_if_present(record):
                 if not self._networks.is_a_rename_pending(key):
+                    # A file whose network has gone is what a stopped delete left.
+                    if not self._networks.exists(key):
+                        return None
                     return _read(build_dashboards_path(record))
             self._networks.rename_every_pending(key.project)
 

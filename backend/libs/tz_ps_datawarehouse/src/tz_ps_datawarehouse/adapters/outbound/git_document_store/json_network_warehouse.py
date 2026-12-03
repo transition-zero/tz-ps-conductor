@@ -1134,15 +1134,24 @@ class JsonNetworkWarehouse(NetworkWarehouse):
         expected_import_id: str | None = None,
     ) -> None:
         with self._hold_existing_record(key) as path:
-            self._validate_current_import(path, key, expected_import_id)
-            self._validate_current_version(path, key, expected_version_id)
-            # Before the record: a stop after it would leave them for the next network
-            # of this name.
+            self._delete_held_record(path, key, expected_version_id, expected_import_id)
             discard_dashboards(path)
-            path.unlink()
-            discard_series_except(path, keep=None)
-            discard_run_values_except(path, keep=None)
         logger.info("deleted network %r (project %r)", key.name, key.project)
+
+    def _delete_held_record(
+        self,
+        path: Path,
+        key: NetworkKey,
+        expected_version_id: VersionId | None = None,
+        expected_import_id: str | None = None,
+    ) -> None:
+        """Call holding the record's lock. Leaves the dashboards, which go only once the
+        network has: a delete that fails here leaves a network that still shows them."""
+        self._validate_current_import(path, key, expected_import_id)
+        self._validate_current_version(path, key, expected_version_id)
+        path.unlink()
+        discard_series_except(path, keep=None)
+        discard_run_values_except(path, keep=None)
 
     def delete_version(self, key: NetworkKey, version_id: VersionId) -> None:
         with self._hold_existing_record(key) as path:

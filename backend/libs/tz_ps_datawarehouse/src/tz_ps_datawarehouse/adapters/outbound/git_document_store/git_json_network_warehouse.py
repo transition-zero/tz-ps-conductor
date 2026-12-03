@@ -2205,6 +2205,9 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 ],
             )
             self._index.delete_network(NetworkSegments(project, name))
+            # After the refs, which are the network: a delete that failed above leaves a
+            # network that still shows them.
+            discard_dashboards(build_network_record_path_from_segments(self._root, project, name))
 
     def rename(
         self, key: NetworkKey, new_name: str, *, expected_version_id: VersionId | None = None

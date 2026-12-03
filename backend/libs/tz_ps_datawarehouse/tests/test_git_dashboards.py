@@ -3,8 +3,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
-from tz_ps_datawarehouse import CorruptRecordError
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse import CorruptRecordError, NetworkNotFoundError
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    _json_rename,
+    git_json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_dashboards_path,
     build_network_record_path,
@@ -138,6 +142,104 @@ def test_a_new_network_never_reads_dashboards_left_under_its_name(tmp_path: Path
 
     # Assert
     assert JsonDashboardWarehouse(tmp_path, networks).find(_KEY) is None
+
+
+def _stop(*args: object, **kwargs: object) -> None:
+    raise OSError("the process stopped here")
+
+
+def _store_a_network_with_dashboards(
+    root: Path,
+) -> tuple[GitJsonNetworkWarehouse, GitJsonProjectWarehouse, JsonDashboardWarehouse]:
+    networks = GitJsonNetworkWarehouse(root)
+    projects = GitJsonProjectWarehouse(root, networks)
+    projects.create(ProjectModel(name=_KEY.project))
+    networks.add(
+        NetworkModel(project_name=_KEY.project, name=_KEY.name, framework_name="pypsa"), "create"
+    )
+    dashboards = JsonDashboardWarehouse(root, networks)
+    dashboards.save(_KEY, lambda held: held, seed=_SEED)
+    return networks, projects, dashboards
+
+
+def test_a_delete_whose_refs_cannot_be_removed_keeps_the_dashboards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks, _, dashboards = _store_a_network_with_dashboards(tmp_path)
+    monkeypatch.setattr(_git, "delete_refs", _stop)
+
+    # Act
+    with pytest.raises(OSError):
+        networks.delete(_KEY)
+
+    # Assert
+    assert networks.exists(_KEY)
+    assert dashboards.find(_KEY) == _SEED
+
+
+def test_a_delete_stopped_before_the_dashboards_went_leaves_none_to_read(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    networks, _, dashboards = _store_a_network_with_dashboards(tmp_path)
+    record = build_network_record_path(tmp_path, _KEY.project, _KEY.name)
+    monkeypatch.setattr(git_json_network_warehouse, "discard_dashboards", _stop)
+
+    # Act
+    with pytest.raises(OSError):
+        networks.delete(_KEY)
+
+    # Assert
+    assert build_dashboards_path(record).exists()
+    assert dashboards.find(_KEY) is None
+    with pytest.raises(NetworkNotFoundError):
+        dashboards.save(_KEY, lambda held: held, seed=_SEED)
+
+
+def test_a_project_delete_removes_the_dashboards_of_a_network_whose_mirror_record_is_gone(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _, projects, _ = _store_a_network_with_dashboards(tmp_path)
+    record = build_network_record_path(tmp_path, _KEY.project, _KEY.name)
+    record.unlink()
+
+    # Act
+    projects.delete(_KEY.project, cascade=True)
+
+    # Assert
+    assert not build_dashboards_path(record).exists()
+
+
+def test_a_project_rename_stopped_after_its_json_intent_still_carries_the_dashboards(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The network's mirror record is gone, so the JSON steps move no file of it when the
+    rename is finished, and git then finds the mirror already moved."""
+    # Arrange
+    networks, projects, dashboards = _store_a_network_with_dashboards(tmp_path)
+    old_record = build_network_record_path(tmp_path, _KEY.project, _KEY.name)
+    old_record.unlink()
+    moved = NetworkKey(project="apex", name=_KEY.name)
+    write_intent = _json_rename.write_intent
+
+    def write_the_intent_then_stop(root: Path, intent: _json_rename.RenameIntent) -> None:
+        write_intent(root, intent)
+        _stop()
+
+    with monkeypatch.context() as stopped:
+        stopped.setattr(_json_rename, "write_intent", write_the_intent_then_stop)
+        with pytest.raises(OSError):
+            projects.rename(_KEY.project, moved.project)
+
+    # Act
+    found = dashboards.find(moved)
+
+    # Assert
+    assert networks.exists(moved)
+    assert (found, dashboards.find(_KEY)) == (_SEED, None)
+    assert not build_dashboards_path(old_record).exists()
 
 
 def _count_git_objects(root: Path) -> bytes:
