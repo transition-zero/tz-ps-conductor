@@ -141,7 +141,6 @@ step `years-of-base` reads the list of years from the network's time axis (decis
 
 ```python
 from tz_ps_composer import Project
-from tz_ps_models import NetworkRef
 from tz_ps_workflow import LoopBody, LoopInput, LoopItem, Output, Var, Workflow
 from tz_ps_workflow.steps import (
     Scale,
@@ -155,7 +154,7 @@ from tz_ps_workflow.steps import (
 
 wf = (
     Workflow("ten-years")
-    .add_variable("base", NetworkRef)
+    .add_network_variable("base", framework="pypsa")
     .add_variable("load_growth", float, default=1.05)
     .add_step("load", load, Var("base"))
     .add_step("years-of-base", list_years, Output("load"))
@@ -325,11 +324,11 @@ POST /api/projects/Demo/workflows
 Content-Type: application/json
 
 {
-  "name": "ten-years",
   "title": "Seville over ten years",
   "workflow": {
+    "name": "ten-years",
     "variables": [
-      {"name": "base", "type": "NetworkRef"},
+      {"name": "base", "type": "NetworkRef", "framework": "pypsa"},
       {"name": "load_growth", "type": "float", "default": 1.05}
     ],
     "steps": [
