@@ -46,7 +46,7 @@ export interface UpdateState {
 	readonly currentVersion: string;
 	readonly version?: string;
 	readonly percent?: number;
-	/** macOS only: the page of the release that carries the dmg. */
+	/** macOS only: the page of the release to download by hand. */
 	readonly downloadUrl?: string;
 	readonly releasesUrl: string;
 }
@@ -74,6 +74,7 @@ export interface Updater {
 	allowDowngrade: boolean;
 	autoDownload: boolean;
 	autoInstallOnAppQuit: boolean;
+	autoRunAppAfterInstall: boolean;
 	setFeedURL(options: FeedOptions): void;
 	checkForUpdates(): Promise<CheckResult | null>;
 	quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void;
@@ -102,8 +103,8 @@ export interface UpdateOptions {
 	readonly platform: NodeJS.Platform;
 	readonly currentVersion: string;
 	readonly channel: UpdateChannel;
-	/** Where the app can install in place; undefined on macOS, which is unsigned, and on
-	 * a Linux build that is not an AppImage. */
+	/** Where the app can install in place; undefined on a Mac build that is not signed,
+	 * and on a Linux build that is not an AppImage. */
 	readonly updater: Updater | undefined;
 	/** See `GITHUB_VARIABLE`; undefined for github.com. */
 	readonly github: string | undefined;
@@ -120,6 +121,7 @@ export class UpdateController {
 	#download: CheckResult | undefined;
 	#timer: NodeJS.Timeout | undefined;
 	#lastError: unknown;
+	#refused: ((error: Error) => void) | undefined;
 	#warnedUnavailable = false;
 	readonly #options: UpdateOptions;
 
@@ -158,7 +160,13 @@ export class UpdateController {
 			}
 			this.#setState({ status: "ready", version: info.version });
 		});
-		updater.on("error", (error: Error) => this.#fail(error));
+		updater.on("error", (error: Error) => {
+			if (this.#refused === undefined) {
+				this.#fail(error);
+			} else {
+				this.#refuse(this.#refused, error);
+			}
+		});
 	}
 
 	get state(): UpdateState {
@@ -216,8 +224,23 @@ export class UpdateController {
 		return !running;
 	}
 
-	install(restart: boolean): void {
-		this.#options.updater?.quitAndInstall(true, restart);
+	/** On macOS, Squirrel.Mac checks the update only now and quits the app itself once it
+	 * has, so the promise settles only when it refuses the update, by rejecting. */
+	install(restart: boolean): Promise<void> {
+		const updater = this.#options.updater;
+		if (updater === undefined) {
+			return Promise.resolve();
+		}
+		// MacUpdater ignores quitAndInstall's arguments and reads this instead.
+		updater.autoRunAppAfterInstall = restart;
+		if (this.#options.platform !== "darwin") {
+			updater.quitAndInstall(true, restart);
+			return Promise.resolve();
+		}
+		return new Promise((_resolve, reject) => {
+			this.#refused = reject;
+			updater.quitAndInstall(true, restart);
+		});
 	}
 
 	async openDownload(): Promise<void> {
@@ -227,12 +250,12 @@ export class UpdateController {
 	}
 
 	async #check(): Promise<void> {
-		if (this.#options.platform === "darwin") {
-			await this.#checkReleases();
-		} else if (this.#options.updater === undefined) {
-			this.#unavailable("this build cannot update itself");
-		} else {
+		if (this.#options.updater !== undefined) {
 			await this.#checkFeed(this.#options.updater);
+		} else if (this.#options.platform === "darwin") {
+			await this.#checkReleases();
+		} else {
+			this.#unavailable("this build cannot update itself");
 		}
 	}
 
@@ -275,8 +298,8 @@ export class UpdateController {
 		};
 	}
 
-	/** electron-updater's MacUpdater needs a signed app and a zip, so macOS looks for the
-	 * dmg itself. */
+	/** Squirrel.Mac installs only an update signed as the running app is, so a Mac build
+	 * that is not signed looks for the dmg to download by hand. */
 	async #checkReleases(): Promise<void> {
 		this.#setState({ status: "checking" });
 		const api =
@@ -377,6 +400,20 @@ export class UpdateController {
 		}
 		this.#options.log(`The update failed: ${message}`);
 		this.#setState({ status: "error" });
+	}
+
+	#refuse(reject: (error: Error) => void, error: Error): void {
+		this.#refused = undefined;
+		const version = this.#state.version;
+		this.#options.log(
+			`macOS refused the update to ${version}: ${error.message}`,
+		);
+		this.#setState({
+			status: "error",
+			version,
+			downloadUrl: `${this.#releasesUrl}/tag/v${version}`,
+		});
+		reject(error);
 	}
 
 	#nothingOnChannel(message?: string): void {

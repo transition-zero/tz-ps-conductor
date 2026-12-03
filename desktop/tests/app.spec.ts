@@ -816,10 +816,10 @@ function macDownload(version: string): Record<string, string> {
 	return { [name]: file };
 }
 
-test("on macOS reports a newer release, opens its download, and offers the newest nightly once switched to nightly", async () => {
+test("an unsigned Mac reports a newer release, opens its download, and offers the newest nightly once switched to nightly", async () => {
 	test.skip(
 		process.platform !== "darwin",
-		"Only macOS looks for a download rather than installing in place",
+		"Only a Mac build that is not signed looks for a download rather than installing in place",
 	);
 	// Arrange
 	github = await startFakeGitHub({ releases: [] });
@@ -884,10 +884,10 @@ test("on macOS reports a newer release, opens its download, and offers the newes
 	await app.close();
 });
 
-test("on macOS shows one dialog when Check for Updates finds a release", async () => {
+test("an unsigned Mac shows one dialog when Check for Updates finds a release, saying to download it once", async () => {
 	test.skip(
 		process.platform !== "darwin",
-		"Only macOS looks for a download rather than installing in place",
+		"Only a Mac build that is not signed looks for a download rather than installing in place",
 	);
 	// Arrange
 	github = await startFakeGitHub({ releases: [] });
@@ -918,6 +918,13 @@ test("on macOS shows one dialog when Check for Updates finds a release", async (
 	await page.waitForTimeout(500);
 	expect((await recorded(app)).offered).toEqual([
 		`Conductor ${stable} is available`,
+	]);
+	expect(
+		await app.evaluate(
+			() => (globalThis as { details?: (string | undefined)[] }).details,
+		),
+	).toEqual([
+		`This copy of Conductor is unsigned, so it cannot install updates. Download ${stable} once and replace the app. Later versions install themselves.`,
 	]);
 	await app.close();
 });
@@ -952,7 +959,7 @@ test("a build that cannot update itself says so on Check for Updates and links t
 	test.skip(
 		process.platform === "darwin" ||
 			(process.platform === "win32" && packaged !== undefined),
-		"A packaged Windows app installs in place, and macOS looks for a download",
+		"A packaged Windows app installs in place, and a Mac build looks for a download or installs in place",
 	);
 	// Arrange
 	github = await startFakeGitHub({ releases: [] });

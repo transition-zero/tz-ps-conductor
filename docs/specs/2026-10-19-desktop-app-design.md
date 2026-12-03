@@ -10,7 +10,7 @@ downloads**, on a stable or a nightly channel. The **web app** also learns its o
 and tells a user when a newer release or nightly exists; inside the desktop app it defers
 to the native updater.
 
-Left out: code signing and notarization (decision 5: unsigned for now, so macOS checks for updates but does not install them in place), Intel Macs (decision 8: arm64 only), store distribution (Mac App Store,
+Left out: code signing and notarization (decision 5: unsigned at first; a release from `main` is now signed, and a signed Mac installs updates in place), Intel Macs (decision 8: arm64 only), store distribution (Mac App Store,
 Microsoft Store, Snap, Flatpak), deb/rpm packages, auto-update for a `pip`/`uv` wheel
 install (the web app only tells that user what to run), and payload trimming beyond
 measuring it (decision 14).
@@ -173,7 +173,7 @@ the secrets in a protected GitHub environment. Auto-update makes both mandatory.
 
 **Decided:** unsigned for now on every platform, by @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273079233). macOS builds are ad-hoc signed only; the macOS app checks the feed and offers the new dmg rather than installing in place. Windows updates install in place without publisher verification, so electron-updater is pinned to 6.x. Gatekeeper and SmartScreen warn on first open. Signing is a follow-up epic.
 
-**As built:** Windows is a per-user one-click NSIS installer. A release from `main` signs it through Artifact Signing, in `desktop.yml`'s `sign-windows`, and its `app-update.yml` names `TransitionZero` as the publisher, so a signed install refuses an update another publisher signed. Every other Windows build is unsigned. A release from `main` signs macOS with a Developer ID and notarizes it (#2440); every other macOS build is signed ad hoc with `identity: "-"` and `hardenedRuntime: false`. With `identity: null` the bundle fails `codesign --verify` and Gatekeeper calls a downloaded copy damaged instead of unverified, and the hardened runtime's library validation refuses ad-hoc-signed frameworks. `desktop.yml` runs `codesign --verify --deep --strict`. The user opens an ad-hoc copy past Gatekeeper with System Settings → Privacy & Security → Open Anyway, or `xattr -dr com.apple.quarantine`; on Windows, with SmartScreen's More info → Run anyway. A release also carries a macOS zip and its blockmap, the format electron-updater's `MacUpdater` installs, and `latest-mac.yml` names the zip first. Only a signing build stamps `signed: true` into the packaged `package.json`, which `src/signed-build.ts` reads, so an ad-hoc build reads as unsigned.
+**As built:** Windows is a per-user one-click NSIS installer. A release from `main` signs it through Artifact Signing, in `desktop.yml`'s `sign-windows`, and its `app-update.yml` names `TransitionZero` as the publisher, so a signed install refuses an update another publisher signed. Every other Windows build is unsigned. A release from `main` signs macOS with a Developer ID and notarizes it (#2440); every other macOS build is signed ad hoc with `identity: "-"` and `hardenedRuntime: false`. With `identity: null` the bundle fails `codesign --verify` and Gatekeeper calls a downloaded copy damaged instead of unverified, and the hardened runtime's library validation refuses ad-hoc-signed frameworks. `desktop.yml` runs `codesign --verify --deep --strict`. The user opens an ad-hoc copy past Gatekeeper with System Settings → Privacy & Security → Open Anyway, or `xattr -dr com.apple.quarantine`; on Windows, with SmartScreen's More info → Run anyway. A release also carries a macOS zip and its blockmap, the format electron-updater's `MacUpdater` installs, and `latest-mac.yml` names the zip first. Only a signing build stamps `signed: true` into the packaged `package.json`, which `src/signed-build.ts` reads, so an ad-hoc build reads as unsigned. A signed Mac app updates in place through `MacUpdater` (#3044), which hands the zip to Squirrel.Mac only at install, so a refusal shows then and the app offers the release page and the log. An ad-hoc copy keeps the download flow: it offers the page of the newest dmg on its channel, once per version, saying a signed release installs later versions itself. Run from its disk image, a signed app offers to move itself to Applications when a check finds an update.
 
 ### 6. Where is the update feed hosted, and how is it reached? — **Decided**
 
@@ -234,7 +234,7 @@ audience.
 
 **Decided:** arm64 only (C). Intel Macs use the wheel install. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-**As built:** the dmg and the updater's zip are arm64 only. The app does not yet install the zip in place (decision 5). The macOS minimum is 14.0, set as `LSMinimumSystemVersion` from the payload's own binaries: numpy, scipy, netCDF4 and pyproj are built for 14.0, and only debugpy's vendored `attach.dylib` says 15.0, which loads only when a debugger attaches. The netCDF4 question above is settled: 14.0, not 15.
+**As built:** the dmg and the updater's zip are arm64 only. A signed app installs the zip in place (decision 5). The macOS minimum is 14.0, set as `LSMinimumSystemVersion` from the payload's own binaries: numpy, scipy, netCDF4 and pyproj are built for 14.0, and only debugpy's vendored `attach.dylib` says 15.0, which loads only when a debugger attaches. The netCDF4 question above is settled: 14.0, not 15.
 
 ### 9. Which Windows installer type? — **Decided**
 
@@ -343,7 +343,7 @@ Candidates: polars' runtime (161 MB), the geopandas and plotting stack PyPSA pul
 
 **Decided:** accept the size for the first version (A), and record installer, installed and delta sizes per OS. By @jdunkerley (https://github.com/transition-zero/tz-ps-composer/issues/947#issuecomment-6273251430).
 
-**As built:** the size was accepted. Measured on macOS arm64: dmg 504.6 MB, above the 300–450 MB estimate, installed app 1.64 GiB, payload Python 1,289 MB. The dmg was 566.5 MB with the bundled git that decision 4 removed. A one-line change between two builds gave a 13.1 MB delta of that dmg (2.3 %), for information only, since the Mac does not update in place. Windows and Linux installer, installed and payload sizes are written to each `desktop.yml` job's summary. The first start of a freshly built Python tree takes about 12 s on macOS; later starts take about 7 s, of which about 4 s on that machine is the login shell.
+**As built:** the size was accepted. Measured on macOS arm64: dmg 504.6 MB, above the 300–450 MB estimate, installed app 1.64 GiB, payload Python 1,289 MB. The dmg was 566.5 MB with the bundled git that decision 4 removed. A one-line change between two builds gave a 13.1 MB delta of that dmg (2.3 %), for information only, measured before the Mac updated in place. Windows and Linux installer, installed and payload sizes are written to each `desktop.yml` job's summary. The first start of a freshly built Python tree takes about 12 s on macOS; later starts take about 7 s, of which about 4 s on that machine is the login shell.
 
 ## Changes by package
 

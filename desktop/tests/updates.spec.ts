@@ -33,9 +33,11 @@ class FakeUpdater extends EventEmitter implements Updater {
 	allowDowngrade = false;
 	autoDownload = true;
 	autoInstallOnAppQuit = true;
+	autoRunAppAfterInstall = true;
 	readonly feeds: FeedOptions[] = [];
 	readonly installs: [boolean | undefined, boolean | undefined][] = [];
 	checks = 0;
+	onInstall = () => {};
 	readonly #onCheck: (updater: FakeUpdater) => CheckResult | undefined;
 
 	constructor(onCheck: (updater: FakeUpdater) => CheckResult | undefined) {
@@ -55,6 +57,7 @@ class FakeUpdater extends EventEmitter implements Updater {
 
 	quitAndInstall(isSilent?: boolean, isForceRunAfter?: boolean): void {
 		this.installs.push([isSilent, isForceRunAfter]);
+		this.onInstall();
 	}
 }
 
@@ -582,6 +585,64 @@ test("keeps a downloaded update while a run is in progress, and installs it once
 	expect(updater.installs).toEqual([[true, false]]);
 });
 
+test("on a signed Mac checks the public feed, downloads the update and holds it ready to install", async () => {
+	// Arrange
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-available", { version: "1.3.0" });
+		it.emit("update-downloaded", { version: "1.3.0" });
+	});
+	const { updates } = controller({
+		platform: "darwin",
+		updater,
+		github: "http://127.0.0.1:9",
+	});
+
+	// Act
+	await updates.check();
+
+	// Assert
+	expect(updater.feeds).toHaveLength(1);
+	expect(updates.state).toMatchObject({ status: "ready", version: "1.3.0" });
+});
+
+test("on a Mac, an install macOS refuses rejects, and points the download at the release's page", async () => {
+	// Arrange
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-downloaded", { version: "1.3.0" });
+	});
+	updater.onInstall = () =>
+		setImmediate(() =>
+			updater.emit("error", new Error("Code signature did not pass")),
+		);
+	const { updates, opened, logged } = controller({
+		platform: "darwin",
+		updater,
+	});
+	await updates.check();
+
+	// Act
+	const refusal = await updates.install(false).then(
+		() => "installed",
+		(error: Error) => error.message,
+	);
+	await updates.openDownload();
+
+	// Assert
+	expect({
+		refusal,
+		restarts: updater.autoRunAppAfterInstall,
+		state: updates.state,
+		opened,
+		logged,
+	}).toMatchObject({
+		refusal: "Code signature did not pass",
+		restarts: false,
+		state: { status: "error", version: "1.3.0" },
+		opened: [`https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`],
+		logged: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+	});
+});
+
 test("on Linux outside an AppImage says updates are unavailable", async () => {
 	// Arrange
 	const { updates } = controller({ platform: "linux", updater: undefined });
@@ -593,7 +654,7 @@ test("on Linux outside an AppImage says updates are unavailable", async () => {
 	expect(updates.state.status).toBe("unavailable");
 });
 
-test("on macOS offers the newest release on the channel that carries an arm64 dmg", async () => {
+test("on an unsigned Mac offers the newest release on the channel that carries an arm64 dmg", async () => {
 	// Arrange
 	github = await startFakeGitHub({ releases: releases() });
 	const nightly = controller({
@@ -622,7 +683,7 @@ test("on macOS offers the newest release on the channel that carries an arm64 dm
 	]);
 });
 
-test("on macOS switching to nightly offers the newest nightly", async () => {
+test("on an unsigned Mac switching to nightly offers the newest nightly", async () => {
 	// Arrange
 	github = await startFakeGitHub({ releases: releases() });
 	const { updates } = controller({
@@ -645,7 +706,7 @@ test("on macOS switching to nightly offers the newest nightly", async () => {
 	});
 });
 
-test("on macOS skips a draft release", async () => {
+test("on an unsigned Mac skips a draft release", async () => {
 	// Arrange
 	github = await startFakeGitHub({
 		releases: [
@@ -670,7 +731,7 @@ test("on macOS skips a draft release", async () => {
 	expect(updates.state.status).toBe("idle");
 });
 
-test("on macOS a nightly running on stable is offered the older stable release", async () => {
+test("on an unsigned Mac a nightly running on stable is offered the older stable release", async () => {
 	// Arrange
 	github = await startFakeGitHub({ releases: releases() });
 	const { updates } = controller({
@@ -689,7 +750,7 @@ test("on macOS a nightly running on stable is offered the older stable release",
 	});
 });
 
-test("on macOS a release page outside the releases page opens the releases page", async () => {
+test("on an unsigned Mac a release page outside the releases page opens the releases page", async () => {
 	// Arrange
 	github = await startFakeGitHub({
 		releases: [
@@ -713,7 +774,7 @@ test("on macOS a release page outside the releases page opens the releases page"
 	expect(opened).toEqual([`${github.url}/${OWNER}/${REPO}/releases`]);
 });
 
-test("on macOS an answer that is not JSON ends the check in an error", async () => {
+test("on an unsigned Mac an answer that is not JSON ends the check in an error", async () => {
 	// Arrange
 	const server = createServer((_request, response) => {
 		response.setHeader("content-type", "application/json");

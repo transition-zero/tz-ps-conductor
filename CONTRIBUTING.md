@@ -552,8 +552,8 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
 - the release page lists the wheel, the sdist, and the three installers, the Mac's zip,
   three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
-- an installed app on Windows or Linux finds it under **Help → Check for Updates**, and a
-  Mac offers the page of the new `.dmg`;
+- an installed app on Windows, Linux or a signed Mac finds it under **Help → Check for
+  Updates** and downloads it, and an unsigned Mac copy offers the page of the new `.dmg`;
 - the **Download** links in the root README name this release's installers. They name
   one version, and a stable release deletes its release candidates, so links left on a
   candidate stop working.

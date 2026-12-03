@@ -1,3 +1,4 @@
+import { accessSync, constants } from "node:fs";
 import { availableParallelism, homedir, totalmem } from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -38,6 +39,7 @@ import {
 	SettingsController,
 } from "./settings-window/controller.ts";
 import { isSettingsPage, SettingsWindow } from "./settings-window/window.ts";
+import { isSignedBuild } from "./signed-build.ts";
 import {
 	BackendSupervisor,
 	type ReadyBackend,
@@ -135,6 +137,9 @@ function run(): void {
 	);
 	let showingNotice = false;
 	const updater = createUpdater();
+	const downloadsByHand =
+		process.platform === "darwin" && updater === undefined;
+	let askedToMove = false;
 	const updates = new UpdateController({
 		platform: process.platform,
 		currentVersion: app.getVersion(),
@@ -287,15 +292,24 @@ function run(): void {
 		}
 		buildMenu();
 		const version = state.version;
-		const offer =
-			process.platform === "darwin"
-				? state.status === "available"
-				: state.status === "ready";
+		if (
+			state.status === "available" &&
+			!downloadsByHand &&
+			!askedToMove &&
+			runsFromDiskImage()
+		) {
+			askedToMove = true;
+			await offerMove();
+			return;
+		}
+		const offer = downloadsByHand
+			? state.status === "available"
+			: state.status === "ready";
 		if (!offer || version === undefined || offered.has(version)) {
 			return;
 		}
 		offered.add(version);
-		if (process.platform !== "darwin") {
+		if (!downloadsByHand) {
 			if (Notification.isSupported()) {
 				new Notification({
 					title: `Conductor ${version} is ready`,
@@ -311,14 +325,54 @@ function run(): void {
 		const response = await showMessage({
 			type: "info",
 			message: `Conductor ${version} is available`,
-			detail:
-				"This Mac cannot install it in place. Download it from its release page, then replace the app.",
+			detail: `This copy of Conductor is unsigned, so it cannot install updates. Download ${version} once and replace the app. Later versions install themselves.`,
 			buttons: ["Open the download page", "Later"],
 			defaultId: 0,
 			cancelId: 1,
 		});
 		if (response === 0) {
 			await updates.openDownload();
+		}
+	}
+
+	async function offerMove(): Promise<void> {
+		const response = await showMessage({
+			type: "info",
+			message: "Move Conductor to Applications?",
+			detail:
+				"Conductor is running from its disk image, where it cannot install updates.",
+			buttons: ["Move to Applications", "Not Now"],
+			defaultId: 0,
+			cancelId: 1,
+		});
+		if (response !== 0) {
+			return;
+		}
+		try {
+			app.moveToApplicationsFolder();
+		} catch (error) {
+			console.error(
+				`Conductor was not moved to Applications: ${(error as Error).message}`,
+			);
+		}
+	}
+
+	async function offerRefusedDownload(
+		version: string | undefined,
+	): Promise<void> {
+		const response = await showMessage({
+			type: "warning",
+			message: `Conductor ${version} did not install`,
+			detail:
+				"macOS refused the update. Download it from its release page, then replace the app. The log has the details.",
+			buttons: ["Open the download page", "Open Logs", "Close"],
+			defaultId: 0,
+			cancelId: 2,
+		});
+		if (response === 0) {
+			await updates.openDownload();
+		} else if (response === 1) {
+			await shell.openPath(settings.logDirectory);
 		}
 	}
 
@@ -334,13 +388,14 @@ function run(): void {
 
 	async function checkFromMenu(): Promise<void> {
 		const offeredBefore = offered.size;
+		const askedToMoveBefore = askedToMove;
 		await updates.check();
 		const { status, version, releasesUrl } = updates.state;
-		if (
-			status === "available" &&
-			process.platform === "darwin" &&
-			version !== undefined
-		) {
+		// The check itself asked to move the app, which says why it cannot install.
+		if (askedToMove !== askedToMoveBefore) {
+			return;
+		}
+		if (status === "available" && downloadsByHand && version !== undefined) {
 			// The check itself offered a release it had not offered before.
 			if (offered.size === offeredBefore) {
 				await offerDownload(version);
@@ -430,7 +485,7 @@ function run(): void {
 				click: () => void restartToInstall(),
 			});
 		}
-		if (status === "available" && process.platform === "darwin") {
+		if (status === "available" && downloadsByHand) {
 			updateItems.push({
 				label: `Download ${version}…`,
 				click: () => void updates.openDownload(),
@@ -561,7 +616,12 @@ function run(): void {
 			await supervisor.close();
 			stopped = true;
 			if (install) {
-				updates.install(restartAfterInstall);
+				const version = updates.state.version;
+				try {
+					await updates.install(restartAfterInstall);
+				} catch {
+					await offerRefusedDownload(version);
+				}
 			}
 			app.quit();
 		}
@@ -692,9 +752,13 @@ function gurobiOptions(
 	};
 }
 
-/** In place on Windows and in an AppImage. electron-updater's MacUpdater needs a signed
- * app, and a Linux build that is not an AppImage has nothing to replace. */
+/** Squirrel.Mac installs only an update signed as the running app is, so a Mac build
+ * the release workflows did not sign downloads by hand. A Linux build that is not an
+ * AppImage has nothing to replace. */
 function createUpdater(): Updater | undefined {
+	if (process.platform === "darwin" && isSignedBuild(app.getAppPath())) {
+		return new electronUpdater.MacUpdater();
+	}
 	if (process.platform === "win32" && app.isPackaged) {
 		return new electronUpdater.NsisUpdater();
 	}
@@ -702,6 +766,24 @@ function createUpdater(): Updater | undefined {
 		return new electronUpdater.AppImageUpdater();
 	}
 	return undefined;
+}
+
+/** Squirrel.Mac cannot replace an app on its disk image's read-only volume. */
+function runsFromDiskImage(): boolean {
+	if (process.platform !== "darwin" || app.isInApplicationsFolder()) {
+		return false;
+	}
+	// app.asar is in Conductor.app/Contents/Resources.
+	const bundle = path.resolve(app.getAppPath(), "..", "..", "..");
+	if (!bundle.startsWith("/Volumes/")) {
+		return false;
+	}
+	try {
+		accessSync(bundle, constants.W_OK);
+		return false;
+	} catch {
+		return true;
+	}
 }
 
 function statusPage(message: string): string {
