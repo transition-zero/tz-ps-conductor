@@ -16,7 +16,7 @@ The approach is `frontend/`'s operations and set view, plus the design prototype
 - `import-sheet-dialog.tsx`, `import-sheet.ts`: Import a sheet, one column per component;
 - `attribute-series-page.tsx`, `series-set.ts`, `series-set-filters.tsx`, `wide-series-actions.tsx`: the full page for one attribute, its filters, pager and Download;
 - `series-draft.ts`, `series-draft-save.ts`, `series-write.ts`, `series-save.tsx`, `series-read.ts`, `shown-version.tsx`: the draft, the writes, the windowed reads, read-only versions;
-- `frontend/src/features/components/grid/columns.tsx` (the chip, Add series, the header's "N series" badge), `components/add/source-series.ts` (Duplicate's series), `components/rebase/rebase-series.tsx` (Re-apply's series rows), `frontend/src/lib/chart/` (uPlot line chart and min–max reduction).
+- `frontend/src/features/components/grid/columns.tsx` (the chip, Add series, the header's "N series" badge), `components/add/source-series.ts` (Duplicate's series), `components/rebase/rebase-series.tsx` (the Move changes series rows), `frontend/src/lib/chart/` (uPlot line chart and min–max reduction).
 
 The specs it follows: `docs/specs/2026-10-28-series-editing-redesign-design.md`, `2026-11-10-one-draft-for-components-and-series-design.md` (decision 7C: Load and Copy write at once on a saved component, into the draft on a created one), `2026-11-20-components-tab-design.md` (series were left to this epic, `:15`, `:40`; the draft's series part survives the port untouched, `:216`) and `2026-11-23-shared-component-panel-design.md`.
 
@@ -45,7 +45,7 @@ The mockups are on epic #2644 (19 boards). Drawn in `frontend-next/`'s tokens; a
 | Import | Import a sheet: a "goes to" per file column, the fit, the 20,000,000-value cap. |
 | Older | Read-only: an earlier version. |
 | Output | Read-only: an output series after a solve, on the full page. |
-| Save | Save version and Re-apply, with series lines. |
+| Save | Save version and Move changes, with series lines. |
 | AddPanel | Series fields in the Edit and Add panels: "Time series · 168 steps" with Open; Load CSV and Copy under a field in Add. |
 | DarkPanel | Dark: the side panel while editing. |
 | DarkPage | Dark: the full page. |
@@ -54,7 +54,7 @@ The mockups are on epic #2644 (19 boards). Drawn in `frontend-next/`'s tokens; a
 
 ## Why this is not trivial
 
-- **The draft holds series, but nothing in `frontend-next/` edits them.** The record's series part, its save routes and Re-apply are there (`frontend-next/src/features/drafts/series-draft.ts`, `save-version-dialog.tsx`, `reapply-draft-dialog.tsx`), but the store's `updateDraft` edits the component part only and `updateConstraints` the constraint part (`frontend-next/src/features/drafts/store.ts`). A series action, its Undo and its write log are new.
+- **The draft holds series, but nothing in `frontend-next/` edits them.** The record's series part, its save routes and Move changes are there (`frontend-next/src/features/drafts/series-draft.ts`, `save-version-dialog.tsx`, `reapply-draft-dialog.tsx`), but the store's `updateDraft` edits the component part only and `updateConstraints` the constraint part (`frontend-next/src/features/drafts/store.ts`). A series action, its Undo and its write log are new.
 - **A series only the draft holds is invisible.** The grid, the range writes and the import read the saved series index (`frontend-next/src/features/components/components-page.tsx`), so such a cell shows its scalar and takes a write (`2026-11-20-components-tab-design.md:270`).
 - **The series cell is inert today.** It reads "Series · N steps" (`frontend-next/src/features/components/component-grid.tsx`) and takes no edit; the panel says "Series are not copied" or "not edited here" (`frontend-next/src/features/component-panel/form-panel.tsx:861-865`); the import skips series cells (`frontend-next/src/features/components/import-plan.ts`).
 - **The chart system does not reduce data, and unreduced data does not draw.** It takes plain data and fetches nothing (`docs/specs/2026-11-26-chart-system-design.md:5`), draws no more points per entry than the plot is wide (`:18`), and a legend click over 8,760 unreduced snapshots took 13.6 s (`:79`). An entry is one `values` array (`frontend-next/src/components/chart/types.ts:14-19`): there is no band.
@@ -82,7 +82,7 @@ Each is argued, with the options not taken, on epic #2644. All were decided by t
 11. **A series field in the Edit and Add panels:** Open replaces the component panel with the series panel, with Back.
 12. **The full page:** inside the Components tab (`…/components/$type/series?attribute=`, and under `versions/$version/`); 8 components a page; the time window filters the grid's rows; the readout scrolls the grid.
 13. **The range menu:** "Clear to the static value" and "Revert N cells".
-14. **Re-apply:** `frontend/`'s per-series Keep or Drop, in rung 10; the Save dialog's series lines join #2576.
+14. **Move changes:** `frontend/`'s per-series Keep or Drop, in rung 10; the Save dialog's series lines join #2576.
 15. **Outputs and earlier versions:** read-only, in this epic.
 16. **Measuring at scale:** every rung with a screen, on `Historical_2019_zonal.nc`, plus a multi-year series on the panel and the page.
 17. **The stack's base:** rung 1 on `main`.
@@ -90,7 +90,7 @@ Each is argued, with the options not taken, on epic #2644. All were decided by t
 19. **A chart of several series** (during the build): amber edits only with one series; with several, an edited stretch draws solid over its series' dashed saved line, in that series' colour.
 20. **The removal marker's field** (27 Nov): `seriesRemoved` on the record, `removed` on the series part. Not a `null` inside `series`, which `frontend/` would refuse.
 21. **A draft-only series' step count** (27 Nov): its values' length, then the axis its series part rests on, then the network's timesteps when the network is at that version; otherwise no count.
-22. **Re-apply's wording for a removal over a static value** (27 Nov): "# series removal is left out: that value is no longer a series."
+22. **Move changes' wording for a removal over a static value** (27 Nov): "# series removal is left out: that value is no longer a series."
 23. **How a draft edit is marked in the grid** (27 Nov): the amber corner mark, not the Main board's tinted cell; a Design change.
 24. **The full page's read** (27 Nov): each of the page's 8 components' series is read whole (decision 6), and the time window pans and zooms them with no new read. #2652's acceptance criterion is amended to match.
 25. **Add series over a series the draft removes** (27 Nov): it starts from the component's static value, though the removed series shows as unset (decision 9, C1). Add series is off for a component with no static value.
@@ -113,7 +113,7 @@ Small choices drawn as proposals; listed for a glance, not as decisions:
 ## Changes by package
 
 - `frontend-next/src/features/series/` (new layer, with its `biome.json` override, `frontend-next/CLAUDE.md:45`): the hover card, the side panel, the value grid, Load CSV, Copy, Import a sheet, Remove, the full page, and the pure logic (decision 8).
-- `frontend-next/src/features/drafts/`: a series action in the store beside `updateConstraints`, with Undo and the write log; a removal marker in the record's series part, sent as `null` on Save (decision 9, C1); Re-apply's per-series choice (decision 14). Rung 1 counts a removal marker in the version chip but draws it nowhere as a removal: the rung that builds Remove also shows the marker in the grid and in the Save, Discard and Re-apply change lists.
+- `frontend-next/src/features/drafts/`: a series action in the store beside `updateConstraints`, with Undo and the write log; a removal marker in the record's series part, sent as `null` on Save (decision 9, C1); Move changes' per-series choice (decision 14). Rung 1 counts a removal marker in the version chip but draws it nowhere as a removal: the rung that builds Remove also shows the marker in the grid and in the Save, Discard and Move changes lists.
 - `frontend-next/src/features/components/`: the grid reads the draft's series part as well as the index; a series cell is a chip, amber while the draft holds the series; the chip opens the panel; Add series on an empty cell; the header's "N series" badge; the import reads the draft's series part.
 - `frontend-next/src/features/shell/`: no change; the series panel, the full page and the Load and Import dialogs register handlers with `useWindowDropHandler` (decision 18).
 - `frontend-next/src/features/component-panel/`: series fields with Open; Load CSV and Copy in Add; Duplicate copies series (decision 10).
@@ -139,7 +139,7 @@ Small choices drawn as proposals; listed for a glance, not as decisions:
 | Import a sheet matches columns by name, refuses over 20,000,000 values before sending | page test on the dialog |
 | A `.csv` dropped on the window while Load or Import is open loads into that dialog; over the series panel and on the full page it goes where decision 18 says, and the overlay names the target; a `.nc` still reaches the network drop | page tests dropping on the window through the shell's `WindowDrop` |
 | Duplicate carries the source's series into the draft; Save writes one version holding both | page test, Add panel |
-| Re-apply lists each series with Keep or Drop | page test on the dialog |
+| Move changes lists each series with Keep or Drop | page test on the dialog |
 | No accessibility violations | `axe-core` at the end of every test file |
 | Edit a cell, load a CSV, save, and read the values back after a reload | Playwright journey, `frontend-next/e2e/series.spec.ts` |
 | The panel and the page stay usable at the 2019 zonal scale | measurement recorded in each PR (decision 16) |

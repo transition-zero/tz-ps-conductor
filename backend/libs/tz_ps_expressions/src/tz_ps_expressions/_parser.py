@@ -10,6 +10,7 @@ from typing import Any, override
 from antlr4 import CommonTokenStream, InputStream, Token
 from antlr4.error.ErrorListener import ErrorListener
 from antlr4.tree.Tree import TerminalNode
+from tz_ps_models import ConstraintSyntaxError
 from tz_ps_models.expressions import Filter, FilterOperator, Quantity, Reference, Selection
 
 from tz_ps_expressions._functions import normalise_function_name
@@ -31,7 +32,6 @@ from tz_ps_expressions._tree import (
     ParsedConstraint,
     Sense,
 )
-from tz_ps_expressions.errors import ConstraintSyntaxError
 
 _SENSE_REFUSALS = {
     ExpressionParser.GT: "strict_greater",

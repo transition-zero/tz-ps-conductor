@@ -44,6 +44,8 @@ export interface PanelInput {
 	cursor: ChartCursorController<number, number>;
 	/** The plot's width in pixels, which a line denser than it is thinned to; 0 before it is measured. */
 	columns: number;
+	/** The whole chart's width in pixels; 0 before it is measured. */
+	width: number;
 }
 
 interface Row {
@@ -285,15 +287,22 @@ function positionAxis(input: PanelInput, padding = TICK_PADDING) {
 		},
 		tickLabels: {
 			opacity: 1,
-			// A point scale puts its end labels on the plot's edges.
-			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) =>
-				bandwidth || !last
-					? undefined
-					: value === 0
-						? ("start" as const)
-						: value === last
-							? ("end" as const)
-							: undefined,
+			anchor: ({ value, bandwidth }: { value: number; bandwidth: number }) => {
+				if (!last || (value !== 0 && value !== last)) return undefined;
+				// A point scale puts its end labels on the plot's edges.
+				if (!bandwidth)
+					return value === 0 ? ("start" as const) : ("end" as const);
+				// The value axis leaves a band scale's first label room.
+				if (value === 0) return undefined;
+				// TanStack draws ticks at 10px on a chart under 360px wide, else 11px.
+				const fontSize = input.width < 360 ? 10 : 11;
+				const half =
+					(labelEms(shortLabel(input.labels[value] ?? "")) * fontSize) / 2;
+				const outerPadding = (BAND_PADDING * bandwidth) / (1 - BAND_PADDING);
+				return half > bandwidth / 2 + outerPadding + POSITION_LABEL_ROOM
+					? ("end" as const)
+					: undefined;
+			},
 		},
 	} as const;
 }
@@ -311,13 +320,12 @@ function emWidth(character: string): number {
 	return 0.54;
 }
 
+const labelEms = (label: string) =>
+	[...label].reduce((sum, character) => sum + emWidth(character), 0);
+
 function shortLabel(label: string) {
 	const characters = [...label];
-	const width = characters.reduce(
-		(sum, character) => sum + emWidth(character),
-		0,
-	);
-	if (width <= MAX_LABEL_EMS) return label;
+	if (labelEms(label) <= MAX_LABEL_EMS) return label;
 	const half = (MAX_LABEL_EMS - emWidth("…")) / 2;
 	const fits = (from: string[]) => {
 		let used = 0;

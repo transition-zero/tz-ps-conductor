@@ -9,29 +9,18 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.routing import BaseRoute
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from tz_ps_http.cross_site import LOOPBACK_NAMES
 from tz_ps_http.mcp.server import McpSettings, build_mcp_server
 
 MCP_PATH = "/api/mcp"
 # A web page the browser serves from any other origin is refused with 403, and a Host
 # outside these with 421, so a page cannot reach the server through DNS rebinding.
+# Fixed, never widened by http_server.allowed_hosts or allowed_origins.
+_HOSTS = [f"[{name}]" if ":" in name else name for name in LOOPBACK_NAMES]
 _TRANSPORT_SECURITY = TransportSecuritySettings(
     enable_dns_rebinding_protection=True,
-    allowed_hosts=[
-        "127.0.0.1",
-        "127.0.0.1:*",
-        "localhost",
-        "localhost:*",
-        "[::1]",
-        "[::1]:*",
-    ],
-    allowed_origins=[
-        "http://127.0.0.1",
-        "http://127.0.0.1:*",
-        "http://localhost",
-        "http://localhost:*",
-        "http://[::1]",
-        "http://[::1]:*",
-    ],
+    allowed_hosts=[form for host in _HOSTS for form in (host, f"{host}:*")],
+    allowed_origins=[form for host in _HOSTS for form in (f"http://{host}", f"http://{host}:*")],
 )
 
 

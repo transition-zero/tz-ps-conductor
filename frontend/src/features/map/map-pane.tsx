@@ -13,12 +13,12 @@ import { MAP_MIN_PX, TABLE_MAX, TABLE_PX } from "@/features/map/constants";
 import { useMapLayout } from "@/features/map/use-map-layout";
 import { settleTable } from "@/features/map/utils";
 import { RunControls } from "@/features/runs/run-controls";
+import conductorIcon from "@/features/shell/conductor-icon.svg";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
 	VersionBadge,
 } from "@/features/shell/crumbs";
-import tzIcon from "@/features/shell/tz-icon.svg";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { trapTab } from "@/lib/trap-tab";
 import { cn } from "@/lib/utils";
@@ -28,6 +28,7 @@ import {
 	ResizablePanel,
 	ResizablePanelGroup,
 } from "@/ui/resizable";
+import { useToastContainer } from "@/ui/toast";
 
 export function MapPane({
 	project,
@@ -56,6 +57,7 @@ export function MapPane({
 	const height = useMapLayout((state) => state.height);
 	const mapPanel = useRef<PanelImperativeHandle | null>(null);
 	const tablePanel = useRef<PanelImperativeHandle | null>(null);
+	useToastContainer(full ? section : undefined);
 	return (
 		<section
 			ref={section}
@@ -183,11 +185,7 @@ export function MapPaneBar({
 						aria-label={t`Conductor`}
 						className="flex size-8 shrink-0 items-center justify-center rounded-sm hover:bg-accent"
 					>
-						<img
-							src={tzIcon}
-							alt=""
-							className="size-5.5 dark:brightness-0 dark:invert"
-						/>
+						<img src={conductorIcon} alt="" className="size-5.5" />
 					</Link>
 					<ProjectCrumb project={project} inNetwork container={container} />
 					<NetworkCrumb project={project} name={name} container={container} />

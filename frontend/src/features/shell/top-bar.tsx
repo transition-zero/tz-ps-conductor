@@ -3,13 +3,13 @@ import { Link, useParams } from "@tanstack/react-router";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { SearchPill } from "@/features/palette/search-pill";
 import { ActivityTray } from "@/features/shell/activity-tray";
+import conductorIcon from "@/features/shell/conductor-icon.svg";
 import {
 	NetworkCrumb,
 	ProjectCrumb,
 	VersionBadge,
 } from "@/features/shell/crumbs";
 import { HelpMenu } from "@/features/shell/help-menu";
-import tzIcon from "@/features/shell/tz-icon.svg";
 import { HouseIcon } from "@/ui/icons";
 
 export function TopBar() {
@@ -26,9 +26,9 @@ export function TopBar() {
 				>
 					<span className="relative flex size-8 items-center justify-center rounded-sm transition-colors group-hover/home:bg-accent group-focus-visible/home:bg-accent">
 						<img
-							src={tzIcon}
+							src={conductorIcon}
 							alt=""
-							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0 dark:brightness-0 dark:invert"
+							className="transition duration-200 ease-standard motion-reduce:transition-none size-5.5 group-hover/home:scale-60 group-hover/home:opacity-0 group-hover/home:blur-xs group-focus-visible/home:opacity-0"
 						/>
 						<HouseIcon
 							strokeWidth={1.75}

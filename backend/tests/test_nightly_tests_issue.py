@@ -19,6 +19,7 @@ def _plan(
     open_issues: list[dict[str, object]],
     legs: dict[str, str] | None = None,
     mac: str = "online",
+    kind: str = "nightly",
 ) -> dict[str, str]:
     tmp_path.mkdir(parents=True, exist_ok=True)
     issues = tmp_path / "issues.json"
@@ -26,7 +27,7 @@ def _plan(
     plan = tmp_path / "plan"
     completed = subprocess.run(
         [sys.executable, str(_SCRIPT), str(issues), str(plan)]
-        + ["--sha", _SHA, "--run-url", _URL, "--mac", mac]
+        + ["--sha", _SHA, "--run-url", _URL, "--mac", mac, "--kind", kind]
         + [f"--leg={name}={result}" for name, result in (legs or _GREEN).items()],
         capture_output=True,
         text=True,
@@ -137,3 +138,32 @@ def test_an_issue_without_the_marker_is_never_edited_or_closed(tmp_path: Path) -
     # Assert
     assert failing["action"] == "create"
     assert green == {"action": "none"}
+
+
+def test_a_failure_on_main_opens_its_own_issue_beside_the_nightlys(tmp_path: Path) -> None:
+    # Arrange
+    nightly = {"number": 7, "body": _tracking_body(tmp_path)}
+
+    # Act
+    plan = _plan(
+        tmp_path, open_issues=[nightly], legs={"Tests": "failure", "Drift": "success"}, kind="main"
+    )
+
+    # Assert
+    assert plan["action"] == "create"
+    assert "| Tests | failed |" in plan["body.md"]
+    assert "nightly" not in plan["body.md"]
+
+
+def test_a_green_main_closes_only_the_main_issue(tmp_path: Path) -> None:
+    # Arrange
+    nightly = {"number": 7, "body": _tracking_body(tmp_path)}
+    failing = _plan(tmp_path / "main", open_issues=[], legs={"Tests": "failure"}, kind="main")
+    main = {"number": 8, "body": failing["body.md"]}
+
+    # Act
+    plan = _plan(tmp_path, open_issues=[nightly, main], legs={"Tests": "success"}, kind="main")
+
+    # Assert
+    assert plan["action"] == "close"
+    assert plan["number"] == "8"

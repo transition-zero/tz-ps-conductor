@@ -3,11 +3,13 @@ from functools import cache
 from typing import Any
 
 from tz_ps_models import (
+    BuiltIn,
     CarriedAsset,
     ComponentKey,
     ComponentModel,
     ComponentType,
     ConstraintVocabulary,
+    Measure,
     NetworkModel,
     RunMethod,
     SolveOptions,
@@ -23,6 +25,7 @@ from tz_ps_pypsa._constants import (
 )
 from tz_ps_pypsa.build_years import build_carried_assets, list_retired_assets
 from tz_ps_pypsa.constraints import build_constraint_vocabulary
+from tz_ps_pypsa.measures import BUILT_INS, MEASURES, MONEY_UNIT
 from tz_ps_pypsa.methods import PYPSA_METHODS
 from tz_ps_pypsa.models import component_types, parse_component
 from tz_ps_pypsa.network_lookup import NetworkLookup
@@ -69,6 +72,18 @@ class PyPSAFramework(Framework):
     @property
     def constraint_vocabulary(self) -> ConstraintVocabulary:
         return build_constraint_vocabulary()
+
+    @property
+    def measures(self) -> tuple[Measure, ...]:
+        return MEASURES
+
+    @property
+    def built_ins(self) -> tuple[BuiltIn, ...]:
+        return BUILT_INS
+
+    @property
+    def money_unit(self) -> str:
+        return MONEY_UNIT
 
     def find_value_lookup(self, network: NetworkModel | None) -> NetworkLookup:
         return NetworkLookup(network)
