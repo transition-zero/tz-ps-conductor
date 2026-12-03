@@ -575,6 +575,31 @@ def test_a_measure_of_several_types_answers_what_the_engine_answers(
     validate_same_answer(text)
 
 
+MIXED_KEY_FORMULAS = [
+    "sum(supply() + Generator.p_nom - Link.p_nom)",
+    "mean(supply() + Generator.p_nom - Link.p_nom)",
+    "max(supply() + Generator.p_nom - Link.p_nom)",
+    "sum(Generator.p_nom - Link.p_nom + supply())",
+    "sum(supply() * Generator.p_nom / Link.p_nom)",
+    "sum(opex() + Generator.p_nom - Link.p_nom)",
+    "sum(supply() - Link.p_nom)",
+    "sum(Generator.p_nom - Link.p_nom)",
+    "sum(where(supply() > 0, Generator.p_nom - Link.p_nom))",
+    "sum(where(Generator.p_nom > 0, supply() - Link.p_nom))",
+]
+"""The engine reads each operation's key from its two sides alone, so one formula can pair
+by the type and the name together and then by the name alone. ``supply()`` holds two types
+and pairs by both, which leaves generators; the generators then pair with the links by
+name."""
+
+
+@pytest.mark.parametrize("text", MIXED_KEY_FORMULAS)
+def test_a_formula_that_pairs_both_ways_answers_what_the_engine_answers(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 NESTED_WHERE_FORMULAS = [
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p)))",
     "sum(where(Generator.p > 0, where(Generator.p_nom > 0, Generator.p) * 2))",

@@ -4,7 +4,7 @@ SQL expression. A plan names no framework, so it crosses the storage port."""
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Protocol, TypeVar
 
@@ -456,7 +456,6 @@ def _build_plan(
         axes,
         list(found.components),
         found.has_components,
-        found.is_typed,
         is_in_mean=reduction == _MEAN,
     )
     built = walk.build(value)
@@ -496,7 +495,6 @@ def _build_plan(
 class _Alignment:
     components: list[ComponentKey]
     has_components: bool
-    is_typed: bool
 
 
 @dataclass
@@ -506,6 +504,16 @@ class _MeasureAxes:
 
     facts: AggregateFacts
     held: dict[str, tuple[ComponentKey, ...]] = field(default_factory=dict)
+    axes: dict[int, tuple[Expression, tuple[ComponentKey, ...] | None]] = field(
+        default_factory=dict
+    )
+
+    def read_axis(self, node: Expression) -> tuple[ComponentKey, ...] | None:
+        """``node``'s axis, read once. The node is held beside its axis, because Python
+        gives a new object the id of one that has gone."""
+        if id(node) not in self.axes:
+            self.axes[id(node)] = (node, _read_axis(node, self.facts, self))
+        return self.axes[id(node)][1]
 
     def read(self, measure: Measure) -> tuple[ComponentKey, ...]:
         """Every component the version holds ``measure`` for, each under its own type: a
@@ -519,97 +527,136 @@ class _MeasureAxes:
 
 
 def _build_alignment(root: Expression, facts: AggregateFacts, axes: _MeasureAxes) -> _Alignment:
-    """The component type the answer's rows carry, and the components every reference
-    matches, which is the axis the engine's alignment leaves: it keeps each operation to
-    the components both its sides hold.
+    """The components the answer names, which is the axis the engine's alignment leaves.
 
-    A formula may read two component types. The engine pairs their rows by name alone
-    while no one part of it holds rows of several types, and by the type and the name
-    together once one does, which a measure with no selection is; and it names each row
-    for the first reference written, whatever type the other reads. All three are what
-    this answers.
-
-    A reference naming one component is left out, because the engine drops the component
-    dimension there and every component of the answer reads the same value. A formula that
-    reads no component at all answers one anonymous row, as a formula of constants does.
+    The engine lines one operation up at a time, and reads that operation's key from its
+    two sides alone: the component type and the name together where one side holds rows of
+    several types, and the name alone otherwise. A formula can therefore pair by type and
+    name in one operation and by name alone in the next.
     """
-    axis = _list_component_axes(root, facts, axes)
-    if not axis:
-        return _Alignment([], False, False)
-    is_typed = any(len({key.component_type for key in part}) > 1 for part in axis)
-    if is_typed:
-        _validate_one_type_beside_several(axis, root)
-    return _Alignment(_build_shared(axis, is_typed=is_typed), True, is_typed)
+    components = _read_axis(root, facts, axes)
+    if components is None:
+        return _Alignment([], False)
+    return _Alignment(list(components), True)
 
 
-def _validate_one_type_beside_several(
-    axis: Sequence[Sequence[ComponentKey]], root: Expression
-) -> None:
-    """One axis keys every row of the formula, so a part reading several types and two
-    parts reading one each cannot be lined up together: the engine pairs the two single
-    types by name and this part by type and name, and no one axis does both."""
-    held = [{key.component_type for key in part} for part in axis]
-    single = {next(iter(types)) for types in held if len(types) == 1}
-    if len(single) > 1:
-        raise _RefusedError(
-            UnsupportedPart(
-                f"a value reading several component types beside {len(single)} values "
-                "reading one each, which one aggregate does not do yet",
-                root.position,
-                root.end,
-            )
-        )
-
-
-def _list_component_axes(
-    root: Expression, facts: AggregateFacts, axes: _MeasureAxes
-) -> list[tuple[ComponentKey, ...]]:
-    """One type and component list for each part of ``root`` that keeps the component
-    dimension, in the order written.
-
-    A reduction written inside the formula that reduces over the components answers one
-    value for every component around it, so what it reads is left out: narrowing the
-    answer's own axis to it would drop components the formula still answers for.
-    """
-    found: list[tuple[ComponentKey, ...]] = []
-    for node in _iterate_axis_nodes(root):
-        if isinstance(node, Quantity | Selection) and not is_one_name(node.filters):
-            found.append(
-                tuple(ComponentKey(name, node.component_type) for name in facts.list_matches(node))
-            )
-        elif not isinstance(node, Call):
-            continue
-        elif not node.arguments and is_measure(facts.framework, node.function):
-            measure = facts.framework.find_measure(node.function)
-            assert measure is not None, "is_measure answered for this name"
-            found.append(axes.read(measure))
-        elif _is_built_in(facts.framework, node.function):
-            for expansion in list_built_in_expansions(facts.framework, node):
-                found.extend(_list_component_axes(expansion, facts, axes))
-    return found
-
-
-def _iterate_axis_nodes(node: Expression) -> Iterator[Expression]:
-    """Every node that keeps the component dimension of ``node``, each parent before its
-    children. The walk stops at a reduction that collapses that dimension."""
-    if _is_collapsing_reduction(node):
-        return
-    yield node
+def _read_axis(
+    node: Expression, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """The components ``node`` answers a value for, named as the engine names them. None
+    where it keeps no component dimension, which an empty tuple does not say: that is a
+    dimension no component is left in."""
     match node:
+        case Quantity() | Selection():
+            return _read_reference_axis(node, facts)
         case Negation(operand=operand) | LogicalNot(operand=operand):
-            yield from _iterate_axis_nodes(operand)
+            return _read_axis(operand, facts, axes)
         case Operation() | Comparison() | LogicalOperation():
-            yield from _iterate_axis_nodes(node.left)
-            yield from _iterate_axis_nodes(node.right)
-        case Call(arguments=arguments):
-            for argument in arguments:
-                yield from _iterate_axis_nodes(argument)
+            left = _read_axis(node.left, facts, axes)
+            return _build_aligned_axis(left, _read_axis(node.right, facts, axes))
+        case Call():
+            return _read_call_axis(node, facts, axes)
+        case _:
+            return None
 
 
-def _is_collapsing_reduction(node: Expression) -> bool:
-    """Whether ``node`` is a reduction written inside the formula that leaves no component
-    dimension, so the formula around it reads one value every component shares."""
-    return isinstance(node, Call) and node.function in INNER_REDUCTIONS and node.over != TIME
+def _read_reference_axis(
+    node: Quantity | Selection, facts: AggregateFacts
+) -> tuple[ComponentKey, ...] | None:
+    """A reference naming one component is left out, because the engine drops the component
+    dimension there and every component of the answer reads the same value."""
+    if is_one_name(node.filters):
+        return None
+    return tuple(ComponentKey(name, node.component_type) for name in facts.list_matches(node))
+
+
+def _read_call_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A reduction over the components, or over both axes, leaves one value the components
+    around it share, so it names none of its own."""
+    if node.function in INNER_REDUCTIONS:
+        return _read_axis(node.arguments[0], facts, axes) if node.over == TIME else None
+    if is_measure(facts.framework, node.function):
+        return _read_measure_call_axis(node, facts, axes)
+    if _is_built_in(facts.framework, node.function):
+        return _read_built_in_axis(node, facts, axes)
+    return _build_all_aligned_axis(
+        [_read_axis(argument, facts, axes) for argument in node.arguments]
+    )
+
+
+def _read_measure_call_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A measure with no selection covers each component type that holds it, so its rows
+    carry the type beside the name."""
+    selection = next(iter(node.arguments), None)
+    if isinstance(selection, Selection):
+        return _read_reference_axis(selection, facts)
+    measure = facts.framework.find_measure(node.function)
+    assert measure is not None, "is_measure answered for this name"
+    return axes.read(measure)
+
+
+def _read_built_in_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A built-in of several types stacks one part's rows under the next, so it covers
+    every part's components rather than the components the parts share."""
+    selection = next(iter(node.arguments), None)
+    if isinstance(selection, Selection) and is_one_name(selection.filters):
+        return None
+    formula = find_formula(facts.framework, node.function)
+    assert formula is not None, "the gate refuses a call of anything else"
+    if formula.is_generic:
+        return _read_generic_axis(node, facts, axes)
+    expansions = list_built_in_expansions(facts.framework, node)
+    return _build_stacked_axis([_read_axis(held, facts, axes) for held in expansions])
+
+
+def _read_generic_axis(
+    node: Call, facts: AggregateFacts, axes: _MeasureAxes
+) -> tuple[ComponentKey, ...] | None:
+    """A generic built-in is a quotient of two measures, so it covers the components both
+    of them hold."""
+    selection = next(iter(node.arguments), None)
+    assert selection is None or isinstance(selection, Selection)
+    read = (SUPPLY, OPTIMAL_CAPACITY) if node.function == CAPACITY_FACTOR else (REVENUE, SUPPLY)
+    return _build_all_aligned_axis(
+        [_read_axis(_build_measure_call(name, selection, node), facts, axes) for name in read]
+    )
+
+
+def _build_aligned_axis(
+    left: tuple[ComponentKey, ...] | None, right: tuple[ComponentKey, ...] | None
+) -> tuple[ComponentKey, ...] | None:
+    """One operation's components: the ones both sides hold, named as the left side names
+    them. A side with no component dimension leaves the other side's as they are."""
+    if left is None or right is None:
+        return right if left is None else left
+    return _build_shared_axis([left, right])
+
+
+def _build_all_aligned_axis(
+    parts: Sequence[tuple[ComponentKey, ...] | None],
+) -> tuple[ComponentKey, ...] | None:
+    named = [part for part in parts if part is not None]
+    return _build_shared_axis(named) if named else None
+
+
+def _build_stacked_axis(
+    parts: Sequence[tuple[ComponentKey, ...] | None],
+) -> tuple[ComponentKey, ...] | None:
+    named = [part for part in parts if part is not None]
+    return tuple(key for part in named for key in part) if named else None
+
+
+def _build_shared_axis(named: Sequence[Sequence[ComponentKey]]) -> tuple[ComponentKey, ...]:
+    """The key is the component type and the name together where one side holds rows of
+    several types, and the name alone otherwise, as the engine keys one operation."""
+    is_typed = any(len({key.component_type for key in part}) > 1 for part in named)
+    return tuple(_build_shared(named, is_typed=is_typed))
 
 
 def _is_built_in(framework: Framework, function: str) -> bool:
@@ -710,8 +757,10 @@ class _Walk:
     axes: _MeasureAxes
     components: list[ComponentKey]
     has_components: bool
-    is_typed: bool
     is_in_mean: bool = False
+    component_type: str | None = None
+    """The one component type every row of the node being built carries, None where its
+    rows carry several. A measure with no selection reads only that type."""
     stored: list[StoredLeaf] = field(default_factory=list)
     given: list[GivenLeaf] = field(default_factory=list)
     by_timestep: list[TimestepLeaf] = field(default_factory=list)
@@ -725,6 +774,22 @@ class _Walk:
     branch_only: list[_BranchOnly] = field(default_factory=list)
 
     def build(self, node: Expression) -> _Built:
+        held = self.component_type
+        self.component_type = self._narrow_component_type(node)
+        try:
+            return self._build_node(node)
+        finally:
+            self.component_type = held
+
+    def _narrow_component_type(self, node: Expression) -> str | None:
+        """The one component type every row of ``node`` carries, or the type already in
+        force where its rows carry several. The engine reads a measure with no selection
+        under each type and then drops the rows the formula around it does not keep, which
+        is the type in force here."""
+        types = {key.component_type for key in self.axes.read_axis(node) or ()}
+        return types.pop() if len(types) == 1 else self.component_type
+
+    def _build_node(self, node: Expression) -> _Built:
         match node:
             case Number(value=value):
                 return _Built(self._encode_number(value), None, None, has_time=False)
@@ -795,7 +860,7 @@ class _Walk:
         matched = [leaf.components for leaf in leaves if leaf.alias in aliases]
         if not matched:
             return tuple(self.components)
-        return tuple(_build_shared(matched, is_typed=self.is_typed))
+        return _build_shared_axis(matched)
 
     def _build_condition(self, node: Condition) -> _Built:
         if isinstance(node, LogicalNot):
@@ -895,9 +960,9 @@ class _Walk:
         """``value`` built over ``inner``'s own component axis, with the conditions it
         states. The leaves stay in the plan's one list, so two reductions that read the
         same value read one leaf."""
-        held = self.is_typed, self.components, self.has_components, self.conditions
-        was_in_mean = self.is_in_mean
-        self.is_typed = inner.is_typed
+        held = self.components, self.has_components, self.conditions
+        was_in_mean, was_typed = self.is_in_mean, self.component_type
+        self.component_type = None
         self.components = inner.components
         self.has_components = inner.has_components
         self.conditions = []
@@ -905,8 +970,8 @@ class _Walk:
         try:
             return self.build(value), tuple(self.conditions)
         finally:
-            self.is_typed, self.components, self.has_components, self.conditions = held
-            self.is_in_mean = was_in_mean
+            self.components, self.has_components, self.conditions = held
+            self.is_in_mean, self.component_type = was_in_mean, was_typed
 
     def _validate_reduced_sum(self, node: Call, built: _Built) -> None:
         if node.function == "sum" and node.over != COMPONENTS and built.hours not in _SUM_HOURS:
@@ -1210,6 +1275,9 @@ class _Walk:
                 ComponentKey(name, component_type) for name in self.facts.list_matches(selection)
             )
         components = self.axes.read(measure)
+        if self.component_type is not None:
+            held = self.component_type
+            return held, tuple(key for key in components if key.component_type == held)
         types = {key.component_type for key in components}
         return (types.pop() if len(types) == 1 else None), components
 

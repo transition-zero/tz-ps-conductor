@@ -94,38 +94,54 @@ Two shapes close with it. `mean(sum(opex(Generator), over=components))` reads th
 weighting; it was refused only because the gate refused every mean of `opex` over the
 components.
 
+## 6. A value reading several component types beside two reading one each
+
+`sum(supply() + Generator.p_nom - Link.p_nom)` was refused. The engine lines one operation
+up at a time and reads that operation's key from its two sides alone: the component type
+and the name together where one side holds rows of several types, and the name alone
+otherwise. `supply()` holds two types, so the addition pairs by type and name and leaves
+generators; the subtraction then has a single type on each side, so it pairs by name, and
+a generator pairs with the link of that name. The plan lined the whole formula up on one
+key, which cannot do both.
+
+**Decided: the plan reads the axis by the same walk, one operation at a time.** Each node
+answers the components it covers, named as the engine names them, and an operation keeps
+the ones both its sides hold.
+
+**A measure with no selection reads the one component type in force.** The axis walk alone
+is not enough, because a leaf's rows can be renamed. In `sum(where(Generator.p_nom > 0,
+supply() - Link.p_nom))` the subtraction leaves link rows, and the `where` then renames
+them after the generators of the same name. `supply()` must still read the links. The walk
+therefore carries the one type every row of the node it builds carries, and a measure with
+no selection reads only that type. A node whose rows carry several types leaves the type
+in force as it is, and a reduction written inside the formula clears it, because such a
+reduction reads its own axis.
+
+Every leaf is then keyed one way or the other: a leaf of one type joins on the name inside
+that type, and a leaf of several joins on the type and the name together.
+
 ## How much parity is left
 
 A measurement, not a judgement. 4,000 formulas were built from the generated conformance
 suite's own grammar, with the leaves widened to name a bare measure, a link, a measure of
 one named component, a generic built-in, the objective and a reduction. The same 4,000
-formulas went to both paths three times: before this part, after sections 1 to 4, and
-after section 5. Only the compiler changed between the runs.
+formulas went to both paths four times: before this part, after sections 1 to 4, after
+section 5 and after section 6. Only the compiler changed between the runs.
 
-| Outcome | Before | After 1 to 4 | After 5 |
-| --- | --- | --- | --- |
-| Both paths answer | 2,288 | 2,425 | 2,476 |
-| The language refuses, so no gap | 1,478 | 1,478 | 1,478 |
-| The engine answers and the statement refuses | 234 | 97 | 46 |
+| Outcome | Before | After 1 to 4 | After 5 | After 6 |
+| --- | --- | --- | --- | --- |
+| Both paths answer | 2,288 | 2,425 | 2,476 | 2,522 |
+| The language refuses, so no gap | 1,478 | 1,478 | 1,478 | 1,478 |
+| The engine answers and the statement refuses | 234 | 97 | 46 | 0 |
 
-Every one of the 46 that are left is one refusal, and the run found no second:
-
-| Refusal | Count |
-| --- | --- |
-| a value reading several component types beside two values reading one each | 46 |
+The last run compared the two answers as well as the two refusals. Every one of the 2,522
+agreed, to one part in a thousand million.
 
 The measurement covers the aggregate path alone. The cells a derived value answers are a
 shape the compiler does not build at all, so no formula of that path reaches a statement.
 
 ## What this part leaves to a later one
 
-- **A value that reads several component types beside two values that each read one,** such
-  as `sum(supply() + Generator.p_nom - Link.p_nom)`. The engine aligns one operation at a
-  time, and decides each operation's row key from its two operands alone: `supply()` holds
-  several types, so its operation pairs by type and name, and the result then holds one
-  type, so the next operation pairs by name alone. The plan lines the whole formula up on
-  one axis, which cannot do both. Giving each operation its own axis is about 150 to 250
-  lines in the planner, and it changes how every formula aligns.
 - **The cells a derived value answers.** The derived-values results route answers one value
   for each component and each timestep, not one number for each group. The compiler builds
   aggregates alone, so that route still reads the engine. A cells plan, a cells statement,
