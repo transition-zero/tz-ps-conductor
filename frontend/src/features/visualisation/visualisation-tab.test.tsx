@@ -384,7 +384,11 @@ function windowsSent(expression: string) {
 function titles() {
 	return screen
 		.getAllByRole("heading", { level: 2 })
-		.filter((heading) => !heading.closest("section[aria-label]"))
+		.filter(
+			(heading) =>
+				heading.closest("[data-dashboard-grid]") &&
+				!heading.closest("section[aria-label]"),
+		)
 		.map((heading) => heading.textContent);
 }
 
@@ -2514,7 +2518,9 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Add card" }));
+	// The page's own, before the one after the last card.
+	const [add] = screen.getAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
 
 	// Assert
 	expect(
@@ -2786,6 +2792,38 @@ test("a text card's corner changes its width only, and saves only the width", as
 	fireEvent.pointerUp(corner, { clientX: 812, clientY: 704 });
 	await waitFor(() => expect(savedCard("context")).toMatchObject({ cols: 8 }));
 	expect(savedCard("context")).toMatchObject({ rows: 4 });
+});
+
+test("an Add a card box follows the last card, and a card added from it goes at the end", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity"), presetCard("marginal-cost")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const last = frameOf(await card("Marginal cost by carrier")) as HTMLElement;
+	const box = (await screen.findByRole("heading", { name: "Add a card" }))
+		.parentElement as HTMLElement;
+
+	// Act
+	await userEvent.click(within(box).getByRole("button", { name: "Add card" }));
+	await userEvent.click(await screen.findByRole("menuitem", { name: /^Text/ }));
+	await userEvent.type(screen.getByLabelText("Heading"), "Notes");
+	await userEvent.click(await addTo());
+
+	// Assert
+	expect(
+		last.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING,
+	).toBeTruthy();
+	expect(box.closest("[data-dashboard-grid]")).toBeNull();
+	await card("Notes");
+	await pastSavePause();
+	expect(savedIds()).toEqual([
+		"installed-capacity",
+		"marginal-cost",
+		expect.any(String),
+	]);
+	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
+		kind: "text",
+		heading: "Notes",
+	});
 });
 
 test("a text card shows its heading and note as typed, with HTML shown as text", async () => {
@@ -3646,6 +3684,7 @@ test("Remove acts at once, and an empty dashboard offers Add card", async () => 
 		screen.queryByRole("heading", { name: "Demand over time" }),
 	).toBeNull();
 	expect(screen.getByRole("heading", { name: "No cards yet" })).toBeVisible();
+	expect(screen.queryByRole("heading", { name: "Add a card" })).toBeNull();
 	await waitFor(() =>
 		expect(
 			screen.getAllByRole("button", { name: "Add card" })[0],

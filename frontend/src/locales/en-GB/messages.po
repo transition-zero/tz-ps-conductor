@@ -2255,6 +2255,10 @@ msgid "add {parts}"
 msgstr "add {parts}"
 
 #: src/features/visualisation/visualisation-tab.tsx
+msgid "Add a card"
+msgstr "Add a card"
+
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Add a card to start this dashboard."
 msgstr "Add a card to start this dashboard."
 

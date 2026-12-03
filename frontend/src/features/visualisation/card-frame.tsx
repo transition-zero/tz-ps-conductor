@@ -196,7 +196,10 @@ export function CardFrame({
 					</div>
 				</div>
 				{isDragging && (
-					<div className="absolute inset-0 rounded-lg border-2 border-brand border-dashed bg-brand/6" />
+					<div
+						data-drag-slot
+						className="absolute inset-0 rounded-lg border-2 border-brand border-dashed bg-brand/6"
+					/>
 				)}
 				{!isDragging && (
 					<div

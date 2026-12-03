@@ -116,6 +116,7 @@ import {
 	titleOf,
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
+import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
 import {
 	GripVerticalIcon,
@@ -564,18 +565,11 @@ function VisualisationTabCharts({
 	);
 	if (cards.length === 0 && adding === undefined)
 		return page(
-			<div className="flex h-75 flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed">
-				<LayoutDashboardIcon
-					aria-hidden
-					strokeWidth={1.75}
-					className="size-6 text-muted-foreground"
-				/>
-				<h2 className="mt-1.5 font-semibold text-base">{t`No cards yet`}</h2>
+			<AddCardBox heading={t`No cards yet`} onPick={add}>
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
-				<AddCardMenu variant="default" kinds={KINDS} onPick={add} />
-			</div>,
+			</AddCardBox>,
 		);
 	if (failed.length > 0)
 		return page(
@@ -988,178 +982,227 @@ function VisualisationTabCharts({
 		<>
 			{describeFailed}
 			{editor}
-			<DragDropProvider
-				plugins={(defaults) => [...defaults, accessibility]}
-				onDragEnd={({ operation: { source }, canceled }) => {
-					if (canceled || !isSortable(source)) return;
-					const from = shown[source.initialIndex];
-					const to = shown[source.index];
-					if (from && to && from !== to)
-						onChange((held) => moveCard(held, from.id, to.id, order));
-				}}
-			>
-				<div
-					ref={setGrid}
-					data-dashboard-grid
-					className="relative flex flex-wrap items-start gap-4"
+			{/* Hidden while a card is dragged or resized: neither may land on it. */}
+			<div className="group/cards flex flex-col gap-4">
+				<DragDropProvider
+					plugins={(defaults) => [...defaults, accessibility]}
+					onDragEnd={({ operation: { source }, canceled }) => {
+						if (canceled || !isSortable(source)) return;
+						const from = shown[source.initialIndex];
+						const to = shown[source.index];
+						if (from && to && from !== to)
+							onChange((held) => moveCard(held, from.id, to.id, order));
+					}}
 				>
-					{shown.map((card, index) => {
-						const previous = shown[index - 1];
-						const next = shown[index + 1];
-						const { id } = card;
-						const remove = () => {
-							onChange((held) => held.filter((each) => each.id !== id));
-							setFocus(
-								[next, previous].flatMap((each) => (each ? [each.id] : [])),
-							);
-						};
-						if ("kind" in card) {
-							const least =
-								card.kind === "chart"
-									? SMALLEST_CHART.rows
-									: LEAST_ROWS[card.kind];
-							const leastCols = card.kind === "table" ? TABLE_COLS : undefined;
-							const title = titled(card);
-							return (
-								<CardFrame
-									key={id}
-									{...frame(card, index)}
-									leastRows={least}
-									leastCols={leastCols}
-									fitHeight={fitsContent(card)}
-								>
-									{(handleRef) => {
-										if (editing !== undefined) return null;
-										const grip = (
-											<VisualisationTabGrip
-												handleRef={handleRef}
-												title={title}
-											/>
-										);
-										const menuProps: ChartCardMenuProps = {
-											title,
-											...sizing(card, least),
-											leastCols,
-											onDuplicate: () =>
-												onChange((held) => duplicateCard(held, id)),
-											onRemove: remove,
-											moved: card.kind !== "table" && (
-												<>
-													<CardMenuItem onClick={() => edit(id)}>
-														{t`Customise`}
-													</CardMenuItem>
-													<CardMenuSeparator />
-												</>
-											),
-										};
-										const menu = <ChartCardMenu {...menuProps} />;
-										// A right-click on the card opens the same menu.
-										const withMenu = (body: ReactNode) => (
-											<CardContextMenu
-												items={<ChartCardMenuItems {...menuProps} />}
-												render={<div className="size-full">{body}</div>}
-											/>
-										);
-										if (card.kind === "metric")
+					<div
+						ref={setGrid}
+						data-dashboard-grid
+						className="relative flex flex-wrap items-start gap-4"
+					>
+						{shown.map((card, index) => {
+							const previous = shown[index - 1];
+							const next = shown[index + 1];
+							const { id } = card;
+							const remove = () => {
+								onChange((held) => held.filter((each) => each.id !== id));
+								setFocus(
+									[next, previous].flatMap((each) => (each ? [each.id] : [])),
+								);
+							};
+							if ("kind" in card) {
+								const least =
+									card.kind === "chart"
+										? SMALLEST_CHART.rows
+										: LEAST_ROWS[card.kind];
+								const leastCols =
+									card.kind === "table" ? TABLE_COLS : undefined;
+								const title = titled(card);
+								return (
+									<CardFrame
+										key={id}
+										{...frame(card, index)}
+										leastRows={least}
+										leastCols={leastCols}
+										fitHeight={fitsContent(card)}
+									>
+										{(handleRef) => {
+											if (editing !== undefined) return null;
+											const grip = (
+												<VisualisationTabGrip
+													handleRef={handleRef}
+													title={title}
+												/>
+											);
+											const menuProps: ChartCardMenuProps = {
+												title,
+												...sizing(card, least),
+												leastCols,
+												onDuplicate: () =>
+													onChange((held) => duplicateCard(held, id)),
+												onRemove: remove,
+												moved: card.kind !== "table" && (
+													<>
+														<CardMenuItem onClick={() => edit(id)}>
+															{t`Customise`}
+														</CardMenuItem>
+														<CardMenuSeparator />
+													</>
+												),
+											};
+											const menu = <ChartCardMenu {...menuProps} />;
+											// A right-click on the card opens the same menu.
+											const withMenu = (body: ReactNode) => (
+												<CardContextMenu
+													items={<ChartCardMenuItems {...menuProps} />}
+													render={<div className="size-full">{body}</div>}
+												/>
+											);
+											if (card.kind === "metric")
+												return withMenu(
+													<MetricCard
+														network={network}
+														card={card}
+														label={title}
+														varies={varies(card)}
+														actions={
+															<>
+																{grip}
+																{menu}
+															</>
+														}
+													/>,
+												);
+											if (card.kind === "text")
+												return withMenu(
+													<TextCard
+														card={card}
+														actions={
+															<>
+																{grip}
+																{menu}
+															</>
+														}
+													/>,
+												);
+											if (card.kind !== "table") return null;
 											return withMenu(
-												<MetricCard
+												<TableCard
+													key={`${network.version_id}/${network.results_run_id}`}
 													network={network}
 													card={card}
-													label={title}
-													varies={varies(card)}
-													actions={
-														<>
-															{grip}
-															{menu}
-														</>
+													catalogue={catalogue}
+													carriers={looks}
+													handle={grip}
+													menu={menu}
+													onEdit={(search) => edit(id, search)}
+													onChange={(next) =>
+														onChange((held) =>
+															held.map((each) =>
+																each.id === next.id ? next : each,
+															),
+														)
 													}
 												/>,
 											);
-										if (card.kind === "text")
-											return withMenu(
-												<TextCard
-													card={card}
-													actions={
-														<>
-															{grip}
-															{menu}
-														</>
-													}
-												/>,
-											);
-										if (card.kind !== "table") return null;
-										return withMenu(
-											<TableCard
-												key={`${network.version_id}/${network.results_run_id}`}
-												network={network}
-												card={card}
-												catalogue={catalogue}
-												carriers={looks}
-												handle={grip}
-												menu={menu}
-												onEdit={(search) => edit(id, search)}
-												onChange={(next) =>
-													onChange((held) =>
-														held.map((each) =>
-															each.id === next.id ? next : each,
-														),
-													)
-												}
-											/>,
-										);
+										}}
+									</CardFrame>
+								);
+							}
+							return (
+								<VisualisationTabChart
+									key={`${network.version_id}/${network.results_run_id}/${id}`}
+									frame={frame(card, index)}
+									onEdit={(search) => edit(id, search)}
+									covered={editing !== undefined}
+									project={project}
+									name={name}
+									network={network}
+									settings={card}
+									carriers={looks}
+									catalogue={catalogue}
+									current={current}
+									onChange={(change) =>
+										onChange((held) => updateChart(held, id, change, !current))
+									}
+									onReset={() =>
+										onChange((held) => resetChart(held, id, presets, !current))
+									}
+									onFitted={(rows, cols) => size(id, () => ({ rows, cols }))}
+									actions={{
+										...sizing(card, SMALLEST_CHART.rows),
+										onDuplicate: () =>
+											onChange((held) => duplicateCard(held, id)),
+										onRemove: remove,
 									}}
-								</CardFrame>
+								/>
 							);
-						}
-						return (
-							<VisualisationTabChart
-								key={`${network.version_id}/${network.results_run_id}/${id}`}
-								frame={frame(card, index)}
-								onEdit={(search) => edit(id, search)}
-								covered={editing !== undefined}
-								project={project}
-								name={name}
-								network={network}
-								settings={card}
-								carriers={looks}
-								catalogue={catalogue}
-								current={current}
-								onChange={(change) =>
-									onChange((held) => updateChart(held, id, change, !current))
-								}
-								onReset={() =>
-									onChange((held) => resetChart(held, id, presets, !current))
-								}
-								onFitted={(rows, cols) => size(id, () => ({ rows, cols }))}
-								actions={{
-									...sizing(card, SMALLEST_CHART.rows),
-									onDuplicate: () =>
-										onChange((held) => duplicateCard(held, id)),
-									onRemove: remove,
-								}}
-							/>
-						);
-					})}
-				</div>
-				<DragOverlay>
-					{(source) => {
-						const card = shown.find(({ id }) => id === source.id);
-						const box = source.element?.getBoundingClientRect();
-						return (
-							card && (
-								<div
-									className="flex items-start rounded-lg border bg-card px-4 py-3 font-medium text-sm shadow-float"
-									style={{ width: box?.width, height: box?.height }}
-								>
-									<span className="truncate">{titled(card)}</span>
-								</div>
-							)
-						);
-					}}
-				</DragOverlay>
-			</DragDropProvider>
+						})}
+					</div>
+					<DragOverlay>
+						{(source) => {
+							const card = shown.find(({ id }) => id === source.id);
+							const box = source.element?.getBoundingClientRect();
+							return (
+								card && (
+									<div
+										className="flex items-start rounded-lg border bg-card px-4 py-3 font-medium text-sm shadow-float"
+										style={{ width: box?.width, height: box?.height }}
+									>
+										<span className="truncate">{titled(card)}</span>
+									</div>
+								)
+							);
+						}}
+					</DragOverlay>
+				</DragDropProvider>
+				<AddCardBox
+					heading={t`Add a card`}
+					short
+					className="group-has-[[data-drag-slot],[data-grid-guides]]/cards:hidden"
+					onPick={add}
+				/>
+			</div>
 			{hiddenNotice}
 		</>,
+	);
+}
+
+/**
+ * The dashed box that offers Add card: the empty dashboard, and, `short`, two rows tall
+ * after the last card.
+ */
+function AddCardBox({
+	heading,
+	short = false,
+	className,
+	onPick,
+	children,
+}: {
+	heading: string;
+	short?: boolean;
+	className?: string;
+	onPick: (kind: Card["kind"]) => void;
+	children?: ReactNode;
+}) {
+	return (
+		<div
+			className={cn(
+				"flex items-center justify-center rounded-lg border border-border-strong border-dashed",
+				short ? "h-26 gap-3" : "h-75 flex-col gap-1.5",
+				className,
+			)}
+		>
+			<LayoutDashboardIcon
+				aria-hidden
+				strokeWidth={1.75}
+				className="size-6 text-muted-foreground"
+			/>
+			<h2 className={cn("font-semibold text-base", !short && "mt-1.5")}>
+				{heading}
+			</h2>
+			{children}
+			<AddCardMenu variant="default" kinds={KINDS} onPick={onPick} />
+		</div>
 	);
 }
 
