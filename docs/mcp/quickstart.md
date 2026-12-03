@@ -189,8 +189,9 @@ Open **Settings → Developer → Edit Config**, add the server to
 
 If you installed Conductor with `pip` or `uv`, its own bridge needs no Node.js: use
 `"command": "tz-ps-conductor", "args": ["mcp", "--url", "<address>"]`. Without `--url` it
-takes the host and port from `~/tz-ps-conductor/config.json`, which does not hold the
-desktop app's port.
+finds the address that the running Conductor recorded in its data folder, so it finds the
+desktop app's port too. Add `"--root", "<folder>"` when Conductor keeps its data in a
+folder other than the default.
 
 ## 3. Check it works
 
