@@ -12,8 +12,11 @@ const asar = builder("@electron/asar") as {
 };
 const yaml = builder("js-yaml") as { load(text: string): unknown };
 
-const [release = "release", channel = "latest", sign = "false"] =
-	process.argv.slice(2);
+const [release, channel, sign] = process.argv.slice(2);
+if (release === undefined || channel === undefined || sign === undefined) {
+	console.error("usage: check-mac-update.ts <release dir> <channel> <sign>");
+	process.exit(2);
+}
 
 function fail(message: string): never {
 	console.error(`::error::${message}`);
@@ -21,11 +24,16 @@ function fail(message: string): never {
 }
 
 const metadataFile = path.join(release, `${channel}-mac.yml`);
-const metadata = yaml.load(readFileSync(metadataFile, "utf8")) as {
-	version?: unknown;
-	files?: { url?: unknown }[];
-};
-const zip = `tz-ps-conductor-${String(metadata.version)}-mac-arm64.zip`;
+let metadata: { version?: unknown; files?: { url?: unknown }[] };
+try {
+	metadata = yaml.load(readFileSync(metadataFile, "utf8")) as typeof metadata;
+} catch (error) {
+	fail(`${metadataFile} could not be read: ${String(error)}`);
+}
+if (typeof metadata?.version !== "string") {
+	fail(`${metadataFile} names no version.`);
+}
+const zip = `tz-ps-conductor-${metadata.version}-mac-arm64.zip`;
 for (const file of [zip, `${zip}.blockmap`]) {
 	if (!existsSync(path.join(release, file))) {
 		fail(`electron-builder wrote no ${path.join(release, file)}.`);
@@ -44,11 +52,16 @@ const archive = path.join(
 	"Resources",
 	"app.asar",
 );
-const { signed } = JSON.parse(
-	asar.extractFile(archive, "package.json").toString("utf8"),
-) as { signed?: unknown };
+let signed: unknown;
+try {
+	({ signed } = JSON.parse(
+		asar.extractFile(archive, "package.json").toString("utf8"),
+	) as { signed?: unknown });
+} catch (error) {
+	fail(`${archive} holds no readable package.json: ${String(error)}`);
+}
 if ((signed === true) !== (sign === "true")) {
 	fail(
-		`${archive} has signed: ${String(signed)}, but the build's sign is ${sign}.`,
+		`${archive} has signed: ${JSON.stringify(signed)}, but the build's sign is ${sign}.`,
 	);
 }

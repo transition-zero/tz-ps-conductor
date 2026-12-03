@@ -30,7 +30,7 @@ test("a package.json stamped signed: true reads as signed", () => {
 });
 
 test("a package.json with no stamp, or any stamp but the boolean true, reads as unsigned", () => {
-	// Arrange, Act
+	// Act
 	write({ name: "tz-ps-composer-desktop" });
 	const absent = isSignedBuild(scratch);
 	write({ signed: "true" });
@@ -43,7 +43,7 @@ test("a package.json with no stamp, or any stamp but the boolean true, reads as 
 });
 
 test("a missing or malformed package.json reads as unsigned", () => {
-	// Arrange, Act
+	// Act
 	const missing = isSignedBuild(scratch);
 	writeFileSync(path.join(scratch, "package.json"), "{");
 	const broken = isSignedBuild(scratch);
