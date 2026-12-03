@@ -182,14 +182,19 @@ class WorkflowRunStatements:
 
     def build_unheld_cancel(self, run_id: str, since: float) -> Update:
         """Ends a live run that no executor with a beat at or after ``since`` holds, so a
-        cancel of a run no process reads is not left waiting for one."""
+        cancel of a run no process reads is not left waiting for one. It clears the note and
+        starts the output cache, as the end of a held run does: the note of such a run says
+        that it waits for a process with its step package."""
         runs, beats = self._runs, self._heartbeats
         has_a_live_owner = exists().where(
             beats.c.executor_id == runs.c.executor_id, beats.c.beat_at >= since
         )
+        now = self._build_now()
         ended = {
             "status": WorkflowRunStatus.CANCELLED.value,
-            "finished_at": self._build_now(),
+            "finished_at": now,
+            "note": None,
+            "outputs_used_at": self._build_later_use(now),
         }
         return self._build_run_update(run_id, ended, ~has_a_live_owner)
 
