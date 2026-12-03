@@ -485,10 +485,13 @@ msgid "{0} new"
 msgstr "{0} new"
 
 #. placeholder {0}: field.name
+#. placeholder {0}: i18n.number(card.columns.length)
+#. placeholder {1}: i18n.number(MOST_COLUMNS)
 #. placeholder {1}: one.body.name
 #. placeholder {1}: row.body.name
 #: src/features/series/series-page.tsx
 #: src/features/series/series-panel.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "{0} of {1}"
 msgstr "{0} of {1}"
 
@@ -1494,6 +1497,18 @@ msgstr "{n, plural, one {every # month} other {every # months}}"
 msgid "{n, plural, one {every # year} other {every # years}}"
 msgstr "{n, plural, one {every # year} other {every # years}}"
 
+#: src/features/visualisation/table-card.tsx
+msgid "{name} ({unit})"
+msgstr "{name} ({unit})"
+
+#: src/features/visualisation/cards.ts
+msgid "{name} and {count} more by {rows}"
+msgstr "{name} and {count} more by {rows}"
+
+#: src/features/visualisation/cards.ts
+msgid "{name} by {rows}"
+msgstr "{name} by {rows}"
+
 #: src/features/networks/overview-header.tsx
 #: src/features/networks/refusal-notice.tsx
 msgid "{name} changed since you opened it."
@@ -2274,6 +2289,10 @@ msgstr "Add bus"
 #: src/features/visualisation/add-card-menu.tsx
 msgid "Add card"
 msgstr "Add card"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Add column"
+msgstr "Add column"
 
 #: src/features/constraints/custom-constraints.tsx
 msgid "Add constraint"
@@ -3084,6 +3103,7 @@ msgstr "Column of ticks"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/series/import-sheet-columns.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Columns"
 msgstr "Columns"
 
@@ -3138,6 +3158,7 @@ msgstr "component"
 #: src/features/series/copy-series-dialog.tsx
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Component"
 msgstr "Component"
 
@@ -3753,6 +3774,7 @@ msgstr "Custom statistics"
 #: src/features/visualisation/card-editor.tsx
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/table-settings.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Customise"
 msgstr "Customise"
@@ -4672,6 +4694,7 @@ msgstr "Filtering operator"
 
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Filters"
 msgstr "Filters"
 
@@ -4791,6 +4814,7 @@ msgstr "Full"
 #: src/features/components/components-page.tsx
 #: src/features/map/map-controls.tsx
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "Full view"
 msgstr "Full view"
 
@@ -5114,6 +5138,10 @@ msgstr "in {project} · {when}"
 msgid "In progress"
 msgstr "In progress"
 
+#: src/features/visualisation/customise.tsx
+msgid "In the table"
+msgstr "In the table"
+
 #: src/features/visualisation/chart-filters.tsx
 msgid "In use"
 msgstr "In use"
@@ -5308,6 +5336,10 @@ msgstr "largest {top} of {total}"
 #: src/features/solve/power-flow-convergence.tsx
 msgid "Largest error where converged: {error} MW"
 msgstr "Largest error where converged: {error} MW"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Largest first"
+msgstr "Largest first"
 
 #: src/features/visualisation/dashboard-tabs.tsx
 msgid "Last dashboard"
@@ -5518,6 +5550,7 @@ msgid "Loading {0} series…"
 msgstr "Loading {0} series…"
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "Loading {title}"
 msgstr "Loading {title}"
 
@@ -5738,6 +5771,10 @@ msgstr "More ways to create a network"
 #: src/features/visualisation/filter-values.tsx
 msgid "Most {typeNoun} first"
 msgstr "Most {typeNoun} first"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Move {name}"
+msgstr "Move {name}"
 
 #: src/features/shell/crumbs.tsx
 msgid "Move changes to the latest version"
@@ -5966,6 +6003,7 @@ msgstr "New project"
 msgid "New series"
 msgstr "New series"
 
+#: src/features/visualisation/cards.ts
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New table"
 msgstr "New table"
@@ -6035,6 +6073,7 @@ msgid "no {one}"
 msgstr "no {one}"
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "No {typeNoun} match these filters"
 msgstr "No {typeNoun} match these filters"
 
@@ -6319,6 +6358,7 @@ msgid "Not filtered by {0}"
 msgstr "Not filtered by {0}"
 
 #: src/features/visualisation/chart-card.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "Not filtered by {key}"
 msgstr "Not filtered by {key}"
 
@@ -6404,6 +6444,10 @@ msgstr "Nothing to import"
 #: src/features/components/import-dialog.tsx
 msgid "Nothing to import. The file matches the table."
 msgstr "Nothing to import. The file matches the table."
+
+#: src/features/visualisation/table-card.tsx
+msgid "Nothing to show"
+msgstr "Nothing to show"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing was saved. Your draft is kept."
@@ -6632,6 +6676,10 @@ msgstr "or"
 msgid "OR"
 msgstr "OR"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "Order"
+msgstr "Order"
+
 #: src/features/component-panel/grouped-fields.tsx
 #: src/features/components/type-list.tsx
 #: src/features/components/use-group-labels.ts
@@ -6733,6 +6781,10 @@ msgstr "Peak"
 #: src/features/visualisation/chart-card.tsx
 msgid "Pick a component and a value to start."
 msgstr "Pick a component and a value to start."
+
+#: src/features/visualisation/table-card.tsx
+msgid "Pick a component and add a column to start."
+msgstr "Pick a component and add a column to start."
 
 #: src/features/history/compare-versions.tsx
 msgid "Pick again"
@@ -6936,6 +6988,7 @@ msgstr "Reading what refers to {label}…"
 
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Reads results; solve this version first."
 msgstr "Reads results; solve this version first."
 
@@ -6991,6 +7044,10 @@ msgstr "Remove"
 #: src/features/networks/import-queue.tsx
 msgid "Remove {fileName}"
 msgstr "Remove {fileName}"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Remove {name}"
+msgstr "Remove {name}"
 
 #: src/features/component-panel/names-field.tsx
 msgid "Remove name {number}"
@@ -7287,6 +7344,10 @@ msgstr "Row {row}'s time {text} is not a date and time. {hint}"
 #: src/features/series/fit.ts
 msgid "Row {shown} has a value but no time."
 msgstr "Row {shown} has a value but no time."
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Rows"
+msgstr "Rows"
 
 #: src/features/series/csv.ts
 msgid "Rows {list} hold no number in {column}."
@@ -7636,6 +7697,10 @@ msgstr "Set selected cells…"
 msgid "Set up this chart"
 msgstr "Set up this chart"
 
+#: src/features/visualisation/table-card.tsx
+msgid "Set up this table"
+msgstr "Set up this table"
+
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Set weightings"
 msgstr "Set weightings"
@@ -7689,6 +7754,10 @@ msgstr "Show {name}"
 #: src/features/components/column-chooser.tsx
 msgid "Show {name} (required)"
 msgstr "Show {name} (required)"
+
+#: src/features/visualisation/table-settings.tsx
+msgid "Show a total row"
+msgstr "Show a total row"
 
 #: src/features/components/type-switcher.tsx
 msgid "Show advanced types"
@@ -7859,6 +7928,10 @@ msgstr "Slice to a range"
 msgid "Slice to range"
 msgstr "Slice to range"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "Smallest first"
+msgstr "Smallest first"
+
 #: src/features/history/compare-table.tsx
 msgid "Snapshot weightings"
 msgstr "Snapshot weightings"
@@ -8003,6 +8076,11 @@ msgstr "some ticked"
 msgid "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 msgstr "Someone saved a newer version since you opened this. The versions are refreshed; restore again to write on top of it."
 
+#: src/features/visualisation/table-settings.tsx
+msgid "Sort by"
+msgstr "Sort by"
+
+#: src/features/visualisation/table-settings.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "sortable"
 msgstr "sortable"
@@ -8229,6 +8307,7 @@ msgstr "System"
 
 #: src/features/projects/projects-page.tsx
 #: src/features/visualisation/add-card-menu.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Table"
 msgstr "Table"
 
@@ -8288,6 +8367,11 @@ msgstr "That dashboard no longer exists"
 #: src/features/components/utils.ts
 msgid "That number is too large to keep exactly."
 msgstr "That number is too large to keep exactly."
+
+#. placeholder {0}: nameOf(i18n, failed)
+#: src/features/visualisation/table-card.tsx
+msgid "The {0} column could not be worked out"
+msgstr "The {0} column could not be worked out"
 
 #: src/features/component-panel/form-panel.tsx
 msgid "The {kinds} names could not be read."
@@ -8875,10 +8959,6 @@ msgstr "This cannot be undone. The network and all its versions are removed."
 msgid "This cannot be undone. The project and its description are removed."
 msgstr "This cannot be undone. The project and its description are removed."
 
-#: src/features/visualisation/placeholder-card.tsx
-msgid "This card needs a newer version of Conductor."
-msgstr "This card needs a newer version of Conductor."
-
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "This dashboard changed elsewhere."
 msgstr "This dashboard changed elsewhere."
@@ -8897,6 +8977,7 @@ msgstr "This draft holds over {cap} values."
 
 #: src/features/visualisation/chart-card.tsx
 #: src/features/visualisation/chart-data.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
@@ -9097,6 +9178,7 @@ msgid "Took {took} · {when}"
 msgstr "Took {took} · {when}"
 
 #: src/components/chart/readout.tsx
+#: src/features/visualisation/table-card.tsx
 msgid "Total"
 msgstr "Total"
 

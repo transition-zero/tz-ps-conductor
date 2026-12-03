@@ -264,7 +264,8 @@ function keyRoles(answer: GroupedValues, settings: ChartSettings) {
 }
 
 // The legend toggles entries by label, so a label two groups share names its group.
-function groupLabels(
+/** A grouping's values as a chart labels them: a carrier by its name, no value as "—". */
+export function groupLabels(
 	i18n: I18n,
 	key: GroupKey,
 	carriers: ReadonlyMap<string, { label?: string; colour?: string }>,

@@ -24,21 +24,28 @@ export interface ChartCardExportProps {
 	/** Whether the header shows the trigger as an icon, named by its tooltip. */
 	folded?: boolean;
 	className?: string;
+	/** A card with no image to draw, such as a table, offers CSV alone. */
+	csvOnly?: boolean;
 }
 
 function ChartCardExportItems({
 	noImage,
 	onExport,
-}: Pick<ChartCardExportProps, "noImage" | "onExport">) {
+	csvOnly = false,
+}: Pick<ChartCardExportProps, "noImage" | "onExport" | "csvOnly">) {
 	const { t } = useLingui();
 	return (
 		<>
-			<DropdownMenuItem disabled={noImage} onClick={() => onExport("png")}>
-				{t`Download PNG`}
-			</DropdownMenuItem>
-			<DropdownMenuItem disabled={noImage} onClick={() => onExport("svg")}>
-				{t`Download SVG`}
-			</DropdownMenuItem>
+			{!csvOnly && (
+				<>
+					<DropdownMenuItem disabled={noImage} onClick={() => onExport("png")}>
+						{t`Download PNG`}
+					</DropdownMenuItem>
+					<DropdownMenuItem disabled={noImage} onClick={() => onExport("svg")}>
+						{t`Download SVG`}
+					</DropdownMenuItem>
+				</>
+			)}
 			<DropdownMenuItem onClick={() => onExport("csv")}>
 				{t`Download CSV`}
 			</DropdownMenuItem>
@@ -52,6 +59,7 @@ export function ChartCardExport({
 	onExport,
 	folded = false,
 	className,
+	csvOnly,
 }: ChartCardExportProps) {
 	const { t } = useLingui();
 	return (
@@ -71,7 +79,11 @@ export function ChartCardExport({
 				<TooltipContent>{t`Export`}</TooltipContent>
 			</Tooltip>
 			<DropdownMenuContent align="end">
-				<ChartCardExportItems noImage={noImage} onExport={onExport} />
+				<ChartCardExportItems
+					noImage={noImage}
+					onExport={onExport}
+					csvOnly={csvOnly}
+				/>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

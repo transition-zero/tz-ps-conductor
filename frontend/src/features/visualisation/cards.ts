@@ -1,16 +1,24 @@
 import type { I18n } from "@lingui/core";
+import { msg } from "@lingui/core/macro";
 import type {
 	Card,
 	CardPreset,
 	ChartCard,
 	ChartCardCols,
+	ComponentTypeDescription,
+	FilterCondition,
 	MetricCard,
 	RunFact,
 	TableCard,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
+import type { ChartWindow } from "@/components/chart";
 import { NO_FILTER } from "@/features/visualisation/constants";
-import { type ChartSettings, nameOf } from "@/features/visualisation/utils";
+import {
+	type ChartSettings,
+	groupingsOf,
+	nameOf,
+} from "@/features/visualisation/utils";
 
 export type ChartPreset = ChartSettings & { title: string };
 
@@ -331,4 +339,75 @@ export function metricQuery(
 		...(source.filter && { filter: source.filter }),
 		...(time && { time }),
 	};
+}
+
+/**
+ * The one request a table reads all its columns with: `expressions` for two or more,
+ * over its rows' grouping, under its filter on a framework that takes one.
+ */
+export function tableQuery(
+	card: TableCard,
+	framework: string,
+	page: { conditions: readonly FilterCondition[]; window: ChartWindow | null },
+): ValueQuery | undefined {
+	const [first, ...more] = card.columns;
+	if (first === undefined || card.group_by === "") return undefined;
+	const filtered = framework.toLowerCase() === "pypsa" && card.filter;
+	return {
+		...(more.length === 0
+			? { expression: first.expression }
+			: {
+					expressions: card.columns.map(({ expression }) => expression),
+					...(page.window && {
+						time: { offset: page.window.offset, limit: page.window.length },
+					}),
+				}),
+		group_by: [card.group_by],
+		...(filtered && { filter: filtered }),
+		...(page.conditions.length > 0 && {
+			page_conditions: [...page.conditions],
+		}),
+	};
+}
+
+/**
+ * A table's columns with one taken out or moved, its sort following the formula it
+ * sorted by; a table whose sorted column goes sorts by its first, largest first.
+ */
+export function withColumns(
+	card: TableCard,
+	columns: TableCard["columns"],
+): TableCard {
+	const sorted = card.sort && card.columns[card.sort.column];
+	const at = sorted ? columns.indexOf(sorted) : -1;
+	return {
+		...card,
+		columns,
+		sort:
+			columns.length === 0
+				? null
+				: at >= 0 && card.sort
+					? { ...card.sort, column: at }
+					: { column: 0, descending: true },
+	};
+}
+
+/** A table's title: its own, or "<first> and <n> more by <rows>" while it holds none. */
+export function tableTitle(
+	i18n: I18n,
+	card: TableCard,
+	descriptions: readonly ComponentTypeDescription[],
+): string {
+	if (card.title) return card.title;
+	const [first, ...more] = card.columns;
+	if (!first) return i18n._(msg`New table`);
+	const rows =
+		groupingsOf(i18n, [card.component_type], descriptions, true).find(
+			({ key }) => key === card.group_by,
+		)?.label ?? card.group_by;
+	const name = nameOf(i18n, first);
+	const count = more.length;
+	return count === 0
+		? i18n._(msg`${name} by ${rows}`)
+		: i18n._(msg`${name} and ${count} more by ${rows}`);
 }

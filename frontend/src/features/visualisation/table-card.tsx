@@ -1,0 +1,419 @@
+import { msg } from "@lingui/core/macro";
+import { useLingui } from "@lingui/react/macro";
+import { useQuery } from "@tanstack/react-query";
+import type {
+	GroupedValues,
+	Network,
+	TableCard as TableCardContent,
+} from "@tz-ps-conductor/sdk/generated/model";
+import { type ReactNode, useId, useMemo, useState } from "react";
+import { createChartStore } from "@/components/chart";
+import { DataGrid, type DataGridColumn } from "@/components/data-grid";
+import { OverflowTooltip } from "@/components/overflow-tooltip";
+import { ComponentGlyph } from "@/features/networks/component-glyph";
+import { ReadFailed } from "@/features/networks/read-failed";
+import { typeLabel, typePlural } from "@/features/networks/utils";
+import type { CardSearch } from "@/features/shell/tab-links";
+import {
+	formulaSettings,
+	tableQuery,
+	tableTitle,
+} from "@/features/visualisation/cards";
+import { ChartCardExport } from "@/features/visualisation/chart-card-export";
+import { ChartCardState } from "@/features/visualisation/chart-card-state";
+import {
+	CustomiseButton,
+	type CustomiseCatalogue,
+} from "@/features/visualisation/customise";
+import { useChartExport } from "@/features/visualisation/use-chart-export";
+import { useNearViewport } from "@/features/visualisation/use-near-viewport";
+import { usePageFilter } from "@/features/visualisation/use-page-filter";
+import {
+	answeredNumber,
+	dataCsv,
+	divides,
+	groupingsOf,
+	groupLabels,
+	nameOf,
+} from "@/features/visualisation/utils";
+import { valuesQueryOptions } from "@/features/visualisation/values-query";
+import { problemOf } from "@/lib/errors";
+import { Button } from "@/ui/button";
+import { Maximize2Icon } from "@/ui/icons";
+import { Skeleton } from "@/ui/skeleton";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/ui/tooltip";
+
+// A value column keeps this many pixels at least; the rest overflow to the right.
+const COLUMN_WIDTH = 120;
+const TOTAL = "\u0000total";
+
+interface TableRow {
+	id: string;
+	label: string;
+	colour?: string;
+	values: (number | null)[];
+}
+
+// Empty values, then the total, stay last whichever way a column sorts; the grid turns
+// the answer round for a descending sort.
+function ordered(
+	a: number | null,
+	b: number | null,
+	rowA: TableRow | undefined,
+	rowB: TableRow | undefined,
+	descending: boolean,
+) {
+	const rank = (row: TableRow | undefined, value: number | null) =>
+		row?.id === TOTAL ? 2 : value === null ? 1 : 0;
+	const apart = rank(rowA, a) - rank(rowB, b);
+	if (apart !== 0) return descending ? -apart : apart;
+	return (a ?? 0) - (b ?? 0);
+}
+
+export interface TableCardProps {
+	network: Network;
+	card: TableCardContent;
+	catalogue: CustomiseCatalogue;
+	carriers: ReadonlyMap<string, { label?: string; colour?: string }>;
+	handle?: ReactNode;
+	menu?: ReactNode;
+	/** Opens the card's editor; left out in the editor itself. */
+	onEdit?: (search?: CardSearch) => void;
+	onChange: (card: TableCardContent) => void;
+}
+
+/** A column's values, laid out along the answer's one grouping. */
+const columnValues = (answer: GroupedValues, index: number) =>
+	(
+		(answer.columns.length > 0
+			? answer.columns[index]?.series
+			: answer.series)?.[0]?.values ?? []
+	).map((value) => answeredNumber(value ?? null));
+
+export function TableCard({
+	network,
+	card,
+	catalogue,
+	carriers,
+	handle,
+	menu,
+	onEdit,
+	onChange,
+}: TableCardProps) {
+	const { t, i18n } = useLingui();
+	const titleId = useId();
+	const page = usePageFilter();
+	const [ref, near] = useNearViewport<HTMLElement>();
+	const title = tableTitle(i18n, card, catalogue.descriptions);
+	const body = tableQuery(card, network.framework, page);
+	const query = useQuery({
+		...valuesQueryOptions(network.project, network.name, network, body ?? {}),
+		enabled: near && body !== undefined,
+	});
+	const answer = query.data;
+	const type = catalogue.types.find(
+		({ component_type }) => component_type === card.component_type,
+	);
+	const typeName = type && typeLabel(type.url_token);
+	const rowsName =
+		groupingsOf(i18n, [card.component_type], catalogue.descriptions, true).find(
+			({ key }) => key === card.group_by,
+		)?.label ?? card.group_by;
+	const headers = useMemo(
+		() =>
+			card.columns.map((formula, index) => {
+				const unit =
+					formula.unit ??
+					(answer?.columns.length
+						? answer.columns[index]?.unit
+						: index === 0
+							? answer?.unit
+							: null);
+				const name = nameOf(i18n, formula);
+				return unit ? i18n._(msg`${name} (${unit})`) : name;
+			}),
+		[card.columns, answer, i18n],
+	);
+	// A mean of means is not the mean, nor a sum of ratios the ratio.
+	const summed = useMemo(
+		() =>
+			card.columns.map(
+				({ expression }) => answer?.aggregate === "sum" && !divides(expression),
+			),
+		[card.columns, answer],
+	);
+	const rows = useMemo((): TableRow[] => {
+		const key = answer?.keys[0];
+		if (!answer || !key) return [];
+		const labels = groupLabels(i18n, key, carriers);
+		const values = card.columns.map((_, index) => columnValues(answer, index));
+		const made = key.values.map((value, at) => ({
+			id: `${value}`,
+			label: labels[at] ?? "",
+			colour:
+				key.by === "carrier" && value !== null
+					? carriers.get(value)?.colour
+					: undefined,
+			values: values.map((column) => column[at] ?? null),
+		}));
+		const sort = card.sort;
+		if (!sort) return made;
+		const sign = sort.descending ? -1 : 1;
+		return made.sort(
+			(a, b) =>
+				sign *
+				ordered(
+					a.values[sort.column] ?? null,
+					b.values[sort.column] ?? null,
+					a,
+					b,
+					sort.descending,
+				),
+		);
+	}, [answer, card.columns, card.sort, carriers, i18n]);
+	const totalLabel = t`Total`;
+	const shown = useMemo(
+		() =>
+			card.total && rows.length > 0
+				? [
+						...rows,
+						{
+							id: TOTAL,
+							label: totalLabel,
+							values: summed.map((sums, index) =>
+								sums
+									? rows.reduce((sum, row) => sum + (row.values[index] ?? 0), 0)
+									: null,
+							),
+						},
+					]
+				: rows,
+		[rows, card.total, summed, totalLabel],
+	);
+	const columns = useMemo(
+		(): DataGridColumn<TableRow>[] => [
+			{
+				colId: "group",
+				headerName: rowsName,
+				pinned: "left",
+				sortable: false,
+				valueGetter: ({ data }) => data?.label,
+				cellRenderer: ({ data }: { data?: TableRow }) => (
+					<span className="flex min-w-0 items-center gap-1.5">
+						{data?.colour && (
+							<span
+								aria-hidden
+								className="size-2 shrink-0 rounded-xs"
+								style={{ background: data.colour }}
+							/>
+						)}
+						<span className="truncate">{data?.label}</span>
+					</span>
+				),
+			},
+			...headers.map(
+				(headerName, index): DataGridColumn<TableRow> => ({
+					colId: `value-${index}`,
+					headerName,
+					numeric: true,
+					minWidth: COLUMN_WIDTH,
+					sortingOrder: ["desc", "asc"],
+					comparator: (a, b, rowA, rowB, descending) =>
+						ordered(a, b, rowA.data, rowB.data, descending),
+					valueGetter: ({ data }) => data?.values[index] ?? null,
+					valueFormatter: ({ value, data }) =>
+						value === null
+							? data?.id === TOTAL
+								? ""
+								: "—"
+							: i18n.number(
+									value,
+									Math.abs(value) < 1
+										? { maximumSignificantDigits: 6 }
+										: { maximumFractionDigits: 3 },
+								),
+				}),
+			),
+		],
+		[headers, rowsName, i18n],
+	);
+	const [store] = useState(() => createChartStore());
+	const exporter = useChartExport({
+		network: network.name,
+		title,
+		subtitle: [],
+		notes: [],
+		csv: async () =>
+			dataCsv(
+				{
+					columns: [rowsName, ...headers],
+					rows: shown.map(({ label, values }) => ({
+						labels: [label],
+						values,
+					})),
+				},
+				false,
+			),
+		store,
+	});
+	const problem = problemOf(query.error);
+	const failed = problem?.detail
+		? card.columns.find(({ expression }) =>
+				problem.detail?.includes(expression),
+			)
+		: undefined;
+	const typeNoun = typePlural(catalogue.framework, card.component_type);
+	const ignored =
+		page.conditions.length > 0 ? (answer?.ignored_page_keys ?? []) : [];
+	let content: ReactNode;
+	if (body === undefined)
+		content = (
+			<ChartCardState title={t`Set up this table`}>
+				{t`Pick a component and add a column to start.`}
+			</ChartCardState>
+		);
+	else if (problem?.type === "/problems/invalid-derived-values")
+		content = (
+			<ChartCardState
+				title={
+					failed
+						? t`The ${nameOf(i18n, failed)} column could not be worked out`
+						: t`This formula could not be worked out`
+				}
+			>
+				{problem.detail}
+			</ChartCardState>
+		);
+	else if (query.error)
+		content = (
+			<ChartCardState>
+				<ReadFailed
+					error={query.error}
+					onRetry={() => void query.refetch()}
+					className="items-center"
+				/>
+			</ChartCardState>
+		);
+	else if (!answer)
+		content = (
+			<div role="status" aria-label={t`Loading ${title}`} className="p-4">
+				<Skeleton className="h-full min-h-20 w-full bg-foreground/8" />
+			</div>
+		);
+	else if (rows.length === 0)
+		content = (
+			<ChartCardState
+				title={
+					card.filter || page.conditions.length > 0
+						? t`No ${typeNoun} match these filters`
+						: t`Nothing to show`
+				}
+			/>
+		);
+	else
+		content = (
+			<DataGrid<TableRow>
+				aria-label={title}
+				look="sheet"
+				framed={false}
+				fitContent
+				columns={columns}
+				rows={shown}
+				rowId={({ id }) => id}
+				sortOnClient
+				rowClasses={{ "font-semibold": ({ id }) => id === TOTAL }}
+				uncounted={({ id }) => id === TOTAL}
+				sort={
+					card.sort && {
+						colId: `value-${card.sort.column}`,
+						direction: card.sort.descending ? "desc" : "asc",
+					}
+				}
+				onSortChange={(sort) => {
+					const column = sort ? Number(sort.colId.replace("value-", "")) : -1;
+					onChange({
+						...card,
+						sort:
+							column >= 0
+								? { column, descending: sort?.direction === "desc" }
+								: null,
+					});
+				}}
+			/>
+		);
+	return (
+		<section
+			ref={ref}
+			data-slot="table-card"
+			aria-labelledby={titleId}
+			className="@container flex size-full min-w-0 flex-col overflow-hidden rounded-lg border bg-card"
+		>
+			<header className="flex min-w-0 shrink-0 items-center gap-2 border-b px-4 py-2.5 text-sm">
+				{handle}
+				{type && (
+					<>
+						<ComponentGlyph glyph={type.display.glyph} />
+						<span className="shrink-0 font-medium @max-md:hidden">
+							{typeName}
+						</span>
+						<span aria-hidden className="text-muted-foreground @max-md:hidden">
+							/
+						</span>
+					</>
+				)}
+				<h2 id={titleId} className="flex min-w-0 font-medium">
+					<OverflowTooltip
+						text={title}
+						focusable
+						render={<span className="truncate" />}
+					/>
+				</h2>
+				<div className="ms-auto flex shrink-0 items-center gap-3 @max-2xl:gap-1">
+					{onEdit && (
+						<CustomiseButton
+							settings={formulaSettings(card)}
+							catalogue={catalogue}
+							network={network}
+							folded
+							onClick={() => onEdit()}
+						/>
+					)}
+					<ChartCardExport
+						disabled={rows.length === 0 || exporter.busy}
+						noImage
+						csvOnly
+						folded
+						onExport={exporter.run}
+					/>
+					{onEdit && (
+						<Tooltip>
+							<TooltipTrigger
+								render={
+									<Button
+										variant="ghost"
+										size="icon-sm"
+										aria-label={t`Full view`}
+										onClick={() => onEdit({ panel: "hidden" })}
+									/>
+								}
+							>
+								<Maximize2Icon />
+							</TooltipTrigger>
+							<TooltipContent>{t`Full view`}</TooltipContent>
+						</Tooltip>
+					)}
+					{menu}
+				</div>
+			</header>
+			<div className="flex min-h-0 flex-1 flex-col">{content}</div>
+			{ignored.length > 0 && (
+				<div className="flex shrink-0 flex-col gap-0.5 border-t px-4 py-2 text-muted-foreground text-xs">
+					{ignored.map((key) => (
+						<span key={key}>{t`Not filtered by ${key}`}</span>
+					))}
+				</div>
+			)}
+			{exporter.frame}
+		</section>
+	);
+}

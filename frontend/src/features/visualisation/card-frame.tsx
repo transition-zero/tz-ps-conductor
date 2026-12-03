@@ -63,6 +63,8 @@ export interface CardFrameProps {
 	/** The width the window draws the card at. */
 	drawn: ChartCardCols;
 	leastRows: number;
+	/** The narrowest width the card takes, in twelfths. */
+	leastCols?: ChartCardCols;
 	grid: () => HTMLElement | null;
 	onResize: (cols: ChartCardCols, rows: number) => void;
 	/** Double-clicking the bottom edge. */
@@ -78,6 +80,7 @@ export function CardFrame({
 	rows,
 	drawn,
 	leastRows,
+	leastCols,
 	grid,
 	onResize,
 	onFit,
@@ -90,6 +93,7 @@ export function CardFrame({
 		card: () => element.current,
 		grid,
 		leastRows,
+		leastCols,
 		onResize,
 	});
 	const area = grid();

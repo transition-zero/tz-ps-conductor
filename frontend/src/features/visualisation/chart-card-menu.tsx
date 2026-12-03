@@ -20,6 +20,8 @@ import { EllipsisIcon } from "@/ui/icons";
 export interface ChartCardMenuProps {
 	title: string;
 	cols: ChartCardCols;
+	/** The narrowest width offered, in twelfths. */
+	leastCols?: ChartCardCols;
 	onWidth: (cols: ChartCardCols) => void;
 	onTaller: () => void;
 	/** Left out on a card at its smallest height. */
@@ -35,6 +37,7 @@ export interface ChartCardMenuProps {
 export function ChartCardMenu({
 	title,
 	cols,
+	leastCols = 3,
 	onWidth,
 	onTaller,
 	onShorter,
@@ -69,7 +72,11 @@ export function ChartCardMenu({
 							onValueChange={(next) => onWidth(next as ChartCardCols)}
 						>
 							{CARD_WIDTHS.map((each) => (
-								<DropdownMenuRadioItem key={each} value={each}>
+								<DropdownMenuRadioItem
+									key={each}
+									value={each}
+									disabled={each < leastCols}
+								>
 									{widthName(i18n, each)}
 								</DropdownMenuRadioItem>
 							))}

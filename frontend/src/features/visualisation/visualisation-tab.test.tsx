@@ -7,8 +7,10 @@ import type {
 	Card,
 	ChartCard,
 	ComponentBody,
+	Formula,
 	GroupedValues,
 	Network,
+	TableCard,
 	TypeGlyph,
 	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
@@ -2503,6 +2505,7 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 		texts(within(await screen.findByRole("menu")).getAllByRole("menuitem")),
 	).toEqual([
 		"ChartBars, lines, areas or a pie",
+		"TableSeveral formulas side by side",
 		"MetricOne number: a run fact or a formula",
 		"TextA heading and a short note",
 	]);
@@ -4639,4 +4642,336 @@ test("a run-fact metric under a page filter says the filter does not reach it", 
 			name: "Page filter not applied: a run fact covers the whole network",
 		}),
 	).toBeVisible();
+});
+
+const attribute = (expression: string): Formula => ({
+	id: `attribute:${expression}`,
+	name: expression.split(".").at(-1) ?? "",
+	expression,
+	unit: null,
+});
+
+const RATIO: Formula = {
+	id: "formula:Generator.marginal_cost / Generator.efficiency",
+	name: "Cost per efficiency",
+	expression: "Generator.marginal_cost / Generator.efficiency",
+	unit: null,
+};
+
+const TABLE: TableCard = {
+	kind: "table",
+	id: "table",
+	cols: 6,
+	rows: 7,
+	title: null,
+	component_type: "Generator",
+	group_by: "carrier",
+	columns: [
+		attribute("Generator.p_nom"),
+		attribute("Generator.marginal_cost"),
+		RATIO,
+	],
+	sort: { column: 0, descending: true },
+	total: true,
+	filter: null,
+};
+
+const TABLE_VALUES: Record<string, number[]> = {
+	"Generator.p_nom": [10, 30, 20],
+	"Generator.marginal_cost": [3, 1, 2],
+	[RATIO.expression]: [0.5, 0.25, 0.75],
+	"Generator.capital_cost": [7, 8, 9],
+};
+
+// One column per formula, over the carriers wind, solar and gas.
+function tableAnswer(body: ValueQuery): GroupedValues {
+	const formulas = body.expressions ?? [body.expression ?? ""];
+	const column = (expression: string) => ({
+		expression,
+		unit: expression === "Generator.p_nom" ? "MW" : null,
+		component_types: ["Generator"],
+		series: [
+			{
+				groups: [],
+				values: TABLE_VALUES[expression] ?? [1, 2, 3],
+				negative: null,
+			},
+		],
+	});
+	const [first] = formulas.map(column);
+	return {
+		...answer(body),
+		unit: first?.unit ?? null,
+		keys: [
+			{
+				by: "carrier",
+				values: ["wind", "solar", "gas"],
+				total: 3,
+				has_other: false,
+			},
+		],
+		series: first?.series ?? [],
+		columns: body.expressions ? formulas.map(column) : [],
+	};
+}
+
+// The grid places rows by their row index, not by where they sit in the DOM.
+const rowLabels = (grid: HTMLElement) =>
+	within(grid)
+		.getAllByRole("row")
+		.filter((row) => within(row).queryAllByRole("gridcell").length > 0)
+		.sort(
+			(a, b) =>
+				Number(a.getAttribute("aria-rowindex")) -
+				Number(b.getAttribute("aria-rowindex")),
+		)
+		.map((row) => within(row).getAllByRole("gridcell")[0]?.textContent);
+
+const tableBodies = () =>
+	bodies.filter(
+		({ body }) =>
+			body.group_by?.[0] === "carrier" && body.aggregate !== "count",
+	);
+
+test("a table of three formulas loads with one request, sorted by its first, largest first, with a total that sums a summed column and is blank for a ratio", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const table = await card("p_nom and 2 more by carrier");
+	const grid = await findGrid(table);
+	expect(headers(grid).map((text) => text?.replace(/\s+1$/, ""))).toEqual([
+		"carrier",
+		"p_nom (MW)",
+		"marginal_cost",
+		"Cost per efficiency",
+	]);
+	expect(gridRows(grid)).toEqual([
+		["solar", "30", "1", "0.25"],
+		["gas", "20", "2", "0.75"],
+		["wind", "10", "3", "0.5"],
+		["Total", "60", "6", ""],
+	]);
+	expect(tableBodies().map(({ body }) => body)).toEqual([
+		{
+			expressions: [
+				"Generator.p_nom",
+				"Generator.marginal_cost",
+				RATIO.expression,
+			],
+			group_by: ["carrier"],
+		},
+	]);
+});
+
+test("clicking a table's column header sorts by it, saves the sort, and a reload keeps it", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([{ ...TABLE, total: false }]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Act
+	await userEvent.click(
+		within(
+			within(grid).getByRole("columnheader", { name: /^marginal_cost/ }),
+		).getByText("marginal_cost"),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(rowLabels(grid)).toEqual(["wind", "gas", "solar"]),
+	);
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		sort: { column: 1, descending: true },
+	});
+
+	// Act
+	cleanup();
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const reloaded = await findGrid(await card("p_nom and 2 more by carrier"));
+	expect(rowLabels(reloaded)).toEqual(["wind", "gas", "solar"]);
+	expect(
+		within(reloaded)
+			.getAllByRole("columnheader")
+			.find((header) => header.textContent?.includes("marginal_cost")),
+	).toHaveAttribute("aria-sort", "descending");
+});
+
+test("Export on a table offers CSV alone, of exactly the rows and columns shown", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const table = await card("p_nom and 2 more by carrier");
+	await findGrid(table);
+
+	// Act
+	await userEvent.click(within(table).getByRole("button", { name: "Export" }));
+
+	// Assert
+	expect(texts(await screen.findAllByRole("menuitem"))).toEqual([
+		"Download CSV",
+	]);
+	await userEvent.click(screen.getByRole("menuitem", { name: "Download CSV" }));
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
+		"carrier,p_nom (MW),marginal_cost,Cost per efficiency",
+		"solar,30,1,0.25",
+		"gas,20,2,0.75",
+		"wind,10,3,0.5",
+		"Total,60,6,",
+	]);
+});
+
+async function tableEditor() {
+	await userEvent.click(
+		within(await card("p_nom and 2 more by carrier")).getByRole("button", {
+			name: /^Customise/,
+		}),
+	);
+	return screen.findByRole("complementary", { name: "Customise" });
+}
+
+// Reordering by pointer and by keyboard is checked in a browser: jsdom lays out no rows
+// for dnd-kit to find a drop target among.
+test("a table's columns are added from the value picker and removed, each with a grip to move it", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const panel = await tableEditor();
+	expect(within(panel).getByText("3 of 6")).toBeVisible();
+
+	// Act
+	await userEvent.click(
+		within(panel).getByRole("combobox", { name: /Add column/ }),
+	);
+	const taken = await screen.findByRole("option", { name: /^p_nom/ });
+
+	// Assert
+	expect(taken).toHaveAttribute("aria-disabled", "true");
+	expect(taken).toHaveTextContent("In the table");
+	expect(screen.getByRole("button", { name: /Write a formula/ })).toBeVisible();
+
+	// Act
+	await userEvent.click(screen.getByRole("option", { name: /^capital_cost/ }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+	await userEvent.click(
+		within(panel).getByRole("button", { name: "Remove marginal_cost" }),
+	);
+	expect(
+		within(panel)
+			.getAllByRole("button", { name: /^Move / })
+			.map((grip) => grip.getAttribute("aria-label")),
+	).toEqual(["Move p_nom", "Move Cost per efficiency", "Move capital_cost"]);
+
+	// Assert
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		columns: [
+			attribute("Generator.p_nom"),
+			RATIO,
+			expect.objectContaining({ expression: "Generator.capital_cost" }),
+		],
+		sort: { column: 0, descending: true },
+	});
+});
+
+test("a table holding six columns can take no seventh", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([
+		{
+			...TABLE,
+			columns: [
+				...TABLE.columns,
+				attribute("Generator.capital_cost"),
+				attribute("Generator.efficiency"),
+				attribute("Generator.p_max_pu"),
+			],
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await userEvent.click(
+		within(await card("p_nom and 5 more by carrier")).getByRole("button", {
+			name: /^Customise/,
+		}),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Assert
+	expect(within(panel).getByText("6 of 6")).toBeVisible();
+	expect(
+		within(panel).getByRole("combobox", { name: /Add column/ }),
+	).toBeDisabled();
+});
+
+test("a new table is written on Add once it has a column, sorted by its first formula, largest first", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await card("Installed capacity by carrier");
+	await openNew("Table");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(await addTo()).toBeDisabled();
+
+	// Act
+	await pickIn(panel, "Component", "Generators");
+	await userEvent.click(
+		within(panel).getByRole("combobox", { name: /Add column/ }),
+	);
+	await userEvent.click(await screen.findByRole("option", { name: /^p_nom/ }));
+	await userEvent.click(await addTo());
+
+	// Assert
+	await card("p_nom by carrier");
+	await pastSavePause();
+	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
+		kind: "table",
+		cols: 6,
+		rows: 7,
+		title: null,
+		component_type: "Generator",
+		group_by: "carrier",
+		columns: [expect.objectContaining({ expression: "Generator.p_nom" })],
+		sort: { column: 0, descending: true },
+	});
+});
+
+test("a table is at least half the grid wide: the Width menu offers nothing narrower", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	const menu = await widthMenu("p_nom and 2 more by carrier");
+
+	// Assert
+	expect(
+		within(menu)
+			.getAllByRole("menuitemradio")
+			.map((item) => [
+				item.textContent,
+				item.getAttribute("aria-disabled") === "true",
+			]),
+	).toEqual([
+		["1/4", true],
+		["1/3", true],
+		["1/2", false],
+		["2/3", false],
+		["3/4", false],
+		["Full", false],
+	]);
 });

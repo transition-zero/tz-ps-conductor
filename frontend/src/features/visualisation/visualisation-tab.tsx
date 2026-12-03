@@ -40,7 +40,10 @@ import { useDraftRecord } from "@/features/drafts/use-draft-record";
 import { changeCount } from "@/features/drafts/utils";
 import { ReadFailed } from "@/features/networks/read-failed";
 import { useRefreshRetired } from "@/features/networks/use-refresh-retired";
-import { networkOverviewQueryOptions } from "@/features/networks/utils";
+import {
+	networkOverviewQueryOptions,
+	typeLabel,
+} from "@/features/networks/utils";
 import {
 	type CardSearch,
 	cardLink,
@@ -60,6 +63,7 @@ import {
 	newCard,
 	resetChart,
 	settingsOf,
+	tableTitle,
 	updateChart,
 } from "@/features/visualisation/cards";
 import {
@@ -88,8 +92,9 @@ import {
 import { MetricCard } from "@/features/visualisation/metric-card";
 import { MetricSettings } from "@/features/visualisation/metric-settings";
 import { PageFilter } from "@/features/visualisation/page-filter";
-import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
+import { TableCard } from "@/features/visualisation/table-card";
+import { TableSettings } from "@/features/visualisation/table-settings";
 import { TextCard } from "@/features/visualisation/text-card";
 import { TextSettings } from "@/features/visualisation/text-settings";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
@@ -654,7 +659,9 @@ function VisualisationTabCharts({
 				? card.label || metricLabel(i18n, card, facts)
 				: card.kind === "text"
 					? card.heading
-					: placeholderLabel(card);
+					: card.kind === "table"
+						? tableTitle(i18n, card, catalogue.descriptions)
+						: "";
 	const varies = (card: Card) =>
 		card.kind === "metric" &&
 		card.source.kind === "formula" &&
@@ -777,6 +784,32 @@ function VisualisationTabCharts({
 				onChange={replaced}
 			/>
 		);
+	} else if (editing && target?.kind === "table") {
+		editorCard = (
+			<div className="flex min-h-0 min-w-0 flex-1">
+				<TableCard
+					network={network}
+					card={target}
+					catalogue={catalogue}
+					carriers={looks}
+					onChange={replaced}
+				/>
+			</div>
+		);
+		editorPanel = (
+			<TableSettings
+				key={target.id}
+				card={target}
+				network={network}
+				catalogue={catalogue}
+				carriers={looks}
+				tab={editing.tab ?? "chart"}
+				onTab={onEditorTab}
+				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
+				readOnly={false}
+				onChange={replaced}
+			/>
+		);
 	} else if (editing && target?.kind === "text") {
 		editorCard = sized(target, <TextCard card={target} />);
 		editorPanel = (
@@ -834,7 +867,20 @@ function VisualisationTabCharts({
 						? newHeadings[adding]
 						: editedChart
 							? [editedType, titled(editedChart)].filter(Boolean).join(" · ")
-							: titled(target)
+							: target.kind === "table"
+								? [
+										catalogue.types.find(
+											({ component_type }) =>
+												component_type === target.component_type,
+										)?.url_token,
+										titled(target),
+									]
+										.map((part, at) =>
+											at === 0 && part ? typeLabel(part) : part,
+										)
+										.filter(Boolean)
+										.join(" · ")
+								: titled(target)
 				}
 				saveState={saveState}
 				panelHidden={editing.panel === "hidden"}
@@ -962,14 +1008,18 @@ function VisualisationTabCharts({
 						};
 						if ("kind" in card) {
 							const least =
-								card.kind === "text"
-									? 1
-									: card.kind === "metric"
-										? 2
-										: PLACEHOLDER_ROWS;
+								card.kind === "chart"
+									? SMALLEST_CHART.rows
+									: LEAST_ROWS[card.kind];
+							const leastCols = card.kind === "table" ? TABLE_COLS : undefined;
 							const title = titled(card);
 							return (
-								<CardFrame key={id} {...frame(card, index)} leastRows={least}>
+								<CardFrame
+									key={id}
+									{...frame(card, index)}
+									leastRows={least}
+									leastCols={leastCols}
+								>
 									{(handleRef) => {
 										if (editing !== undefined) return null;
 										const grip = (
@@ -982,6 +1032,7 @@ function VisualisationTabCharts({
 											<ChartCardMenu
 												title={title}
 												{...sizing(card, least)}
+												leastCols={leastCols}
 												onDuplicate={() =>
 													onChange((held) => duplicateCard(held, id))
 												}
@@ -1025,11 +1076,24 @@ function VisualisationTabCharts({
 													}
 												/>
 											);
+										if (card.kind !== "table") return null;
 										return (
-											<PlaceholderCard
-												label={title}
+											<TableCard
+												key={`${network.version_id}/${network.results_run_id}`}
+												network={network}
+												card={card}
+												catalogue={catalogue}
+												carriers={looks}
 												handle={grip}
 												menu={menu}
+												onEdit={(search) => edit(id, search)}
+												onChange={(next) =>
+													onChange((held) =>
+														held.map((each) =>
+															each.id === next.id ? next : each,
+														),
+													)
+												}
 											/>
 										);
 									}}
@@ -1089,19 +1153,16 @@ function VisualisationTabCharts({
 }
 
 const NEW_CARD = "new";
-const KINDS: readonly Card["kind"][] = ["chart", "metric", "text"];
+const KINDS: readonly Card["kind"][] = ["chart", "table", "metric", "text"];
 
-const placeholderLabel = (card: Card) =>
-	card.kind === "metric"
-		? card.label
-		: card.kind === "text"
-			? card.heading
-			: card.kind === "table"
-				? (card.title ?? "")
-				: "";
-
-// A placeholder is as short as a metric card, the smallest the default holds.
-const PLACEHOLDER_ROWS = 2;
+// The fewest rows each kind of card takes; a chart's is SMALLEST_CHART's.
+const LEAST_ROWS: Record<Exclude<Card["kind"], "chart">, number> = {
+	metric: 2,
+	text: 1,
+	table: 4,
+};
+// A table is never narrower than half the grid.
+const TABLE_COLS = 6;
 
 function VisualisationTabGrip({
 	handleRef,

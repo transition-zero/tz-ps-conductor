@@ -31,11 +31,14 @@ export function useCardResize({
 	card,
 	grid,
 	leastRows,
+	leastCols = 3,
 	onResize,
 }: {
 	card: () => HTMLElement | null;
 	grid: () => HTMLElement | null;
 	leastRows: number;
+	/** The narrowest width the card takes, in twelfths. */
+	leastCols?: ChartCardCols;
 	onResize: (cols: ChartCardCols, rows: number) => void;
 }) {
 	const [resize, setResize] = useState<CardResize>();
@@ -137,7 +140,10 @@ export function useCardResize({
 				cols:
 					from.edge === "n" || from.edge === "s"
 						? from.cols
-						: snapCols(next.width, width),
+						: (Math.max(
+								leastCols,
+								snapCols(next.width, width),
+							) as ChartCardCols),
 				rows:
 					from.edge === "e" || from.edge === "w"
 						? from.rows
