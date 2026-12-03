@@ -79,6 +79,7 @@ from tz_ps_conductor.gurobi_config import GurobiConfig, configure_gurobi
 from tz_ps_conductor.import_staging import IMPORT_STAGING_DIRECTORY, ImportStagingSpace
 from tz_ps_conductor.logging_config import FileLoggingConfig, LoggingConfig, configure_logging
 from tz_ps_conductor.network_file_formats import discover_network_file_formats
+from tz_ps_conductor.parsed_networks import ParsedNetworks
 from tz_ps_conductor.root_lock import RootLock
 from tz_ps_conductor.root_move import (
     RootMove,
@@ -113,7 +114,7 @@ _sections: dict[str, object] | None = None
 _runner: Runner | None = None
 _persistence: Persistence | None = None
 _object_store: ObjectStore | None = None
-_evaluation_lock: threading.Lock | None = None
+_parsed_networks: ParsedNetworks | None = None
 _root_lock: RootLock | None = None
 # Logged once logging is configured, which happens only after the config is read.
 _root_move: RootMove | None = None
@@ -331,13 +332,13 @@ def get_object_store() -> ObjectStore:
         return _object_store
 
 
-def get_evaluation_lock() -> threading.Lock:
-    """Held while a formula is worked out in memory, so one runs at a time in the process."""
-    global _evaluation_lock
+def get_parsed_networks() -> ParsedNetworks:
+    """One per process, so a page of charts against one version parses it once."""
+    global _parsed_networks
     with _lock:
-        if _evaluation_lock is None:
-            _evaluation_lock = threading.Lock()
-        return _evaluation_lock
+        if _parsed_networks is None:
+            _parsed_networks = ParsedNetworks()
+        return _parsed_networks
 
 
 def get_series_staging_space() -> SeriesStagingSpace:
@@ -386,7 +387,7 @@ def get_export_space() -> ExportSpace:
 def clear_dependencies() -> None:
     """For tests: the config file is read once, so point the env var then call this."""
     global _sections, _object_store, _frameworks_discovered, _network_file_formats, _root_move
-    global _evaluation_lock
+    global _parsed_networks
     with _lock:
         try:
             stop_runner()
@@ -401,7 +402,7 @@ def clear_dependencies() -> None:
                 _sections = None
                 _root_move = None
                 _object_store = None
-                _evaluation_lock = None
+                _parsed_networks = None
 
 
 def build_logging_config() -> LoggingConfig:
@@ -521,7 +522,7 @@ def _build_import_steps() -> ImportSteps:
     store = get_import_store()
     return NetworkImports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(), get_series_staging_space(), get_parsed_networks()
         ),
         store=store,
         staging=get_import_staging_space(),
@@ -536,7 +537,7 @@ def build_network_exports(executor: ExportExecutor) -> NetworkExports:
 
     return NetworkExports(
         projects=Project.build_factory(
-            get_warehouse(), get_series_staging_space(), get_evaluation_lock()
+            get_warehouse(), get_series_staging_space(), get_parsed_networks()
         ),
         networks=get_warehouse().networks,
         store=get_export_store(),

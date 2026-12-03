@@ -274,7 +274,7 @@ nothing else broke, because `src/` and `libs/` are imported widely.
   root: `dependencies.py` itself, a `__main__`, a FastAPI dependency, the HTTP app's
   lifespan, or a public entry point such as `Project.create`/`get` and `Network.solve`. A
   caller with its own instance goes through a factory holding it,
-  `Project.build_factory(warehouse, staging_space, evaluation_lock)`, which a `Network`
+  `Project.build_factory(warehouse, staging_space, parsed_networks)`, which a `Network`
   read through it keeps. Everything deeper takes what it needs as constructor arguments,
   so a test never has to mutate process state.
 - **A collaborator is required only when no default could work.** `Runner` requires each
