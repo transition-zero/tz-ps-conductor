@@ -7,6 +7,7 @@ import type {
 	TableCard,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { useId, useState } from "react";
+import { ColumnChecklist } from "@/components/column-checklist";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import {
@@ -22,7 +23,6 @@ import {
 	CustomiseSelect,
 	type CustomiseTab,
 	CustomiseTitle,
-	CustomiseValue,
 } from "@/features/visualisation/customise";
 import { unfilterable } from "@/features/visualisation/filters";
 import {
@@ -34,7 +34,7 @@ import {
 	writtenFormula,
 } from "@/features/visualisation/utils";
 import { cn } from "@/lib/utils";
-import { Button, buttonVariants } from "@/ui/button";
+import { Button } from "@/ui/button";
 import {
 	ArrowDownUp,
 	Blocks,
@@ -85,6 +85,7 @@ export function TableSettings({
 	const solved = network.results_run_id != null;
 	const settings = formulaSettings(card);
 	const full = card.columns.length >= MOST_COLUMNS;
+	const count = t`${i18n.number(card.columns.length)} of ${i18n.number(MOST_COLUMNS)}`;
 	const add = (formula: Formula) =>
 		onChange(withColumns(card, [...card.columns, formula]));
 	if (writing)
@@ -175,7 +176,7 @@ export function TableSettings({
 						<Columns3 />
 						{t`Columns`}
 						<span className="ms-auto font-normal text-muted-foreground text-xs tabular-nums">
-							{t`${i18n.number(card.columns.length)} of ${i18n.number(MOST_COLUMNS)}`}
+							{count}
 						</span>
 					</span>
 					<DragDropProvider
@@ -223,24 +224,59 @@ export function TableSettings({
 							}}
 						</DragOverlay>
 					</DragDropProvider>
-					<CustomiseValue
-						id={`${id}-add`}
-						choices={choices}
-						picked={undefined}
-						taken={taken}
-						name={t`Add column`}
-						disabled={readOnly || full || card.component_type === ""}
-						className={buttonVariants({
-							variant: "ghost",
-							size: "sm",
-							className: "self-start",
-						})}
-						onPick={(choice) => add(choice.formula)}
-						onWriteFormula={readOnly ? undefined : () => setWriting(true)}
+					<ColumnChecklist
+						disabled={readOnly || card.component_type === ""}
+						trigger={
+							<Button variant="ghost" size="sm" className="self-start" />
+						}
+						title={t`Columns`}
+						count={count}
+						groups={choices.map(({ value, items }) => ({
+							label: value,
+							toggle: false,
+							items: items.map(({ label, formula }) => ({
+								id: formula.id,
+								name: label,
+								detail: formula.unit,
+								label: t`Show ${label}`,
+								checked: taken.has(formula.id),
+								disabled: full && !taken.has(formula.id),
+								search: [label, formula.expression],
+							})),
+						}))}
+						onCheck={(items, checked) => {
+							const [item] = items;
+							const choice = choices
+								.flatMap((group) => group.items)
+								.find(({ formula }) => formula.id === item?.id);
+							if (!choice) return;
+							onChange(
+								withColumns(
+									card,
+									checked
+										? [...card.columns, choice.formula]
+										: card.columns.filter(({ id }) => id !== choice.formula.id),
+								),
+							);
+						}}
+						footer={
+							!readOnly && (
+								<Button
+									variant="ghost"
+									size="sm"
+									disabled={full}
+									className="w-full justify-start"
+									onClick={() => setWriting(true)}
+								>
+									<span className="text-primary italic">{FORMULA}</span>
+									{t`Write a formula…`}
+								</Button>
+							)
+						}
 					>
 						<PlusIcon />
 						{t`Add column`}
-					</CustomiseValue>
+					</ColumnChecklist>
 				</div>
 				{card.columns.length > 0 && (
 					<div className="grid grid-cols-2 gap-2">

@@ -85,7 +85,6 @@ import {
 	Blocks,
 	ChartColumnStacked,
 	ChartPie,
-	CheckIcon,
 	ChevronLeftIcon,
 	ChevronRightIcon,
 	Clock3,
@@ -1125,10 +1124,7 @@ export function CustomiseValue({
 	picked,
 	onPick,
 	onWriteFormula,
-	taken,
 	disabled = false,
-	name,
-	className = "flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto",
 	children,
 }: {
 	id: string;
@@ -1136,13 +1132,7 @@ export function CustomiseValue({
 	picked: ValueChoice | undefined;
 	onPick: (choice: ValueChoice) => void;
 	onWriteFormula?: () => void;
-	/** The formulas already in use, by id: shown ticked and not offered again. */
-	taken?: ReadonlySet<string>;
 	disabled?: boolean;
-	/** The trigger's look, in place of the Value field's. */
-	className?: string;
-	/** The trigger's name, where no label names it. */
-	name?: string;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -1161,9 +1151,8 @@ export function CustomiseValue({
 		>
 			<ComboboxTrigger
 				id={id}
-				aria-label={name}
 				disabled={disabled}
-				className={className}
+				className="flex h-7.5 w-full items-center gap-1.5 rounded-md border border-input bg-card ps-2.5 pe-2 text-start text-sm outline-none hover:border-foreground-faint focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/25 [&>svg:last-child]:ms-auto"
 			>
 				{children}
 			</ComboboxTrigger>
@@ -1180,22 +1169,12 @@ export function CustomiseValue({
 							<ComboboxLabel>{group.value}</ComboboxLabel>
 							<ComboboxCollection>
 								{(choice: ValueChoice) => (
-									<ComboboxItem
-										key={choice.formula.id}
-										value={choice}
-										disabled={taken?.has(choice.formula.id)}
-									>
+									<ComboboxItem key={choice.formula.id} value={choice}>
 										<span className="truncate">{choice.label}</span>
 										{choice.formula.unit && (
 											<span className="text-muted-foreground">
 												· {choice.formula.unit}
 											</span>
-										)}
-										{taken?.has(choice.formula.id) && (
-											<>
-												<CheckIcon aria-hidden className="ms-auto size-3.5" />
-												<span className="sr-only">{t`In the table`}</span>
-											</>
 										)}
 									</ComboboxItem>
 								)}

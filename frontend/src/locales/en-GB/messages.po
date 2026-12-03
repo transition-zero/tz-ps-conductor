@@ -1006,7 +1006,7 @@ msgstr "{count} columns name units other than their fields' and are ignored: {li
 msgid "{count} of {total} timesteps converged"
 msgstr "{count} of {total} timesteps converged"
 
-#: src/features/components/column-chooser.tsx
+#: src/components/column-checklist.tsx
 msgid "{counted} of {of}"
 msgstr "{counted} of {of}"
 
@@ -5149,10 +5149,6 @@ msgstr "in {project} · {when}"
 msgid "In progress"
 msgstr "In progress"
 
-#: src/features/visualisation/customise.tsx
-msgid "In the table"
-msgstr "In the table"
-
 #: src/features/visualisation/chart-filters.tsx
 msgid "In use"
 msgstr "In use"
@@ -6115,7 +6111,7 @@ msgstr "No carrier matches"
 msgid "No clashes."
 msgstr "No clashes."
 
-#: src/features/components/column-chooser.tsx
+#: src/components/column-checklist.tsx
 msgid "No column matches “{needle}”."
 msgstr "No column matches “{needle}”."
 
@@ -7560,7 +7556,7 @@ msgstr "Search attributes"
 msgid "Search carriers"
 msgstr "Search carriers"
 
-#: src/features/components/column-chooser.tsx
+#: src/components/column-checklist.tsx
 msgid "Search columns"
 msgstr "Search columns"
 
@@ -7763,6 +7759,10 @@ msgstr "Shorter"
 msgid "Show"
 msgstr "Show"
 
+#: src/features/visualisation/table-settings.tsx
+msgid "Show {label}"
+msgstr "Show {label}"
+
 #: src/features/components/import-dialog.tsx
 msgid "Show {more} more"
 msgstr "Show {more} more"
@@ -7792,7 +7792,7 @@ msgstr "Show all"
 msgid "Show all {0}"
 msgstr "Show all {0}"
 
-#: src/features/components/column-chooser.tsx
+#: src/components/column-checklist.tsx
 msgid "Show all {label} columns"
 msgstr "Show all {label} columns"
 
@@ -9753,6 +9753,7 @@ msgid "Write a formula"
 msgstr "Write a formula"
 
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/table-settings.tsx
 msgid "Write a formula…"
 msgstr "Write a formula…"
 

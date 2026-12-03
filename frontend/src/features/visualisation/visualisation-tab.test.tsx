@@ -4976,9 +4976,16 @@ async function tableEditor() {
 	return screen.findByRole("complementary", { name: "Customise" });
 }
 
+async function columnChecklist(panel: HTMLElement) {
+	await userEvent.click(
+		within(panel).getByRole("button", { name: /Add column/ }),
+	);
+	return screen.findByRole("dialog", { name: "Columns" });
+}
+
 // Reordering by pointer and by keyboard is checked in a browser: jsdom lays out no rows
 // for dnd-kit to find a drop target among.
-test("a table's columns are added from the value picker and removed, each with a grip to move it", async () => {
+test("Add column opens a checklist of the type's values: each value ticked goes at the end, and one unticked goes", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -4987,41 +4994,50 @@ test("a table's columns are added from the value picker and removed, each with a
 	expect(within(panel).getByText("3 of 6")).toBeVisible();
 
 	// Act
+	const list = await columnChecklist(panel);
+	expect(
+		within(list).getByRole("checkbox", { name: /^Show p_nom / }),
+	).toBeChecked();
+	expect(within(list).getByText("3 of 6")).toBeVisible();
+	expect(
+		within(list).getByRole("button", { name: /Write a formula/ }),
+	).toBeVisible();
+	for (const name of ["capital_cost", "efficiency", "p_max_pu"])
+		await userEvent.click(
+			within(list).getByRole("checkbox", {
+				name: new RegExp(`^Show ${name} `),
+			}),
+		);
 	await userEvent.click(
-		within(panel).getByRole("combobox", { name: /Add column/ }),
+		within(list).getByRole("checkbox", { name: /^Show marginal_cost / }),
 	);
-	const taken = await screen.findByRole("option", { name: /^p_nom/ });
 
 	// Assert
-	expect(taken).toHaveAttribute("aria-disabled", "true");
-	expect(taken).toHaveTextContent("In the table");
-	expect(screen.getByRole("button", { name: /Write a formula/ })).toBeVisible();
-
-	// Act
-	await userEvent.click(screen.getByRole("option", { name: /^capital_cost/ }));
-	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
-	await userEvent.click(
-		within(panel).getByRole("button", { name: "Remove marginal_cost" }),
-	);
 	expect(
 		within(panel)
 			.getAllByRole("button", { name: /^Move / })
 			.map((grip) => grip.getAttribute("aria-label")),
-	).toEqual(["Move p_nom", "Move Cost per efficiency", "Move capital_cost"]);
-
-	// Assert
+	).toEqual([
+		"Move p_nom",
+		"Move Cost per efficiency",
+		"Move capital_cost",
+		"Move efficiency",
+		"Move p_max_pu",
+	]);
 	await pastSavePause();
 	expect(savedCard("table")).toMatchObject({
 		columns: [
 			attribute("Generator.p_nom"),
 			RATIO,
 			expect.objectContaining({ expression: "Generator.capital_cost" }),
+			expect.objectContaining({ expression: "Generator.efficiency" }),
+			expect.objectContaining({ expression: "Generator.p_max_pu" }),
 		],
 		sort: { column: 0, descending: true },
 	});
 });
 
-test("a table holding six columns can take no seventh", async () => {
+test("a table holding six columns can take no seventh, and its columns can still be unticked", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([
@@ -5036,8 +5052,6 @@ test("a table holding six columns can take no seventh", async () => {
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
-
-	// Act
 	await userEvent.click(
 		within(await card("p_nom and 5 more by carrier")).getByRole("button", {
 			name: /^Customise/,
@@ -5045,10 +5059,21 @@ test("a table holding six columns can take no seventh", async () => {
 	);
 	const panel = await screen.findByRole("complementary", { name: "Customise" });
 
+	// Act
+	const list = await columnChecklist(panel);
+
 	// Assert
 	expect(within(panel).getByText("6 of 6")).toBeVisible();
+	const boxes = within(list).getAllByRole("checkbox");
+	expect(boxes.filter((box) => !box.matches("[data-checked]"))).not.toEqual([]);
+	for (const box of boxes)
+		if (box.getAttribute("aria-checked") !== "true")
+			expect(box).toHaveAttribute("aria-disabled", "true");
 	expect(
-		within(panel).getByRole("combobox", { name: /Add column/ }),
+		within(list).getByRole("checkbox", { name: /^Show p_nom / }),
+	).toBeEnabled();
+	expect(
+		within(list).getByRole("button", { name: /Write a formula/ }),
 	).toBeDisabled();
 });
 
@@ -5065,9 +5090,11 @@ test("a new table is written on Add once it has a column, sorted by its rows, A 
 	// Act
 	await pickIn(panel, "Component", "Generators");
 	await userEvent.click(
-		within(panel).getByRole("combobox", { name: /Add column/ }),
+		within(await columnChecklist(panel)).getByRole("checkbox", {
+			name: /^Show p_nom /,
+		}),
 	);
-	await userEvent.click(await screen.findByRole("option", { name: /^p_nom/ }));
+	await userEvent.keyboard("{Escape}");
 	await userEvent.click(await addTo());
 
 	// Assert
