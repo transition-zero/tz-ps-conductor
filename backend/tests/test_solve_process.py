@@ -5,6 +5,7 @@ import importlib.metadata
 import importlib.util
 import json
 import logging
+import os
 import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
@@ -357,3 +358,41 @@ def test_loading_the_solve_runtime_imports_what_creating_the_solver_does_not(
 
     # HiGHS writes its banner to stdout when a solver is created, ahead of the script's line.
     assert completed.stdout.splitlines()[-1] == "False True"
+
+
+def _run_the_pypsa_solve_runtime_with(
+    tmp_path: Path, gurobipy: str
+) -> subprocess.CompletedProcess[str]:
+    package = tmp_path / "gurobipy"
+    package.mkdir()
+    (package / "__init__.py").write_text(gurobipy, encoding="utf-8")
+    return subprocess.run(
+        [sys.executable, "-c", _LOAD_THE_SOLVE_RUNTIME, "pypsa", "gurobipy"],
+        capture_output=True,
+        text=True,
+        check=False,
+        timeout=TIMEOUT_SECONDS,
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
+    )
+
+
+def test_loading_the_pypsa_solve_runtime_imports_gurobipy_that_creating_the_solver_does_not(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(tmp_path, "")
+
+    # Assert
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False True")
+
+
+def test_a_gurobipy_that_cannot_be_imported_does_not_stop_the_pypsa_solve_runtime_loading(
+    tmp_path: Path,
+) -> None:
+    # Act
+    completed = _run_the_pypsa_solve_runtime_with(
+        tmp_path, 'raise ImportError("built for another Python")'
+    )
+
+    # Assert
+    assert (completed.returncode, completed.stdout.splitlines()[-1]) == (0, "False False")

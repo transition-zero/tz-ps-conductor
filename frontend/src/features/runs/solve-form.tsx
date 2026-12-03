@@ -892,7 +892,7 @@ function OptionsForm({
 	const draftLine =
 		draft === undefined ? undefined : draft.stale ? (
 			<p id={`${uid}-draft`} className="text-destructive text-sm">
-				{t`Re-apply or discard the draft before you solve.`}
+				{t`Move your changes to the latest version, or discard them, before you solve.`}
 			</p>
 		) : (
 			<p id={`${uid}-draft`} className="text-muted-foreground text-sm">

@@ -65,7 +65,7 @@ export interface RunComparisonQuery {
      * @maxItems 10
      */
   runs: string[];
-  /** The measures to read, each one a framework declares. Empty reads every measure any of the runs' frameworks provides. */
+  /** The measures to read, each one at least one run's framework declares. Empty reads every measure any of the runs' frameworks provides. */
   measures?: string[];
   /** The keys each row is grouped by, in order; empty for one row a measure. */
   group_by?: string[];

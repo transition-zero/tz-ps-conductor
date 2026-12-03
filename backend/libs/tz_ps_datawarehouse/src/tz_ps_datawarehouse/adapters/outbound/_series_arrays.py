@@ -10,8 +10,8 @@ import numpy as np
 import numpy.typing as npt
 from tz_ps_models import FloatArray, SeriesIdentity
 
+from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_view import PART_VALUE_COUNT
-from tz_ps_datawarehouse.adapters.outbound._sql import encode_sql_literal
 
 if TYPE_CHECKING:
     import duckdb

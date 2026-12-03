@@ -11,6 +11,12 @@ written in between on its next write, so ``git log`` keeps one commit for each v
 
 The commit carries the code as well as the document, so ``git log -p`` on the ref shows a
 line diff of the module.
+
+Construction makes no repository and runs no scan. ``_git.create_repository_if_absent``
+imports every mirror record git holds no ref for, so building this adapter part way
+through a project rename would read the half-moved mirror as new networks and leave the
+rename's own ref transaction unable to create them. The network and project adapters make
+the repository, and every composition builds one of them first.
 """
 
 from __future__ import annotations
@@ -21,7 +27,7 @@ from pathlib import Path
 from typing import Final
 
 from pydantic import ValidationError
-from tz_ps_models import VersionId, WorkflowKey
+from tz_ps_models import VersionId, WorkflowKey, WorkflowRecord
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
@@ -32,10 +38,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_workflow_code_entry_name,
     encode_project_segment,
     encode_segment,
+    parse_workflow_segments,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
-    ProjectExists,
     StoredWorkflowDocument,
 )
 from tz_ps_datawarehouse.errors import CorruptRecordError
@@ -46,20 +52,70 @@ _REF_PREFIX: Final = f"{_git.REF_ROOT}/workflows"
 
 
 class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
-    def __init__(self, root: Path, project_exists: ProjectExists) -> None:
-        super().__init__(root, project_exists)
-        _git.create_repository_if_absent(root)
+    @classmethod
+    def build_workflows_ref(cls) -> str:
+        return f"{_REF_PREFIX}/"
 
     @classmethod
     def build_current_ref(cls, project_segment: str, name_segment: str) -> str:
         return f"{_REF_PREFIX}/{project_segment}/{name_segment}/current"
+
+    def _delete_record(self, path: Path) -> None:
+        """The ref goes first, the opposite order to ``_write_document``. A cascade that
+        stops here retries by listing the record paths, so a document removed first would
+        leave a ref nothing goes back for, and the next add at this key would commit onto
+        the deleted workflow's history."""
+        ref = self.build_current_ref(*parse_workflow_segments(path))
+        held = _git.find_ref_sha(self._root, ref)
+        if held is not None:
+            _git.update_refs(self._root, [_git.RefUpdate(ref, _git.UNBORN, held)])
+        super()._delete_record(path)
+
+    def _rename_the_record(
+        self,
+        key: WorkflowKey,
+        moved: WorkflowKey,
+        document: StoredWorkflowDocument,
+        *,
+        moved_version_count: int,
+    ) -> WorkflowRecord:
+        """The source's head, kept so a withdrawn move can put its ref back.
+
+        ``_delete_record`` moves the ref before the document, and a plain ``delete`` that
+        fails there must leave the ref gone, so a later add at the key does not commit onto
+        the deleted workflow's history. A withdrawn rename is the opposite case: the record
+        stays under this name, so its ref must come back with it.
+        """
+        held = _git.find_ref_sha(self._root, self._build_ref(key))
+        try:
+            return super()._rename_the_record(
+                key, moved, document, moved_version_count=moved_version_count
+            )
+        except Exception:
+            self._restore_the_ref_unless_the_source_is_gone(key, held)
+            raise
+
+    def _restore_the_ref_unless_the_source_is_gone(
+        self, key: WorkflowKey, held: str | None
+    ) -> None:
+        """Nothing to put back when the source had no ref, and nothing to point at it when
+        the move finished and only its code files failed to go."""
+        ref = self._build_ref(key)
+        if held is None or _git.find_ref_sha(self._root, ref) is not None:
+            return
+        if not self._build_path(key).exists():
+            return
+        _git.update_refs(self._root, [_git.RefUpdate(ref, held, _git.UNBORN)])
+
+    def _build_ref(self, key: WorkflowKey) -> str:
+        return self.build_current_ref(encode_project_segment(key.project), encode_segment(key.name))
 
     def _validate_no_stored_history(self, key: WorkflowKey) -> None:
         """A ref that outlived its document still holds the old versions, and
         ``_commit`` takes the ref's tip as the parent, so a new version 1 would sit
         above a higher version number and ``git log`` would no longer run in one line.
         A person settles this by removing the ref."""
-        ref = self.build_current_ref(encode_project_segment(key.project), encode_segment(key.name))
+        ref = self._build_ref(key)
         if _git.find_ref_sha(self._root, ref) is not None:
             raise_logged(logger, CorruptRecordError(self._build_path(key)))
 
@@ -69,9 +125,7 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         is live. A document write that then fails takes the ref back, because
         ``_validate_no_stored_history`` refuses an add onto a ref that holds history, so a
         ref left here would need a person to clear it before the key could be used."""
-        ref = self.build_current_ref(
-            encode_project_segment(document.project), encode_segment(document.name)
-        )
+        ref = self._build_ref(document.key)
         held = _git.find_ref_sha(self._root, ref)
         self._commit(document)
         try:
@@ -90,16 +144,56 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             return
         _git.update_refs(self._root, [_git.RefUpdate(ref, held, commit)])
 
+    def _write_moved_document(
+        self, document: StoredWorkflowDocument, *, moved_from: WorkflowKey, moved_version_count: int
+    ) -> None:
+        """The old name's head is the move commit's parent, so ``git log`` on the new name
+        still holds the versions written under the old one. The new name's own ref is
+        unborn, so the lookup in ``_commit`` would start a history of its own.
+
+        The move commit takes its own title and the versions the record held when it moved,
+        because the move holds no version of its own: its tree is the current version's,
+        under another name. A save that moves the workflow carries its new version in this
+        same document, and ``_commit`` then writes a commit for it on top of the move. A
+        document write that fails takes the new name's ref back, as ``_write_document``
+        does, or a later add there is refused.
+        """
+        ref = self._build_ref(document.key)
+        held = _git.find_ref_sha(self._root, ref)
+        # The source ref brought up to the versions it held when it moved: its raw tip can
+        # hold a commit for a version no read answers, or miss one the document holds. Not
+        # the whole document, whose last version a save that moves the workflow has not
+        # written yet, and which belongs to the new name.
+        moved_as_it_stood = _build_document_up_to(document, moved_version_count - 1)
+        self._commit(_build_source_document(moved_as_it_stood, moved_from))
+        self._write_commit(
+            ref,
+            moved_as_it_stood,
+            parent=_git.find_ref_sha(self._root, self._build_ref(moved_from)),
+            expected=held,
+            title=_build_move_title(moved_from, document.key),
+        )
+        # Inside the try, unlike the plain write above: the move commit has already
+        # published the new name's ref, so a failure here would leave that name holding a
+        # ref with no document, and refuse every later add there.
+        try:
+            self._commit(document)
+            super()._write_document(document)
+        except Exception:
+            self._write_previous_ref(ref, held)
+            raise
+
     def _commit(self, document: StoredWorkflowDocument) -> None:
         """One commit for each version the document holds, so ``git log`` on the ref is the
-        workflow's history. The record lock is held by the caller, so the ref cannot move
-        between the read and this update."""
-        ref = self.build_current_ref(
-            encode_project_segment(document.project), encode_segment(document.name)
-        )
+        workflow's history, with the commit of a rename between them. The record lock is
+        held by the caller, so the ref cannot move between the read and this update."""
+        ref = self._build_ref(document.key)
         parent, committed = self._find_parent(ref, document)
         for count in range(committed, len(document.versions)):
-            parent = self._commit_version(ref, _build_document_up_to(document, count), parent)
+            written = _build_document_up_to(document, count)
+            parent = self._write_commit(
+                ref, written, parent=parent, expected=parent, title=written.current.title
+            )
 
     def _find_parent(self, ref: str, document: StoredWorkflowDocument) -> tuple[str | None, int]:
         """The commit the next one builds on, and how many of the document's versions the
@@ -146,22 +240,31 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
             return
         _git.update_refs(self._root, [_git.RefUpdate(ref, chosen, tip or _git.UNBORN)])
 
-    def _commit_version(
-        self, ref: str, document: StoredWorkflowDocument, parent: str | None
+    def _write_commit(
+        self,
+        ref: str,
+        document: StoredWorkflowDocument,
+        *,
+        parent: str | None,
+        expected: str | None,
+        title: str,
     ) -> str:
+        """``parent`` is the commit this one builds on, ``expected`` the state the ref must
+        still be in. A rename's commit takes the old name's head as its parent while the new
+        name's ref is unborn, so the two differ there."""
         root = self._root
-        tree = _git.write_tree(root, self._build_entries(document, parent))
         current = document.current
+        tree = _git.write_tree(root, self._build_entries(document, parent))
         commit = _git.commit_tree(
             root,
             tree,
             parent,
-            current.title,
+            title,
             current.description,
             current.version_number,
             restored_from=current.restored_from,
         )
-        _git.update_refs(root, [_git.RefUpdate(ref, commit, parent or _git.UNBORN)])
+        _git.update_refs(root, [_git.RefUpdate(ref, commit, expected or _git.UNBORN)])
         return commit
 
     def _build_entries(
@@ -191,6 +294,22 @@ class GitJsonWorkflowWarehouse(JsonWorkflowWarehouse):
         name cannot reach a commit under that name."""
         code = self._read_version_code(document.key, code_hash)
         return _git.write_object(self._root, code.encode("utf-8"))
+
+
+def _build_source_document(
+    document: StoredWorkflowDocument, moved_from: WorkflowKey
+) -> StoredWorkflowDocument:
+    """The document under the name it came from, so one ``_commit`` call brings the source
+    ref up to the versions the source held."""
+    return document.model_copy(update={"project": moved_from.project, "name": moved_from.name})
+
+
+def _build_move_title(moved_from: WorkflowKey, moved: WorkflowKey) -> str:
+    """A project rename moves each workflow under its own name, so naming the workflow on
+    both sides would read ``moved from 'raise-gas' to 'raise-gas'``."""
+    if moved_from.name == moved.name:
+        return f"moved from project {moved_from.project!r} to {moved.project!r}"
+    return f"moved from {moved_from.name!r} to {moved.name!r}"
 
 
 def _build_document_up_to(document: StoredWorkflowDocument, count: int) -> StoredWorkflowDocument:

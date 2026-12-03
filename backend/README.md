@@ -316,11 +316,21 @@ Calliope runtime, which solves with HiGHS. Calliope is off by default. To turn i
 `make serve TZ_HIGHSPY=1` (or `make dev TZ_HIGHSPY=1`) installs the latest `tz-highspy` and
 `tz-highspy-extras` from the private registry after that sync. They overwrite the files of
 `highspy` and `highspy-extras`, so a sync that removes them leaves no HiGHS at all. A serve
-without the variable finds them and reinstalls the locked pair. Any other sync does not: after
+without `TZ_HIGHSPY=1` finds them and reinstalls the locked pair. Any other sync does not: after
 `make install`, run `uv sync --all-packages --all-extras --reinstall-package highspy
 --reinstall-package highspy-extras`. uv reads the registry
 with `keyring` (`uv tool install keyring --with keyrings.google-artifactregistry-auth`)
 and a `gcloud auth application-default login`.
+`TZ_HIGHSPY=1` needs `TZ_HIGHSPY_INDEX`, the registry's simple index URL. Maintainers get
+the value internally. Without it, the serve stops before it syncs or installs anything. The
+URL must include the username part, `oauth2accesstoken@`, because uv asks the keyring only
+for a URL that names a username:
+
+```bash
+make serve TZ_HIGHSPY=1 \
+  TZ_HIGHSPY_INDEX=https://oauth2accesstoken@<region>-python.pkg.dev/<project>/<repository>/simple/
+```
+
 Change the address under `http_server` in the config file (see
 [Configuration](#configuration)):
 

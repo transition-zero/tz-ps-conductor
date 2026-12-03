@@ -300,6 +300,7 @@ test("an output's series is read from the results, takes no edit and says why", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -334,6 +335,7 @@ test("a statistic is shown short, with float noise as 0, and in full on hover", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -365,6 +367,7 @@ test("a statistic's hover shows every digit, even when the tile shows them all",
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -981,6 +984,7 @@ test("an output whose run cannot be read still shows its values", async () => {
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -1485,13 +1489,14 @@ test("after a save that changes nothing, a series it cleared from the draft clos
 	);
 }, 15_000);
 
-test("Close leaves focus where it is when the output's column is hidden with the results", async () => {
+test("Close leaves focus where it is when the output's column is hidden", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	arrange({
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,
@@ -1500,11 +1505,21 @@ test("Close leaves focus where it is when the output's column is hidden with the
 	await open();
 	await user.click(chip("Z2 wind", "p"));
 	await within(await panel()).findByRole("grid");
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	const toggleP = async () => {
+		await user.click(screen.getByRole("button", { name: "Columns" }));
+		await user.click(
+			within(await screen.findByRole("dialog", { name: "Columns" })).getByRole(
+				"checkbox",
+				{ name: "Show P" },
+			),
+		);
+		await user.keyboard("{Escape}");
+	};
+	await toggleP();
 
 	// Act
 	await user.click(screen.getByRole("button", { name: "Close" }));
-	await user.click(screen.getByRole("switch", { name: "Results" }));
+	await toggleP();
 	await screen.findByTestId(gridTestId.cell("Z2 wind", "p"));
 
 	// Assert
@@ -2110,7 +2125,7 @@ test("a series only the draft holds on another time axis says the draft needs re
 	const shown = await screen.findByRole("region", { name: "Z1 gas" });
 	expect(
 		await within(shown).findByText(
-			"Your draft holds this series on another time axis. Re-apply the draft to see it.",
+			"Your draft holds this series on another time axis. Move your changes to the latest version to see it.",
 		),
 	).toBeVisible();
 	expect(within(shown).queryByRole("button", { name: "Download" })).toBeNull();
@@ -2136,13 +2151,13 @@ test("a series only the draft holds on another version of the same time axis say
 	const shown = await screen.findByRole("region", { name: "Z1 gas" });
 	expect(
 		await within(shown).findByText(
-			"Your draft holds this series on another version. Re-apply the draft to see it.",
+			"Your draft holds this series on another version. Move your changes to the latest version to see it.",
 		),
 	).toBeVisible();
 	expect(within(shown).queryByText(/another time axis/)).toBeNull();
 });
 
-test("a reader's series held on another version says so, and offers Take over, not Re-apply", async () => {
+test("a reader's series held on another version says so, and offers Take over, not Move changes", async () => {
 	// Arrange
 	const user = userEvent.setup();
 	countReads();
@@ -2165,7 +2180,7 @@ test("a reader's series held on another version says so, and offers Take over, n
 		await shown.findByText("The draft holds this series on another version."),
 	).toBeVisible();
 	expect(shown.getByRole("button", { name: "Take over" })).toBeVisible();
-	expect(shown.queryByRole("button", { name: "Re-apply…" })).toBeNull();
+	expect(shown.queryByRole("button", { name: "Move changes…" })).toBeNull();
 });
 
 test("a save whose new version cannot be read ends the panel's wait", async () => {
@@ -2340,6 +2355,7 @@ test("an output's panel closes when the draft edits its row, as its chip goes", 
 		fields: { generators: FIELDS },
 		rows: { generators: GENERATORS },
 		outputs: { generators: SOLVED },
+		columns: { generators: FIELDS.map((each) => each.name) },
 		status: "succeeded",
 		resultsRunId: "run12345678",
 		timesteps: LABELS,

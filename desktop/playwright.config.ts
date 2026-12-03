@@ -28,6 +28,7 @@ export default defineConfig({
 				"user-data.spec.ts",
 				"root-move.spec.ts",
 				"nsis-guid.spec.ts",
+				"gurobi.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

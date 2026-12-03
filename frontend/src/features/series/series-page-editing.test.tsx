@@ -297,6 +297,7 @@ test("the range menu offers Set selected cells, Fill down, Clear to the static v
 			.map((item) => item.firstChild?.textContent),
 	).toEqual([
 		"Copy",
+		"Copy with headers",
 		"Paste",
 		"Set selected cells…",
 		"Fill down",

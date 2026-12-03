@@ -29,17 +29,17 @@ export function StaleDraftBand({
 	const now = target === undefined ? undefined : i18n.number(target);
 	return (
 		<section
-			aria-label={t`Stale draft`}
+			aria-label={t`Draft behind`}
 			className="flex h-10 shrink-0 items-center gap-3 border-b border-border/55 bg-destructive/6 px-6 text-sm"
 		>
 			<span
 				aria-hidden
 				className="h-3.5 w-0.75 shrink-0 rounded-full bg-destructive"
 			/>
-			<span className="shrink-0 font-semibold text-foreground">{t`Stale draft.`}</span>
+			<span className="shrink-0 font-semibold text-foreground">{t`Draft behind.`}</span>
 			<span className="min-w-0 truncate text-foreground-secondary">
 				{moved
-					? `${now === undefined ? t`${name} changed to a newer version while you were editing.` : t`${name} changed to v${now} while you were editing.`} ${behind}`
+					? `${behind} ${now === undefined ? t`A newer version is the latest.` : t`v${now} is the latest.`}`
 					: behind}
 			</span>
 			<div className="ms-auto flex shrink-0 items-center gap-1.5">
@@ -59,8 +59,8 @@ export function StaleDraftBand({
 							onClick={() => useReapplyDraft.getState().open({ project, name })}
 						>
 							{now === undefined
-								? t`Re-apply on the new version…`
-								: t`Re-apply on v${now}…`}
+								? t`Move changes to the latest version…`
+								: t`Move changes to v${now}…`}
 						</Button>
 					</>
 				)}

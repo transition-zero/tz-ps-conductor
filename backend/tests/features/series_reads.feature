@@ -68,6 +68,18 @@ Feature: Reading a network's input series
       | versioned   |
       | unversioned |
 
+  Scenario: A read that names a version is cacheable for good
+    Given a running API against an empty unversioned warehouse
+    And project "acme" holds the read network over 3 timesteps
+    When every series of the read network is written
+    And the version the write answered is remembered
+    And the series of the read network are read at the remembered version
+    Then the API answers 200
+    And the response is cacheable for good
+    When the series of the read network are read
+    Then the API answers 200
+    And the response sets no cache policy
+
   Scenario: A read at an earlier version answers that version's series
     Given a running API against an empty versioned warehouse
     And project "acme" holds the read network over 3 timesteps
