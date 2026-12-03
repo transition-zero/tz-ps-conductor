@@ -8,6 +8,7 @@ test names no solver and runs no solve.
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import Future
@@ -38,6 +39,9 @@ _CANCELLED = Outcome.build_cancelled()
 
 _POLL_SECONDS: Final = 0.02
 
+# How long a run that refuses the cancel takes to end on its own.
+_END_SECONDS: Final = 0.05
+
 
 @dataclass
 class _StandInRunner:
@@ -62,8 +66,9 @@ class _StandInRunner:
 
     def cancel(self, run_id: str) -> None:
         if self.refusal is not None:
-            # The run writes its results or has already finished, so it ends on its own.
-            self._end_the_solve(Outcome.build_success())
+            # The run writes its results or has already finished, so it ends on its own,
+            # after this call: a step that does not wait for it reads no outcome.
+            threading.Timer(_END_SECONDS, self._end_the_solve, [Outcome.build_success()]).start()
             raise self.refusal
         self.cancels.append(run_id)
         self._end_the_solve(_CANCELLED)
@@ -100,11 +105,13 @@ def _wait(runner: _StandInRunner, *, is_cancel_requested: bool) -> None:
 
 
 def test_a_solve_that_ends_first_is_not_cancelled() -> None:
+    """The cancel is waiting, so the test fails if the step reads the mark before it reads
+    the solve that already has its outcome."""
     # Arrange
     runner = _StandInRunner(outcome=Outcome.build_success())
 
     # Act
-    _wait(runner, is_cancel_requested=False)
+    _wait(runner, is_cancel_requested=True)
 
     # Assert
     assert runner.cancels == []
