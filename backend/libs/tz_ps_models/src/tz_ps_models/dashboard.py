@@ -132,7 +132,8 @@ class ChartCardContent(_Placed):
 
 
 class TableSort(_Stored):
-    column: Annotated[int, Field(ge=0)]
+    column: Annotated[int, Field(ge=0)] | None
+    """The index of a column in the table's columns, or None for the rows' names."""
     descending: bool
 
 

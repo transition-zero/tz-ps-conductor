@@ -522,6 +522,18 @@ def test_a_table_card_with_no_title_of_its_own_keeps_null(network: TestClient) -
     assert get(network, _dashboard_url("default")).json()["cards"] == cards
 
 
+def test_a_table_card_sorted_by_its_rows_keeps_a_null_column(network: TestClient) -> None:
+    # Arrange
+    cards = [{**_table_card(), "sort": {"column": None, "descending": False}}]
+
+    # Act
+    written = put(network, _dashboard_url("default"), {"name": "Costs", "cards": cards})
+
+    # Assert
+    assert written.status_code == 200, written.text
+    assert get(network, _dashboard_url("default")).json()["cards"] == cards
+
+
 @pytest.mark.parametrize(
     "body",
     [
