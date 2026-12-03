@@ -190,8 +190,13 @@ class VersionValues:
         return self._read_run_values(query)
 
     def list_measure_components(self, measure: Measure) -> list[tuple[str, str]]:
-        """The read asks for no value over time, because only the group of each row is
-        wanted and a measure's rows group the same way either way."""
+        """The read keeps the total row of each component and no row over time, which is
+        every component a writer writes: each writes a total for every component before it
+        writes that component's rows over time (``tz_ps_solver_pypsa._measures``,
+        ``tz_ps_solver_calliope._measures``). A read that kept the rows over time would
+        gather one list of the whole horizon for each component, which is the cost this
+        path exists not to pay.
+        """
         table = self._read_run_values(
             RunValuesQuery(
                 names=frozenset({measure.name}),

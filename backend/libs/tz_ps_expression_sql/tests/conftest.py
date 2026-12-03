@@ -55,6 +55,7 @@ FACTS = {
     "Generator.p_nom_opt": AttributeFacts(AttributeKind.RESULT, False),
     "Generator.p_max_pu": AttributeFacts(AttributeKind.INPUT, True),
     "Generator.efficiency": AttributeFacts(AttributeKind.INPUT, False),
+    "Generator.capital_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.marginal_cost": AttributeFacts(AttributeKind.INPUT, False),
     "Generator.carrier": AttributeFacts(AttributeKind.INPUT, False, "Carrier"),
     "Carrier.co2_emissions": AttributeFacts(AttributeKind.INPUT, False),
@@ -92,6 +93,10 @@ CONSTANTS: dict[tuple[str, str, str], float] = {
     ("Generator", "g3", "p_nom_opt"): math.inf,
     ("Generator", "g1", "p_max_pu"): 0.6,
     ("Generator", "g3", "p_max_pu"): 0.8,
+    # capital_cost repeats the two numbers above, so the value every component of
+    # p_max_pu falls back to and this value read on its own hold the same numbers.
+    ("Generator", "g1", "capital_cost"): 0.6,
+    ("Generator", "g3", "capital_cost"): 0.8,
     ("Generator", "g0", "efficiency"): 0.4,
     ("Generator", "g1", "efficiency"): 0.0,
     ("Generator", "g2", "efficiency"): 1.0,
@@ -146,20 +151,24 @@ class ConformanceSource:
         return True
 
     def list_matches(self, reference: Quantity | Selection) -> list[str]:
-        if reference.component_type == "Carrier":
+        held = self._list_names(reference.component_type)
+        named = next((found for found in reference.filters if found.key == "name"), None)
+        if named is not None:
+            return [name for name in held if name in named.values]
+        carrier = next((found for found in reference.filters if found.key == "carrier"), None)
+        if carrier is not None:
+            return [name for name in held if CARRIER_BY_GENERATOR.get(name) in carrier.values]
+        return held
+
+    def _list_names(self, component_type: str) -> list[str]:
+        if component_type == "Carrier":
             return sorted(set(CARRIER_BY_GENERATOR.values()))
-        if reference.component_type == "Link":
+        if component_type == "Link":
             # One link shares a generator's name, which is the only pairing the engine makes
             # across two component types.
             return ["g0", "line"]
-        if reference.component_type == "Bus":
+        if component_type == "Bus":
             return ["north", "south"]
-        named = next((held for held in reference.filters if held.key == "name"), None)
-        if named is not None:
-            return [name for name in GENERATORS if name in named.values]
-        carrier = next((held for held in reference.filters if held.key == "carrier"), None)
-        if carrier is not None:
-            return [name for name in GENERATORS if CARRIER_BY_GENERATOR[name] in carrier.values]
         return list(GENERATORS)
 
     @property

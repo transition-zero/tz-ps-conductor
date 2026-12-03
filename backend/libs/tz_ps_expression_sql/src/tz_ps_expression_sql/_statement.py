@@ -286,8 +286,7 @@ def _build_where(conditions: Sequence[str]) -> str:
 
 def _list_leaves(plan: AggregatePlan) -> list[StoredLeaf | GivenLeaf]:
     """A given leaf that stands in for a stored one is read inside it, not beside it."""
-    fallbacks = {leaf.fallback for leaf in plan.stored}
-    return [*plan.stored, *(leaf for leaf in plan.given if leaf.alias not in fallbacks)]
+    return [*plan.stored, *(leaf for leaf in plan.given if not leaf.is_fallback)]
 
 
 def _build_sources(

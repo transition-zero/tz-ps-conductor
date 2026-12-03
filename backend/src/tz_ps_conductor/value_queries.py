@@ -305,9 +305,13 @@ def _find_grouped_plan(
     What keeps the engine: a count, which reads the components a group holds; a split by
     sign, which storage adds together before it could split; a formula whose every
     reference names one component, which answers no component axis to group by; a mean
-    that storage cannot work out exactly, see ``_is_mean_exact``; and an answer of more
-    numbers than one query may hold, which the engine can still narrow with a limit after
-    it has built the grid.
+    that storage cannot work out exactly, see ``_is_mean_exact``; and a statement that
+    would answer more numbers than one query may hold.
+
+    That last count is one number for each group and each timestep, which is what the
+    statement answers and what this path holds in memory. A query that reduces over time
+    gives the caller fewer numbers than that, so a request whose own answer is small
+    enough still takes the engine while the statement reduces over the components alone.
     """
     if query.aggregate is Aggregate.COUNT or query.split_by_sign:
         return None

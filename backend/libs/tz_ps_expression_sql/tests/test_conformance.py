@@ -114,6 +114,23 @@ a ``where`` inside a division read a divisor that the condition leaves out, so n
 refuses them.
 """
 
+SHARED_NUMBER_FORMULAS = [
+    "sum(Generator.p_max_pu * Generator.capital_cost)",
+    "mean(Generator.capital_cost / Generator.p_max_pu)",
+]
+"""``capital_cost`` holds the number each component of ``p_max_pu`` falls back to, so the
+two reads hold the same numbers over the same components. The plan must keep them apart:
+a fallback is read inside the rows of the value it stands in for, where a value read on
+its own is read beside them."""
+
+
+@pytest.mark.parametrize("text", SHARED_NUMBER_FORMULAS)
+def test_a_value_holding_a_fallback_s_numbers_is_read_beside_it(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 REFUSED_BY_BOTH = [
     "sum(supply(Generator) / Generator.efficiency)",
     "mean(supply(Generator) / Generator.efficiency)",
@@ -264,13 +281,19 @@ ONE_NAME_FORMULAS = [
     "sum(optimal_capacity(Generator['g2']))",
     "sum(Generator['g0'].p / Generator['g1'].p_nom)",
     "sum(Generator['g3'].p_nom)",
+    "sum(Generator.p * Bus['south'].marginal_price)",
+    "sum(Generator.p + Link['line'].p_nom)",
 ]
 """A reference naming one component drops the component dimension, so every component of
 the answer reads the same value.
 
+The last two name a component of another type, so a named reference is read the same way
+whichever type holds it.
+
 ``g1`` holds no ``p`` series at all, and ``nowhere`` is no component, so both answer a gap
 at every timestep. ``g3``'s solved capacity is an infinity, which crosses the statement
-whole. The last pair reads two named components and no component axis at all, so the
+whole. The pair before the last two reads two named components and no component axis at
+all, so the
 answer is one row of one value for each timestep.
 """
 

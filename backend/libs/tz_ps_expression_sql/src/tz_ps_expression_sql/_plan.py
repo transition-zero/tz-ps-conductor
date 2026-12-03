@@ -138,6 +138,12 @@ class GivenLeaf:
     components: tuple[str, ...]
     numbers: tuple[float | None, ...]
     """One per component of this leaf, None where the component holds no value."""
+    is_fallback: bool = False
+    """Whether a stored leaf reads this leaf inside its own rows, rather than the
+    statement reading it beside them. Two leaves of one role and the same numbers are one
+    leaf, and two of different roles are not: a value read on its own must never take the
+    alias of a leaf the statement does not join.
+    """
 
 
 @dataclass(frozen=True)
@@ -765,7 +771,7 @@ class _Walk:
         if not facts.is_over_time:
             alias = self._add_given(owner, attribute, targets, names)
             return _Built(alias, None, None, has_time=False, aliases=frozenset({alias}))
-        fallback = self._add_given(owner, attribute, targets, names)
+        fallback = self._add_fallback(owner, attribute, targets, names)
         alias = self._add_stored(
             StoredLeaf(
                 self._build_stored_alias(),
@@ -827,16 +833,28 @@ class _Walk:
         targets: Sequence[str | None],
         components: tuple[str, ...],
     ) -> str:
-        values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
-        leaf = GivenLeaf(
-            f"given_{len(self.given)}",
-            components,
-            tuple(
-                float(value) if held else None
-                for value, held in zip(values[:, 0], is_held[:, 0], strict=True)
-            ),
-        )
+        numbers = self._read_given_numbers(owner, attribute, targets)
+        return _add_once(self.given, GivenLeaf(f"given_{len(self.given)}", components, numbers))
+
+    def _add_fallback(
+        self,
+        owner: str,
+        attribute: str,
+        targets: Sequence[str | None],
+        components: tuple[str, ...],
+    ) -> str:
+        numbers = self._read_given_numbers(owner, attribute, targets)
+        leaf = GivenLeaf(f"fallback_{len(self.given)}", components, numbers, is_fallback=True)
         return _add_once(self.given, leaf)
+
+    def _read_given_numbers(
+        self, owner: str, attribute: str, targets: Sequence[str | None]
+    ) -> tuple[float | None, ...]:
+        values, is_held = self.facts.read_values(owner, attribute, list(targets), False)
+        return tuple(
+            float(value) if held else None
+            for value, held in zip(values[:, 0], is_held[:, 0], strict=True)
+        )
 
     def _read_energy_weighting(self) -> str | None:
         return self.facts.energy_weighting_name

@@ -237,5 +237,13 @@ the limit.
   decision 7.
 - **A `where` whose branches read different stored values,** which needs an optional leaf
   and a held expression for each cell. See decision 6.
+- **The reduction over time inside the statement.** The grouped statement answers one
+  number for each group and each timestep, and the caller reduces over time itself. So the
+  answer limit counts the numbers the statement answers, not the numbers the caller gets,
+  and a request that reduces over time can take the engine although its own answer is
+  small. A table of one total for each of 4,000 generators over 8,760 timesteps is such a
+  request. The statement must then carry the query's time window and its reduction, with
+  the weighting the scalar path already applies: about 80 lines in the planner and the
+  statement, plus the change that stops the caller reducing a second time.
 - **A stricter reader for a misindexed or a short series.** See decision 9.
 - **A figure worked out at a write,** which epic #2801 sizes.
