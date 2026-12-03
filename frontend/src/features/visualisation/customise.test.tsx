@@ -977,6 +977,7 @@ test("a custom statistic is offered only when it can be worked out, and groups o
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);
@@ -1733,6 +1734,7 @@ test("a built-in worked out from stored measures is not offered where the server
 				detail: "",
 				formats: [],
 			},
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: { is_available: false, reason: "configured", detail: "" },
 		}),
 	);

@@ -198,8 +198,8 @@ class _ActiveRun:
         return self.outputs.normalise_output(step_key, reused.output)
 
     async def _validate_not_cancelled(self, step_key: str) -> None:
-        """A step that runs when the cancel comes, such as a solve, runs to its end and keeps
-        its output; the run stops before the next step."""
+        """A step that runs when the cancel comes keeps its output, and the run stops before
+        the next step. The solve step is the exception: it stops the network run it waits on."""
         if await asyncio.to_thread(self.report.is_cancel_requested):
             raise RunCancelledError(f"the run was cancelled before the step {step_key!r}")
 

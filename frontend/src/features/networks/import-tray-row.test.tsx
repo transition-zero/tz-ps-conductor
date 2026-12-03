@@ -658,6 +658,7 @@ test("Try another file reopens the dialog with the name and project, and keeps t
 		getGetCapabilitiesMockHandler({
 			network_history: available,
 			run_measures: available,
+			workflow_runs: { is_available: true, reason: "configured", detail: "" },
 			mcp_server: available,
 			network_files: {
 				...available,
