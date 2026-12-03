@@ -214,3 +214,18 @@ test("outside a network the bar names Conductor over the Home, Projects and Netw
 		["Networks", null],
 	]);
 });
+
+test("Documentation links to the wiki in a new tab", async () => {
+	// Act
+	await renderWithRouter({ initialLocation: "/" });
+
+	// Assert
+	const link = await screen.findByRole("link", {
+		name: "Documentation (opens in a new tab)",
+	});
+	expect(link).toHaveAttribute(
+		"href",
+		"https://github.com/transition-zero/tz-ps-conductor/wiki",
+	);
+	expect(link).toHaveAttribute("target", "_blank");
+});

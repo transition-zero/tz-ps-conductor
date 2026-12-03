@@ -38,16 +38,18 @@ def _install(
     written = {f"{dist_info}/METADATA": metadata, **files}
     for relative, text in written.items():
         (site / relative).parent.mkdir(parents=True, exist_ok=True)
-        (site / relative).write_text(text)
+        (site / relative).write_text(text, encoding="utf-8", newline="\n")
     record = [*written, f"{dist_info}/RECORD"]
-    (site / dist_info / "RECORD").write_text("".join(f"{path},,\n" for path in record))
+    (site / dist_info / "RECORD").write_text(
+        "".join(f"{path},,\n" for path in record), encoding="utf-8"
+    )
 
 
 def _build(site: Path, stdlib: Path | None = None) -> str:
     if stdlib is None:
         stdlib = site / "stdlib"
         stdlib.mkdir(exist_ok=True)
-        (stdlib / "LICENSE.txt").write_text("PSF LICENSE AGREEMENT FOR PYTHON")
+        (stdlib / "LICENSE.txt").write_text("PSF LICENSE AGREEMENT FOR PYTHON", encoding="utf-8")
     packages = notices.read_packages(distributions(path=[str(site)]))
     return str(notices.build_notices(packages, stdlib))
 
@@ -188,15 +190,15 @@ def test_the_script_replaces_its_output_and_copies_an_included_file(tmp_path: Pa
     # Arrange
     output = tmp_path / "THIRD_PARTY_NOTICES.txt"
     frontend = tmp_path / "frontend.txt"
-    frontend.write_text("Notices for the web interface\n\nName: react\nMIT text")
+    frontend.write_text("Notices for the web interface\n\nName: react\nMIT text", encoding="utf-8")
     arguments = ["--output", str(output), "--include", str(frontend)]
 
     # Act
     notices.main(arguments)
-    first = output.read_text()
+    first = output.read_text(encoding="utf-8")
     notices.main(arguments)
 
     # Assert
-    assert output.read_text() == first
+    assert output.read_text(encoding="utf-8") == first
     assert "\nNotices for the web interface\n" in first
     assert "Name: react\nMIT text" in first

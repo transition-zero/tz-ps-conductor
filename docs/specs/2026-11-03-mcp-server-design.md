@@ -24,7 +24,6 @@ composer in this process, so there is one writer of the storage root.
 
 - Hosting the endpoint for other people. Conductor has no authentication. A remote
   client waits on that.
-- The desktop Settings window that shows the URL. That is a later part.
 - MCP resources and prompts for the framework description. That is a later part.
 - Paged result reads. That is a later part.
 
@@ -67,20 +66,36 @@ would drop those notifications.
 
 ### Whether it is on
 
-Off by default. `mcp.enabled` defaults to false. `serve` mounts `/api/mcp` only when
-that setting is true and `http_server.host` is a loopback host, as
-`is_loopback_host` decides. A public host with the setting on still mounts nothing.
-There is no `serve --mcp` flag: the setting is the switch.
+Off by default. `mcp.enabled` defaults to false. There is no `serve --mcp` flag: the
+setting is the switch.
 
-`GET /api/capabilities` carries `mcp_server`. `is_available` is true when the endpoint
-is mounted, and false with reason `configured` when it is not. The capability follows
-the mount, not the setting alone: a true setting on a non-loopback host is still
-unavailable. `detail` says to set `mcp.enabled` and serve on a loopback host.
-
-`is_mcp_served(host)` makes the decision for both `tz-ps-http` and
-`tz-ps-conductor serve`. A true setting on a host that is not loopback logs a WARNING
+On a loopback host, `serve` mounts `/api/mcp` on the API's own port.
+`is_loopback_host` decides. On any other host it mounts nothing and logs a WARNING
 naming the host at start-up, from the app's lifespan, because logging is configured
 there and not before.
+
+`mcp.own_port` moves MCP off the API: the same process listens on
+`mcp.own_host:8081`, and the API mounts nothing. `mcp.own_host` defaults to `127.0.0.1`,
+so a hand-set `own_port` outside a container keeps MCP on loopback. Only the Docker
+image's config sets `own_port`, and only it sets `own_host` to `0.0.0.0`: a socket on the
+container's own loopback is not reachable through a published port, and the image's docs
+publish 8081 on the host's loopback alone. The listener keeps the `Host` and `Origin`
+checks, which stop a browser but not another container on the same Docker network, so
+that network must be trusted. This changes decision 1-C, which asked for localhost
+binding: inside a container, the published port's loopback binding stands in for it.
+
+The image's entrypoint takes `mcp.enabled`, and only that key, from `/data/config.json`,
+so a folder mounted at `/data` holds the switch. Every other key there names a place on
+the host computer. A blank file is an empty document, as the backend reads it.
+
+`GET /api/capabilities` carries `mcp_server`. `is_available` is true when either
+listener is up, and false with reason `configured` when it is not. `detail` names the
+port when MCP has its own. Off, it says to set `mcp.enabled` and serve on a loopback
+host, or, when `mcp.own_port` is set, to set `mcp.enabled` in `config.json` in the data
+folder.
+
+`is_mcp_served(host)` is the API mount. `is_mcp_on_its_own_port()` is the dedicated
+listener. Both `tz-ps-http` and `tz-ps-conductor serve` use them.
 
 ### What a request must be
 
@@ -92,7 +107,8 @@ endpoint.
 ### How a client that speaks only stdio finds the server
 
 `tz-ps-conductor mcp` derives the MCP URL from `--url`, or from the configured host
-and port. `--url` may be the base URL or the MCP URL itself. It then sends a `GET` to
+and port. When `mcp.own_port` is true, that URL is port 8081. `--url`
+may be the base URL or the MCP URL itself. It then sends a `GET` to
 that URL, accepting only JSON. Each failure exits with code 1:
 
 - Nothing answers: the message names the URL and says to start Conductor or pass
@@ -100,7 +116,7 @@ that URL, accepting only JSON. Each failure exits with code 1:
 - A 404 or any 2xx: something answers, but not the MCP endpoint, which answers such a
   `GET` with an error status. A Conductor with MCP off answers 404, and a server with a
   fallback page answers 200. The message names the URL and says to set `mcp.enabled` to
-  true and serve on a loopback host.
+  true and serve on a loopback host, or to set `mcp.own_port` for port 8081.
 
 Any other status means the endpoint is there.
 
@@ -178,8 +194,10 @@ its history. Each edit batch is one version, and one that changes nothing writes
   undeclared type, so only the five numbers of each series on the page become Python
   floats. A mean or total that overflows is null, and `total` is the plain sum of the
   finite values, which ignores the snapshot weightings. The query still aggregates every
-  selected series, so a page costs as much as the whole selection. No tool reads a series' values: an hourly year is about 50,000
-  tokens of JSON, which would crowd out everything else a client holds.
+  selected series, so a page costs as much as the whole selection. No tool reads an input
+  series' values: an hourly year is about 50,000 tokens of JSON, which would crowd out
+  everything else a client holds. An output series is read one window at a time, by
+  `read_output_series` below.
 - `add_components`, `update_components` and `remove_components` build `ComponentEdit`s
   and let `Project.update_components_from_edits` apply them, as the component routes
   do, so one sequence serves both transports.
@@ -218,6 +236,36 @@ skips it, as it skips a route. The checks the component routes and the edit tool
 are in `tz_ps_http.component_checks`, and the tools' own shared code is in
 `mcp/tool_support.py`.
 
+#1427 adds the tools that solve a network and read its results. Its own design,
+`2026-11-26-mcp-read-results-design.md`, holds each contract, the caps and the decisions.
+
+- `solve_network` runs one method of the network's framework on one stored version, which
+  the client must name, and answers the run at once. It takes each method the framework
+  declares, so a client can optimise, fix the dispatch and then run a power flow.
+  `Network.solve` checks the method, its options and its preconditions, as `POST …/runs`
+  does. `idempotency_key` is optional.
+- `get_run` waits as `get_import` does, and answers the run's state, `writes` (whether
+  the version it wrote holds results or new inputs) and one page of the log. `list_runs`
+  finds a run whose id the client does not hold, and `cancel_run` is `Runner.cancel`.
+- `get_results_summary` answers the objective, each constraint and each component's
+  output constants, by group. With no `version_id` it reads the version
+  `Project.get_results` answers, and says so in `selection_reason`. A constraint with a
+  row for each cell answers how many rows it holds and how many cells bind.
+- `read_output_series` reads one output attribute of up to 20 named components over one
+  window of timesteps, with the snapshot weightings of that window.
+- `read_constraint_cells` reads the value, slack, dual or binding cells of up to 20 rows
+  of one custom constraint, through `Project.read_run_values` grouped by component type,
+  component and bus, so each group is one row.
+- `export_results` submits the durable export the REST API uses, as PyPSA NetCDF, and
+  `get_export` waits for it and writes the file into the export folder (see below).
+
+A response's text holds at most 60,000 bytes, and an exact read at most 3,000 numbers,
+so one fits the smallest tool-output limit of the clients measured so far (Claude Code:
+25,000 tokens by default). A capped tool sends its text block as compact JSON, not the
+SDK's indented form, so the cap measures the text a client receives. A page that would
+be larger comes back with fewer whole rows, and every page answers `next_offset`, which
+is null on the last one.
+
 ### Where the UI shows a type
 
 The UI lists a network's component types by default, except those whose
@@ -247,6 +295,25 @@ The folder may not be, hold or sit inside the storage root's `imports` folder, w
 server stages uploads and deletes them, so start-up refuses such a setting. A user who
 tidies the import folder then cannot delete a staged file, and a tool cannot read one.
 
+### The export folder
+
+`get_export` writes a file only into the export folder: `mcp.export_folder`, or the
+storage root's `mcp-exports` folder when that is unset. The server creates the default
+folder at start-up and never a configured one, as for the import folder. It may not be,
+hold or sit inside the `imports` staging folder or the import folder.
+
+The server names the file `<project>/<network>-v<version number>-<export id>.nc`, with
+each character of the two names outside letters, digits, `.`, `_` and `-` written as
+`_`. So no argument of a tool is part of a path. Two names can share one safe name, so a
+file is an export's by the export id its name ends in, never by the rest. `get_export`
+copies to `<file>.part`, opened exclusively, and renames it, so a file that exists is
+whole. A copy that outlasts its call goes on: that call, and any call during the copy,
+answers the status `writing`, and a later call answers the file. Start-up removes each
+`.part` file.
+
+An export the server has not written out is kept only until the server restarts, as an
+export nobody downloaded is: `get_export` is then refused, and the client exports again.
+
 ### Size limits
 
 An HTTP upload keeps `http_server.max_import_bytes`, 1 GiB by default, as the network file
@@ -273,8 +340,9 @@ left is never read under.
   client: the exact tool list and which tools are read-only, `list_projects`,
   `get_network`, a network built through the tools that the API reads and solves, an
   import from the import folder at version 1, a refusal of a path outside it, a batch of
-  edits as one version, and a stale `expected_version_id` refused after an edit in the
-  UI.
+  edits as one version, a stale `expected_version_id` refused after an edit in the
+  UI, a solve followed to its end, its results read as a summary and in pages, and an
+  export written into the export folder.
 - `tests/contract/mcp_endpoint.py` holds the route checks: the endpoint answers beside
   the API's own 405 over a streamed response, is absent and reported unavailable when
   off, accepts a loopback `Host` without a port, refuses a foreign `Origin` with 403,
@@ -285,19 +353,38 @@ left is never read under.
 - `tz_ps_http`'s own tests cover each tool's answers, refusals and schema, the progress
   `get_import` sends, the time axis, and the start-up warning; `tz_ps_app`'s cover the
   proxy's two failure messages. `test_edit_networks.py` covers the edit, history, copy
-  and summary tools and the Advanced fields instructions.
+  and summary tools and the Advanced fields instructions. `test_solve_networks.py`,
+  `test_read_results.py` and `test_export_results.py` cover the run, result and export
+  tools.
 - The frontend's `use-follow-network.test.tsx` and `version-history.test.tsx` check that
   an open tab shows a new version within one poll, with and without a draft, and that
   nothing is polled with MCP off.
 
+## Desktop settings
+
+The settings window's AI clients tab holds the switch, which writes `mcp.enabled`. While
+it is ticked, the tab shows the address, `<backend origin>/api/mcp`, and a snippet for
+Claude Code, Cursor and Claude Desktop (through `mcp-remote`). The Claude Code snippet
+adds the server with `--scope user`, so it is there in every folder. The address comes
+from the running backend, because the app picks its port at the first launch; with the
+backend down the tab says so instead. Whether clients can connect now comes from the
+running backend's `mcp_server` capability, not the settings file: a save that waits for
+running solves writes `mcp.enabled` at once and restarts later, so until then the tab
+says clients can connect once the saved settings apply.
+
 ## Left to a later part
 
-- The desktop Settings window, the image notes, and the quickstart.
 - A switch in the frontend that turns MCP on and off while Conductor runs, with no
   restart. Until then `mcp.enabled` and a restart are the switch.
 - Framework resources and prompts.
-- Paged reads of a solve's results.
-- A read of a window of a series' values, and an export of series to a file in the
+- A measurement, in a real client, of how many tokens a full page of each exact read
+  costs. The two caps are estimates until then.
+- The complete definitions of the custom constraints at a pinned version, which a safe
+  partial edit needs because `update_constraints` replaces the whole list.
+- A read of the snapshot weightings of a version with no results.
+- A cancel of an export, and a file name of the user's own for it.
+- Diagnostics (ENG-8530), as optional fields of `get_run`, `get_export` and `get_import`.
+- A read of a window of an input series' values, and an export of series to a file in the
   import folder, which a client then reads with its own tools. A write of series from a
   CSV in the import folder, so a long series costs no tokens to write either.
 - A copy of a curve between components.
