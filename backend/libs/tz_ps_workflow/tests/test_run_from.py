@@ -13,6 +13,7 @@ from uuid import uuid4
 import pytest
 from tz_ps_models import (
     ObjectKey,
+    RecordResult,
     StepRecord,
     StepStatus,
     WorkflowRunRequest,
@@ -627,6 +628,33 @@ def test_run_from_refuses_an_earlier_run_that_has_not_ended(
     assert _count_runs() == runs
     steps.released.set()
     get_finished_run(earlier)
+
+
+def _mark_the_outputs_deleted(run: WorkflowRun) -> None:
+    """The mark alone, with every object still there, as a sweep that marked a run and could
+    not discard its objects leaves it."""
+    store = get_workflow_run_store()
+    used_at = store.get(run.run_id).outputs_used_at
+    assert store.mark_outputs_deleted(run.run_id, used_at) is RecordResult.APPLIED
+
+
+def test_run_from_refuses_an_earlier_run_whose_outputs_a_sweep_marked_deleted(
+    steps: types.ModuleType, calls: Path
+) -> None:
+    """The mark is what stops a later read, so a start is refused while the objects are still
+    there. The start records a use of the earlier run, which the mark refuses."""
+    # Arrange
+    earlier = _run_earlier(steps, calls)
+    _mark_the_outputs_deleted(earlier)
+    runs = _count_runs()
+
+    # Act
+    with pytest.raises(EarlierOutputNotFoundError) as refusal:
+        _build_workflow(steps).run_from(earlier, "count/3")
+
+    # Assert
+    assert earlier.run_id in str(refusal.value)
+    assert _count_runs() == runs
 
 
 def test_run_from_refuses_an_earlier_run_that_names_no_project(

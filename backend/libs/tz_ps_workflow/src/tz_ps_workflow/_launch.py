@@ -2,11 +2,13 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from tz_ps_datawarehouse import IdempotencyConflictError, WorkflowRunStore
 from tz_ps_models import (
     NetworkRef,
+    RecordResult,
     RequiredStep,
     StepRecord,
     WorkflowRunRecord,
@@ -45,6 +47,7 @@ from tz_ps_workflow._stop_keys import validate_start_key, validate_stop_key
 from tz_ps_workflow._stored_code import write_module_text
 from tz_ps_workflow._stored_runs import build_output_types, list_step_calls, load_stored_run
 from tz_ps_workflow.errors import (
+    EarlierOutputNotFoundError,
     EarlierRunNotEndedError,
     EarlierRunNotStoredError,
     TypeMismatchError,
@@ -79,6 +82,7 @@ def run_workflow_from(
 ) -> WorkflowRun:
     store = get_workflow_run_store()
     record = _get_ended_record(store, earlier)
+    _record_the_earlier_outputs_used(store, record.run_id)
     step_key = validate_start_key(graph, arguments.step_key)
     start = load_run_start(store, graph, earlier_run_id=record.run_id, step_key=step_key)
     outputs = StepOutputs(record.run_id, get_object_store(), build_output_types(graph))
@@ -103,6 +107,19 @@ def run_workflow_from(
         start=start,
     )
     return run_workflow(graph, run_arguments)
+
+
+def _record_the_earlier_outputs_used(store: WorkflowRunStore, run_id: str) -> None:
+    """A start is a use of the earlier run's outputs, so it keeps them another cache time.
+    The sweep marks before it discards, and its mark is guarded on the use not having moved,
+    so one of the two is always refused: a start that passes here holds outputs that no sweep
+    can take before the new run's own row holds them."""
+    if store.record_outputs_used(run_id, datetime.now(UTC)) is RecordResult.CONFLICT:
+        raise EarlierOutputNotFoundError(
+            f"the step outputs of the earlier run {run_id!r} are deleted, and a run from a "
+            "step reuses them where they are; a sweep deletes them a cache time after their "
+            "last use"
+        )
 
 
 def _get_ended_record(store: WorkflowRunStore, earlier: object) -> WorkflowRunRecord:

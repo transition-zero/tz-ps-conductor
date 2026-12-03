@@ -16,6 +16,7 @@ from tz_ps_workflow._step_outputs import OutputTypes, StepOutputs
 from tz_ps_workflow.errors import (
     EarlierOutputNotFoundError,
     StepOutputNotKeptError,
+    TypeMismatchError,
     UnsupportedValueError,
 )
 from tz_ps_workflow.steps import SolveResult, load, solve
@@ -311,3 +312,18 @@ def test_a_handover_that_lost_its_series_reads_as_not_kept() -> None:
 
     with pytest.raises(StepOutputNotKeptError, match="is gone"):
         outputs.read_output("shape")
+
+
+def test_a_recorded_network_is_refused_where_the_step_now_answers_another_type() -> None:
+    """A run from a step reads the earlier run's record through the type that the new code
+    gives the step. A step replaced by one that answers a bool must not get the network,
+    which a condition after it would read as true."""
+    # Arrange
+    run_id = "a-step-that-now-answers-a-bool"
+    _build_outputs(run_id).write_output("shape", _build_one_bus_in_memory())
+    changed = StepOutputs(run_id, get_object_store(), OutputTypes({"shape": bool}, {}))
+
+    # Act, Assert
+    with pytest.raises(TypeMismatchError) as refusal:
+        changed.read_output("shape")
+    assert "bool" in str(refusal.value)

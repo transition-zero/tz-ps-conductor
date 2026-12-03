@@ -640,9 +640,10 @@ its code is `docs/specs/2026-11-23-workflow-code-storage-design.md`.
 - **A run from a step names the objects of the earlier run, and copies none** (decision 9 of
   `docs/specs/2026-11-11-workflow-loop-over-a-list-design.md`). So a deletion of step
   outputs, or of runs, must keep an output while a `reused` row of another run names it in
-  `reused_from_run_id`. A run from before `APPLICATION_VERSION` 14 kept no output of a pass
-  or a loop, so `run_from` refuses a start that needs one: a start after one of its loops,
-  or in any pass but the first.
+  `reused_from_run_id`, or while another run names the run in its own `from_run_id`, which
+  holds it from the moment that run is created. A run from before `APPLICATION_VERSION` 28
+  kept no output of a pass or a loop, so `run_from` refuses a start that needs one: a start
+  after one of its loops, or in any pass but the first.
 - **A test of a name or a shape in an expression at `add_step` imports its framework
   package,** such as `tz_ps_pypsa`. Discovery is off in the test process, so without the
   import the order of the tests decides if the check reads more than the syntax.

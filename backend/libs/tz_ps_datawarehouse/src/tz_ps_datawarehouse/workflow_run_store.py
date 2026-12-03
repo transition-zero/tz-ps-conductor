@@ -172,9 +172,9 @@ class WorkflowRunStore(Protocol):
         """Each ended run whose step outputs are still there and whose last use is before
         ``unused_since``, the least recently used first. A live run is never listed, whatever
         its age, so no deletion by a clock can reach a run that a replay continues. Nor is a
-        run whose outputs another run reads: a run from a step reuses them where they are, and
-        starting it moves no use of the run it continues. The reader holds it from the moment
-        that run is created, not from its first reuse."""
+        run whose outputs another run reads: a run from a step reuses them where they are. The
+        start of such a run records a use of the run it continues, and the reader holds it from
+        the moment that run is created, not from its first reuse."""
         ...
 
     def mark_outputs_deleted(self, run_id: str, used_at: datetime | None) -> RecordResult:
