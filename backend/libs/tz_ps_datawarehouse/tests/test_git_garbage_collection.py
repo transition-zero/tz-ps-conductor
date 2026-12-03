@@ -27,6 +27,14 @@ KEY = NetworkKey("acme", "baseline")
 DAY = 24 * 60 * 60
 
 
+@pytest.fixture(autouse=True)
+def no_inherited_repository(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A git hook that runs these tests sets variables that would turn the setup's own git
+    calls on another repository."""
+    for name in ("GIT_DIR", *_git._REPOSITORY_SELECTION_VARIABLES):
+        monkeypatch.delenv(name, raising=False)
+
+
 def delete_a_network(root: Path) -> str:
     """Answers the commit the delete left unreachable."""
     networks = GitJsonNetworkWarehouse(root)
