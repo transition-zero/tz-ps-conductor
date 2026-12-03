@@ -1,7 +1,8 @@
 name: End-to-end
 
 # Playwright drives `vite preview` of the frontend against a real backend, so a change
-# to either side, or to the SDK the frontend compiles, can break it. Path-filtered, so this job must not be marked required.
+# to either side, or to the SDK the frontend compiles, can break it. A PR reaches this
+# through ci.yml, whose `tests` is the required check.
 on:
   push:
     branches: [main]
@@ -14,17 +15,7 @@ on:
       - "backend/**"
       - "!backend/**/*.md"
       - ".github/workflows/e2e.yml"
-  pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
-    paths:
-      - "frontend/**"
-      - "!frontend/**/*.md"
-      - "frontend-sdk/**"
-      - "!frontend-sdk/**/*.md"
-      - "contracts/**"
-      - "backend/**"
-      - "!backend/**/*.md"
-      - ".github/workflows/e2e.yml"
+  workflow_call:
 
 permissions:
   contents: read

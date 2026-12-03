@@ -17,7 +17,7 @@ import {
 export type { UpdateChannel } from "./release-channels.ts";
 
 export const OWNER = "transition-zero";
-export const REPO = "tz-ps-composer";
+export const REPO = "tz-ps-conductor";
 /** A stand-in for github.com, such as `http://127.0.0.1:8123`, served as a GitHub
  * Enterprise host is: the API under `/api/v3`. For tests. */
 export const GITHUB_VARIABLE = "TZ_PS_CONDUCTOR_DESKTOP_GITHUB";
