@@ -312,7 +312,7 @@ const blur = () =>
 
 const timed = (...rows: string[]) => ["timestep\tG2\tG3", ...rows].join("\n");
 
-test("a pasted cell this tab already shows is not written, so another tab's value there stays", async () => {
+test("a paste over another tab's value it has not heard of writes nothing, and says so", async () => {
 	// Arrange
 	const { user } = await open();
 	fromAnotherTab(
@@ -325,13 +325,13 @@ test("a pasted cell this tab already shows is not written, so another tab's valu
 	await user.paste(TIMED);
 
 	// Assert
+	expect(
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
+		),
+	).toBeVisible();
 	expect(await storedSeries()).toEqual({
-		generators: {
-			p_max_pu: {
-				G2: { "0": "0.1", "1": "0.2", "2": "0.9" },
-				G3: { "0": "0.4", "2": "0.6" },
-			},
-		},
+		generators: { p_max_pu: { G2: { "2": "0.9" } } },
 	});
 });
 
@@ -769,6 +769,11 @@ async function openNumbered(names = ["G2", "G3"]) {
 	const user = userEvent.setup();
 	await renderWithRouter({ initialLocation: PAGE });
 	const grid = await screen.findByRole("grid", { name: "Values" });
+	await waitFor(() =>
+		expect(
+			within(grid).getByTestId(gridTestId.cell("0", "c:G2")),
+		).toHaveTextContent("0.5"),
+	);
 	return { user, grid };
 }
 

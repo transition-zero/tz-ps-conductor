@@ -10,6 +10,11 @@ import { getListRunsQueryKey } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import { useState } from "react";
 import { ConfirmDeleteDialog } from "@/components/confirm-delete-dialog";
 import { RenameDialog } from "@/components/rename-dialog";
+import {
+	handoverRefusal,
+	holdHandover,
+	renameRefusal,
+} from "@/features/drafts/draft-lock";
 import { forgetNetworkOnDelete } from "@/features/drafts/forget-on-delete";
 import { moveDraftOnRename } from "@/features/drafts/move-on-rename";
 import { useDraftRecord } from "@/features/drafts/use-draft-record";
@@ -69,6 +74,21 @@ export function NetworkMenu({
 	const { project, name } = network;
 
 	const rename = async (to: string) => {
+		const done = await holdHandover(
+			project,
+			name,
+			async () => ({ refusal: await renameNow(to) }),
+			false,
+		);
+		return done === undefined
+			? (handoverRefusal(project, name) ??
+					t`Another tab is editing this draft.`)
+			: done.refusal;
+	};
+
+	const renameNow = async (to: string) => {
+		const held = renameRefusal(project, name);
+		if (held !== undefined) return held;
 		let renamed: string;
 		try {
 			renamed = (

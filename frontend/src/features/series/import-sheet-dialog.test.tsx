@@ -1186,7 +1186,7 @@ test("a new version known while the guard asks closes it, so Discard cannot send
 	expect(patches).toEqual([]);
 });
 
-test("a Discard over edits another tab changed since the guard asked discards nothing and asks again", async () => {
+test("a Discard over edits another tab changed since the guard asked discards nothing, and says so", async () => {
 	// Arrange
 	const patches = capturePatches();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1211,11 +1211,10 @@ test("a Discard over edits another tab changed since the guard asked discards no
 	await act(() => draftsSettled());
 
 	// Assert
-	// The guard asks again, or closes and says so once the draft it showed is gone.
 	await waitFor(() =>
 		expect(
 			screen.getByText(
-				"Another tab changed these edits, so they were not discarded. Check them and try again.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible(),
 	);
@@ -1290,7 +1289,7 @@ test("an edit another tab makes after the guard asked is not discarded with the 
 	expect(patches).toEqual([]);
 });
 
-test("a whole series another tab changed from NaN to Infinity counts as changed edits", async () => {
+test("a Discard over a whole series another tab changed from NaN to Infinity discards nothing, and says so", async () => {
 	// Arrange
 	const patches = capturePatches();
 	storeInIndexedDb("conductor", DRAFT_STORE, KEY, {
@@ -1323,7 +1322,7 @@ test("a whole series another tab changed from NaN to Infinity counts as changed 
 	await waitFor(() =>
 		expect(
 			screen.getByText(
-				"Another tab changed these edits, so they were not discarded. Check them and try again.",
+				"Another tab changed this draft, so your change was not stored.",
 			),
 		).toBeVisible(),
 	);

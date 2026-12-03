@@ -7,6 +7,7 @@ import {
 import { getGetNetworkQueryOptions } from "@tz-ps-conductor/sdk/generated/networks/networks";
 import { StaleDraftBand } from "@/features/drafts/stale-draft-band";
 import { loadDraft } from "@/features/drafts/store";
+import { useDraftLock } from "@/features/drafts/use-draft-lock";
 import { useFollowNetwork } from "@/features/networks/use-follow-network";
 import { useRememberNetwork } from "@/features/palette/use-remember-network";
 import { NetworkTabs } from "@/features/shell/network-tabs";
@@ -47,6 +48,7 @@ function NetworkLayout() {
 	const earlier = useLocation({
 		select: ({ pathname }) => isEarlierVersion(pathname),
 	});
+	useDraftLock(project, name, !earlier);
 	useFollowNetwork(project, name, !earlier);
 	return (
 		<>

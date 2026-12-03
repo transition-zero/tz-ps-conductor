@@ -1178,7 +1178,7 @@ test("a slow add cannot close the panel opened after it", async () => {
 	expect(screen.getByRole("form", { name: "Duplicate Z1 gas" })).toBeVisible();
 });
 
-test("an add onto a name another tab took meanwhile keeps the panel open and says so", async () => {
+test("an add over another tab's write it has not heard of keeps the panel open and says so", async () => {
 	// Arrange
 	await open();
 	const panel = await openPanel();
@@ -1197,7 +1197,9 @@ test("an add onto a name another tab took meanwhile keeps the panel open and say
 
 	// Assert
 	expect(
-		await panel.findByText("G5 is already in use, so nothing was added."),
+		await panel.findByText(
+			"The draft changed before this was added, so nothing was added.",
+		),
 	).toBeVisible();
 	expect(panel.getByRole("textbox", { name: "Name" })).toHaveValue("G5");
 	expect(await stored()).toMatchObject({ entries: [theirs] });
@@ -2482,7 +2484,7 @@ test.each([
 	},
 );
 
-test("an Edit's rename whose write failed says it was not kept when a later write finds a reference it did not read", async () => {
+test("an Edit's rename whose write failed is not stored once another tab's write supersedes its draft, and says so", async () => {
 	// Arrange
 	arrange({
 		fields: FIELDS_BY_TYPE,
@@ -2536,10 +2538,9 @@ test("an Edit's rename whose write failed says it was not kept when a later writ
 	await userEvent.type(input, "950{Enter}");
 
 	// Assert
-	expect(await screen.findByText("Couldn't rename Z1 gas.")).toBeVisible();
 	expect(
-		screen.getByText(
-			"The draft kept changing while the components that name it were read.",
+		await screen.findByText(
+			"Another tab changed this draft, so your change was not stored.",
 		),
 	).toBeVisible();
 	expect(await stored()).toMatchObject({

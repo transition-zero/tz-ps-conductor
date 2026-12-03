@@ -2409,9 +2409,24 @@ msgstr "Another tab changed the draft, so Undo was not applied."
 msgid "Another tab changed these edits, so they were not discarded. Check them and try again."
 msgstr "Another tab changed these edits, so they were not discarded. Check them and try again."
 
+#: src/features/drafts/store.ts
+msgid "Another tab changed this draft, so your change was not stored."
+msgstr "Another tab changed this draft, so your change was not stored."
+
 #: src/features/series/series-page-values.tsx
 msgid "Another tab changed which components hold a series, so the change was not made."
 msgstr "Another tab changed which components hold a series, so the change was not made."
+
+#: src/features/drafts/draft-lock.ts
+#: src/features/drafts/store.ts
+#: src/features/networks/network-menu.tsx
+#: src/features/networks/overview-header.tsx
+msgid "Another tab is editing this draft."
+msgstr "Another tab is editing this draft."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Another tab is taking over editing."
+msgstr "Another tab is taking over editing."
 
 #: src/features/series/series-page-filters.tsx
 msgid "Any"
@@ -3485,6 +3500,10 @@ msgstr "Could not slice the time axis. Try again."
 msgid "Could not start the solve. Try again."
 msgstr "Could not start the solve. Try again."
 
+#: src/features/drafts/draft-lock.ts
+msgid "Could not take over editing. Try again."
+msgstr "Could not take over editing. Try again."
+
 #: src/features/expressions/expression-problems.tsx
 msgid "Couldn't check: {detail}"
 msgstr "Couldn't check: {detail}"
@@ -4237,6 +4256,18 @@ msgstr "Edited"
 #: src/features/series/series-panel.tsx
 msgid "Edited in your draft"
 msgstr "Edited in your draft"
+
+#: src/features/drafts/reader-banner.tsx
+msgid "Editing in another tab"
+msgstr "Editing in another tab"
+
+#: src/features/drafts/draft-lock.ts
+msgid "Editing moved to another tab."
+msgstr "Editing moved to another tab."
+
+#: src/features/drafts/draft-lock.ts
+msgid "Edits this browser had not stored were not handed over."
+msgstr "Edits this browser had not stored were not handed over."
 
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/use-group-labels.ts
@@ -8053,6 +8084,10 @@ msgstr "System"
 msgid "Table"
 msgstr "Table"
 
+#: src/features/drafts/reader-banner.tsx
+msgid "Take over"
+msgstr "Take over"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "tech"
@@ -8672,6 +8707,10 @@ msgstr "This draft holds over {cap} values."
 msgid "This formula could not be worked out"
 msgstr "This formula could not be worked out"
 
+#: src/features/drafts/draft-lock.ts
+msgid "This network cannot be renamed here yet. Rename it from the project's list of networks."
+msgstr "This network cannot be renamed here yet. Rename it from the project's list of networks."
+
 #: src/features/map/map-page.tsx
 msgid "This network has no buses"
 msgstr "This network has no buses"
@@ -8719,6 +8758,14 @@ msgstr "This server does not import {framework} files."
 #: src/features/runs/solve-form.tsx
 msgid "This solves v{0}, the current version of {name}."
 msgstr "This solves v{0}, the current version of {name}."
+
+#: src/features/drafts/reader-banner.tsx
+msgid "This tab could not start editing"
+msgstr "This tab could not start editing"
+
+#: src/features/drafts/draft-lock.ts
+msgid "This tab could not start editing the draft."
+msgstr "This tab could not start editing the draft."
 
 #: src/features/components/use-column-views.ts
 msgid "This type no longer has any of its columns."

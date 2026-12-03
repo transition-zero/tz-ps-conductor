@@ -242,7 +242,12 @@ function connect(name: string, named: Named) {
 							request(transaction, () => (store.has(key) ? key : undefined)),
 						getAll: () =>
 							request(transaction, () => structuredClone([...store.values()])),
-						getAllKeys: () => request(transaction, () => [...store.keys()]),
+						getAllKeys: (range?: FakeKeyRange) =>
+							request(transaction, () =>
+								[...store.keys()].filter(
+									(key) => range === undefined || range.includes(key),
+								),
+							),
 						clear: () =>
 							writes.refuse
 								? refusal(transaction)
@@ -369,6 +374,10 @@ export function storedInIndexedDb(
 	return structuredClone(databases.get(name)?.stores.get(store)?.get(key));
 }
 
+export function indexedDbKeys(name: string, store: string): IDBValidKey[] {
+	return [...(databases.get(name)?.stores.get(store)?.keys() ?? [])];
+}
+
 // As a tab from an earlier build does, which never closes its connection for an
 // upgrade. Returns that tab's close.
 export function openInAnotherTab(name: string, version: number): () => void {
@@ -384,7 +393,18 @@ export function openInAnotherTab(name: string, version: number): () => void {
 	};
 }
 
+// Only the bound ranges the app asks for, over string keys.
+interface FakeKeyRange {
+	includes: (key: IDBValidKey) => boolean;
+}
+
 export function installIndexedDb(): void {
+	globalThis.IDBKeyRange = {
+		bound: (lower: string, upper: string): FakeKeyRange => ({
+			includes: (key) =>
+				typeof key === "string" && key >= lower && key <= upper,
+		}),
+	} as unknown as typeof IDBKeyRange;
 	globalThis.indexedDB = {
 		open: (name: string, version = 1) => {
 			const named = databaseNamed(name);

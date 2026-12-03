@@ -24,10 +24,12 @@ const isS = (event: KeyboardEvent) =>
 		? event.key.toLowerCase() === "s"
 		: event.code === "KeyS";
 
-// `savable` is read when the key lands. It stays quiet, leaving the browser's Save page,
-// unless the draft has something to save or a cell's editor is open and may yet make one.
+// `writable` and `savable` are read when the key lands. It stays quiet, leaving the
+// browser's Save page, unless the tab writes the draft and the draft has something to
+// save or a cell's editor is open and may yet make one.
 export function useSaveShortcut(
 	onSave: () => void,
+	writable: () => boolean,
 	savable: () => boolean,
 ): void {
 	const mounted = useRef(true);
@@ -44,7 +46,8 @@ export function useSaveShortcut(
 				event.shiftKey ||
 				event.altKey ||
 				!isS(event) ||
-				event.defaultPrevented
+				event.defaultPrevented ||
+				!writable()
 			)
 				return;
 			const editing = hasPopupEdit();
@@ -62,6 +65,7 @@ export function useSaveShortcut(
 				.then(() => {
 					if (
 						mounted.current &&
+						writable() &&
 						savable() &&
 						document.querySelector(OPEN_DIALOG) === null
 					)
@@ -70,5 +74,5 @@ export function useSaveShortcut(
 		};
 		window.addEventListener("keydown", onKey);
 		return () => window.removeEventListener("keydown", onKey);
-	}, [onSave, savable]);
+	}, [onSave, writable, savable]);
 }

@@ -133,7 +133,7 @@ beforeEach(() => {
 			}),
 		),
 		getListNetworkVersionsMockHandler({ items: [] }),
-		getGetCapabilitiesMockHandler(),
+		getGetCapabilitiesMockHandler(capabilities()),
 		getListRunsMockHandler(({ request }) => {
 			if (isActivityRead(request))
 				return { items: [], total: 0, limit: 200, offset: 0 };

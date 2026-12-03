@@ -1,5 +1,12 @@
 import { renderHook, waitFor } from "@testing-library/react";
-import { afterEach, expect, onTestFinished, test, vi } from "vitest";
+import {
+	afterEach,
+	beforeEach,
+	expect,
+	onTestFinished,
+	test,
+	vi,
+} from "vitest";
 import {
 	createEntry,
 	type Draft,
@@ -27,7 +34,9 @@ import {
 	readDraft,
 	readDraftRecord,
 	replaceDraft,
+	setDraftAccess,
 	subscribeDrafts,
+	takeDraftWrites,
 	undoEdit,
 	updateConstraints,
 	updateDraft,
@@ -44,6 +53,7 @@ import {
 	failIndexedDbOpens,
 	failIndexedDbReads,
 	heldIndexedDbRequests,
+	holdIndexedDbReads,
 	holdIndexedDbWrites,
 	indexedDbReads,
 	refusedIndexedDbWrites,
@@ -51,14 +61,19 @@ import {
 	storedInIndexedDb,
 	storeInIndexedDb,
 } from "@/test/indexed-db";
+import { withoutWebLocks } from "@/test/web-locks";
 import { toast } from "@/ui/toast";
 
 const G1 = { type: "generators", name: "g1" };
 const G2 = { type: "generators", name: "g2" };
 const G3 = { type: "generators", name: "g3" };
-const G4 = { type: "generators", name: "g4" };
 const edited = editField(emptyDraft("v7"), G1, "p_nom", 20, undefined);
 const SERIES = { generators: { p_max_pu: { g1: { "0": "0.5" } } } };
+
+// These write with no claim of the draft, as a tab without Web Locks does.
+beforeEach(() => {
+	withoutWebLocks();
+});
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -102,7 +117,7 @@ test("a draft another tab writes reaches this one", async () => {
 	unsubscribe();
 });
 
-test("a write after another tab's unannounced write keeps both", async () => {
+test("a write over another tab's unannounced write is refused, and leaves that write", async () => {
 	// Arrange
 	await loadDraft("p", "n");
 	writeDraft("p", "n", edited);
@@ -122,17 +137,14 @@ test("a write after another tab's unannounced write keeps both", async () => {
 	await draftsSettled();
 
 	// Assert
-	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n");
-	expect(stored).toMatchObject({
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		stamp: "another tab",
 		series: SERIES,
-		entries: [
-			...theirs.entries,
-			expect.objectContaining({ name: "g3", patch: { p_nom: 9 } }),
-		],
+		entries: theirs.entries,
 	});
 	expect(readDraftRecord("p", "n")).toMatchObject({
 		series: SERIES,
-		entries: (stored as { entries: unknown[] }).entries,
+		entries: theirs.entries,
 	});
 });
 
@@ -394,7 +406,7 @@ test("a created component's series follow its rename and leave with its create",
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
 });
 
-test("another tab's draft heard while a write is pending does not replace the write the browser then refuses", async () => {
+test("a write pending when another tab's draft is heard is refused over that draft, which this tab then shows", async () => {
 	// Arrange
 	await loadDraft("p", "n");
 	const before = indexedDbReads();
@@ -422,13 +434,8 @@ test("another tab's draft heard while a write is pending does not replace the wr
 	stop();
 
 	// Assert
-	expect(readDraft("p", "n")).toEqual({
-		baseVersion: "v7",
-		entries: [...edited.entries, ...theirs.entries],
-	});
-	// The write's read and the notification's: a notification heard only after the
-	// refusal reads nothing, and would not test the pending write.
-	expect(indexedDbReads()).toBe(before + 2);
+	expect(readDraft("p", "n")).toEqual(theirs);
+	expect(indexedDbReads()).toBeGreaterThan(before);
 });
 
 test("a created component's series leave with its create when only empty series are left", async () => {
@@ -481,7 +488,7 @@ test("a draft is stored once the database opens after it first would not", async
 	});
 });
 
-test("an edit after another tab discards a draft stored with no stamp does not bring it back", async () => {
+test("an edit after another tab discards a draft stored with no stamp is refused, and does not bring it back", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -498,11 +505,8 @@ test("an edit after another tab discards a draft stored with no stamp does not b
 	await draftsSettled();
 
 	// Assert
-	const after = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		entries: after.entries,
-	});
-	expect(readDraft("p", "n")).toEqual(after);
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toBeUndefined();
+	expect(readDraft("p", "n")).toBeUndefined();
 });
 
 test("an edit made while a Discard is being stored lands on the emptied draft", async () => {
@@ -632,7 +636,7 @@ test("a stored draft that could not be read is read again by the next load", asy
 	expect(readDraft("p", "n")).toEqual(edited);
 });
 
-test("an edit queued behind one that stores both parts keeps them when its own write fails", async () => {
+test("edits after a failed first read are refused over the draft found stored, which this tab then shows", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -642,54 +646,24 @@ test("an edit queued behind one that stores both parts keeps them when its own w
 	const stopReads = failIndexedDbReads();
 	await loadDraft("p", "n");
 	stopReads();
-	const release = holdIndexedDbWrites();
-	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G2, "p_nom", 6, undefined),
-	);
-	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
-	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G3, "p_nom", 9, undefined),
-	);
-	const failReads = failIndexedDbReads();
-	const stop = abortIndexedDbCommits();
-	release();
-	await draftsSettled();
-	failReads();
-	stop();
-	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		series: SERIES,
-		entries: [
-			expect.objectContaining({ name: "g1" }),
-			expect.objectContaining({ name: "g2" }),
-		],
-	});
-	expect(readDraftRecord("p", "n")?.entries).toEqual(
-		expect.arrayContaining([expect.objectContaining({ name: "g3" })]),
-	);
 
 	// Act
 	updateDraft("p", "n", "v7", (draft) =>
-		editField(draft, G4, "p_nom", 2, undefined),
+		editField(draft, G2, "p_nom", 6, undefined),
+	);
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G3, "p_nom", 9, undefined),
 	);
 	await draftsSettled();
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		series: SERIES,
-		entries: [
-			expect.objectContaining({ name: "g1" }),
-			expect.objectContaining({ name: "g2" }),
-			expect.objectContaining({ name: "g3" }),
-			expect.objectContaining({ name: "g4" }),
-		],
+		entries: edited.entries,
 	});
 	expect(readDraftRecord("p", "n")).toMatchObject({
 		series: SERIES,
-		entries: (
-			storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as {
-				entries: unknown[];
-			}
-		).entries,
+		entries: edited.entries,
 	});
 });
 
@@ -822,7 +796,7 @@ test("Undo of removing a created component brings back its series cells and valu
 	expect(windValuesIn(stored)).toEqual([1, 2]);
 });
 
-test("Undo of removing a created component, stored over another tab's write, keeps its series cells and values", async () => {
+test("removing a created component over another tab's write is refused, and keeps that write's series cells and values", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -839,13 +813,9 @@ test("Undo of removing a created component, stored over another tab's write, kee
 		values: windValues(),
 		stamp: "another tab, later",
 	});
-	const release = holdIndexedDbWrites();
-	removeNewWind();
-	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
 
 	// Act
-	useDraftUndo.getState().undo("p", "n");
-	release();
+	removeNewWind();
 	await draftsSettled();
 
 	// Assert
@@ -857,7 +827,7 @@ test("Undo of removing a created component, stored over another tab's write, kee
 	expect(windValuesIn(readDraftRecord("p", "n"))).toEqual([1, 2]);
 });
 
-test("Undo of a rename stored over another tab's write keeps the created component's series", async () => {
+test("a rename over another tab's write is refused, and keeps the created component's series", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -875,18 +845,12 @@ test("Undo of a rename stored over another tab's write keeps the created compone
 	const held = readDraft("p", "n");
 	const entry = held?.entries[0];
 	if (held === undefined || entry === undefined) throw new Error("no draft");
-	const release = holdIndexedDbWrites();
-	useDraftUndo.getState().undoable("p", "n", () =>
-		writeDraft("p", "n", {
-			...held,
-			entries: [{ ...entry, name: "Wind 2" }],
-		}),
-	);
-	await waitFor(() => expect(heldIndexedDbRequests()).toBe(1));
 
 	// Act
-	useDraftUndo.getState().undo("p", "n");
-	release();
+	writeDraft("p", "n", {
+		...held,
+		entries: [{ ...entry, name: "Wind 2" }],
+	});
 	await draftsSettled();
 
 	// Assert
@@ -934,7 +898,7 @@ test("an Undo history keeps its own edits and Undos and is released once another
 	await waitFor(() => expect(canUndo.result.current).toBe(false));
 });
 
-test("a whole-draft write retried after another tab's write keeps that write", async () => {
+test("a whole-draft write retried after another tab's write is refused, and keeps that write", async () => {
 	// Arrange
 	vi.spyOn(toast, "add");
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
@@ -966,12 +930,9 @@ test("a whole-draft write retried after another tab's write keeps that write", a
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		entries: [
-			{ ...NEW_WIND, name: "Wind 2" },
-			...theirs.entries,
-			expect.objectContaining({ name: "g3", patch: { p_nom: 9 } }),
-		],
-		series: { generators: { p_max_pu: { "Wind 2": { "0": "0.4" } } } },
+		stamp: "another tab",
+		entries: [NEW_WIND, ...theirs.entries],
+		series: WIND_SERIES,
 	});
 });
 
@@ -1022,7 +983,7 @@ test("a created component renamed twice across a write and a reload keeps its id
 	expect(readDraftRecord("p", "n")).toMatchObject(renamed);
 });
 
-test("a rename of a created component replayed over another tab's rename of it keeps one create, under this tab's name", async () => {
+test("a rename of a created component over another tab's rename of it is refused, and keeps that tab's rename", async () => {
 	// Arrange
 	const created = createEntry(
 		{ type: "generators", name: "New wind" },
@@ -1053,15 +1014,13 @@ test("a rename of a created component replayed over another tab's rename of it k
 
 	// Assert
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		entries: [
-			{ id: created.id, name: "Wind 2" },
-			expect.objectContaining({ name: "g3" }),
-		],
-		series: windSeriesAt("Wind 2"),
+		stamp: "another tab",
+		entries: [{ id: created.id, name: "Their wind" }],
+		series: windSeriesAt("Their wind"),
 	});
 });
 
-test("a rename of a created component replayed over another tab's create under that name keeps one component of the name", async () => {
+test("a rename of a created component over another tab's create under that name is refused, and keeps that tab's components", async () => {
 	// Arrange
 	const created = createEntry(
 		{ type: "generators", name: "New wind" },
@@ -1095,16 +1054,14 @@ test("a rename of a created component replayed over another tab's create under t
 	await draftsSettled();
 
 	// Assert
-	const stored = storedInIndexedDb("conductor", DRAFT_STORE, "p/n");
-	expect(stored).toMatchObject({
+	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
+		stamp: "another tab",
 		entries: [
-			{ id: created.id, name: "Wind 2" },
-			expect.objectContaining({ name: "g3" }),
+			{ id: created.id, name: "New wind" },
+			{ id: theirs.id, name: "Wind 2" },
 		],
+		series: seriesAt({ "New wind": "0.4", "Wind 2": "0.9" }),
 	});
-	expect((stored as { series: unknown }).series).toEqual(
-		windSeriesAt("Wind 2"),
-	);
 });
 
 const seriesAt = (cells: Record<string, string>) => ({
@@ -1155,10 +1112,7 @@ const renamed = (draft: Draft, from: string, to: string): Draft => ({
 	),
 });
 
-const namesIn = (stored: { entries: DraftEntry[] }) =>
-	stored.entries.map(({ name }) => name);
-
-test("clearing this tab's last change over another tab's unseen write keeps that tab's changes, to the same row too", async () => {
+test("clearing this tab's last change over another tab's unseen write is refused, and keeps that tab's draft", async () => {
 	// Arrange
 	await loadDraft("p", "n");
 	writeDraft("p", "n", edited);
@@ -1190,77 +1144,80 @@ test("clearing this tab's last change over another tab's unseen write keeps that
 	await loadDraft("p", "n");
 
 	// Assert
-	expect(readDraft("p", "n")).toEqual(theirs);
+	expect(readDraft("p", "n")).toEqual({
+		baseVersion: "v8",
+		entries: editField(
+			edited,
+			G1,
+			"marginal_cost",
+			4,
+			undefined,
+		).entries.concat(theirs.entries[1] ?? []),
+	});
 });
 
-test("a rename replayed over another tab's rename of a second create onto the same name keeps that create under the name this tab saw", async () => {
+test("a rename over another tab's rename of a second create onto the same name is refused, and keeps that tab's draft", async () => {
 	// Arrange
 	const a = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
 	const b = createEntry({ type: "generators", name: "B" }, { bus: "b2" });
+
+	const theirs = {
+		entries: [{ ...b, name: "C" }, a],
+		series: seriesAt({ A: "0.1", C: "0.2" }),
+	};
 
 	// Act
 	const stored = await replayOver(
 		{ entries: [b, a], series: seriesAt({ A: "0.1", B: "0.2" }) },
 		(draft) => renamed(draft, "A", "C"),
-		{
-			entries: [{ ...b, name: "C" }, a],
-			series: seriesAt({ A: "0.1", C: "0.2" }),
-		},
+		theirs,
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["B", "C", "g3"]);
-	expect(stored.entries.slice(0, 2)).toMatchObject([
-		{ id: b.id },
-		{ id: a.id },
-	]);
-	expect(stored.series).toEqual(seriesAt({ C: "0.1", B: "0.2" }));
+	expect(stored).toMatchObject({ ...theirs, stamp: "another tab" });
 });
 
-test("a create replayed over another tab's rename onto its name keeps that create under the name this tab saw", async () => {
+test("a create over another tab's rename onto its name is refused, and keeps that tab's draft", async () => {
 	// Arrange
 	const x = createEntry({ type: "generators", name: "X" }, { bus: "b1" });
 	const y = createEntry({ type: "generators", name: "Their" }, { bus: "b2" });
+
+	const theirs = {
+		entries: [{ ...x, name: "Their" }],
+		series: seriesAt({ Their: "0.1" }),
+	};
 
 	// Act
 	const stored = await replayOver(
 		{ entries: [x], series: seriesAt({ X: "0.1" }) },
 		(draft) => ({ ...draft, entries: [...draft.entries, y] }),
-		{ entries: [{ ...x, name: "Their" }], series: seriesAt({ Their: "0.1" }) },
+		theirs,
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["X", "Their", "g3"]);
-	expect(stored.entries.slice(0, 2)).toMatchObject([
-		{ id: x.id },
-		{ id: y.id },
-	]);
-	expect(stored.series).toEqual(seriesAt({ X: "0.1" }));
+	expect(stored).toMatchObject({ ...theirs, stamp: "another tab" });
 });
 
-test("a carried create whose name this tab took, and whose earlier name another create now holds, is dropped", async () => {
+test("a rename over another tab's draft that moved the names is refused, and keeps that tab's draft", async () => {
 	// Arrange
 	const a = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
 	const b = createEntry({ type: "generators", name: "B" }, { bus: "b2" });
 	const c = createEntry({ type: "generators", name: "C" }, { bus: "b3" });
 
+	const theirs = {
+		entries: [{ ...b, name: "A" }, { ...a, name: "X" }, c],
+		series: seriesAt({ A: "0.2", X: "0.1", C: "0.3" }),
+	};
+
 	// Act
 	const stored = await replayOver(
 		{ entries: [b, a, c], series: seriesAt({ A: "0.1", B: "0.2", C: "0.3" }) },
 		(draft) => renamed(draft, "C", "X"),
-		{
-			entries: [{ ...b, name: "A" }, { ...a, name: "X" }, c],
-			series: seriesAt({ A: "0.2", X: "0.1", C: "0.3" }),
-		},
+		theirs,
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["A", "X", "g3"]);
-	expect(stored.entries.slice(0, 2)).toMatchObject([
-		{ id: b.id },
-		{ id: c.id },
-	]);
-	expect(stored.series).toEqual(seriesAt({ A: "0.2", X: "0.3" }));
+	expect(stored).toMatchObject({ ...theirs, stamp: "another tab" });
 });
 
 test("series of a component named __proto__ survive the removal of an unrelated create", async () => {
@@ -1362,10 +1319,18 @@ test("a whole draft written before the stored draft is read keeps what was store
 	});
 });
 
-test("a rename replayed over another tab's record never moves a different create's series onto it by name", async () => {
+test("a rename over another tab's record is refused, and moves no create's series", async () => {
 	// Arrange
 	const a = createEntry({ type: "generators", name: "A" }, { bus: "b1" });
 	const b = createEntry({ type: "generators", name: "B" }, { bus: "b2" });
+
+	const theirs = {
+		entries: [
+			{ ...a, name: "X" },
+			{ ...b, name: "A" },
+		],
+		series: seriesAt({ X: "0.1", A: "0.2" }),
+	};
 
 	// Act
 	const stored = await replayOver(
@@ -1376,19 +1341,11 @@ test("a rename replayed over another tab's record never moves a different create
 				"A",
 				"B",
 			),
-		{
-			entries: [
-				{ ...a, name: "X" },
-				{ ...b, name: "A" },
-			],
-			series: seriesAt({ X: "0.1", A: "0.2" }),
-		},
+		theirs,
 	);
 
 	// Assert
-	expect(namesIn(stored)).toEqual(["B", "g3"]);
-	expect(stored.entries[0]).toMatchObject({ id: a.id });
-	expect(stored.series).toEqual(seriesAt({ B: "0.1" }));
+	expect(stored).toMatchObject({ ...theirs, stamp: "another tab" });
 });
 
 test("an edit after a Re-apply that left nothing to save keeps its Undo step", async () => {
@@ -1768,7 +1725,7 @@ async function replayedOver(
 	};
 }
 
-test("a series edit replayed over another tab's write keeps that write", async () => {
+test("a series edit over another tab's unannounced write is refused, and keeps that write", async () => {
 	// Act
 	const { stored, outcomes } = await replayedOver(
 		{ entries: [NEW_SOLAR, ...edited.entries] },
@@ -1778,15 +1735,16 @@ test("a series edit replayed over another tab's write keeps that write", async (
 
 	// Assert
 	expect(stored).toMatchObject({
+		stamp: "another tab",
 		entries: [NEW_SOLAR, ...edited.entries],
-		series: { generators: { p_max_pu: { "New solar": { "0": "0.5" } } } },
+		series: {},
 	});
-	expect(outcomes).toEqual(["stored"]);
+	expect(outcomes).toEqual(["changed"]);
 });
 
-test("a series edit replayed over another tab's rename of its created component lands under the new name", async () => {
+test("a series edit over another tab's rename of its created component is refused, and keeps that rename", async () => {
 	// Act
-	const { stored } = await replayedOver(
+	const { stored, outcomes } = await replayedOver(
 		{ entries: [{ ...NEW_SOLAR, name: "Solar 2" }] },
 		P_MAX_PU_OF_NEW_SOLAR,
 		withCells({ "0": "0.5" }),
@@ -1794,8 +1752,11 @@ test("a series edit replayed over another tab's rename of its created component 
 
 	// Assert
 	expect(stored).toMatchObject({
-		series: { generators: { p_max_pu: { "Solar 2": { "0": "0.5" } } } },
+		stamp: "another tab",
+		entries: [{ ...NEW_SOLAR, name: "Solar 2" }],
+		series: {},
 	});
+	expect(outcomes).toEqual(["changed"]);
 });
 
 test("a series edit replayed over another tab's delete of its created component is dropped as a conflict", async () => {
@@ -1957,7 +1918,7 @@ async function announced(record: object, stamp: string) {
 	await draftsSettled();
 }
 
-test("a series edit settles with the outcome of the write that stores it, not of an earlier replay", async () => {
+test("a series edit the browser refused, then superseded by another tab's write, settles as a conflict", async () => {
 	// Arrange
 	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
@@ -1984,9 +1945,9 @@ test("a series edit settles with the outcome of the write that stores it, not of
 	await draftsSettled();
 
 	// Assert
-	expect(outcomes).toEqual(["refused", "stored"]);
+	expect(outcomes).toEqual(["refused", "changed"]);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		series: SERIES,
+		series: {},
 	});
 });
 
@@ -2011,7 +1972,7 @@ test("a series write that leaves no cell keeps the removal", async () => {
 	});
 });
 
-test("a series edit the write's replay skipped settles as a conflict, though a refresh before the commit replays it over its own version", async () => {
+test("a series edit over another tab's unannounced write on another version settles as a conflict", async () => {
 	// Arrange
 	const atV7 = { baseVersion: "v7", entries: edited.entries, series: {} };
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", { ...atV7, stamp: "a" });
@@ -2021,8 +1982,9 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 		baseVersion: "v8",
 		stamp: "b",
 	});
-	const release = holdIndexedDbWrites();
 	const outcomes: unknown[] = [];
+
+	// Act
 	updateDraft("p", "n", "v7", (draft) =>
 		editField(draft, G3, "p_nom", 9, undefined),
 	);
@@ -2034,32 +1996,17 @@ test("a series edit the write's replay skipped settles as a conflict, though a r
 		withCells({ "0": "0.5" }),
 		(outcome, reason) => outcomes.push([outcome, reason]),
 	);
-	for (let turns = 0; heldIndexedDbRequests() === 0; turns += 1) {
-		if (turns === 1000) throw new Error("No write was held");
-		await new Promise((resolve) => setTimeout(resolve, 0));
-	}
-	useDraftUndo
-		.getState()
-		.undoable("p", "n", () =>
-			updateDraft("p", "n", "v7", (draft) =>
-				editField(draft, G2, "p_nom", 6, undefined),
-			),
-		);
-
-	// Act
-	useDraftUndo.getState().undo("p", "n");
-	release();
 	await draftsSettled();
 
 	// Assert
-	expect(outcomes).toEqual([["changed", "version"]]);
+	expect(outcomes).toEqual([["changed", undefined]]);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
 		baseVersion: "v8",
 		series: {},
 	});
 });
 
-test("a scalar write replayed over another tab's draft-only series at that cell is left out, and the rest of the write lands", async () => {
+test("a scalar write over another tab's unannounced draft-only series is refused, and leaves that series", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -2094,9 +2041,7 @@ test("a scalar write replayed over another tab's draft-only series at that cell 
 		entries: { patch: object }[];
 		values: { generators: { p_max_pu: { g1: Float64Array } } };
 	};
-	expect(stored.entries).toEqual([
-		expect.objectContaining({ name: "g1", patch: { p_nom: 20 } }),
-	]);
+	expect(stored.entries).toEqual([]);
 	expect(Array.from(stored.values.generators.p_max_pu.g1)).toEqual([1, 2]);
 });
 
@@ -2147,7 +2092,7 @@ test("a whole write replayed over another tab's draft-only series at one of its 
 	).toEqual([]);
 });
 
-test("a series edit replayed over another tab's draft that dropped its series' axis, on the same version, still lands", async () => {
+test("a series edit over another tab's unannounced draft that dropped its series' axis is refused", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -2177,13 +2122,14 @@ test("a series edit replayed over another tab's draft that dropped its series' a
 	await draftsSettled();
 
 	// Assert
-	expect(outcomes).toEqual(["stored"]);
+	expect(outcomes).toEqual(["changed"]);
 	expect(storedInIndexedDb("conductor", DRAFT_STORE, "p/n")).toMatchObject({
-		series: SERIES,
+		stamp: "b",
+		series: {},
 	});
 });
 
-test("a field written on a created component, replayed over another tab's series there, is left out, and the rest of the write lands", async () => {
+test("a field written on a created component over another tab's unannounced series there is refused, and leaves that series", async () => {
 	// Arrange
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
 		baseVersion: "v7",
@@ -2217,9 +2163,7 @@ test("a field written on a created component, replayed over another tab's series
 		entries: { body: object }[];
 		series: object;
 	};
-	expect(stored.entries.map((entry) => entry.body)).toEqual([
-		{ bus: "b1", p_nom: 20 },
-	]);
+	expect(stored.entries.map((entry) => entry.body)).toEqual([{ bus: "b1" }]);
 	expect(stored.series).toEqual({
 		generators: { p_max_pu: { "New solar": { "0": "0.3" } } },
 	});
@@ -2329,7 +2273,7 @@ test("a field reverted with the whole of its update, replayed over another tab's
 	expect(stored.entries).toEqual([update]);
 });
 
-test("a field cleared on a created component, replayed over another tab's series there, keeps its prior value", async () => {
+test("a field cleared on a created component over another tab's unannounced series there is refused, and keeps its prior value", async () => {
 	// Arrange
 	const solar = { ...NEW_SOLAR, body: { bus: "b1", p_max_pu: 0.7 } };
 	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
@@ -2364,7 +2308,7 @@ test("a field cleared on a created component, replayed over another tab's series
 		entries: { body: object }[];
 	};
 	expect(stored.entries.map((entry) => entry.body)).toEqual([
-		{ bus: "b1", p_max_pu: 0.7, p_nom: 20 },
+		{ bus: "b1", p_max_pu: 0.7 },
 	]);
 });
 
@@ -2447,7 +2391,7 @@ async function replayedOverAt(
 	};
 }
 
-test("a write to two series replayed over a rename of one's created component lands each under its name, whichever comes first", async () => {
+test("a write to two series over another tab's unannounced rename of one's created component is refused, whichever comes first", async () => {
 	for (const addresses of [
 		[P_MAX_PU_OF_G1, P_MAX_PU_OF_NEW_SOLAR],
 		[P_MAX_PU_OF_NEW_SOLAR, P_MAX_PU_OF_G1],
@@ -2459,12 +2403,8 @@ test("a write to two series replayed over a rename of one's created component la
 		);
 
 		// Assert
-		expect((stored as { series: unknown }).series).toEqual({
-			generators: {
-				p_max_pu: { g1: { "0": "0.5" }, "Solar 2": { "0": "0.5" } },
-			},
-		});
-		expect(outcomes).toEqual(["stored"]);
+		expect(stored).toMatchObject({ stamp: "another tab", series: {} });
+		expect(outcomes).toEqual(["changed"]);
 		forgetLoadedDrafts();
 	}
 });
@@ -2568,12 +2508,7 @@ test.each([
 		stamp: "this tab",
 	});
 	await loadDraft("p", "n");
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
-		baseVersion: "v7",
-		series: {},
-		...theirs,
-		stamp: "another tab",
-	});
+	await announced({ baseVersion: "v7", series: {}, ...theirs }, "another tab");
 	const reasons: unknown[] = [];
 
 	// Act
@@ -2584,6 +2519,7 @@ test.each([
 		[P_MAX_PU_OF_NEW_SOLAR],
 		cellsAt({ "0": "0.5" }),
 		(outcome, why) => reasons.push([outcome, why]),
+		{ createIds: [NEW_SOLAR.id] },
 	);
 	await draftsSettled();
 
@@ -2600,12 +2536,14 @@ test("a write bound to no create refuses a draft that has since made one under i
 		stamp: "this tab",
 	});
 	await loadDraft("p", "n");
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
-		baseVersion: "v7",
-		entries: [NEW_SOLAR],
-		series: {},
-		stamp: "another tab",
-	});
+	await announced(
+		{
+			baseVersion: "v7",
+			entries: [NEW_SOLAR],
+			series: {},
+		},
+		"another tab",
+	);
 	const reasons: unknown[] = [];
 
 	// Act
@@ -2742,14 +2680,16 @@ test("a series edit begun where the draft creates no such component applies noth
 		stamp: "this tab",
 	});
 	await loadDraft("p", "n");
-	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
-		baseVersion: "v7",
-		entries: [
-			{ op: "create", type: "generators", name: "g1", id: "r", body: {} },
-		],
-		series: {},
-		stamp: "another tab",
-	});
+	await announced(
+		{
+			baseVersion: "v7",
+			entries: [
+				{ op: "create", type: "generators", name: "g1", id: "r", body: {} },
+			],
+			series: {},
+		},
+		"another tab",
+	);
 	const settled: [string, string | undefined][] = [];
 
 	// Act
@@ -2760,6 +2700,7 @@ test("a series edit begun where the draft creates no such component applies noth
 		P_MAX_PU_OF_G1,
 		withCells({ "0": "0.5" }),
 		(outcome, reason) => settled.push([outcome, reason]),
+		{ createId: null },
 	);
 	await draftsSettled();
 
@@ -2769,4 +2710,70 @@ test("a series edit begun where the draft creates no such component applies noth
 		(storedInIndexedDb("conductor", DRAFT_STORE, "p/n") as { series: unknown })
 			.series,
 	).toEqual({});
+});
+
+test("an edit the browser refused leaves the draft once another tab's announced write replaces what it was made on, and says so", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	const allow = refuseIndexedDbWrites();
+	updateDraft("p", "n", "v7", (draft) =>
+		editField(draft, G1, "p_nom", 20, undefined),
+	);
+	await draftsSettled();
+	allow();
+	const add = vi.spyOn(toast, "add");
+	const theirs = editField(emptyDraft("v7"), G2, "p_nom", 6, undefined);
+
+	// Act
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...theirs,
+		series: {},
+		stamp: "another tab",
+	});
+	tellThisTab();
+
+	// Assert
+	await waitFor(() => expect(readDraft("p", "n")).toEqual(theirs));
+	expect(add).toHaveBeenCalledWith(
+		expect.objectContaining({
+			title: "Another tab changed this draft, so your change was not stored.",
+		}),
+	);
+});
+
+test("a Discard still waiting for the lock to answer is refused when the store resets", async () => {
+	// Arrange
+	setDraftAccess("p", "n", "pending");
+	const discarding = discardDraft("p", "n", draftRevision("p", "n"));
+
+	// Act
+	forgetLoadedDrafts();
+
+	// Assert
+	expect(await discarding).toBe("refused");
+	await draftsSettled();
+});
+
+test("a read begun as this tab takes a draft's lock is not kept once the store resets", async () => {
+	// Arrange
+	await loadDraft("p", "n");
+	storeInIndexedDb("conductor", DRAFT_STORE, "p/n", {
+		...edited,
+		series: {},
+		stamp: "another tab",
+	});
+	const reads = indexedDbReads();
+	const releaseRead = holdIndexedDbReads();
+	onTestFinished(releaseRead);
+	const taking = takeDraftWrites("p", "n", () => true, Date.now());
+	await waitFor(() => expect(indexedDbReads()).toBeGreaterThan(reads));
+
+	// Act
+	forgetLoadedDrafts();
+	releaseRead();
+	await taking;
+	await draftsSettled();
+
+	// Assert
+	expect(readDraftRecord("p", "n")).toBeUndefined();
 });

@@ -1,0 +1,89 @@
+# Single-writer draft
+
+Owner: @jdunkerley
+
+## Goal and scope
+
+One tab edits a network's draft; any number of other tabs read it. A modeller can open further tabs on the same network, or on others, to copy from or refer to, without two live editors racing over one draft.
+
+- **Writer:** the tab that holds the network's draft lock. It edits, saves, discards and re-applies as today.
+- **Readers:** every other tab on that network. They show the draft live, and can select, copy cells, open panels and charts, download and move between pages, but make no draft write.
+- **Take over:** a reader can take the lock; the old writer becomes a reader.
+- **The writer leaves:** when the writer's tab closes or reloads, a visible reader takes the lock at once. A hidden reader holds no request for the lock, and withdraws one it holds when it is hidden; it asks for the lock when it is shown. So a reloaded writer, which is visible, normally gets editing back, and a hidden tab with no visible peer stays a reader until it is shown. A Take over keeps its request while its tab is hidden.
+- Electron windows opened from the app count as tabs: they share the session, so they share IndexedDB and the locks (`desktop/src/main.ts:669-675`).
+- Out of scope: server-side concurrency (another person, another desktop app or an API client writing a version). The version and `If-Match` checks and Re-apply stay as they are. The server-direct edits that are not drafts (time axis, weightings, name and description) are writer only in this epic (decision 11), but keep their `If-Match` checks.
+
+## Why this is not trivial
+
+Line numbers in this document are those of `main` at 62e7ec62a, before this epic.
+
+- **Today every tab writes the same draft.** There is one IndexedDB record per network, keyed `${project}/${network}` (`frontend/src/features/drafts/store.ts:54-55`). Every tab writes it, and after each stored write a tab posts the key on one `BroadcastChannel("conductor.drafts")` (`store.ts:47`, `:600`). The tabs that receive it re-read the record and rebase onto it (`store.ts:757-773`, `:399-408`). Earlier versions never load the draft (`routes/_shell/projects/$project/networks/$name.tsx:29-33`).
+- **Much of the store exists only because two tabs write at once.** It replays this tab's queued edits over another tab's stored record, and redraws when the two diverge (`store.ts:470-601`). It rebuilds Undo over another tab's record (`:557-584`), and keeps create ids stable across replays (`:965-996`). It drops writes under series that the replay meets (`:998-1106`), and re-binds or refuses series writes during a replay (`:1377-1503`). It warns "Another tab changed the draft, so Undo was not applied." (`:1555-1568`). Consumers carry the same logic: `life` tokens (`:79-87`, `use-type-edit-scope.ts:217`), `dropStep` in Undo (`use-draft-undo.ts:54-71`), and constraint refusals such as "It was removed in another tab." (`custom-constraints.tsx:745-770`). Together that is about 450–550 of `store.ts`'s 1868 lines, plus 200–300 in consumers, and about 280 cross-tab assertions in 27 test files.
+- **Some of it stays even with one writer.**
+  - Readers still need the notice and the re-read (`load`, `onMessage`, `confirm`, `refresh`).
+  - Re-apply after a server version change (`rebase.ts`, `read-rebase.ts`).
+  - `warnUnstored` for a write the browser refuses (`store.ts:228-238`).
+  - The stamp compare-and-set (`store.ts:522-536`), which refuses a write over a record another tab wrote since this tab read it. A steal does not cancel the old writer's IndexedDB transactions that are already queued, so the tab that steals stores a fresh writer token in the `meta` store before it writes, and every write checks that token in its own transaction.
+- **There is no single read-only switch.** Component edits go through one choke point: `useTypeEditScope` returns `undefined` on an earlier version (`use-type-edit-scope.ts:65-71`, `:111`). That one return disables the grid, the form panels, the map inspector and the map table. Every other surface checks `version !== undefined` by hand, in about 30 places:
+  - the Add menu, import and drop (`components-page.tsx:1266`, `:1272`, `:1281`, `:1422`, `:1525`);
+  - the series panel's `earlier` prop (`series-panel.tsx:103`);
+  - the series page's `editable` (`series-page.tsx:177`);
+  - custom constraints (`custom-constraints.tsx:642`);
+  - the draft bar (`network-tabs.tsx:57`, `map-pane.tsx:199`);
+  - Save (`save-version-dialog.tsx:237`).
+
+  The only shared hook is `useReadOnlyVersion` (`shell/use-read-only-version.ts:8-15`).
+- **The Web Locks API (`navigator.locks`) gives the lock.** It is an exclusive lock per name, freed when its tab closes or crashes, and it takes `steal` for Take over and `ifAvailable` for a try. No dependency is needed. It needs a secure context:
+  - Electron is served on loopback, which is secure (`backend/libs/tz_ps_app/src/tz_ps_app/__main__.py:61`).
+  - Docker serves plain HTTP on `0.0.0.0:8080` (`deploy/config.git.json:3`), which is insecure from any other host. There the app already depends on `crypto.randomUUID`, which is also secure-context only (`features/drafts/draft.ts:49`, `save-version-dialog.tsx:576`).
+- **Tests need a lock double.**
+  - jsdom has no `LockManager`, and Node's `navigator.locks` is one manager per process, so neither can stand for two tabs stealing from each other.
+  - `src/test/setup.ts` installs a hand-written IndexedDB double (`test/indexed-db.ts`, with `openInAnotherTab` at `:374`). The lock double sits beside it.
+  - Playwright runs Chromium only (`frontend/playwright.config.ts:19`). Its second tabs must come from `page.context().newPage()`, as `e2e/series.spec.ts:311-320` already does; a new browser context shares neither IndexedDB nor locks.
+
+## Changes by package
+
+- `frontend/src/features/drafts/`:
+  - a new `draft-lock.ts` for the lock, Take over and handover, and `use-draft-lock.ts`, which takes and frees it with the network layout;
+  - a new `use-draft-access.ts`, the one source of the reader state (decision 13);
+  - the "Editing in another tab" banner;
+  - `store.ts` refuses writes without the lock where Web Locks exists (without it every tab writes, and a write over another tab's is refused), fences by writer token and by stamp, and in sub-issue 4 loses the replay code;
+  - `use-draft-undo.ts` and `draft-header-controls.tsx`;
+  - `stale-draft-band.tsx`, `save-version-dialog.tsx`, `move-on-rename.ts`.
+- `frontend/src/routes/_shell/projects/$project/networks/$name.tsx`: takes and frees the lock with the layout.
+- Editing surfaces:
+  - `features/components/` (`use-type-edit-scope.ts`, `components-page.tsx`, `use-delete-components.ts`, `use-range-writes.tsx`, `import-dialog.tsx`);
+  - `features/series/` (`series-panel.tsx`, `series-page*.tsx`, `import-sheet-dialog.tsx`);
+  - `features/constraints/custom-constraints.tsx`;
+  - `features/map/` (`map-pane.tsx`, `inspector/`);
+  - `features/shell/` (`network-tabs.tsx`, `crumbs.tsx`, `network-menu.tsx`);
+  - `features/runs/` (`run-controls.tsx`, `use-solve-gate.ts`);
+  - `features/networks/` (`overview-header.tsx`, `network-menu.tsx`).
+- `frontend/src/test/`: a Web Locks double with a holder per "tab", `steal` and `ifAvailable`, installed in `setup.ts`.
+- `frontend/e2e/`: a new `draft-lock.spec.ts`.
+- `frontend/src/locales/`: the new strings.
+- `docs/specs/`: the design, committed with sub-issue 1. `2026-11-10-one-draft-for-components-and-series-design.md` gets a pointer where it describes syncing every tab.
+
+## Test plan
+
+| Acceptance criterion | Test (public boundary) |
+| --- | --- |
+| The first tab on a network is the writer, and a second is a reader | Vitest, network layout with the lock double: two "tabs", their roles |
+| A reader makes no draft write, even through the store | Vitest, store API: a write without the lock is refused and stores nothing |
+| A reader shows the writer's edits live | Vitest, store + IndexedDB double: a write in tab A is read in tab B; e2e: grid edit in one page appears in another |
+| Take over makes the reader the writer and the old writer a reader, with its dialogs closed and its settled edits kept | Vitest, lock + store; e2e journey |
+| The old writer's late writes after a steal are refused | Vitest, store: a queued write after steal stores nothing |
+| Closing the writer frees the lock; only a visible reader takes it at once | Vitest, lock double: a hidden reader leaves the lock to the reloaded writer, and takes it once shown; e2e: close the page; the other takes the lock |
+| Every editing control, and every server-direct write on the network, is read-only in a reader | Vitest per surface: grid, panels, map inspector and table, series panel and page, constraints, draft bar, menus |
+| Readers follow a save to the new version | e2e: save in the writer; the reader shows the new version, with no Stale band |
+| Without Web Locks, conflicting writes are refused, not merged | Vitest, store with `navigator.locks` absent |
+| Sub-issue 4 changes no single-writer behaviour | The suite from sub-issues 1–3 stays green, with the cross-tab replay tests removed |
+
+## What sub-issue 1 leaves to later parts
+
+- A Take over that falls back to `steal` while the old writer is saving leaves the saved edits in the new writer's draft, on the old base, so it shows the Stale band.
+- Version skew: a tab built before sub-issue 1 takes no lock, and writes as before. The writer token and the stamp fence limit what it can overwrite.
+- Renaming a network in place, from a tab whose claim governs it, is refused with a notice until the second part of sub-issue 1 lets a rename take the new name's lock first and lets readers follow it.
+- The renames in the networks table and of a project, which no claim governs, and a restore, which tells no other tab, are sub-issue 2's.
+- The meta store keeps one `writer/<draft key>/<token>` key for each network a tab has ever taken the lock of; none is deleted when its network goes.
+- The network layout claims the lock in an effect, so its children first render before the claim; until it is decided they draw no draft controls, and a write waits. Claiming before the children mount is sub-issue 2's.
