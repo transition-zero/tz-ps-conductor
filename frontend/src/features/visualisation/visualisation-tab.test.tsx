@@ -41,6 +41,7 @@ import {
 	vi,
 } from "vitest";
 import { HOURS, setWindow, stubPlotRect } from "@/components/chart/testing";
+import { gridTestId } from "@/components/data-grid/testing";
 import { editField } from "@/features/drafts/draft";
 import { updateDraft } from "@/features/drafts/store";
 import { blankChart, cardOf } from "@/features/visualisation/cards";
@@ -5296,6 +5297,63 @@ test("Export on a table offers CSV alone, of exactly the rows and columns shown"
 		"wind,10,3,0.5",
 		"Total,60,6,",
 	]);
+});
+
+test("a table's total is pinned under its rows, and stays last when a column sorts the other way", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const grid = await findGrid(await card("p_nom and 2 more by carrier"));
+
+	// Act
+	await userEvent.click(
+		within(
+			within(grid).getByRole("columnheader", { name: /^p_nom/ }),
+		).getByText("p_nom (MW)"),
+	);
+
+	// Assert
+	await waitFor(() =>
+		expect(rowLabels(grid)).toEqual(["wind", "gas", "solar", "Total"]),
+	);
+	const total = within(grid).getByRole("gridcell", { name: "Total" });
+	expect(total.closest(".ag-row-pinned")).not.toBeNull();
+});
+
+test("a table's column filter narrows its rows and its CSV, and is not saved", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const table = await card("p_nom and 2 more by carrier");
+	const grid = await findGrid(table);
+
+	// Act
+	await userEvent.click(
+		within(grid).getByTestId(
+			gridTestId.headerFilterButton("attribute:Generator.p_nom"),
+		),
+	);
+	await userEvent.type(
+		await screen.findByTestId(
+			gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+		),
+		"20",
+	);
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() => expect(rowLabels(grid)).toEqual(["gas", "Total"]));
+	await exportAs(table, "Download CSV");
+	await waitFor(() => expect(downloads).toHaveLength(1));
+	expect((await downloads[0]?.text)?.split("\r\n")).toEqual([
+		"carrier,p_nom (MW),marginal_cost,Cost per efficiency",
+		"gas,20,2,0.75",
+		"Total,60,6,",
+	]);
+	await pastSavePause();
+	expect(puts()).toEqual([]);
 });
 
 async function tableEditor() {

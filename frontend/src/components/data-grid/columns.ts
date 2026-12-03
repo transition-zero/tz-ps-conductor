@@ -39,6 +39,8 @@ type EditionNeutralKeys =
 	| "autoHeaderHeight"
 	| "resizable"
 	| "suppressMovable"
+	| "lockPosition"
+	| "lockPinned"
 	| "suppressNavigable";
 
 export type DataGridCellProps<TRow, TValue = unknown> = CustomCellRendererProps<

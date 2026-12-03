@@ -169,6 +169,12 @@ export interface DataGridProps<TRow> {
 	onRowOpen?: (row: TRow) => void;
 	sort?: DataGridSort | null;
 	sortOnClient?: boolean;
+	// Held under the other rows whatever the sort or filter, as a total is, and left out
+	// of the count.
+	pinnedBottomRows?: TRow[];
+	// Every column's id in its new order, once a header has been dragged to a new place.
+	// Columns move only with it.
+	onColumnOrderChange?: (colIds: string[]) => void;
 	onSortChange?: (sort: DataGridSort | null) => void;
 	// Null says nothing when there are no rows, in place of the grid's own message.
 	noRows?: ReactNode;
@@ -302,6 +308,8 @@ export function DataGrid<TRow>({
 	sort,
 	sortOnClient = false,
 	onSortChange,
+	pinnedBottomRows,
+	onColumnOrderChange,
 	noRows,
 	foot,
 	onSelectionChange,
@@ -774,7 +782,19 @@ export function DataGrid<TRow>({
 							: gridTheme
 				}
 				groupHeaderHeight={look === "sheet" ? 40 : undefined}
-				suppressMovableColumns={look === "sheet"}
+				suppressMovableColumns={look === "sheet" && !onColumnOrderChange}
+				// A header dragged out of the grid would otherwise hide its column for good.
+				suppressDragLeaveHidesColumns
+				onColumnMoved={
+					onColumnOrderChange &&
+					(({ api, finished }) => {
+						if (finished)
+							onColumnOrderChange(
+								api.getAllGridColumns().map((column) => column.getColId()),
+							);
+					})
+				}
+				pinnedBottomRowData={pinnedBottomRows}
 				// Only a rendered header can be measured to fit its column.
 				suppressColumnVirtualisation={fitContent ? true : undefined}
 				// Not autoSizeStrategy: it hides the body until it has sized the columns, and a

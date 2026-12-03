@@ -6,9 +6,13 @@ import type {
 	Network,
 	TableCard as TableCardContent,
 } from "@tz-ps-conductor/sdk/generated/model";
-import { type ReactNode, useId, useMemo, useState } from "react";
+import { type ReactNode, useId, useMemo, useRef, useState } from "react";
 import { createChartStore } from "@/components/chart";
-import { DataGrid, type DataGridColumn } from "@/components/data-grid";
+import {
+	DataGrid,
+	type DataGridColumn,
+	type DataGridHandle,
+} from "@/components/data-grid";
 import { OverflowTooltip } from "@/components/overflow-tooltip";
 import { ComponentGlyph } from "@/features/networks/component-glyph";
 import { ReadFailed } from "@/features/networks/read-failed";
@@ -18,6 +22,7 @@ import {
 	formulaSettings,
 	tableQuery,
 	tableTitle,
+	withColumns,
 } from "@/features/visualisation/cards";
 import { ChartCardExport } from "@/features/visualisation/chart-card-export";
 import { ChartCardState } from "@/features/visualisation/chart-card-state";
@@ -56,31 +61,21 @@ interface TableRow {
 	values: (number | null)[];
 }
 
-// Empty values, then the total, stay last whichever way a column sorts; the grid turns
-// the answer round for a descending sort.
-function ordered(
-	a: number | null,
-	b: number | null,
-	rowA: TableRow | undefined,
-	rowB: TableRow | undefined,
-	descending: boolean,
-) {
-	const rank = (row: TableRow | undefined, value: number | null) =>
-		row?.id === TOTAL ? 2 : value === null ? 1 : 0;
-	const apart = rank(rowA, a) - rank(rowB, b);
+// Empty values stay last whichever way a column sorts; the grid turns the answer round
+// for a descending sort.
+function ordered(a: number | null, b: number | null, descending: boolean) {
+	const apart = Number(a === null) - Number(b === null);
 	if (apart !== 0) return descending ? -apart : apart;
 	return (a ?? 0) - (b ?? 0);
 }
 
-// Names in natural order (DE0 2 before DE0 10); the empty group, then the total, last.
+// Names in natural order (DE0 2 before DE0 10), the empty group last.
 function named(
 	rowA: TableRow | undefined,
 	rowB: TableRow | undefined,
 	descending: boolean,
 ) {
-	const rank = (row: TableRow | undefined) =>
-		row?.id === TOTAL ? 2 : row?.empty ? 1 : 0;
-	const apart = rank(rowA) - rank(rowB);
+	const apart = Number(rowA?.empty ?? false) - Number(rowB?.empty ?? false);
 	if (apart !== 0) return descending ? -apart : apart;
 	return (rowA?.label ?? "").localeCompare(rowB?.label ?? "", undefined, {
 		numeric: true,
@@ -186,18 +181,15 @@ export function TableCard({
 					: ordered(
 							a.values[column] ?? null,
 							b.values[column] ?? null,
-							a,
-							b,
 							sort.descending,
 						)),
 		);
 	}, [answer, card.columns, card.sort, carriers, i18n]);
 	const totalLabel = t`Total`;
-	const shown = useMemo(
-		() =>
+	const total = useMemo(
+		(): TableRow[] =>
 			card.total && rows.length > 0
 				? [
-						...rows,
 						{
 							id: TOTAL,
 							label: totalLabel,
@@ -208,7 +200,7 @@ export function TableCard({
 							),
 						},
 					]
-				: rows,
+				: [],
 		[rows, card.total, summed, totalLabel],
 	);
 	const columns = useMemo(
@@ -217,6 +209,9 @@ export function TableCard({
 				colId: "group",
 				headerName: rowsName,
 				pinned: "left",
+				lockPosition: "left",
+				suppressMovable: true,
+				filter: "text",
 				sortingOrder: ["asc", "desc"],
 				comparator: (_a, _b, rowA, rowB, descending) =>
 					named(rowA.data, rowB.data, descending),
@@ -236,13 +231,15 @@ export function TableCard({
 			},
 			...headers.map(
 				(headerName, index): DataGridColumn<TableRow> => ({
-					colId: `value-${index}`,
+					colId: card.columns[index]?.id,
 					headerName,
 					numeric: true,
 					minWidth: COLUMN_WIDTH,
+					lockPinned: true,
+					filter: "number",
 					sortingOrder: ["desc", "asc"],
-					comparator: (a, b, rowA, rowB, descending) =>
-						ordered(a, b, rowA.data, rowB.data, descending),
+					comparator: (a, b, _rowA, _rowB, descending) =>
+						ordered(a, b, descending),
 					valueGetter: ({ data }) => data?.values[index] ?? null,
 					valueFormatter: ({ value, data }) =>
 						value === null
@@ -258,8 +255,9 @@ export function TableCard({
 				}),
 			),
 		],
-		[headers, rowsName, i18n],
+		[headers, rowsName, card.columns, i18n],
 	);
+	const grid = useRef<DataGridHandle>(null);
 	const [store] = useState(() => createChartStore());
 	const exporter = useChartExport({
 		network: network.name,
@@ -270,7 +268,10 @@ export function TableCard({
 			dataCsv(
 				{
 					columns: [rowsName, ...headers],
-					rows: shown.map(({ label, values }) => ({
+					rows: [
+						...rows.filter(({ id }) => grid.current?.isShown(id) ?? true),
+						...total,
+					].map(({ label, values }) => ({
 						labels: [label],
 						values,
 					})),
@@ -336,20 +337,23 @@ export function TableCard({
 	else
 		content = (
 			<DataGrid<TableRow>
+				ref={grid}
 				aria-label={title}
 				look="sheet"
 				framed={false}
 				fitContent
 				columns={columns}
-				rows={shown}
+				rows={rows}
+				pinnedBottomRows={total}
 				rowId={({ id }) => id}
 				sortOnClient
 				rowClasses={{ "**:font-semibold": ({ id }) => id === TOTAL }}
-				uncounted={({ id }) => id === TOTAL}
 				sort={
 					card.sort && {
 						colId:
-							card.sort.column === null ? "group" : `value-${card.sort.column}`,
+							card.sort.column === null
+								? "group"
+								: (card.columns[card.sort.column]?.id ?? "group"),
 						direction: card.sort.descending ? "desc" : "asc",
 					}
 				}
@@ -360,11 +364,18 @@ export function TableCard({
 							column:
 								sort.colId === "group"
 									? null
-									: Number(sort.colId.replace("value-", "")),
+									: card.columns.findIndex(({ id }) => id === sort.colId),
 							descending: sort.direction === "desc",
 						},
 					})
 				}
+				onColumnOrderChange={(ids) => {
+					const moved = ids.flatMap(
+						(id) => card.columns.find((formula) => formula.id === id) ?? [],
+					);
+					if (moved.some((formula, at) => formula !== card.columns[at]))
+						onChange(withColumns(card, moved));
+				}}
 			/>
 		);
 	return (
