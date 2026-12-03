@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -20,14 +21,20 @@ pytestmark = pytest.mark.skipif(
 )
 
 # Stands in for gh: answers the tag in FAKE_TAG, nothing when it is empty, and writes an
-# empty wheel named FAKE_WHEEL where a download would put one.
+# empty wheel named FAKE_WHEEL where a download would put one. With FAKE_RELEASES it runs
+# the script's own jq program over that release list instead, so the choice is tested.
 _FAKE_GH = f"""#!{sys.executable}
-import json, os, pathlib, sys
+import json, os, pathlib, subprocess, sys
 arguments = sys.argv[1:]
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(json.dumps(["gh", *arguments]) + "\\n")
 if arguments[:1] == ["api"]:
-    print(os.environ.get("FAKE_TAG", ""))
+    releases = os.environ.get("FAKE_RELEASES")
+    if releases is None:
+        print(os.environ.get("FAKE_TAG", ""))
+    else:
+        program = arguments[arguments.index("--jq") + 1]
+        sys.exit(subprocess.run(["jq", "-r", program], input=releases, text=True).returncode)
 if arguments[:2] == ["release", "download"]:
     directory = pathlib.Path(arguments[arguments.index("--dir") + 1])
     directory.mkdir(parents=True, exist_ok=True)
@@ -114,13 +121,18 @@ def _read_manifest(tmp_path: Path, kind: str) -> dict[str, Any]:
     return manifest
 
 
-def _work(tmp_path: Path) -> list[str]:
+def _work_arguments(tmp_path: Path) -> list[str]:
     return ["--work", str(tmp_path / "work")]
 
 
-def test_it_downloads_the_wheel_of_the_newest_release_that_carries_one(tmp_path: Path) -> None:
+def _build_release(tag: str, *, is_draft: bool = False, has_wheel: bool = True) -> dict[str, Any]:
+    assets = [{"name": f"tz_ps_conductor-{tag}-py3-none-any.whl"}] if has_wheel else []
+    return {"tag_name": tag, "draft": is_draft, "assets": [*assets, {"name": "notes.txt"}]}
+
+
+def test_it_downloads_the_wheel_of_the_tag_the_release_listing_answers(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path))
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Assert
     assert run.returncode == 0, run.stderr
@@ -129,20 +141,53 @@ def test_it_downloads_the_wheel_of_the_newest_release_that_carries_one(tmp_path:
     assert "--pattern" in download and download[download.index("--pattern") + 1] == "*.whl"
 
 
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_the_release_listing_answers_the_newest_published_release_that_carries_a_wheel(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    releases = [
+        _build_release("v9.9.9", is_draft=True),
+        _build_release("v2.0.0", has_wheel=False),
+        _build_release("v1.9.0"),
+        _build_release("v1.8.0"),
+    ]
+
+    # Act
+    run = _run_script(tmp_path, {"FAKE_RELEASES": json.dumps(releases)}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert _find_command(run, "gh", "release", "download")[3] == "v1.9.0"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_a_repository_whose_releases_carry_no_wheel_reports_a_skip(tmp_path: Path) -> None:
+    # Arrange
+    releases = [_build_release("v2.0.0", has_wheel=False)]
+
+    # Act
+    run = _run_script(tmp_path, {"FAKE_RELEASES": json.dumps(releases)}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert "skipped" in _read_manifest(tmp_path, "NON_VERSIONED")
+
+
 def test_it_installs_the_wheel_with_the_postgresql_extra_into_a_virtualenv(
     tmp_path: Path,
 ) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path))
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Assert
     install = _find_command(run, "uv", "pip", "install")
-    assert install[-1] == f"{tmp_path / 'work' / 'wheel' / _WHEEL}[postgresql]"
+    assert install[-1] == f"{tmp_path / 'work' / 'wheel' / 'v1.2.3' / _WHEEL}[postgresql]"
 
 
 def test_it_seeds_the_demo_project_before_it_fills_the_root(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path))
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Assert
     seed = _find_program_call(run, "tz-ps-conductor")
@@ -154,7 +199,7 @@ def test_it_gives_both_programs_the_root_and_the_kind_as_one_config_document(
     tmp_path: Path,
 ) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "GIT")
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--kind", "GIT")
 
     # Assert
     storage = json.loads(_find_program_call(run, "tz-ps-conductor")["config"])["storage"]
@@ -169,7 +214,7 @@ def test_it_gives_a_postgresql_run_the_database_the_caller_named(tmp_path: Path)
     run = _run_script(
         tmp_path,
         {},
-        *_work(tmp_path),
+        *_work_arguments(tmp_path),
         "--kind",
         "POSTGRESQL",
         "--database-url",
@@ -185,24 +230,25 @@ def test_it_gives_a_postgresql_run_the_database_the_caller_named(tmp_path: Path)
 
 def test_it_runs_the_seeding_program_with_the_release_it_installed(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path))
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Assert
     arguments = _find_program_call(run, "python")["arguments"]
     assert arguments[0] == str(REPOSITORY / "scripts" / "seed_previous_release.py")
     assert arguments[arguments.index("--tag") + 1] == "v1.2.3"
-    assert arguments[arguments.index("--version") + 1] == "9.9.9"
     assert arguments[arguments.index("--manifest") + 1] == str(
         tmp_path / "work" / "NON_VERSIONED" / "seeded.json"
     )
 
 
-def test_a_second_kind_reuses_the_wheel_and_the_virtualenv(tmp_path: Path) -> None:
+def test_a_second_kind_reuses_the_wheel_and_the_virtualenv_of_the_same_release(
+    tmp_path: Path,
+) -> None:
     # Arrange
-    _run_script(tmp_path, {}, *_work(tmp_path))
+    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
 
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "GIT")
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--kind", "GIT")
 
     # Assert
     assert run.returncode == 0, run.stderr
@@ -214,7 +260,7 @@ def test_a_second_kind_reuses_the_wheel_and_the_virtualenv(tmp_path: Path) -> No
 
 def test_it_reports_a_skip_when_no_release_carries_a_wheel(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work(tmp_path))
+    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work_arguments(tmp_path))
 
     # Assert
     assert run.returncode == 0
@@ -224,7 +270,7 @@ def test_it_reports_a_skip_when_no_release_carries_a_wheel(tmp_path: Path) -> No
 
 def test_it_refuses_a_kind_it_does_not_know(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "SQLITE")
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--kind", "SQLITE")
 
     # Assert
     assert run.returncode == 64
@@ -234,7 +280,7 @@ def test_it_refuses_a_kind_it_does_not_know(tmp_path: Path) -> None:
 
 def test_it_refuses_a_postgresql_run_that_names_no_database(tmp_path: Path) -> None:
     # Act
-    run = _run_script(tmp_path, {}, *_work(tmp_path), "--kind", "POSTGRESQL")
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--kind", "POSTGRESQL")
 
     # Assert
     assert run.returncode == 64
@@ -248,3 +294,43 @@ def test_it_refuses_a_run_that_names_no_work_directory(tmp_path: Path) -> None:
     # Assert
     assert run.returncode == 64
     assert "Usage" in run.stderr
+
+
+def test_a_new_release_is_installed_rather_than_the_wheel_already_downloaded(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
+    # Act
+    run = _run_script(tmp_path, {"FAKE_TAG": "v1.3.0"}, *_work_arguments(tmp_path), "--kind", "GIT")
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert _find_command(run, "gh", "release", "download")[3] == "v1.3.0"
+    assert _find_command(run, "uv", "venv")[2] == str(tmp_path / "work" / "venv" / "v1.3.0")
+
+
+def test_a_failed_install_is_built_again_rather_than_used(tmp_path: Path) -> None:
+    # Arrange
+    venv = tmp_path / "work" / "venv" / "v1.2.3" / "bin"
+    venv.mkdir(parents=True)
+    (venv / "python").write_text("", encoding="utf-8")
+
+    # Act
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert _find_command(run, "uv", "venv")[2] == str(tmp_path / "work" / "venv" / "v1.2.3")
+
+
+def test_it_refuses_a_work_directory_that_would_break_the_config_document(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, "--work", str(tmp_path / 'wo"rk'))
+
+    # Assert
+    assert run.returncode == 64
+    assert "no quote and no backslash" in run.stderr

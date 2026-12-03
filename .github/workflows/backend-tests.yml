@@ -49,7 +49,7 @@ on:
         type: boolean
         default: false
       common:
-        description: Whether to run the jobs every change runs, all but the three optional ones
+        description: Whether to run the jobs every change runs, all but the optional ones
         type: boolean
         default: true
       postgresql:
@@ -301,8 +301,6 @@ jobs:
   # reads it back. One job for all three warehouse kinds, because the leg downloads and
   # installs a wheel and each kind reuses that one virtualenv. No xdist: every worker
   # would download and seed again.
-  # The tests skip unless --previous-release is given, so every other job collects and
-  # skips them.
   previous-release:
     if: inputs.previous_release
     runs-on: ubuntu-latest

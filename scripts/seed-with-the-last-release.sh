@@ -2,12 +2,16 @@
 # Install the last published release's wheel and fill a storage root with it, so that the
 # branch's code can be asked to read what that release wrote.
 #
-# The virtualenv and the downloaded wheel are reused when the work directory already
-# holds them, so one directory serves every warehouse kind.
+# The wheel and the virtualenv are kept under the release's tag and reused, so one work
+# directory serves every warehouse kind and a new release never reuses the old wheel.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 seeder="$here/seed_previous_release.py"
+
+# The releases one page of the API answers. A wheel older than this reports a skip
+# rather than a failure.
+releases_per_page=100
 
 repo=""
 work=""
@@ -32,13 +36,13 @@ main() {
   local tag
   tag=$(find_the_last_release_tag)
   if [[ -z "$tag" ]]; then
-    report_the_skip "no published release of $repo carries a wheel"
+    report_the_skip "no release of $repo in the newest $releases_per_page carries a wheel"
     return 0
   fi
   local wheel
   wheel=$(download_the_wheel "$tag")
-  install_the_wheel "$wheel"
-  seed_the_root "$tag" "$wheel"
+  install_the_wheel "$tag" "$wheel"
+  seed_the_root "$tag"
 }
 
 parse_arguments() {
@@ -70,6 +74,18 @@ parse_arguments() {
     echo "A POSTGRESQL run needs --database-url" >&2
     exit 64
   fi
+  refuse_a_value_json_cannot_hold "--work" "$work"
+  refuse_a_value_json_cannot_hold "--database-url" "$database_url"
+}
+
+# The config document is built with printf, so a quote or a backslash would make it
+# invalid JSON rather than fail.
+refuse_a_value_json_cannot_hold() {
+  local name="$1" value="$2"
+  if [[ "$value" == *'"'* || "$value" == *'\'* ]]; then
+    echo "$name must hold no quote and no backslash: $value" >&2
+    exit 64
+  fi
 }
 
 # The newest release that is not a draft and carries a wheel. A repository before its
@@ -80,57 +96,59 @@ find_the_last_release_tag() {
   if [[ -n "$repo" ]]; then
     target="$repo"
   fi
-  gh api --method GET "repos/$target/releases" -f per_page=50 --jq '
+  gh api --method GET "repos/$target/releases" -f "per_page=$releases_per_page" --jq '
     map(select(.draft | not) | select(any(.assets[]; .name | endswith(".whl"))))
     | .[0].tag_name // empty'
 }
 
 download_the_wheel() {
-  local tag="$1" wheels=()
-  mkdir -p "$work/wheel"
+  local tag="$1" directory="$work/wheel/$tag" wheels=()
+  mkdir -p "$directory"
   shopt -s nullglob
-  wheels=("$work/wheel"/*.whl)
+  wheels=("$directory"/*.whl)
   if ((${#wheels[@]} == 0)); then
-    gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$work/wheel"
-    wheels=("$work/wheel"/*.whl)
+    gh release download "$tag" ${repo:+--repo "$repo"} --pattern '*.whl' --dir "$directory"
+    wheels=("$directory"/*.whl)
   fi
   if ((${#wheels[@]} != 1)); then
-    echo "Expected one wheel in $work/wheel, found ${#wheels[@]}" >&2
+    echo "Expected one wheel in $directory, found ${#wheels[@]}" >&2
     exit 1
   fi
   echo "${wheels[0]}"
 }
 
-# The postgresql extra as well, so one virtualenv serves all three kinds.
+# The postgresql extra as well, so one virtualenv serves all three kinds. The marker is
+# written last, so a failed install is built again rather than used.
 install_the_wheel() {
-  local wheel="$1"
-  if [[ -x "$work/venv/bin/python" ]]; then
+  local tag="$1" wheel="$2"
+  if [[ -f "$(venv_for "$tag")/installed" ]]; then
     return
   fi
-  uv venv "$work/venv"
-  uv pip install --python "$work/venv/bin/python" "$wheel[postgresql]"
+  rm -rf "$(venv_for "$tag")"
+  uv venv "$(venv_for "$tag")"
+  uv pip install --python "$(venv_for "$tag")/bin/python" "$wheel[postgresql]"
+  touch "$(venv_for "$tag")/installed"
+}
+
+venv_for() {
+  echo "$work/venv/$1"
 }
 
 seed_the_root() {
-  local tag="$1" wheel="$2"
+  local tag="$1" venv
+  venv=$(venv_for "$tag")
   local root="$work/$kind/root"
   local manifest="$work/$kind/seeded.json"
-  local version
-  version=$(read_wheel_version "$wheel")
   mkdir -p "$root"
   export TZ_PS_CONDUCTOR_CONFIG
   TZ_PS_CONDUCTOR_CONFIG=$(build_config "$root")
-  "$work/venv/bin/tz-ps-conductor" seed
-  "$work/venv/bin/python" "$seeder" \
-    --manifest "$manifest" --root "$root" --kind "$kind" --tag "$tag" --version "$version"
+  if ! "$venv/bin/tz-ps-conductor" seed ||
+    ! "$venv/bin/python" "$seeder" --manifest "$manifest" --root "$root" --kind "$kind" --tag "$tag"; then
+    echo "The seeding failed under $tag, so this run proves nothing about reading" >&2
+    echo "what that release wrote. Check the seeder against the API of $tag first." >&2
+    exit 1
+  fi
   echo "Seeded $root with $tag; $manifest says what it holds." >&2
-}
-
-read_wheel_version() {
-  local name
-  name=$(basename "$1")
-  name=${name#*-}
-  echo "${name%%-*}"
 }
 
 build_config() {

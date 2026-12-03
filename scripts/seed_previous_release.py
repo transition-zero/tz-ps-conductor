@@ -20,6 +20,7 @@ PROJECT = "the last release"
 INLINE_NETWORK = "short-market"
 PARQUET_NETWORK = "hourly-demand"
 IMPORTED_NETWORK = "imported-market"
+SOLVED_NETWORK = "solved-market"
 IMPORT_ID = "seed-import"
 INLINE_TIMESTEP_COUNT = 12
 PARQUET_TIMESTEP_COUNT = 600
@@ -27,23 +28,38 @@ SLICE_OFFSET = 100
 SLICE_LIMIT = 24
 LOG_LINE_LIMIT = 50
 
+# The static attributes the manifest records for each component. A series belongs to the
+# series entries below, and a result attribute differs between one solver run and the
+# next.
+RECORDED_ATTRIBUTES = ("bus", "bus0", "bus1", "carrier", "p_nom", "p_set", "marginal_cost")
+
 
 def main() -> None:
     arguments = _parse_arguments()
     from tz_ps_conductor import Project
+    from tz_ps_conductor.dependencies import stop_persistence, stop_runner
 
+    try:
+        manifest = _fill_the_root(Project, arguments)
+    finally:
+        stop_runner()
+        stop_persistence()
+    arguments.manifest.parent.mkdir(parents=True, exist_ok=True)
+    arguments.manifest.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
+
+
+def _fill_the_root(Project: object, arguments: argparse.Namespace) -> dict[str, object]:
     project = Project.create(PROJECT, "written by the release before this build")
     inline_values = _add_the_inline_network(project)
     parquet_values = _add_the_parquet_network(project)
     _import_a_network_file(project, arguments.root)
-    run = _solve_the_inline_network(project)
-    manifest = {
+    run = _solve_a_network_of_its_own(project)
+    return {
         "tag": arguments.tag,
-        "version": arguments.version,
         "kind": arguments.kind,
         "root": str(arguments.root),
         "project": PROJECT,
-        "networks": [INLINE_NETWORK, PARQUET_NETWORK, IMPORTED_NETWORK],
+        "projects": _record_every_project(Project),
         "inline_series": {
             "network": INLINE_NETWORK,
             "url_token": "loads",
@@ -62,8 +78,6 @@ def main() -> None:
         },
         "run": run,
     }
-    arguments.manifest.parent.mkdir(parents=True, exist_ok=True)
-    arguments.manifest.write_text(json.dumps(manifest, indent=1), encoding="utf-8")
 
 
 def _parse_arguments() -> argparse.Namespace:
@@ -72,37 +86,34 @@ def _parse_arguments() -> argparse.Namespace:
     parser.add_argument("--root", type=Path, required=True)
     parser.add_argument("--kind", required=True)
     parser.add_argument("--tag", required=True)
-    parser.add_argument("--version", required=True)
     return parser.parse_args()
 
 
 def _add_the_inline_network(project: object) -> list[float]:
     """Short enough that the warehouse keeps its series in the stored document."""
+    values = [100.0 + hour for hour in range(INLINE_TIMESTEP_COUNT)]
+    _save_a_market(project, INLINE_NETWORK, values)
+    return values
+
+
+def _add_the_parquet_network(project: object) -> list[float]:
+    """Long enough that the warehouse keeps its series in parquet beside the document."""
+    values = [float(hour % 97) for hour in range(PARQUET_TIMESTEP_COUNT)]
+    _save_a_market(project, PARQUET_NETWORK, values)
+    return values
+
+
+def _save_a_market(project: object, name: str, values: list[float]) -> None:
     from tz_ps_conductor import Network
 
-    values = [100.0 + hour for hour in range(INLINE_TIMESTEP_COUNT)]
-    network = Network(INLINE_NETWORK, "pypsa")
-    network.set_timesteps(_build_timesteps(INLINE_TIMESTEP_COUNT))
+    network = Network(name, "pypsa")
+    network.set_timesteps(_build_timesteps(len(values)))
     network.add_component("Bus", "electricity")
     network.add_component("Load", "demand", bus="electricity", p_set=values)
     network.add_component(
         "Generator", "gas", bus="electricity", p_nom=1000.0, marginal_cost=50.0
     )
     project.save_network(network, title="created by the last release")
-    return values
-
-
-def _add_the_parquet_network(project: object) -> list[float]:
-    """Long enough that the warehouse keeps its series in parquet beside the document."""
-    from tz_ps_conductor import Network
-
-    values = [float(hour % 97) for hour in range(PARQUET_TIMESTEP_COUNT)]
-    network = Network(PARQUET_NETWORK, "pypsa")
-    network.set_timesteps(_build_timesteps(PARQUET_TIMESTEP_COUNT))
-    network.add_component("Bus", "electricity")
-    network.add_component("Load", "demand", bus="electricity", p_set=values)
-    project.save_network(network, title="created by the last release")
-    return values
 
 
 def _import_a_network_file(project: object, root: Path) -> None:
@@ -123,26 +134,76 @@ def _import_a_network_file(project: object, root: Path) -> None:
     )
 
 
-def _solve_the_inline_network(project: object) -> dict[str, object]:
-    from tz_ps_conductor.dependencies import get_runner, stop_persistence, stop_runner
+# A solve writes a new current version, so it takes a network of its own and leaves the
+# saved shape of the other networks as the current version the reader opens.
+def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
+    from tz_ps_conductor.dependencies import get_runner
 
-    try:
-        run = asyncio.run(_solve(project))
-        status = run.get_status().value
-        if status != "succeeded":
-            raise SystemExit(f"the seeding solve ended {status}: {run.find_outcome()}")
-        log = get_runner().runs.read_log(run.run_id, limit=LOG_LINE_LIMIT)
-        if not log.lines:
-            raise SystemExit("the seeding solve wrote no solver log")
-        return {"run_id": run.run_id, "status": status, "first_log_line": log.lines[0].text}
-    finally:
-        stop_runner()
-        stop_persistence()
+    _save_a_market(project, SOLVED_NETWORK, [100.0 + hour for hour in range(INLINE_TIMESTEP_COUNT)])
+    run = asyncio.run(_solve(project))
+    status = run.get_status().value
+    if status != "succeeded":
+        raise SystemExit(f"the seeding solve ended {status}: {run.find_outcome()}")
+    runs = get_runner().runs
+    log = runs.read_log(run.run_id, limit=LOG_LINE_LIMIT)
+    if not log.lines:
+        raise SystemExit("the seeding solve wrote no solver log")
+    objective = runs.get(run.run_id).objective
+    if objective is None:
+        raise SystemExit("the seeding solve recorded no objective")
+    return {
+        "network": SOLVED_NETWORK,
+        "run_id": run.run_id,
+        "status": status,
+        "objective": objective,
+        "first_log_line": log.lines[0].text,
+    }
 
 
 async def _solve(project: object) -> object:
-    network = project.get_network(INLINE_NETWORK)
+    network = project.get_network(SOLVED_NETWORK)
     return await network.solve()
+
+
+def _record_every_project(Project: object) -> dict[str, object]:
+    """What the reader compares against: every project the root holds, the demo project
+    `tz-ps-conductor seed` makes included."""
+    return {project.name: _record_every_network(project) for project in Project.list_projects()}
+
+
+def _record_every_network(project: object) -> dict[str, object]:
+    """Each network at the version this seeding leaves current, with its ordered
+    timesteps and its components."""
+    return {
+        network.name: {
+            "timesteps": list(network.timesteps),
+            "components": _record_the_components(network),
+        }
+        for network in project.list_networks()
+    }
+
+
+def _record_the_components(network: object) -> list[dict[str, object]]:
+    return sorted(
+        (
+            {
+                "component_type": component.component_type,
+                "name": component.name,
+                "attributes": _record_the_attributes(component),
+            }
+            for component in network.components
+        ),
+        key=lambda recorded: (recorded["component_type"], recorded["name"]),
+    )
+
+
+def _record_the_attributes(component: object) -> dict[str, object]:
+    recorded = {}
+    for attribute in RECORDED_ATTRIBUTES:
+        value = getattr(component, attribute, None)
+        if isinstance(value, (str, int, float)) and not isinstance(value, bool):
+            recorded[attribute] = value
+    return recorded
 
 
 def _build_timesteps(count: int) -> list[str]:
