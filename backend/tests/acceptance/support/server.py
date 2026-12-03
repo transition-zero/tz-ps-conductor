@@ -184,7 +184,7 @@ def _stop(process: subprocess.Popen[str], output: _Output) -> None:
     try:
         wait_until(lambda: process.poll() is not None, "tz-ps-conductor serve to stop")
     except AssertionError as error:
-        # The only record of why the server stayed up: nothing else prints its output.
+        # Nothing else prints the server's output when it does not stop.
         error.add_note(_build_output_note(output))
         raise
     finally:

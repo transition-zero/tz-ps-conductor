@@ -2,6 +2,7 @@ import json
 import os
 import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -18,7 +19,6 @@ from tests.acceptance.support.server import (
     build_server_client,
 )
 from tests.support import waits
-from tests.support.waits import wait_until
 
 _PROBE = "tests/acceptance/support/probes/server_probe.py"
 _ROUTES = "libs/tz_ps_http/src/tz_ps_http/routes.py"
@@ -120,8 +120,8 @@ def test_a_listening_event_without_a_url_names_no_url(line: str) -> None:
     assert found is None
 
 
-def test_a_server_that_does_not_stop_carries_its_output(monkeypatch: pytest.MonkeyPatch) -> None:
-    # Arrange
+@pytest.fixture
+def probe_that_never_stops() -> Iterator[subprocess.Popen[str]]:
     process = subprocess.Popen(
         [sys.executable, "-c", _PROBE_THAT_NEVER_STOPS],
         stdin=subprocess.PIPE,
@@ -129,16 +129,27 @@ def test_a_server_that_does_not_stop_carries_its_output(monkeypatch: pytest.Monk
         stderr=subprocess.STDOUT,
         text=True,
     )
-    assert process.stdout is not None
-    output = _Output(process.stdout)
-    wait_until(lambda: "the marker line" in output.text, "the probe to print its line")
-    # The shared deadline is lowered, so the timeout runs in a second and not in three minutes.
+    try:
+        yield process
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def test_a_stop_timeout_carries_the_servers_output(
+    probe_that_never_stops: subprocess.Popen[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    assert probe_that_never_stops.stdout is not None
+    output = _Output(probe_that_never_stops.stdout)
+    waits.wait_until(lambda: "the marker line" in output.text, "the probe to print its line")
     monkeypatch.setattr(waits, "TIMEOUT_SECONDS", 1.0)
 
     # Act
     with pytest.raises(AssertionError) as raised:
-        _stop(process, output)
+        _stop(probe_that_never_stops, output)
 
     # Assert
-    assert "the marker line" in "".join(raised.value.__notes__)
-    assert process.poll() is not None
+    assert "the marker line" in "".join(getattr(raised.value, "__notes__", []))
+    assert probe_that_never_stops.poll() is not None
