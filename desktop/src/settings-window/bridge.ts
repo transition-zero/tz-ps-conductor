@@ -1,4 +1,5 @@
 import type { Machine, OwnedKey, OwnedSettings } from "../config-document.ts";
+import type { InstallProgress } from "../gurobi.ts";
 
 export type SettingsErrors = Partial<Record<OwnedKey, string>>;
 
@@ -29,6 +30,41 @@ export type Pending =
 	| { readonly waitingFor: "runs"; readonly count: number }
 	| { readonly waitingFor: "backend" };
 
+/** Whether the running server accepts Gurobi as a solver. `unreachable` while it does
+ * not answer; `pending` while a saved Gurobi change waits for its restart. */
+export type GurobiOffer = "yes" | "no" | "unreachable" | "pending";
+
+/** `licenceFound` is whether the file the document names exists now. */
+export type GurobiView =
+	| { readonly kind: "unavailable" }
+	/** In the solvers folder, which Conductor installs into, or not added yet. A folder
+	 * the document names that no longer exists has no `installedVersion`. */
+	| {
+			readonly kind: "managed";
+			readonly pinnedVersion: string;
+			readonly installedVersion: string | undefined;
+			readonly offered: GurobiOffer;
+			readonly licenceFound: boolean;
+			/** A saved change waits for its restart, so nothing may be installed yet. */
+			readonly applyFirst?: true;
+	  }
+	/** Set by hand to a folder Conductor did not install. */
+	| {
+			readonly kind: "hand-set";
+			readonly offered: GurobiOffer;
+			readonly licenceFound: boolean;
+	  };
+
+export type GurobiInstall =
+	| {
+			readonly outcome: "installed";
+			readonly folder: string;
+			/** Set when the user chose it in the same step. */
+			readonly licenceFile?: string;
+	  }
+	| { readonly outcome: "cancelled" }
+	| { readonly outcome: "refused"; readonly message: string };
+
 export interface SettingsView {
 	readonly access: SettingsAccess;
 	/** As the document holds them, unchecked; `check` checks them. */
@@ -36,6 +72,7 @@ export interface SettingsView {
 	readonly machine: Machine;
 	readonly storage: StorageView;
 	readonly fileManager: FileManager;
+	readonly gurobi: GurobiView;
 	readonly pending?: Pending;
 	/** Unset while the backend is not running. */
 	readonly mcpUrl?: string;
@@ -61,6 +98,8 @@ export type SaveResult =
 			readonly outcome: "rolled back" | "not written" | "not restored";
 			readonly message: string;
 	  }
+	/** A Gurobi download is running, and its keys would be left out of the save. */
+	| { readonly outcome: "installing" }
 	| { readonly outcome: "stopped" }
 	| { readonly outcome: "waiting"; readonly pending: Pending };
 
@@ -90,6 +129,14 @@ export interface SettingsBridge {
 	chooseFolder(current: string): Promise<string | undefined>;
 	/** The system's file picker; `undefined` when cancelled. */
 	chooseProgram(current: string): Promise<string | undefined>;
+	chooseLicence(current: string): Promise<string | undefined>;
+	/** Confirms, asks for the licence file, then downloads, with progress to
+	 * `onGurobiProgress`. Changes no setting: the page stages the result. */
+	addGurobi(): Promise<GurobiInstall>;
+	/** Downloads the pinned version, keeping the licence file. */
+	updateGurobi(): Promise<GurobiInstall>;
+	cancelGurobi(): Promise<void>;
+	onGurobiProgress(listener: (progress: InstallProgress) => void): void;
 	showFolder(folder: string): Promise<void>;
 	/** The folder of the log file, as the document now says. */
 	openLogs(): Promise<void>;

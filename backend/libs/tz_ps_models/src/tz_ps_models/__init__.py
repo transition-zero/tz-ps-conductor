@@ -2,6 +2,7 @@ import logging
 
 from tz_ps_models.capacities import NegativeCapacity, list_negative_capacities
 from tz_ps_models.component import (
+    ComponentChangeMark,
     ComponentKey,
     ComponentModel,
     ComponentModelType,
@@ -41,7 +42,11 @@ from tz_ps_models.derived_values import (
 from tz_ps_models.errors import (
     AttachedComponentRenameError,
     AttributeFailure,
+    ConstraintCheckError,
+    ConstraintError,
     ConstraintsNotSupportedError,
+    ConstraintSyntaxError,
+    DivisionByZeroError,
     GroupOrderError,
     Inconsistency,
     InvalidComponentSelectionError,
@@ -62,6 +67,7 @@ from tz_ps_models.errors import (
     SeriesLengthMismatchError,
     SolveParamFailure,
     StructuredTimestepsError,
+    UndeclarableFigureError,
     UndeclaredComponentWarning,
     UnknownAttributeError,
     UnknownComponentTypeError,
@@ -88,11 +94,14 @@ from tz_ps_models.expressions import (
     Selection,
     ValueLookup,
 )
+from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.grouped_values import (
     TIME_KEY,
     Aggregate,
+    FilterCondition,
+    FilterMatch,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -100,6 +109,7 @@ from tz_ps_models.grouped_values import (
     OverTime,
     ReducedTime,
     TimeWindow,
+    ValueFilter,
     ValueQuery,
 )
 from tz_ps_models.job import (
@@ -109,6 +119,7 @@ from tz_ps_models.job import (
     Outcome,
     RecordResult,
 )
+from tz_ps_models.measures import COMPONENTS_PLACEHOLDER, BuiltIn, Measure
 from tz_ps_models.network import (
     NetworkAwaitingSeries,
     NetworkDiff,
@@ -129,6 +140,7 @@ from tz_ps_models.network import (
     list_component_keys,
     list_input_parameters,
     list_output_parameters,
+    list_parameters_without_results,
     normalise_timesteps,
     parse_network_without_series,
 )
@@ -173,9 +185,12 @@ from tz_ps_models.project import (
     validate_project_name,
 )
 from tz_ps_models.references import (
+    ComponentReferenceRule,
+    ComponentReferenceRules,
     IncomingReference,
     Referrer,
     UnresolvedReference,
+    build_component_reference_rules,
     list_dependents,
     list_incoming_references,
     list_referrers,
@@ -246,6 +261,7 @@ from tz_ps_models.series_table import (
     SeriesIdentity,
     SeriesIndex,
     SeriesSelection,
+    SeriesSummary,
     SolvedSeriesFile,
 )
 from tz_ps_models.snapshot_weightings import PartYearInvestment
@@ -318,6 +334,7 @@ __all__ = [
     "build_component_page_document",
     "build_results_only_document",
     "document_without_results",
+    "list_parameters_without_results",
     "list_component_keys",
     "list_input_parameters",
     "list_output_parameters",
@@ -330,6 +347,7 @@ __all__ = [
     "ProjectRecord",
     "UNASSIGNED_PROJECT_TOKEN",
     "validate_project_name",
+    "ComponentChangeMark",
     "ComponentModel",
     "ComponentModelType",
     "ComponentKey",
@@ -369,6 +387,7 @@ __all__ = [
     "FieldReference",
     "AttachedComponentRenameError",
     "GroupOrderError",
+    "UndeclarableFigureError",
     "Inconsistency",
     "InvalidComponentSelectionError",
     "InvalidConstraintsError",
@@ -396,12 +415,20 @@ __all__ = [
     "PartYearInvestmentWarning",
     "UndeclaredComponentWarning",
     "UnknownFrameworkError",
+    "ConstraintCheckError",
+    "ConstraintError",
+    "ConstraintSyntaxError",
+    "DivisionByZeroError",
     "UnknownMethodError",
     "MethodNotApplicableError",
     "MethodAvailability",
     "MethodPrecondition",
     "MethodWrites",
     "RunMethod",
+    "BuiltIn",
+    "COMPONENTS_PLACEHOLDER",
+    "MAX_FIGURE_ROWS",
+    "Measure",
     "UnsupportedFrameworkWarning",
     "UnpinnedNetworkError",
     "ValueCountError",
@@ -421,7 +448,10 @@ __all__ = [
     "TypeVisibility",
     "IncomingReference",
     "ReferenceKind",
+    "ComponentReferenceRule",
+    "ComponentReferenceRules",
     "Referrer",
+    "build_component_reference_rules",
     "UnresolvedReference",
     "ReferenceStrength",
     "SeriesSupport",
@@ -468,6 +498,9 @@ __all__ = [
     "RunValuesQuery",
     "TIME_KEY",
     "Aggregate",
+    "Figure",
+    "FilterCondition",
+    "FilterMatch",
     "GroupedSeries",
     "GroupedValues",
     "GroupKey",
@@ -475,6 +508,7 @@ __all__ = [
     "OverTime",
     "ReducedTime",
     "TimeWindow",
+    "ValueFilter",
     "ValueQuery",
     "RunValueTable",
     "COMPONENT_KEY",
@@ -500,6 +534,7 @@ __all__ = [
     "SeriesIdentity",
     "SeriesIndex",
     "SeriesSelection",
+    "SeriesSummary",
     "SolvedSeriesFile",
     "ObjectKey",
     "Outcome",

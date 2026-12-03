@@ -13,18 +13,24 @@ import tempfile
 import time
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from tz_ps_datawarehouse import (
+    ComponentsChange,
     CorruptRecordError,
     NetworkNotFoundError,
     ProjectNotFoundError,
+    PutComponent,
     SolveResult,
     VersionNotFoundError,
 )
+from tz_ps_datawarehouse.adapters.outbound import _components_change
 from tz_ps_datawarehouse.adapters.outbound._run_values import write_merged_run_values
-from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git
+from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
+    _git,
+    git_json_network_warehouse,
+)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_record_path,
     build_project_record_path,
@@ -45,6 +51,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_wareh
 )
 from tz_ps_datawarehouse.errors import GitCommandError, GitNotInstalledError
 from tz_ps_models import (
+    ComponentKey,
     ComponentModel,
     MeasureFailure,
     NetworkKey,
@@ -55,6 +62,7 @@ from tz_ps_models import (
     RunAttempt,
     VersionId,
     VersionInfo,
+    document_without_results,
 )
 
 KEY = NetworkKey(project="acme", name="baseline")
@@ -593,6 +601,20 @@ class TestAReadNamesTheRefsItNeeds:
         assert any(pattern.endswith(f"/versions/{v1.version_id}") for pattern in patterns)
 
 
+def _count_the_parses(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Each document a read parses, in order. The parse is reached through the module, so a
+    warehouse built before this patch reads the counted one."""
+    parsed: list[str] = []
+    held = _git._parse_document_blob
+
+    def counted(root: Path, commit_sha: str, entry_name: str) -> _git.ParsedDocument:
+        parsed.append(entry_name)
+        return held(root, commit_sha, entry_name)
+
+    monkeypatch.setattr(_git, "_parse_document_blob", counted)
+    return parsed
+
+
 class TestRecords:
     def test_get_record_reports_the_first_version_as_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
@@ -600,6 +622,23 @@ class TestRecords:
         v1 = warehouse._create_the_first_version(_network(), title="v1")
         warehouse.update(KEY, _network(), "v2")
         assert warehouse.get_record(_network().network_key).created_at == v1.created_at
+
+    def test_a_later_version_keeps_a_creation_time_from_long_ago(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Every commit of a one-second test carries the same date, so a record that took
+        its own commit's date passes the tests above. This dates the first version long
+        ago, where only the root commit answers it."""
+        # Arrange
+        monkeypatch.setenv("GIT_AUTHOR_DATE", "1600000000 +0000")
+        first = warehouse._create_the_first_version(_network(), title="v1")
+        monkeypatch.delenv("GIT_AUTHOR_DATE")
+
+        # Act
+        warehouse.update(KEY, _network(), "v2")
+
+        # Assert
+        assert warehouse.get_record(_network().network_key).created_at == first.created_at
 
     def test_a_branch_off_an_older_version_keeps_the_creation_time(
         self, warehouse: GitJsonNetworkWarehouse
@@ -658,22 +697,114 @@ class TestRecords:
     def test_get_document_reads_and_decodes_the_document_once(
         self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        """A commit names one content, so a second read of the same version parses none."""
         # Arrange
         warehouse._create_the_first_version(_network(), title="v1")
-        reads: list[str] = []
-        original = warehouse._reads.read_blob_at_path
-
-        def counted(commit_sha: str, entry_name: str) -> bytes:
-            reads.append(entry_name)
-            return original(commit_sha, entry_name)
-
-        monkeypatch.setattr(warehouse._reads, "read_blob_at_path", counted)
+        parsed = _count_the_parses(monkeypatch)
 
         # Act
         warehouse.get_document(KEY)
+        warehouse.get_document(KEY)
 
         # Assert
-        assert len(reads) == 1
+        assert len(parsed) == 1
+
+    def test_the_budget_its_caller_gives_is_what_the_cache_holds_to(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The budget counts the JSON a held document was parsed from. A warehouse given one
+        too small to hold a document parses it on every read, so one large network cannot
+        push every smaller one out."""
+        # Arrange
+        warehouse = git_json_network_warehouse.GitJsonNetworkWarehouse(
+            tmp_path, parsed_document_bytes=1
+        )
+        warehouse._create_the_first_version(_network(), title="v1")
+        parsed = _count_the_parses(monkeypatch)
+
+        # Act
+        warehouse.get_document(KEY)
+        warehouse.get_document(KEY)
+
+        # Assert
+        assert len(parsed) == 2
+
+    def test_a_caller_that_changes_a_document_does_not_change_the_next_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """Every reader shares one parse, so each is answered with a document of its own."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        first = warehouse.get_document(KEY)
+
+        # Act: the type forbids this, and the cache holds whatever a caller does anyway.
+        cast(dict[str, Any], first.document)["status"] = "a caller wrote this"
+
+        # Assert
+        assert warehouse.get_document(KEY).document["status"] != "a caller wrote this"
+
+    def test_a_caller_cannot_change_a_component_of_a_document_it_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """A top level of its own is not enough: the bodies under it are the shared parse."""
+        # Arrange
+        network = _network()
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        held = warehouse.get_document(KEY).document["components"][0]
+        # A copy, so the assertion reads what the version held before the change.
+        stored = dict(held)
+
+        # Act
+        with pytest.raises(TypeError):
+            cast(dict[str, Any], held)["p_nom"] = 4321.0
+
+        # Assert
+        assert warehouse.get_document(KEY).document["components"][0] == stored
+
+    def test_a_caller_that_rewrites_the_components_it_read_leaves_the_next_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """Every list of a document is the caller's own, so one that appends to or sorts any
+        of them reaches no other reader of that commit."""
+        # Arrange
+        network = _network().model_copy(update={"timesteps": ("t0", "t1")})
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        read = warehouse.get_document(KEY).document
+        components, timesteps = read["components"], read["timesteps"]
+        stored = (list(components), list(timesteps))
+
+        # Act
+        components.append({"component_type": "Bus", "name": "ghost"})
+        components.sort(key=lambda body: str(body["name"]))
+        timesteps.append("t999")
+
+        # Assert
+        again = warehouse.get_document(KEY).document
+        assert (again["components"], again["timesteps"]) == stored
+        assert (
+            warehouse.list_held_component_keys(
+                KEY, [ComponentKey(component_type="Bus", name="ghost")]
+            )
+            == []
+        )
+
+    def test_a_caller_cannot_merge_into_a_document_it_read(
+        self, warehouse: GitJsonNetworkWarehouse
+    ) -> None:
+        """``dict.__ior__`` is its own slot, so refusing ``update`` does not refuse ``|=``."""
+        # Arrange
+        network = _network()
+        network.add_or_replace(_component("north"))
+        warehouse._create_the_first_version(network, title="v1")
+        held = cast(dict[str, Any], warehouse.get_document(KEY).document["components"][0])
+        stored = dict(held)
+
+        # Act / Assert
+        with pytest.raises(TypeError):
+            held.__ior__({"p_nom": 1.0})
+        assert warehouse.get_document(KEY).document["components"][0] == stored
 
     def test_list_summaries_covers_the_same_networks_as_list(
         self, warehouse: GitJsonNetworkWarehouse
@@ -749,6 +880,76 @@ class TestProjectDelete:
             project_warehouse.delete("acme")
 
         assert mirror.exists("acme")
+
+
+class TestAFiguresRefAndItsVersion:
+    """A figures ref keys itself by the commit, so a delete that leaves one behind leaves a
+    ref naming a version no read can reach."""
+
+    @pytest.fixture()
+    def stored(
+        self, project_warehouse: GitJsonProjectWarehouse, warehouse: GitJsonNetworkWarehouse
+    ) -> VersionId:
+        project_warehouse.create(_project())
+        warehouse.add(_network(), "v1")
+        version = warehouse.get_record(KEY).version.version_id
+        warehouse.write_figures(KEY, {"figure:capacity": "{}"}, version_id=version)
+        return version
+
+    def _list_figures_refs(self, root: Path) -> list[str]:
+        return [ref for ref, _ in _git.list_refs(root, _git.FIGURES_REFS_PREFIX)]
+
+    def test_deleting_the_network_takes_its_figures_ref(
+        self, tmp_path: Path, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        warehouse.delete(KEY)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
+
+    def test_renaming_the_network_keeps_the_figure_on_its_new_version(
+        self, warehouse: GitJsonNetworkWarehouse, stored: VersionId
+    ) -> None:
+        """A rename writes a new commit from the stored document, and a filled figure lives
+        in a ref keyed by the old one."""
+        # Act
+        warehouse.rename(KEY, "renamed")
+
+        # Assert
+        renamed = NetworkKey(project=KEY.project, name="renamed")
+        assert warehouse.get_record(renamed).metadata.get("figure:capacity") == "{}"
+
+    def test_renaming_the_project_keeps_the_figure_on_its_new_version(
+        self,
+        project_warehouse: GitJsonProjectWarehouse,
+        warehouse: GitJsonNetworkWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Act
+        project_warehouse.rename("acme", "renamed")
+
+        # Assert
+        moved = NetworkKey(project="renamed", name=KEY.name)
+        assert warehouse.get_record(moved).metadata.get("figure:capacity") == "{}"
+
+    def test_deleting_the_project_takes_its_figures_ref(
+        self,
+        tmp_path: Path,
+        project_warehouse: GitJsonProjectWarehouse,
+        stored: VersionId,
+    ) -> None:
+        # Arrange
+        assert self._list_figures_refs(tmp_path) != []
+
+        # Act
+        project_warehouse.delete("acme", cascade=True)
+
+        # Assert
+        assert self._list_figures_refs(tmp_path) == []
 
 
 class TestAProjectDeletedWithItsNetworks:
@@ -1095,11 +1296,20 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         return network
 
     @staticmethod
-    def _stored_tree(root: Path, network: NetworkModel) -> str:
+    def _list_tree_entries(root: Path, network: NetworkModel) -> list[str]:
+        """Each entry of the version's tree as "<sha> <name>", less the stored aggregates.
+
+        That file holds a float DuckDB works out from parallel partial aggregates, and
+        adding floats in another order answers another number in the last bits, so two
+        writes of one network give two blobs for it. Every other entry is byte for byte
+        what the write put there, which is what this suite is about.
+        """
         warehouse = GitJsonNetworkWarehouse(root, max_inline_length=2)
         GitJsonProjectWarehouse(root, warehouse).create(ProjectModel(name=network.project_name))
         written = warehouse.add(network, title="first")
-        return _run_git(root, "rev-parse", f"{written.version_id}^{{tree}}").strip()
+        listed = _run_git(root, "ls-tree", "-r", f"{written.version_id}^{{tree}}").splitlines()
+        entries = [f"{line.split()[2]} {line.split()[3]}" for line in listed if line]
+        return sorted(entry for entry in entries if not entry.endswith(_git.AGGREGATES_FILE))
 
     def test_the_same_network_stores_the_same_tree(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -1109,15 +1319,14 @@ class TestATreeWrittenInOneBatchMatchesOneWrittenEntryByEntry:
         with monkeypatch.context() as entry_by_entry:
             entry_by_entry.setattr(_git, "write_tree", _write_tree_entry_by_entry)
             entry_by_entry.setattr(_git, "write_objects_from_files", _write_objects_one_by_one)
-            expected = self._stored_tree(tmp_path / "entry-by-entry", network)
+            expected = self._list_tree_entries(tmp_path / "entry-by-entry", network)
 
         # Act
-        batched = self._stored_tree(tmp_path / "batched", network)
+        batched = self._list_tree_entries(tmp_path / "batched", network)
 
         # Assert
         assert batched == expected
-        held = _run_git(tmp_path / "batched", "ls-tree", "-r", "--name-only", batched)
-        assert len(held.splitlines()) == 1 + 9
+        assert len(batched) == 1 + 9  # the document and the partitions
 
 
 _LONG = 600
@@ -1272,7 +1481,7 @@ class TestAWriteBetweenRunValuesMergeAndItsRef:
         # Arrange
         project_warehouse.create(_project())
         first = warehouse.add(_network(), "v1")
-        failure = MeasureFailure(measure="cost", reason="boom", application_version="1")
+        failure = MeasureFailure(measure="cost", reason="boom", retry_key="1")
         self._merge_then(
             monkeypatch,
             lambda: warehouse.record_measure_failures(KEY, [failure], version_id=first.version_id),
@@ -1354,3 +1563,66 @@ def test_run_values_added_to_the_current_version_reach_the_json_mirror(
     assert [held.name for held in JsonNetworkWarehouse(tmp_path).list_run_value_names(KEY)] == [
         "revenue"
     ]
+
+
+class TestGitProcesses:
+    def test_a_save_starts_no_more_git_processes_than_it_needs(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One git process costs about 10 ms whatever it does, so their count is what a save
+        of a large network pays. Raise this bound only beside a measurement."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        warehouse.update(KEY, _network(), "a save that fills the caches a first one leaves cold")
+        counted = _count_git_processes(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, _network(), "v3")
+
+        # Assert
+        assert len(counted) <= 10, f"a save now starts {len(counted)}: {sorted(counted)}"
+
+
+def _count_git_processes(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    counted: list[str] = []
+    real = _git._run_git
+
+    def counting(args: list[str], **options: Any) -> bytes:
+        counted.append(args[0])
+        return real(args, **options)
+
+    monkeypatch.setattr(_git, "_run_git", counting)
+    return counted
+
+
+class TestDocumentPasses:
+    def test_a_save_of_some_components_makes_no_more_document_passes_than_it_needs(
+        self, warehouse: GitJsonNetworkWarehouse, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """One pass over the stored document costs 43 ms at 26,041 components, so a save of
+        a few components takes the pass its answer needs and no other. Raise this bound only
+        beside a measurement."""
+        # Arrange
+        warehouse._create_the_first_version(_network(), title="v1")
+        change = ComponentsChange(put_components=(PutComponent(_component("north")),))
+        counted = _count_document_passes(monkeypatch)
+
+        # Act
+        warehouse.update(KEY, change, "add one bus")
+
+        # Assert
+        assert len(counted) <= 1, f"a save now walks the whole document {len(counted)} times"
+
+
+def _count_document_passes(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Every pass a save makes, wherever it starts. Each module imported the function by
+    name, so a patch of one module's own name leaves the other module's pass uncounted."""
+    counted: list[int] = []
+
+    def counting(document: Mapping[str, Any]) -> dict[str, Any]:
+        counted.append(len(document.get("components", ())))
+        return document_without_results(document)
+
+    for module in (git_json_network_warehouse, _components_change):
+        monkeypatch.setattr(f"{module.__name__}.document_without_results", counting)
+    return counted

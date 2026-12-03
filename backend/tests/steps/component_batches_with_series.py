@@ -134,21 +134,33 @@ class _NetworksMovedOnBeforeASeriesWrite:
 
 
 class _NetworksMovedOnAsASeriesChangeStarts:
-    """``Project.write_series`` reads the record first, after the route read the network
-    and before the series part is staged."""
+    """``Project.write_series`` reads the record after the route has read the network and
+    before the series part is staged, so this writer lands where the series change is
+    prepared.
+
+    The route reads the record of its own, before the network, to learn how the framework
+    spells its component types. That read is not the one this writer races, so the writer
+    waits for the network itself to be read.
+    """
 
     def __init__(self, networks: NetworkWarehouse, project: str, network: str, gone: str) -> None:
         self._networks = networks
         self._project = project
         self._network = network
         self._gone = gone
+        self._has_read_the_network = False
         self._has_moved_on = False
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self._networks, name)
 
+    def get_document(self, *args: Any, **kwargs: Any) -> Any:
+        answered = self._networks.get_document(*args, **kwargs)
+        self._has_read_the_network = True
+        return answered
+
     def get_record(self, *args: Any, **kwargs: Any) -> Any:
-        if not self._has_moved_on:
+        if self._has_read_the_network and not self._has_moved_on:
             self._has_moved_on = True
             holder = Project.build_factory(
                 get_warehouse(), get_series_staging_space(), get_evaluation_lock()

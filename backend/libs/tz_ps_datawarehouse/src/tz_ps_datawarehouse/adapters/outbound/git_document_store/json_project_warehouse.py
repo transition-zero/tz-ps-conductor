@@ -6,14 +6,21 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from contextlib import contextmanager, suppress
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from pydantic import ValidationError
-from tz_ps_models import NetworkRecord, ProjectAlias, ProjectModel, ProjectRecord
+from tz_ps_models import (
+    NetworkRecord,
+    ProjectAlias,
+    ProjectModel,
+    ProjectRecord,
+    WorkflowRecord,
+)
 
 from tz_ps_datawarehouse._logging import raise_logged
 from tz_ps_datawarehouse.adapters.outbound._stored_project import ProjectTally, StoredProject
@@ -22,6 +29,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._json_rename impor
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_project_record_path,
     list_project_record_paths,
+    list_workflow_record_paths,
     record_lock,
     record_lock_if_present,
     write_atomically,
@@ -34,6 +42,7 @@ from tz_ps_datawarehouse.errors import (
     NetworkNotFoundError,
     ProjectAlreadyExistsError,
     ProjectHasNetworksError,
+    ProjectHasWorkflowsError,
     ProjectNotFoundError,
 )
 from tz_ps_datawarehouse.warehouse import (
@@ -47,14 +56,30 @@ if TYPE_CHECKING:
     from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_warehouse import (
         JsonNetworkWarehouse,
     )
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+        JsonWorkflowWarehouse,
+    )
 
 logger = logging.getLogger(__name__)
 
 
 class JsonProjectWarehouse(ProjectWarehouse):
-    def __init__(self, root: Path, networks: JsonNetworkWarehouse) -> None:
+    def __init__(
+        self,
+        root: Path,
+        networks: JsonNetworkWarehouse,
+        workflows: JsonWorkflowWarehouse | None = None,
+    ) -> None:
+        """``workflows`` defaults to one over the same root, whose roll-forward of a
+        stopped project rename does nothing and whose project check reads the JSON record.
+
+        That default is wrong for a git root, where a move of a document must move its ref
+        with it, so every shipped composition passes the adapter it built. A test that
+        writes no workflow can take the default.
+        """
         self._root = root
         self._networks = networks
+        self._workflows = workflows or _build_workflows(root)
         self._finish_every_pending_rename()
 
     def _finish_every_pending_rename(self, *names: str) -> None:
@@ -84,37 +109,63 @@ class JsonProjectWarehouse(ProjectWarehouse):
             if description is None or description == current.project.description:
                 return current
             return self.update(ProjectModel(name=old, description=description))
+        while (
+            stored := self._start_unless_a_rename_is_pending(old, new_name, description)
+        ) is None:
+            self._finish_every_pending_rename(old, new_name)
+        logger.info("renamed project %r to %r", old, new_name)
+        return stored.build_record(self._read_tally(new_name))
+
+    def _start_unless_a_rename_is_pending(
+        self, old: str, new_name: str, description: str | None
+    ) -> StoredProject | None:
+        """None, having written nothing, for a rename naming either project stopped since
+        the caller finished the pending ones.
+
+        Started over such a rename, this one would move its records onto the ones that
+        rename left behind, and the destination's own project record is not yet there to
+        refuse it. Finishing it takes both projects' locks, so the caller does that
+        outside this one, as ``delete`` does.
+        """
         with _json_rename.hold_both_projects(self._root, old, new_name):
+            if self._is_a_rename_pending_naming(old, new_name):
+                return None
             if not self._build_record_path(old).exists():
                 raise_logged(logger, ProjectNotFoundError(old))
             if self._build_record_path(new_name).exists():
                 raise_logged(logger, ProjectAlreadyExistsError(new_name))
-            stored = self._start_rename(old, new_name, description)
-        logger.info("renamed project %r to %r", old, new_name)
-        return stored.build_record(self._read_tally(new_name))
+            return self._start_rename(old, new_name, description)
 
     def _start_rename(self, old: str, new_name: str, description: str | None) -> StoredProject:
         """Call under ``hold_both_projects``. ``renamed_at`` is taken under every network
         lock, since a read takes its network's lock, so no run reads the old name after it."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
+            held = self._workflows.read_every_record_to_move(old)
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
             _json_rename.write_intent(self._root, intent)
-            return self._move_every_record(intent, paths, payloads)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _finish_rename(self, intent: RenameIntent) -> StoredProject:
         """Call under ``hold_both_projects``."""
         with _json_rename.hold_every_network_and_the_aliases(self._root, intent.old) as paths:
             payloads = _json_rename.read_network_payloads(paths)
-            return self._move_every_record(intent, paths, payloads)
+            held = self._workflows.read_every_record_to_move(intent.old)
+            return self._move_every_record(intent, paths, payloads, held)
 
     def _move_every_record(
-        self, intent: RenameIntent, paths: list[Path], payloads: list[dict[str, Any]]
+        self,
+        intent: RenameIntent,
+        paths: list[Path],
+        payloads: list[dict[str, Any]],
+        workflows: Sequence[WorkflowRecord],
     ) -> StoredProject:
         for path, payload in zip(paths, payloads, strict=True):
             _json_rename.move_network(self._root, path, payload, intent.new)
+        for record in workflows:
+            self._workflows.update_project(record.key, intent.new)
         stored = self._move_project_record(intent)
         _json_rename.add_alias(self._root, intent)
         _json_rename.clear_intent(self._root, intent)
@@ -170,10 +221,10 @@ class JsonProjectWarehouse(ProjectWarehouse):
             now = datetime.now(UTC)
             return self._write_record(project, created_at=now, updated_at=now)
 
-    def _is_a_rename_pending_naming(self, name: str) -> bool:
+    def _is_a_rename_pending_naming(self, *names: str) -> bool:
         # Only an intent the finish can find, or a misfiled one would loop forever.
         return any(
-            name in (intent.old, intent.new)
+            (intent.old in names or intent.new in names)
             and _json_rename.find_intent(self._root, intent.old) is not None
             for intent in _json_rename.list_intents(self._root)
         )
@@ -267,10 +318,16 @@ class JsonProjectWarehouse(ProjectWarehouse):
             remaining = self._networks.list(name)
             if remaining and not cascade:
                 raise_logged(logger, ProjectHasNetworksError(name, len(remaining)))
+            # By path, not by record: one corrupt document would otherwise make its
+            # project impossible to delete, with or without a cascade.
+            held = list_workflow_record_paths(self._root, name)
+            if held and not cascade:
+                raise_logged(logger, ProjectHasWorkflowsError(name, len(held)))
             for key in remaining:
                 # A network delete takes no project lock, so one can go after the listing.
                 with suppress(NetworkNotFoundError):
                     self._networks.delete(key)
+            self._workflows.delete_every_record_in_a_cascade(name)
             path.unlink()
         return True
 
@@ -292,3 +349,17 @@ class JsonProjectWarehouse(ProjectWarehouse):
         ]
         logger.debug("listed projects: %d found", len(sorted_records))
         return sorted_records
+
+
+def _build_workflows(root: Path) -> JsonWorkflowWarehouse:
+    """The import is inside the call because the workflow adapter imports this package."""
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import (
+        has_json_project,
+    )
+    from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
+        JsonWorkflowWarehouse as Built,
+    )
+
+    # The finisher is a no-op: this warehouse is built for a roll-forward, so a write of
+    # its own that finished the renames again would recurse.
+    return Built(root, partial(has_json_project, root), lambda project: None)

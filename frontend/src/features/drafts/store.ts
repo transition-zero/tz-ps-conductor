@@ -1797,6 +1797,20 @@ async function moveDraftBetween(
 	return "moved";
 }
 
+// The draft keys of the project's networks, stored or held by this tab.
+async function keysIn(project: string): Promise<string[]> {
+	let stored: IDBValidKey[] = [];
+	try {
+		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
+	} catch {
+		// The drafts this tab holds still count.
+	}
+	return [...new Set([...stored, ...loaded.keys()])].filter(
+		(key): key is string =>
+			typeof key === "string" && key.startsWith(`${project}/`),
+	);
+}
+
 // Moves every draft of the project's networks to the project's new name, each as
 // `moveDraft` does, and gives each network's outcome.
 export async function moveProjectDrafts(
@@ -1805,26 +1819,46 @@ export async function moveProjectDrafts(
 ): Promise<
 	{ network: string; moved: Awaited<ReturnType<typeof moveDraft>> }[]
 > {
-	const prefix = `${from}/`;
-	let stored: IDBValidKey[] = [];
-	try {
-		stored = (await run("readonly", (store) => store.getAllKeys())) ?? [];
-	} catch {
-		// The drafts this tab holds still move.
-	}
-	const names = new Set(
-		[...stored, ...loaded.keys()].flatMap((key) =>
-			typeof key === "string" && key.startsWith(prefix)
-				? [key.slice(prefix.length)]
-				: [],
-		),
-	);
+	const names = (await keysIn(from)).map((key) => key.slice(`${from}/`.length));
 	return Promise.all(
-		[...names].map(async (network) => ({
+		names.map(async (network) => ({
 			network,
 			moved: await moveDraftBetween(from, network, to, network),
 		})),
 	);
+}
+
+/**
+ * Deletes the draft of a network the server deleted, or with no `network` the drafts of
+ * every network in a deleted project, edits not yet stored included. The tab forgets
+ * them even when the browser refuses the delete.
+ */
+export async function forgetDrafts(
+	project: string,
+	network?: string,
+): Promise<void> {
+	const keys =
+		network === undefined
+			? await keysIn(project)
+			: [draftKey(project, network)];
+	if (keys.length === 0) return;
+	const begun = generation;
+	const deleted = await holdUnload(
+		run<undefined>("readwrite", (store) =>
+			keys.map((key) => store.delete(key)).at(-1),
+		).then(
+			() => true,
+			() => false,
+		),
+	);
+	if (begun !== generation) return;
+	for (const key of keys) {
+		settle(key, () => true, "changed");
+		unbased.delete(key);
+		rebase(key, storedOf(undefined));
+		refresh(key);
+		if (deleted) listen().postMessage(key);
+	}
 }
 
 // Changes on every write, and on a draft another tab wrote, even one that leaves the

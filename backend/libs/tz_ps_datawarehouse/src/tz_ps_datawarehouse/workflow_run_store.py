@@ -24,6 +24,7 @@ class WorkflowRunFilter(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     project: str | None = None
+    workflow_name: str | None = None
     is_latest_of_each_workflow: bool = False
 
 
@@ -56,11 +57,45 @@ class WorkflowRunStore(Protocol):
     created."""
 
     def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord:
-        """Records the run as queued, run by ``executor_id``. Raises
-        WorkflowRunAlreadyExistsError for a run id that the store holds, and NulCharacterError,
-        writing nothing, when ``run_id`` or ``executor_id`` holds the NUL character."""
+        """Records the run as queued, run by ``executor_id``, and answers the record the store
+        now holds for it. Raises WorkflowRunAlreadyExistsError for a run id that the store
+        holds, and NulCharacterError, writing nothing, when ``run_id``, ``executor_id`` or
+        ``idempotency_key`` holds the NUL character.
+
+        A request that names a workflow version is a run of a stored workflow, and one stored
+        workflow has one live run: a second one raises WorkflowRunInProgressError, naming the
+        live run, and writes nothing. A request that names no version takes no guard.
+
+        ``idempotency_key`` lets a client retry a start it never got an answer for without
+        running twice. An implementer must guarantee:
+
+        - key None — always a fresh run, and nothing recorded against any key.
+        - key "" — raises EmptyIdempotencyKeyError. That is what an unset or defaulted config
+          value looks like, and claiming it would collapse unrelated starts onto one run. A
+          caller wanting no deduplication passes None.
+        - key unseen — a fresh run, with the key recorded in the same atomic step as the run.
+          Two concurrent claims on one key must not both create.
+        - key seen, same ``request`` — the run the key holds, however it ended, and no second
+          run. It is answered before the guard above, so a retry of a stored workflow's start
+          is not refused as a second live run.
+        - key seen, different ``request`` — raises IdempotencyConflictError.
+
+        The live run can end between a refused write and the read of what refused it,
+        which leaves the workflow free. The run is then written, rather than refused for
+        a run that has ended."""
+        ...
+
+    def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None:
+        """The run a key already holds, or None when the key is unseen. A caller checks this
+        before it resolves a request, because resolution can change between a start and its
+        retry: a ``NetworkRef`` with no version pins whatever is current at that moment."""
         ...
 
     def get(self, run_id: str) -> WorkflowRunRecord: ...
@@ -163,8 +198,15 @@ class AsyncWorkflowRunStore(Protocol):
     """Each method keeps the contract that ``WorkflowRunStore`` documents for its namesake."""
 
     async def create(
-        self, run_id: str, request: WorkflowRunRequest, *, executor_id: str
+        self,
+        run_id: str,
+        request: WorkflowRunRequest,
+        *,
+        executor_id: str,
+        idempotency_key: str | None = None,
     ) -> WorkflowRunRecord: ...
+
+    async def find_by_idempotency_key(self, idempotency_key: str) -> WorkflowRunRecord | None: ...
 
     async def get(self, run_id: str) -> WorkflowRunRecord: ...
 

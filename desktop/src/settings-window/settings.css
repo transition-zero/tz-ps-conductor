@@ -410,3 +410,10 @@ footer {
 	border-radius: var(--radius);
 	background: var(--muted);
 }
+
+#gurobi-status {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}

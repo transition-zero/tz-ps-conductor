@@ -7,10 +7,10 @@ from typing import ClassVar
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
+from tz_ps_http.cross_site import is_loopback_host
 
 logger = logging.getLogger(__name__)
 
-_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
 IMPORT_FOLDER_NAME = "mcp-imports"
 MCP_OWN_HOST = "0.0.0.0"
 MCP_OWN_PORT = 8081
@@ -48,10 +48,6 @@ def validate_import_folder(folder: Path, staging: Path) -> None:
     resolved_staging = staging.expanduser().resolve()
     if resolved.is_relative_to(resolved_staging) or resolved_staging.is_relative_to(resolved):
         raise ImportFolderOverlapsStagingError(resolved, resolved_staging)
-
-
-def is_loopback_host(host: str) -> bool:
-    return host.strip("[]") in _LOOPBACK_HOSTS
 
 
 def is_mcp_served(host: str) -> bool:

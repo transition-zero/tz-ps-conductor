@@ -120,7 +120,7 @@ def test_serve_marks_mcp_for_its_own_port_when_the_config_asks(
             return mcp_config
         raise AssertionError(config_type)
 
-    def build(*, allowed_origins: object, serves_mcp: object, mcp_own_address: object) -> object:
+    def build(*, serves_mcp: object, mcp_own_address: object, **_: object) -> object:
         assert serves_mcp is False
         built.append(mcp_own_address)
         return object()
@@ -529,6 +529,31 @@ def test_serve_allows_the_configured_origins(
         headers={"Origin": origin, "Access-Control-Request-Method": "GET"},
     )
     assert response.headers["access-control-allow-origin"] == origin
+
+
+@pytest.mark.usefixtures("_unset_config_variable")
+def test_serve_refuses_another_host_and_a_write_from_another_site(
+    isolated_home: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    served: list[Any] = []
+
+    def _capture(server: uvicorn.Server) -> None:
+        served.append(server.config.app)
+        server.started = True
+
+    monkeypatch.setattr(uvicorn.Server, "run", _capture)
+
+    # Act
+    main(["serve", "--no-open"])
+
+    # Assert
+    client = TestClient(served[0], base_url="http://127.0.0.1:8080")
+    rebound = client.get("/api/projects", headers={"Host": "evil.example"})
+    cross_site = client.post(
+        "/api/projects", json={"name": "a"}, headers={"Origin": "https://evil.example"}
+    )
+    assert (rebound.status_code, cross_site.status_code) == (421, 403)
 
 
 class _Process(NamedTuple):

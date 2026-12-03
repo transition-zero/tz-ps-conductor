@@ -97,6 +97,15 @@ components:
       required: true
       schema: {type: string, minLength: 1}
       description: Name of the network within its project.
+    WorkflowName:
+      name: name
+      in: path
+      required: true
+      schema: {type: string, minLength: 1, pattern: '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'}
+      description: >-
+        Name of the workflow within its project: the name a stored workflow is stored
+        under, and the name the runs of a workflow give it. The pattern holds because the
+        generated module names its entry function after the workflow.
     VersionId:
       name: version_id
       in: path
@@ -119,6 +128,30 @@ components:
 
         Replaying a key whose run failed returns that failed run and starts no
         further attempt. Submit again without the key for a fresh run.
+    RequiredIfMatch:
+      name: If-Match
+      in: header
+      required: true
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It is required: a
+        write without it could lose another person's edit with no message, and one
+        person edits a workflow at a time. A write that omits it answers 428, and one
+        that names a version that is no longer current answers 412.
+
+    WorkflowCopyIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      schema: {type: string, pattern: '^"[!#-?A-~][!#-~]*"$'}
+      description: |
+        The workflow's `version_id` as a strong entity-tag, in double quotes, as the
+        `ETag` header and the body's `version.version_id` report it. It must name the
+        version the copy takes. A copy that names no `version_id` takes the current
+        version, so it carries the header and answers 428 without it; a copy that names a
+        `version_id` needs no header. A tag that is not the version the copy takes answers
+        412.
     IfMatch:
       name: If-Match
       in: header
@@ -244,14 +277,6 @@ components:
       description: >-
         Opaque id of a workflow run, as the notebook that started the run gives it and
         list_workflow_runs reports it.
-    WorkflowName:
-      name: name
-      in: path
-      required: true
-      schema: {type: string, minLength: 1}
-      description: >-
-        The name of a workflow, as the runs that name it give it and list_workflows
-        reports it.
   schemas:
 
     Error:
@@ -1510,21 +1535,22 @@ components:
     ValueQuery:
       type: object
       additionalProperties: false
-      required: [expression]
       description: |
         A formula, and how to group it. Components combine first, inside each time
         step; time reduces second. A key in `group_by` is `time`, `component` (the
         component's name), `component_type`, or an attribute every matched
         component type holds as one text or yes/no value, such as `carrier` or
-        `bus`, read as text. A component that holds none groups under its default,
-        or under null where there is none.
+        `bus`, or one step through a reference, such as `bus.country`, read as
+        text. A component that holds none groups under its default, or under null
+        where there is none.
       properties:
         expression:
           type: string
           minLength: 1
           description: >-
             A formula in the expression language, such as `Generator.p_nom` or
-            `supply(Generator)`.
+            `supply(Generator)`. Required, but for `aggregate: count` with a
+            `filter`, which then counts the filter's components.
         group_by:
           type: array
           items: {type: string, minLength: 1}
@@ -1535,9 +1561,13 @@ components:
             only on a formula that varies over time. Empty answers one number.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
           default: sum
-          description: How the components of one group combine inside each time step.
+          description: >-
+            How the components of one group combine inside each time step. `count`
+            instead answers one count per group over the whole horizon, with `unit`
+            null: a component of the formula counts once if it holds a value in any
+            time step. It takes no `time` key, window, `over_time` or `split_by_sign`.
         over_time:
           anyOf:
             - {type: string, enum: [sum, mean]}
@@ -1568,6 +1598,64 @@ components:
           description: >-
             With `aggregate: sum`, answer the positive and the negative
             contributions apart, summed inside each time step before time reduces.
+        filter:
+          oneOf:
+            - $ref: '#/components/schemas/ValueFilter'
+            - type: 'null'
+          default: null
+          description: >-
+            Keeps only the components of one type its conditions match. Every
+            reference the formula makes to that type reads only those, beside any
+            selection it holds, but for a reference that names one component, such
+            as `Generator["g1"]`, which stays a single value.
+
+    ValueFilter:
+      type: object
+      additionalProperties: false
+      required: [component_type]
+      properties:
+        component_type:
+          type: string
+          minLength: 1
+          description: The type the conditions describe, which the formula must read.
+        match:
+          type: string
+          enum: [all, any]
+          default: all
+          description: >-
+            `all` keeps a component that meets every condition, `any` one that meets
+            at least one.
+        conditions:
+          type: array
+          items: {$ref: '#/components/schemas/FilterCondition'}
+          default: []
+          description: Empty keeps every component of the type.
+
+    FilterCondition:
+      type: object
+      additionalProperties: false
+      required: [key, operator, values]
+      properties:
+        key:
+          type: string
+          minLength: 1
+          description: >-
+            An input attribute that holds one value, or one step through a
+            reference, such as `bus.country`.
+        operator:
+          type: string
+          enum: [in, not in, '>', '>=', '<', '<=', '=', '!=']
+          description: >-
+            `in` or `not in` for a text or yes/no key; `not in` also keeps a component
+            that holds no value. A comparison for a number key, which keeps only
+            components that hold a value.
+        values:
+          type: array
+          items: {type: [string, 'null']}
+          description: >-
+            Spelt as a group key's `values` are, so null is the group of components
+            that hold no value: `in` keeps them and `not in` drops them. A comparison
+            holds exactly one number, written as text (`"100"`).
 
     TimeWindow:
       type: object
@@ -1640,7 +1728,7 @@ components:
           description: The component types the formula's components are of, sorted.
         aggregate:
           type: string
-          enum: [sum, mean, max, min]
+          enum: [sum, mean, max, min, count]
         time:
           oneOf:
             - $ref: '#/components/schemas/ReducedTime'
@@ -2877,6 +2965,98 @@ components:
             The built-ins worked out from those measures, then `total_timestep_weight` and
             `objective`, which read one number for the whole run.
 
+    FrameworkFigures:
+      type: object
+      required: [figures]
+      properties:
+        figures:
+          type: array
+          items: {$ref: '#/components/schemas/FigureDescription'}
+          description: The figures the framework carries, in the order they are declared.
+
+    FigureDescription:
+      type: object
+      required:
+        [name, expression, unit, is_result_figure, group_by, aggregate, hash,
+         component_tokens]
+      properties:
+        name:
+          type: string
+          description: |
+            Identifies the figure. A client holds its own words for the figure under
+            this name, because this read sends no words.
+        expression:
+          type: string
+          description: |
+            The formula, in the expression language a derived value is written in. It
+            says what the number means. To read a value, read the version's stored
+            figure, as `hash` describes: a write works it out, so no client has to.
+
+            To work the number out again, send this expression to `…/values:query`. Where
+            `group_by` is null, send it with an empty `group_by` and read the one number
+            it answers. Where `group_by` names a key, send it with that key and this
+            figure's `aggregate`; the formula then reduces nothing itself, because a
+            reduction removes the component axis and the query needs that axis to group
+            the values. That query can be refused where the stored figure is not: a
+            figure is declared for a framework, not for one network, and a network may
+            hold nothing the formula names. A network that models transmission as Links
+            holds no `Line`, so the peak line loading figure answers 422 rather than a
+            number.
+        unit:
+          type: string
+          description: |
+            The unit the value is in. A value is never converted, so a client scales it
+            for display: a figure in `p.u.` shows as a percentage.
+        is_result_figure:
+          type: boolean
+          description: |
+            Whether the formula reads what only a successful solve gives. A version that
+            holds no results therefore has no value for one of these.
+        group_by:
+          type: [string, 'null']
+          description: |
+            The key the figure's rows are grouped by, or null for a figure that answers
+            one number. `expression` says how to send each form.
+        aggregate:
+          type: [string, 'null']
+          enum: [sum, null]
+          description: |
+            How the figure reduces each group, to send as the `aggregate` of the query.
+            Null where `group_by` is null, because the formula then reduces its own
+            cells. A grouped figure sums each group: the stored rows, the total of the
+            rows a row cap dropped and the answer over no rows are all written as sums,
+            so this release declares no other reduction.
+        hash:
+          type: string
+          description: |
+            The digest of the figure's definition, as the stored figure carries it: of
+            `expression`, and of `group_by` and `aggregate` where the figure is grouped.
+            `unit` is left out, because it never changes the value.
+
+            A version's metadata answers each figure it holds under the key
+            `figure:<name>`, as the JSON text of an object holding `value`, `held_cells`,
+            `hash` and `rows`, with `other_rows` where a row cap dropped any and
+            `fillable` where a write could not read the figure. `rows` is null for a
+            figure with no `group_by`, and otherwise one object of `key` and `value` for
+            each key value the figure holds; `other_rows` holds the `count` the cap
+            dropped and their `value`. A `value` of null is a figure that was not worked
+            out, whatever `held_cells` says; a `value` with a `held_cells` of 0 is a
+            figure the network holds no values for, which is not a value of 0. A
+            `fillable` of true says a background job still answers that figure, so show
+            "not worked out yet" rather than "could not be worked out".
+
+            Read the stored figure rather than sending the expression, and treat one
+            whose `hash` is not this as absent: it was worked out from a definition this
+            release has moved, and a background job fills it again.
+        component_tokens:
+          type: array
+          items: {type: string}
+          description: |
+            The url token of each component type the formula names, as a network's
+            `component_counts` keys them. A network that holds none of them has no value
+            for this figure, whatever its results, so draw nothing for it rather than
+            reporting that the figure could not be read.
+
     MeasureDescription:
       type: object
       required: [name, arguments, description, unit, dimensions, component_types]
@@ -4006,10 +4186,12 @@ components:
     WorkflowRun:
       type: object
       description: >-
-        A run of a workflow, which a notebook started. A run that the server held before
-        runs recorded their project and their workflow name has neither, and answers
-        `null` for each.
-      required: [id, name, project, status, note, submitted_at, started_at, finished_at]
+        A run of a workflow, which a notebook or `create_workflow_run` started. A run that
+        the server held before runs recorded their project and their workflow name has
+        neither, and answers `null` for each.
+      required:
+        [id, name, project, workflow_version_id, status, note, is_cancel_requested,
+         submitted_at, started_at, finished_at]
       properties:
         id: {type: string}
         name:
@@ -4020,12 +4202,23 @@ components:
           description: >-
             The name of the project that the run named when it started; `_unassigned`
             for the unassigned project. A later rename of the project does not change it.
+        workflow_version_id:
+          type: [string, 'null']
+          description: >-
+            The version of the stored workflow that the run runs. A run keeps it, so an
+            edit during the run leaves the run on the version it started with. Null for a
+            run of a workflow that no project stores.
         status: {$ref: '#/components/schemas/WorkflowRunStatus'}
         note:
           type: [string, 'null']
           description: >-
             Why the run failed before a step could run, what a live run waits for, or
             `cancel requested` while a live run waits to stop.
+        is_cancel_requested:
+          type: boolean
+          description: >-
+            Whether a cancel is waiting for the run to stop. It stays true once the run
+            has stopped.
         submitted_at:
           type: string
           format: date-time
@@ -4038,6 +4231,32 @@ components:
           type: [string, 'null']
           format: date-time
           description: When the run ended, whatever its status. Null until it does.
+
+    WorkflowRunCreate:
+      type: object
+      additionalProperties: false
+      description: >-
+        What a run starts with. A variable the body leaves out takes the workflow's own
+        default.
+      properties:
+        values:
+          type: object
+          default: {}
+          additionalProperties: true
+          description: >-
+            The value of each variable of the workflow, as JSON. A variable of type
+            NetworkRef takes an object of `project`, `name` and an optional `version_id`,
+            which must be the network's current version.
+        solve_params:
+          type: object
+          default: {}
+          additionalProperties:
+            type: object
+            additionalProperties: true
+          description: >-
+            Under a framework's name, the params each solve of a network on that framework
+            takes for an option that the step leaves unchosen. A framework's entry is an
+            object, so a scalar under a framework name is refused.
 
     WorkflowRunStatus:
       type: string
@@ -4062,14 +4281,27 @@ components:
     Workflow:
       type: object
       description: >-
-        A workflow that a run of the project names. The server stores no workflow, so a
-        workflow is the name that its runs give it.
-      required: [name, latest_run]
+        One workflow of the project: one the server stores, one a run names, or both.
+      required: [name, version, latest_run]
       properties:
         name:
           type: string
-          description: The name of the workflow, as the notebook gave it.
-        latest_run: {$ref: '#/components/schemas/WorkflowRun'}
+          description: The name of the workflow.
+        version:
+          oneOf:
+            - $ref: '#/components/schemas/StoredWorkflowVersion'
+            - type: 'null'
+          description: >-
+            The current stored version, and null for a workflow the server stores no
+            version of: a run started from Python names its workflow, and the server
+            stores nothing of it.
+        latest_run:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowRun'
+            - type: 'null'
+          description: >-
+            The newest run of the workflow, and null for a stored workflow that no run has
+            started.
 
     WorkflowPage:
       type: object
@@ -4078,6 +4310,117 @@ components:
         items:
           type: array
           items: {$ref: '#/components/schemas/Workflow'}
+
+    WorkflowCopiedFrom:
+      type: object
+      required: [project, workflow, version_id]
+      properties:
+        project: {type: string}
+        workflow: {type: string}
+        version_id: {type: string}
+
+    StoredWorkflowVersion:
+      type: object
+      description: >-
+        One version of a stored workflow. `code_hash` names the module in the object
+        store, and is the hash a run of the same workflow writes, so a run and a version
+        share one code object.
+      required:
+        [version_id, version_number, title, description, author, code_hash, created_at,
+         parent_version_id, restored_from, copied_from]
+      properties:
+        version_id: {type: string}
+        version_number: {type: integer}
+        title: {type: string}
+        description: {type: string}
+        author:
+          type: [string, 'null']
+          description: >-
+            Who saved the version. Always null until the service has log-in; a field no
+            one can trust would be worse than an empty one.
+        code_hash: {type: string}
+        created_at: {type: string, format: date-time}
+        parent_version_id: {type: [string, 'null']}
+        restored_from:
+          type: [string, 'null']
+          description: The version a restore took this one's code from.
+        copied_from:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowCopiedFrom'
+            - type: 'null'
+
+    StoredWorkflowVersionPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+
+    StoredWorkflow:
+      type: object
+      description: >-
+        A stored workflow read at one version. `code` is the Python module the fluent API
+        generates, and is the source of truth.
+      required: [project, name, version, version_count, code, workflow, unreadable_reason]
+      properties:
+        project: {type: string}
+        name: {type: string}
+        version: {$ref: '#/components/schemas/StoredWorkflowVersion'}
+        version_count: {type: integer}
+        code: {type: string}
+        workflow:
+          oneOf:
+            - $ref: '#/components/schemas/WorkflowForm'
+            - type: 'null'
+          description: >-
+            The stored module read back into the JSON form, or null when it no longer
+            reads back.
+        unreadable_reason:
+          type: [string, 'null']
+          description: Why `workflow` is null, such as a step package this server does not have.
+
+    StoredWorkflowCreate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowUpdate:
+      type: object
+      additionalProperties: false
+      required: [title, workflow]
+      properties:
+        title: {type: string}
+        description: {type: string, default: ''}
+        workflow: {$ref: '#/components/schemas/WorkflowForm'}
+
+    StoredWorkflowRestore:
+      type: object
+      additionalProperties: false
+      properties:
+        title:
+          type: [string, 'null']
+          description: The new version's title. Left out, the restored version's own title.
+
+    StoredWorkflowCopy:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: {type: string}
+        version_id:
+          type: [string, 'null']
+          pattern: '^[^@]'
+          description: >-
+            The version to copy. Left out, the workflow's current version, which the
+            request must then name in `If-Match`. A value starting with `@` is refused:
+            `VersionId` keeps those tokens for its own sentinels, and no stored version
+            holds one, so `@latest` would copy the current version with no `If-Match`.
+        title: {type: [string, 'null']}
 
     WorkflowRunStep:
       type: object
@@ -4420,8 +4763,8 @@ components:
           items: {type: string}
           default: []
           description: >-
-            The measures to read, each one a framework declares. Empty reads
-            every measure the run's framework provides.
+            The measures to read, each one the run's framework declares. Empty
+            reads every measure the run's framework provides.
         group_by:
           type: array
           items: {type: string}
@@ -4514,8 +4857,9 @@ components:
           items: {type: string}
           default: []
           description: >-
-            The measures to read, each one a framework declares. Empty reads
-            every measure any of the runs' frameworks provides.
+            The measures to read, each one at least one run's framework
+            declares. Empty reads every measure any of the runs' frameworks
+            provides.
         group_by:
           type: array
           items: {type: string}
@@ -4544,9 +4888,10 @@ components:
         Runs side by side. Measures match by name and group, and derived values
         by name, ignoring case, from each run's network's current list. A value one run lacks
         is a gap: null in that run's place. A comparison never totals anything
-        itself, and a value per timestep is answered only when every run is on
-        the same time axis. Across different axes a derived value over time is
-        not compared.
+        itself. A measure's value per timestep is answered only when every run
+        is on the same time axis and every run that provides the measure gives
+        it the same dimensions. Across different axes a derived value over time
+        is not compared.
       required: [runs, timesteps, group_by, measures, derived_values]
       properties:
         runs:
@@ -4611,6 +4956,10 @@ components:
           items:
             type: string
             enum: [components, time]
+          description: >-
+            The dimensions of the first run that provides the measure. Where
+            another run's framework gives it other dimensions, each cell holds
+            its total alone.
         absent_from:
           type: array
           items: {type: string}
@@ -4655,7 +5004,8 @@ components:
             - type: 'null'
           description: >-
             Per timestep, when `over_time` was asked, the measure varies over
-            time and the runs share a time axis; otherwise null.
+            time, the runs share a time axis, and every run that provides the
+            measure gives it the same dimensions; otherwise null.
 
     ComparedDerivedValue:
       type: object
@@ -5012,17 +5362,18 @@ paths:
         still holds networks; delete each first with
         `DELETE /projects/{project}/networks/{name}` (`delete_network`).
 
-        With `cascade=true`, deletes every network of the project and then the
-        project. Runs that solved those networks keep their records, and their
-        results answer 409 `results-expired`. A file-backed warehouse deletes the
-        networks one at a time, so a cascade that fails part way can leave some of
-        them deleted; sending it again finishes the job.
+        With `cascade=true`, deletes every network and every stored workflow of the
+        project and then the project. The code objects of the workflows stay, because a run
+        of a stored version names the same object. Runs that solved those networks keep
+        their records, and their results answer 409 `results-expired`. A file-backed
+        warehouse deletes the records one at a time, so a cascade that fails part way can
+        leave some of them deleted; sending it again finishes the job.
       parameters:
         - name: cascade
           in: query
           required: false
           schema: {type: boolean, default: false}
-          description: Delete the project's networks with it.
+          description: Delete the project's networks and stored workflows with it.
       responses:
         '204':
           description: Deleted.
@@ -5033,8 +5384,8 @@ paths:
               schema: {$ref: '#/components/schemas/Error'}
         '409':
           description: >-
-            The project still holds networks and `cascade` is not true
-            (`project-has-networks`).
+            The project still holds networks (`project-has-networks`) or stored workflows
+            (`project-has-workflows`), and `cascade` is not true.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -6237,7 +6588,8 @@ paths:
             The expression language refuses the formula
             (`/problems/invalid-derived-values`, with its message and position), the
             body is not valid (`/problems/validation-failed`), such as a key the
-            components do not hold or `time` on a value that does not vary over time,
+            components do not hold, `time` on a value that does not vary over time,
+            or a filter condition its key's type refuses,
             or the formula or its answer is too large (`/problems/query-too-large`):
             narrow it with a selection, fewer keys or a shorter window.
           content:
@@ -6405,6 +6757,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeries'}
@@ -6595,6 +6955,14 @@ paths:
           description: The series held, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesIndex'}
@@ -6744,6 +7112,14 @@ paths:
           description: The series, at the version the `ETag` names.
           headers:
             ETag: {$ref: '#/components/headers/ETag'}
+            Cache-Control:
+              schema: {type: string, const: 'private, max-age=31536000, immutable'}
+              description: >-
+                Sent only when the request names a concrete `version` and the warehouse
+                never gives a version id twice, so the URL's bytes never change. A
+                PostgreSQL warehouse numbers a network's versions from 1 again once it is
+                deleted and created again under its name, so it sends none; nor does a read
+                with no `version`, or with `@latest`.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/NetworkSeriesItem'}
@@ -8667,6 +9043,51 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
 
+  /frameworks/{framework}/figures:
+    parameters:
+      - $ref: '#/components/parameters/FrameworkName'
+    get:
+      tags: [registry]
+      operationId: get_framework_figures
+      summary: Read the headline figures a network of this framework carries.
+      description: |
+        Each figure a network of this framework carries, with the formula that works it
+        out, the unit its value is in, whether a solve's results are needed to work it
+        out, the key it is grouped by, and how it reduces each group. A figure is one
+        named number the app shows as a headline, such as the emissions of a solved
+        network. Empty for a framework that carries none.
+
+        This read answers what each figure is, never a value. A value comes from the
+        version itself: read `metadata["figure:<name>"]`, as `hash` describes. Send the
+        figure's `expression` to `…/values:query` only to work the number out again, for
+        example over a window the stored figure does not cover.
+      parameters:
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: The framework's figures.
+          headers:
+            ETag:
+              schema: {type: string}
+              description: A digest of the framework's `revision` and the body, quoted.
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/FrameworkFigures'}
+        '304':
+          description: The figures named by If-None-Match are still current.
+          headers:
+            ETag:
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, const: no-cache}
+        '404':
+          description: This deployment has installed no framework of that name (`framework-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
   /projects/{project}/networks/{name}/methods:
     parameters:
       - $ref: '#/components/parameters/ProjectName'
@@ -8798,8 +9219,13 @@ paths:
         `network` beside it one network's. A run is listed under the names its network
         has now: a project or network renamed since the run was submitted lists it under
         the new name and no longer under the old. A run keeps the names it was submitted
-        under in its own body, and a run whose network has since been deleted is still
-        listed, under the names it last had.
+        under in its own body, and a run whose network has since been deleted stays in
+        the unfiltered listing. `network` leaves out each run submitted before the
+        network it names was created, or under that name before a rename moved the
+        network there, and `project` each run submitted under its name before a rename
+        moved the project there: such a run belongs to the name's previous holder. A git
+        warehouse dates a network's creation to the whole second, so there a run
+        submitted earlier in that second is still listed.
       parameters:
         - name: project
           in: query
@@ -8868,7 +9294,7 @@ paths:
         '422':
           description: >-
             The body is not valid, such as fewer than two runs, a run named
-            twice, or a measure no framework declares.
+            twice, or a measure no compared run's framework declares.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9129,7 +9555,7 @@ paths:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
         '422':
-          description: The body is not valid, such as a measure no framework declares.
+          description: The body is not valid, such as a measure the run's framework does not declare.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/Error'}
@@ -9155,6 +9581,11 @@ paths:
         for, such as the old name of a renamed project, lists the runs that name it, and
         is not a 404. A run that names no project is in no list.
       parameters:
+        - name: workflow
+          in: query
+          required: false
+          schema: {type: string, minLength: 1}
+          description: Keep only the runs of this workflow of the project.
         - $ref: '#/components/parameters/PageLimit'
         - $ref: '#/components/parameters/PageOffset'
       responses:
@@ -9175,18 +9606,391 @@ paths:
     get:
       tags: [workflow-runs]
       operationId: list_workflows
-      summary: List the workflows of a project, each with its latest run.
+      summary: List the workflows of a project, stored and run.
       description: |
-        Each workflow that a run of the project names, with its newest run, newest
-        first. A run that names no workflow is in no workflow. As for
-        list_workflow_runs, a name that the server holds no project for lists the
-        workflows of the runs that name it, and is not a 404.
+        Each workflow of the project: the ones the server stores and the ones a run of
+        the project names. A workflow that a run names comes first, newest run first,
+        and the stored workflows that no run names follow by name. A run that names no
+        workflow is in no workflow. As for list_workflow_runs, a name that the server
+        holds no project for lists the workflows of the runs that name it, and is not a
+        404; it stores no workflow, so every item of such a listing has a `latest_run`.
       responses:
         '200':
-          description: The workflows of the project, newest first.
+          description: The workflows of the project.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/WorkflowPage'}
+    post:
+      tags: [workflows]
+      operationId: create_workflow
+      summary: Store a workflow's first version.
+      description: |
+        The document is replayed as calls to the fluent API, which generates the Python
+        module the version names. The server runs no Python the request carries.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCreate'}
+      responses:
+        '201':
+          description: The workflow's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Project not found (`project-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: The project already has a workflow of that name (`workflow-exists`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`),
+            or the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: get_workflow
+      summary: Read a workflow at a version.
+      description: |
+        `code` is the Python module and is the source of truth. `workflow` is that module
+        read back into the JSON form, and is null with `unreadable_reason` set when a step
+        package this server does not have, or has in another version, stops it reading
+        back; `code` answers either way.
+      parameters:
+        - name: version
+          in: query
+          required: false
+          schema: {type: string, pattern: '^$|^[^@]'}
+          description: >-
+            The version to read. Left out or empty, the workflow's current version. A
+            value starting with `@` is refused, as it is on a network read.
+      responses:
+        '200':
+          description: The workflow at that version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or the workflow has no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed version.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+    put:
+      tags: [workflows]
+      operationId: save_workflow
+      summary: Store a new version of a workflow.
+      description: |
+        `If-Match` names the version the editor read, and is required. A write without it
+        could lose another person's edit with no message, and one person edits a workflow
+        at a time.
+
+        A document that names another workflow renames this one. The move takes the whole
+        version history to the new name, the new version sits on top of that history, and
+        the old name then answers 404. `If-Match` still names the version the editor read,
+        under the old name. The move and the new version are one write: a refused save
+        leaves the workflow under its old name at the version you read.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowUpdate'}
+      responses:
+        '200':
+          description: The new version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The document names a workflow the project already stores (`workflow-exists`),
+            so the rename is refused and nothing is written.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow changed since the version the `If-Match` names
+            (`precondition-failed`). The `detail` ends with the remedy: reload, and make
+            the edit again.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            The document is not a workflow the fluent API accepts (`invalid-workflow`), or
+            the body is malformed (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    get:
+      tags: [workflows]
+      operationId: list_workflow_versions
+      summary: List every version of a workflow.
+      description: |
+        Oldest first. A workflow's history is one straight line, so the last version is
+        the current one, and every version is kept whatever the storage keeps for a
+        network.
+      responses:
+        '200':
+          description: Every version, oldest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflowVersionPage'}
+        '404':
+          description: Workflow not found (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: The workflow name is not a name (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/versions/{version_id}:restore:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+      - name: version_id
+        in: path
+        required: true
+        schema: {type: string, minLength: 1, pattern: '^[^@]'}
+        description: >-
+          The version whose code the new version takes. A value starting with `@` is
+          refused: `VersionId` keeps those tokens for its own sentinels, and no stored
+          version holds one.
+    post:
+      tags: [workflows]
+      operationId: restore_workflow_version
+      summary: Restore a version of a workflow.
+      description: |
+        Stores the code of the named version as a new version on top of the current one,
+        so the history keeps every version. Restoring the current version writes nothing.
+      parameters:
+        - $ref: '#/components/parameters/RequiredIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowRestore'}
+      responses:
+        '200':
+          description: The restored version, or the current version when it is the one named.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: The workflow changed since the `If-Match` (`precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: The write carries no `If-Match` (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}/runs:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflow-runs]
+      operationId: create_workflow_run
+      summary: Start a run of the workflow's current version.
+      description: |
+        Starts a run of the workflow's current version, and answers at once. The run is
+        polled at `GET /workflow-runs/{id}`, its steps at `GET /workflow-runs/{id}/steps`
+        and its nodes at `GET /workflow-runs/{id}/nodes`.
+
+        `values` holds the value of each variable, and a variable the body leaves out
+        takes the workflow's own default. A variable of type NetworkRef takes the
+        network's current version: one with no `version_id` is pinned to it, and one that
+        names another version is refused, so a modeller runs the version they saw.
+
+        `If-Match` names the workflow version the modeller saw. The run is of the current
+        version either way, so the header is a guard: a start whose workflow has a newer
+        version is refused with 412 and starts nothing.
+
+        `Idempotency-Key` makes a retried start answer the first run rather than start a
+        second one. A key used for another body is refused with 409.
+
+        One workflow has one run in progress. A second start while a run is queued or
+        running is refused with 409, and the problem names the live run.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/WorkflowRunCreate'}
+      responses:
+        '202':
+          description: The run, queued.
+          headers:
+            Location:
+              schema: {type: string}
+              description: The path of the run, for polling.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkflowRun'}
+        '404':
+          description: |
+            Project not found (`project-not-found`), or the project holds no workflow of
+            that name (`workflow-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The workflow has a run in progress (`workflow-run-in-progress`), whose
+            `run_id` names it; or the `Idempotency-Key` was used for another body
+            (`idempotency-conflict`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: >-
+            The workflow has a newer version than the one `If-Match` names
+            (`precondition-failed`). Nothing started.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: |
+            One or more values are refused (`invalid-workflow-values`), with one `errors`
+            entry at `body.values.<name>` for each; the workflow calls a step this server
+            does not install (`step-not-available`); or the body is malformed
+            (`validation-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+
+  /projects/{project}/workflows/{name}:copy:
+    parameters:
+      - $ref: '#/components/parameters/ProjectName'
+      - $ref: '#/components/parameters/WorkflowName'
+    post:
+      tags: [workflows]
+      operationId: copy_workflow
+      summary: Copy a workflow under a new name.
+      description: |
+        Stores a version of the workflow as the first version of a new one. The copy's
+        code holds its own name, so its hash differs from the source's, and its first
+        version records what it was copied from.
+
+        `If-Match` names the version the editor read, and must be the version the copy
+        takes. A copy that names no `version_id` takes the current version, so it carries
+        the header: without it the copy could take a version another person saved after the
+        editor read the workflow. A copy that names a `version_id` needs no header.
+      parameters:
+        - $ref: '#/components/parameters/WorkflowCopyIfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StoredWorkflowCopy'}
+      responses:
+        '201':
+          description: The copy's first version.
+          headers:
+            ETag: {$ref: '#/components/headers/ETag'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/StoredWorkflow'}
+        '404':
+          description: |
+            Workflow not found (`workflow-not-found`), or no such version
+            (`version-not-found`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '409':
+          description: |
+            The project already has a workflow of the new name (`workflow-exists`), or the
+            stored code of the version to copy no longer reads back
+            (`workflow-unreadable`). A copy writes that code with its own name in it, so it
+            has to read it first; a read of the same version still answers the code.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '412':
+          description: |
+            The workflow is not at the version the `If-Match` names
+            (`precondition-failed`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '422':
+          description: A malformed body, or a name the grammar refuses.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
+        '428':
+          description: |
+            The copy names no `version_id` and carries no `If-Match`
+            (`precondition-required`).
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/Error'}
 
   /projects/{project}/workflows/{name}/saved-versions:
     parameters:

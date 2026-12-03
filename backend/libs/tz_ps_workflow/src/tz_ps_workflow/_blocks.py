@@ -26,7 +26,7 @@ class StepBlock(ABC):
     ) -> Self:
         """A step that names no input reads the output of the step before it."""
         call = build_step_call(
-            self._find_previous_output(), step_id, function, StepArguments(args, kwargs)
+            self.find_input_for_the_next_step(), step_id, function, StepArguments(args, kwargs)
         )
         self._add_built_step(call)
         return self
@@ -42,7 +42,9 @@ class StepBlock(ABC):
     ) -> Self:
         branches = Branches(then._list_steps(), otherwise._list_steps())
         self._add_built_step(
-            build_condition_step(condition_id, condition, self._find_previous_output(), branches)
+            build_condition_step(
+                condition_id, condition, self.find_input_for_the_next_step(), branches
+            )
         )
         return self
 
@@ -57,11 +59,20 @@ class StepBlock(ABC):
     ) -> Self:
         """The loop's first pass reads the output of the step before the loop."""
         limit = LoopLimit(max_passes, on_limit)
-        step = build_loop_step(loop_id, self._find_previous_output(), body._list_items(), limit)
+        step = build_loop_step(
+            loop_id, self.find_input_for_the_next_step(), body._list_items(), limit
+        )
         self._add_built_step(step)
         return self
 
-    def _find_previous_output(self) -> Reference | None:
+    def find_input_for_the_next_step(self) -> Reference | None:
+        """What a step added now reads when it names no input: the output of the step before
+        it, or what this kind of block gives its first step.
+
+        Public because a caller that rebuilds a stored workflow has to pass this itself. A
+        step whose later arguments must go by position cannot leave its first parameter
+        unbound, so ``add_step`` does not add this for it.
+        """
         steps = self._list_steps()
         return Output(steps[-1].step_id) if steps else self._first_input
 

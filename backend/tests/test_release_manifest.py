@@ -10,6 +10,7 @@ from types import ModuleType
 from typing import Any
 
 import pytest
+from tz_ps_testing.paths import REPOSITORY
 
 _BACKEND = Path(__file__).parents[1]
 
@@ -233,13 +234,46 @@ def test_staging_stamps_the_version_beside_every_package(tmp_path: Path) -> None
     assert not list(destination.rglob("__pycache__"))
 
 
-def test_the_manifest_declares_the_licence_and_both_of_its_files() -> None:
+def test_the_manifest_declares_the_licence_and_its_files() -> None:
     # Act
     project = _committed()["project"]
 
     # Assert
-    assert project["license"] == "Apache-2.0"
-    assert project["license-files"] == ["LICENSE", "NOTICE"]
+    assert project["license"] == "Apache-2.0 AND MIT"
+    assert project["license-files"] == ["LICENSE", "NOTICE", "LICENSES/MIT.txt"]
+
+
+def test_the_image_build_copies_every_licence_file() -> None:
+    # No CI job builds the Dockerfile, so a licence file it does not copy fails only there.
+    dockerfile = (REPOSITORY / "Dockerfile").read_text(encoding="utf-8")
+    wheel_stage = dockerfile.partition(" AS wheel\n")[2].partition("\nFROM ")[0]
+
+    # Act
+    copied = {
+        source
+        for line in wheel_stage.splitlines()
+        if line.startswith("COPY ") and "--from" not in line
+        for source in line.split()[1:-1]
+    }
+
+    # Assert
+    assert set(gen.LICENCE_FILES) <= copied
+
+
+def test_staging_ships_the_pypsa_and_calliope_credits(tmp_path: Path) -> None:
+    # Arrange
+    destination = tmp_path / "release"
+
+    # Act
+    gen.main(["--stage", str(destination), "--version", "1.2.3"])
+
+    # Assert
+    mit = (destination / "LICENSES" / "MIT.txt").read_text(encoding="utf-8")
+    assert "Copyright (c) 2015-2026 PyPSA contributors" in mit
+    assert "The above copyright notice and this permission notice shall be included" in mit
+    notice = (destination / "NOTICE").read_text(encoding="utf-8")
+    assert "PyPSA v1.4.0" in notice
+    assert "Copyright since 2013 Calliope contributors listed in AUTHORS" in notice
 
 
 def test_the_manifest_requires_a_hatchling_that_writes_the_licence_expression() -> None:
@@ -318,7 +352,7 @@ def test_staging_refuses_a_destination_that_is_not_empty(tmp_path: Path) -> None
 def test_the_drift_check_runs_in_ci() -> None:
     import yaml
 
-    workflow = _BACKEND.parent / ".github" / "workflows" / "backend.yml"
+    workflow = REPOSITORY / ".github" / "workflows" / "backend-drift.yml"
     jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
     running = {
         name: [
@@ -330,14 +364,9 @@ def test_the_drift_check_runs_in_ci() -> None:
     }
     holders = [name for name, steps in running.items() if steps]
 
-    assert holders, "no step in backend.yml runs release-manifest-check"
+    assert holders, "no step in backend-drift.yml runs release-manifest-check"
     for name in holders:
         job = jobs[name]
-        assert "if" not in job, f"{name} runs the check but is conditionally disabled"
-        assert all("if" not in jobs[needed] for needed in _needs(job))
+        assert job["if"] == "inputs.pypsa", f"{name} runs the check but is conditionally disabled"
+        assert "needs" not in job
         assert all("if" not in step for step in running[name])
-
-
-def _needs(job: dict[str, Any]) -> list[str]:
-    needs = job.get("needs", [])
-    return [needs] if isinstance(needs, str) else list(needs)

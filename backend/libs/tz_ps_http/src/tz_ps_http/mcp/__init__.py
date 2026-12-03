@@ -1,3 +1,4 @@
+from tz_ps_http.cross_site import is_loopback_host
 from tz_ps_http.mcp.app import MCP_PATH, McpApp, McpEncodingMiddleware, build_mcp_app
 from tz_ps_http.mcp.config import (
     IMPORT_FOLDER_NAME,
@@ -5,7 +6,6 @@ from tz_ps_http.mcp.config import (
     MCP_OWN_PORT,
     ImportFolderOverlapsStagingError,
     McpConfig,
-    is_loopback_host,
     is_mcp_on_its_own_port,
     is_mcp_served,
     log_unserved_mcp,

@@ -10,7 +10,9 @@ from dataclasses import dataclass, replace
 from typing import Protocol
 
 import numpy as np
+from tz_ps_models import DivisionByZeroError, Framework, Measure
 from tz_ps_models.expressions import (
+    AttributeFacts,
     AttributeKind,
     Cells,
     ExpressionLookup,
@@ -21,9 +23,21 @@ from tz_ps_models.expressions import (
     Weighting,
 )
 
+from tz_ps_expressions import _functions
+from tz_ps_expressions._built_ins import (
+    CAPACITY_FACTOR,
+    OPTIMAL_CAPACITY,
+    REVENUE,
+    SUPPLY,
+    Formula,
+    build_expansions,
+    find_formula,
+    locate_in_call,
+)
 from tz_ps_expressions._checks import (
     build_derived_shape,
     calculate_hours,
+    is_declared,
     is_one_name,
 )
 from tz_ps_expressions._dimensions import COMPONENTS, TIME
@@ -42,33 +56,18 @@ from tz_ps_expressions._tree import (
     Operation,
     Operator,
 )
-from tz_ps_expressions.errors import DivisionByZeroError
-from tz_ps_expressions.measures import CURRENCY, Measure, find_measure
 
-_SOLVED_SUFFIX = "_opt"
+SOLVED_SUFFIX = "_opt"
 
-_SUPPLY = "supply"
-_REVENUE = "revenue"
-_OPTIMAL_CAPACITY = "optimal_capacity"
-
-_GENERATOR = "Generator"
-_CURTAILED_TYPES = (_GENERATOR, "Link", "Store")
-_PER_UNIT_LIMIT = "p_max_pu"
-_SOLVED_CAPACITY = "p_nom_opt"
-_DISPATCH = "p"
-_OBJECTIVE_WEIGHTING = "objective"
-_PRICE = ("Bus", "marginal_price")
-"""PyPSA averages a bus's price and money over time by the objective weighting, and every
+OBJECTIVE_WEIGHTING = "objective"
+PRICE = ("Bus", "marginal_price")
+"""A bus's price, like money, is averaged over time by the objective weighting, and every
 other value by the weighting that counts energy."""
 _OPEX = "opex"
 _ONCE_COSTS = (("start_up", "start_up_cost"), ("shut_down", "shut_down_cost"))
-"""Each event and its cost. PyPSA charges a start-up or a shut-down once, however many hours
-its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and PyPSA's
-mean of ``opex`` divides it by the number of snapshots."""
-_CURTAILMENT_ATTRIBUTES = (_PER_UNIT_LIMIT, _SOLVED_CAPACITY, _DISPATCH)
-"""``curtailment`` is a PyPSA built-in: with no selection it reads every component of each
-of ``_CURTAILED_TYPES`` that declares all of these attributes, and a selection of a type
-that lacks one is a gap."""
+"""Each event and its cost. A start-up or a shut-down is charged once, however many hours
+its snapshot stands for, so the solve stores that part of ``opex`` unweighted, and a mean
+of ``opex`` divides it by the number of snapshots."""
 
 
 @dataclass(frozen=True)
@@ -78,11 +77,18 @@ class _Taken:
 
     cells: HeldGrid
     components: tuple[str, ...] | None
+    component_types: tuple[str, ...]
     has_time: bool
 
 
 class ValueSource(ExpressionLookup, Protocol):
     """What the calculation reads of one solved version."""
+
+    @property
+    def framework(self) -> Framework:
+        """The framework the version names, which declares the measures and built-ins its
+        expressions may call."""
+        ...
 
     @property
     def objective(self) -> float | None:
@@ -124,20 +130,63 @@ class ValueSource(ExpressionLookup, Protocol):
         ...
 
 
-def calculate_derived_value(expression: Expression, source: ValueSource, framework: str) -> Cells:
+def calculate_derived_value(
+    expression: Expression,
+    source: ValueSource,
+    framework: Framework,
+    *,
+    allows_empty_alignment: bool = False,
+) -> Cells:
     """Raises ``ConstraintCheckError`` where ``build_derived_shape`` refuses the expression
     on ``source``, so the cells always take the shape the check gives, and
     ``DivisionByZeroError`` where a held cell is divided by zero, unless it is in a cell
     that ``where`` leaves out."""
+    build_derived_shape(
+        expression, source, framework, allows_empty_alignment=allows_empty_alignment
+    )
+    return _Calculation(source, framework).build(expression)
+
+
+def find_attribute_facts(reference: Quantity, source: ValueSource) -> AttributeFacts | None:
+    """What the source knows of the attribute a quantity names, through the component its
+    ``step`` names where it has one."""
+    if reference.step is None:
+        return source.find_attribute(reference.component_type, reference.attribute)
+    stepped = source.find_attribute(reference.component_type, reference.step)
+    if stepped is None or stepped.references is None:
+        return None
+    return source.find_attribute(stepped.references, reference.attribute)
+
+
+@dataclass(frozen=True)
+class FigureAnswer:
+    cells: Cells
+    held_cells: int
+    """The held cells of the grid the outermost reduction consumed, or of ``cells`` where
+    the expression reduces nothing. A reduction marks its answer held whatever it reduced,
+    so counting ``cells`` alone cannot tell an empty sum from a true zero."""
+
+
+def calculate_figure(
+    expression: Expression, source: ValueSource, framework: Framework
+) -> FigureAnswer:
+    """As ``calculate_derived_value``, and the held cells beside the answer, in one pass."""
     build_derived_shape(expression, source, framework)
-    return _Calculation(source).build(expression)
+    calculation = _Calculation(source, framework)
+    cells = calculation.build(expression)
+    reduced = calculation.reduced_held_cells
+    return FigureAnswer(cells, int(cells.is_held.sum()) if reduced is None else reduced)
 
 
 class _Calculation:
-    def __init__(self, source: ValueSource) -> None:
+    def __init__(self, source: ValueSource, framework: Framework) -> None:
         self._source = source
+        self._framework = framework
         self._taken: _Taken | None = None
         self._is_in_mean = False
+        self.reduced_held_cells: int | None = None
+        """The held cells the last reduction consumed. Reductions finish inside out, so
+        after the whole expression this holds the outermost one's."""
 
     @contextmanager
     def _set_taken(self, taken: _Taken | None) -> Iterator[None]:
@@ -229,20 +278,25 @@ class _Calculation:
             return bool(cells.any())
         holder = next((operand for operand in operands if operand.components is not None), None)
         has_time = any(operand.has_time for operand in operands)
-        components = holder.components if holder is not None else None
-        return bool((cells & _build_projection(self._taken, components, has_time)).any())
+        if holder is None:
+            projection = _build_projection(self._taken, None, (), has_time)
+        else:
+            projection = _build_projection(
+                self._taken, holder.components, holder.component_types, has_time
+            )
+        return bool((cells & projection).any())
 
     def _build_call(self, node: Call) -> Cells:
         match node.function:
             case "total_timestep_weight":
                 total = float(self._build_energy_weighting().sum())
                 return _build_scalar(total, is_held=True)
-            case "objective":
+            case _functions.OBJECTIVE:
                 objective = self._source.objective
                 return _build_scalar(objective or 0.0, is_held=objective is not None)
             case "where":
                 return self._build_where(node.arguments)
-        if node.function in list_functions("results"):
+        if is_declared(self._framework, node.function):
             return self._build_measure(node)
         taken = self._taken
         if taken is not None and node.function in list_functions("collapsing"):
@@ -294,15 +348,18 @@ class _Calculation:
 
     def _build_narrowed(self, condition: Cells, chosen: HeldGrid) -> _Taken:
         if self._taken is None:
-            return _Taken(chosen, condition.components, condition.has_time)
-        components = (
-            condition.components if condition.components is not None else self._taken.components
-        )
+            return _Taken(
+                chosen, condition.components, condition.component_types, condition.has_time
+            )
+        named = condition if condition.components is not None else self._taken
         has_time = condition.has_time or self._taken.has_time
-        enclosing = _build_projection(self._taken, components, has_time)
-        return _Taken(chosen & enclosing, components, has_time)
+        enclosing = _build_projection(
+            self._taken, named.components, named.component_types, has_time
+        )
+        return _Taken(chosen & enclosing, named.components, named.component_types, has_time)
 
     def _build_collapsed(self, function: str, cells: Cells, over: str | None) -> Cells:
+        self.reduced_held_cells = int(cells.is_held.sum())
         axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
         keeps_time = cells.has_time and 1 not in axes
         ones = np.ones(cells.values.shape[1])
@@ -358,13 +415,13 @@ class _Calculation:
             assert facts is not None and facts.references is not None
             targets = list(source.read_references(owner, node.step, names))
             owner = facts.references
-        attribute = _find_solved_attribute(source, owner, node.attribute)
+        attribute = find_solved_attribute(source, owner, node.attribute)
         facts = source.find_attribute(owner, attribute)
         assert facts is not None
         values, is_held = source.read_values(owner, attribute, targets, facts.is_over_time)
         weighting = (
-            _OBJECTIVE_WEIGHTING
-            if (owner, attribute) == _PRICE
+            OBJECTIVE_WEIGHTING
+            if (owner, attribute) == PRICE
             else self._source.energy_weighting_name
         )
         cells = Cells(
@@ -381,61 +438,54 @@ class _Calculation:
     def _build_measure(self, node: Call) -> Cells:
         selection = node.arguments[0] if node.arguments else None
         assert selection is None or isinstance(selection, Selection)
-        measure = find_measure(node.function)
-        if measure is not None:
-            cells = self._read_measure(measure.name, selection)
-        else:
-            cells = self._build_built_in(node.function, selection, node)
+        measure = self._framework.find_measure(node.function)
+        if measure is None:
+            formula = find_formula(self._framework, node.function)
+            assert formula is not None, "the check passes no undeclared call"
+            return self._build_built_in(formula, selection, node)
+        cells = self._read_measure(measure.name, selection)
         if selection is not None and is_one_name(selection.filters):
             return _build_one_name(cells)
         return cells
 
-    def _build_built_in(self, function: str, selection: Selection | None, call: Call) -> Cells:
-        match function:
-            case "capacity_factor":
-                weight = float(self._build_energy_weighting().sum())
-                capacity = self._read_measure(_OPTIMAL_CAPACITY, selection)
-                return _build_ratio(self._read_energy(_SUPPLY, selection), capacity, weight)
-            case "market_value":
-                revenue = self._read_energy(_REVENUE, selection)
-                return _build_ratio(revenue, self._read_energy(_SUPPLY, selection), 1.0)
-        if selection is not None:
-            return self._build_curtailment(selection)
-        types = [
-            component_type
-            for component_type in _CURTAILED_TYPES
-            if self._holds_curtailment_attributes(component_type)
-        ] or [_GENERATOR]
-        parts = [
-            self._build_curtailment(Selection(kind, (), call.position, end=call.end))
-            for kind in types
-        ]
-        return self._build_energy(
-            Cells(
-                np.vstack([part.values for part in parts]),
-                np.vstack([part.is_held for part in parts]),
-                tuple(name for part in parts for name in part.components or ()),
-                tuple(kind for part in parts for kind in part.component_types),
-                has_time=True,
-            )
-        )
+    def _build_built_in(self, formula: Formula, selection: Selection | None, call: Call) -> Cells:
+        cells = self._build_built_in_rows(formula, selection, call)
+        if selection is not None and is_one_name(selection.filters):
+            return _build_one_name(cells)
+        return cells
+
+    def _build_built_in_rows(
+        self, formula: Formula, selection: Selection | None, call: Call
+    ) -> Cells:
+        if formula.is_generic:
+            return self._build_generic(formula.name, selection)
+        with locate_in_call(call):
+            parts = [self.build(expansion) for expansion in build_expansions(formula, selection)]
+        cells = parts[0] if len(parts) == 1 else _build_stacked(parts)
+        if not formula.is_energy or not cells.has_time:
+            return cells
+        weighting = self._build_energy_weighting()
+        energy = cells.values * weighting[np.newaxis, :]
+        return self._build_energy(_build_with_values(cells, energy, cells.is_held))
+
+    def _build_generic(self, name: str, selection: Selection | None) -> Cells:
+        if name == CAPACITY_FACTOR:
+            weight = float(self._build_energy_weighting().sum())
+            capacity = self._read_measure(OPTIMAL_CAPACITY, selection)
+            return _build_ratio(self._read_energy(SUPPLY, selection), capacity, weight)
+        revenue = self._read_energy(REVENUE, selection)
+        return _build_ratio(revenue, self._read_energy(SUPPLY, selection), 1.0)
 
     def _build_energy_weighting(self) -> FloatGrid:
         return self._source.build_snapshot_weighting(self._source.energy_weighting_name)
 
-    def _holds_curtailment_attributes(self, component_type: str) -> bool:
-        return all(
-            self._source.find_attribute(component_type, attribute) is not None
-            for attribute in _CURTAILMENT_ATTRIBUTES
-        )
-
     def _read_measure(self, name: str, selection: Selection | None) -> Cells:
-        measure = find_measure(name)
+        measure = self._framework.find_measure(name)
         assert measure is not None
         cells = self._source.read_measure(measure, selection)
         if not cells.has_time:
             return cells
-        energy = self._build_energy(cells, is_money=measure.unit == CURRENCY)
+        energy = self._build_energy(cells, is_money=measure.is_money)
         if name != _OPEX or not self._is_in_mean:
             return energy
         return replace(energy, once=self._read_once_costs(cells))
@@ -443,7 +493,7 @@ class _Calculation:
     def _build_energy(self, cells: Cells, *, is_money: bool = False) -> Cells:
         """A measure over time is stored already multiplied by its snapshot weighting, so
         it is an energy, or money, in each timestep."""
-        name = _OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
+        name = OBJECTIVE_WEIGHTING if is_money else self._source.energy_weighting_name
         return replace(cells, hours=1, weighting=self._build_weighting(name))
 
     def _read_once_costs(self, cells: Cells) -> FloatGrid | None:
@@ -476,55 +526,24 @@ class _Calculation:
         is_held = cells.is_held.any(axis=1, keepdims=True)
         return _build_with_values(summed, summed.values, is_held)
 
-    def _build_curtailment(self, selection: Selection) -> Cells:
-        def build_quantity(attribute: str) -> Cells:
-            return self._build_quantity(
-                Quantity(
-                    selection.component_type,
-                    selection.filters,
-                    attribute,
-                    selection.position,
-                    selection.position,
-                    selection.position,
-                    end=selection.end,
-                )
-            )
 
-        names = tuple(self._source.list_matches(selection))
-        energy = self._build_energy_weighting()
-        if not self._holds_curtailment_attributes(selection.component_type):
-            width = len(energy)
-            return self._build_energy(
-                Cells(
-                    np.zeros((len(names), width)),
-                    np.zeros((len(names), width), dtype=np.bool_),
-                    names,
-                    (selection.component_type,) * len(names),
-                    has_time=True,
-                )
-            )
-        available = build_quantity(_PER_UNIT_LIMIT)
-        capacity = build_quantity(_SOLVED_CAPACITY)
-        dispatch = build_quantity(_DISPATCH)
-        values = (available.values * capacity.values - dispatch.values) * energy[np.newaxis, :]
-        is_held = available.is_held & capacity.is_held & dispatch.is_held
-        return self._build_energy(_build_with_values(dispatch, values, is_held))
-
-
-def _find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
+def find_solved_attribute(source: ValueSource, component_type: str, attribute: str) -> str:
     """A variable's solved value is the result named ``<variable>_opt`` where the type
     declares one, as a capacity's is, and the variable itself otherwise."""
     facts = source.find_attribute(component_type, attribute)
     if facts is None or facts.kind is not AttributeKind.VARIABLE:
         return attribute
-    solved = source.find_attribute(component_type, attribute + _SOLVED_SUFFIX)
+    solved = source.find_attribute(component_type, attribute + SOLVED_SUFFIX)
     if solved is None or solved.kind is not AttributeKind.RESULT:
         return attribute
-    return attribute + _SOLVED_SUFFIX
+    return attribute + SOLVED_SUFFIX
 
 
 def _build_projection(
-    taken: _Taken, components: tuple[str, ...] | None, has_time: bool
+    taken: _Taken,
+    components: tuple[str, ...] | None,
+    component_types: tuple[str, ...],
+    has_time: bool,
 ) -> HeldGrid:
     """``taken`` as a grid that broadcasts over cells of these dimensions. A cell feeding
     several taken cells is taken where any of them is, and a component ``taken`` does not
@@ -536,42 +555,66 @@ def _build_projection(
         return cells
     if components is None:
         return cells.any(axis=0, keepdims=True)
-    rows = {name: row for row, name in enumerate(taken.components)}
+    taken_keys, keys = _list_row_keys(
+        (taken.components, taken.component_types), (components, component_types)
+    )
+    rows = {key: row for row, key in enumerate(taken_keys)}
     padded = np.vstack([cells, np.zeros((1, cells.shape[1]), dtype=np.bool_)])
-    return padded[[rows.get(name, len(cells)) for name in components]]
+    return padded[[rows.get(key, len(cells)) for key in keys]]
 
 
 def _build_widened(taken: _Taken, over: str | None) -> _Taken:
     """A collapse's argument is taken in every cell that it collapses into a taken cell."""
     axes = {COMPONENTS: (0,), TIME: (1,)}.get(over or "", (0, 1))
     components = None if 0 in axes else taken.components
+    component_types = () if 0 in axes else taken.component_types
     has_time = taken.has_time and 1 not in axes
-    return _Taken(_build_projection(taken, components, has_time), components, has_time)
+    projection = _build_projection(taken, components, component_types, has_time)
+    return _Taken(projection, components, component_types, has_time)
 
 
 def _build_aligned(left: Cells, right: Cells) -> tuple[Cells, Cells]:
     """Both kept to the components both hold, in the left side's order."""
     if left.components is None or right.components is None:
         return left, right
-    rows = {name: row for row, name in enumerate(right.components)}
-    kept = [row for row, name in enumerate(left.components) if name in rows]
-    return _build_rows(left, kept), _build_rows(right, [rows[left.components[row]] for row in kept])
+    left_keys, right_keys = _list_row_keys(
+        (left.components, left.component_types), (right.components, right.component_types)
+    )
+    rows = {key: row for row, key in enumerate(right_keys)}
+    kept = [row for row, key in enumerate(left_keys) if key in rows]
+    return _build_rows(left, kept), _build_rows(right, [rows[left_keys[row]] for row in kept])
 
 
 def _build_all_aligned(*operands: Cells) -> list[Cells]:
     """Each kept to the components every one holds, in the first one's order."""
-    named = [operand.components for operand in operands if operand.components is not None]
+    named = [operand for operand in operands if operand.components is not None]
     if not named:
         return list(operands)
-    shared = set(named[0]).intersection(*named[1:])
-    order = [name for name in named[0] if name in shared]
+    keys = _list_row_keys(*((operand.components, operand.component_types) for operand in named))
+    shared = set(keys[0]).intersection(*keys[1:])
+    order = [key for key in keys[0] if key in shared]
+    rows = iter(keys)
     aligned = []
     for operand in operands:
         if operand.components is not None:
-            rows = {name: row for row, name in enumerate(operand.components)}
-            operand = _build_rows(operand, [rows[name] for name in order])
+            index = {key: row for row, key in enumerate(next(rows))}
+            operand = _build_rows(operand, [index[key] for key in order])
         aligned.append(operand)
     return aligned
+
+
+def _list_row_keys(
+    *named: tuple[tuple[str, ...] | None, tuple[str, ...]],
+) -> list[list[tuple[str, str]]]:
+    """Each row's type and name where one of them holds rows of several types, as a
+    built-in over several types does, so a generator and a link of one name stay apart.
+    The name alone otherwise, as the check pairs them, so ``Generator.p_nom_opt -
+    Link.p_nom_opt`` pairs the generator and the link of one name."""
+    is_typed = all(types for _, types in named) and any(len(set(types)) > 1 for _, types in named)
+    return [
+        list(zip(types if is_typed else ("",) * len(names or ()), names or (), strict=True))
+        for names, types in named
+    ]
 
 
 def _build_rows(cells: Cells, rows: list[int]) -> Cells:
@@ -585,6 +628,21 @@ def _build_rows(cells: Cells, rows: list[int]) -> Cells:
         component_types=(
             tuple(cells.component_types[row] for row in rows) if cells.component_types else ()
         ),
+    )
+
+
+def _build_stacked(parts: list[Cells]) -> Cells:
+    """One built-in's rows of each type in turn, which share their dimensions."""
+    first = parts[0]
+    return replace(
+        first,
+        values=np.vstack([part.values for part in parts]),
+        is_held=np.vstack([part.is_held for part in parts]),
+        components=tuple(name for part in parts for name in part.components or ()),
+        component_types=tuple(kind for part in parts for kind in part.component_types),
+        once=None
+        if all(part.once is None for part in parts)
+        else np.vstack([_find_once(part) for part in parts]),
     )
 
 
@@ -605,9 +663,9 @@ def _build_one_name(cells: Cells) -> Cells:
 
 
 def _build_combined_weighting(left: Weighting | None, right: Weighting | None) -> Weighting | None:
-    """A value that reads a bus's price keeps the price's weighting, as PyPSA's revenue
-    does."""
-    if left is None or (right is not None and right.name == _OBJECTIVE_WEIGHTING):
+    """A value that reads a bus's price keeps the price's weighting, as a measure of
+    revenue does."""
+    if left is None or (right is not None and right.name == OBJECTIVE_WEIGHTING):
         return right
     return left
 

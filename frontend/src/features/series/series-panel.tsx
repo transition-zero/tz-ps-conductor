@@ -43,7 +43,11 @@ import { axisStep } from "@/features/networks/time-axis/timesteps";
 import { useNetworkFileDrop } from "@/features/networks/use-network-file-drop";
 import { track } from "@/features/product-tips/track";
 import { shortId } from "@/features/runs/utils";
-import { cellText, reverts as revertsStep } from "@/features/series/cell-edits";
+import {
+	cellRefusal,
+	cellText,
+	reverts as revertsStep,
+} from "@/features/series/cell-edits";
 import { CopySeriesDialog } from "@/features/series/copy-series-dialog";
 import { LoadSeriesDialog } from "@/features/series/load-series-dialog";
 import { removeSeriesFromDraft } from "@/features/series/remove-series";
@@ -382,8 +386,8 @@ export function SeriesPanel({
 					<div className="flex flex-col items-start gap-2 px-4 py-3.5 text-sm">
 						<p className="text-foreground-secondary">
 							{axisChanged
-								? t`Your draft holds this series on another time axis. Re-apply the draft to see it.`
-								: t`Your draft holds this series on another version. Re-apply the draft to see it.`}
+								? t`Your draft holds this series on another time axis. Move your changes to the latest version to see it.`
+								: t`Your draft holds this series on another version. Move your changes to the latest version to see it.`}
 						</p>
 						<Button
 							variant="outline"
@@ -392,7 +396,7 @@ export function SeriesPanel({
 								useReapplyDraft.getState().open({ project, name: network })
 							}
 						>
-							{t`Re-apply…`}
+							{t`Move changes…`}
 						</Button>
 					</div>
 				) : (
@@ -777,7 +781,23 @@ export function SeriesPanelValues({
 	const [setting, setSetting] = useState<{
 		ids: string[];
 		fill: (ids: readonly string[], text: string) => void;
+		// The attribute it opened on, as the steps it writes are.
+		attribute: string;
 	}>();
+	const setCells = useMemo(
+		() =>
+			setting === undefined
+				? undefined
+				: {
+						cells: setting.ids.length,
+						column: {
+							kind: "number" as const,
+							label: setting.attribute,
+							check: cellRefusal,
+						},
+					},
+		[setting],
+	);
 	const editable = writes !== undefined;
 	// Each write compares with the rows of the version and axis it is bound to, which an
 	// editor or a dialog keeps from its opening.
@@ -891,11 +911,16 @@ export function SeriesPanelValues({
 				disabled: steps === 0,
 				onSelect: () =>
 					range &&
-					setSetting({ ids: editing.steps(range), fill: editing.fill }),
+					setSetting({
+						ids: editing.steps(range),
+						fill: editing.fill,
+						attribute: field.name,
+					}),
 			};
 			return [
 				[
 					own.copy,
+					own.copyWithHeaders,
 					own.paste && {
 						...own.paste,
 						disabled: own.paste.disabled || steps === 0,
@@ -988,7 +1013,7 @@ export function SeriesPanelValues({
 			</SeriesValueEditingContext>
 			{editing && (
 				<SetCellsDialog
-					cells={setting?.ids.length}
+					target={setCells}
 					onClose={() => setSetting(undefined)}
 					onSet={(text) => {
 						if (setting !== undefined) setting.fill(setting.ids, text);

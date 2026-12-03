@@ -13,7 +13,7 @@ it. `network.py` (composer) is `backend/src/tz_ps_composer/network.py`, and `net
 (models) is `backend/libs/tz_ps_models/src/tz_ps_models/network.py`. "Probe" means a script
 run against the app on that base.
 
-**Not part of the base:** James E's stack #441 → #468 → #470 → #471 → #472 (and #469, #473
+**Not part of the base:** `@jed72`'s stack #441 → #468 → #470 → #471 → #472 (and #469, #473
 on it). It is parallel open work. Each decision and sub-issue says where it would use that
 stack and how it must line up with it. Nothing here assumes it lands.
 
@@ -92,7 +92,7 @@ new backend work.
    - Probes on the base, each answering 201: a generator on `bus="nowhere"`; a generator with `carrier="nope"`; a Line with `type="nope"`; a Link with `bus2="ghost"`. A bus that generators name is removed with `remove_component_by_name` and the network saves. The docstring says so: "No cross-reference cleanup" (composer `network.py:528-540`).
    - The contract still promises a 409 for "a referenced component does not exist" (`core-api.yaml:1509-1513`), which nothing raises.
    - The type-level `referenced_by` (`routes.py:803-811`) reads `ParameterType.references` only. Probe: Bus's `referenced_by` lists 14 fields and leaves out the `bus` port family (`bus2…` on Link and Process) and Shape `idx`, whose target comes from another field. It lives in the route, so nothing below the transport can reuse it.
-   - **#472** (James E, on #441 → #468 → #470 → #471) declares a different fact. Its registry, schema version 6, gives each component a `references` list (`{attribute, type: "Bus"}`) from PyPSA's `RE_PORTS_FILTER`, and the `bus` family gets `references: "Bus"`. The generator emits `ParameterType.referenced_type` and `ComponentType.expanded_reference`. Its `validate_values` refuses any unresolved bus reference anywhere in the network, on save and solve, with 422 `invalid-network-values`. It checks nothing but buses, and skips empty values.
+   - **#472** (`@jed72`, on #441 → #468 → #470 → #471) declares a different fact. Its registry, schema version 6, gives each component a `references` list (`{attribute, type: "Bus"}`) from PyPSA's `RE_PORTS_FILTER`, and the `bus` family gets `references: "Bus"`. The generator emits `ParameterType.referenced_type` and `ComponentType.expanded_reference`. Its `validate_values` refuses any unresolved bus reference anywhere in the network, on save and solve, with 422 `invalid-network-values`. It checks nothing but buses, and skips empty values.
    - **The two declarations already disagree.** #453 makes GlobalConstraint `bus` `advisory` (`generate_pydantic_models.py:270`). #472 lists it as a bus reference, and its check refuses every listed reference, so it acts as `required`. A trial merge of #472 onto the base also conflicts in `generate_pydantic_models.py` (`_parameter_type_literal`, the port-family literal, `build`), `component.py` (`PortFamily` against `ExpandedReference`), `tz_ps_models/__init__.py`, the generated `tz_ps_pypsa/models/__init__.py`, `routes.py`'s imports, `tests/test_features.py` and `tests/test_network.py`.
 7. **The Python API's leniency is a decided rule.** #280 and #434's criteria say that "a required reference must be present, but it does not need to resolve yet", so a network can be built in any order. The HTTP check has to keep that for the Python add, and it has to let a batch send forward references.
 8. **The catalogue cannot be reached from the HTTP layer, and the framework's revision does not cover it.**
@@ -244,7 +244,7 @@ The problem types that already exist for components are `component-not-found` (4
   - **(i)** #453's `FieldReference` is the one source. #472's check reads `ParameterType.references` and `PortFamily.references`, through one lookup such as `ComponentType.find_reference(attribute)`, which also matches port-family members. `referenced_type` and `ExpandedReference` are dropped. #472's registry rows (schema v6, derived from PyPSA's `RE_PORTS_FILTER` and tested against the installed version) can replace the hand-kept `bus*` keys in `FIELD_REFERENCES` (`generate_pydantic_models.py:264-298`), and strength, `carrier`, `type`, `idx` and `carrier_attribute` stay in the table. The GlobalConstraint `bus` disagreement is settled as `advisory`, as #453 has it.
   - **(ii)** #472's facts are the source, and #453 projects `FieldReference` from them. They carry no strength, catalogue or `type_from_field`, so the projection still needs #453's table.
   - **(iii)** Both stay, and drift. They already disagree on GlobalConstraint `bus`.
-- **Who reconciles:** whichever stack lands second. Both are open, and the trial merge conflicts in the files listed in point 6 above. This needs agreeing with James E before sub-issue 4.
+- **Who reconciles:** whichever stack lands second. Both are open, and the trial merge conflicts in the files listed in point 6 above. This needs agreeing with `@jed72` before sub-issue 4.
 - **If #472 has not landed when sub-issue 4 starts:**
   - **(a)** sub-issue 4 builds the check on `FieldReference` in `validate_values`, and #472 rebases onto it;
   - **(b)** sub-issue 4 waits for #472.
@@ -257,9 +257,9 @@ The problem types that already exist for components are `component-not-found` (4
 - **`also_catalogue`:** satisfied by a component of the target type or a catalogue entry (Decision 12).
 - **Forward references:** the Python add stays lenient (#280). A batch is checked once, after all its operations.
 
-**Recommendation:** (i), (a) and Option A, so that one rule holds everywhere and #453 stays the source the framework routes already publish. Agree (i) with James E before #472 merges, since it changes #472's generator and model changes.
+**Recommendation:** (i), (a) and Option A, so that one rule holds everywhere and #453 stays the source the framework routes already publish. Agree (i) with `@jed72` before #472 merges, since it changes #472's generator and model changes.
 
-**Decided:** (i) and (a). The owner agreed with James E that the owner's stacks and this epic land first. James E's stack (#441 → #468 → #470 → #471 → #472) rebases onto them, and his fluent API follows once they have landed. So #453's `FieldReference` is the one source, sub-issue 4 builds the check on it, and #472 is reconciled onto that check. Scope: Option A, the whole network at every save.
+**Decided:** (i) and (a). The owner agreed with `@jed72` that the owner's stacks and this epic land first. `@jed72`'s stack (#441 → #468 → #470 → #471 → #472) rebases onto them, and the stack's fluent API follows once they have landed. So #453's `FieldReference` is the one source, sub-issue 4 builds the check on it, and #472 is reconciled onto that check. Scope: Option A, the whole network at every save.
 
 ### 7. How a warning reaches the client — **Decided** (owner, 2026-10-02)
 
@@ -356,22 +356,22 @@ The framework routes now exist (`routes.py:660-770`), so the catalogue can hang 
 
 - **Option A: keep one generic `{type}` route family with typed, discriminated bodies,** as today (`core-api.yaml:1432-1544`; `components.gen.yaml:4273-4382`). Orval emits one hook per operation, with a union type. The server stays framework-neutral (`schemas.py:229-232`). The base strengthens this option: a client now builds a form for any type at run time from `GET /frameworks/{f}/component-types/{type}`, which is what #454's reference view does.
   *Superseded by #520:* the `{type}` routes stay, but their bodies are one generic component body, not typed, discriminated schemas (`docs/specs/2026-10-05-generic-component-bodies-design.md`).
-- **Option B: per-type paths** (`/components/generators`), as Adam suggested on #24. The SDK gets per-type hooks. But the contract grows by about 15 types × 5 operations, it is framework-specific in a neutral layer, and it must be regenerated on every registry change.
+- **Option B: per-type paths** (`/components/generators`), as `@Adam-Mould` suggested on #24. The SDK gets per-type hooks. But the contract grows by about 15 types × 5 operations, it is framework-specific in a neutral layer, and it must be regenerated on every registry change.
 - **Option C: A on the wire, plus thin per-type wrappers in the frontend** over the generated union hooks.
 
 **Recommendation:** A (C is the frontend's choice later), and close #24 with that answer.
 
 **Decided:** A. #24 is closed with this answer; C is the frontend's choice later.
 
-### 15. What the update path builds on while James E's stack is open — **Decided** (owner, 2026-10-02)
+### 15. What the update path builds on while `@jed72`'s stack is open — **Decided** (owner, 2026-10-02)
 
 Sub-issues 2, 5 and 6 need an in-memory update. On the base, the only one is `add_or_replace`, which drops the series (point 3). #468's `ComponentHandle` is the update API, but it is not on the base, and #441 under it renames the methods every route calls.
 
 - **Option A: wait for #441 and #468.** Sub-issue 2 starts when #468 has merged, and applies the merge patch through `handle.set` / `set_curve` / `clear`. Nothing is built twice, but this epic's order then depends on another person's stack.
 - **Option B: build a small composer update on the base,** such as `Network.update_component(type, name, set=…, clear=…)`, that keeps the series, and switch it to `ComponentHandle` when #468 lands. The epic is not blocked, but there are two update APIs for a time, and #468 must be rebased over it.
-- **Option C: build the merge patch on `ComponentHandle` in this epic,** taking #468's design into sub-issue 2. It duplicates James E's open work.
+- **Option C: build the merge patch on `ComponentHandle` in this epic,** taking #468's design into sub-issue 2. It duplicates `@jed72`'s open work.
 
-**Recommendation:** B. Under Decision 6's agreement, #441 and #468 land after this epic, so Option A would block it. `Network.update_component` keeps the series and is the update API the routes use. James E's `ComponentHandle` later builds on it or replaces it, as he chooses when he rebases.
+**Recommendation:** B. Under Decision 6's agreement, #441 and #468 land after this epic, so Option A would block it. `Network.update_component` keeps the series and is the update API the routes use. `@jed72`'s `ComponentHandle` later builds on it or replaces it, as `@jed72` chooses when rebasing #468.
 
 **Decided:** B. `Network.update_component(type, name, set=…, clear=…)` on the base, keeping the series.
 
@@ -456,7 +456,7 @@ Each pinning test is proven by breaking the code.
 - A network-level `PUT`, if still wanted once a series read exists.
 - A description or component write that does not load the whole network (PR #429, "Needs decision" point 5): a warehouse content form that changes the document alone.
 - Geospatial roles and map routes (framework spec, Decision 8).
-- Custom, user-defined component types and their JSON-Schema forms (#24, Adam's point 3).
+- Custom, user-defined component types and their JSON-Schema forms (#24, point 3 from `@Adam-Mould`).
 
 ## Could not verify
 
@@ -464,7 +464,7 @@ Each pinning test is proven by breaking the code.
 - How Orval encodes a path parameter holding `/`, and whether it supports `application/merge-patch+json` request bodies.
 - Whether `<Type>Update` must allow `null` per property for merge patch to type-check in the generated Zod (`components.gen.yaml:157` reuses `Input`'s properties).
 - That the frontend suite and Biome pass on the combined base; only the backend suite was run.
-- How #472 will be reconciled with #453. The conflict files come from a trial merge onto the base, aborted unresolved. James E has agreed to rebase onto this epic (Decision 6).
+- How #472 will be reconciled with #453. The conflict files come from a trial merge onto the base, aborted unresolved. `@jed72` has agreed to rebase onto this epic (Decision 6).
 - That #441 → #468 → #472 still pass once rebased onto the base; their `routes.py` changes were read, not run.
 - The cost of a whole-network load and save per component write on a large imported network, which was not measured.
 - Real component counts in the networks users import, which bear on Decision 11.

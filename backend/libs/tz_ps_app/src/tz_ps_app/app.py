@@ -12,6 +12,7 @@ from starlette.routing import Match, Route
 from starlette.staticfiles import StaticFiles
 from starlette.types import Scope
 from tz_ps_http import build_app as build_api_app
+from tz_ps_http.cross_site import CrossSitePolicy
 from tz_ps_http.routes import API_PREFIX
 
 _BUILD_HINT = "No frontend is built here: run `make bundle`, then restart.\n"
@@ -56,9 +57,13 @@ def build_app(
     allowed_origins: Sequence[str] = (),
     serves_mcp: bool = False,
     mcp_own_address: tuple[str, int] | None = None,
+    cross_site: CrossSitePolicy | None = None,
 ) -> FastAPI:
     app = build_api_app(
-        allowed_origins=allowed_origins, serves_mcp=serves_mcp, mcp_own_address=mcp_own_address
+        allowed_origins=allowed_origins,
+        serves_mcp=serves_mcp,
+        mcp_own_address=mcp_own_address,
+        cross_site=cross_site,
     )
     static = static_dir or _build_packaged_static_dir()
     if (static / "index.html").is_file():
@@ -89,8 +94,9 @@ def _build_frontend_endpoint(static: Path) -> _Endpoint:
 
 
 def _build_frontend_file_path(static: Path, path: str) -> Path:
-    """A file at the top of the build (the favicon and icons Vite copies from `public/`)
-    is served as itself; every other path is a route in the app and gets the index."""
+    """A file at the top of the build (the favicon and icons Vite copies from `public/`, and
+    THIRD_PARTY_NOTICES.txt) is served as itself; every other path is a route in the app
+    and gets the index."""
     candidate = static / path.removeprefix("/")
     if candidate.parent == static and candidate.is_file():
         return candidate

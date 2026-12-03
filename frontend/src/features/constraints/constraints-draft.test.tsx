@@ -636,6 +636,72 @@ test("an earlier version has no Add a constraint row", async () => {
 	).not.toBeInTheDocument();
 });
 
+test("Ctrl+Enter in a Description editor sets the text into the range, in one Undo", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "description"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}");
+
+	// Act
+	await user.keyboard("{Enter}");
+	const description = await screen.findByRole("textbox", {
+		name: "Description of gas_cap",
+	});
+	await user.clear(description);
+	await user.type(description, "Both{Control>}{Enter}{/Control}");
+
+	// Assert
+	await waitFor(async () =>
+		expect((await stored())?.constraints).toEqual([
+			update(
+				"wind_share",
+				{ description: "Both" },
+				{ description: "At least 40% of demand from wind" },
+			),
+			update("gas_cap", { description: "Both" }, { description: "" }),
+		]),
+	);
+	expect(cell("gas_cap", "description")).toHaveTextContent("Both");
+	await user.keyboard("{Control>}z{/Control}");
+	await waitFor(async () => expect(await stored()).toBeUndefined());
+	await waitFor(() =>
+		expect(cell("gas_cap", "description")).not.toHaveTextContent("Both"),
+	);
+	expect(cell("wind_share", "description")).toHaveTextContent(
+		"At least 40% of demand from wind",
+	);
+});
+
+test("Ctrl+Enter in a Name editor renames the edited row and refuses the repeat on the others", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await user.click(cell("wind_share", "name"));
+	await user.keyboard("{Shift>}{ArrowDown}{/Shift}{Enter}");
+	const name = await screen.findByRole("textbox", { name: "Name of gas_cap" });
+	await user.clear(name);
+	await user.type(name, "shared");
+
+	// Act
+	await user.keyboard("{Control>}{Enter}{/Control}");
+
+	// Assert
+	expect(await screen.findByText("1 cell not written")).toBeVisible();
+	expect(
+		within(screen.getByRole("list", { name: "Not written" })).getByText(
+			"shared is already in use.",
+		),
+	).toBeVisible();
+	expect((await stored())?.constraints).toEqual([
+		update("gas_cap", { name: "shared" }, { name: "gas_cap" }),
+	]);
+	await waitFor(() =>
+		expect(cell("gas_cap", "name")).toHaveTextContent("shared"),
+	);
+	expect(cell("wind_share", "name")).toHaveTextContent("wind_share");
+});
+
 test("a paste into Name renames each row it can, and lists the names it refuses with why, in one Undo", async () => {
 	// Arrange
 	const user = userEvent.setup();
@@ -1450,7 +1516,7 @@ test("a saved row whose name a stale draft also adds offers no cell edit, and it
 	).not.toBeInTheDocument();
 	const opened = await screen.findByRole("region", { name: /^gas_cap/ });
 	expect(within(opened).getByRole("note")).toHaveTextContent(
-		"Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.",
+		"Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version.",
 	);
 	expect(within(opened).getByLabelText("Expression")).toHaveAttribute(
 		"readonly",
@@ -1479,7 +1545,7 @@ test("a saved row whose name a stale draft also adds is not deleted in its place
 	// Assert
 	expect(
 		await screen.findByText(
-			"gas_cap was not deleted: Your draft adds another constraint of this name. Rename or delete the one it adds, or Re-apply your draft.",
+			"gas_cap was not deleted: Your draft adds another constraint of this name. Rename or delete the one it adds, or move your changes to the latest version.",
 		),
 	).toBeVisible();
 	expect((await stored())?.constraints).toEqual([STALE_ADD]);
