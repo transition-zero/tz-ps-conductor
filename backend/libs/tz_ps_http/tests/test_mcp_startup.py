@@ -223,3 +223,13 @@ def test_a_response_cap_that_is_not_positive_is_refused() -> None:
 
     # Assert
     assert "max_response_bytes" in str(refused.value)
+
+
+@pytest.mark.parametrize("value", ["yes", "true", "1", 1])
+def test_mcp_enabled_refuses_a_value_that_is_not_a_json_boolean(value: object) -> None:
+    # Act
+    with pytest.raises(ValidationError) as refused:
+        mcp_settings.McpConfig.model_validate({"enabled": value})
+
+    # Assert
+    assert "enabled" in str(refused.value)

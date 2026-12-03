@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import ClassVar
 
-from pydantic import Field
+from pydantic import Field, StrictBool
 from tz_ps_models import Config
 
 from tz_ps_conductor import InvalidConfigError, get_config
@@ -22,9 +22,10 @@ DEFAULT_MAX_RESPONSE_BYTES = 60_000
 class McpConfig(Config):
     key: ClassVar[str] = "mcp"
 
-    enabled: bool = False
+    enabled: StrictBool = False
     """True serves MCP: on the API when its host is loopback, or on ``MCP_OWN_PORT`` when
-    ``own_port`` is true."""
+    ``own_port`` is true. Strict, so a string such as ``"on"`` cannot turn on a server
+    with no sign-in."""
 
     own_port: bool = False
     """True listens on ``own_host:MCP_OWN_PORT`` instead of mounting on the API."""
