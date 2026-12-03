@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 
+from pydantic import JsonValue
 from tz_ps_datawarehouse import WorkflowChangedError, WorkflowWarehouse
 from tz_ps_models import (
     VersionId,
@@ -17,10 +18,11 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._launch import build_required_steps
+from tz_ps_workflow._launch import RunArguments, build_required_steps, run_workflow
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import validate_stored_workflow_name
+from tz_ps_workflow._run import WorkflowRun
 from tz_ps_workflow._workflow import Workflow
 
 
@@ -34,6 +36,30 @@ class StoredWorkflow:
     workflow: Workflow
     version: WorkflowVersionInfo
     version_count: int
+    # ``workflow`` is the builder a modeller edits before a save, so ``run`` reads this
+    # snapshot instead: a run records ``version.version_id`` and must run that version.
+    _version_graph: WorkflowGraph
+
+    def run(
+        self,
+        *,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Start a run of this version, in this workflow's own project. The HTTP route calls
+        this, so the two keep one set of rules: the store refuses a second live run of the
+        workflow with ``WorkflowRunInProgressError``, every refused value comes back in one
+        ``InvalidRunValuesError``, and a ``NetworkRef`` takes the network's current version
+        alone.
+
+        The code the run writes is the code this version stores, because ``open`` parses the
+        stored text with ``parse_generated_text``, which takes the generated text alone. An
+        edit made to ``workflow`` since does not reach the run.
+        """
+        arguments = RunArguments(
+            self.key.project, values, solve_params or {}, self.version.version_id
+        )
+        return run_workflow(self._version_graph, arguments)
 
 
 @dataclass(frozen=True)
@@ -109,7 +135,7 @@ class ProjectWorkflows:
         # The name the record is stored under, not the one in the code: a rename writes no
         # version, so the code of the versions it took still holds the old name, and a save
         # of this builder would name the workflow that name instead.
-        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)))
+        return _build_stored(record, Workflow._build_around(replace(graph, name=key.name)), graph)
 
     def get_record(self, name: str, *, version_id: VersionId = VersionId.LATEST) -> WorkflowRecord:
         """The version facts alone, which read whether or not the code still parses."""
@@ -240,5 +266,16 @@ def _validate_every_step_is_installed(graph: WorkflowGraph) -> None:
     build_required_steps(graph)
 
 
-def _build_stored(record: WorkflowRecord, workflow: Workflow) -> StoredWorkflow:
-    return StoredWorkflow(record.key, workflow, record.version, record.version_count)
+def _build_stored(
+    record: WorkflowRecord, workflow: Workflow, version_graph: WorkflowGraph | None = None
+) -> StoredWorkflow:
+    """``version_graph`` is the graph of the version's own code, which differs from
+    ``workflow``'s only after a rename: the builder carries the new name for the next save,
+    and a run of this version writes the code the version stores."""
+    return StoredWorkflow(
+        record.key,
+        workflow,
+        record.version,
+        record.version_count,
+        workflow._graph if version_graph is None else version_graph,
+    )
