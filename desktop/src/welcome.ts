@@ -10,12 +10,12 @@ import type {
 } from "./settings-window/bridge.ts";
 import type { SettingsController } from "./settings-window/controller.ts";
 
-/** Folders start `~` when they are in the home folder; they are for display only. */
 /** Only `shown` once the welcome has been shown, so the page learns nothing more. */
 export type WelcomeView = { readonly shown: true } | WelcomeChoices;
 
 export interface WelcomeChoices {
 	readonly shown: false;
+	/** Starts `~` when it is in the home folder; for display only, as is `defaultFolder`. */
 	readonly folder: string;
 	readonly defaultFolder: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
@@ -103,9 +103,7 @@ export class Welcome {
 				}
 				return handler(...args);
 			});
-		handle("view", () =>
-			options.preferences.welcomeShown ? { shown: true } : this.#view(),
-		);
+		handle("view", () => this.#view());
 		handle("choose-folder", (useDefault) => this.#chooseFolder(useDefault));
 		handle("add-gurobi", () => this.#addGurobi());
 		handle("cancel-gurobi", () => this.#cancelGurobi());
@@ -126,8 +124,14 @@ export class Welcome {
 		});
 	}
 
-	async #view(): Promise<WelcomeChoices> {
+	async #view(): Promise<WelcomeView> {
+		if (this.#options.preferences.welcomeShown) {
+			return { shown: true };
+		}
 		const view = await this.#options.controller.view();
+		if (this.#options.preferences.welcomeShown) {
+			return { shown: true };
+		}
 		const { storage, settings, gurobi } = view;
 		const gitFound =
 			storage.gitFound ||
@@ -163,6 +167,9 @@ export class Welcome {
 
 	async #chooseFolder(useDefault: unknown): Promise<void> {
 		const { storage } = await this.#options.controller.view();
+		if (this.#options.preferences.welcomeShown) {
+			return;
+		}
 		const chosen =
 			useDefault === true
 				? storage.defaultFolder
@@ -181,6 +188,7 @@ export class Welcome {
 
 	async #addGurobi(): Promise<WelcomeGurobiInstall> {
 		let licence: string | undefined;
+		const { signal } = this.#abort;
 		const result = await this.#options.controller.addGurobi(
 			{
 				ask: this.#options.ask,
@@ -194,12 +202,13 @@ export class Welcome {
 						licence === undefined ? undefined : this.#displayFile(licence),
 					),
 			},
-			this.#abort.signal,
+			signal,
 		);
 		if (result.outcome !== "installed") {
 			return result;
 		}
-		if (this.#options.preferences.welcomeShown) {
+		// Publishing cannot be stopped, so an install can finish after Cancel.
+		if (signal.aborted || this.#options.preferences.welcomeShown) {
 			return { outcome: "cancelled" };
 		}
 		this.#staged.gurobi = {
@@ -258,7 +267,9 @@ export class Welcome {
 		) {
 			this.#staged = {};
 		} else {
-			preferences.welcomeShown = false;
+			try {
+				preferences.welcomeShown = false;
+			} catch {}
 		}
 		// The page is usually replaced by "Applying settings…" by now, so it cannot show it.
 		if ("message" in result) {

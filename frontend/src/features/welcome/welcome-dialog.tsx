@@ -508,7 +508,7 @@ function SolverStep({
 						) : add.isPending ? (
 							<Button
 								variant="outline"
-								onClick={() => void welcome.cancelGurobi()}
+								onClick={() => void welcome.cancelGurobi().catch(() => {})}
 							>
 								{t`Cancel`}
 							</Button>

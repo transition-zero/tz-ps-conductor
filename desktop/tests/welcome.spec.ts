@@ -70,6 +70,7 @@ function setUp({
 	config = {},
 	gitInstalled = true,
 	offered = false,
+	offersGurobi,
 	trial = {
 		outcome: "listening",
 		backend: { url: "http://127.0.0.1:8123/", pid: 1 },
@@ -85,6 +86,7 @@ function setUp({
 	config?: unknown;
 	gitInstalled?: boolean;
 	offered?: boolean;
+	offersGurobi?: () => Promise<boolean>;
 	trial?: TrialStart;
 	install?: GurobiOptions["install"];
 	stop?: () => Promise<void>;
@@ -113,7 +115,7 @@ function setUp({
 				}),
 		},
 		countRuns: async () => runs,
-		offersGurobi: async () => offered,
+		offersGurobi: offersGurobi ?? (async () => offered),
 		isGitInstalled: () => gitInstalled,
 		gurobi: {
 			pin: PIN,
@@ -603,6 +605,57 @@ test("stages nothing from a picker that closes after the welcome was dismissed",
 	expect(await choosing).toBeUndefined();
 	preferences.welcomeShown = false;
 	expect(await call("view")).toMatchObject({ changes: [] });
+});
+
+test("answers a view or opens a picker only if the welcome was not dismissed while it read the settings", async () => {
+	// Arrange
+	const reads: (() => void)[] = [];
+	const { call, pickers } = setUp({
+		offersGurobi: () =>
+			new Promise((resolve) => reads.push(() => resolve(false))),
+	});
+	const viewing = call("view");
+	const choosing = call("choose-folder");
+	await expect.poll(() => reads.length).toBe(2);
+
+	// Act
+	await call("dismiss");
+	for (const read of reads) {
+		read();
+	}
+
+	// Assert
+	expect(await viewing).toEqual({ shown: true });
+	await choosing;
+	expect(pickers).toEqual([]);
+});
+
+test("stages no Gurobi whose install finishes after Cancel", async () => {
+	// Arrange
+	let signal: AbortSignal | undefined;
+	const { call } = setUp({
+		answers: [1],
+		install: (options) => {
+			signal = options.signal;
+			return new Promise((resolve) => {
+				options.signal?.addEventListener("abort", () =>
+					resolve({ outcome: "installed", folder: gurobiFolder() }),
+				);
+			});
+		},
+	});
+	const adding = call("add-gurobi");
+	await expect.poll(() => signal).toBeDefined();
+
+	// Act
+	await call("cancel-gurobi");
+
+	// Assert
+	expect(await adding).toEqual({ outcome: "cancelled" });
+	expect(await call("view")).toMatchObject({
+		gurobi: "available",
+		changes: [],
+	});
 });
 
 test("leaves version history alone when the config file sets another storage", async () => {
