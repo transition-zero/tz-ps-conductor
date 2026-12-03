@@ -62,6 +62,7 @@ import {
 	type ValueChoice,
 	type ValueGroup,
 	valueChoices,
+	writtenFormula,
 } from "@/features/visualisation/utils";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -199,9 +200,7 @@ export function CustomisePanel(props: CustomiseProps) {
 	const { settings, catalogue, network, readOnly = false, onChange } = props;
 	const solved = network.results_run_id != null;
 	const onApplyFormula = (expression: string, named: string) => {
-		const text = oneLine(expression);
-		const name = named.trim() || text;
-		const formula = { id: `formula:${text}`, name, expression, unit: null };
+		const formula = writtenFormula(expression, named);
 		const choice = formulaChoice(
 			formula,
 			catalogue.descriptions,
@@ -851,7 +850,7 @@ function CustomiseOptions({
 	);
 }
 
-function CustomiseFormula({
+export function CustomiseFormula({
 	visible,
 	network,
 	initial,
@@ -1028,7 +1027,7 @@ function CustomiseFormulaWrite({
 	);
 }
 
-function CustomiseOption({
+export function CustomiseOption({
 	id,
 	icon,
 	label,
@@ -1055,7 +1054,7 @@ function CustomiseOption({
 	);
 }
 
-function CustomiseSelect({
+export function CustomiseSelect({
 	id,
 	icon,
 	label,
@@ -1119,7 +1118,7 @@ function CustomiseSelect({
 	);
 }
 
-function CustomiseValue({
+export function CustomiseValue({
 	id,
 	choices,
 	picked,
@@ -1201,7 +1200,7 @@ function CustomiseValue({
 	);
 }
 
-function CustomiseHeader({
+export function CustomiseHeader({
 	onHide,
 	className,
 	children,
@@ -1232,7 +1231,7 @@ function CustomiseHeader({
 	);
 }
 
-function CustomiseTitle({
+export function CustomiseTitle({
 	className,
 	children,
 }: {

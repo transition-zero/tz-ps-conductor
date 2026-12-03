@@ -1,0 +1,93 @@
+import { useLingui } from "@lingui/react/macro";
+import type { Card } from "@tz-ps-conductor/sdk/generated/model";
+import type { ReactNode, Ref } from "react";
+import { Button } from "@/ui/button";
+import {
+	DropdownMenu,
+	DropdownMenuContent,
+	DropdownMenuItem,
+	DropdownMenuTrigger,
+} from "@/ui/dropdown-menu";
+import {
+	ChartColumn,
+	ChevronDownIcon,
+	Hash,
+	PanelsTopLeft,
+	PlusIcon,
+	Type,
+} from "@/ui/icons";
+
+export function AddCardMenu({
+	triggerRef,
+	kinds,
+	variant = "outline",
+	onPick,
+}: {
+	triggerRef?: Ref<HTMLButtonElement>;
+	/** The kinds offered, in the menu's order. */
+	kinds: readonly Card["kind"][];
+	variant?: "outline" | "default";
+	onPick: (kind: Card["kind"]) => void;
+}) {
+	const { t } = useLingui();
+	const items: Record<
+		Card["kind"],
+		{ icon: ReactNode; name: string; line: string }
+	> = {
+		chart: {
+			icon: <ChartColumn />,
+			name: t`Chart`,
+			line: t`Bars, lines, areas or a pie`,
+		},
+		table: {
+			icon: <PanelsTopLeft />,
+			name: t`Table`,
+			line: t`Several formulas side by side`,
+		},
+		metric: {
+			icon: <Hash />,
+			name: t`Metric`,
+			line: t`One number: a run fact or a formula`,
+		},
+		text: {
+			icon: <Type />,
+			name: t`Text`,
+			line: t`A heading and a short note`,
+		},
+	};
+	return (
+		<DropdownMenu>
+			<DropdownMenuTrigger
+				render={
+					<Button
+						ref={triggerRef}
+						variant={variant}
+						aria-label={t`Add card`}
+						className="max-sm:px-2"
+					/>
+				}
+			>
+				<PlusIcon />
+				<span className="max-sm:sr-only">{t`Add card`}</span>
+				<ChevronDownIcon className="text-muted-foreground max-sm:hidden" />
+			</DropdownMenuTrigger>
+			<DropdownMenuContent align="end" className="w-75">
+				{kinds.map((kind) => (
+					<DropdownMenuItem
+						key={kind}
+						className="items-start gap-2.5 p-2 [&_svg]:mt-0.5"
+						onClick={() => onPick(kind)}
+					>
+						{items[kind].icon}
+						<span className="flex flex-col">
+							<span className="font-medium">{items[kind].name}</span>
+							<span className="text-muted-foreground text-xs">
+								{items[kind].line}
+							</span>
+						</span>
+					</DropdownMenuItem>
+				))}
+			</DropdownMenuContent>
+		</DropdownMenu>
+	);
+}

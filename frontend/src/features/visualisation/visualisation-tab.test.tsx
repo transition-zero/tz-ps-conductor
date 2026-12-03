@@ -2440,20 +2440,94 @@ function folded(width: string) {
 }
 
 // The dashboard tabs scroll their open tab into view too.
-test("Add chart appends a blank half-width card, opens it in its editor and asks for nothing", async () => {
+async function openNew(kind: string) {
+	const [add] = screen.getAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: new RegExp(`^${kind}`) }),
+	);
+}
+
+const addTo = () => screen.findByRole("button", { name: "Add to Overview" });
+
+// A list closes after its popup has gone; the next click would otherwise land on it.
+async function pickIn(
+	panel: HTMLElement,
+	label: string,
+	option: string | RegExp,
+) {
+	await userEvent.click(within(panel).getByLabelText(label));
+	await userEvent.click(await screen.findByRole("option", { name: option }));
+	await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+}
+
+function withFacts() {
+	current = { ...current, status: "succeeded", results_run_id: "run-1" };
+	server.use(
+		getGetRunMockHandler(({ params }) =>
+			getGetRunResponseMock({
+				id: String(params.id),
+				status: "succeeded",
+				solve_params: {},
+				facts: [
+					{
+						name: "objective",
+						label: "Objective",
+						value: 8_078_000_000,
+						unit: null,
+						description: "Total system cost",
+					},
+					{
+						name: "solve_seconds",
+						label: "Solve time",
+						value: 10,
+						unit: "s",
+						description: "How long the solver took",
+					},
+				],
+			}),
+		),
+	);
+}
+
+test("Add card offers each kind of card with a line on what it is", async () => {
 	// Arrange
-	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+	await userEvent.click(screen.getByRole("button", { name: "Add card" }));
+
+	// Assert
+	expect(
+		texts(within(await screen.findByRole("menu")).getAllByRole("menuitem")),
+	).toEqual([
+		"ChartBars, lines, areas or a pie",
+		"MetricOne number: a run fact or a formula",
+		"TextA heading and a short note",
+	]);
+});
+
+test("Chart opens the editor on a new card at its own address, and Cancel leaves the dashboard as it was", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	const before = titles();
+
+	// Act
+	await openNew("Chart");
 
 	// Assert
 	await waitFor(() =>
-		expect(router.state.location.pathname).toMatch(
-			new RegExp(`^${PAGE}/default/cards/[^/]+$`),
-		),
+		expect(router.state.location.pathname).toBe(`${PAGE}/default/cards/new`),
 	);
+	expect(router.state.location.search).toEqual({ kind: "chart" });
+	expect(await addTo()).toBeDisabled();
+	expect(
+		screen.getByRole("heading", { level: 1, name: "New chart" }),
+	).toBeVisible();
+	expect(screen.queryByRole("button", { name: "Done" })).toBeNull();
+	expect(screen.queryByText("Saved")).toBeNull();
 	await waitFor(() =>
 		expect(
 			within(
@@ -2461,45 +2535,193 @@ test("Add chart appends a blank half-width card, opens it in its editor and asks
 			).getByLabelText("Component"),
 		).toHaveFocus(),
 	);
-	expect(await screen.findByText("Set up this chart")).toBeVisible();
-	await userEvent.click(screen.getByRole("button", { name: "Done" }));
-	expect(titles().at(-1)).toBe("New chart");
-	expect(
-		within(await widthMenu("New chart")).getByRole("menuitemradio", {
-			name: "1/2",
-		}),
-	).toHaveAttribute("aria-checked", "true");
-	await settle();
-	expect(sent("")).toEqual([]);
+
+	// Act
+	await userEvent.click(screen.getByRole("button", { name: "Cancel" }));
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+	expect(titles()).toEqual(before);
 });
 
-test("Add chart opens Customise on Component, and the blank card's Customise opens it again", async () => {
+test("Escape and Back from a new card leave no trace", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Text");
+	await userEvent.type(await screen.findByLabelText("Heading"), "Notes");
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	await openNew("Metric");
+	await addTo();
+	act(() => router.history.back());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(screen.queryByRole("button", { name: "Add to Overview" })).toBeNull();
+	await pastSavePause();
+	expect(puts()).toEqual([]);
+	expect(screen.queryByRole("region", { name: "Notes" })).toBeNull();
+});
+
+test("Add puts a new chart on the dashboard once it has a value, saves it and returns", async () => {
+	// Arrange
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Chart");
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await pickIn(panel, "Component", "Generators");
+	expect(await addTo()).toBeDisabled();
+	await pickIn(panel, "Value", /p_nom/);
+
+	// Act
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	await pastSavePause();
+	expect(puts()).toHaveLength(1);
+	const cards = dashboards.state.dashboards[0]?.cards ?? [];
+	expect(cards).toHaveLength(DEFAULT_CARDS.length + 1);
+	expect(cards.at(-1)).toMatchObject({
+		kind: "chart",
+		component_type: "Generator",
+		value: expect.objectContaining({ expression: "Generator.p_nom" }),
+	});
+});
+
+test("a new metric reads a run fact, shown at its dashboard size, and Add puts it on the dashboard with no values:query", async () => {
+	// Arrange
+	withFacts();
+	serve([presetCard("installed-capacity")]);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Installed capacity by carrier" });
+
+	// Act
+	await openNew("Metric");
+
+	// Assert
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "New metric" }),
+	).toBeVisible();
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	expect(within(panel).getByLabelText("Run fact")).toHaveTextContent(
+		"Objective",
+	);
+	expect(within(panel).getByLabelText("Label")).toHaveValue("Objective");
+	expect(
+		within(panel).getByRole("switch", { name: "Show trend over time" }),
+	).toHaveAttribute("aria-disabled", "true");
+	expect(
+		screen.getByText("Shown at the size it takes on the dashboard"),
+	).toBeVisible();
+	await waitFor(() =>
+		expect(screen.getByRole("figure", { name: "Objective" })).toHaveTextContent(
+			"8.078 × 109",
+		),
+	);
+
+	// Act
+	await pickIn(panel, "Run fact", "Solve time");
+	expect(within(panel).getByLabelText("Label")).toHaveValue("Solve time");
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(
+		await screen.findByRole("figure", { name: "Solve time" }),
+	).toHaveTextContent("10s");
+	await pastSavePause();
+	expect(savedIds()).toHaveLength(2);
+	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
+		kind: "metric",
+		cols: 3,
+		rows: 2,
+		label: "Solve time",
+		source: { kind: "run_fact", name: "solve_seconds" },
+		trend: false,
+	});
+	expect(bodies.filter(({ body }) => body.group_by?.length === 0)).toEqual([]);
+});
+
+test("a text card shows its heading and note as typed, with HTML shown as text", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Text");
+	expect(await addTo()).toBeDisabled();
+	const note = "<b>Not bold</b> & <a href='x'>no link</a>";
 
 	// Act
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
+	await userEvent.type(screen.getByLabelText("Heading"), "Capacity and prices");
+	await userEvent.type(screen.getByLabelText(/^Note/), note);
 
 	// Assert
-	const popover = await screen.findByRole("complementary", {
-		name: "Customise",
+	expect(screen.getByText(`${note.length} of 280`)).toBeVisible();
+	await userEvent.click(await addTo());
+	const text = await card("Capacity and prices");
+	expect(within(text).getByText(note)).toBeVisible();
+	expect(text.querySelector("b, a")).toBeNull();
+	await pastSavePause();
+	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
+		kind: "text",
+		cols: 12,
+		rows: 2,
+		heading: "Capacity and prices",
+		note,
 	});
-	expect(within(popover).getByLabelText("Component")).toBeVisible();
-	expect(within(popover).queryByLabelText("X axis")).toBeNull();
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() =>
-		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
-	);
-	const added = await card("New chart");
+});
+
+test("an existing metric opens in the editor from its menu, and saves as it changes", async () => {
+	// Arrange
+	withFacts();
+	serve([OBJECTIVE_CARD, presetCard("installed-capacity")]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("figure", { name: "Objective" });
 	await userEvent.click(
-		within(added)
-			.getAllByRole("button", { name: "Customise" })
-			.at(-1) as HTMLElement,
+		screen.getByRole("button", { name: "Objective actions" }),
 	);
-	expect(
-		await screen.findByRole("complementary", { name: "Customise" }),
-	).toBeVisible();
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+
+	// Act
+	await userEvent.clear(within(panel).getByLabelText("Label"));
+	await userEvent.type(within(panel).getByLabelText("Label"), "System cost");
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
+	await pastSavePause();
+	expect(savedCard("objective")).toMatchObject({ label: "System cost" });
+});
+
+test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
+	// Arrange
+	withFacts();
+	serve([presetCard("installed-capacity")]);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	const summary = await screen.findByRole("region", { name: "Run summary" });
+	expect(await within(summary).findByText("Succeeded")).toBeVisible();
+	expect(screen.queryByRole("figure", { name: "Objective" })).toBeNull();
 });
 
 function withDefaultChanged(change: Partial<ChartCard>) {
@@ -3020,8 +3242,9 @@ test("double-clicking a card's bottom edge and Fit height both give the plot its
 	});
 });
 
-test("a metric card, which this build does not draw, keeps its place and says it needs a newer Conductor", async () => {
+test("a metric card keeps its place at its size and draws its figure", async () => {
 	// Arrange
+	withFacts();
 	serve([OBJECTIVE_CARD, presetCard("installed-capacity")]);
 
 	// Act
@@ -3029,17 +3252,18 @@ test("a metric card, which this build does not draw, keeps its place and says it
 
 	// Assert
 	await card("Installed capacity by carrier");
-	const placeholder = document.querySelector(
+	const metric = document.querySelector(
 		`[data-chart-id="${OBJECTIVE_CARD.id}"]`,
 	) as HTMLElement;
-	expect(within(placeholder).getByText("Objective")).toBeVisible();
-	expect(
-		within(placeholder).getByText(
-			"This card needs a newer version of Conductor.",
+	await waitFor(() =>
+		expect(within(metric).getByRole("figure")).toHaveTextContent(
+			"Objective8.078 × 109",
 		),
-	).toBeVisible();
-	expect(placeholder.style.height).toBe(heightOf(OBJECTIVE_CARD.rows));
-	expect(screen.queryByRole("alert")).toBeNull();
+	);
+	expect(metric.style.height).toBe(heightOf(OBJECTIVE_CARD.rows));
+	expect(
+		within(metric).getByRole("button", { name: "Drag Objective" }),
+	).toBeInTheDocument();
 });
 
 test.each([3, 4] as const)(
@@ -3075,7 +3299,7 @@ test.each([3, 4] as const)(
 	},
 );
 
-test("Remove acts at once, and an empty dashboard offers Add chart", async () => {
+test("Remove acts at once, and an empty dashboard offers Add card", async () => {
 	// Arrange
 	current = { ...current, component_counts: { loads: 5 } };
 	serve([presetCard("demand")]);
@@ -3092,7 +3316,7 @@ test("Remove acts at once, and an empty dashboard offers Add chart", async () =>
 	expect(screen.getByRole("heading", { name: "No cards yet" })).toBeVisible();
 	await waitFor(() =>
 		expect(
-			screen.getAllByRole("button", { name: "Add chart" })[0],
+			screen.getAllByRole("button", { name: "Add card" })[0],
 		).toHaveFocus(),
 	);
 	await waitFor(() => expect(savedIds()).toEqual([]));
@@ -3196,24 +3420,21 @@ test("Escape puts a dragged card back, and says where", async () => {
 	expect(titles()[0]).toBe("Installed capacity by carrier");
 });
 
-test("a drag after Add chart and after Remove announces the list as it is then", async () => {
+test("a drag after Add card and after Remove announces the list as it is then", async () => {
 	// Arrange
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await screen.findByRole("complementary", { name: "Customise" });
-	await userEvent.keyboard("{Escape}");
-	await waitFor(() =>
-		expect(screen.queryByRole("region", { name: / · / })).toBeNull(),
-	);
+	await openNew("Text");
+	await userEvent.type(await screen.findByLabelText("Heading"), "Notes");
+	await userEvent.click(await addTo());
 
 	// Act
-	await pickUp("New chart");
-	await announced("Picked up New chart, at position 6 of 6.");
+	await pickUp("Notes");
+	await announced("Picked up Notes, at position 6 of 6.");
 	await userEvent.keyboard("{Escape}");
 	await choose("Capital cost by carrier", "Remove");
-	await choose("New chart", "Remove");
+	await choose("Notes", "Remove");
 	await pickUp("Installed capacity by carrier");
 
 	// Assert
@@ -3273,7 +3494,9 @@ test("a later failed run does not hide the results the version holds", async () 
 	// Assert
 	await card("Dispatch over time by carrier");
 	expect(
-		await screen.findByRole("figure", { name: "Objective" }),
+		await within(
+			screen.getByRole("region", { name: "Run summary" }),
+		).findByText("Succeeded"),
 	).toBeInTheDocument();
 	expect(screen.queryByText(/result charts? (is|are) hidden/)).toBeNull();
 });
@@ -3362,7 +3585,7 @@ test("a version whose every chart reads results still says how many are hidden",
 			/result charts? (is|are) hidden until this version is solved/,
 		),
 	).toBeInTheDocument();
-	expect(screen.getByRole("button", { name: "Add chart" })).toBeInTheDocument();
+	expect(screen.getByRole("button", { name: "Add card" })).toBeInTheDocument();
 });
 
 test("Show all on a bar chart grows it a row at a time, and scrolls it inside its plot under a value axis that stays in view", async () => {

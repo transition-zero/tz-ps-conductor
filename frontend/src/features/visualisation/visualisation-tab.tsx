@@ -25,6 +25,7 @@ import {
 	getListFrameworkCardPresetsQueryOptions,
 	getListFrameworkComponentTypesQueryOptions,
 } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getGetRunQueryOptions } from "@tz-ps-conductor/sdk/generated/runs/runs";
 import {
 	type ReactNode,
 	type Ref,
@@ -45,16 +46,18 @@ import {
 	cardLink,
 	dashboardLink,
 } from "@/features/shell/tab-links";
+import { AddCardMenu } from "@/features/visualisation/add-card-menu";
 import { CardEditor } from "@/features/visualisation/card-editor";
 import {
 	CardFrame,
 	type CardFrameProps,
 } from "@/features/visualisation/card-frame";
 import {
-	blankChart,
 	chartPresets,
 	duplicateCard,
+	metricLabel,
 	moveCard,
+	newCard,
 	resetChart,
 	settingsOf,
 	updateChart,
@@ -72,9 +75,18 @@ import { SMALLEST_CHART } from "@/features/visualisation/constants";
 import { DashboardTabs } from "@/features/visualisation/dashboard-tabs";
 import { type CardEditing, sayGone } from "@/features/visualisation/dashboards";
 import { followedType } from "@/features/visualisation/filters";
-import { drawnCols, unfitted } from "@/features/visualisation/grid";
+import {
+	cardHeight,
+	cardWidth,
+	drawnCols,
+	unfitted,
+} from "@/features/visualisation/grid";
+import { MetricCard } from "@/features/visualisation/metric-card";
+import { MetricSettings } from "@/features/visualisation/metric-settings";
 import { PlaceholderCard } from "@/features/visualisation/placeholder-card";
 import { RunSummary } from "@/features/visualisation/run-summary";
+import { TextCard } from "@/features/visualisation/text-card";
+import { TextSettings } from "@/features/visualisation/text-settings";
 import { useDashboards } from "@/features/visualisation/use-dashboards";
 import {
 	availableCharts,
@@ -86,11 +98,11 @@ import {
 } from "@/features/visualisation/utils";
 import { isApiNotFound } from "@/lib/errors";
 import { Button } from "@/ui/button";
+import { DropdownMenuItem, DropdownMenuSeparator } from "@/ui/dropdown-menu";
 import {
 	GripVerticalIcon,
 	InfoIcon,
 	LayoutDashboardIcon,
-	PlusIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
 import { Skeleton } from "@/ui/skeleton";
@@ -295,6 +307,23 @@ function VisualisationTabCharts({
 			resetScroll: false,
 			replace,
 		});
+	// What the editor's address holds, kept as the editor moves between tabs and full view.
+	const search = (): CardSearch => ({
+		...(editing?.tab && { tab: editing.tab }),
+		...(editing?.panel && { panel: editing.panel }),
+		...(editing?.kind && { kind: editing.kind }),
+	});
+	// Another tab shows the settings, so it leaves full view.
+	const onEditorTab = (tab: "chart" | "filters") =>
+		editing &&
+		edit(
+			editing.card,
+			{
+				...(editing.kind && { kind: editing.kind }),
+				...(tab === "filters" && { tab }),
+			},
+			true,
+		);
 	const closeEditor = () =>
 		void navigate({
 			...dashboardLink(project, name, version ?? null, dashboard.id),
@@ -302,6 +331,13 @@ function VisualisationTabCharts({
 		});
 	const [panel, setPanel] = useState<HTMLElement | null>(null);
 	const [editedType, setEditedType] = useState<string>();
+	// A card being added lives here, unsaved, until Add.
+	const adding =
+		editing?.card === NEW_CARD ? (editing.kind ?? "chart") : undefined;
+	const [draft, setDraft] = useState<Card>();
+	if (adding !== undefined && draft?.kind !== adding) setDraft(newCard(adding));
+	if (adding === undefined && draft !== undefined) setDraft(undefined);
+	const added = useRef<string>(undefined);
 	// Closing the editor gives the focus to the card's menu.
 	const lastEdited = useRef<string>(undefined);
 	useEffect(() => {
@@ -309,23 +345,26 @@ function VisualisationTabCharts({
 			lastEdited.current = editing.card;
 			return;
 		}
-		const card = lastEdited.current;
+		const card = added.current ?? lastEdited.current;
 		lastEdited.current = undefined;
-		if (card)
-			document
-				.querySelector<HTMLElement>(
-					`[data-chart-id="${CSS.escape(card)}"] [data-chart-menu]`,
-				)
-				?.focus();
+		added.current = undefined;
+		if (!card) return;
+		const frame = document.querySelector<HTMLElement>(
+			`[data-chart-id="${CSS.escape(card)}"]`,
+		);
+		frame?.scrollIntoView?.({ block: "nearest" });
+		frame?.querySelector<HTMLElement>("[data-chart-menu]")?.focus();
 	}, [editing]);
-	// A card deleted, or one not a chart, has no editor to open.
+	// A card deleted has no editor to open.
 	const editedGone =
 		editing !== undefined &&
-		!cards.some(({ id, kind }) => id === editing.card && kind === "chart");
+		editing.card !== NEW_CARD &&
+		!cards.some(({ id }) => id === editing.card);
 	useEffect(() => {
 		if (editedGone) closeEditor();
 	});
 	const [grid, setGrid] = useState<HTMLDivElement | null>(null);
+	const [titleRow, setTitleRow] = useState<HTMLDivElement | null>(null);
 	// 0 until measured, when every card is drawn at its own width.
 	const [gridWidth, setGridWidth] = useState(0);
 	useLayoutEffect(() => {
@@ -371,11 +410,18 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
-	const holdsCarriers = cards.length > 0 && (counts.carriers ?? 0) > 0;
+	const active = cards.length > 0 || adding !== undefined;
+	const holdsCarriers = active && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: active,
 	});
+	// The run the summary reads, whose facts a metric shows.
+	const run = useQuery({
+		...getGetRunQueryOptions(network.results_run_id ?? ""),
+		enabled: solved,
+	});
+	const facts = run.data?.facts ?? [];
 	const tokens = (summaries.data?.items ?? [])
 		.filter(({ url_token }) => (counts[url_token] ?? 0) > 0)
 		.map(({ url_token }) => url_token);
@@ -404,15 +450,15 @@ function VisualisationTabCharts({
 	});
 	const capabilities = useQuery({
 		...getGetCapabilitiesQueryOptions(),
-		enabled: cards.length > 0,
+		enabled: active,
 	});
 	const measures = useQuery({
 		...getGetFrameworkMeasuresQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: active,
 	});
 	const presetCards = useQuery({
 		...getListFrameworkCardPresetsQueryOptions(framework),
-		enabled: cards.length > 0,
+		enabled: active,
 	});
 	const presets = useMemo(
 		() => chartPresets(presetCards.data?.items ?? []),
@@ -445,32 +491,22 @@ function VisualisationTabCharts({
 	const undescribed = [...descriptions, ...referenced].filter(
 		(read) => read.isError,
 	);
-	const add = () => {
-		const chart = blankChart();
-		unfitted.add(chart.id);
-		onChange((held) => [...held, chart]);
-		edit(chart.id);
-	};
+	const add = (kind: Card["kind"]) => edit(NEW_CARD, { kind });
 	const page = (body?: ReactNode) => (
 		<>
-			<div className="flex flex-wrap items-center justify-between gap-3">
+			<div
+				ref={setTitleRow}
+				className="flex flex-wrap items-center justify-between gap-3"
+			>
 				<h1 className="font-semibold text-2xl">{t`Visualisation`}</h1>
-				<Button
-					ref={addRef}
-					variant="outline"
-					onClick={add}
-					className="max-sm:px-2"
-				>
-					<PlusIcon />
-					<span className="max-sm:sr-only">{t`Add chart`}</span>
-				</Button>
+				<AddCardMenu triggerRef={addRef} kinds={KINDS} onPick={add} />
 			</div>
 			{children}
 			{notice}
 			{body}
 		</>
 	);
-	if (cards.length === 0)
+	if (cards.length === 0 && adding === undefined)
 		return page(
 			<div className="flex h-75 flex-col items-center justify-center gap-1.5 rounded-lg border border-border-strong border-dashed">
 				<LayoutDashboardIcon
@@ -482,10 +518,7 @@ function VisualisationTabCharts({
 				<p className="mb-2.5 text-muted-foreground text-sm">
 					{t`Add a card to start this dashboard.`}
 				</p>
-				<Button onClick={add}>
-					<PlusIcon />
-					{t`Add chart`}
-				</Button>
+				<AddCardMenu variant="default" kinds={KINDS} onPick={add} />
 			</div>,
 		);
 	if (failed.length > 0)
@@ -563,15 +596,6 @@ function VisualisationTabCharts({
 		const settings = settingsOf(card);
 		return drawn.includes(settings) ? [settings] : [];
 	});
-	if (shown.length === 0)
-		return page(
-			<>
-				{describeFailed}
-				{hiddenNotice}
-			</>,
-		);
-	const order = shown.map(({ id }) => id);
-	const total = i18n.number(shown.length);
 	const words = {
 		descriptions: [...catalogue.descriptions, ...catalogue.referenced],
 		carriers: looks,
@@ -579,7 +603,213 @@ function VisualisationTabCharts({
 		presets,
 	};
 	const titled = (card: ChartSettings | Card) =>
-		"kind" in card ? placeholderLabel(card) : titleOf(i18n, card, words);
+		!("kind" in card)
+			? titleOf(i18n, card, words)
+			: card.kind === "metric"
+				? card.label || metricLabel(i18n, card, facts)
+				: card.kind === "text"
+					? card.heading
+					: placeholderLabel(card);
+	const size = (id: string, change: (card: Card) => Partial<Card>) =>
+		onChange((held) =>
+			held.map((card) =>
+				card.id === id ? ({ ...card, ...change(card) } as Card) : card,
+			),
+		);
+
+	// The card in the editor: the one being added, or one on the dashboard.
+	const changeEdited = (change: (held: readonly Card[]) => Card[]) =>
+		adding === undefined
+			? onChange(change)
+			: setDraft((held) => held && change([held])[0]);
+	const replaced = (next: Card) =>
+		changeEdited((held) =>
+			held.map((card) => (card.id === next.id ? next : card)),
+		);
+	const target =
+		adding !== undefined
+			? draft
+			: editing && cards.find(({ id }) => id === editing.card);
+	const editedChart =
+		target?.kind !== "chart"
+			? undefined
+			: adding !== undefined
+				? settingsOf(target)
+				: shown.find(
+						(card): card is ChartSettings =>
+							!("kind" in card) && card.id === target.id,
+					);
+	const settingsPanel = editing?.panel === "hidden" ? null : panel;
+	const area = gridWidth || titleRow?.clientWidth || 0;
+	// A metric or a text card is drawn at its dashboard size, not stretched.
+	const sized = (card: Card, content: ReactNode) => (
+		<div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto rounded-lg border border-border-strong border-dashed p-4">
+			<div
+				className="group/frame shrink-0"
+				style={{
+					width: area ? cardWidth(drawnCols(card.cols, area), area) : undefined,
+					height: cardHeight(card.rows),
+				}}
+			>
+				{content}
+			</div>
+			<p className="text-muted-foreground text-xs">
+				{t`Shown at the size it takes on the dashboard`}
+			</p>
+		</div>
+	);
+	const newHeadings: Record<Card["kind"], string> = {
+		chart: t`New chart`,
+		table: t`New table`,
+		metric: t`New metric`,
+		text: t`New text`,
+	};
+	let editorCard: ReactNode = null;
+	let editorPanel: ReactNode = null;
+	if (editing && editedChart)
+		editorCard = (
+			<ChartCardFill
+				key={editedChart.id}
+				project={project}
+				name={name}
+				network={network}
+				settings={editedChart}
+				carriers={looks}
+				catalogue={catalogue}
+				current={current}
+				onChange={(change) =>
+					changeEdited((held) =>
+						updateChart(held, editedChart.id, change, !current),
+					)
+				}
+				onReset={() =>
+					changeEdited((held) =>
+						resetChart(held, editedChart.id, presets, !current),
+					)
+				}
+				editor={{
+					panel: settingsPanel,
+					tab: editing.tab ?? "chart",
+					onTab: onEditorTab,
+					onType: setEditedType,
+					onHide: () => edit(editing.card, { ...search(), panel: "hidden" }),
+				}}
+			/>
+		);
+	else if (editing && target?.kind === "metric") {
+		const label = metricLabel(i18n, target, facts);
+		editorCard = sized(
+			target,
+			<MetricCard network={network} card={target} label={label} />,
+		);
+		editorPanel = (
+			<MetricSettings
+				key={target.id}
+				card={target}
+				network={network}
+				catalogue={catalogue}
+				carriers={looks}
+				facts={facts}
+				label={label}
+				tab={editing.tab ?? "chart"}
+				onTab={onEditorTab}
+				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
+				readOnly={false}
+				onChange={replaced}
+			/>
+		);
+	} else if (editing && target?.kind === "text") {
+		editorCard = sized(target, <TextCard card={target} />);
+		editorPanel = (
+			<TextSettings
+				key={target.id}
+				card={target}
+				readOnly={false}
+				onHide={() => edit(editing.card, { ...search(), panel: "hidden" })}
+				onChange={replaced}
+			/>
+		);
+	}
+	const canAdd =
+		draft !== undefined &&
+		(draft.kind === "chart"
+			? draft.value !== null
+			: draft.kind === "metric"
+				? draft.source.kind === "run_fact" ||
+					draft.source.value.expression !== ""
+				: draft.kind === "text"
+					? draft.heading.trim() !== ""
+					: draft.columns.length > 0);
+	const onAdd = () => {
+		if (draft === undefined) return;
+		const card: Card =
+			draft.kind === "metric"
+				? { ...draft, label: draft.label || metricLabel(i18n, draft, facts) }
+				: draft.kind === "text"
+					? {
+							...draft,
+							heading: draft.heading.trim(),
+							rows: draft.note ? 2 : 1,
+						}
+					: draft;
+		if (card.kind === "chart") unfitted.add(card.id);
+		onChange((held) => [...held, card]);
+		added.current = card.id;
+		void navigate({
+			...dashboardLink(project, name, version ?? null, dashboard.id),
+			resetScroll: false,
+			replace: true,
+		});
+	};
+	const editor =
+		editing &&
+		target &&
+		editorCard &&
+		createPortal(
+			<CardEditor
+				project={project}
+				name={name}
+				dashboardName={dashboard.name}
+				heading={
+					adding !== undefined
+						? newHeadings[adding]
+						: editedChart
+							? [editedType, titled(editedChart)].filter(Boolean).join(" · ")
+							: titled(target)
+				}
+				saveState={saveState}
+				panelHidden={editing.panel === "hidden"}
+				onShowPanel={() =>
+					edit(editing.card, { ...search(), panel: undefined })
+				}
+				onClose={closeEditor}
+				panel={setPanel}
+				card={
+					<>
+						{editorCard}
+						{editorPanel &&
+							settingsPanel &&
+							createPortal(editorPanel, settingsPanel)}
+					</>
+				}
+				adding={
+					adding === undefined
+						? undefined
+						: { onAdd: canAdd ? onAdd : undefined }
+				}
+			/>,
+			document.body,
+		);
+	if (shown.length === 0)
+		return page(
+			<>
+				{describeFailed}
+				{editor}
+				{hiddenNotice}
+			</>,
+		);
+	const order = shown.map(({ id }) => id);
+	const total = i18n.number(shown.length);
 	const said = (
 		source: Draggable | null,
 		at: number | undefined,
@@ -620,12 +850,6 @@ function VisualisationTabCharts({
 						(title, at) => t`${title} dropped at position ${at} of ${total}.`,
 					),
 	};
-	const size = (id: string, change: (card: Card) => Partial<Card>) =>
-		onChange((held) =>
-			held.map((card) =>
-				card.id === id ? ({ ...card, ...change(card) } as Card) : card,
-			),
-		);
 	const frame = (card: Card | ChartSettings, index: number) => ({
 		id: card.id,
 		index,
@@ -648,59 +872,6 @@ function VisualisationTabCharts({
 						}))
 				: undefined,
 	});
-	const edited =
-		editing &&
-		shown.find(
-			(card): card is ChartSettings =>
-				!("kind" in card) && card.id === editing.card,
-		);
-	const editor =
-		editing &&
-		edited &&
-		createPortal(
-			<CardEditor
-				project={project}
-				name={name}
-				dashboardName={dashboard.name}
-				heading={[editedType, titled(edited)].filter(Boolean).join(" · ")}
-				saveState={saveState}
-				panelHidden={editing.panel === "hidden"}
-				onShowPanel={() => edit(edited.id, editing.tab && { tab: editing.tab })}
-				onClose={closeEditor}
-				panel={setPanel}
-				card={
-					<ChartCardFill
-						key={edited.id}
-						project={project}
-						name={name}
-						network={network}
-						settings={edited}
-						carriers={looks}
-						catalogue={catalogue}
-						current={current}
-						onChange={(change) =>
-							onChange((held) => updateChart(held, edited.id, change, !current))
-						}
-						onReset={() =>
-							onChange((held) => resetChart(held, edited.id, presets, !current))
-						}
-						editor={{
-							panel: editing.panel === "hidden" ? null : panel,
-							tab: editing.tab ?? "chart",
-							onTab: (tab) =>
-								edit(edited.id, tab === "filters" ? { tab } : {}, true),
-							onType: setEditedType,
-							onHide: () =>
-								edit(edited.id, {
-									...(editing.tab && { tab: editing.tab }),
-									panel: "hidden",
-								}),
-						}}
-					/>
-				}
-			/>,
-			document.body,
-		);
 	return page(
 		<>
 			{describeFailed}
@@ -730,35 +901,81 @@ function VisualisationTabCharts({
 								[next, previous].flatMap((each) => (each ? [each.id] : [])),
 							);
 						};
-						if ("kind" in card)
+						if ("kind" in card) {
+							const least =
+								card.kind === "text"
+									? 1
+									: card.kind === "metric"
+										? 2
+										: PLACEHOLDER_ROWS;
+							const title = titled(card);
 							return (
-								<CardFrame
-									key={id}
-									{...frame(card, index)}
-									leastRows={PLACEHOLDER_ROWS}
-								>
-									{(handleRef) =>
-										editing === undefined && (
-											<PlaceholderCard
-												label={placeholderLabel(card)}
-												handle={
-													<VisualisationTabGrip
-														handleRef={handleRef}
-														title={placeholderLabel(card)}
-													/>
+								<CardFrame key={id} {...frame(card, index)} leastRows={least}>
+									{(handleRef) => {
+										if (editing !== undefined) return null;
+										const grip = (
+											<VisualisationTabGrip
+												handleRef={handleRef}
+												title={title}
+											/>
+										);
+										const menu = (
+											<ChartCardMenu
+												title={title}
+												{...sizing(card, least)}
+												onDuplicate={() =>
+													onChange((held) => duplicateCard(held, id))
 												}
-												menu={
-													<ChartCardMenu
-														title={placeholderLabel(card)}
-														{...sizing(card, PLACEHOLDER_ROWS)}
-														onRemove={remove}
-													/>
+												onRemove={remove}
+												moved={
+													card.kind !== "table" && (
+														<>
+															<DropdownMenuItem onClick={() => edit(id)}>
+																{t`Customise`}
+															</DropdownMenuItem>
+															<DropdownMenuSeparator />
+														</>
+													)
 												}
 											/>
-										)
-									}
+										);
+										if (card.kind === "metric")
+											return (
+												<MetricCard
+													network={network}
+													card={card}
+													label={title}
+													actions={
+														<>
+															{grip}
+															{menu}
+														</>
+													}
+												/>
+											);
+										if (card.kind === "text")
+											return (
+												<TextCard
+													card={card}
+													actions={
+														<>
+															{grip}
+															{menu}
+														</>
+													}
+												/>
+											);
+										return (
+											<PlaceholderCard
+												label={title}
+												handle={grip}
+												menu={menu}
+											/>
+										);
+									}}
 								</CardFrame>
 							);
+						}
 						return (
 							<VisualisationTabChart
 								key={`${network.version_id}/${network.results_run_id}/${id}`}
@@ -810,6 +1027,9 @@ function VisualisationTabCharts({
 		</>,
 	);
 }
+
+const NEW_CARD = "new";
+const KINDS: readonly Card["kind"][] = ["chart", "metric", "text"];
 
 const placeholderLabel = (card: Card) =>
 	card.kind === "metric"

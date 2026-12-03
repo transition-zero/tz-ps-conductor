@@ -1,11 +1,16 @@
+import type { I18n } from "@lingui/core";
 import type {
 	Card,
 	CardPreset,
 	ChartCard,
 	ChartCardCols,
+	MetricCard,
+	RunFact,
+	TableCard,
+	ValueQuery,
 } from "@tz-ps-conductor/sdk/generated/model";
 import { NO_FILTER } from "@/features/visualisation/constants";
-import type { ChartSettings } from "@/features/visualisation/utils";
+import { type ChartSettings, nameOf } from "@/features/visualisation/utils";
 
 export type ChartPreset = ChartSettings & { title: string };
 
@@ -170,6 +175,41 @@ export function blankChart(): ChartCard {
 	};
 }
 
+/** A card of `kind` with nothing picked, at the size a new one starts at. */
+export function newCard(kind: Card["kind"]): Card {
+	const id = crypto.randomUUID();
+	switch (kind) {
+		case "chart":
+			return blankChart();
+		case "metric":
+			return {
+				kind,
+				id,
+				cols: 3,
+				rows: 2,
+				label: "",
+				source: { kind: "run_fact", name: "objective" },
+				trend: false,
+			};
+		case "text":
+			return { kind, id, cols: 12, rows: 1, heading: "", note: "" };
+		case "table":
+			return {
+				kind,
+				id,
+				cols: 6,
+				rows: 7,
+				title: null,
+				component_type: "",
+				group_by: "carrier",
+				columns: [],
+				sort: null,
+				total: false,
+				filter: null,
+			};
+	}
+}
+
 /** Inserts a copy directly after, with no preset behind a chart's. */
 export function duplicateCard(cards: readonly Card[], id: string): Card[] {
 	return cards.flatMap((card) =>
@@ -215,4 +255,80 @@ export function sizeCard(
 	return cards.map((card) =>
 		card.id === id ? ({ ...card, ...size } as Card) : card,
 	);
+}
+
+const VIEWS = new WeakMap<MetricCard | TableCard, ChartSettings>();
+
+/**
+ * A formula metric or a table as chart settings, for the controls and the filter rows a
+ * chart has: its first column is the value, and its rows the x axis. A formula with no
+ * expression reads as no value.
+ */
+export function formulaSettings(card: MetricCard | TableCard): ChartSettings {
+	const held = VIEWS.get(card);
+	if (held) return held;
+	const formula =
+		card.kind === "metric" && card.source.kind === "formula"
+			? card.source
+			: undefined;
+	const value = card.kind === "table" ? card.columns[0] : formula?.value;
+	const settings = settingsOf({
+		kind: "chart",
+		id: card.id,
+		cols: card.cols,
+		rows: card.rows,
+		preset: null,
+		result: false,
+		component_type:
+			card.kind === "table"
+				? card.component_type
+				: (formula?.component_type ?? ""),
+		value: value?.expression ? value : null,
+		x: card.kind === "table" ? card.group_by : "",
+		colour: null,
+		facet: null,
+		aggregate:
+			formula && formula.aggregate !== "count" ? formula.aggregate : "sum",
+		resolution: "as-modelled",
+		type: "column",
+		x_limit: "largest",
+		filter: card.kind === "table" ? card.filter : (formula?.filter ?? null),
+	});
+	VIEWS.set(card, settings);
+	return settings;
+}
+
+/** A filter as a card stores it: null for no rows. */
+export const storedFilter = (settings: ChartSettings) =>
+	cardOf(settings).filter;
+
+/** The label a metric takes from its fact or formula until one is typed. */
+export function metricLabel(
+	i18n: I18n,
+	card: MetricCard,
+	facts: readonly RunFact[],
+) {
+	const { source } = card;
+	return source.kind === "run_fact"
+		? (facts.find(({ name }) => name === source.name)?.label ?? source.name)
+		: source.value.expression === ""
+			? ""
+			: nameOf(i18n, source.value);
+}
+
+/** The request a formula metric reads its number with, or its trend over `time`. */
+export function metricQuery(
+	card: MetricCard,
+	time?: ValueQuery["time"],
+): ValueQuery | undefined {
+	const { source } = card;
+	if (source.kind !== "formula" || source.value.expression === "")
+		return undefined;
+	return {
+		expression: source.value.expression,
+		group_by: time ? ["time"] : [],
+		aggregate: source.aggregate,
+		...(source.filter && { filter: source.filter }),
+		...(time && { time }),
+	};
 }

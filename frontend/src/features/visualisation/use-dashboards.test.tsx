@@ -39,12 +39,20 @@ beforeEach(() => {
 const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
 
-async function addTwoCharts() {
-	for (const _ of [1, 2]) {
-		const [add] = await screen.findAllByRole("button", { name: "Add chart" });
-		await userEvent.click(add as HTMLElement);
-		await userEvent.click(await screen.findByRole("button", { name: "Done" }));
-	}
+async function addText(heading: string) {
+	const [add] = await screen.findAllByRole("button", { name: "Add card" });
+	await userEvent.click(add as HTMLElement);
+	await userEvent.click(await screen.findByRole("menuitem", { name: /^Text/ }));
+	await userEvent.type(await screen.findByLabelText("Heading"), heading);
+	await userEvent.click(screen.getByRole("button", { name: /^Add to / }));
+	await waitFor(() =>
+		expect(screen.queryByRole("button", { name: /^Add to / })).toBeNull(),
+	);
+}
+
+async function addTwoCards() {
+	await addText("First");
+	await addText("Second");
 }
 
 test("changes made together are saved once, on the revision last read, and the bar says so", async () => {
@@ -52,7 +60,7 @@ test("changes made together are saved once, on the revision last read, and the b
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(await screen.findByText("Saving…")).toBeVisible();
@@ -75,14 +83,13 @@ test("a dashboard changed elsewhere stops saving until Reload shows the server's
 	}));
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(
 		await screen.findByText("This dashboard changed elsewhere."),
 	).toBeVisible();
-	await userEvent.click(screen.getByRole("button", { name: "Add chart" }));
-	await userEvent.click(await screen.findByRole("button", { name: "Done" }));
+	await addText("Third");
 	await new Promise((resolve) => setTimeout(resolve, 700));
 	expect(writes()).toHaveLength(1);
 
@@ -103,7 +110,7 @@ test("Overwrite with mine saves this browser's copy over the server's", async ()
 		...each,
 		revision: "elsewhere",
 	}));
-	await addTwoCharts();
+	await addTwoCards();
 	await screen.findByText("This dashboard changed elsewhere.");
 
 	// Act
@@ -141,7 +148,7 @@ test("a save refused for another reason keeps the change on screen and offers Re
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	await addTwoCharts();
+	await addTwoCards();
 
 	// Assert
 	expect(await screen.findByText("The dashboard was not saved")).toBeVisible();

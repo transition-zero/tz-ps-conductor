@@ -93,10 +93,14 @@ export function dashboardLink(
 			});
 }
 
-/** What a card's editor opens on: its Filters tab, and its settings hidden for full view. */
+/**
+ * What a card's editor opens on: its Filters tab, its settings hidden for full view, and
+ * for the card `new` the kind of card being added.
+ */
 export interface CardSearch {
 	tab?: "filters";
 	panel?: "hidden";
+	kind?: "chart" | "table" | "metric" | "text";
 }
 
 /** A dashboard card in its editor, at `version` or the current one. */

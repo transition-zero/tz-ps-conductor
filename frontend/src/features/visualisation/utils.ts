@@ -588,6 +588,18 @@ function readsKnown(
 /** Whether a formula was written in the formula panel rather than picked from a list. */
 export const authored = (formula: Formula) => formula.id.startsWith("formula:");
 
+/** A formula written in the formula panel, named by its text where it is given no name. */
+export function writtenFormula(expression: string, named: string): Formula {
+	// Line breaks only: spaces inside a quoted name tell components apart.
+	const text = expression.replace(/\s*\n\s*/g, " ").trim();
+	return {
+		id: `formula:${text}`,
+		name: named.trim() || text,
+		expression,
+		unit: null,
+	};
+}
+
 /**
  * The charts a version can draw: each needs results when it reads them, and every
  * attribute and measure it reads in the registry, and a solve for any grouping only a

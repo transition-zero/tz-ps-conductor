@@ -4,7 +4,12 @@ import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
 import { Button } from "@/ui/button";
-import { ArrowLeftIcon, CheckIcon, SlidersHorizontal } from "@/ui/icons";
+import {
+	ArrowLeftIcon,
+	CheckIcon,
+	PlusIcon,
+	SlidersHorizontal,
+} from "@/ui/icons";
 
 const PANEL_WIDTH = 416;
 
@@ -21,6 +26,11 @@ export interface CardEditorProps {
 	card: ReactNode;
 	/** Where the card's settings go, given an element to render them into. */
 	panel: (into: HTMLElement | null) => void;
+	/**
+	 * A card not yet on the dashboard: Cancel and Add take the place of the save state
+	 * and Done, and Add is disabled while `onAdd` is left out.
+	 */
+	adding?: { onAdd?: () => void };
 }
 
 /**
@@ -38,6 +48,7 @@ export function CardEditor({
 	onClose,
 	card,
 	panel,
+	adding,
 }: CardEditorProps) {
 	const { t } = useLingui();
 	const readOnly = useReadOnlyVersion();
@@ -77,9 +88,11 @@ export function CardEditor({
 				<h1 className="min-w-0 flex-1 truncate px-1 font-medium text-sm">
 					{heading}
 				</h1>
-				<span className="text-muted-foreground text-xs max-sm:hidden">
-					{saveState}
-				</span>
+				{!adding && (
+					<span className="text-muted-foreground text-xs max-sm:hidden">
+						{saveState}
+					</span>
+				)}
 				{!readOnly && <RunControls project={project} name={name} />}
 				{panelHidden && (
 					<Button variant="outline" onClick={onShowPanel}>
@@ -87,10 +100,22 @@ export function CardEditor({
 						{t`Customise`}
 					</Button>
 				)}
-				<Button onClick={onClose}>
-					<CheckIcon />
-					{t`Done`}
-				</Button>
+				{adding ? (
+					<>
+						<Button variant="outline" onClick={onClose}>
+							{t`Cancel`}
+						</Button>
+						<Button disabled={!adding.onAdd} onClick={adding.onAdd}>
+							<PlusIcon />
+							{t`Add to ${dashboardName}`}
+						</Button>
+					</>
+				) : (
+					<Button onClick={onClose}>
+						<CheckIcon />
+						{t`Done`}
+					</Button>
+				)}
 			</div>
 			<div className="flex min-h-0 flex-1 px-3 pb-3">
 				<GridBesidePanel
