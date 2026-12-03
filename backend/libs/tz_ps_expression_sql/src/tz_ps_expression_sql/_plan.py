@@ -29,6 +29,7 @@ from tz_ps_expressions import (
     find_solved_attribute,
     is_measure,
     is_one_name,
+    list_built_in_expansions,
 )
 from tz_ps_models import Framework, Measure
 from tz_ps_models.expressions import Quantity, Selection
@@ -407,15 +408,22 @@ def _list_component_axes(
     for node in _iterate_nodes(root):
         if isinstance(node, Quantity | Selection) and not is_one_name(node.filters):
             found.append((node.component_type, facts.list_matches(node)))
-        elif (
-            isinstance(node, Call)
-            and not node.arguments
-            and is_measure(facts.framework, node.function)
-        ):
+        elif not isinstance(node, Call):
+            continue
+        elif not node.arguments and is_measure(facts.framework, node.function):
             measure = facts.framework.find_measure(node.function)
             assert measure is not None, "is_measure answered for this name"
             found.append(axes.read(measure, node))
+        elif _is_built_in(facts.framework, node.function):
+            for expansion in list_built_in_expansions(facts.framework, node):
+                found.extend(_list_component_axes(expansion, facts, axes))
     return found
+
+
+def _is_built_in(framework: Framework, function: str) -> bool:
+    """A built-in is declared but is not a measure: the framework works it out from the
+    measures it reads."""
+    return find_declared(framework, function) is not None and not is_measure(framework, function)
 
 
 def _iterate_one_name_types(root: Expression, facts: AggregateFacts) -> Iterator[str]:
@@ -612,7 +620,35 @@ class _Walk:
             return _build_with_sql(built, f"abs({built.sql})")
         if node.function == _WHERE:
             return self._build_where(node)
-        return self._build_measure(node)
+        if is_measure(self.facts.framework, node.function):
+            return self._build_measure(node)
+        return self._build_built_in(node)
+
+    def _build_built_in(self, node: Call) -> _Built:
+        """A built-in is worked out from other values, so the plan reads its own formula
+        with the call's selection in place of each ``{components}``."""
+        built_in = self.facts.framework.find_built_in(node.function)
+        assert built_in is not None, "the gate refuses a built-in the core works out itself"
+        (expansion,) = list_built_in_expansions(self.facts.framework, node)
+        built = self.build(expansion)
+        if not built_in.is_energy or not built.has_time:
+            return built
+        return self._build_energy(built)
+
+    def _build_energy(self, built: _Built) -> _Built:
+        """An energy built-in answers a power in each timestep, so it counts the hours its
+        timestep stands for, as a stored energy already does."""
+        name = self._read_energy_weighting()
+        weighting = self.facts.build_snapshot_weighting(name)
+        alias = self._add_by_timestep(tuple(float(number) for number in weighting))
+        return _Built(
+            f"({built.sql} * {alias})",
+            _ENERGY_HOURS,
+            name,
+            has_time=True,
+            aliases=built.aliases | {alias},
+            conditions=built.conditions,
+        )
 
     def _calculate_total_timestep_weight(self) -> float:
         name = self.facts.energy_weighting_name

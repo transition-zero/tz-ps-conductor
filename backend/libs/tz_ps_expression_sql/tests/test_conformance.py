@@ -166,6 +166,30 @@ def test_a_formula_over_two_component_types_pairs_its_rows_by_name(
     validate_same_answer(text)
 
 
+BUILT_IN_FORMULAS = [
+    "sum(curtailment(Generator))",
+    "mean(curtailment(Generator))",
+    "max(curtailment(Generator))",
+    "min(curtailment(Generator))",
+    "sum(curtailment(Generator[carrier = 'wind']))",
+    "sum(curtailment(Generator['g0']))",
+    "sum(curtailment(Generator) * Generator.marginal_cost)",
+    "mean(curtailment(Generator) > 0)",
+    "sum(where(Generator.p > 5, curtailment(Generator)))",
+    "sum(curtailment(Generator) + supply(Generator))",
+]
+"""``curtailment`` is a built-in PyPSA declares as a formula over other values, and the
+plan reads that formula. It is an energy, so each timestep's value counts the hours that
+timestep stands for, which the engine applies as well."""
+
+
+@pytest.mark.parametrize("text", BUILT_IN_FORMULAS)
+def test_a_built_in_answers_from_its_own_formula(
+    text: str, validate_same_answer: Callable[[str], None]
+) -> None:
+    validate_same_answer(text)
+
+
 EITHER_WAY_FORMULAS = [
     "sum(where(Generator.p > 5, Generator.p, 0))",
     "mean(where(Generator.p > 5, Generator.p, 0))",

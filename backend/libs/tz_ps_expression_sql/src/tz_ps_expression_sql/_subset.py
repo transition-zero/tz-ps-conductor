@@ -16,6 +16,7 @@ from tz_ps_expressions import (
     Operation,
     find_declared,
     is_measure,
+    list_built_in_expansions,
 )
 from tz_ps_models import Framework
 from tz_ps_models.expressions import Quantity, Selection
@@ -191,7 +192,29 @@ def _find_unsupported_call(node: Call, framework: Framework) -> UnsupportedPart 
         return _find_unsupported_where(node, framework)
     if node.function in _NESTED_FUNCTIONS:
         return _find_unsupported_argument(node, framework)
+    if _is_built_in(framework, node.function):
+        return _find_unsupported_built_in(node, framework)
     return _build_part(_build_reason(node.function, framework), node)
+
+
+def _find_unsupported_built_in(node: Call, framework: Framework) -> UnsupportedPart | None:
+    """A built-in is worked out from other values, so what stops it is what stops its own
+    formula. The refusal is marked on the call, because the text the user wrote holds no
+    formula."""
+    if framework.find_built_in(node.function) is None:
+        return _build_part(
+            f"{node.function} adds a value up over the horizon inside the formula, {_NOT_YET}",
+            node,
+        )
+    expansions = list_built_in_expansions(framework, node)
+    if len(expansions) != 1:
+        return _build_part(
+            f"{node.function} with no selection reads {len(expansions)} component types, "
+            f"{_NOT_YET}",
+            node,
+        )
+    found = _find_unsupported_operand(expansions[0], framework)
+    return None if found is None else _build_part(found.reason, node)
 
 
 def _find_unsupported_where(node: Call, framework: Framework) -> UnsupportedPart | None:
@@ -247,8 +270,6 @@ def _find_unsupported_joined(node: Expression, framework: Framework) -> Unsuppor
 
 
 def _build_reason(function: str, framework: Framework) -> str:
-    if _is_built_in(framework, function):
-        return f"{function} is worked out from other values, {_NOT_YET}"
     if function in _INNER_REDUCTIONS:
         return f"a {function} inside a formula answers after its own reduction, {_NOT_YET}"
     return f"{function} is not compiled yet"
