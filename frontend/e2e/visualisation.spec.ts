@@ -242,6 +242,8 @@ test("the Visualisation tab charts a network before and after a real solve, and 
 	await test.step("facets with a shared legend", async () => {
 		await page.getByRole("tab", { name: "Results" }).click();
 		const options = await customise(page, "dispatch");
+		// The steps below count a column chart's bars; the starting chart is an area.
+		await choose(page, options, "Chart type", "Stacked column");
 		await choose(page, options, "Facet by", "Bus");
 		await close(page);
 
