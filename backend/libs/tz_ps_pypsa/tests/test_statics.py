@@ -316,6 +316,27 @@ class TestCheckNonDefaultEdgeCases:
         assert widgets["widget_1"].metadata == {}
         assert widgets["widget_2"].metadata == {"nan_attr": 3.5}
 
+    def test_a_nullable_column_with_an_absent_value_still_imports(self) -> None:
+        """A caller can hand the importer a column of a nullable dtype, whose absent
+        value is ``pd.NA``. The column comparison must not fail the file over it: every
+        row imports, and the absent value is left out."""
+        defaults_df = pd.DataFrame({"default": {"p_nom": 0.0}})
+        static_df = pd.DataFrame(
+            {"p_nom": pd.Series({"gen_1": 1.5, "gen_2": pd.NA, "gen_3": 0.0}, dtype="Float64")}
+        )
+        components = SimpleNamespace(
+            empty=False, name="Generator", defaults=defaults_df, static=static_df
+        )
+        network = SimpleNamespace(name="n", components=[components])
+        framework = Framework.get(FRAMEWORK_NAME)
+
+        result = framework.import_network(network)
+
+        generators = {one.name: one for one in result.list_components("Generator")}
+        assert generators["gen_1"].metadata == {"p_nom": 1.5}
+        assert generators["gen_2"].metadata == {}
+        assert generators["gen_3"].metadata == {}
+
 
 # --- FakeNetwork: a pypsa-free stand-in whose *fresh* instances carry a standard
 # type set, so type(instance)() reconstructs it exactly as type(pypsa.Network)()

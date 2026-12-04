@@ -204,12 +204,16 @@ def _build_non_default_mask(values: pd.Series, default: Any) -> npt.NDArray[np.b
     A column that holds anything but numbers is read cell by cell, so a cell holding a
     list still raises the ValueError that stops the import: ``pd.isna`` answers an array
     for one, and a truth test on that raises.
+
+    A nullable dtype such as ``Float64`` answers ``pd.NA`` where a value is absent, and
+    ``fillna`` reads that as not the default, which sends the row to the cell-by-cell
+    path the framework's own check then leaves the value out of.
     """
     if not pd.api.types.is_numeric_dtype(values):
         return np.array([not _is_scalar_equal(value, default) for value in values], dtype=bool)
     if _is_missing(default):
         return ~values.isna().to_numpy()
-    return ~np.asarray(values == default, dtype=bool)
+    return ~np.asarray((values == default).fillna(False), dtype=bool)
 
 
 def _iterate_values_at(
