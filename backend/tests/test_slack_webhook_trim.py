@@ -81,7 +81,10 @@ def _post(
     (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
     (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
     (bin_dir / "sleep").write_text("#!/bin/sh\n")
-    (bin_dir / "timeout").write_text('#!/bin/sh\nwhile [ "$1" != gh ]; do shift; done\nexec "$@"\n')
+    (bin_dir / "timeout").write_text(
+        '#!/bin/sh\nwhile [ $# -gt 0 ] && [ "$1" != gh ]; do shift; done\n'
+        '[ $# -gt 0 ] || exit 127\nexec "$@"\n'
+    )
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     env = {
