@@ -7,7 +7,7 @@ from __future__ import annotations
 import warnings
 from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from datetime import datetime
 from pathlib import Path
 from uuid import uuid4
@@ -174,9 +174,8 @@ class Project:
         staging_space: SeriesStagingSpace,
         parsed_networks: ParsedNetworks | None = None,
     ) -> ProjectFactory:
-        if parsed_networks is None:
-            return ProjectFactory(warehouse, staging_space)
-        return ProjectFactory(warehouse, staging_space, parsed_networks)
+        held = ParsedNetworks() if parsed_networks is None else parsed_networks
+        return ProjectFactory(warehouse, staging_space, held)
 
     @classmethod
     def build_default_factory(cls) -> ProjectFactory:
@@ -2141,7 +2140,7 @@ class ProjectFactory:
 
     warehouse: Warehouse
     staging_space: SeriesStagingSpace
-    parsed_networks: ParsedNetworks = field(default_factory=ParsedNetworks)
+    parsed_networks: ParsedNetworks
 
     def has_project(self, name: str) -> bool:
         return self.warehouse.projects.exists(name)

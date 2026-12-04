@@ -82,9 +82,10 @@ and two are a problem.
 
 One entry serves the case that pays: a tab of ten charts reads one version, so nine of
 the ten reads find it. The entry is dropped before the next parse starts, and no local
-holds it either, so two models of one network never live at once. A test proves the
-ordering: the document of the second version reports, as its parse starts, whether the
-first version's model is still held.
+holds it either, so the cache never adds a second model to the one a parse builds. A test
+proves the ordering: the document of the second version reports, as its parse starts,
+whether the first version's model is still held. Two requests at once still hold a model
+each, which no cache can prevent.
 
 The entry does stay in memory after the request that filled it ends. About 150 MB
 therefore sits under every other peak in the API process, an import, a `get_network` or an
@@ -105,7 +106,8 @@ The bound is a module constant, as the cell limit it replaces was, and not a con
 
 ## 4. Where it lives
 
-**Decided: at the composition root, beside the dependency the evaluation lock held.**
+**Decided: at the composition root, in the slot that the evaluation lock held until
+this series of changes deleted it.**
 `ProjectFactory` is built again for every HTTP request, so a cache it owned would never be
 read twice. `get_parsed_networks()` in `dependencies.py` answers one per process, and
 `clear_dependencies()` drops it, as it drops the object store.

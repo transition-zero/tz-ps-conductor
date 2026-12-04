@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import NamedTuple
 
 import numpy as np
-from tz_ps_datawarehouse import AggregateOutOfMemoryError, ExpressionAggregate
+from tz_ps_datawarehouse import AggregateCell, AggregateOutOfMemoryError, ExpressionAggregate
 from tz_ps_expression_sql import (
     AggregatePlan,
     UnsupportedPart,
@@ -390,22 +390,29 @@ class _Answered(NamedTuple):
 
 
 def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: int) -> _Answered:
-    plan = found.plan
-    grouping = plan.grouping
+    grouping = found.plan.grouping
     assert grouping is not None, "a grouped read carries its grouping"
     validate_answer_size(grouping.count, width)
-    shape = (grouping.count, width)
-    answered = _Answered(
+    answered = _build_empty_answer(grouping.count, width)
+    for cell in _read_aggregate(found.plan, read_aggregate).cells:
+        _write_cell(answered, cell)
+    return answered
+
+
+def _build_empty_answer(group_count: int, width: int) -> _Answered:
+    shape = (group_count, width)
+    return _Answered(
         np.zeros(shape), np.zeros(shape, dtype=np.bool_), np.zeros(shape), np.zeros(shape)
     )
-    for cell in _read_aggregate(plan, read_aggregate).cells:
-        assert cell.group is not None, "a grouped plan names the group of each number"
-        at = cell.group, (0 if cell.timestep is None else cell.timestep)
-        answered.numbers[at] = 0.0 if cell.value is None else cell.value
-        answered.is_held[at] = cell.is_held
-        answered.counts[at] = cell.cell_count
-        answered.negative[at] = 0.0 if cell.negative is None else cell.negative
-    return answered
+
+
+def _write_cell(answered: _Answered, cell: AggregateCell) -> None:
+    assert cell.group is not None, "a grouped plan names the group of each number"
+    at = cell.group, (0 if cell.timestep is None else cell.timestep)
+    answered.numbers[at] = 0.0 if cell.value is None else cell.value
+    answered.is_held[at] = cell.is_held
+    answered.counts[at] = cell.cell_count
+    answered.negative[at] = 0.0 if cell.negative is None else cell.negative
 
 
 def _read_counted_plan(
