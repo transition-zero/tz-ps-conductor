@@ -11,7 +11,7 @@ import {
 	rmSync,
 	writeFileSync,
 } from "node:fs";
-import { createServer as createHttpServer } from "node:http";
+import { createServer as createHttpServer, type Server } from "node:http";
 import { createRequire } from "node:module";
 import { type AddressInfo, createServer } from "node:net";
 import { tmpdir, totalmem } from "node:os";
@@ -88,6 +88,7 @@ let scratch: string;
 let github: FakeGitHub | undefined;
 const launched = new Map<ElectronApplication, Evidence>();
 const running = new Set<ElectronApplication>();
+const servers = new Set<Server>();
 
 test.beforeAll(() => {
 	if (backend === undefined) {
@@ -114,6 +115,10 @@ test.afterEach(async () => {
 		});
 	}
 	await Promise.all([...running].map((app) => app.close()));
+	for (const server of servers) {
+		server.close();
+	}
+	servers.clear();
 	launched.clear();
 	await github?.close();
 	github = undefined;
@@ -273,6 +278,56 @@ async function launchReadingStdout(
 	};
 }
 
+/** From now on the page keeps itself whenever it is asked to unload, but only once
+ * `release` has been called as many times as it has been asked: the test, not the clock,
+ * orders the answer. `saved()` in the page stops it. */
+async function keepUntilReleased(keeper: Page): Promise<void> {
+	await keeper.evaluate(() => {
+		let asked = 0;
+		// document.cookie is read from the browser on each call, so a cookie the test sets
+		// reaches this loop while it blocks the page.
+		const released = () =>
+			Number(/(?:^|; )release=(\d+)/.exec(document.cookie)?.[1] ?? 0);
+		const keep = (event: BeforeUnloadEvent) => {
+			asked += 1;
+			const until = Date.now() + 30_000;
+			while (released() < asked && Date.now() < until) {}
+			event.preventDefault();
+		};
+		window.addEventListener("beforeunload", keep);
+		Object.assign(window, {
+			saved: () => window.removeEventListener("beforeunload", keep),
+		});
+	});
+}
+
+async function release(app: ElectronApplication, times: number): Promise<void> {
+	await app.evaluate(
+		({ session }, value) =>
+			session.defaultSession.cookies.set({
+				url: "http://127.0.0.1/",
+				name: "release",
+				value,
+			}),
+		String(times),
+	);
+}
+
+/** As `isSignedBuild`, read in the app: a packaged app's package.json is in its asar. */
+async function runsSignedBuild(app: ElectronApplication): Promise<boolean> {
+	return app.evaluate(({ app }) => {
+		const fs = process.getBuiltinModule("node:fs");
+		try {
+			return (
+				JSON.parse(fs.readFileSync(`${app.getAppPath()}/package.json`, "utf8"))
+					.signed === true
+			);
+		} catch {
+			return false;
+		}
+	});
+}
+
 async function expectHomePage(page: Page) {
 	await expect(
 		page.getByRole("main").getByRole("button", { name: "New project" }).first(),
@@ -372,17 +427,7 @@ test("a quit called off after the backend's page moved again puts that page back
 		),
 	);
 	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
-	await keeper.evaluate(() => {
-		const keep = (event: BeforeUnloadEvent) => {
-			const until = Date.now() + 3_000;
-			while (Date.now() < until) {}
-			event.preventDefault();
-		};
-		window.addEventListener("beforeunload", keep);
-		Object.assign(window, {
-			saved: () => window.removeEventListener("beforeunload", keep),
-		});
-	});
+	await keepUntilReleased(keeper);
 	// A page with no user gesture cannot keep itself.
 	await keeper.mouse.click(1, 1);
 
@@ -393,6 +438,7 @@ test("a quit called off after the backend's page moved again puts that page back
 	await app.evaluate(({ BrowserWindow }) =>
 		BrowserWindow.getAllWindows()[0]?.loadURL("data:text/html,Restarting"),
 	);
+	await release(app, 1);
 	await expect
 		.poll(output)
 		.toContain("A page is still saving, so Conductor did not quit");
@@ -429,17 +475,7 @@ test("quits called off while the backend restarts keep it restartable, leave wai
 		),
 	);
 	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
-	await keeper.evaluate(() => {
-		const keep = (event: BeforeUnloadEvent) => {
-			const until = Date.now() + 3_000;
-			while (Date.now() < until) {}
-			event.preventDefault();
-		};
-		window.addEventListener("beforeunload", keep);
-		Object.assign(window, {
-			saved: () => window.removeEventListener("beforeunload", keep),
-		});
-	});
+	await keepUntilReleased(keeper);
 	// A page with no user gesture cannot keep itself.
 	await keeper.mouse.click(1, 1);
 	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
@@ -449,6 +485,8 @@ test("quits called off while the backend restarts keep it restartable, leave wai
 	await app.evaluate(({ app }) => app.quit());
 	await expect.poll(() => moved.url()).toMatch(/^data:/);
 	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(output).toContain("Backend stopped");
+	await release(app, 1);
 	const calledOff = () =>
 		output().split("A page is still saving, so Conductor did not quit").length -
 		1;
@@ -465,6 +503,7 @@ test("quits called off while the backend restarts keep it restartable, leave wai
 		);
 	// The backend is ready while the second quit still waits on the page keeping itself.
 	const heldDuringQuit = calledOff() === 1 && moved.url().startsWith("data:");
+	await release(app, 2);
 	const calledOffAgain = await expect
 		.poll(calledOff, { timeout: 10_000 })
 		.toBe(2)
@@ -504,6 +543,7 @@ test("a window on another origin that keeps itself, as one left on the backend's
 	const other = createHttpServer((_request, response) =>
 		response.end("<p>old port</p>"),
 	);
+	servers.add(other);
 	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
 	const port = (other.address() as AddressInfo).port;
 	const opened = app.waitForEvent("window");
@@ -513,17 +553,7 @@ test("a window on another origin that keeps itself, as one left on the backend's
 	);
 	const keeper = await opened;
 	await keeper.waitForLoadState();
-	await keeper.evaluate(() => {
-		const keep = (event: BeforeUnloadEvent) => {
-			const until = Date.now() + 3_000;
-			while (Date.now() < until) {}
-			event.preventDefault();
-		};
-		window.addEventListener("beforeunload", keep);
-		Object.assign(window, {
-			saved: () => window.removeEventListener("beforeunload", keep),
-		});
-	});
+	await keepUntilReleased(keeper);
 	// A page with no user gesture cannot keep itself.
 	await keeper.mouse.click(1, 1);
 	const hold = path.join(scratch, "fake-backend-state", "hold-restart");
@@ -544,6 +574,7 @@ test("a window on another origin that keeps itself, as one left on the backend's
 	const readyBeforeCalledOff = !output().includes(
 		"A page is still saving, so Conductor did not quit",
 	);
+	await release(app, 1);
 	const calledOff = await expect
 		.poll(output, { timeout: 15_000 })
 		.toContain("A page is still saving, so Conductor did not quit")
@@ -559,7 +590,6 @@ test("a window on another origin that keeps itself, as one left on the backend's
 			() => false,
 		);
 	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
-	other.close();
 
 	// Assert
 	expect({
@@ -577,13 +607,14 @@ test("a window on another origin that keeps itself, as one left on the backend's
 	});
 });
 
-test("a backend page still loading when a quit starts is moved before the runs are counted, and put back when the quit is called off", async () => {
+test("a backend page still loading when a quit starts is stopped on a status page, and loaded again when the quit is called off", async () => {
 	// Arrange
 	const { app, page, backendPids, output } = await launchOnFakeBackend({});
 	const home = page.url();
 	const other = createHttpServer((_request, response) =>
 		response.end("<p>other</p>"),
 	);
+	servers.add(other);
 	await new Promise<void>((resolve) => other.listen(0, "127.0.0.1", resolve));
 	const port = (other.address() as AddressInfo).port;
 	const opened = app.waitForEvent("window");
@@ -593,17 +624,7 @@ test("a backend page still loading when a quit starts is moved before the runs a
 	);
 	const keeper = await opened;
 	await keeper.waitForLoadState();
-	await keeper.evaluate(() => {
-		const keep = (event: BeforeUnloadEvent) => {
-			const until = Date.now() + 3_000;
-			while (Date.now() < until) {}
-			event.preventDefault();
-		};
-		window.addEventListener("beforeunload", keep);
-		Object.assign(window, {
-			saved: () => window.removeEventListener("beforeunload", keep),
-		});
-	});
+	await keepUntilReleased(keeper);
 	// A page with no user gesture cannot keep itself.
 	await keeper.mouse.click(1, 1);
 	const state = path.join(scratch, "fake-backend-state");
@@ -625,6 +646,7 @@ test("a backend page still loading when a quit starts is moved before the runs a
 			() => true,
 			() => false,
 		);
+	await release(app, 1);
 	const calledOff = await expect
 		.poll(output, { timeout: 15_000 })
 		.toContain("A page is still saving, so Conductor did not quit")
@@ -640,7 +662,6 @@ test("a backend page still loading when a quit starts is moved before the runs a
 			() => false,
 		);
 	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
-	other.close();
 
 	// Assert
 	expect({ liveWhileQuitting, calledOff, restored }).toEqual({
@@ -648,6 +669,56 @@ test("a backend page still loading when a quit starts is moved before the runs a
 		calledOff: true,
 		restored: true,
 	});
+});
+
+test("a page whose load back onto the backend fails when the backend restarts is loaded again at the next ready", async () => {
+	// Arrange
+	const { app, page, backendPids, output } = await launchOnFakeBackend({});
+	const route = `${new URL(page.url()).origin}/projects/p1?tab=runs`;
+	await page.goto(route);
+	const opened = app.waitForEvent("window");
+	await page.evaluate(() => window.open(location.href));
+	const popup = await opened;
+	await popup.waitForLoadState();
+	await page.evaluate(() => {
+		window.name = "main";
+	});
+	const order = await app.evaluate(({ BrowserWindow }) =>
+		Promise.all(
+			BrowserWindow.getAllWindows().map((shown) =>
+				shown.webContents.executeJavaScript("window.name"),
+			),
+		),
+	);
+	const [moved, keeper] = order[0] === "main" ? [page, popup] : [popup, page];
+	await keepUntilReleased(keeper);
+	// A page with no user gesture cannot keep itself.
+	await keeper.mouse.click(1, 1);
+	const state = path.join(scratch, "fake-backend-state");
+	await app.evaluate(({ app }) => app.quit());
+	await expect.poll(() => moved.url()).toMatch(/^data:/);
+	writeFileSync(path.join(state, "hold-page"), "");
+	await release(app, 1);
+	await expect
+		.poll(output)
+		.toContain("A page is still saving, so Conductor did not quit");
+
+	// Act
+	// The moved page's load is waiting for its answer; the backend stops under it.
+	process.kill(backendPids()[0] ?? 0);
+	await expect.poll(output).toContain("Backend stopped");
+	rmSync(path.join(state, "hold-page"));
+
+	// Assert
+	const restored = await expect
+		.poll(() => moved.url(), { timeout: 15_000 })
+		.toBe(route)
+		.then(
+			() => true,
+			() => false,
+		);
+	await keeper.evaluate(() => (window as unknown as { saved(): void }).saved());
+	expect(restored).toBe(true);
 });
 
 test("serves the next launch from the same origin, so the page keeps its storage", async () => {
@@ -1154,6 +1225,7 @@ test("an unsigned Mac reports a newer release, opens its download, and offers th
 	const { app, page, userData } = await launch({
 		[GITHUB_VARIABLE]: github.url,
 	});
+	test.skip(await runsSignedBuild(app), "A signed build installs in place");
 	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>
@@ -1220,6 +1292,7 @@ test("an unsigned Mac shows one dialog when Check for Updates finds a release, s
 	// Arrange
 	github = await startFakeGitHub({ releases: [] });
 	const { app, page } = await launch({ [GITHUB_VARIABLE]: github.url });
+	test.skip(await runsSignedBuild(app), "A signed build installs in place");
 	await expectHomePage(page);
 	await recordDialogs(app);
 	await page.evaluate(() =>

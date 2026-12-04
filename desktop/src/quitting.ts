@@ -11,7 +11,7 @@ export interface QuitSteps {
 	checkInstall(): Promise<InstallCheck>;
 	release(): void;
 	/** Moves every page off the backend to a status page. False when a page kept its
-	 * own, as one does while it saves; the pages moved are then put back. */
+	 * own, as one does while it saves. */
 	leavePages(message: string): Promise<boolean>;
 	showStatus(message: string): void;
 	/** Puts the pages back on the backend, opening a window if none is left. */
@@ -22,6 +22,8 @@ export interface QuitSteps {
 	showRunInProgress(version: string): Promise<void>;
 	/** Asks whether to install although the runs could not be counted. */
 	askInstallAnyway(version: string): Promise<boolean>;
+	/** `app.relaunch()`: the app starts again once it has exited. */
+	relaunch(): void;
 	/** `app.quit()`, which `beforeQuit` then lets through. */
 	exit(): void;
 	log(message: string): void;
@@ -91,6 +93,9 @@ export class QuitSequence {
 						update,
 						error instanceof InstallFailed ? error.failure : "failed",
 					);
+					if (restart) {
+						this.#steps.relaunch();
+					}
 				}
 			}
 		} finally {
@@ -109,6 +114,7 @@ export class QuitSequence {
 		);
 		if (!left) {
 			this.#cancel("A page is still saving, so Conductor did not quit");
+			this.#steps.restorePages();
 			return null;
 		}
 		if (update === undefined) {

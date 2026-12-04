@@ -553,7 +553,11 @@ gh workflow run nightly-release.yml --ref <branch> -f dry_run=true
   three blockmaps and three `latest*.yml` files above, and is marked Latest;
 - `latest.yml` names the version just released;
 - an installed app on Windows, Linux or a signed Mac finds it under **Help → Check for
-  Updates** and downloads it, and an unsigned Mac copy offers the page of the new `.dmg`;
+  Updates** and downloads it, and an unsigned Mac copy offers the page of the new `.dmg`.
+  On the Mac, start from a signed release that already updates in place (the first one
+  after #3044 cannot be checked from an older release, which only offers the download),
+  choose **Restart to Install**, and check **About Conductor** shows the new version after
+  the relaunch;
 - the **Download** links in the root README name this release's installers. They name
   one version, and a stable release deletes its release candidates, so links left on a
   candidate stop working.

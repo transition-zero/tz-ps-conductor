@@ -317,8 +317,25 @@ export class UpdateController {
 		// MacUpdater ignores quitAndInstall's arguments and reads this instead.
 		updater.autoRunAppAfterInstall = restart;
 		if (this.#options.platform !== "darwin") {
-			updater.quitAndInstall(true, restart);
-			return Promise.resolve();
+			// An installer that cannot start emits `error` during the call and schedules no
+			// quit.
+			let failed: Error | undefined;
+			this.#refused = (error) => {
+				failed = error;
+			};
+			try {
+				updater.quitAndInstall(true, restart);
+			} finally {
+				this.#refused = undefined;
+			}
+			if (failed === undefined) {
+				return Promise.resolve();
+			}
+			this.#options.log(
+				`The installer for ${held.version} did not start: ${failed.message}`,
+			);
+			this.#setState({ status: "error", version: held.version });
+			return Promise.reject(new InstallFailed(failed.message, "failed"));
 		}
 		const timeoutMs = this.#options.installTimeoutMs ?? INSTALL_TIMEOUT_MS;
 		return new Promise((_resolve, reject) => {

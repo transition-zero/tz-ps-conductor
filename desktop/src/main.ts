@@ -185,6 +185,7 @@ function run(): void {
 		showInstallFailed,
 		showRunInProgress,
 		askInstallAnyway,
+		relaunch: () => app.relaunch(),
 		exit: () => app.quit(),
 		log: (message) => console.log(message),
 	});
@@ -410,7 +411,20 @@ function run(): void {
 			return;
 		}
 		try {
-			app.moveToApplicationsFolder();
+			app.moveToApplicationsFolder({
+				// Without this, Electron trashes a copy already in Applications, newer or not.
+				conflictHandler: (conflict) =>
+					conflict !== "exists" ||
+					dialog.showMessageBoxSync({
+						type: "warning",
+						message: "Replace the Conductor in Applications?",
+						detail:
+							"Applications already has a copy of Conductor. Replacing it moves that copy to the Trash.",
+						buttons: ["Replace", "Cancel"],
+						defaultId: 1,
+						cancelId: 1,
+					}) === 0,
+			});
 		} catch (error) {
 			console.error(
 				`Conductor was not moved to Applications: ${(error as Error).message}`,
@@ -437,7 +451,7 @@ function run(): void {
 				"timed-out":
 					"It did not finish in time. Conductor tries again when you next quit. The log has the details.",
 				failed:
-					"macOS did not install it. Conductor tries again when you next quit. The log has the details.",
+					"The update did not install. Conductor tries again when you next quit. The log has the details.",
 			}[failure],
 			buttons: ["Open the download page", "Open Logs", "Close"],
 			defaultId: 0,
@@ -752,7 +766,6 @@ function run(): void {
 				contents.off("will-prevent-unload", keep);
 			}
 			if (kept) {
-				restorePages();
 				return false;
 			}
 			movedPages.push({ page, url });
@@ -811,20 +824,31 @@ function run(): void {
 		window.focus();
 	}
 
+	/** Each page waits until its load succeeds, so a backend restart meanwhile loads it
+	 * again at the next ready. */
 	function loadPendingPages(origin: string): void {
-		for (const { page, url } of pendingPages) {
-			if (!page.isDestroyed()) {
-				loadBackend(page, `${origin}${url.pathname}${url.search}${url.hash}`);
-			}
+		pendingPages = pendingPages.filter(({ page }) => !page.isDestroyed());
+		for (const pending of pendingPages) {
+			const { page, url } = pending;
+			loadBackend(
+				page,
+				`${origin}${url.pathname}${url.search}${url.hash}`,
+				() => {
+					pendingPages = pendingPages.filter((waiting) => waiting !== pending);
+				},
+			);
 		}
-		pendingPages = [];
 	}
 
-	function loadBackend(page: BrowserWindow, url: string): void {
+	function loadBackend(
+		page: BrowserWindow,
+		url: string,
+		loaded: () => void = () => {},
+	): void {
 		loadingBackend.set(page, url);
 		void page
 			.loadURL(url)
-			.catch(() => {})
+			.then(loaded, () => {})
 			.finally(() => {
 				if (loadingBackend.get(page) === url) {
 					loadingBackend.delete(page);

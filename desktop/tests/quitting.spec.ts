@@ -54,6 +54,7 @@ function sequence(options: {
 			steps.push(`ask, ${version}`);
 			return options.installAnyway ?? false;
 		},
+		relaunch: () => steps.push("relaunch"),
 		exit: () => steps.push("exit"),
 		log: () => {},
 	});
@@ -115,18 +116,27 @@ test("Restart to Install installs with a restart", async () => {
 
 test("a quit while Squirrel.Mac installs goes through", async () => {
 	// Arrange
-	const { quitting } = sequence({
+	const { quitting, steps } = sequence({
 		ready: true,
 		install: () => new Promise(() => {}),
 	});
 	quitting.beforeQuit();
 	await settle();
+	const installing = [...steps];
 
 	// Act
 	const userQuit = quitting.beforeQuit();
 
 	// Assert
-	expect(userQuit).toBe(true);
+	expect({
+		last: installing.at(-1),
+		exited: installing.includes("exit"),
+		userQuit,
+	}).toEqual({
+		last: "install, restart false",
+		exited: false,
+		userQuit: true,
+	});
 });
 
 test("an install macOS refuses says Quitting, offers the held release page, then quits", async () => {
@@ -199,9 +209,11 @@ test("a page that keeps itself open cancels the quit before the backend stops, a
 			"hold",
 			"show Installing Conductor 1.3.0…",
 			"release",
+			"restore pages",
 			"hold",
 			"show Installing Conductor 1.3.0…",
 			"release",
+			"restore pages",
 		],
 	});
 });
@@ -377,4 +389,28 @@ test("Restart to Install is accepted again once a quit is called off", async () 
 
 	// Assert
 	expect(after).toBe(true);
+});
+
+test("a Restart to Install whose install fails shows why, then relaunches the version that was running", async () => {
+	// Arrange
+	const { quitting, steps } = sequence({
+		ready: true,
+		install: () =>
+			Promise.reject(
+				new InstallFailed("Code signature did not pass", "refused"),
+			),
+	});
+
+	// Act
+	quitting.restartAfterQuit();
+	quitting.beforeQuit();
+	await settle();
+
+	// Assert
+	expect(steps.slice(-4)).toEqual([
+		"show Quitting Conductor…",
+		`refused, offer ${HELD.downloadUrl}`,
+		"relaunch",
+		"exit",
+	]);
 });

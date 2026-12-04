@@ -128,7 +128,8 @@ a writable folder:
   **Check for Updates…** offers its page. Any other failure, such as a cancelled
   administrator prompt, is tried again at the next quit. If it has not installed after 5
   minutes, the app says so and tries again at the next quit, as it does after a quit
-  during the install.
+  during the install. After any of these on **Restart to Install**, the app opens again
+  on the version it was running.
 - A copy that cannot be replaced where it is installs nothing, and **Restart to Install**
   does not appear.
 

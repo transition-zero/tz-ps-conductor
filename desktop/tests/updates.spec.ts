@@ -945,6 +945,37 @@ test("a copy that cannot install in place needs moving while an update is availa
 	});
 });
 
+test("on Windows, an installer that cannot start rejects the install instead of letting the app quit", async () => {
+	// Arrange
+	const updater = new FakeUpdater((it) => {
+		it.emit("update-downloaded", { version: "1.3.0" });
+	});
+	// As BaseUpdater.install does when the installer path is gone: `error`, then no quit.
+	updater.onInstall = () =>
+		updater.emit(
+			"error",
+			new Error("No update filepath provided, can't quit and install"),
+		);
+	const { updates, logged } = controller({ platform: "win32", updater });
+	await updates.check();
+	updates.hold();
+
+	// Act
+	const failure = await updates.install(true).then(
+		() => "installed",
+		(error: InstallFailed) => error.failure,
+	);
+
+	// Assert
+	expect({ failure, status: updates.state.status, logged }).toEqual({
+		failure: "failed",
+		status: "error",
+		logged: [
+			"The installer for 1.3.0 did not start: No update filepath provided, can't quit and install",
+		],
+	});
+});
+
 test("a copy that cannot install in place, as after Not Now on screen A, quits without installing", async () => {
 	// Arrange
 	const updater = macUpdater();
@@ -954,6 +985,10 @@ test("a copy that cannot install in place, as after Not Now on screen A, quits w
 		canInstall: () => false,
 	});
 	await updates.check();
+	let exited = () => {};
+	const exit = new Promise<void>((resolve) => {
+		exited = resolve;
+	});
 	const quitting = new QuitSequence({
 		hold: () => updates.hold(),
 		checkInstall: () => updates.checkInstall(),
@@ -966,13 +1001,14 @@ test("a copy that cannot install in place, as after Not Now on screen A, quits w
 		showInstallFailed: async () => {},
 		showRunInProgress: async () => {},
 		askInstallAnyway: async () => false,
-		exit: () => {},
+		relaunch: () => {},
+		exit: () => exited(),
 		log: () => {},
 	});
 
 	// Act
 	quitting.beforeQuit();
-	await new Promise((resolve) => setImmediate(resolve));
+	await exit;
 
 	// Assert
 	expect({ ready: updates.state.status, installs: updater.installs }).toEqual({
