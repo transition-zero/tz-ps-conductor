@@ -346,6 +346,26 @@ def test_a_start_from_a_step_answers_422_for_an_earlier_value_this_version_refus
     assert [error["location"] for error in body["errors"]] == ["body.values.step_mw"]
 
 
+def test_a_start_from_a_step_answers_422_for_a_version_the_network_does_not_hold(
+    client: TestClient,
+) -> None:
+    """A continuation names a version as a start does, so a version no network holds joins
+    the other refused values rather than answering 404 for the network."""
+    _store_workflow(client)
+    earlier = _start(client, {**_START, "up_to": "load"}).json()["id"]
+    assert _wait_for_the_end(client, earlier)["status"] == "stopped"
+    asked = {**_BASE, "version_id": "no-such-version"}
+
+    answered = _start(
+        client, {"values": {"base": asked}, "from_run_id": earlier, "from_step_key": "save"}
+    )
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow-values")
+    assert [error["location"] for error in body["errors"]] == ["body.values.base"]
+
+
 def _build_form_with_step_mw(value_type: str) -> Mapping[str, Any]:
     return {**_FORM, "variables": [*_FORM["variables"], {"name": "step_mw", "type": value_type}]}
 

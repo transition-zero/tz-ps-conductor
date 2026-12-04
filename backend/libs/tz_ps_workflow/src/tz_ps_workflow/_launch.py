@@ -360,17 +360,28 @@ def _validate_retry_matches(
     idempotency_key: str,
 ) -> None:
     """A key answers its first run only for the same request. The comparison leaves out what
-    resolution decides, the version a ``NetworkRef`` with none pins and a variable the body
-    omits, because those move between a start and its retry without the caller changing
-    anything."""
+    resolution decides: the version a ``NetworkRef`` with none pins, and the stop key against
+    the graph, because a save between a start and its retry is not a change the caller
+    made."""
     stored_values = dict(held.request.values)
     differs = any(
         not _is_same_value(stored_values[name], value)
-        for name, value in arguments.values.items()
+        for name, value in _build_asked_values(arguments).items()
         if name in stored_values
     )
     if differs or _build_retry_identity(held) != _build_asked_identity(graph, arguments):
         raise IdempotencyConflictError(idempotency_key)
+
+
+def _build_asked_values(arguments: RunArguments) -> dict[str, object]:
+    """Every value the request asks for, the earlier run's included: a retry that leaves out
+    what the first start gave asks to inherit another value, not for the same one."""
+    inherited = {
+        name: value
+        for name, value in arguments.earlier_values.items()
+        if name not in arguments.values
+    }
+    return {**inherited, **arguments.values}
 
 
 def _is_same_value(stored: object, asked: object) -> bool:
@@ -427,7 +438,7 @@ def _build_asked_identity(graph: WorkflowGraph, arguments: RunArguments) -> tupl
             name: dict(params)
             for name, params in build_run_solve_params(arguments.solve_params).items()
         },
-        validate_stop_key(graph, arguments.up_to),
+        arguments.up_to,
         arguments.start.from_run_id,
         arguments.start.step_key,
     )

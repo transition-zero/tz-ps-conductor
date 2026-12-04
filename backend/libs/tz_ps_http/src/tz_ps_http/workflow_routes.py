@@ -136,9 +136,11 @@ def save_workflow(
     tags=["workflow-runs"],
     description=(
         "Start a run of the workflow's current version. `values` holds the value of each "
-        "variable, and a variable the body leaves out takes the workflow's own default. A "
-        "variable of type NetworkRef takes the network's current version: one with no "
-        "`version_id` is pinned to it, and one that names another version is refused. "
+        "variable. A variable the body leaves out takes the workflow's own default, or, "
+        "where the body names an earlier run, the value that run gave it. A variable of "
+        "type NetworkRef takes the network's current version: one with no `version_id` is "
+        "pinned to it, and a start that names another version is refused, where a run from "
+        "a step may name any version the network still holds. "
         "`If-Match` names the workflow version the modeller saw, and a start whose "
         "workflow has moved on since is refused with 412. `Idempotency-Key` makes a "
         "retried start answer the first run rather than start a second one. One workflow "

@@ -520,6 +520,79 @@ def test_a_keyed_retry_that_names_another_version_of_a_network_is_a_different_re
         stored.run_from(earlier, "save", base=current, idempotency_key="version-1")
 
 
+def test_a_run_from_a_step_refuses_an_inherited_network_of_another_framework(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The value the earlier run gave is read by this version's rules, so a version that asks
+    the variable for another framework refuses the network that run pinned."""
+    # Arrange
+    first = _store(workflows)
+    earlier = get_finished_run(first.run(base=base))
+    second = workflows.save(
+        _build_with_a_calliope_base(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act, Assert
+    with pytest.raises(InvalidRunValuesError) as refused:
+        second.run_from(earlier, "save")
+
+    assert [failure.variable for failure in refused.value.failures] == ["base"]
+    assert "must be a calliope network" in str(refused.value)
+
+
+def test_a_keyed_retry_that_leaves_out_a_value_the_first_start_gave_is_a_different_request(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """A variable the body leaves out takes the earlier run's value, so a retry that leaves
+    out what the first start gave asks to run another value."""
+    # Arrange
+    stored = _store(workflows)
+    earlier = get_finished_run(stored.run(base=base, step_mw=20.0))
+    get_finished_run(stored.run_from(earlier, "save", step_mw=30.0, idempotency_key="value-1"))
+
+    # Act, Assert
+    with pytest.raises(IdempotencyConflictError):
+        stored.run_from(earlier, "save", idempotency_key="value-1")
+
+
+def test_a_keyed_retry_that_names_a_stop_this_version_lost_answers_the_first_run(
+    workflows: ProjectWorkflows, base: NetworkRef
+) -> None:
+    """The comparison reads the stop key the caller gave, and not the graph: a save between a
+    start and its retry is not a change the caller made."""
+    # Arrange
+    first = _store(workflows)
+    started = first.run(base=base, up_to="save", idempotency_key="stop-2")
+    workflows.save(
+        _build_without_a_save(), title="Second", expected_version_id=first.version.version_id
+    )
+
+    # Act
+    retried = workflows.open(_NAME).run(base=base, up_to="save", idempotency_key="stop-2")
+
+    # Assert
+    assert retried.run_id == started.run_id
+
+
+def _build_with_a_calliope_base() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework="calliope")
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+        .add_step("save", save, as_new_version_of=Var("base"))
+    )
+
+
+def _build_without_a_save() -> Workflow:
+    return (
+        Workflow(_NAME)
+        .add_network_variable("base", framework=tz_ps_pypsa.FRAMEWORK_NAME)
+        .add_variable("step_mw", float, default=20.0)
+        .add_step("load", load, Var("base"))
+    )
+
+
 def _build_with_text_step_mw() -> Workflow:
     return (
         Workflow(_NAME)
