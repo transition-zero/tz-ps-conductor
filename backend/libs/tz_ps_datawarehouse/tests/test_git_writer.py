@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 from collections.abc import Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -21,7 +22,14 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.git_json_network_w
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.settings import GitSettings
 from tz_ps_datawarehouse.errors import GitCommandError
-from tz_ps_models import ComponentModel, NetworkKey, NetworkModel, ProjectModel
+from tz_ps_models import (
+    ComponentModel,
+    CopiedFrom,
+    NetworkKey,
+    NetworkModel,
+    ProjectModel,
+    VersionId,
+)
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
 _FIRST = "refs/tz-ps-warehouse/networks/acme/baseline/current"
@@ -445,6 +453,42 @@ def test_a_date_in_the_environment_dates_the_commit_as_commit_tree_does(
         check=True,
     )
     assert shown.stdout.strip() == b"1600000000"
+
+
+@pytest.mark.parametrize("has_parent_and_trailers", [False, True])
+def test_a_commit_written_in_process_gets_the_id_commit_tree_gives(
+    repo: Path, writer: GitWriter, has_parent_and_trailers: bool
+) -> None:
+    # Arrange
+    tree = writer.write_tree({"doc.json": writer.write_blob(b"one")})
+    parent = _commit(repo, writer, b"parent") if has_parent_and_trailers else None
+    run_id = "run-1" if has_parent_and_trailers else None
+    copied_from = (
+        CopiedFrom(project="acme", network="source", version_id=VersionId("a" * 40))
+        if has_parent_and_trailers
+        else None
+    )
+
+    def commit(writer: GitWriter | None) -> str:
+        return _git._commit_tree(
+            repo,
+            tree,
+            parent,
+            "add north",
+            "a longer description",
+            2,
+            author_date=datetime(2026, 12, 4, 9, 30, 15, tzinfo=UTC),
+            authoring_run_id=run_id,
+            copied_from=copied_from,
+            identity=_git.CommitIdentity("Ada Lovelace", "ada@example.com"),
+            writer=writer,
+        )
+
+    # Act
+    written = commit(writer)
+
+    # Assert
+    assert written == commit(None)
 
 
 def test_a_flat_tree_written_with_ls_tree_modes_matches_mktree(
