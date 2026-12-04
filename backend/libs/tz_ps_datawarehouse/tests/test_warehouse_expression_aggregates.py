@@ -276,7 +276,7 @@ def _build_plan(text: str, length: int, names: Sequence[str] = LOADS) -> Aggrega
 
 def _read(networks: NetworkWarehouse, text: str, length: int) -> tuple[float | None, bool]:
     answer = networks.read_expression_aggregate(KEY, _build_plan(text, length))
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     return cell.value, cell.is_held
 
 
@@ -342,7 +342,7 @@ def test_an_infinity_is_held_as_a_number(
         INFINITE_KEY, _build_plan("max(Load.p_set)", length, (INFINITE_LOAD,))
     )
 
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     assert cell.is_held
     assert cell.value == math.inf
 

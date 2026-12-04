@@ -21,7 +21,7 @@ from tz_ps_expression_sql import (
 )
 
 from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
-from tz_ps_datawarehouse.warehouse import AggregateCell
+from tz_ps_datawarehouse.warehouse import AggregateCells
 
 if TYPE_CHECKING:
     import duckdb
@@ -56,14 +56,14 @@ class ExpressionRows:
 
 def read_rows_aggregate(
     plan: AggregatePlan, rows: ExpressionRows, limits: DuckdbLimits
-) -> tuple[AggregateCell, ...]:
+) -> AggregateCells:
     """Raises DivisionByZeroError where a division met a zero divisor, and
     AggregateOutOfMemoryError where the join outgrew ``limits``, as a backend's read of a
     stored version does.
     """
     from tz_ps_datawarehouse.adapters.outbound._expression_answer import (
         build_aggregate_answer,
-        read_aggregate_rows,
+        read_aggregate_columns,
         validate_no_zero_divisor,
     )
     from tz_ps_datawarehouse.adapters.outbound._series_codec import _open_connection
@@ -71,7 +71,7 @@ def read_rows_aggregate(
     statement = build_aggregate_statement(plan)
     with _open_connection(limits) as connection:
         _create_views(connection, rows)
-        found = read_aggregate_rows(connection, statement)
+        found = read_aggregate_columns(connection, statement)
     answer = build_aggregate_answer(statement, found)
     validate_no_zero_divisor(plan, answer)
     return answer.cells

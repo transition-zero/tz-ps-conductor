@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from tz_ps_datawarehouse import AggregateCell, AggregateOutOfMemoryError, RunValuesNotKeptError
+from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expression_sql import (
     AggregatePlan,
@@ -73,7 +73,7 @@ if TYPE_CHECKING:
 
 SeriesReader = Callable[[SeriesSelection], Mapping[SeriesIdentity, "npt.NDArray[np.float64]"]]
 RunValuesReader = Callable[[RunValuesQuery], RunValueTable]
-ReadCells = Callable[["AggregatePlan"], tuple["AggregateCell", ...]]
+ReadCells = Callable[["AggregatePlan"], "AggregateCells"]
 """One plan answered where the version keeps its values, as the cells it held."""
 
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
@@ -419,26 +419,27 @@ def _build_cells_plan(plan: AggregatePlan) -> AggregatePlan:
     return build_grouped_plan(plan, "sum", tuple(range(len(plan.components))), count)
 
 
-def _build_one_cell(answer: tuple[AggregateCell, ...]) -> Cells:
+def _build_one_cell(answer: AggregateCells) -> Cells:
     """A formula that states its own reduction answers one number, which is one cell with
     no component dimension and no time dimension."""
-    (found,) = answer
+    found = answer.read_one()
     value = 0.0 if found.value is None else found.value
     return Cells(np.full((1, 1), value), np.full((1, 1), found.is_held), None)
 
 
-def _build_grid(plan: AggregatePlan, answer: tuple[AggregateCell, ...]) -> Cells:
+def _build_grid(plan: AggregatePlan, answer: AggregateCells) -> Cells:
     """A component the version holds no value for answers no row, and stays a row of gaps
     here, which is what the caller reads as holding nothing."""
     columns = plan.timestep_count if plan.has_time else 1
     rows = len(plan.components) if plan.has_components else 1
     values = np.zeros((rows, columns))
     is_held = np.zeros((rows, columns), dtype=np.bool_)
-    for found in answer:
-        row = 0 if found.group is None else found.group
-        column = 0 if found.timestep is None else found.timestep
-        values[row, column] = 0.0 if found.value is None else found.value
-        is_held[row, column] = found.is_held
+    at_row = np.zeros(len(answer), dtype=np.int64) if answer.group is None else answer.group
+    at_column = (
+        np.zeros(len(answer), dtype=np.int64) if answer.timestep is None else answer.timestep
+    )
+    values[at_row, at_column] = answer.values
+    is_held[at_row, at_column] = answer.is_held
     return Cells(
         values,
         is_held,

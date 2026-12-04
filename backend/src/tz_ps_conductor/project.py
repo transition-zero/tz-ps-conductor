@@ -13,7 +13,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from tz_ps_datawarehouse import (
-    AggregateCell,
+    AggregateCells,
     ComponentsChange,
     ConstraintsChange,
     DerivedValuesChange,
@@ -1051,7 +1051,7 @@ class Project:
             is_solved=False,
         )
 
-        def read_aggregate(plan: AggregatePlan) -> tuple[AggregateCell, ...]:
+        def read_aggregate(plan: AggregatePlan) -> AggregateCells:
             assert values is not None, "a preview with no values answers before it reads a plan"
             return build_held_aggregate_reader(values, self._projects.staging_space.limits)(plan)
 

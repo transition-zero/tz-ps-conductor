@@ -241,12 +241,11 @@ of 3,500,000 counted against the read would have refused that chart, and the fro
 have asked again at a coarser resolution and been refused again, because the refusal did not
 depend on the window.
 
-**What a read of 25,000,000 numbers costs is the open problem.** The process holds about
-317 bytes for each number at its peak. The read fetches each row, at 164 bytes. It builds
-one cell from each row, at 128 bytes. Each number also takes 25 bytes in the four arrays,
-which are built first and fill as the rows arrive. So the read ceiling stands for about
-7.9 GB. The engine this part deletes held the same numbers in numpy, at 25 bytes each. A
-columnar read of the answer would cost that again, and the section below sizes it.
+**What a read of 25,000,000 numbers cost was the open problem when this section was
+written.** The process held about 317 bytes for each number at its peak: 164 for the row the
+read fetched, 128 for the cell it became, and 25 for its place in the four arrays. So the
+read ceiling stood for about 7.9 GB. Section 12 answers that: the read now answers columns,
+a number costs about 42 bytes, and the same ceiling stands for about 1 GB.
 
 **Three things multiply that figure, and the guards bound none of them.**
 
@@ -446,6 +445,41 @@ framework default crossed its fallback components with the whole time axis, whic
 
 **`validate_read_size` counts the window now,** because that is what the statement reads.
 Its docstring said that a window does not narrow a read, which this section makes false.
+
+## 12. The answer crosses as columns, not as rows
+
+Every answered row arrived as a Python tuple of boxed values, and the reader built one
+frozen cell from each. The two measured 306 bytes for each answered number, against 25 for
+the same number in the arrays the caller scatters it into.
+
+**Decided: the read answers one packed array for each column.** `AggregateCells` holds them,
+with `group` and `timestep` as None where the answer holds no such axis, and `read_one` for
+the three callers that want a single cell. The two callers that fill a grid scatter by index
+rather than one row at a time.
+
+Measured over a million answered rows:
+
+| | Bytes a row | Seconds |
+| --- | --- | --- |
+| `fetchall`, then one cell for each row | 306 | 1.26 |
+| `fetchnumpy`, then one scatter by index | 42 | 0.019 |
+
+**This buys headroom and not latency, which a measurement of the slowest chart shows.** The
+`marginal_cost` chart answers 105,120 rows, which cost about 0.13 s in the row form, so the
+chart measured 10.08 s against 9.74 s before, which is noise. The statement itself costs
+8.19 s of it, and the same statement reduced to one row costs 8.64 s, so the shape of the
+answer is not what that chart waits for. Section 13 is.
+
+What it does buy: `MAX_READ_NUMBERS` of 25,000,000 stood for about 7.9 GB and now stands for
+about 1 GB. `MAX_ANSWER_NUMBERS` keeps its figure, because what a route does with an answer
+has not changed: each number still becomes a Python float, a field of a response model and a
+run of JSON text.
+
+Two faults in the first draft, which the suites caught. The group and the timestep columns
+were read through the helper that reads a column of flags, so every index above the first
+read as one, and a sum of four generators over four snapshots answered 135 rather than 313.
+An answer of no rows then read as holding no group axis, so the scatter refused a formula
+that keeps no component, where the loop before it did nothing at all.
 
 ## What this part leaves to a later one
 

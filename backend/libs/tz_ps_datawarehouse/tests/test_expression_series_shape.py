@@ -171,7 +171,7 @@ def _read_with_document(
     answer = read_expression_aggregate(
         _build_plan(text), document, StoredSeries(root / "series", limits), None, limits
     )
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     return cell.value, cell.is_held
 
 
@@ -313,7 +313,7 @@ def _read_over_three_timesteps(
     answer = read_expression_aggregate(
         plan, document, StoredSeries(root / "series", limits), None, limits
     )
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     return cell.value, cell.is_held
 
 
