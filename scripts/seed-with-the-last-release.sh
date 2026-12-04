@@ -8,12 +8,9 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
-seeder="$here/seed_previous_release.py"
+seeder="$here/fill_a_root_with_the_last_release.py"
 
 releases_per_page=100
-# The exit code that says the release itself could not fill the root, which is not a
-# failure of this branch to read one. tests/test_previous_release_upgrade.py skips on it.
-seeding_failed=75
 
 repo=""
 work=""
@@ -96,26 +93,34 @@ validate_the_config_value() {
   fi
 }
 
-# The listing's answer, kept in the work directory. A listing this run cannot read falls
-# back to that kept answer, so one kind's failure does not cost the kinds after it the
-# release they already share. A first run with nothing kept answers nothing and stops.
+# The listing's answer, kept beside the wheel it names. A listing this run could not read
+# falls back to that kept answer, so one kind's failed request does not cost the kinds
+# after it the release they already share. A listing that was read decides by itself, so a
+# repository that has published no wheel answers nothing however warm the cache is.
 find_the_last_release() {
-  local kept="$work/release" answer
-  answer=$(ask_the_listing_for_the_last_release || true)
-  if [[ -n "$answer" ]]; then
-    printf '%s\n' "$answer" > "$kept"
+  local kept answer="" status=0
+  kept="$work/$(name_the_repository)/release"
+  answer=$(ask_the_listing_for_the_last_release) || status=$?
+  if ((status == 0)); then
+    if [[ -n "$answer" ]]; then
+      mkdir -p "$(dirname "$kept")"
+      printf '%s\n' "$answer" > "$kept"
+    fi
     printf '%s' "$answer"
     return
   fi
   if [[ -s "$kept" ]]; then
-    echo "The release listing answered nothing, so this run reads the release the work" >&2
+    echo "The release listing could not be read, so this run reads the release the work" >&2
     echo "directory already holds: $(cut -f 2 "$kept")." >&2
     cat "$kept"
   fi
 }
 
-# The release published most recently that is not a draft and carries a wheel, as its
-# publication date and its tag. The listing is ordered by the day a release was created,
+# The release published most recently that is not a draft, is not a nightly and carries a
+# wheel, as its publication date and its tag. A nightly is left out because the data a
+# person holds comes from a release they installed: a chain of nights never reads an rc's
+# root again, and one night can drop the reader that another night's layout needs.
+# The listing is ordered by the day a release was created,
 # not the day it was published, so the choice reads every page and sorts. gh runs the
 # filter once for each page, so each page answers its own newest and the sort picks
 # between them. A repository before its first release, and a fork that has published
@@ -127,7 +132,8 @@ ask_the_listing_for_the_last_release() {
   fi
   gh api --method GET "repos/$target/releases" -f "per_page=$releases_per_page" \
     --paginate --jq '
-    map(select(.draft | not) | select(any(.assets[]; .name | endswith(".whl"))))
+    map(select(.draft | not) | select(.tag_name | contains("nightly") | not)
+        | select(any(.assets[]; .name | endswith(".whl"))))
     | max_by(.published_at) | select(. != null) | "\(.published_at)\t\(.tag_name)"' |
     sort -r | awk -F'\t' 'NR == 1 { print $1 "\t" $2 }'
 }
@@ -190,13 +196,17 @@ venv_for() {
 }
 
 # The repository as well as the tag, because two repositories can both publish one tag.
+# The owner and the name stay two folders, so `a-b/c` and `a/b-c` cannot meet.
 name_the_cache() {
-  local tag="$1"
+  echo "$(name_the_repository)/$1"
+}
+
+name_the_repository() {
   if [[ -z "$repo" ]]; then
-    echo "$tag"
+    echo "this-checkout"
     return
   fi
-  echo "${repo//\//-}/$tag"
+  echo "$repo"
 }
 
 seed_the_root() {
@@ -212,11 +222,16 @@ seed_the_root() {
   mkdir -p "$root"
   export TZ_PS_CONDUCTOR_CONFIG
   TZ_PS_CONDUCTOR_CONFIG=$(build_config "$root")
-  if ! "$venv/bin/tz-ps-conductor" seed ||
-    ! "$venv/bin/python" "$seeder" --manifest "$manifest" --root "$root" --kind "$kind" --tag "$tag"; then
-    echo "The seeding failed under $tag, so this run proves nothing about reading" >&2
+  local status=0
+  "$venv/bin/tz-ps-conductor" seed || status=$?
+  if ((status == 0)); then
+    "$venv/bin/python" "$seeder" \
+      --manifest "$manifest" --root "$root" --kind "$kind" --tag "$tag" || status=$?
+  fi
+  if ((status != 0)); then
+    echo "The seeding ended $status under $tag, so this run proves nothing about reading" >&2
     echo "what that release wrote. Check the seeder against the API of $tag first." >&2
-    exit "$seeding_failed"
+    exit 1
   fi
   echo "Seeded $root with $tag; $manifest says what it holds." >&2
 }

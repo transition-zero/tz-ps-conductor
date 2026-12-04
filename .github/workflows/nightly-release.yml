@@ -140,7 +140,6 @@ jobs:
     uses: ./.github/workflows/backend-tests.yml
     with:
       memory: true
-      previous_release: true
       os: ubuntu-latest
       pythons: ${{ needs.versions.outputs.all }}
       calliope_python: ${{ needs.versions.outputs.version }}
@@ -164,6 +163,23 @@ jobs:
     with:
       memory: true
       os: macos-self-hosted
+      pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
+
+  # The last published release fills a storage root and this build reads it back. It is a
+  # leg of its own, which the release does not wait on: the seeding runs the release's own
+  # code, so a night that cannot fill a root must say so loudly without holding tonight's
+  # release back.
+  last-release:
+    needs: versions
+    permissions:
+      contents: read
+    uses: ./.github/workflows/backend-tests.yml
+    with:
+      common: false
+      postgresql: false
+      calliope: false
+      last_release: true
+      os: ubuntu-latest
       pythons: ${{ format('["{0}"]', needs.versions.outputs.version) }}
 
   # Every drift check; a pull request runs only those its change could break.
@@ -318,7 +334,7 @@ jobs:
           done
 
   tracking-issue:
-    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos]
+    needs: [plan, mac, drift, tests-linux, tests-windows, tests-macos, last-release]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.skip != 'true' && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -341,6 +357,7 @@ jobs:
           WINDOWS: ${{ needs.tests-windows.result }}
           MACOS: ${{ needs.tests-macos.result }}
           DRIFT: ${{ needs.drift.result }}
+          LAST_RELEASE: ${{ needs.last-release.result }}
         run: |
           gh label create "$LABEL" --force --color D93F0B \
             --description "A failure of the nightly backend tests, which holds back the nightly release"
@@ -349,7 +366,7 @@ jobs:
           python3 backend/ci_scripts/nightly_tests_issue.py "$RUNNER_TEMP/issues.json" "$plan" \
             --sha "$GITHUB_SHA" --run-url "$RUN_URL" --mac "$MAC" \
             --leg "Linux=$LINUX" --leg "Windows=$WINDOWS" --leg "macOS=$MACOS" \
-            --leg "Drift checks=$DRIFT"
+            --leg "Drift checks=$DRIFT" --leg "Reading the last release's data=$LAST_RELEASE"
           number=$(cat "$plan/number" 2>/dev/null || true)
           case $(cat "$plan/action") in
             create)
@@ -366,7 +383,7 @@ jobs:
           esac
 
   alert:
-    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, build, desktop, publish, tracking-issue]
+    needs: [plan, versions, mac, drift, tests-linux, tests-windows, tests-macos, last-release, build, desktop, publish, tracking-issue]
     if: ${{ always() && !inputs.dry_run && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

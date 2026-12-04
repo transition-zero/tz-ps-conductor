@@ -13,11 +13,11 @@ name: Backend tests
 # and runs every scenario, as tests/postgresql_expected_failures.txt names some Calliope
 # ones.
 #
-# The `previous-release` job runs nightly and on no pull request (owner, 2026-12-03): the
+# The `last-release` job runs nightly and on no pull request (owner, 2026-12-03): the
 # last published release fills a storage root and this branch's code reads it back. It
-# downloads and installs a wheel, so only a caller that passes `previous_release: true`
+# downloads and installs a wheel, so only a caller that passes `last_release: true`
 # runs it, and only the nightly's Linux leg does. Its tests skip unless
-# `--previous-release` is given, so every other job collects and skips them.
+# `--last-release` is given, so every other job collects and skips them.
 #
 # The `memory` tests run in a job of their own, and only when the caller asks for it:
 # the nightly does, a pull request does not (owner, 2026-11-05). The `mutation_kit` tests
@@ -44,7 +44,7 @@ on:
         description: Whether to run the memory tests
         type: boolean
         default: false
-      previous_release:
+      last_release:
         description: Whether to read a storage root the last published release filled
         type: boolean
         default: false
@@ -301,8 +301,8 @@ jobs:
   # reads it back. One job for all three warehouse kinds, because the leg downloads and
   # installs a wheel and each kind reuses that one virtualenv. No xdist: every worker
   # would download and seed again.
-  previous-release:
-    if: inputs.previous_release
+  last-release:
+    if: inputs.last_release
     runs-on: ubuntu-latest
     timeout-minutes: 45
     env:
@@ -326,7 +326,7 @@ jobs:
           --no-install-package calliope
 
       - name: Test
-        run: uv run pytest tests/test_previous_release_upgrade.py --previous-release --durations=30
+        run: uv run pytest tests/test_last_release_upgrade.py --last-release --durations=30
 
   # The notebooks marked `pypsa_weightings`, which every other job skips;
   # tests/test_examples_notebooks.py says which and why. One leg catches a regression in

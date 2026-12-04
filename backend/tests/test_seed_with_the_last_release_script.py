@@ -16,6 +16,9 @@ from tests.support.waits import TIMEOUT_SECONDS
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
 _CONFIG = "TZ_PS_CONDUCTOR_CONFIG"
 _WHEEL = "tz_ps_conductor-9.9.9-py3-none-any.whl"
+# The folder the wheel, the virtualenv and the kept release sit in for the repository the
+# checkout points at, which is the default.
+_CHECKOUT = "this-checkout"
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32",
@@ -182,6 +185,24 @@ def test_the_release_listing_answers_the_release_published_last_that_carries_a_w
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
+def test_the_release_listing_leaves_the_nightlies_out(tmp_path: Path) -> None:
+    """The data a person holds comes from a release they installed, so a chain of nights
+    reading one another proves nothing about an rc's root."""
+    # Arrange
+    releases = [
+        _build_release("v0.0.1-nightly.20261204", "2026-12-04T03:00:00Z"),
+        _build_release("v1.9.1", "2026-12-01T13:00:00Z"),
+    ]
+
+    # Act
+    run = _run_script(tmp_path, {"FAKE_RELEASES": json.dumps(releases)}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert _find_command(run, "gh", "release", "download")[3] == "v1.9.1"
+
+
+@pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
 def test_it_fails_when_no_release_of_the_listing_carries_a_wheel(tmp_path: Path) -> None:
     # Arrange
     releases = [_build_release("v2.0.0", "2026-12-02T13:00:00Z", has_wheel=False)]
@@ -202,7 +223,9 @@ def test_it_installs_the_wheel_with_the_postgresql_extra_into_a_virtualenv(
 
     # Assert
     install = _find_command(run, "uv", "pip", "install")
-    assert install[-1] == f"{tmp_path / 'work' / 'wheel' / 'v1.2.3' / _WHEEL}[postgresql]"
+    assert install[-1] == (
+        f"{tmp_path / 'work' / 'wheel' / _CHECKOUT / 'v1.2.3' / _WHEEL}[postgresql]"
+    )
 
 
 def test_it_seeds_the_demo_project_before_it_fills_the_root(tmp_path: Path) -> None:
@@ -254,7 +277,7 @@ def test_it_runs_the_seeding_program_with_the_release_it_installed(tmp_path: Pat
 
     # Assert
     arguments = _find_program_call(run, "python")["arguments"]
-    assert arguments[0] == str(REPOSITORY / "scripts" / "seed_previous_release.py")
+    assert arguments[0] == str(REPOSITORY / "scripts" / "fill_a_root_with_the_last_release.py")
     assert arguments[arguments.index("--tag") + 1] == "v1.2.3"
     assert arguments[arguments.index("--manifest") + 1] == str(
         tmp_path / "work" / "NON_VERSIONED" / "seeded.json"
@@ -306,28 +329,30 @@ def test_a_first_run_whose_listing_it_cannot_read_fails(tmp_path: Path) -> None:
     assert "nothing to read back" in run.stderr
 
 
-def test_it_fails_when_the_release_listing_answers_nothing(tmp_path: Path) -> None:
-    """A listing that answers nothing is a broken query or a broken asset name, and a
-    nightly that passed on it would look green while it proved nothing."""
+def test_a_listing_that_was_read_and_carries_no_wheel_fails_however_warm_the_cache_is(
+    tmp_path: Path,
+) -> None:
+    """A repository that withdrew its only wheel must not be seeded from the release a
+    kind before it kept."""
+    # Arrange
+    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
     # Act
-    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work_arguments(tmp_path))
+    run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work_arguments(tmp_path), "--kind", "GIT")
 
     # Assert
     assert run.returncode == 1
     assert "nothing to read back" in run.stderr
-    assert not (tmp_path / "work" / "venv").exists()
 
 
-def test_a_seeding_the_last_release_could_not_finish_answers_its_own_exit_code(
-    tmp_path: Path,
-) -> None:
-    """75, which tests/test_previous_release_upgrade.py skips on: the release could not
-    fill a root, so the run says nothing about this branch reading one."""
+def test_a_seeding_that_failed_fails_the_run(tmp_path: Path) -> None:
+    """Whichever side failed, the run proved nothing. The nightly leg that runs it does
+    not hold the release back, so it says so rather than passing."""
     # Act
     run = _run_script(tmp_path, {"FAKE_PROGRAM_EXIT": "1"}, *_work_arguments(tmp_path))
 
     # Assert
-    assert run.returncode == 75
+    assert run.returncode == 1
     assert "proves nothing about reading" in run.stderr
 
 
@@ -367,7 +392,7 @@ def test_two_repositories_that_published_one_tag_keep_their_own_virtualenvs(
     # Assert
     assert run.returncode == 0, run.stderr
     assert _find_command(run, "uv", "venv")[-1] == str(
-        tmp_path / "work" / "venv" / "a-fork-conductor" / "v1.2.3"
+        tmp_path / "work" / "venv" / "a-fork" / "conductor" / "v1.2.3"
     )
 
 
@@ -411,12 +436,14 @@ def test_a_new_release_is_installed_rather_than_the_wheel_already_downloaded(
     # Assert
     assert run.returncode == 0, run.stderr
     assert _find_command(run, "gh", "release", "download")[3] == "v1.3.0"
-    assert _find_command(run, "uv", "venv")[-1] == str(tmp_path / "work" / "venv" / "v1.3.0")
+    assert _find_command(run, "uv", "venv")[-1] == str(
+        tmp_path / "work" / "venv" / _CHECKOUT / "v1.3.0"
+    )
 
 
 def test_a_failed_install_is_built_again_rather_than_used(tmp_path: Path) -> None:
     # Arrange
-    venv = tmp_path / "work" / "venv" / "v1.2.3" / "bin"
+    venv = tmp_path / "work" / "venv" / _CHECKOUT / "v1.2.3" / "bin"
     venv.mkdir(parents=True)
     (venv / "python").write_text("", encoding="utf-8")
 
@@ -425,7 +452,9 @@ def test_a_failed_install_is_built_again_rather_than_used(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert _find_command(run, "uv", "venv")[-1] == str(tmp_path / "work" / "venv" / "v1.2.3")
+    assert _find_command(run, "uv", "venv")[-1] == str(
+        tmp_path / "work" / "venv" / _CHECKOUT / "v1.2.3"
+    )
 
 
 def test_it_refuses_a_work_directory_that_would_break_the_config_document(

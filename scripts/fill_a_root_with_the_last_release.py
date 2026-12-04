@@ -2,7 +2,7 @@
 
 The last release's interpreter runs this file, never the branch's, so the branch's
 formatting and type checks leave it alone and it must call only long-lived API. Keep the
-calls here to the few that `backend/tests/test_previous_release_upgrade.py` reads back.
+calls here to the few that `backend/tests/test_last_release_upgrade.py` reads back.
 
 `seed-with-the-last-release.sh` sets TZ_PS_CONDUCTOR_CONFIG and runs this; it writes a
 manifest of what it made, so the reader asserts against what the release wrote rather
@@ -50,7 +50,7 @@ def _fill_the_root(project_class: object, arguments: argparse.Namespace) -> dict
     inline_values = _add_the_inline_network(project)
     parquet_values = _add_the_parquet_network(project)
     _import_a_network_file(project, arguments.root)
-    run = _solve_a_network_of_its_own(project)
+    run = _solve_a_network_of_its_own(project, arguments.kind)
     return {
         "tag": arguments.tag,
         "kind": arguments.kind,
@@ -167,7 +167,7 @@ def _import_a_network_file(project: object, root: Path) -> None:
 
 # A solve writes a new current version, so it takes a network of its own and leaves the
 # saved shape of the other networks as the current version the reader opens.
-def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
+def _solve_a_network_of_its_own(project: object, kind: str) -> dict[str, object]:
     from tz_ps_conductor.dependencies import get_runner
 
     _save_a_market(project, SOLVED_NETWORK, _build_values(INLINE_TIMESTEP_COUNT, offset=0.0))
@@ -182,6 +182,12 @@ def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
     objective = runs.get(run.run_id).objective
     if objective is None:
         raise SystemExit("the seeding solve recorded no objective")
+    if kind != "NON_VERSIONED":
+        # An input version after the solve, so the solved version is no longer the current
+        # one and a results read that answered the current version answers other values.
+        # A backend that keeps one version would lose the results to this save.
+        changed = _build_values(INLINE_TIMESTEP_COUNT, offset=3.5)
+        _save_a_further_version(project, SOLVED_NETWORK, changed)
     return {
         "network": SOLVED_NETWORK,
         "run_id": run.run_id,
@@ -199,7 +205,7 @@ async def _solve(project: object) -> object:
 
 
 # The results read is its own path: it finds the version holding the outputs rather than
-# taking the current one, so a reader that lost it is not caught by the reads above.
+# taking the current one, which on a versioned backend is an input saved after the solve.
 def _record_the_results(project: object) -> dict[str, object]:
     results = project.get_results(SOLVED_NETWORK)
     if not results.components:
@@ -256,25 +262,12 @@ def _record_the_components(network: object) -> list[dict[str, object]]:
             {
                 "component_type": component.component_type,
                 "name": component.name,
-                "attributes": _record_the_attributes(component),
+                "attributes": component.model_dump(mode="json"),
             }
             for component in network.components
         ),
         key=lambda recorded: (recorded["component_type"], recorded["name"]),
     )
-
-
-# Every value the release holds, a series included, so the comparison covers the numbers
-# the version load answers as well as the series read's own path.
-def _record_the_attributes(component: object) -> dict[str, object]:
-    dumped = component.model_dump(mode="json")
-    return {name: value for name, value in dumped.items() if _is_a_recorded_value(value)}
-
-
-def _is_a_recorded_value(value: object) -> bool:
-    if isinstance(value, (str, int, float, bool)):
-        return True
-    return isinstance(value, list) and all(isinstance(one, (int, float, bool)) for one in value)
 
 
 def _build_timesteps(count: int) -> list[str]:

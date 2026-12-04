@@ -5,7 +5,7 @@ storage root through its Python API, for each of the three warehouse kinds. The 
 writes a manifest of what it left behind, and this branch's code opens that root and
 reads it back.
 
-The tests skip unless ``--previous-release`` is given.
+The tests skip unless ``--last-release`` is given.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from tz_ps_conductor.dependencies import ENV_VAR, clear_dependencies, get_persis
 from tz_ps_conductor.series_patch import SeriesItem
 
 pytestmark = [
-    pytest.mark.previous_release,
+    pytest.mark.last_release,
     # A component holding an attribute this build declares nothing about loads as the
     # generic ComponentModel and warns, which is how a renamed attribute would otherwise
     # read back unnoticed.
@@ -34,8 +34,9 @@ pytestmark = [
 ]
 
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
-# The exit code the script answers when the last release itself could not fill the root.
-_SEEDING_FAILED = 75
+# A value the release recorded as null must not read back as a name this build has
+# dropped, so the comparison asks for a name that no dump can hold.
+_MISSING = object()
 
 
 @dataclass(frozen=True)
@@ -49,12 +50,12 @@ class _Seeded:
 
 
 @pytest.fixture(scope="session")
-def previous_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return tmp_path_factory.mktemp("previous-release")
+def last_release_work(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return tmp_path_factory.mktemp("last-release")
 
 
 @pytest.fixture(scope="session", params=list(WarehouseKind), ids=lambda kind: kind.value)
-def seeded_root(request: pytest.FixtureRequest, previous_release_work: Path) -> Iterator[_Seeded]:
+def seeded_root(request: pytest.FixtureRequest, last_release_work: Path) -> Iterator[_Seeded]:
     """One root filled by the last release, kept for every test of this module: the
     download, the install and the solve cost minutes, and no test here writes."""
     kind: WarehouseKind = request.param
@@ -66,7 +67,7 @@ def seeded_root(request: pytest.FixtureRequest, previous_release_work: Path) -> 
         database = create_test_database(str(request.getfixturevalue("postgresql_server")))
         url = next(database)
     try:
-        yield _seed(previous_release_work, kind, url)
+        yield _seed(last_release_work, kind, url)
     finally:
         if database is not None:
             next(database, None)
@@ -88,17 +89,13 @@ def opened_root(seeded_root: _Seeded, monkeypatch: pytest.MonkeyPatch) -> _Seede
 
 
 def _seed(work: Path, kind: WarehouseKind, database_url: str | None) -> _Seeded:
-    """A failure to fill the root is not a failure to read it, so the script answers
-    _SEEDING_FAILED for the first and these tests then skip. Every other failure, a
-    release listing that answers no wheel included, fails here."""
+    """A seeding that failed fails these tests, whichever side failed: the nightly runs
+    them in a leg of its own that the release does not wait on, so a night that proved
+    nothing says so rather than passing."""
     command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value]
     if database_url is not None:
         command += ["--database-url", database_url]
-    seeding = subprocess.run(command, check=False)
-    if seeding.returncode == _SEEDING_FAILED:
-        pytest.skip(f"the last release could not fill a {kind.value} root; see the log above")
-    if seeding.returncode != 0:
-        raise AssertionError(f"{_SCRIPT.name} ended {seeding.returncode}; see the log above")
+    subprocess.run(command, check=True)
     manifest = json.loads((work / kind.value / "seeded.json").read_text(encoding="utf-8"))
     return _Seeded(manifest, database_url)
 
@@ -139,10 +136,12 @@ def test_each_network_opens_at_the_version_the_last_release_left_current(
 def test_every_version_reads_back_with_the_values_the_last_release_wrote(
     opened_root: _Seeded,
 ) -> None:
-    """Each value the release held must read back under the name it held it under, in the
-    version it held it in. A value this build added is not compared, so a new attribute
-    with a default passes. One network holds an older version whose values differ from
-    its current ones, so a read that answers the current version for every id fails."""
+    """Every value the release held must read back under the name it held it under, in the
+    version it held it in. Both sides take the component's whole JSON dump, a series and
+    an import's unmapped values included. A value this build added is not compared, so a
+    new attribute with a default passes. One network holds an older version whose values
+    differ from its current ones, so a read that answers the current version for every id
+    fails."""
     for project_name, network_name, expected in _each_network(opened_root):
         project = Project.get(project_name)
 
@@ -236,7 +235,9 @@ def _assert_the_components(
     for component in expected:
         held = read[(component["component_type"], component["name"])]
         lost = sorted(
-            name for name, value in component["attributes"].items() if held.get(name) != value
+            name
+            for name, value in component["attributes"].items()
+            if held.get(name, _MISSING) != value
         )
         assert not lost, f"{where} {component['name']} lost {lost}"
 
