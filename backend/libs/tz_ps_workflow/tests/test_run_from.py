@@ -45,7 +45,11 @@ from tz_ps_workflow._step_outputs import StepOutputs
 from tz_ps_workflow.graph import NodeStatus
 
 from tz_ps_conductor import Project
-from tz_ps_conductor.dependencies import get_object_store, get_workflow_run_store
+from tz_ps_conductor.dependencies import (
+    get_object_store,
+    get_workflow_run_store,
+    read_takeover_seconds,
+)
 
 _REUSE_STEPS = """\
 import threading
@@ -1092,7 +1096,11 @@ def test_the_handle_the_api_builds_reads_a_reused_step_as_the_run_itself_does(
 
     # Act
     handle = build_run_handle(
-        store.get(again.run_id), store, get_object_store(), Project.build_default_factory()
+        store.get(again.run_id),
+        store,
+        get_object_store(),
+        Project.build_default_factory(),
+        read_takeover_seconds(),
     )
 
     # Assert

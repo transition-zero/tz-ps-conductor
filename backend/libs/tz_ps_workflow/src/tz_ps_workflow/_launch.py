@@ -318,10 +318,11 @@ def build_run_handle(
     store: WorkflowRunStore,
     object_store: ObjectStore,
     projects: ProjectFactory,
+    takeover_seconds: float,
 ) -> WorkflowRun:
-    """A handle to a run, for a caller that already holds the stores and the project factory.
-    It starts no durable runtime, so an await of it reads the store at an interval and wakes
-    on no end of this process."""
+    """A handle to a run, for a caller that already holds the stores, the project factory and
+    the take-over limit. It starts no durable runtime, so an await of it reads the store at an
+    interval and wakes on no end of this process."""
     finder = _build_recording_runs(store, record)
     return WorkflowRun(
         record.run_id,
@@ -330,7 +331,7 @@ def build_run_handle(
         projects,
         lambda: _build_contents(record, object_store, finder),
         None,
-        read_takeover_seconds(),
+        takeover_seconds,
     )
 
 
