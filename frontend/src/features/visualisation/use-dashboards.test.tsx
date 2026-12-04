@@ -319,13 +319,13 @@ test("an encoded link to a card on a starting view opens the view saved from it"
 
 	// Act
 	const { router } = await renderWithRouter({
-		initialLocation: `${PAGE}/%64efault/cards/demand?tab=filters`,
+		initialLocation: `${PAGE}/%64efault/cards/demand-by-bus?tab=filters`,
 	});
 
 	// Assert
 	await waitFor(() =>
 		expect(router.state.location.href).toBe(
-			`${PAGE}/d1/cards/demand?tab=filters`,
+			`${PAGE}/d1/cards/demand-by-bus?tab=filters`,
 		),
 	);
 });

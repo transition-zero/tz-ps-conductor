@@ -584,6 +584,8 @@ test("an unsolved network keeps its result charts in their places, each asking f
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
+		"Generation by bus and carrier",
+		"Price spread by bus",
 	]);
 	for (const title of RESULT_TITLES)
 		expect(
@@ -641,6 +643,7 @@ test("a version with results shows its result charts first", async () => {
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
+		"Generation by bus and carrier",
 	]);
 });
 
@@ -670,6 +673,7 @@ test("a chart whose attribute or measure the registry does not hold is left out"
 		"Generation share by carrier",
 		"Installed capacity by carrier",
 		"Capacity by bus, coloured by carrier",
+		"Generation by bus and carrier",
 	]);
 });
 
@@ -694,6 +698,7 @@ test("a chart that reads a measure is left out where the server keeps no measure
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
+		"Generation by bus and carrier",
 	]);
 });
 
@@ -2847,6 +2852,8 @@ test("Duplicate and Width change the list, and save it", async () => {
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
+		"Generation by bus and carrier",
+		"Price spread by bus",
 	]);
 	expect(
 		within(widths).getByRole("menuitemradio", { name: "Full" }),
@@ -4034,6 +4041,8 @@ test("on an unsolved version a failed measures read holds up no input chart, and
 		"Availability over time by carrier",
 		"Marginal cost by carrier",
 		"Capital cost by carrier",
+		"Generation by bus and carrier",
+		"Price spread by bus",
 	]);
 });
 

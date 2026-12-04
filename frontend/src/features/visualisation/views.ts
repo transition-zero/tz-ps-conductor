@@ -348,6 +348,8 @@ interface PresetLook {
 	formula?: Named;
 	/** A table's columns, in its query's order of `expressions`. */
 	columns?: Named[];
+	/** Draws the query's second group as small charts rather than colours. */
+	facetSecond?: true;
 }
 
 const column = (id: string, name: string, unit: string | null = null) => ({
@@ -475,6 +477,55 @@ const PRESET_LOOKS: Record<string, PresetLook> = {
 			column("curtailment", "Curtailment"),
 		],
 	},
+	"generation-by-bus": { type: "stacked-area", result: true },
+	"demand-by-bus": { type: "stacked-area", result: false },
+	"capture-price": {
+		type: "column",
+		result: true,
+		facetSecond: true,
+		formula: {
+			id: "calculated:capture-price",
+			name: "Capture price",
+			unit: "currency/MWh",
+		},
+	},
+	"curtailment-by-bus": {
+		type: "stacked-column",
+		result: true,
+		formula: {
+			id: "calculated:curtailment-by-bus",
+			name: "Curtailed power",
+			unit: "MW",
+		},
+	},
+	"line-energy-flow": {
+		type: "bar",
+		result: true,
+		formula: {
+			id: "calculated:line-energy-flow",
+			name: "Energy flow",
+			unit: "MWh",
+		},
+	},
+	"link-energy-flow": {
+		type: "bar",
+		result: true,
+		formula: {
+			id: "calculated:link-energy-flow",
+			name: "Energy flow",
+			unit: "MWh",
+		},
+	},
+	"line-flows": { type: "line", result: true },
+	"price-spread-by-bus": {
+		type: "column",
+		result: true,
+		formula: {
+			id: "calculated:price-spread-by-bus",
+			name: "Price spread",
+			unit: "currency/MWh",
+		},
+	},
 	"cost-by-carrier": {
 		result: true,
 		columns: [
@@ -556,7 +607,8 @@ export function presetContent(preset: ViewPreset): CardContent | undefined {
 			},
 			trend: false,
 		};
-	const [x = "", colour = null, facet = null] = query.group_by ?? [];
+	const [x = "", second = null, third = null] = query.group_by ?? [];
+	const [colour, facet] = look?.facetSecond ? [null, second] : [second, third];
 	const overTime = x === "time";
 	const aggregate = query.aggregate ?? "sum";
 	if (!CHART_AGGREGATES(aggregate)) return undefined;

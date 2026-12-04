@@ -620,8 +620,21 @@ test("a starting layout draws a card at its size, type, trend, sort and total", 
 	expect(card(results?.cards, "co2")).toEqual(
 		expect.objectContaining({ cols: 3, rows: 3, trend: true }),
 	);
-	expect(card(results?.cards, "dispatch")).toEqual(
-		expect.objectContaining({ cols: 12, rows: 10, type: "stacked-area" }),
+	expect(card(results?.cards, "generation-by-bus")).toEqual(
+		expect.objectContaining({
+			cols: 12,
+			rows: 14,
+			x: "time",
+			colour: "carrier",
+			facet: "bus",
+		}),
+	);
+	expect(card(results?.cards, "generation-by-carrier")).toEqual(
+		expect.objectContaining({
+			cols: 12,
+			sort: { column: 2, descending: true },
+			total: true,
+		}),
 	);
 	expect(
 		defaultCards("pypsa", PRESETS, true).map(({ id, cols, rows }) => [
@@ -636,12 +649,12 @@ test("a preset the server does not offer is left out of a starting view", () => 
 	// Act
 	const [overview] = startingViews(
 		"pypsa",
-		PRESETS.filter(({ id }) => id !== "demand"),
+		PRESETS.filter(({ id }) => id !== "demand-by-bus"),
 	);
 
 	// Assert
 	expect(overview?.cards.map(({ id }) => id)).toEqual(
-		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand"),
+		OVERVIEW_CARDS.map(({ id }) => id).filter((id) => id !== "demand-by-bus"),
 	);
 	expect(
 		startingViews(

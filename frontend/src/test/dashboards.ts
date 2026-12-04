@@ -26,6 +26,11 @@ import { readView, writeView } from "@/features/visualisation/views";
 const EMISSIONS =
 	"where(Generator.efficiency > 0, supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)";
 
+const VARIES =
+	"max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time)";
+
+const AVAILABLE = "sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)";
+
 const plain = (expression: string): Formula => ({
 	id: `attribute:${expression}`,
 	name: expression.split(".").at(-1) ?? "",
@@ -275,6 +280,99 @@ export const CHART_PRESETS: readonly ChartPreset[] = [
 		false,
 		{ aggregate: "mean" },
 	),
+	preset(
+		"generation-by-bus",
+		"Generation by bus and carrier",
+		"Generator",
+		plain("Generator.p"),
+		"time",
+		"stacked-area",
+		true,
+		{ colour: "carrier", facet: "bus" },
+	),
+	preset(
+		"demand-by-bus",
+		"Demand by bus over time",
+		"Load",
+		plain("Load.p_set"),
+		"time",
+		"stacked-area",
+		false,
+		{ colour: "bus" },
+	),
+	preset(
+		"capture-price",
+		"Uncurtailed capture price by bus and carrier",
+		"Generator",
+		{
+			id: "calculated:capture-price",
+			name: "Capture price",
+			expression: `where(${VARIES}, where(${AVAILABLE} > 0, sum(Generator.bus.marginal_price * Generator.p_max_pu * Generator.p_nom_opt, over=time) / ${AVAILABLE}))`,
+			unit: "currency/MWh",
+		},
+		"bus",
+		"column",
+		true,
+		{ facet: "carrier", aggregate: "mean" },
+	),
+	preset(
+		"curtailment-by-bus",
+		"Average curtailment by bus",
+		"Generator",
+		{
+			id: "calculated:curtailment-by-bus",
+			name: "Curtailed power",
+			expression: `mean(where(${VARIES}, Generator.p_max_pu * Generator.p_nom_opt - Generator.p), over=time)`,
+			unit: "MW",
+		},
+		"bus",
+		"stacked-column",
+		true,
+		{ colour: "carrier" },
+	),
+	...(["line", "link"] as const).map((type) => {
+		const name = type === "line" ? "Line" : "Link";
+		return preset(
+			`${type}-energy-flow`,
+			`Energy flow per ${type}`,
+			name,
+			{
+				id: `calculated:${type}-energy-flow`,
+				name: "Energy flow",
+				expression: `sum(${name}.p0, over=time)`,
+				unit: "MWh",
+			},
+			"component",
+			"bar",
+			true,
+		);
+	}),
+	preset(
+		"line-flows",
+		"Line flows over time",
+		"Line",
+		plain("Line.p0"),
+		"time",
+		"line",
+		true,
+		{ colour: "component" },
+	),
+	preset(
+		"price-spread-by-bus",
+		"Price spread by bus",
+		"Bus",
+		{
+			id: "calculated:price-spread-by-bus",
+			name: "Price spread",
+			expression:
+				"max(Bus.marginal_price, over=time) - min(Bus.marginal_price, over=time)",
+			unit: "currency/MWh",
+		},
+		"component",
+		"column",
+		true,
+		{ aggregate: "mean" },
+	),
 ];
 
 /** The PyPSA metrics as a preset adds them. */
@@ -462,7 +560,7 @@ export const PRESETS: readonly ViewPreset[] = [
 		query: {
 			component_type: card.component_type,
 			expression: card.value?.expression ?? "",
-			group_by: [card.x, card.colour].filter(
+			group_by: [card.x, card.colour, card.facet].filter(
 				(key): key is string => key !== null,
 			),
 			aggregate: card.aggregate,
@@ -545,7 +643,7 @@ export const OVERVIEW_CARDS: Card[] = [
 	placed("peak-demand", { cols: 3, rows: 2 }),
 	placed("installed-capacity", { cols: 4, rows: 8 }),
 	placed("capacity-by-bus", { cols: 8, rows: 8 }),
-	placed("demand", { cols: 12, rows: 7 }),
+	placed("demand-by-bus", { cols: 12, rows: 8 }),
 	placed("availability", { cols: 12, rows: 8 }),
 	placed("generator-assumptions", { cols: 6, rows: 6 }),
 	placed("storage-by-carrier", {
@@ -564,23 +662,24 @@ export const RESULTS_CARDS: Card[] = [
 	placed("co2", { cols: 3, rows: 3, trend: true }),
 	placed("total-curtailment", { cols: 3, rows: 3, trend: true }),
 	placed("peak-line-loading", { cols: 3, rows: 3 }),
-	placed("dispatch", { cols: 12, rows: 10, type: "stacked-area" }),
-	placed("generation-share", { cols: 4, rows: 7 }),
+	placed("generation-by-bus", { cols: 12, rows: 14 }),
+	placed("demand-by-bus", { cols: 6, rows: 9 }),
+	placed("nodal-prices", { cols: 6, rows: 9 }),
+	placed("installed-capacity", { cols: 6, rows: 7 }),
+	placed("investment-cost", { cols: 6, rows: 7 }),
+	placed("capture-price", { cols: 8, rows: 8 }),
+	placed("curtailment-by-bus", { cols: 4, rows: 8 }),
+	placed("line-energy-flow", { cols: 6, rows: 9 }),
+	placed("link-energy-flow", { cols: 6, rows: 9 }),
+	placed("line-flows", { cols: 12, rows: 9 }),
+	placed("price-spread-by-bus", { cols: 8, rows: 8 }),
+	placed("generation-share", { cols: 4, rows: 8 }),
 	placed("generation-by-carrier", {
-		cols: 8,
+		cols: 12,
 		rows: 7,
 		sort: BY_THIRD_COLUMN,
 		total: true,
 	}),
-	placed("nodal-prices", { cols: 8, rows: 9 }),
-	placed("state-of-charge", { cols: 4, rows: 9 }),
-	placed("cost-by-carrier", {
-		cols: 6,
-		rows: 8,
-		sort: BY_THIRD_COLUMN,
-		total: true,
-	}),
-	placed("line-loading", { cols: 6, rows: 8 }),
 ];
 
 /** Every preset on one dashboard, for a test of the cards rather than the dashboards. */
