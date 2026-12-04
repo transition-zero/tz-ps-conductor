@@ -50,6 +50,8 @@ export const ChartLegend = memo(function ChartLegend({
 			.map(({ total }) => Math.max(0, total)),
 	);
 
+	const anyHidden = ids.some((id) => hidden.has(id));
+
 	const isOnly = (id: string) =>
 		!hidden.has(id) && ids.every((other) => other === id || hidden.has(other));
 
@@ -163,18 +165,22 @@ export const ChartLegend = memo(function ChartLegend({
 							</Button>
 						);
 					})}
+					{/* Always drawn, so the legend keeps its height when it shows. */}
+					<Button
+						variant="ghost"
+						size="xs"
+						inert={!anyHidden}
+						aria-hidden={!anyHidden}
+						className={cn(
+							!anyHidden && "invisible",
+							pie && "justify-self-start",
+						)}
+						onClick={showAll}
+					>
+						{t`Show all`}
+					</Button>
 				</div>
 			</ScrollArea>
-			{sorted.some(({ entry }) => hidden.has(entryId(entry))) && (
-				<Button
-					variant="ghost"
-					size="xs"
-					className="self-start"
-					onClick={showAll}
-				>
-					{t`Show all`}
-				</Button>
-			)}
 		</div>
 	);
 });

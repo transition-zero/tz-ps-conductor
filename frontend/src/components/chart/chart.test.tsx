@@ -165,6 +165,28 @@ test("a click hides an entry's marks and Show all brings them back", async () =>
 	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
 });
 
+test("Show all keeps its place at the end of the legend row while nothing is hidden, so hiding an entry moves nothing", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	renderChart({ type: "column" });
+	const row = legendEntry("Gas").parentElement as HTMLElement;
+	const reserved = within(row).getByText("Show all").closest("button");
+
+	// Assert
+	expect(row.lastElementChild).toBe(reserved);
+	expect(reserved).toHaveClass("invisible");
+	expect(reserved).toHaveAttribute("inert");
+	expect(screen.queryByRole("button", { name: "Show all" })).toBeNull();
+
+	// Act
+	await user.click(legendEntry("Gas"));
+
+	// Assert
+	expect(screen.getByRole("button", { name: "Show all" })).toBe(reserved);
+	expect(reserved).not.toHaveClass("invisible");
+	expect(row.lastElementChild).toBe(reserved);
+});
+
 test("a second click shows a hidden entry again", async () => {
 	// Arrange
 	const user = userEvent.setup();
