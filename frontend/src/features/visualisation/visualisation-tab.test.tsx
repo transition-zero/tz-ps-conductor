@@ -5397,7 +5397,7 @@ async function filterColumn(
 	text: string,
 ) {
 	await userEvent.click(
-		within(grid).getByTestId(gridTestId.headerFilterButton(column)),
+		await within(grid).findByTestId(gridTestId.headerFilterButton(column)),
 	);
 	const spec = { source: "column-filter" as const };
 	await userEvent.type(
