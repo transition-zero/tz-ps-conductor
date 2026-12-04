@@ -33,8 +33,8 @@ vi.mock("zustand", async () => ({
 
 vi.mock("@vis.gl/react-maplibre", () => import("@/test/maplibre"));
 
-// Taken before any test can fake timers, or a fake one would hold this hook.
-const { setImmediate: nextTurn } = globalThis;
+// Taken before any test can fake timers, or a fake one would hold these hooks.
+const { setImmediate: nextTurn, queueMicrotask: afterDispatch } = globalThis;
 
 const unhandled: { test: string | undefined; request: string }[] = [];
 
@@ -78,8 +78,9 @@ function failOnStray(running: string | undefined) {
 });
 
 // jsdom drops a link that opens a new browsing context instead of loading it. Present
-// only while a modified click on a link is dispatched, so a plain click still follows a
-// fragment; cancelling the click instead would skip a TanStack Link's handlers.
+// from a modified click on a link to the next microtask, and never for a plain click,
+// which must still follow a fragment. Cancelling the click instead would skip a
+// TanStack Link's handlers.
 const newTab = Object.assign(document.createElement("base"), {
 	target: "_blank",
 });
@@ -88,12 +89,18 @@ window.addEventListener(
 	(event) => {
 		const modified =
 			event.ctrlKey || event.metaKey || event.shiftKey || event.altKey;
-		const onLink =
-			event.target instanceof Element &&
-			event.target.closest("a[href]") !== null;
-		if (!modified || !onLink) return;
+		const onLink = event
+			.composedPath()
+			.some(
+				(node) =>
+					node instanceof Element && node.matches("a[href], area[href]"),
+			);
+		if (!modified || !onLink) {
+			newTab.remove();
+			return;
+		}
 		document.head.append(newTab);
-		queueMicrotask(() => newTab.remove());
+		afterDispatch(() => newTab.remove());
 	},
 	true,
 );
