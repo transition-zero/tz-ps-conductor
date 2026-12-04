@@ -1,0 +1,77 @@
+# Git warehouse writes without a process for each (step 2)
+
+## Problem
+
+Step 1 (`2026-12-03-long-lived-git-reader-design.md`) moved the 10 reads of a component
+save onto one long-lived `git cat-file --batch-command`. The save still starts 7 processes,
+and on Windows each costs 30–100 ms, more under load:
+
+| Process | What it writes |
+| --- | --- |
+| `hash-object -w --stdin` | the network document (`write_object`) |
+| `update-index -z --index-info` + `write-tree` | the version's tree, through a scratch index (`write_tree`) |
+| `commit-tree` | the commit (`_commit_tree`) |
+| `update-ref --stdin` ×2 | the version and current refs, then the mirror marker (`_run_ref_transaction`) |
+| `hash-object -w --stdin-paths` | partition files, only when a save writes series (`write_objects_from_files`) |
+
+This step takes a save that writes no series to no process at all.
+
+## Decisions (owner, 2026-12-04)
+
+1. **Objects are written by Python; refs by one long-lived `update-ref --stdin`.** A blob,
+   a tree and a commit are each `<kind> <size>\0<content>`, named by the SHA-1 of those bytes
+   and stored zlib-compressed at `objects/<2 hex>/<38 hex>`. `_git_objects.py` writes them:
+   the compressed bytes go to a temporary file in `objects/`, which is renamed into place,
+   and an object already present is left alone, as git leaves it. That replaces
+   `hash-object --stdin`, `update-index` + `write-tree`, `mktree` and `commit-tree`.
+   Ref transactions go through one `git update-ref --stdin` per warehouse
+   (`_git_ref_writer.py`), sending `start`, the `update`/`delete` lines, `prepare` and
+   `commit`, and reading each `<command>: ok` reply. Every update keeps its expected old
+   value, so a ref another writer moved still fails the transaction. `git fast-import` was
+   ruled out: its objects are invisible to other processes, the reader among them, until a
+   `checkpoint`, and a checkpoint for each save writes a pack for each save.
+2. **Partition files stay a process.** `write_objects_from_files` keeps
+   `hash-object --stdin-paths`, uncompressed: it runs only when a save writes series, and git
+   streams a file over `core.bigFileThreshold` straight into a pack, which a Python loose
+   object would not.
+3. **Commit dates are written in UTC.** The author and committer lines carry
+   `<seconds> +0000`. `commit-tree` with no pinned date wrote the machine's offset; every
+   read already turns the date to UTC, so no reader sees a difference.
+4. **Off switch.** `storage.warehouse_settings.in_process_writes` (`GitSettings`), true by
+   default, beside `long_lived_reader`. Off, every write goes through `_run_git` as before.
+   Like the reader's switch, it is meant to go once the writes have shipped cleanly.
+5. **Ownership and failure, as the reader's.** The network warehouse owns the ref writer,
+   holds it in its `CachedReads` beside the reader, and stops it in `stop` and around `gc`.
+   One transaction runs at a time under a leaf lock. `update-ref --stdin` exits on a failed
+   transaction, a moved ref included: the writer reads that as the failure, raises
+   `GitCommandError` as the process for each transaction did, and the next transaction
+   starts a fresh process. A reply that breaks kills the process the same way.
+6. **What the Python writer refuses.** A repository whose `extensions.objectformat` is not
+   SHA-1, which the warehouse never creates, is written through `_run_git`, checked once per
+   warehouse as the git version is for the reader. So is any write while the off switch is
+   off.
+7. **Durability as git's default.** Git's default `core.fsync` leaves loose objects
+   unsynced, so the Python writer writes and renames without an `fsync`. A ref transaction
+   still syncs as git does, because git writes the refs.
+8. **Proof.** A test writes the same blob, nested tree and commit through the Python writer
+   and through git's own commands, and requires the same ids and a clean `git fsck`. A save
+   that writes no series starts no git process. `backend/ci_scripts/measure_git_reader.py`
+   also times saves with the new switch on and off, and the Windows numbers go in the pull
+   request.
+
+## Formats the Python writer must match
+
+- **Tree.** Each entry is `<mode> <name>\0<20-byte id>`, mode `100644` for a file and
+  `40000` for a directory. Entries sort by name, with a directory's name compared as if it
+  ended in `/`. A path with `/` in `write_tree`'s entries becomes nested trees, as the
+  scratch index made them.
+- **Commit.** `tree <id>\n`, `parent <id>\n` when there is one, `author <name> <<email>>
+  <seconds> +0000\n`, `committer` the same, a blank line, then the message bytes exactly as
+  `commit-tree` was given them.
+- **Blob.** The bytes as given: `write_object` passed `--stdin` with no path, so git applied
+  no filter.
+
+## Left to later steps
+
+- `write_objects_from_files` (decision 2), `pack-refs` and `gc`.
+- The workflow warehouse, and the rename paths that write with a bare `root`.
