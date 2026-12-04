@@ -18,13 +18,14 @@ with [PyPSA](https://pypsa.org), and keeping every version.**
 | [Installer (`.exe`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-win-x64.exe) | [Disk image (`.dmg`)](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-mac-arm64.dmg) | [AppImage](https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.0.0-rc.2/tz-ps-conductor-1.0.0-rc.2-linux-x86_64.AppImage) |
 
 These are version 1.0.0-rc.2. Every version, and the Python wheel, is on the
-[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases). The
-repository is private, so a download needs a GitHub account with read access.
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
 
 Each installer carries its own Python. Install [git](https://git-scm.com) too, or each
-network keeps only its latest version. The installers are unsigned, so Windows and macOS
-warn on the first open; [Installing](desktop/README.md#installing) says how to get past
-that, and how updates work.
+network keeps only its latest version. A release signs the Windows installer, and signs
+and notarizes the macOS app. A build from any other branch is unsigned, and Windows and
+macOS warn on its first open.
+[Installing](desktop/README.md#installing) says how to get past that, and how updates
+work.
 
 ## Quickstart
 
@@ -38,14 +39,16 @@ bring in a PyPSA network of your own, select **New network**, then **Load a mode
 choose its `.nc` file.
 
 Without the desktop app, install the wheel with
-[uv](https://docs.astral.sh/uv/getting-started/installation/) and the
-[GitHub CLI](https://cli.github.com), logged in with `gh auth login`:
+[uv](https://docs.astral.sh/uv/getting-started/installation/):
 
 ```bash
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.whl'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
 uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
+
+`vX.Y.Z` is the release's tag. A pre-release's wheel spells its version as Python does, so
+`v1.0.0-rc.2` ships `tz_ps_conductor-1.0.0rc2-py3-none-any.whl`.
 
 It opens http://127.0.0.1:8080/ and keeps its data under `~/tz-ps-conductor`.
 [Running a release](backend/README.md#running-a-release) has the flags, the storage
@@ -166,14 +169,12 @@ Some examples, test data and generated files are adapted from other projects und
 own licences:
 
 - the notebooks in `docs/examples/pypsa/`, from PyPSA under CC-BY-4.0;
-- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO,
-  Renewables.ninja and Calliope. Two Renewables.ninja series there are for
-  non-commercial use only (CC-BY-NC-4.0);
+- some test data in `backend/tests/fixtures/`, from PyPSA, SciGRID, OpenStreetMap, AEMO
+  and Calliope;
 - the generated PyPSA registry and models in `backend/libs/tz_ps_pypsa/`, from PyPSA
   under MIT, and the generated Calliope registry in `backend/libs/tz_ps_calliope/`, from
   Calliope under Apache-2.0. [`NOTICE`](NOTICE) credits both.
 
 [`REUSE.toml`](REUSE.toml) records the licence of each of these files whose licence we
-know, and [`LICENSES/`](LICENSES) holds the licence texts. Files whose rights are not yet
-settled have no entry in `REUSE.toml`; #2832 tracks them. The README in each of those
-folders names the source of each file and what we changed.
+know, and [`LICENSES/`](LICENSES) holds the licence texts. The README in each fixture
+folder names the source of each file and what we changed.

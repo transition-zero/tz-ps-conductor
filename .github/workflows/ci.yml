@@ -99,8 +99,6 @@ jobs:
       version: ""
       wheel_version: ""
       sign: false
-    secrets:
-      TZ_HIGHS_TOKEN: ${{ secrets.TZ_HIGHS_TOKEN }}
 
   # A draft into a feature branch is the one case where a needed suite may skip: each
   # suite's draft guard skips its tests there by design, and no ruleset requires `tests`
