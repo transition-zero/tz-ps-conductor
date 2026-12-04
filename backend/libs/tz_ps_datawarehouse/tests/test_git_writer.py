@@ -397,6 +397,21 @@ def test_a_failure_carries_git_s_exit_code_and_only_its_own_transaction_s_stderr
     assert (raised.value.returncode, raised.value.stderr) == (3, "fatal: the second")
 
 
+def test_a_failure_names_how_many_commands_it_held_rather_than_each(repo: Path) -> None:
+    # Arrange
+    writer = GitWriter(repo, lambda _: [sys.executable, "-c", _ENDS_BEFORE_COMMIT], ())
+
+    # Act
+    try:
+        with pytest.raises(GitCommandError) as raised:
+            writer.run_ref_transaction([f"delete {_FIRST}", f"delete {_SECOND}"])
+    finally:
+        writer.stop()
+
+    # Assert
+    assert raised.value.command == ["update-ref", "--stdin", "2 commands"]
+
+
 def test_stop_ends_its_process(repo: Path, writer: GitWriter) -> None:
     # Arrange
     writer.run_ref_transaction([f"update {_FIRST} {_commit(repo, writer, b'one')} {_git.UNBORN}"])

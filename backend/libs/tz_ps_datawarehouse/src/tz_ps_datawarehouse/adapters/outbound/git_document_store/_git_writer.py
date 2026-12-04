@@ -88,7 +88,9 @@ class GitWriter:
             raise_logged(
                 logger,
                 GitCommandError(
-                    [*_COMMAND, *commands], 1, "packed-refs changed while it was prepared"
+                    [*_COMMAND, f"{len(commands)} commands"],
+                    1,
+                    "packed-refs changed while it was prepared",
                 ),
             )
 
@@ -120,7 +122,11 @@ class GitWriter:
             if isinstance(failure, (OSError, ValueError)):
                 raise_logged(
                     logger,
-                    GitCommandError([*_COMMAND, *commands], returncode, message or str(failure)),
+                    GitCommandError(
+                        [*_COMMAND, f"{len(commands)} commands"],
+                        returncode,
+                        message or str(failure),
+                    ),
                     failure,
                 )
             raise
