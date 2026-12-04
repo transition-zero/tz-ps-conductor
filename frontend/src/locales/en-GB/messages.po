@@ -1964,9 +1964,9 @@ msgstr "{unchanged, plural, one {# {one} already matches} other {# {other} alrea
 msgid "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 msgstr "{unplotted, plural, one {# bus not shown} other {# buses not shown}}"
 
-#: src/features/visualisation/text-settings.tsx
-msgid "{used} of {most}"
-msgstr "{used} of {most}"
+#: src/features/visualisation/markdown-card.tsx
+msgid "{used} of {most} characters"
+msgstr "{used} of {most} characters"
 
 #: src/features/visualisation/filters.ts
 msgid "{value} {unit}"
@@ -2109,10 +2109,6 @@ msgstr "A description cannot hold the NUL character"
 #: src/features/series/load-series-dialog.tsx
 msgid "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
 msgstr "A file dropped anywhere on the window comes here. Rows copied from a spreadsheet paste here too."
-
-#: src/features/visualisation/add-card-menu.tsx
-msgid "A heading and a short note"
-msgstr "A heading and a short note"
 
 #: src/features/drafts/store.ts
 msgid "A larger draft can slow this tab. Save it soon."
@@ -2561,6 +2557,7 @@ msgid "Applies to every card whose components have the attribute."
 msgstr "Applies to every card whose components have the attribute."
 
 #: src/features/visualisation/customise.tsx
+#: src/features/visualisation/markdown-card.tsx
 msgid "Apply"
 msgstr "Apply"
 
@@ -2715,6 +2712,10 @@ msgstr "Blank network"
 msgid "Blank tab"
 msgstr "Blank tab"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Bold"
+msgstr "Bold"
+
 #: src/features/components/type-list.tsx
 msgid "Branches"
 msgstr "Branches"
@@ -2734,6 +2735,10 @@ msgstr "Bug report opened on GitHub"
 #: src/features/home/start-cards.tsx
 msgid "Build your first network"
 msgstr "Build your first network"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Bulleted"
+msgstr "Bulleted"
 
 #: src/features/visualisation/filters.ts
 msgid "bus"
@@ -3072,6 +3077,14 @@ msgstr "Close the solver logs"
 #: src/ui/toast.tsx
 msgid "Close toast"
 msgstr "Close toast"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Code"
+msgstr "Code"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Code block"
+msgstr "Code block"
 
 #: src/features/visualisation/customise.tsx
 msgid "Colour by"
@@ -4318,6 +4331,7 @@ msgid "Earlier lines are hidden. Download the log to read all of it."
 msgstr "Earlier lines are hidden. Download the log to read all of it."
 
 #: src/features/components/components-page.tsx
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "Edit"
 msgstr "Edit"
 
@@ -4802,6 +4816,10 @@ msgstr "for {named}"
 msgid "For example {shown}."
 msgstr "For example {shown}."
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Format"
+msgstr "Format"
+
 #: src/features/visualisation/customise.tsx
 #: src/features/visualisation/metric-settings.tsx
 msgid "Formula"
@@ -5002,9 +5020,25 @@ msgstr "Headed {headed}; {attribute} is unitless."
 msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
 
-#: src/features/visualisation/text-settings.tsx
+#: src/features/visualisation/markdown-card.tsx
 msgid "Heading"
 msgstr "Heading"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Heading 1"
+msgstr "Heading 1"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Heading 2"
+msgstr "Heading 2"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Heading 3"
+msgstr "Heading 3"
+
+#: src/features/visualisation/add-card-menu.tsx
+msgid "Headings, lists, tables and links"
+msgstr "Headings, lists, tables and links"
 
 #: src/features/components/type-list.tsx
 msgid "Hide advanced fields"
@@ -5198,6 +5232,14 @@ msgstr "input"
 msgid "Input series are present, so time axis can only be sliced."
 msgstr "Input series are present, so time axis can only be sliced."
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Insert a divider"
+msgstr "Insert a divider"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Insert a table"
+msgstr "Insert a table"
+
 #: src/features/components/use-statistic-fields.ts
 #: src/features/networks/installed-capacity.tsx
 msgid "Installed capacity"
@@ -5286,6 +5328,10 @@ msgstr "It was removed while the components that name it were read."
 #: src/features/components/use-type-edit-scope.ts
 msgid "It was renamed again while the components that name it were read."
 msgstr "It was renamed again while the components that name it were read."
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Italic"
+msgstr "Italic"
 
 #: src/features/projects/delete-projects-dialog.tsx
 msgid "Its {networks, plural, one {# network is} other {# networks are}} deleted with it, with every version. This cannot be undone."
@@ -5514,6 +5560,7 @@ msgstr "link"
 #: src/features/component-panel/use-type-name.ts
 #: src/features/map/map-legend.tsx
 #: src/features/networks/utils.ts
+#: src/features/visualisation/markdown-card.tsx
 msgid "Link"
 msgstr "Link"
 
@@ -5525,6 +5572,10 @@ msgstr "links"
 #: src/features/networks/utils.ts
 msgid "Links"
 msgstr "Links"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "List"
+msgstr "List"
 
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
@@ -5685,6 +5736,10 @@ msgstr "Map, full view"
 #: src/features/map/map-page.tsx
 msgid "Maps are available for PyPSA networks"
 msgstr "Maps are available for PyPSA networks"
+
+#: src/features/visualisation/add-card-menu.tsx
+msgid "Markdown"
+msgstr "Markdown"
 
 #: src/features/components/use-statistic-fields.ts
 msgid "Market value"
@@ -6010,6 +6065,10 @@ msgid "New dashboard"
 msgstr "New dashboard"
 
 #: src/features/visualisation/visualisation-tab.tsx
+msgid "New Markdown"
+msgstr "New Markdown"
+
+#: src/features/visualisation/visualisation-tab.tsx
 msgid "New metric"
 msgstr "New metric"
 
@@ -6039,10 +6098,6 @@ msgstr "New series"
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "New table"
 msgstr "New table"
-
-#: src/features/visualisation/visualisation-tab.tsx
-msgid "New text"
-msgstr "New text"
 
 #: src/features/history/compare-versions.tsx
 msgid "Newer version"
@@ -6440,10 +6495,6 @@ msgstr "not ticked"
 msgid "Not written"
 msgstr "Not written"
 
-#: src/features/visualisation/text-settings.tsx
-msgid "Note"
-msgstr "Note"
-
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
 msgstr "Nothing changed, but this browser kept the old draft. Discard it if it comes back."
@@ -6499,6 +6550,10 @@ msgstr "number"
 #: src/features/visualisation/chart-filters.tsx
 msgid "number · {unit}"
 msgstr "number · {unit}"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Numbered"
+msgstr "Numbered"
 
 #: src/features/solve/run-outcome.tsx
 msgid "Objective"
@@ -6798,6 +6853,10 @@ msgstr "Page window"
 msgid "Pagination"
 msgstr "Pagination"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Paragraph"
+msgstr "Paragraph"
+
 #: src/features/series/series-page-filters.tsx
 msgid "Part of a name"
 msgstr "Part of a name"
@@ -6841,10 +6900,6 @@ msgstr "Picked up {title}, at position {at} of {total}."
 #: src/features/visualisation/customise.tsx
 msgid "Pie"
 msgstr "Pie"
-
-#: src/features/visualisation/text-settings.tsx
-msgid "Plain text. Leave it empty for a heading on its own."
-msgstr "Plain text. Leave it empty for a heading on its own."
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "Point these at a component your draft keeps to save."
@@ -6976,6 +7031,10 @@ msgstr "Quick look"
 msgid "Quick look at {0}"
 msgstr "Quick look at {0}"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Quote"
+msgstr "Quote"
+
 #: src/features/series/series-hover-card.tsx
 msgid "Range"
 msgstr "Range"
@@ -7040,6 +7099,10 @@ msgstr "Recent"
 #: src/features/home/recent-runs.tsx
 msgid "Recent runs"
 msgstr "Recent runs"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "Redo"
+msgstr "Redo"
 
 #: src/features/drafts/save-version-dialog.tsx
 msgid "References to deleted components"
@@ -8305,6 +8368,10 @@ msgstr "Straight line"
 msgid "Streaming"
 msgstr "Streaming"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Strikethrough"
+msgstr "Strikethrough"
+
 #: src/features/solve/run-timeline.tsx
 msgid "Submitted"
 msgstr "Submitted"
@@ -8358,6 +8425,10 @@ msgstr "Table"
 msgid "Taller"
 msgstr "Taller"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Task"
+msgstr "Task"
+
 #: src/features/networks/utils.ts
 msgctxt "a single component of a type, inside a sentence"
 msgid "tech"
@@ -8397,11 +8468,6 @@ msgstr "techs"
 #: src/features/networks/utils.ts
 msgid "Techs"
 msgstr "Techs"
-
-#: src/features/visualisation/add-card-menu.tsx
-#: src/features/visualisation/text-settings.tsx
-msgid "Text"
-msgstr "Text"
 
 #: src/features/visualisation/dashboards.ts
 msgid "That dashboard no longer exists"
@@ -9342,6 +9408,10 @@ msgstr "Two columns are headed {header}."
 msgid "Type {typed} to confirm"
 msgstr "Type {typed} to confirm"
 
+#: src/features/visualisation/markdown-card.tsx
+msgid "Type # and a space for a heading, or - and a space for a list"
+msgstr "Type # and a space for a heading, or - and a space for a list"
+
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
@@ -9358,6 +9428,7 @@ msgstr "under {value}"
 #: src/features/components/use-saved-views.ts
 #: src/features/constraints/custom-constraints.tsx
 #: src/features/visualisation/dashboard-tabs.tsx
+#: src/features/visualisation/markdown-card.tsx
 #: src/features/visualisation/visualisation-tab.tsx
 msgid "Undo"
 msgstr "Undo"
@@ -9439,6 +9510,10 @@ msgstr "Uploading"
 #: src/features/networks/import-tray-row.tsx
 msgid "Uploading {at} of {total}"
 msgstr "Uploading {at} of {total}"
+
+#: src/features/visualisation/markdown-card.tsx
+msgid "URL"
+msgstr "URL"
 
 #: src/features/drafts/reapply-draft-dialog.tsx
 msgid "Use {suggestion}"

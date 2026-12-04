@@ -21,7 +21,8 @@ export interface CardEditorProps {
 	heading: string;
 	saveState: ReactNode;
 	panelHidden: boolean;
-	onShowPanel: () => void;
+	/** Left out for a card that has no settings. */
+	onShowPanel?: () => void;
 	onClose: () => void;
 	card: ReactNode;
 	/** Where the card's settings go, given an element to render them into. */
@@ -100,7 +101,7 @@ export function CardEditor({
 					</span>
 				)}
 				{!readOnly && <RunControls project={project} name={name} />}
-				{panelHidden && (
+				{panelHidden && onShowPanel && (
 					<Button variant="outline" onClick={onShowPanel}>
 						<SlidersHorizontal />
 						{t`Customise`}

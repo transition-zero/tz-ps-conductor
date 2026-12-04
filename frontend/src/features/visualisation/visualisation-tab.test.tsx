@@ -2030,6 +2030,14 @@ const frameOf = (chart: HTMLElement) =>
 // A card's place in the grid, in columns or rows, as its style holds it.
 const spans = (count: number) => `span ${count}`;
 
+// The editor takes typing at its own selection once it has the focus; a click would
+// measure the page.
+async function writeMarkdown(text: string) {
+	const box = await screen.findByRole("textbox", { name: "New Markdown" });
+	await waitFor(() => expect(box).toHaveFocus());
+	await userEvent.type(box, text, { skipClick: true });
+}
+
 // The dashboard tabs scroll their open tab into view too.
 async function openNew(kind: string) {
 	const [add] = screen.getAllByRole("button", { name: "Add card" });
@@ -2098,7 +2106,7 @@ test("Add card offers each kind of card with a line on what it is", async () => 
 		"ChartBars, lines, areas or a pie",
 		"TableSeveral formulas side by side",
 		"MetricOne number: a run fact or a formula",
-		"TextA heading and a short note",
+		"MarkdownHeadings, lists, tables and links",
 	]);
 });
 
@@ -2146,7 +2154,7 @@ test("Cancel on a new card gives the focus back to Add card", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await openNew("Text");
+	await openNew("Markdown");
 
 	// Act
 	await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
@@ -2156,27 +2164,82 @@ test("Cancel on a new card gives the focus back to Add card", async () => {
 	await waitFor(() => expect(add).toHaveFocus());
 });
 
-test("a text card's Note field is named Note alone, its count a description", async () => {
+test("a new Markdown card is typed into in place, with no settings panel, and Add is disabled while it is empty", async () => {
 	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
 
 	// Act
-	await openNew("Text");
+	await openNew("Markdown");
 
 	// Assert
-	const note = await screen.findByRole("textbox", { name: "Note" });
-	await userEvent.type(note, "Hi");
-	expect(note).toHaveAccessibleName("Note");
-	expect(note).toHaveAccessibleDescription(/^2 of /);
+	expect(
+		await screen.findByRole("heading", { level: 1, name: "New Markdown" }),
+	).toBeVisible();
+	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Customise" })).toBeNull();
+	expect(await addTo()).toBeDisabled();
+
+	// Act
+	await writeMarkdown("# Capacity and prices{Enter}Built in **2030**");
+	await userEvent.click(await addTo());
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	const added = await card("Capacity and prices");
+	expect(
+		await within(added).findByRole("heading", {
+			level: 1,
+			name: "Capacity and prices",
+		}),
+	).toBeVisible();
+	expect(added.querySelector("strong")).toHaveTextContent("2030");
+	expect(added.querySelector("[contenteditable=true]")).toBeNull();
+	await pastSavePause();
+	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
+		kind: "markdown",
+		cols: 12,
+		markdown: "# Capacity and prices\n\nBuilt in **2030**",
+	});
+});
+
+test("Edit opens a Markdown card's editor with no settings panel", async () => {
+	// Arrange
+	serve([
+		{
+			kind: "markdown",
+			id: "context",
+			cols: 6,
+			rows: 1,
+			markdown: "# Context",
+		},
+	]);
+	const { router } = await renderWithRouter({ initialLocation: PAGE });
+
+	// Act
+	await choose("Context", "Edit");
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(
+			`${PAGE}/default/cards/context`,
+		),
+	);
+	expect(
+		await screen.findByRole("textbox", { name: "Context" }),
+	).toHaveTextContent("Context");
+	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
+	expect(screen.queryByRole("button", { name: "Customise" })).toBeNull();
 });
 
 test("Escape and Back from a new card leave no trace", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await openNew("Text");
-	await userEvent.type(await screen.findByLabelText("Heading"), "Notes");
+	await openNew("Markdown");
+	await writeMarkdown("Notes");
 
 	// Act
 	await userEvent.keyboard("{Escape}");
@@ -2281,16 +2344,15 @@ test("a new metric reads a run fact, shown at its dashboard size, and Add puts i
 	expect(bodies.filter(({ body }) => body.group_by?.length === 0)).toEqual([]);
 });
 
-test("a text card is as tall as its heading and note: no top or bottom handle, and no height in its menu", async () => {
+test("a Markdown card is as tall as its text: no top or bottom handle, and no height in its menu", async () => {
 	// Arrange
 	serve([
 		{
-			kind: "text",
+			kind: "markdown",
 			id: "context",
 			cols: 6,
 			rows: 4,
-			heading: "Context",
-			note: "One line.",
+			markdown: "# Context\n\nOne line.",
 		},
 		presetCard("installed-capacity"),
 	]);
@@ -2318,7 +2380,7 @@ test("a text card is as tall as its heading and note: no top or bottom handle, a
 	).toBeNull();
 });
 
-test("a text card spans the whole rows its heading and note take, measured again as they change", async () => {
+test("a Markdown card spans the whole rows its text takes, measured again as they change", async () => {
 	// Arrange
 	let tall = 130;
 	const stubbed = Object.getOwnPropertyDescriptor(
@@ -2340,12 +2402,11 @@ test("a text card spans the whole rows its heading and note take, measured again
 	});
 	serve([
 		{
-			kind: "text",
+			kind: "markdown",
 			id: "context",
 			cols: 6,
 			rows: 9,
-			heading: "Context",
-			note: "One line.",
+			markdown: "# Context\n\nOne line.",
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2367,7 +2428,7 @@ test("a text card spans the whole rows its heading and note take, measured again
 	expect(slot.style.gridRow).toBe(spans(4));
 });
 
-test("a text card keeps its rows while it is resized, and takes the rows its note wraps to on release", async () => {
+test("a Markdown card keeps its rows while it is resized, and takes the rows its text wraps to on release", async () => {
 	// Arrange
 	let tall = 130;
 	const stubbed = Object.getOwnPropertyDescriptor(
@@ -2389,12 +2450,11 @@ test("a text card keeps its rows while it is resized, and takes the rows its not
 	stubResizable(628);
 	serve([
 		{
-			kind: "text",
+			kind: "markdown",
 			id: "context",
 			cols: 6,
 			rows: 3,
-			heading: "Context",
-			note: "One line.",
+			markdown: "# Context\n\nOne line.",
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2428,12 +2488,11 @@ test("a right-click on a text card opens its menu, with no height items", async 
 	// Arrange
 	serve([
 		{
-			kind: "text",
+			kind: "markdown",
 			id: "context",
 			cols: 6,
 			rows: 4,
-			heading: "Context",
-			note: "One line.",
+			markdown: "# Context\n\nOne line.",
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2446,7 +2505,7 @@ test("a right-click on a text card opens its menu, with no height items", async 
 		within(await screen.findByRole("menu"))
 			.getAllByRole("menuitem")
 			.map((each) => each.textContent),
-	).toEqual(["Customise", "Width", "Duplicate", "Remove"]);
+	).toEqual(["Edit", "Width", "Duplicate", "Remove"]);
 });
 
 test("a right-click on a metric card opens its menu, and an item acts on it", async () => {
@@ -2469,17 +2528,16 @@ test("a right-click on a metric card opens its menu, and an item acts on it", as
 	expect(savedCard("objective")?.rows).toBe(OBJECTIVE_CARD.rows + 1);
 });
 
-test("a text card's corner changes its width only, and saves only the width", async () => {
+test("a Markdown card's corner changes its width only, and saves only the width", async () => {
 	// Arrange
 	stubResizable(0);
 	serve([
 		{
-			kind: "text",
+			kind: "markdown",
 			id: "context",
 			cols: 6,
 			rows: 4,
-			heading: "Context",
-			note: "One line.",
+			markdown: "# Context\n\nOne line.",
 		},
 	]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -2507,8 +2565,10 @@ test("an Add a card box follows the last card, and a card added from it goes at 
 
 	// Act
 	await userEvent.click(within(box).getByRole("button", { name: "Add card" }));
-	await userEvent.click(await screen.findByRole("menuitem", { name: /^Text/ }));
-	await userEvent.type(screen.getByLabelText("Heading"), "Notes");
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Markdown/ }),
+	);
+	await writeMarkdown("# Notes");
 	await userEvent.click(await addTo());
 
 	// Assert
@@ -2525,36 +2585,8 @@ test("an Add a card box follows the last card, and a card added from it goes at 
 		expect.any(String),
 	]);
 	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
-		kind: "text",
-		heading: "Notes",
-	});
-});
-
-test("a text card shows its heading and note as typed, with HTML shown as text", async () => {
-	// Arrange
-	await renderWithRouter({ initialLocation: PAGE });
-	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await openNew("Text");
-	expect(await addTo()).toBeDisabled();
-	const note = "<b>Not bold</b> & <a href='x'>no link</a>";
-
-	// Act
-	await userEvent.type(screen.getByLabelText("Heading"), "Capacity and prices");
-	await userEvent.type(screen.getByLabelText(/^Note/), note);
-
-	// Assert
-	expect(screen.getByText(`${note.length} of 280`)).toBeVisible();
-	await userEvent.click(await addTo());
-	const text = await card("Capacity and prices");
-	expect(within(text).getByText(note)).toBeVisible();
-	expect(text.querySelector("b, a")).toBeNull();
-	await pastSavePause();
-	expect(dashboards.state.dashboards[0]?.cards.at(-1)).toMatchObject({
-		kind: "text",
-		cols: 12,
-		rows: 2,
-		heading: "Capacity and prices",
-		note,
+		kind: "markdown",
+		markdown: "# Notes",
 	});
 });
 
@@ -3765,8 +3797,8 @@ test("a drag after Add card and after Remove announces the list as it is then", 
 	stubDrag();
 	await renderWithRouter({ initialLocation: PAGE });
 	await screen.findByRole("heading", { name: "Capital cost by carrier" });
-	await openNew("Text");
-	await userEvent.type(await screen.findByLabelText("Heading"), "Notes");
+	await openNew("Markdown");
+	await writeMarkdown("# Notes");
 	await userEvent.click(await addTo());
 
 	// Act

@@ -1098,3 +1098,21 @@ export function exportName(
 		.join("-");
 	return `${network} - ${title} - ${date}`.replace(/[\\/:*?"<>|\p{Cc}]/gu, "");
 }
+
+/**
+ * A Markdown card's name: the text of its first heading, else of its first non-blank
+ * line, without its Markdown and cut to 80 characters.
+ * @example markdownName("Intro\n\n## **Key** findings") // "Key findings"
+ */
+export function markdownName(markdown: string) {
+	const lines = markdown.split("\n").filter((line) => line.trim() !== "");
+	const line =
+		lines.find((each) => /^\s{0,3}#{1,6}\s/.test(each)) ?? lines[0] ?? "";
+	const text = line
+		.replace(/^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)/, "")
+		.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+		.replace(/(\*\*|__|~~|\*|_|`)(.+?)\1/g, "$2")
+		.replace(/\\(.)/g, "$1")
+		.trim();
+	return [...text].length > 80 ? `${[...text].slice(0, 79).join("")}…` : text;
+}

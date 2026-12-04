@@ -215,8 +215,8 @@ export function newCard(
 				source: { kind: "run_fact", name: "objective" },
 				trend: false,
 			};
-		case "text":
-			return { kind, id, cols: 12, rows: 1, heading: "", note: "" };
+		case "markdown":
+			return { kind, id, cols: 12, rows: 1, markdown: "" };
 		case "table":
 			return {
 				kind,

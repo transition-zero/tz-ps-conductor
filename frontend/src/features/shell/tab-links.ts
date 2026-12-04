@@ -106,7 +106,7 @@ export function dashboardLink(
 export interface CardSearch {
 	tab?: "filters";
 	panel?: "hidden";
-	kind?: "chart" | "table" | "metric" | "text";
+	kind?: "chart" | "table" | "metric" | "markdown";
 }
 
 /** A dashboard card in its editor, at `version` or the current one. */

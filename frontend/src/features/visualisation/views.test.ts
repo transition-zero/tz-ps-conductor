@@ -92,12 +92,11 @@ const CARDS: Card[] = [
 	OBJECTIVE_CARD,
 	{ ...(METRIC_PRESETS[0]?.card as Card), id: "co2" },
 	{
-		kind: "text",
+		kind: "markdown",
 		id: "note",
 		cols: 4,
 		rows: 3,
-		heading: "Read me",
-		note: "Weekly.",
+		markdown: "# Read me\n\n- Weekly.",
 	},
 ];
 
@@ -295,6 +294,29 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 	[
+		"a text card, which no build stores now",
+		{
+			id: "p",
+			query: null,
+			display: {
+				v: 1,
+				kind: "text",
+				cols: 12,
+				rows: 1,
+				heading: "Notes",
+				note: "",
+			},
+		},
+	],
+	[
+		"a Markdown card whose Markdown is not a string",
+		{
+			id: "p",
+			query: null,
+			display: { v: 1, kind: "markdown", cols: 12, rows: 1, markdown: 7 },
+		},
+	],
+	[
 		"a metric with a mistyped label",
 		{
 			id: "p",
@@ -311,6 +333,28 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 ];
+
+test("a Markdown panel reads and writes back unchanged", () => {
+	// Arrange
+	const panel: Panel = {
+		id: "p",
+		query: null,
+		display: { v: 1, kind: "markdown", cols: 6, rows: 1, markdown: "# Hi" },
+	};
+
+	// Act
+	const card = readPanel(panel);
+
+	// Assert
+	expect(card).toEqual({
+		kind: "markdown",
+		id: "p",
+		cols: 6,
+		rows: 1,
+		markdown: "# Hi",
+	});
+	expect(writePanel(card)).toEqual(panel);
+});
 
 test.each(unreadable)(
 	"%s reads as a card that cannot be drawn and is written back unchanged",

@@ -63,11 +63,21 @@ beforeEach(() => {
 const writes = () =>
 	dashboards.state.requests.filter(({ method }) => method === "PUT");
 
-async function addText(heading: string) {
+// The editor takes typing at its own selection once it has the focus; a click would
+// measure the page.
+async function writeMarkdown(text: string) {
+	const box = await screen.findByRole("textbox", { name: "New Markdown" });
+	await waitFor(() => expect(box).toHaveFocus());
+	await userEvent.type(box, text, { skipClick: true });
+}
+
+async function addMarkdown(heading: string) {
 	const [add] = await screen.findAllByRole("button", { name: "Add card" });
 	await userEvent.click(add as HTMLElement);
-	await userEvent.click(await screen.findByRole("menuitem", { name: /^Text/ }));
-	await userEvent.type(await screen.findByLabelText("Heading"), heading);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: /^Markdown/ }),
+	);
+	await writeMarkdown(`# ${heading}`);
 	await userEvent.click(screen.getByRole("button", { name: /^Add to / }));
 	await waitFor(() =>
 		expect(screen.queryByRole("button", { name: /^Add to / })).toBeNull(),
@@ -75,8 +85,8 @@ async function addText(heading: string) {
 }
 
 async function addTwoCards() {
-	await addText("First");
-	await addText("Second");
+	await addMarkdown("First");
+	await addMarkdown("Second");
 }
 
 /**
@@ -152,7 +162,7 @@ test("a dashboard changed elsewhere stops saving until Reload shows the server's
 	expect(
 		await screen.findByText("This dashboard changed elsewhere."),
 	).toBeVisible();
-	await addText("Third");
+	await addMarkdown("Third");
 	await new Promise((resolve) => setTimeout(resolve, 700));
 	expect(writes()).toHaveLength(1);
 
@@ -374,7 +384,7 @@ test("a card this build cannot read keeps its place and is saved back as it came
 	await renderWithRouter({ initialLocation: PAGE });
 
 	// Act
-	await addText("First");
+	await addMarkdown("First");
 
 	// Assert
 	expect(
@@ -386,7 +396,7 @@ test("a card this build cannot read keeps its place and is saved back as it came
 		dashboards.state.dashboards[0]?.cards.map((card) =>
 			card.kind === "unreadable" ? card.panel : card.kind,
 		),
-	).toEqual([later, "text"]);
+	).toEqual([later, "markdown"]);
 });
 
 describe("writes to one dashboard", () => {

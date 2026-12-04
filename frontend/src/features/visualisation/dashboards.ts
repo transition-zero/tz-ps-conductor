@@ -97,7 +97,7 @@ export function copyName(name: string, taken: readonly string[]): string {
 	}
 }
 
-const KINDS: readonly unknown[] = ["chart", "table", "metric", "text"];
+const KINDS: readonly unknown[] = ["chart", "table", "metric", "markdown"];
 
 export const cardSearch = (search: Record<string, unknown>): CardSearch => ({
 	...(search.tab === "filters" && { tab: "filters" }),

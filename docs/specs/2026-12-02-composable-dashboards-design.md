@@ -8,13 +8,13 @@ The Visualisation tab becomes a set of dashboards a network keeps on the server,
 
 - **A network has several named dashboards,** shown as tabs along the bottom of the Visualisation tab. Each is saved on the server, so it survives a browser change and is the same for everyone who opens the network.
 - **Cards sit in a twelve-column grid.** A card is 1/4, 1/3, 1/2, 2/3, 3/4 or full width and a whole number of rows tall. It is moved by dragging and resized by dragging its sides or corners, and it snaps to the grid.
-- **There are four kinds of card:** chart (as today), table (several formulas side by side over one grouping), metric (one number) and text (a heading and a short note).
+- **There are four kinds of card:** chart (as today), table (several formulas side by side over one grouping), metric (one number) and Markdown (rich text the user writes in place, saved as Markdown).
 - **A metric reads a run fact where one exists,** such as Objective, and a formula otherwise. A run fact is read from the solve and costs nothing to show on a large model.
 - **A page filter applies to every card at once:** a time window and conditions on attributes most component types hold, joined to each card's own filter.
 - **Editing a card opens it in full view with its settings in a resizable panel beside it.** This replaces the overlay Customise drawer. Add card opens the same screen on a new card.
 - **Every network starts with two dashboards the frontend builds from its framework's presets:** Overview, the charts of the network's inputs, and Results, the metric cards and every chart that needs a solve. Results says in its display that it needs results, and a version with no solve leaves it out of the tab bar. The server holds no starting layout: a network that has saved nothing answers no view.
 
-Out of scope, and not designed here: an AI chat panel, drill-through reports, PDF export, real-time collaboration, and cards that compare scenarios or networks. Left for later: click-to-cross-filter between cards, undo and redo beyond the Undo toast, copying a dashboard to another network, pivot tables, and Markdown in text cards.
+Out of scope, and not designed here: an AI chat panel, drill-through reports, PDF export, real-time collaboration, and cards that compare scenarios or networks. Left for later: click-to-cross-filter between cards, undo and redo beyond the Undo toast, copying a dashboard to another network, and pivot tables.
 
 ### The design
 
@@ -23,13 +23,29 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 | | |
 | --- | --- |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/dashboard.png?raw=true" alt="The Overview dashboard" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/dashboard-scrolled.png?raw=true" alt="The dashboard scrolled" width="420"> |
-| The default dashboard: the badge bar, four quarter-width metric cards, a chart at 3/4 beside one at 1/4, the page controls in the title row and the dashboard tabs along the bottom. | Scrolled: a text card, three charts at 1/3 width in one row, then a table card and a chart at 1/2. |
+| The default dashboard: the badge bar, four quarter-width metric cards, a chart at 3/4 beside one at 1/4, the page controls in the title row and the dashboard tabs along the bottom. | Scrolled: a Markdown card, three charts at 1/3 width in one row, then a table card and a chart at 1/2. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/resize.png?raw=true" alt="Resizing a card" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/tabs.png?raw=true" alt="The dashboard tabs" width="420"> |
 | Resizing by a corner: the column and row guides, the snap outline and the size label. | The tabs: overflow arrows, inline rename, the tab menu, the notice for a dashboard changed elsewhere, and Undo after a delete. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/edit-chart.png?raw=true" alt="Editing a chart" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/edit-table.png?raw=true" alt="Editing a table" width="420"> |
 | Customise: the chart in full view with its settings in a resizable panel. | The same screen for a table: its columns are formulas. |
 | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/add-card-menu.png?raw=true" alt="The Add card menu" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/add-metric.png?raw=true" alt="Adding a metric" width="420"> |
-| Add card picks the kind of card. | A new metric, shown at the size it takes on the dashboard. A new text card uses the same screen. |
+| Add card picks the kind of card. | A new metric, shown at the size it takes on the dashboard. |
+
+### The Markdown card
+
+| | |
+| --- | --- |
+| <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/markdown-add-menu.png?raw=true" alt="The Add card menu with Markdown" width="420"> | <img src="https://github.com/transition-zero/tz-ps-conductor/blob/pr-assets/epic-composable-dashboards/markdown-editor.png?raw=true" alt="Editing a Markdown card" width="420"> |
+| Add card: the fourth item is Markdown. | A new Markdown card: typed into in place, the toolbar along its top, no settings panel. |
+
+- **The kind is "Markdown" everywhere:** the Add card item, with the line "Headings, lists, tables and links", "New Markdown" in the editor's top bar, and the stored `display.kind: "markdown"`. The panel stores `display.markdown`, the editor's Markdown, at most 10,000 characters; `query` is null. A panel whose `markdown` is not a string, or one of the earlier `text` kind, reads as a card this build cannot draw.
+- **The editor has no settings panel.** The card is shown alone, at the width it takes on the dashboard, and the user types into it. A toolbar along its top holds, in groups: Undo and Redo; Heading ▾ (Paragraph, Heading 1 to 3), List ▾ (Bulleted, Numbered, Task), Quote and Code block; Bold, Italic, Strikethrough, Code and Link; Insert a table (3 by 3 with a header row) and Insert a divider. Each is an icon button with a tooltip naming it and its shortcut, pressed while its format is at the cursor; Link opens a URL field.
+- **Markdown shortcuts work as they are typed,** and pasted Markdown becomes rich text. An empty last line shows "Type # and a space for a heading, or - and a space for a list". The only text under the card is its count, "574 of 10,000 characters", aligned with the card's left edge; typing past the limit is refused. Add is disabled while the card is empty.
+- **On the dashboard the card is drawn read-only from the same extensions,** white with the card border and radius, its grip and ⋯ at the top right on hover and focus. The editor's code loads only when a dashboard has a Markdown card. The card is as tall as its text in whole rows, with no scroll of its own; it starts at full width and can be as small as 1/4 by 1 row. Text is styled as `prose prose-sm prose-stone`, headings semibold at 24, 18 and 16 px; a code block or table wider than the card scrolls sideways.
+- **Its menu offers Edit in place of Customise,** and no Full view.
+- **Links open in a new tab** with `rel="noreferrer"`, and only `http:`, `https:` and `mailto:` become links. HTML in pasted or stored Markdown never runs, and no image is drawn.
+- **The card's name is the text of its first heading,** else of its first non-blank line, without its Markdown and cut to 80 characters with an ellipsis. It is the card's accessible name and its name in menus and the editor's top bar.
+- Out of scope: images, underline, text alignment, sub- and superscript, run values inside the text, and printing or exporting a dashboard.
 
 ## Why this is not trivial
 
@@ -47,7 +63,7 @@ The screenshots are drawn from the running app's own measurements. The app chrom
 The server names the resource for the data it holds: a dashboard is a **view** and a card a **panel**, so the routes are `GET POST …/networks/{n}/views`, `GET PUT DELETE …/views/{view}`, `POST …/views:reorder` and `GET /frameworks/{f}/view-presets`. The words on screen stay dashboard and card.
 
 - **A view is `{id, name, revision, display, panels}`.** `name` is 1 to 60 characters, unique ignoring case and stored trimmed. `display` is an object the server stores whole and never reads; whether the view needs a solve's results lives there. A network keeps at most 12 views, never loses its last, and a reorder names every id once. `revision` is a random hex that moves on any change to the view and is its `ETag`; an `If-Match` that names an older one is 412 `precondition-failed`.
-- **A panel is `{id, query, display}`.** `query` is what the panel reads, in the words of `POST …/values:query`: `component_type`, `expression` or two to 24 `expressions`, `group_by`, `filter` (`ValueFilter`), `aggregate` and `over_time`, never `time` or `page_conditions`, which the page supplies. It is null for a panel that reads no values, such as a note or a run fact. A save checks its types alone; a formula is checked when it runs through `values:query`. `display` is how the client draws the panel: its kind, size, chart type, which grouping key is the axis, colour or facet, its limits, a table's sort, total and row filter, a title, a run fact's name, a note's text. The server stores it and never reads it, so a new chart type needs no backend release.
+- **A panel is `{id, query, display}`.** `query` is what the panel reads, in the words of `POST …/values:query`: `component_type`, `expression` or two to 24 `expressions`, `group_by`, `filter` (`ValueFilter`), `aggregate` and `over_time`, never `time` or `page_conditions`, which the page supplies. It is null for a panel that reads no values, such as a Markdown card or a run fact. A save checks its types alone; a formula is checked when it runs through `values:query`. `display` is how the client draws the panel: its kind, size, chart type, which grouping key is the axis, colour or facet, its limits, a table's sort, total and row filter, a title, a run fact's name, a Markdown card's text. The server stores it and never reads it, so a new chart type needs no backend release.
 - **A view holds at most 40 panels and 256 KiB** as stored, in JSON; a larger one is 413 `view-too-large`. No text anywhere in it, a key of a `display` included, holds the NUL character.
 - **A preset is `{id, title, query}`:** a quantity worth reading about a network of the framework, and nothing about how to draw it. PyPSA offers the nineteen charts and three formula metrics; another framework offers none. Each preset keeps its id, so the frontend's starting layout can name it.
 - **The PostgreSQL row's `write_count`** counts its saves and guards a save against a lost race. It never reaches a client.
@@ -61,7 +77,7 @@ The server names the resource for the data it holds: a dashboard is a **view** a
 - `backend/src/tz_ps_conductor`: `value_queries.py` for page conditions and several expressions; the views use cases (`views.py`).
 - `backend/libs/tz_ps_http`: routes, schemas and problem mapping.
 - `frontend-sdk`: regenerated with each contract change.
-- `frontend/src/features/visualisation`: dashboards from the server in place of `use-chart-lists.ts`; the grid, resize and tabs; the card editor in place of the Customise drawer and the full view dialog; table, metric and text cards; the page filter.
+- `frontend/src/features/visualisation`: dashboards from the server in place of `use-chart-lists.ts`; the grid, resize and tabs; the card editor in place of the Customise drawer and the full view dialog; table, metric and Markdown cards; the page filter.
 - `frontend/src/routes/.../visualisation`: an address for a dashboard and for a card being edited.
 - `docs/specs`: the spec, and a note in the three specs it replaces lines of.
 
@@ -83,6 +99,7 @@ The server names the resource for the data it holds: a dashboard is a **view** a
 | A card dragged to a new size snaps and is saved | Frontend test on the grid |
 | Customise opens the editor at its own address and Back returns to the dashboard | Frontend route test |
 | A new card is written only on Add | Frontend test on the editor |
+| A Markdown card stores what is typed as Markdown and draws it read-only, running no HTML | Frontend tests on the Markdown card |
 | A dashboard changed elsewhere offers Reload and Overwrite | Frontend test with a 412 |
 | The page filter reaches every card it can and marks the ones it cannot | Frontend test |
 
