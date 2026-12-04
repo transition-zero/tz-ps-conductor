@@ -617,6 +617,12 @@ export const getCreateWorkflowRunUrl = (project: string,
  *
  * One workflow has one run in progress. A second start while a run is queued or
  * running is refused with 409, and the problem names the live run.
+ *
+ * `up_to` names the step, the pass or the loop to stop after, and the run then ends
+ * `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+ * from a step of an earlier run of this workflow: each recorded step before that
+ * step is reused, and a variable the body leaves out takes the value the earlier run
+ * gave it, where a start with no `from_run_id` takes the workflow's default.
  * @summary Start a run of the workflow's current version.
  */
 export const createWorkflowRun = async (project: string,
@@ -689,6 +695,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
  *
  * One workflow has one run in progress. A second start while a run is queued or
  * running is refused with 409, and the problem names the live run.
+ *
+ * `up_to` names the step, the pass or the loop to stop after, and the run then ends
+ * `stopped`. `from_run_id` and `from_step_key`, which go together, start the run
+ * from a step of an earlier run of this workflow: each recorded step before that
+ * step is reused, and a variable the body leaves out takes the value the earlier run
+ * gave it, where a start with no `from_run_id` takes the workflow's default.
  * @summary Start a run of the workflow's current version.
  */
 export const useCreateWorkflowRun = <TError = ErrorType<Error>,

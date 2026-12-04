@@ -18,7 +18,13 @@ from tz_ps_conductor import Project
 from tz_ps_conductor.dependencies import get_warehouse
 from tz_ps_workflow._generator import build_stored_module_text
 from tz_ps_workflow._graph import WorkflowGraph
-from tz_ps_workflow._launch import RunArguments, build_required_steps, run_workflow
+from tz_ps_workflow._launch import (
+    RunArguments,
+    RunFromArguments,
+    build_required_steps,
+    run_workflow,
+    run_workflow_from,
+)
 from tz_ps_workflow._module_names import validate_module_names
 from tz_ps_workflow._module_parser import parse_generated_text
 from tz_ps_workflow._names import validate_stored_workflow_name
@@ -45,6 +51,7 @@ class StoredWorkflow:
         *,
         solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
         idempotency_key: str | None = None,
+        up_to: str | None = None,
         **values: object,
     ) -> WorkflowRun:
         """Start a run of this version, in this workflow's own project. The HTTP route calls
@@ -58,9 +65,43 @@ class StoredWorkflow:
         edit made to ``workflow`` since does not reach the run.
         """
         arguments = RunArguments(
-            self.key.project, values, solve_params or {}, self.version.version_id
+            self.key.project,
+            values,
+            solve_params or {},
+            self.version.version_id,
+            up_to=up_to,
         )
         return run_workflow(self._version_graph, arguments, idempotency_key=idempotency_key)
+
+    def run_from(
+        self,
+        earlier: WorkflowRun,
+        step_key: str,
+        /,
+        *,
+        up_to: str | None = None,
+        solve_params: Mapping[str, Mapping[str, JsonValue]] | None = None,
+        idempotency_key: str | None = None,
+        **values: object,
+    ) -> WorkflowRun:
+        """Start a run of this version from the step, the pass or the loop that ``step_key``
+        names, reusing what ``earlier`` recorded before it. ``Workflow.run_from`` holds the
+        rules. This call adds that the run is of this stored version, and that ``earlier``
+        must be a run of a version of this workflow: it raises
+        ``EarlierRunOfAnotherWorkflowError`` for a run of another project's workflow of this
+        name, and ``EarlierRunNotStoredError`` for a run of a builder that no project
+        stores."""
+        arguments = RunFromArguments(
+            step_key,
+            values,
+            solve_params,
+            up_to,
+            project=self.key.project,
+            workflow_version_id=self.version.version_id,
+        )
+        return run_workflow_from(
+            self._version_graph, earlier, arguments, idempotency_key=idempotency_key
+        )
 
 
 @dataclass(frozen=True)

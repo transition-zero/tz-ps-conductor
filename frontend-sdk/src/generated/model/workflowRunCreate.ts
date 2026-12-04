@@ -56,11 +56,29 @@ import type { WorkflowRunCreateSolveParams } from './workflowRunCreateSolveParam
 import type { WorkflowRunCreateValues } from './workflowRunCreateValues.ts';
 
 /**
- * What a run starts with. A variable the body leaves out takes the workflow's own default.
+ * What a run starts with. A variable the body leaves out takes the workflow's own default, or, where the body names an earlier run, the value that run gave it.
  */
 export interface WorkflowRunCreate {
-  /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`, which must be the network's current version. */
+  /** The value of each variable of the workflow, as JSON. A variable of type NetworkRef takes an object of `project`, `name` and an optional `version_id`. A start takes the network's current version, and a `version_id` that names another version is refused. A run from a step may name any version the network still holds, because the run reuses outputs that were worked out from the version the earlier run pinned. */
   values?: WorkflowRunCreateValues;
-  /** Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused. */
+  /**
+     * Under a framework's name, the params each solve of a network on that framework takes for an option that the step leaves unchosen. A framework's entry is an object, so a scalar under a framework name is refused. A run from a step of an earlier run reuses that run's when this is left out, and clears them when this is an empty object.
+     * @nullable
+     */
   solve_params?: WorkflowRunCreateSolveParams;
+  /**
+     * The key of the step, the pass or the loop that the run stops after, as `years/7` or `years/7/solve`. The run reads `stopped`, and so does each pass and each loop around it. A run that never reaches the key runs to its end.
+     * @nullable
+     */
+  up_to?: string | null;
+  /**
+     * The earlier run that this run starts from. Given with `from_step_key` or not at all. Each RECORD step, pass and loop before the start reuses the output that the earlier run recorded, and each RECOMPUTE step runs again. A variable the body leaves out takes the value the earlier run gave it.
+     * @nullable
+     */
+  from_run_id?: string | null;
+  /**
+     * The key of the step, the pass or the loop the run starts from, as `years/8`. Given with `from_run_id` or not at all.
+     * @nullable
+     */
+  from_step_key?: string | null;
 }

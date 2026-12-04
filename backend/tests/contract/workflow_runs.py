@@ -31,6 +31,7 @@ from tests.steps.api_client import (
     get,
     post,
 )
+from tests.support.waits import wait_until
 from tz_ps_conductor.dependencies import get_persistence, get_workflow_run_store
 
 _PROJECT = "Demo"
@@ -59,6 +60,10 @@ _BASE: Mapping[str, Any] = {"project": _PROJECT, "name": _NETWORK}
 
 _START: Mapping[str, Any] = {"values": {"base": dict(_BASE)}}
 
+_CODE_HASH = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+
+_LIVE = ("queued", "running")
+
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, storage_by_backend: dict[str, dict[str, str]]) -> Any:
@@ -85,7 +90,7 @@ def _start(
     return client.post(_RUNS, json=dict(body), headers=dict(headers or {}))
 
 
-def _write_a_live_run(version_id: str, *, is_held: bool = True) -> str:
+def _write_a_live_run(version_id: str, *, is_held: bool = True, workflow_name: str = _NAME) -> str:
     """A queued run of the stored workflow, written as the process that starts one writes
     it, so the scenario keeps it live for as long as it needs. Without ``is_held`` its
     executor has no beat, as a process that stopped leaves it."""
@@ -97,14 +102,44 @@ def _write_a_live_run(version_id: str, *, is_held: bool = True) -> str:
         run_id,
         WorkflowRunRequest(
             project=_PROJECT,
-            workflow_name=_NAME,
+            workflow_name=workflow_name,
             workflow_version_id=version_id,
-            code_hash="9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+            code_hash=_CODE_HASH,
             values={},
         ),
         executor_id=_EXECUTOR,
     )
     return run_id
+
+
+def _write_an_ended_run(version_id: str, *, workflow_name: str = _NAME) -> str:
+    run_id = _write_a_live_run(version_id, workflow_name=workflow_name)
+    get_workflow_run_store().record_outcome(run_id, _EXECUTOR, WorkflowRunStatus.SUCCEEDED)
+    return run_id
+
+
+def _write_an_ended_run_of_no_stored_workflow() -> str:
+    """A run of a builder that no project stores, as a notebook's own ``Workflow.run``
+    records one: it names neither a project nor a workflow."""
+    run_id = uuid4().hex
+    store = get_workflow_run_store()
+    store.create(run_id, WorkflowRunRequest(code_hash=_CODE_HASH, values={}), executor_id=_EXECUTOR)
+    store.record_outcome(run_id, _EXECUTOR, WorkflowRunStatus.SUCCEEDED)
+    return run_id
+
+
+def _wait_for_the_end(client: TestClient, run_id: str) -> Mapping[str, Any]:
+    def has_ended() -> bool:
+        return get(client, f"/api/workflow-runs/{run_id}").json()["status"] not in _LIVE
+
+    wait_until(has_ended, "the workflow run to end")
+    ended: Mapping[str, Any] = get(client, f"/api/workflow-runs/{run_id}").json()
+    return ended
+
+
+def _read_step_statuses(client: TestClient, run_id: str) -> dict[str, str]:
+    page = get(client, f"/api/workflow-runs/{run_id}/steps").json()
+    return {step["step_key"]: step["status"] for step in page["items"]}
 
 
 def test_a_start_answers_202_with_the_run_its_workflow_and_its_version(
@@ -255,10 +290,169 @@ def test_a_start_of_a_workflow_the_project_does_not_hold_answers_404(
 def test_a_body_with_an_unknown_field_answers_422_validation_failed(client: TestClient) -> None:
     _store_workflow(client)
 
-    answered = _start(client, {"values": {"base": dict(_BASE)}, "up_to": "load"})
+    answered = _start(client, {"values": {"base": dict(_BASE)}, "stop_after": "load"})
 
     assert answered.status_code == 422
     assert answered.json()["type"].endswith("/validation-failed")
+
+
+def test_a_start_that_names_a_step_to_stop_after_ends_stopped_after_it(
+    client: TestClient,
+) -> None:
+    _store_workflow(client)
+
+    answered = _start(client, {**_START, "up_to": "load"})
+
+    assert answered.status_code == 202, answered.text
+    ended = _wait_for_the_end(client, answered.json()["id"])
+    assert ended["status"] == "stopped", ended
+    assert _read_step_statuses(client, str(ended["id"])) == {"load": "succeeded"}
+
+
+def test_a_start_from_a_step_of_an_earlier_run_reuses_the_steps_before_it(
+    client: TestClient,
+) -> None:
+    """The earlier run stops after `load`, so its `save` never ran and the network is still
+    at the version it pinned. The body names no value, so each one comes from that run."""
+    _store_workflow(client)
+    earlier = _start(client, {**_START, "up_to": "load"}).json()["id"]
+    assert _wait_for_the_end(client, earlier)["status"] == "stopped"
+
+    answered = _start(client, {"from_run_id": earlier, "from_step_key": "save"})
+
+    assert answered.status_code == 202, answered.text
+    ended = _wait_for_the_end(client, answered.json()["id"])
+    assert ended["status"] == "succeeded", ended
+    assert _read_step_statuses(client, str(ended["id"])) == {"load": "reused", "save": "succeeded"}
+
+
+def test_a_start_from_a_step_answers_422_for_an_earlier_value_this_version_refuses(
+    client: TestClient,
+) -> None:
+    """A continuation takes the earlier run's value for a variable the body leaves out, and
+    this version gives `step_mw` another type, so the value that run recorded does not fit."""
+    first = _store_workflow(client, _build_form_with_step_mw("float"))
+    earlier = _start(
+        client, {"values": {"base": dict(_BASE), "step_mw": 20.0}, "up_to": "load"}
+    ).json()["id"]
+    assert _wait_for_the_end(client, earlier)["status"] == "stopped"
+    _save_version(client, _build_form_with_step_mw("str"), expected=first)
+
+    answered = _start(client, {"from_run_id": earlier, "from_step_key": "save"})
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow-values")
+    assert [error["location"] for error in body["errors"]] == ["body.values.step_mw"]
+
+
+def test_a_start_from_a_step_answers_422_for_a_version_the_network_does_not_hold(
+    client: TestClient,
+) -> None:
+    """A continuation names a version as a start does, so a version no network holds joins
+    the other refused values rather than answering 404 for the network."""
+    _store_workflow(client)
+    earlier = _start(client, {**_START, "up_to": "load"}).json()["id"]
+    assert _wait_for_the_end(client, earlier)["status"] == "stopped"
+    asked = {**_BASE, "version_id": "no-such-version"}
+
+    answered = _start(
+        client, {"values": {"base": asked}, "from_run_id": earlier, "from_step_key": "save"}
+    )
+
+    assert answered.status_code == 422, answered.text
+    body = answered.json()
+    assert body["type"].endswith("/invalid-workflow-values")
+    assert [error["location"] for error in body["errors"]] == ["body.values.base"]
+
+
+def _build_form_with_step_mw(value_type: str) -> Mapping[str, Any]:
+    return {**_FORM, "variables": [*_FORM["variables"], {"name": "step_mw", "type": value_type}]}
+
+
+def _save_version(client: TestClient, form: Mapping[str, Any], *, expected: str) -> None:
+    answered = client.put(
+        f"{_WORKFLOWS}/{_NAME}",
+        json={"title": "Second", "workflow": form},
+        headers={"If-Match": f'"{expected}"'},
+    )
+    assert answered.status_code == 200, answered.text
+
+
+def test_a_start_from_a_run_that_the_store_does_not_hold_answers_404(
+    client: TestClient,
+) -> None:
+    _store_workflow(client)
+
+    answered = _start(client, {**_START, "from_run_id": "no-such-run", "from_step_key": "save"})
+
+    assert answered.status_code == 404
+    assert answered.json()["type"].endswith("/workflow-run-not-found")
+
+
+def test_a_start_from_a_run_that_has_not_ended_answers_409(client: TestClient) -> None:
+    live = _write_a_live_run(_store_workflow(client))
+
+    answered = _start(client, {**_START, "from_run_id": live, "from_step_key": "save"})
+
+    assert answered.status_code == 409
+    assert answered.json()["type"].endswith("/earlier-run-not-ended")
+
+
+def test_a_start_from_a_live_run_of_another_workflow_answers_422_not_409(
+    client: TestClient,
+) -> None:
+    """A caller who waited for that run to end would then meet this refusal, so the refusal
+    that holds whatever the run does comes first."""
+    _store_workflow(client)
+    other = _store_workflow(client, {**_FORM, "name": "other"})
+    live = _write_a_live_run(other, workflow_name="other")
+
+    answered = _start(client, {**_START, "from_run_id": live, "from_step_key": "save"})
+
+    assert answered.status_code == 422, answered.text
+    assert answered.json()["type"].endswith("/earlier-run-of-another-workflow")
+
+
+def test_a_start_from_a_step_the_workflow_does_not_hold_answers_422(client: TestClient) -> None:
+    ended = _write_an_ended_run(_store_workflow(client))
+
+    answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "no-such-step"})
+
+    assert answered.status_code == 422
+    assert answered.json()["type"].endswith("/step-key-not-found")
+
+
+def test_a_start_from_a_run_of_another_workflow_answers_422(client: TestClient) -> None:
+    _store_workflow(client)
+    other = _store_workflow(client, {**_FORM, "name": "other"})
+    ended = _write_an_ended_run(other, workflow_name="other")
+
+    answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
+
+    assert answered.status_code == 422
+    assert answered.json()["type"].endswith("/earlier-run-of-another-workflow")
+
+
+def test_a_start_from_a_run_that_recorded_no_step_answers_422(client: TestClient) -> None:
+    """The run ended with no step row, as one whose outputs a sweep took leaves, so the
+    output that `save` reuses is not there."""
+    ended = _write_an_ended_run(_store_workflow(client))
+
+    answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
+
+    assert answered.status_code == 422
+    assert answered.json()["type"].endswith("/earlier-output-not-found")
+
+
+def test_a_start_from_a_run_of_no_stored_workflow_answers_422(client: TestClient) -> None:
+    _store_workflow(client)
+    ended = _write_an_ended_run_of_no_stored_workflow()
+
+    answered = _start(client, {**_START, "from_run_id": ended, "from_step_key": "save"})
+
+    assert answered.status_code == 422
+    assert answered.json()["type"].endswith("/earlier-run-not-stored")
 
 
 def test_the_run_listing_filtered_by_workflow_holds_only_that_workflows_runs(
