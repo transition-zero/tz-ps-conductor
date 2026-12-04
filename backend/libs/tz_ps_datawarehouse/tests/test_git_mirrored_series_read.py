@@ -676,12 +676,76 @@ def _hold_the_file_back_from_the_record(root: Path, file: Path) -> None:
     os.utime(file, ns=(stamp - _A_LATER_WRITE, stamp - _A_LATER_WRITE))
 
 
+def _record_every_tree_listing(patch: pytest.MonkeyPatch) -> list[str]:
+    """Each commit whose tree a listing reads, in the order the listings ran."""
+    listed = _git.list_paths_under
+    read: list[str] = []
+
+    def _record(root: Path, commit_sha: str, directory: str) -> list[str]:
+        read.append(commit_sha)
+        return listed(root, commit_sha, directory)
+
+    patch.setattr(_mirrored_series, "list_paths_under", _record)
+    return read
+
+
+@_NEEDS_THE_MIRROR
+def test_a_handover_from_the_mirror_lists_the_commits_tree_one_time(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A read checks the mirror before it opens the files and again after, and a commit's
+    tree never changes, so the second check starts no git of its own."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    listed = _record_every_tree_listing(monkeypatch)
+
+    # Act
+    warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+    # Assert
+    assert len(listed) == 1, f"the commit's tree was listed {len(listed)} times"
+
+
+def _name_the_second_part(partition: str) -> str:
+    named = partition.replace("_0.parquet", "_1.parquet")
+    assert named != partition, f"the fixture's partition is not a first part: {partition}"
+    return named
+
+
+def _say_the_commit_holds_a_second_part(patch: pytest.MonkeyPatch) -> None:
+    """The commit's listing with one more part in its partition, as a partition whose
+    values do not fit one file carries. The fixture's own partition is one file, and a
+    second needs four million values."""
+    listed = _git.list_paths_under
+
+    def _list_with_a_second_part(*arguments: Any) -> list[str]:
+        names = listed(*arguments)
+        partition = next(name for name in names if name.endswith(".parquet"))
+        return [*names, _name_the_second_part(partition)]
+
+    patch.setattr(_mirrored_series, "list_paths_under", _list_with_a_second_part)
+
+
+def test_a_handover_whose_mirror_lost_one_part_of_a_partition_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A partition that keeps one of its files still names the partition, so only the
+    comparison with the commit's own file names catches the loss."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _say_the_commit_holds_a_second_part(monkeypatch)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
+
+
 def test_a_handover_whose_mirror_lost_a_partition_file_extracts_it_from_git(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """This fixture holds one file for the partition, so losing it leaves the partition
-    with none. A partition of several files that loses one is caught by the comparison with
-    the commit's own file names, which the test below pins."""
+    with none. The test above pins the loss of one file out of several."""
     # Arrange
     warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
     _get_the_mirrors_partition(tmp_path).unlink()
