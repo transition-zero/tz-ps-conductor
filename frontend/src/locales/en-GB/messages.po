@@ -35,10 +35,6 @@ msgstr ".nc"
 msgid ".nc file"
 msgstr ".nc file"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid ".nc files you bring in"
-msgstr ".nc files you bring in"
-
 #: src/features/shell/crumbs.tsx
 msgid "· now v{number}"
 msgstr "· now v{number}"
@@ -2651,6 +2647,10 @@ msgstr "Build energy-system models, solve them and compare the results."
 msgid "Build energy-system models, solve them on this computer and compare the results. A few quick choices, and you can change any of them later."
 msgstr "Build energy-system models, solve them on this computer and compare the results. A few quick choices, and you can change any of them later."
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Build PyPSA networks and edit them where it suits you."
+msgstr "Build PyPSA networks and edit them where it suits you."
+
 #: src/features/home/start-cards.tsx
 msgid "Build your first network"
 msgstr "Build your first network"
@@ -4541,6 +4541,10 @@ msgid "Every unit"
 msgstr "Every unit"
 
 #: src/features/welcome/welcome-dialog.tsx
+msgid "Every version kept"
+msgstr "Every version kept"
+
+#: src/features/welcome/welcome-dialog.tsx
 msgid "Everything stays on this computer, in one folder you can back up or move later."
 msgstr "Everything stays on this computer, in one folder you can back up or move later."
 
@@ -5002,10 +5006,6 @@ msgstr "Hide data"
 #: src/features/runs/run-controls.tsx
 msgid "Hide the solver log"
 msgstr "Hide the solver log"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "HiGHS comes with Conductor. Use Gurobi if you have a licence."
-msgstr "HiGHS comes with Conductor. Use Gurobi if you have a licence."
 
 #: src/features/runs/use-option-value-label.ts
 msgid "HiPO interior point (hipo)"
@@ -6598,10 +6598,6 @@ msgstr "Open on GitHub"
 msgid "Open row in Components"
 msgstr "Open row in Components"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Open source and ready now. Fast enough for most models."
-msgstr "Open source and ready now. Fast enough for most models."
-
 #: src/features/history/compare-table.tsx
 #: src/features/networks/constraints-card.tsx
 msgid "Open table"
@@ -6891,10 +6887,6 @@ msgstr "PyPSA netCDF (.nc)"
 #: src/features/networks/network-file-drop.tsx
 msgid "PyPSA netCDF (.nc) files"
 msgstr "PyPSA netCDF (.nc) files"
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "PyPSA networks, with every version kept."
-msgstr "PyPSA networks, with every version kept."
 
 #: src/features/networks/time-axis/timesteps.ts
 msgid "quarterly"
@@ -7540,6 +7532,10 @@ msgstr "Search values"
 msgid "Search…"
 msgstr "Search…"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "See what changed between versions and go back to any earlier one."
+msgstr "See what changed between versions and go back to any earlier one."
+
 #: src/features/visualisation/filter-values.tsx
 msgid "Select all"
 msgstr "Select all"
@@ -8092,6 +8088,10 @@ msgstr "Stacked line"
 #: src/features/welcome/welcome-dialog.tsx
 msgid "Start"
 msgstr "Start"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "start from a blank network or import your own"
+msgstr "start from a blank network or import your own"
 
 #: src/components/chart/overview-strip.tsx
 msgid "Start of the time window"
@@ -9178,6 +9178,10 @@ msgstr "Transformers"
 msgid "Transformers between voltage levels"
 msgstr "Transformers between voltage levels"
 
+#: src/features/welcome/welcome-dialog.tsx
+msgid "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
+msgstr "TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models."
+
 #: src/features/runs/use-failure-words.ts
 msgid "transport not configured"
 msgstr "transport not configured"
@@ -9245,6 +9249,10 @@ msgstr "Type {typed} to confirm"
 #: src/ui/command.tsx
 msgid "Type to search."
 msgstr "Type to search."
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
+msgstr "TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence."
 
 #: src/features/networks/export-menu-items.tsx
 msgid "Unavailable"

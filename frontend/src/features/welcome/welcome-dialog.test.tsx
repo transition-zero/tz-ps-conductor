@@ -293,7 +293,7 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 
 	// Assert
 	expect(rows).toEqual([
-		"SolversHiGHS, GurobiChange",
+		"SolversTZ-HiGHS, GurobiChange",
 		"Data folder~/tz-ps-conductorChange",
 		"Version historyOnChange",
 		"AI clientsOffChange",

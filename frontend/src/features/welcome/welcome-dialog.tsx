@@ -25,6 +25,7 @@ import {
 	CheckIcon,
 	CopyIcon,
 	FolderIcon,
+	HistoryIcon,
 	MapIcon,
 	PlayIcon,
 	PlusIcon,
@@ -340,13 +341,18 @@ function WelcomeStep({
 		{
 			icon: <MapIcon />,
 			title: t`Model on a map or in a table`,
-			text: t`PyPSA networks, with every version kept.`,
+			text: t`Build PyPSA networks and edit them where it suits you.`,
+		},
+		{
+			icon: <HistoryIcon />,
+			title: t`Every version kept`,
+			text: t`See what changed between versions and go back to any earlier one.`,
 		},
 		desktop
 			? {
 					icon: <PlayIcon />,
 					title: t`Solve here, no cloud account`,
-					text: t`HiGHS comes with Conductor. Use Gurobi if you have a licence.`,
+					text: t`TZ-HiGHS comes with Conductor. Use Gurobi if you have a licence.`,
 				}
 			: {
 					icon: <PlayIcon />,
@@ -478,9 +484,9 @@ function SolverStep({
 							<CheckIcon className="size-4.5" />
 						</span>
 					}
-					name="HiGHS"
+					name="TZ-HiGHS"
 					badge={t`Included`}
-					text={t`Open source and ready now. Fast enough for most models.`}
+					text={t`TransitionZero's own build of the open-source HiGHS solver. Ready now, and fast enough for most models.`}
 					status={ready}
 				/>
 				<SolverRow
@@ -575,9 +581,9 @@ function DataStep({
 	const busy = useIsMutating({ mutationKey: WELCOME }) > 0;
 	const kinds = [
 		[t`Projects`, t`and their networks`],
+		[t`Imports`, t`start from a blank network or import your own`],
 		[t`Versions`, t`every save you make`],
 		[t`Runs`, t`solver logs and results`],
-		[t`Imports`, t`.nc files you bring in`],
 	];
 	return (
 		<>
@@ -805,7 +811,7 @@ function StartStep({
 	const rows = [
 		{
 			name: t`Solvers`,
-			value: view.gurobi === "ready" ? "HiGHS, Gurobi" : "HiGHS",
+			value: view.gurobi === "ready" ? "TZ-HiGHS, Gurobi" : "TZ-HiGHS",
 			step: SOLVER,
 		},
 		{ name: t`Data folder`, value: <code>{view.folder}</code>, step: DATA },
