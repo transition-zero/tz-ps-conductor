@@ -48,6 +48,9 @@ interface Unsaved {
 	conflict?: number;
 }
 
+// The tab order's write queue; no view has an empty id.
+const ORDER = "";
+
 export const useDashboardSaves = create<{ unsaved: Record<string, Unsaved> }>()(
 	() => ({ unsaved: {} }),
 );
@@ -281,7 +284,7 @@ export function dashboardActions(
 			ids.flatMap((id) => items.find((each) => each.id === id) ?? []),
 		);
 		try {
-			await reorderNetworkViews(project, name, { ids });
+			await queued(ORDER, () => reorderNetworkViews(project, name, { ids }));
 		} catch (error) {
 			// The order alone goes back: a save may have moved a view on since.
 			serve((items) => [

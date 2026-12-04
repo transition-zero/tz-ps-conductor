@@ -29,8 +29,8 @@ export const CARD_GAP = 16;
 // and under which a card of half width or less is drawn at half.
 export const GRID_SINGLE = 768;
 export const GRID_HALVES = 1024;
-// A chart's plot never shrinks under the smallest height, and Fit height gives it the
-// preferred one, as a chart was drawn before cards had a height.
+// A chart's plot never shrinks under the smallest height; Fit height gives it the
+// preferred one.
 export const SMALLEST_PLOT = 140;
 export const PREFERRED_PLOT = 280;
 // A chart over time with fewer rows than this drops its zoom strip.

@@ -14,6 +14,7 @@ import {
 } from "@/features/visualisation/dashboards";
 import type { Dashboard } from "@/features/visualisation/model";
 import type { dashboardActions } from "@/features/visualisation/use-dashboards";
+import { dropLineSide } from "@/features/visualisation/utils";
 import { problemOf } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { Button } from "@/ui/button";
@@ -37,8 +38,6 @@ import {
 import { Tabs, TabsList, TabsTrigger } from "@/ui/tabs";
 import { toast } from "@/ui/toast";
 
-// The dashboards a network starts with, each of which Restore default puts back.
-
 // A press that moves this far drags the tab; a shorter one is a click that opens it.
 const DRAG_DISTANCE = 5;
 // The room the open tab leaves at its end for its menu, in pixels.
@@ -51,22 +50,6 @@ const TAB_SENSORS = [
 		],
 	}),
 ];
-
-/**
- * Where tab `id` shows the drop line while `dragged` would land at `at`: on the tab before
- * that place, at its end, or on the one after it when the place is the first.
- */
-export function dropLineSide(
-	ids: readonly string[],
-	dragged: { id: string; at: number } | undefined,
-	id: string,
-): "start" | "end" | undefined {
-	if (dragged === undefined) return undefined;
-	const others = ids.filter((each) => each !== dragged.id);
-	const before = others[dragged.at - 1];
-	if (before !== undefined) return id === before ? "end" : undefined;
-	return id === others[dragged.at] ? "start" : undefined;
-}
 
 export interface DashboardTabsProps {
 	project: string;

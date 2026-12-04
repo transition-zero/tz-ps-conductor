@@ -359,6 +359,24 @@ test("a view keeps its need for results and its starting layout in its display",
 	);
 });
 
+test("a display of a version this build does not read is written back as it came", () => {
+	// Arrange
+	const display = { v: 2, needs_results: true, layout: "results", wide: true };
+
+	// Act
+	const read = readView({
+		id: "v1",
+		revision: "r1",
+		name: "Results",
+		display,
+		panels: [],
+	});
+	const written = writeView({ ...read, name: "Renamed" });
+
+	// Assert
+	expect(written.display).toEqual(display);
+});
+
 test.each([...CHART_PRESETS, ...METRIC_PRESETS].map((each) => [each.id, each]))(
 	"the %s preset is added as it was drawn before",
 	(id, { card }) => {

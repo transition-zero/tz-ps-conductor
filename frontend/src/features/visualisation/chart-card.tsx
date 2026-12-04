@@ -1014,7 +1014,6 @@ function ChartCardLoading({ title, fill }: { title: string; fill: boolean }) {
 	);
 }
 
-/** The card filling the editor's height. */
 export function ChartCardFill(props: Omit<ChartCardProps, "fullHeight">) {
 	const [area, setArea] = useState<HTMLDivElement | null>(null);
 	const [height, setHeight] = useState(0);

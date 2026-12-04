@@ -123,5 +123,7 @@ export interface Dashboard {
 	revision: string;
 	needs_results: boolean;
 	layout: string | null;
+	/** A display of a version this build does not read, written back as it came. */
+	unread?: Record<string, unknown>;
 	cards: Card[];
 }

@@ -18,6 +18,7 @@ import {
 	carrierLooks,
 	chartView,
 	dataTable,
+	dropLineSide,
 	isCustomised,
 	readableMeasures,
 	readsResults,
@@ -1461,4 +1462,18 @@ test("a formula is parsed once, however often the charts that read it are checke
 	expect(
 		parses.calls.filter((each) => each === "Link.p_nom_once"),
 	).toHaveLength(1);
+});
+
+test("the drop line sits in the gap the dragged tab would land in", () => {
+	// Arrange
+	const ids = ["overview", "dispatch", "storage"];
+	const sides = (id: string, at: number) =>
+		ids.map((each) => dropLineSide(ids, { id, at }, each));
+
+	// Act and assert
+	expect(sides("dispatch", 2)).toEqual([undefined, undefined, "end"]);
+	expect(sides("dispatch", 0)).toEqual(["start", undefined, undefined]);
+	expect(sides("overview", 1)).toEqual([undefined, "end", undefined]);
+	expect(sides("storage", 1)).toEqual(["end", undefined, undefined]);
+	expect(dropLineSide(ids, undefined, "overview")).toBeUndefined();
 });
