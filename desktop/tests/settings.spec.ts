@@ -266,6 +266,23 @@ test("the desktop log keeps off the file the running backend was started with, u
 	]);
 });
 
+test("the desktop log takes a further name when the backend's saved and running files take both others", () => {
+	// Arrange
+	writeDefaultConfig({ logging: { file: { path: "~/logs/desktop.log" } } });
+	const settings = readSettings({}, { resourcesPath, home, platform });
+	settings.backend(0);
+
+	// Act
+	writeDefaultConfig({
+		logging: { file: { path: "~/logs/conductor-desktop.log.1" } },
+	});
+
+	// Assert
+	expect(settings.desktopLog).toBe(
+		path.join(home, "logs", "conductor-desktop-2.log"),
+	);
+});
+
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
 	// Arrange
 	writeDefaultConfig({});

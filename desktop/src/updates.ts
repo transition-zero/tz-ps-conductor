@@ -1,4 +1,5 @@
 import { accessSync, constants } from "node:fs";
+import { firstLine } from "./desktop-log.ts";
 import {
 	channelOf,
 	compare,
@@ -206,8 +207,8 @@ export class UpdateController {
 			if (this.#refused !== undefined) {
 				this.#refused(error);
 			} else if (this.#held !== undefined) {
-				this.#options.log(
-					`After the install had ended, the updater failed: ${error.message}`,
+				this.#options.logError(
+					`After the install had ended, the updater failed: ${firstLine(error.message)}`,
 				);
 			} else {
 				this.#fail(error);
@@ -334,7 +335,7 @@ export class UpdateController {
 				return Promise.resolve();
 			}
 			this.#options.logError(
-				`The installer for ${held.version} did not start: ${failed.message}`,
+				`The installer for ${held.version} did not start: ${firstLine(failed.message)}`,
 			);
 			this.#setState({ status: "error", version: held.version });
 			return Promise.reject(new InstallFailed(failed.message, "failed"));
@@ -364,21 +365,21 @@ export class UpdateController {
 				if (!rejectsUpdate(error)) {
 					refuse(
 						new InstallFailed(error.message, "failed"),
-						`macOS did not install ${held.version}: ${error.message}`,
+						`macOS did not install ${held.version}: ${firstLine(error.message)}`,
 						{ version: held.version },
 					);
 					return;
 				}
 				refuse(
 					new InstallFailed(error.message, "refused"),
-					`macOS refused the update to ${held.version}: ${error.message}`,
+					`macOS refused the update to ${held.version}: ${firstLine(error.message)}`,
 					held,
 				);
 				try {
 					this.#options.onRefused?.(held.version);
 				} catch (failure) {
-					this.#options.log(
-						`The refusal of ${held.version} was not saved: ${(failure as Error).message}`,
+					this.#options.logError(
+						`The refusal of ${held.version} was not saved: ${firstLine((failure as Error).message)}`,
 					);
 				}
 			};
@@ -536,10 +537,10 @@ export class UpdateController {
 		}
 		const code = (error as { code?: unknown } | null)?.code;
 		if (checking && typeof code === "string" && NOTHING_ON_CHANNEL.has(code)) {
-			this.#nothingOnChannel(message);
+			this.#nothingOnChannel(firstLine(message));
 			return;
 		}
-		this.#options.logError(`The update failed: ${message}`);
+		this.#options.logError(`The update failed: ${firstLine(message)}`);
 		this.#setState({ status: "error" });
 	}
 

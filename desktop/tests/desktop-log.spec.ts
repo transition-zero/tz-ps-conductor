@@ -190,7 +190,7 @@ test("nothing escapes a warning that fails, as on a closed stderr, or a value th
 	expect(formatting).not.toThrow();
 });
 
-test("the updater's info and debug reach the console only, its warnings the file too, and its errors their first line", () => {
+test("the updater's info and debug reach the console only, its warnings the file too, and an error the app never sees its first line", () => {
 	// Arrange
 	const { printed, print } = printer();
 	const logger = updaterLogger(new LogFile(() => file), print);
@@ -204,16 +204,14 @@ test("the updater's info and debug reach the console only, its warnings the file
 	logger.debug?.("Proxy server for native Squirrel.Mac is created");
 	logger.warn(refusal);
 	logger.error(
-		`Error: No published versions on GitHub\nXML:\n${"<feed/>".repeat(100)}`,
+		"Cannot download differentially, fallback to full download: Error: sha512 checksum mismatch\n    at DifferentialDownloader.download (DifferentialDownloader.js:120:13)",
 	);
-	logger.error(new Error("Cannot download differentially"));
 
 	// Assert
 	expect(printed.map(([level]) => level)).toEqual([
 		"info",
 		"debug",
 		"warn",
-		"error",
 		"error",
 	]);
 	const written = readFileSync(file, "utf8");
@@ -223,10 +221,28 @@ test("the updater's info and debug reach the console only, its warnings the file
 		/ WARN Error: Code signature did not pass\\n.*domain: 'SQRLCodeSignatureErrorDomain'/,
 	);
 	expect(lines().filter((line) => line.startsWith("ERROR"))).toEqual([
-		"ERROR Error: No published versions on GitHub",
-		"ERROR Error: Cannot download differentially",
+		"ERROR Cannot download differentially, fallback to full download: Error: sha512 checksum mismatch",
 	]);
-	expect(written).not.toContain("<feed/>");
+});
+
+test("the updater's relay of an error event, which the app writes itself, reaches the console only", () => {
+	// Arrange
+	const { printed, print } = printer();
+	const logger = updaterLogger(new LogFile(() => file), print);
+	const relay = `Error: HttpError: 403 rate limit exceeded\n    at GitHubProvider.getLatestVersion (GitHubProvider.js:173:19)\nXML:\n${"<feed/>".repeat(100)}`;
+
+	// Act
+	logger.error(relay);
+	new LogFile(() => file).append(
+		"ERROR",
+		"The update failed: HttpError: 403 rate limit exceeded",
+	);
+
+	// Assert
+	expect(printed).toEqual([["error", relay]]);
+	expect(lines()).toEqual([
+		"ERROR The update failed: HttpError: 403 rate limit exceeded",
+	]);
 });
 
 test("the updater's proxy path never reaches the file", () => {

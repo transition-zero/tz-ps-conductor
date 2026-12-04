@@ -34,14 +34,27 @@ export interface UpdaterLogger {
 	debug?(message: string): void;
 }
 
-/** The backend's file, when the config names one, may take the desktop's name. */
+export function firstLine(text: string): string {
+	return text.split(/[\r\n]/, 1)[0] ?? "";
+}
+
+/** The first name that neither the backend's files nor their rotated copies take. */
 export function desktopLogName(...backendLogs: (string | undefined)[]): string {
-	const taken = backendLogs.some((backendLog) => {
-		const name =
-			backendLog === undefined ? "" : path.basename(backendLog).toLowerCase();
-		return name === DESKTOP_LOG || name.startsWith(`${DESKTOP_LOG}.`);
-	});
-	return taken ? OTHER_DESKTOP_LOG : DESKTOP_LOG;
+	const names = backendLogs.flatMap((backendLog) =>
+		backendLog === undefined ? [] : [path.basename(backendLog).toLowerCase()],
+	);
+	const taken = (candidate: string) =>
+		names.some(
+			(name) => name === candidate || name.startsWith(`${candidate}.`),
+		);
+	let candidate = DESKTOP_LOG;
+	for (let n = 1; taken(candidate); n += 1) {
+		candidate =
+			n === 1
+				? OTHER_DESKTOP_LOG
+				: `${path.parse(OTHER_DESKTOP_LOG).name}-${n}.log`;
+	}
+	return candidate;
 }
 
 /** Before a line would take the file past `maxBytes`, it moves to `<file>.1`, replacing
@@ -101,7 +114,8 @@ export class LogFile {
 
 /** Its info and debug carry the proxy's path and every download step, so they reach
  * the console only. Of an error, only the first line reaches the file: the rest is a
- * stack, or for a channel with no release the whole releases feed. */
+ * stack, or for a channel with no release the whole releases feed. Its relay of an
+ * `error` event reaches the console only, as the controller writes its own line. */
 export function updaterLogger(
 	file: LogFile,
 	print: Required<UpdaterLogger> = console,
@@ -115,8 +129,13 @@ export function updaterLogger(
 		},
 		error: (message) => {
 			print.error(message);
+			// AppUpdater's constructor (6.8.11) relays each `error` event as the string
+			// `Error: ${stack}`; nothing else it logs starts so.
+			if (typeof message === "string" && message.startsWith("Error: ")) {
+				return;
+			}
 			try {
-				file.append("ERROR", format(message).split(/[\r\n]/, 1)[0]);
+				file.append("ERROR", firstLine(format(message)));
 			} catch {}
 		},
 	};

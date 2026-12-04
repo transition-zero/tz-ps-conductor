@@ -697,7 +697,7 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 	// Arrange
 	const updater = macUpdater();
 	const refused: string[] = [];
-	const { updates, logged } = controller({
+	const { updates, logged, errors } = controller({
 		platform: "darwin",
 		updater,
 		installTimeoutMs: 20,
@@ -723,11 +723,16 @@ test("on a Mac, an install that neither quits nor fails in time rejects as timed
 		refused,
 		state: { status, version, downloadUrl },
 		logged,
+		errors,
 	}).toEqual({
 		refusal: "macOS did not install 1.3.0 within 0.02 s",
 		refused: [],
 		state: { status: "error", version: "1.3.0", downloadUrl: undefined },
 		logged: [
+			"macOS did not install 1.3.0 within 0.02 s",
+			"After the install had ended, the updater failed: Code signature did not pass",
+		],
+		errors: [
 			"macOS did not install 1.3.0 within 0.02 s",
 			"After the install had ended, the updater failed: Code signature did not pass",
 		],
@@ -922,6 +927,104 @@ test("a failed check, a refusal, a timeout, another failed install and an instal
 	});
 });
 
+test("each line written from an error carries its first line only", async () => {
+	// Arrange
+	const stack =
+		"\n    at GitHubProvider.getLatestVersion (GitHubProvider.js:173:19)";
+	const failing = (message: string, code: string) => (it: FakeUpdater) => {
+		it.emit("error", Object.assign(new Error(message), { code }));
+		return undefined;
+	};
+	const installing = (platform: NodeJS.Platform, error: Error) => {
+		const updater = macUpdater();
+		updater.onInstall = () =>
+			platform === "darwin"
+				? setImmediate(() => updater.emit("error", error))
+				: updater.emit("error", error);
+		return controller({ platform, updater });
+	};
+	const scenarios = {
+		offline: controller({
+			updater: new FakeUpdater(
+				failing(
+					`Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 403${stack}`,
+					"ERR_UPDATER_LATEST_VERSION_NOT_FOUND",
+				),
+			),
+		}),
+		feed: controller({
+			updater: new FakeUpdater(
+				failing(
+					`Invalid feed, Error: unexpected end\nXML:\n${"<feed/>".repeat(50)}`,
+					"ERR_UPDATER_INVALID_RELEASE_FEED",
+				),
+			),
+		}),
+		"channel file": controller({
+			updater: new FakeUpdater(
+				failing(
+					`Cannot find latest.yml in the latest release artifacts: HttpError: 404${stack}`,
+					"ERR_UPDATER_CHANNEL_FILE_NOT_FOUND",
+				),
+			),
+		}),
+		refused: installing(
+			"darwin",
+			Object.assign(
+				new Error(`Code signature did not pass${stack}`),
+				SIGNATURE_REJECTED,
+			),
+		),
+		installer: installing(
+			"win32",
+			new Error(`No update filepath provided${stack}`),
+		),
+	};
+	const late = macUpdater();
+	const lateUpdates = controller({
+		platform: "darwin",
+		updater: late,
+		installTimeoutMs: 20,
+	});
+
+	// Act
+	for (const [name, { updates }] of Object.entries(scenarios)) {
+		await updates.check();
+		if (name === "refused" || name === "installer") {
+			updates.hold();
+			await updates.install(false).catch(() => {});
+		}
+	}
+	await lateUpdates.updates.check();
+	lateUpdates.updates.hold();
+	await lateUpdates.updates.install(false).catch(() => {});
+	late.emit("error", new Error(`Squirrel gave up${stack}`));
+
+	// Assert
+	expect({
+		...Object.fromEntries(
+			Object.entries(scenarios).map(([name, { logged }]) => [name, logged]),
+		),
+		late: lateUpdates.logged,
+	}).toEqual({
+		offline: [
+			"The update failed: Unable to find latest version on GitHub, please ensure a production release exists: HttpError: 403",
+		],
+		feed: ["The update failed: Invalid feed, Error: unexpected end"],
+		"channel file": [
+			"No stable release to update to: Cannot find latest.yml in the latest release artifacts: HttpError: 404",
+		],
+		refused: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		installer: [
+			"The installer for 1.3.0 did not start: No update filepath provided",
+		],
+		late: [
+			"macOS did not install 1.3.0 within 0.02 s",
+			"After the install had ended, the updater failed: Squirrel gave up",
+		],
+	});
+});
+
 test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 	// Arrange
 	const updater = macUpdater();
@@ -935,7 +1038,7 @@ test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 				),
 			),
 		);
-	const { updates, logged } = controller({
+	const { updates, errors } = controller({
 		platform: "darwin",
 		updater,
 		onRefused: () => {
@@ -952,10 +1055,10 @@ test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 	);
 
 	// Assert
-	expect({ refusal, status: updates.state.status, logged }).toEqual({
+	expect({ refusal, status: updates.state.status, errors }).toEqual({
 		refusal: "Code signature did not pass",
 		status: "error",
-		logged: [
+		errors: [
 			"macOS refused the update to 1.3.0: Code signature did not pass",
 			"The refusal of 1.3.0 was not saved: ENOSPC: no space left on device",
 		],
