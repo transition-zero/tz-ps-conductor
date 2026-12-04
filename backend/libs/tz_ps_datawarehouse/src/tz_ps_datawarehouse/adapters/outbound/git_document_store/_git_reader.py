@@ -24,6 +24,8 @@ _NANOSECONDS = 1_000_000_000
 class FileStamp(NamedTuple):
     size: int
     modified_ns: int
+    identity: int
+    """``pack-refs`` replaces the file by a rename, which a coarse modified time can hide."""
 
     def is_alike_to_git(self, other: FileStamp) -> bool:
         """Git for Windows keeps a file's modified time to the second."""
@@ -38,7 +40,7 @@ def read_file_stamp(path: Path) -> FileStamp | None:
         found = path.stat()
     except FileNotFoundError:
         return None
-    return FileStamp(found.st_size, found.st_mtime_ns)
+    return FileStamp(found.st_size, found.st_mtime_ns, found.st_ino)
 
 
 class GitObject(NamedTuple):

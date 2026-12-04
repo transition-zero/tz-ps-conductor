@@ -144,8 +144,11 @@ def test_transactions_share_one_process(repo: Path, writer: GitWriter) -> None:
     assert _git.find_ref_sha(repo, _FIRST) == second
 
 
-def test_a_ref_moved_and_packed_at_the_same_size_and_time_fails_the_transaction(
-    repo: Path, writer: GitWriter
+@pytest.mark.parametrize(
+    "rewritten_ns", [2_000, 1_000], ids=["within_the_same_second", "at_the_same_nanosecond"]
+)
+def test_a_ref_moved_and_packed_at_the_same_size_and_time_starts_a_fresh_process(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch, rewritten_ns: int
 ) -> None:
     # Arrange
     packed_refs = repo / ".git" / "packed-refs"
@@ -160,14 +163,24 @@ def test_a_ref_moved_and_packed_at_the_same_size_and_time_fails_the_transaction(
     writer.run_ref_transaction([f"verify {_FIRST} {first}"])
     _run_git_elsewhere(repo, "update-ref", _FIRST, second)
     _run_git_elsewhere(repo, "pack-refs", "--all")
-    os.utime(packed_refs, ns=(second_started, second_started + 2_000))
+    os.utime(packed_refs, ns=(second_started, second_started + rewritten_ns))
     assert packed_refs.stat().st_size == size
+    real_start = writer._start
+    starts = 0
+
+    def counting_start() -> subprocess.Popen[bytes]:
+        nonlocal starts
+        starts += 1
+        return real_start()
+
+    monkeypatch.setattr(writer, "_start", counting_start)
 
     # Act
     with pytest.raises(GitCommandError):
         writer.run_ref_transaction([f"update {_FIRST} {third} {first}"])
 
     # Assert
+    assert starts == 1
     assert _git.find_ref_sha(repo, _FIRST) == second
 
 
@@ -184,7 +197,7 @@ def test_packed_refs_changed_while_prepared_runs_the_transaction_again_in_a_fres
     def read_a_change_after_the_first_prepare(path: Path) -> FileStamp | None:
         nonlocal reads
         reads += 1
-        return FileStamp(-1, -1) if reads == 2 else read_file_stamp(path)
+        return FileStamp(-1, -1, -1) if reads == 2 else read_file_stamp(path)
 
     monkeypatch.setattr(_git_writer, "read_file_stamp", read_a_change_after_the_first_prepare)
 
