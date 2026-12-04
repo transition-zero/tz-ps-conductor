@@ -198,9 +198,13 @@ class NetworkMirror:
 
     def discard_network(self, key: NetworkKey) -> None:
         """Call under ``hold(key)``. A mirror record already absent is not a fault -
-        it may never have existed on a root older than this feature."""
-        with suppress(NetworkNotFoundError):
-            self._warehouse.delete(key)
+        it may never have existed on a root older than this feature. Leaves the
+        views, which the caller removes once git's refs have gone."""
+        with (
+            suppress(NetworkNotFoundError),
+            self._warehouse._hold_existing_record(key) as path,
+        ):
+            self._warehouse._delete_held_record(path, key)
 
 
 class ProjectMirror:

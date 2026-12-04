@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -33,10 +33,12 @@ from tz_ps_models import (
     NetworkModel,
     Parameter,
     ProjectModel,
+    View,
 )
 from tz_ps_ports import ScheduledJob, ScheduledJobs, UnknownScheduledJobError
 from tz_ps_testing.warehouses import build_warehouse_dependencies
 
+_VIEW = View(id="default", name="Overview", display={}, revision="first", panels=())
 DELETED = NetworkKey(project="acme", name="baseline")
 KEPT = NetworkKey(project="other", name="baseline")
 CRON = "0 0 * * * *"
@@ -50,6 +52,8 @@ NETWORK_TABLES = (
     "keyframe_component",
     "keyframe_value",
 )
+_TABLES_AT_HEAD = ("network", *NETWORK_TABLES, "network_views")
+_TABLES_BEFORE_VIEWS = ("network", *NETWORK_TABLES)
 
 
 @pytest.fixture()
@@ -80,15 +84,15 @@ def jobs(persistence: Persistence) -> ScheduledJobs:
 @pytest.fixture()
 def count_rows(
     postgresql_url: str, read_postgresql: Callable[..., list[Any]]
-) -> Callable[[int], dict[str, int]]:
-    def count(network_id: int) -> dict[str, int]:
+) -> Callable[..., dict[str, int]]:
+    def count(network_id: int, tables: tuple[str, ...] = _TABLES_AT_HEAD) -> dict[str, int]:
         return {
             table: read_postgresql(
                 postgresql_url,
                 f"SELECT count(*) FROM {table} WHERE network_id = :id",  # noqa: S608
                 {"id": network_id},
             )[0][0]
-            for table in ("network", *NETWORK_TABLES)
+            for table in tables
         }
 
     return count
@@ -113,6 +117,7 @@ def _store_a_network_with_every_kind_of_row(persistence: Persistence, key: Netwo
     networks.add(_build_network(key), "create network")
     removed = ComponentKey(component_type="Generator", name="wind")
     networks.update(key, ComponentsChange(removed_components=frozenset({removed})), "remove")
+    persistence.warehouse.views.save(key, lambda held: held, seed=(_VIEW,))
 
 
 def _build_network(key: NetworkKey) -> NetworkModel:
@@ -133,7 +138,7 @@ def _run_until_nothing_is_left(jobs: ScheduledJobs) -> None:
 
 
 def test_every_table_holds_rows_of_the_network(
-    network_ids: dict[NetworkKey, int], count_rows: Callable[[int], dict[str, int]]
+    network_ids: dict[NetworkKey, int], count_rows: Callable[..., dict[str, int]]
 ) -> None:
     """Without this, a later test that finds no rows could pass on a network that had none."""
     assert all(count_rows(network_ids[DELETED]).values())
@@ -142,7 +147,7 @@ def test_every_table_holds_rows_of_the_network(
 def test_a_deleted_project_keeps_the_rows_of_its_networks_until_the_job_runs(
     persistence: Persistence,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
 ) -> None:
     # Arrange
     before = count_rows(network_ids[DELETED])
@@ -160,7 +165,7 @@ def test_the_job_removes_every_row_of_a_deleted_project_and_none_of_another(
     persistence: Persistence,
     jobs: ScheduledJobs,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
 ) -> None:
     # Arrange
     kept = count_rows(network_ids[KEPT])
@@ -178,7 +183,7 @@ def test_the_job_removes_a_network_deleted_alone(
     persistence: Persistence,
     jobs: ScheduledJobs,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
 ) -> None:
     # Arrange
     persistence.warehouse.networks.delete(DELETED)
@@ -195,7 +200,7 @@ def test_the_job_removes_one_part_of_the_rows_on_each_run(
     persistence: Persistence,
     jobs: ScheduledJobs,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Arrange
@@ -217,7 +222,7 @@ def test_a_part_removes_no_more_than_its_limit_from_any_table(
     persistence: Persistence,
     jobs: ScheduledJobs,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A row that each keyframe lists would otherwise take one keyframe row per keyframe, and
@@ -296,11 +301,77 @@ def test_an_unknown_job_is_refused(jobs: ScheduledJobs) -> None:
         jobs.run_scheduled_job("no-such-job")
 
 
+def test_a_view_save_whose_network_is_purged_under_it_says_the_network_is_gone(
+    persistence: Persistence, postgresql_url: str, tmp_path: Path
+) -> None:
+    """The purge lands between the save's read and its write, which a second warehouse
+    over the same database makes happen inside the save's own change."""
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url, deleted_networks_cron=CRON),
+        root_path=str(tmp_path),
+    )
+    other = build_persistence(build_warehouse_dependencies(storage))
+
+    def purge_the_network(held: Sequence[View]) -> Sequence[View]:
+        assert other.scheduled_jobs is not None
+        other.warehouse.networks.delete(DELETED)
+        _run_until_nothing_is_left(other.scheduled_jobs)
+        return held
+
+    # Act
+    try:
+        with pytest.raises(NetworkNotFoundError):
+            persistence.warehouse.views.save(DELETED, purge_the_network, seed=(_VIEW,))
+    finally:
+        other.stop()
+
+    # Assert
+    assert persistence.warehouse.views.find(KEPT) == (_VIEW,)
+
+
+def test_a_view_save_that_starts_again_never_writes_to_a_network_that_took_the_name(
+    persistence: Persistence, postgresql_url: str, tmp_path: Path
+) -> None:
+    """Inside the save's first change another save moves the row on, so the save starts
+    again, and by then the network is deleted and another holds its name."""
+    # Arrange
+    storage = StorageConfig(
+        warehouse_kind=WarehouseKind.POSTGRESQL,
+        warehouse_settings=PostgresqlSettings(url=postgresql_url, deleted_networks_cron=CRON),
+        root_path=str(tmp_path),
+    )
+    other = build_persistence(build_warehouse_dependencies(storage))
+    edited = _VIEW.model_copy(update={"name": "Edited"})
+    attempts: list[int] = []
+
+    def edit_while_the_name_changes_hands(held: Sequence[View]) -> Sequence[View]:
+        attempts.append(len(attempts))
+        if len(attempts) == 1:
+            other.warehouse.views.save(DELETED, lambda theirs: theirs, seed=(_VIEW,))
+            other.warehouse.networks.delete(DELETED)
+            other.warehouse.networks.add(_build_network(DELETED), "create network again")
+        return (edited,)
+
+    # Act
+    try:
+        with pytest.raises(NetworkNotFoundError):
+            persistence.warehouse.views.save(
+                DELETED, edit_while_the_name_changes_hands, seed=(_VIEW,)
+            )
+    finally:
+        other.stop()
+
+    # Assert
+    assert persistence.warehouse.views.find(DELETED) is None
+
+
 def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
     persistence: Persistence,
     postgresql_url: str,
     network_ids: dict[NetworkKey, int],
-    count_rows: Callable[[int], dict[str, int]],
+    count_rows: Callable[..., dict[str, int]],
 ) -> None:
     """The older schema holds no network without a project."""
     # Arrange
@@ -310,8 +381,8 @@ def test_a_downgrade_past_the_hide_removes_every_row_of_a_deleted_network(
     _run_alembic(postgresql_url, lambda config: command.downgrade(config, "0009"))
 
     # Assert
-    assert sum(count_rows(network_ids[DELETED]).values()) == 0
-    assert count_rows(network_ids[KEPT])["network"] == 1
+    assert sum(count_rows(network_ids[DELETED], _TABLES_BEFORE_VIEWS).values()) == 0
+    assert count_rows(network_ids[KEPT], _TABLES_BEFORE_VIEWS)["network"] == 1
 
 
 def _run_alembic(url: str, work: Callable[[Config], None]) -> None:

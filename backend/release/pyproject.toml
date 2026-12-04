@@ -41,7 +41,7 @@ dependencies = [
     "pypsa==1.4.0",
     "python-multipart>=0.0.20",
     "sqlalchemy>=2",
-    "uvicorn>=0.30",
+    "uvicorn>=0.41",
     "validators>=0.20",
     "xarray>=2023.1",
 ]

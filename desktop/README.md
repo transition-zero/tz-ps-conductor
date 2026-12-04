@@ -2,29 +2,44 @@
 
 An Electron app that runs the Conductor backend on your machine and shows the web app in a
 window. The installers carry their own Python and Conductor, with PyPSA; like the wheel,
-they leave Calliope out. The [root README](../README.md#desktop-app) says how to install,
-update and switch channel; this
-file holds the detail behind it, and how to build the app. For how the code is organised,
+they leave Calliope out. This file says how to install and update it, and how to build it. For how the code is organised,
 read [`CLAUDE.md`](CLAUDE.md); the design is
 [`docs/specs/2026-10-19-desktop-app-design.md`](../docs/specs/2026-10-19-desktop-app-design.md).
 
 ## Using the app
+
+### Installing
+
+Conductor also ships as a desktop app that carries its own Python, so it needs no `uv` or
+Python install. It runs the same backend and shows the same web app in a window, on the same
+data under `~/tz-ps-conductor`. Each release carries an installer for each OS: a Windows
+`.exe`, a macOS `.dmg` for Apple silicon, and a Linux `.AppImage`. They are unsigned, so
+Windows and macOS warn on the first open (see the steps for each OS below).
+
+Download one from the [Releases page](https://github.com/transition-zero/tz-ps-conductor/releases).
+
+- **Windows.** Run the `.exe`. It installs for your user only, with no administrator
+  prompt. SmartScreen shows "Windows protected your PC": select **More info**, then **Run
+  anyway**.
+- **macOS** (14 or later, Apple silicon only). Open the `.dmg` and drag the app to
+  Applications. macOS refuses the first open of an unsigned app. Open it once, then go to
+  **System Settings → Privacy & Security**, scroll to the message about "Conductor",
+  select **Open Anyway** and confirm. Or clear the quarantine mark from a terminal and
+  open the app as usual:
+
+  ```bash
+  xattr -dr com.apple.quarantine "/Applications/Conductor.app"
+  ```
+
+- **Linux.** Make the file executable and run it: `chmod +x tz-ps-conductor-*.AppImage`,
+  then `./tz-ps-conductor-X.Y.Z-linux-x86_64.AppImage`. An AppImage needs FUSE 2; if it will
+  not start, install your distribution's `libfuse2` package.
 
 ### Data, config and logs
 
 - The data is `~/tz-ps-conductor`, the same folder `tz-ps-conductor serve` uses. Only one of
   the two can use it at a time. If the other is running, the app shows "Conductor is already
   running" and quits; the backend's exit code for this is 4.
-- Before the rename the data was `~/tz-ps-composer`. When only that folder exists, the app
-  runs `tz-ps-conductor migrate-root` before it reads any config, which moves it, with its
-  `config.json`, to `~/tz-ps-conductor`. Close every notebook and older `tz-ps-composer
-  serve` first: they take no lock, so the move cannot see them. When the move is refused, for example while
-  another Conductor holds the old folder or `TZ_PS_CONDUCTOR_CONFIG` names a file inside
-  it, the app says why and quits, moving nothing. When the settings cannot be read, the
-  folder may already have moved, and the app says to look in `~/tz-ps-conductor`. Either
-  way it keeps what the move printed in `userData/migrate-root.log`.
-  `TZ_PS_CONDUCTOR_DESKTOP_ROOT`, or a `TZ_PS_CONDUCTOR_CONFIG` that names a root, stops
-  the move.
 - The app reads `~/tz-ps-conductor/config.json`, or the document that `TZ_PS_CONDUCTOR_CONFIG`
   names, as `serve` does. It overrides the port with the one it remembers in
   `userData/backend.json`, or lets the OS pick a free one when it has none or that one is
@@ -38,18 +53,6 @@ read [`CLAUDE.md`](CLAUDE.md); the design is
   `login-path.json` (see Git). The folder is `tz-ps-conductor`, not the app's name, which
   another app could share: `~/Library/Application Support/tz-ps-conductor` on macOS,
   `%APPDATA%\tz-ps-conductor` on Windows and `~/.config/tz-ps-conductor` on Linux.
-- The app was TZ Power System Composer, whose folder was "TZ Power System Composer" beside
-  that one. On its first launch, when `tz-ps-conductor` is empty, the app copies the old
-  folder into it, leaving out Chromium's `Singleton*` lock files and its caches, so the
-  port, the preferences and the web app's browser storage carry over. The browser storage
-  belongs to the web app's address, port included, so it shows only if the old port is free
-  at that launch; if another program holds it, the app takes a new port and the web app
-  starts with empty browser storage. While the old app is
-  open its profile is in use: the app waits a few seconds for it to quit, then says "Quit
-  TZ Power System Composer, then open Conductor again" and quits without copying. If the
-  copy fails, the app quits and tries again at the next launch, or, if you choose **Start
-  without the old settings**, starts empty and never copies. The old folder is left in
-  place.
 
 ### Product tips and surveys
 
@@ -107,23 +110,26 @@ background and installs when you quit with no run queued or running; **Restart t
 appears in the Help menu when one is ready. A Linux build that is not an AppImage cannot
 update itself.
 
-The feed is the GitHub Releases of this repository, and it is private, so a check needs the
-GitHub CLI:
-
-1. Install [`gh`](https://cli.github.com) and run `gh auth login`.
-2. Make sure `gh` is on the PATH the app sees. On macOS this is your login shell's PATH.
-
-At each check the app runs `gh auth token` and gives the token to the updater. It does not
-store or log the token. With no token, the check cannot read the releases: the app does not
-fail, **Check for Updates…** says so and offers the releases page, and the log notes it
-once.
+The feed is the GitHub Releases of this repository, read without a token. A check that
+fails does not stop the app: **Check for Updates…** says so and offers the releases page,
+and the log notes it.
 
 The app picks the newest release on its channel from the repository's list of releases
 (`src/update-providers.ts`), and electron-updater then reads and downloads that release.
-Windows and Linux updates download only the blocks that changed when the public feed is
-used. While the repository is private, the updater downloads the whole installer. On macOS
-the app finds the newest release on the channel that carries an arm64 dmg and offers its
-page; you replace the app by hand.
+Windows and Linux updates normally download only the blocks that changed, by single-range requests
+to `…/releases/download/<tag>/<name>`. On macOS the app finds the newest release on the
+channel that carries an arm64 dmg and offers its page; you replace the app by hand.
+
+### Channels
+
+The app follows stable releases. To follow a stream of pre-releases too,
+choose **Help → Update Channel → Release Candidate**, **Beta** or **Nightly**. Each channel
+takes its own pre-releases and the stable releases, never another label's. On choosing a
+channel the app offers that channel's newest build, even when it is older than the one you
+run. A pre-release build starts on its own channel. The choice is kept by the app, not in
+the Conductor config.
+A nightly is built for Windows, Linux and macOS each night that `main` has moved and the
+backend's tests pass on all three.
 
 ## Building the app
 
@@ -161,8 +167,7 @@ To test a packaged app, set `DESKTOP_APP_EXECUTABLE` to its executable (under
 update, build N and N+1 into two folders and set `DESKTOP_UPDATE_FROM` and
 `DESKTOP_UPDATE_TO` to them for the `update` project; `.github/workflows/desktop.yml` does
 this on Windows and Linux. The app tests never reach GitHub: they set
-`TZ_PS_CONDUCTOR_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`), and
-`GH_TOKEN` so `gh` does not hand them your own token.
+`TZ_PS_CONDUCTOR_DESKTOP_GITHUB` to a stand-in (`tests/fixtures/fake-github.ts`).
 
 ### Environment variables
 
@@ -176,4 +181,4 @@ this on Windows and Linux. The app tests never reach GitHub: they set
 | `DESKTOP_UPDATE_FROM`, `DESKTOP_UPDATE_TO` | The two release folders for the `update` project. |
 
 The release process, and the files each release carries, are in the
-[root README](../README.md#releases).
+[contributing guide](../CONTRIBUTING.md#releases).

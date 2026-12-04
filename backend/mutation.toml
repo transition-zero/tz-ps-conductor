@@ -92,6 +92,10 @@ name = "tz_ps_durable_runner"
 path = "libs/tz_ps_durable_runner"
 
 [[packages]]
+name = "tz_ps_expression_sql"
+path = "libs/tz_ps_expression_sql"
+
+[[packages]]
 name = "tz_ps_expressions"
 path = "libs/tz_ps_expressions"
 

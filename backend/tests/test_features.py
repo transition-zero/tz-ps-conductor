@@ -91,7 +91,6 @@ from tests.steps.series_reads import *  # noqa: F401, F403
 from tests.steps.series_values import *  # noqa: F401, F403
 from tests.steps.solve_options import *  # noqa: F401, F403
 from tests.steps.solve_processes import *  # noqa: F401, F403
-from tests.steps.storage_root_move import *  # noqa: F401, F403
 from tests.steps.stored_workflows import *  # noqa: F401, F403
 from tests.steps.telemetry_setup import *  # noqa: F401, F403
 from tests.steps.typed_component_access import *  # noqa: F401, F403

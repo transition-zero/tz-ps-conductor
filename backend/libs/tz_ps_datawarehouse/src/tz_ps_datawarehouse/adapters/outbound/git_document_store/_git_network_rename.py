@@ -27,8 +27,10 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._network_index_syn
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     build_network_aliases_path,
+    build_network_record_path,
     encode_project_segment,
     encode_segment,
+    holds_views_alone,
     record_lock,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._project_gate import project_lock
@@ -271,7 +273,8 @@ def _build_network_ref_updates(
     updates.append(_git.RefUpdate(f"{old}/mirror", _git.UNBORN, held.mirror))
     segments = (encode_project_segment(intent.project), encode_segment(intent.old))
     marker = _git.read_published_mirror_markers(root, [(segments, held)]).get(segments)
-    if marker is not None:
+    moved = build_network_record_path(root, intent.project, intent.new)
+    if marker is not None and not holds_views_alone(moved):
         # The mirror file kept its mtime through the move, so a marker in step with the
         # old tip is in step with the rename, and a stale one stays stale for the scans.
         in_step = marker.commit_sha == held.current

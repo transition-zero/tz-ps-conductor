@@ -9,6 +9,10 @@ Two narrow exceptions read/write repository setup rather than content:
  -`git init` (create_repository_if_absent, to create the repository)
  - `git config` (to read the committer identity, and to write `_REPOSITORY_SETTINGS`).
 
+One deletes content: `git gc` (run_garbage_collection_when_due), which prunes only
+objects older than `GARBAGE_COLLECTION_PRUNE_WINDOW`, so a save still writing keeps its
+objects though no ref names them yet.
+
 Every function takes the warehouse root as `root`/`cwd`, or a `CachedReads` holding it;
 Every git invocation here is scoped to that repository.
 
@@ -29,11 +33,12 @@ import re
 import subprocess
 import tempfile
 import threading
+import time
 from collections import OrderedDict
 from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 from tempfile import TemporaryFile
@@ -338,10 +343,57 @@ def delete_refs(root: Path, refs: list[str]) -> None:
     _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
 
 
+def delete_ref_unless_moved(root: Path, ref: str, expected: str) -> None:
+    """Leaves ``ref`` where another writer moved or removed it since ``expected`` was
+    read."""
+    try:
+        _run_ref_transaction(root, [f"delete {ref} {expected}"])
+    except GitCommandError:
+        if find_ref_sha(root, ref) == expected:
+            raise
+
+
 def write_packed_refs(root: Path) -> None:
     """A scan of loose refs opens one file for each ref, and git reads a loose ref before
     its packed copy, so a later save needs no pack of its own."""
     _run_git(["pack-refs", "--all"], cwd=root)
+
+
+GARBAGE_COLLECTION_INTERVAL = timedelta(days=1)
+GARBAGE_COLLECTION_PRUNE_WINDOW = "1.hour.ago"
+"""Longer than any save takes, so gc is safe beside a writer that holds no lock."""
+GARBAGE_COLLECTION_MARKER = "git-gc-ran"
+"""A file under the storage root's `state/` directory; its mtime is when gc last ran."""
+
+
+_REPOSITORY_SELECTION_VARIABLES = (
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_COMMON_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_NAMESPACE",
+)
+
+
+def run_garbage_collection_when_due(root: Path, marker: Path) -> None:
+    """A marker dated in the future counts as due."""
+    if marker.exists():
+        age = time.time() - marker.stat().st_mtime
+        if 0 <= age <= GARBAGE_COLLECTION_INTERVAL.total_seconds():
+            return
+    logger.info("running git gc on %s", root)
+    # GIT_DIR, so a root with no repository fails rather than gc collecting a parent's.
+    # Relative to cwd: a relative root joined again would name `root/root/.git`.
+    # Unset, so a variable inherited from a git hook cannot turn gc on another repository.
+    _run_git(
+        ["gc", f"--prune={GARBAGE_COLLECTION_PRUNE_WINDOW}", "--quiet"],
+        cwd=root,
+        environment={"GIT_DIR": ".git"},
+        unset=_REPOSITORY_SELECTION_VARIABLES,
+    )
+    marker.parent.mkdir(parents=True, exist_ok=True)
+    marker.touch()
 
 
 class CurrentRef(NamedTuple):
@@ -414,6 +466,7 @@ def _run_git(
     cwd: Path,
     input_bytes: bytes | None = None,
     environment: Mapping[str, str] | None = None,
+    unset: Sequence[str] = (),
     on_error_raise: bool = True,
 ) -> bytes:
     """Run `git <args>` in `cwd`, returning stdout.
@@ -424,6 +477,12 @@ def _run_git(
     and everything else a subprocess needs.
     """
     full_environment = {**os.environ, **environment} if environment is not None else None
+    if unset:
+        full_environment = {
+            name: value
+            for name, value in (full_environment or os.environ).items()
+            if name not in unset
+        }
 
     logger.debug("running git %s (cwd=%s)", " ".join(args), cwd)
     result = subprocess.run(

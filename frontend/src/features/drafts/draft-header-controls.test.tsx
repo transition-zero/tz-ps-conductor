@@ -769,7 +769,7 @@ test("Undo pressed from the keyboard with nothing left to take back and no versi
 		expect(screen.queryByRole("button", { name: "Undo last edit" })).toBeNull(),
 	);
 	expect(screen.queryByRole("button", { name: /open versions$/ })).toBeNull();
-	expect(screen.getByRole("button", { name: "Network menu" })).toHaveFocus();
+	expect(screen.getByRole("button", { name: "Solve" })).toHaveFocus();
 });
 
 test("an edit that empties the draft leaves nothing to undo", async () => {

@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { useForm } from "@tanstack/react-form";
-import { useId, useState } from "react";
+import { type RefObject, useId, useState } from "react";
 import {
 	type SavedView,
 	sameName,
@@ -29,6 +29,8 @@ export interface SaveViewDialogProps {
 	// The names the View menu gives its own entries, which a saved view may not take.
 	reserved: readonly string[];
 	onOpenChange: (open: boolean) => void;
+	// Where focus goes on close, as the control that opened it may be gone by then.
+	finalFocus?: RefObject<HTMLElement | null>;
 	// Each writes once `replacing` is the view the name would replace, and otherwise
 	// answers that view, which the person is then asked about.
 	onSave: (name: string, replacing?: SavedView) => SavedView | undefined;
@@ -43,11 +45,12 @@ export function SaveViewDialog({
 	open,
 	naming,
 	onOpenChange,
+	finalFocus,
 	...form
 }: SaveViewDialogProps) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent>
+			<DialogContent finalFocus={finalFocus}>
 				<SaveViewForm
 					key={naming.serial}
 					naming={naming}

@@ -99,10 +99,12 @@ from tz_ps_models.figures import MAX_FIGURE_ROWS, Figure
 from tz_ps_models.float_array import FloatArray
 from tz_ps_models.framework import Framework, get_series_fields, is_writable_outside_a_solve
 from tz_ps_models.grouped_values import (
+    MAXIMUM_EXPRESSIONS,
     TIME_KEY,
     Aggregate,
     FilterCondition,
     FilterMatch,
+    GroupedColumn,
     GroupedSeries,
     GroupedValues,
     GroupKey,
@@ -211,6 +213,12 @@ from tz_ps_models.run import (
     RunView,
     StoredVersionInput,
 )
+from tz_ps_models.run_facts import (
+    OBJECTIVE_FACT,
+    SOLVE_SECONDS_FACT,
+    RunFact,
+    build_run_facts,
+)
 from tz_ps_models.run_log import JobAttempt, LogLine, LogSource, RunLog, RunLogLine
 from tz_ps_models.run_method import (
     MethodAvailability,
@@ -287,6 +295,15 @@ from tz_ps_models.types import (
     validate_storable_text,
 )
 from tz_ps_models.version import AuthoringStep, CopiedFrom, VersionId, VersionInfo
+from tz_ps_models.view import (
+    MAXIMUM_PANELS,
+    Display,
+    Panel,
+    PanelQuery,
+    View,
+    ViewContent,
+    ViewPreset,
+)
 from tz_ps_models.workflow import (
     WorkflowCopiedFrom,
     WorkflowKey,
@@ -309,6 +326,19 @@ from tz_ps_models.workflow_run import (
 logging.getLogger(__name__).addHandler(logging.NullHandler())
 
 __all__ = [
+    "MAXIMUM_EXPRESSIONS",
+    "GroupedColumn",
+    "RunFact",
+    "build_run_facts",
+    "MAXIMUM_PANELS",
+    "Display",
+    "Panel",
+    "PanelQuery",
+    "ViewPreset",
+    "View",
+    "ViewContent",
+    "OBJECTIVE_FACT",
+    "SOLVE_SECONDS_FACT",
     "HELD_AS_CURVE",
     "HELD_AS_SERIES",
     "ExtendedFloat",

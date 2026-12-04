@@ -26,6 +26,7 @@ from tz_ps_datawarehouse import (
     PostgresqlLimits,
     ProjectWarehouse,
     StorageConfig,
+    ViewWarehouse,
     WarehouseKind,
     WorkflowRunStore,
     WorkflowWarehouse,
@@ -61,6 +62,9 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_network_wareh
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_project_warehouse import (
     JsonProjectWarehouse,
+)
+from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_view_warehouse import (
+    JsonViewWarehouse,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store.json_workflow_warehouse import (
     JsonWorkflowWarehouse,
@@ -102,6 +106,7 @@ from tz_ps_datawarehouse.adapters.outbound.sync_wrappers import (
     SyncImportStore,
     SyncNetworkWarehouse,
     SyncProjectWarehouse,
+    SyncViewWarehouse,
     SyncWorkflowRunStore,
     SyncWorkflowWarehouse,
 )
@@ -111,6 +116,7 @@ from tz_ps_datawarehouse.adapters.outbound.threaded_wrappers import (
     ThreadedImportStore,
     ThreadedNetworkWarehouse,
     ThreadedProjectWarehouse,
+    ThreadedViewWarehouse,
     ThreadedWorkflowWarehouse,
 )
 from tz_ps_models import RUN_VALUES_COLUMNS, NetworkKey, NetworkStatus, ObjectKey
@@ -490,6 +496,7 @@ class _Warehouses(NamedTuple):
     networks: NetworkWarehouse
     projects: ProjectWarehouse
     workflows: WorkflowWarehouse
+    views: ViewWarehouse
 
     keeps_every_version: bool
     """False for a backend storing one version and no genealogy, which the contract
@@ -501,6 +508,10 @@ class _Warehouses(NamedTuple):
 
     open_projects_again: Callable[[], ProjectWarehouse]
     """Opens the same warehouse again through its factory, as a new process would."""
+
+    open_views_again: Callable[[], ViewWarehouse]
+    """A second view warehouse over the same storage, for a save that overtakes
+    another's."""
 
     writes_json_records: bool = True
     """True for a backend that writes each network's current version under its root as
@@ -573,6 +584,8 @@ def _json_warehouses(root: Path) -> _Warehouses:
         ),
         corrupt_a_network=partial(_corrupt_a_json_network, root),
         overwrite_a_network_document=partial(_overwrite_a_json_network_document, root),
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -620,6 +633,8 @@ def _git_warehouses(root: Path) -> _Warehouses:
         corrupt_a_network=partial(_corrupt_a_git_network, root),
         overwrite_a_network_document=partial(_overwrite_a_git_network_document, root),
         update_index=networks.update_index,
+        views=JsonViewWarehouse(root, networks),
+        open_views_again=lambda: JsonViewWarehouse(root, networks),
     )
 
 
@@ -643,9 +658,17 @@ def _postgresql_warehouses(root: Path, request: pytest.FixtureRequest) -> _Wareh
         record_run=request.getfixturevalue("record_postgresql_run"),
         writes_series_inline=False,
         keeps_run_values=False,
+        views=warehouse.views,
+        open_views_again=partial(_open_postgresql_views, storage, request),
         stores_series_aggregates=False,
         reads_a_series_at_a_write=False,
     )
+
+
+def _open_postgresql_views(storage: StorageConfig, request: pytest.FixtureRequest) -> ViewWarehouse:
+    warehouse = build_warehouse(build_warehouse_dependencies(storage))
+    request.addfinalizer(warehouse.stop)
+    return warehouse.views
 
 
 def _open_postgresql_projects(
@@ -665,10 +688,12 @@ def _through_the_async_form(
         networks = SyncNetworkWarehouse(ThreadedNetworkWarehouse(built.networks), loop_thread)
         projects = SyncProjectWarehouse(ThreadedProjectWarehouse(built.projects), loop_thread)
         workflows = SyncWorkflowWarehouse(ThreadedWorkflowWarehouse(built.workflows), loop_thread)
+        views = SyncViewWarehouse(ThreadedViewWarehouse(built.views), loop_thread)
         return built._replace(
             networks=networks,
             projects=projects,
             workflows=workflows,
+            views=views,
             open_projects_again=partial(
                 _open_projects_through_the_async_form, _build_file_storage(root, kind), loop_thread
             ),
@@ -723,6 +748,17 @@ def projects(_both_warehouses: _Warehouses) -> ProjectWarehouse:
 def workflows(_both_warehouses: _Warehouses) -> WorkflowWarehouse:
     """The workflow warehouse matching `networks` and `projects`."""
     return _both_warehouses.workflows
+
+
+@pytest.fixture()
+def views(_both_warehouses: _Warehouses) -> ViewWarehouse:
+    """The view warehouse matching `networks` and `projects`."""
+    return _both_warehouses.views
+
+
+@pytest.fixture()
+def open_views_again(_both_warehouses: _Warehouses) -> Callable[[], ViewWarehouse]:
+    return _both_warehouses.open_views_again
 
 
 @pytest.fixture()
