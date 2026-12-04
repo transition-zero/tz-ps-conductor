@@ -1,5 +1,5 @@
-"""Owns handler attachment for the packages that log: each calls
-logging.getLogger(__name__) and adds no handler beyond the NullHandler in its __init__.
+"""Owns handler attachment for the packages that log: each takes a logger under its
+package's name and adds no handler beyond the NullHandler in its __init__.
 
 Every package that logs needs naming here. A package left out reaches the handlers only
 through the root, at WARNING and above.

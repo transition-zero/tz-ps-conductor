@@ -81,7 +81,7 @@ def _post(
     (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
     (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
     (bin_dir / "sleep").write_text("#!/bin/sh\n")
-    (bin_dir / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')
+    (bin_dir / "timeout").write_text('#!/bin/sh\nwhile [ "$1" != gh ]; do shift; done\nexec "$@"\n')
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     env = {
@@ -178,7 +178,7 @@ def test_a_failed_run_is_posted_when_reading_an_earlier_runs_jobs_fails(
     assert args is not None
     message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
     assert message["text"].startswith(":x: *Nightly release* failed")
-    assert "Reading the jobs of run 41 failed" in output
+    assert "Reading the jobs of run 41 failed or ran out of time" in output
 
 
 def test_a_failed_run_is_posted_without_lookups_once_their_time_is_spent(
@@ -198,4 +198,4 @@ def test_a_failed_run_is_posted_without_lookups_once_their_time_is_spent(
     message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
     assert message["text"].startswith(":x: *Nightly release* failed")
     assert not called.exists()
-    assert "Listing the earlier runs of Nightly release failed" in output
+    assert "Listing the earlier runs of Nightly release failed or ran out of time" in output
