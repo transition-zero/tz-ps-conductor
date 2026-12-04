@@ -242,9 +242,9 @@ have asked again at a coarser resolution and been refused again, because the ref
 depend on the window.
 
 **What a read of 25,000,000 numbers costs is the open problem.** The process holds about
-317 bytes for each number at its peak: 164 for the row the read fetches, 128 for the cell
-it becomes, and 25 for its place in the four arrays, which are built first and fill as the
-rows arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held
+317 bytes for each number at its peak. The read fetches each row, at 164 bytes. It builds
+one cell from each row, at 128 bytes. Each number also takes 25 bytes in the four arrays,
+which are built first and fill as the rows arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held
 the same numbers in numpy, at 25 bytes each. A columnar read of the answer would cost that
 again, and the section below sizes it.
 
@@ -312,8 +312,9 @@ section 5 and after section 6. Only the compiler changed between the runs.
 The last run compared the two answers as well as the two refusals. Every one of the 2,522
 agreed, to one part in a thousand million.
 
-The measurement covers the aggregate path alone. The cells a derived value answers are a
-shape the compiler does not build at all, so no formula of that path reaches a statement.
+The measurement covers the aggregate path alone. Section 7 sends a derived value's cells
+to the same statement, as one group for each component, so the two paths now compile the
+same formulas; the sweep did not measure that path.
 
 ## A chart that fails, which this part does not change
 
@@ -365,47 +366,59 @@ Python object for each row would cut the 317 bytes a number to the 25 the arrays
 raise the cap twelvefold for every shape. That is about 80 to 150 lines over 5 or 6 files,
 in `_expression_answer.py` and each of its four readers.
 
-## A formula that names a component the version does not hold
+## Two wrong answers with one cause, in how a branch scopes its conditions
 
-A review found this, and the owner must settle what it should answer.
+A review found both. They are not fixed, and the owner must settle the first one's answer.
 
+**A `where` branch that reads a component the version does not hold.**
 `mean(where(1 > 2, Generator['missing'].p_max_pu, Generator['g2'].p_max_pu))` answers
 nothing, where `mean(Generator['g2'].p_max_pu)` answers 0.75 on the same version. The
-condition is false, so the formula reads g2 alone, and g2 holds a series. The same happens
-with the branches the other way round and a true condition. The language gives a reference
-that matches nothing a warning and not an error, so a save and a value query both accept
-such a formula.
+condition is false, so the formula reads g2 alone.
 
-The cause is in `_build_given_number`: a value the version does not hold appends a
-never-held condition to the whole formula, which the docstring states as the rule. That rule
-is right for arithmetic, where a missing operand should leave the cell a gap. A `where`
-branch the condition did not pick is the case it reads wrongly, and section 4 of this
-document decided that such a branch must not take a cell away from the branch beside it.
+**A `where` nested inside a `where`, whose inner condition reads a gap.**
+`mean(where(1 > 0, where(Generator['g1'].p_max_pu > 0, 1, 2), 3))` answers 2.0. g1 holds a
+`p_max_pu` series of gaps, so the comparison answers no cell and the inner `CASE` takes its
+`ELSE`. The statement contradicts itself here: the same inner `where` written on its own,
+`mean(where(Generator['g1'].p_max_pu > 0, 1, 2))`, answers nothing, which is what the
+engine answered.
 
-**The engine answered 0.75, and its source says why.** `_build_one_name` gave a name no
-component holds a row of gap cells and dropped the component axis, rather than gapping the
-formula. `_build_where` then took each cell's held flag from the branch its condition
-picked: `is_held = condition.is_held & where(holds, chosen.is_held, otherwise.is_held)`.
-So the unpicked branch could hold nothing without costing the cell. Read it at
-`git show 5cd7fa8dd^:backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`.
+**The cause is one: a condition raised inside a branch does not reach the cell around it.**
+Two fixes were tried and neither works.
 
-**The obvious fix is wrong, and the captured answers prove it.** Taking the never-held
-condition off the whole formula and leaving it on its own node alone fails five of them:
-`max(Generator.p + objective())` and `sum(Generator.p / (objective() - objective()))` on a
-version with no objective, and `mean(opex(Generator['nothing']))`. A missing number must
-gap every cell it reaches through arithmetic, which the engine's `is_held &` did and a
-condition on one node does not.
+- Taking the never-held condition off the whole formula, and leaving it on its own node,
+  fails five captured answers: `max(Generator.p + objective())` and
+  `sum(Generator.p / (objective() - objective()))` on a version with no objective, and
+  `mean(opex(Generator['nothing']))`. A missing number must gap every cell it reaches
+  through arithmetic, which the engine's `is_held &` did.
+- Adding `(<condition>) IS NOT NULL` to the conditions of a three-argument `where` keeps
+  all 636 captured answers and changes the nested answer not at all, because
+  `_build_branch` scopes that condition away from the cell outside it.
 
-So the fix must carry the condition through an operation and let a `where` scope it, which
-is the machinery section 4 added for an optional leaf. That is about 40 to 80 lines in
-`_plan.py`, with the captured answers as the net. **Not made here, because it needs the
-owner to confirm that the engine's answer is the one to keep.**
+So the fix belongs in `_build_branch`, where a condition raised inside a branch must pass
+through an operation and still be scoped by the `where` that holds it. About 40 to 80
+lines, with the captured answers as the net for everything else.
+
+**The conformance generator cannot find these.** Its conditions all read an unfiltered
+reference, so none of its 4,000 formulas puts a one-name reference in a condition. The
+engine's own answer for these shapes is readable at
+`git show 5cd7fa8dd^:backend/libs/tz_ps_expressions/src/tz_ps_expressions/evaluation.py`:
+`_build_one_name` gave a name no component holds a row of gaps, and `_build_where` took
+each cell's held flag from the branch its condition picked.
 
 ## What this part leaves to a later one
 
-- The formula above, once the owner settles what it answers.
+- The two wrong answers above, once the owner settles what the first one should answer.
 - The two fixes above: a reduction over time inside the statement, and a columnar read of
   the answer.
+- **A check that both reads of a request met one network.** `ExpressionAggregate` carries
+  the record the statement read, so the caller can compare it with the document's record
+  before it answers. Take care: the two reads build the record by different code, so a
+  comparison of `created_at` must be shown not to differ by itself on each adapter, or
+  every value query would refuse. About 20 lines and a test for each adapter.
+- **Two reads the planner makes before either guard.** A plan reads a named component's
+  whole series, and a calculation on a network held in memory reads a measure for every
+  component before the selection narrows it. Both grow with the network and not with the
+  request.
 - The availability chart above.
 - **A malformed run-values file answers 500 rather than a problem.** The warehouse refuses
   two shapes of stored measure rows that the deleted engine read another way, with

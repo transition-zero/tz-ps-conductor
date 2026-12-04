@@ -208,4 +208,5 @@ def test_a_where_of_two_named_components_answers_the_branch_its_condition_picks(
     held = read_statement("mean(where(1 > 2, Generator['g1'].p_max_pu, Generator['g2'].p_max_pu))")
 
     # Assert
+    assert held == (0.75, True)
     assert held == read_statement("mean(Generator['g2'].p_max_pu)")

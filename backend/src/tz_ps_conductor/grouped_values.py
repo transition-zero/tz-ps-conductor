@@ -27,7 +27,7 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
 MAX_ANSWER_NUMBERS = 3_500_000
-"""The numbers an answer may hold, counted after the time window narrows it."""
+"""The numbers an answer may hold, which ``validate_answer_size`` counts."""
 
 MAX_READ_NUMBERS = 25_000_000
 """The numbers one read may hold, which is its groups times the whole horizon, because the
@@ -123,7 +123,7 @@ def validate_answer_size(group_count: int, column_count: int) -> None:
         )
 
 
-def _count_columns(columns: int, negative: FloatGrid | None) -> int:
+def _calculate_column_count(columns: int, negative: FloatGrid | None) -> int:
     """A split by sign answers the part below zero beside the whole figure, so the caller
     holds each column twice."""
     return columns * (2 if negative is not None else 1)
@@ -194,7 +194,7 @@ def build_grouped_values(
     )
     # After the reduction over time: with no time key the answer holds one number for each
     # group, whatever the horizon the read covered.
-    validate_answer_size(combined.shape[0], _count_columns(combined.shape[1], negative))
+    validate_answer_size(combined.shape[0], _calculate_column_count(combined.shape[1], negative))
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
 
@@ -393,7 +393,7 @@ def _build_series(
     width = len(first.values) + first.has_other
     rests = sorted({tuple(int(code) for code in combination[1:]) for combination in combinations})
     # A key of many values crossed with another makes a grid far wider than the rows.
-    validate_answer_size(len(rests), _count_columns(width, negative))
+    validate_answer_size(len(rests), _calculate_column_count(width, negative))
     along = {rest: position for position, rest in enumerate(rests)}
     grid = np.zeros((len(rests), width))
     grid_held = np.zeros((len(rests), width), dtype=np.bool_)

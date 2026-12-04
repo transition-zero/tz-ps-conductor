@@ -108,7 +108,7 @@ from tz_ps_conductor.dependencies import (
     get_warehouse,
 )
 from tz_ps_conductor.derived_value_results import (
-    ReadAggregate,
+    ReadCells,
     VersionValues,
     build_derived_value_results,
     build_reference_preview,
@@ -927,7 +927,7 @@ class Project:
             ),
         )
 
-    def _build_aggregate_reader(self, key: NetworkKey, version_id: VersionId) -> ReadAggregate:
+    def _build_aggregate_reader(self, key: NetworkKey, version_id: VersionId) -> ReadCells:
         """``version_id`` must be the id of the document the caller read, so that the
         values and the formula come from one version whatever a save does meanwhile."""
         return lambda plan: (
