@@ -20,9 +20,6 @@ export interface WelcomeChoices {
 	readonly defaultFolder: string;
 	/** The environment variable that sets the folder; `chooseFolder` does nothing then. */
 	readonly folderFixedBy?: string;
-	/** Unset when the config file sets another storage, such as POSTGRESQL. */
-	readonly history?: boolean;
-	readonly gitFound: boolean;
 	/** Whether `apply` would change the data folder. */
 	readonly folderChanged: boolean;
 	readonly gurobi: "ready" | "available" | "unavailable";
@@ -52,7 +49,7 @@ export interface DesktopWelcome {
 	onGurobiProgress(
 		listener: (progress: InstallProgress, licence?: string) => void,
 	): () => void;
-	set(choices: { history?: boolean; aiClients?: boolean }): Promise<void>;
+	set(choices: { aiClients?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	/** Marks the welcome shown, stops its download and drops what was staged. */
 	dismiss(): Promise<void>;
@@ -76,7 +73,6 @@ export interface WelcomeOptions {
 
 interface Staged {
 	folder?: string;
-	history?: boolean;
 	aiClients?: boolean;
 	gurobi?: { readonly folder: string; readonly licenceFile?: string };
 }
@@ -110,10 +106,7 @@ export class Welcome {
 		handle("add-gurobi", () => this.#addGurobi());
 		handle("cancel-gurobi", () => this.#cancelGurobi());
 		handle("set", (choices) => {
-			const { history, aiClients } = (choices ?? {}) as Record<string, unknown>;
-			if (typeof history === "boolean") {
-				this.#staged.history = history;
-			}
+			const { aiClients } = (choices ?? {}) as Record<string, unknown>;
 			if (typeof aiClients === "boolean") {
 				this.#staged.aiClients = aiClients;
 			}
@@ -135,9 +128,6 @@ export class Welcome {
 			return { shown: true };
 		}
 		const { storage, settings, gurobi } = view;
-		const gitFound =
-			storage.gitFound ||
-			settings["storage.warehouse_settings.git_path"] !== undefined;
 		const changes = this.#changes(view);
 		return {
 			shown: false,
@@ -146,14 +136,6 @@ export class Welcome {
 			...(storage.fixedBy === undefined
 				? {}
 				: { folderFixedBy: storage.fixedBy }),
-			...(isHistoryKind(settings["storage.warehouse_kind"])
-				? {
-						history:
-							this.#staged.history ??
-							(settings["storage.warehouse_kind"] === "GIT" && gitFound),
-					}
-				: {}),
-			gitFound,
 			folderChanged: changes.settings["storage.root_path"] !== undefined,
 			gurobi:
 				this.#staged.gurobi !== undefined ||
@@ -335,20 +317,10 @@ export class Welcome {
 	} {
 		const changed: Partial<Record<keyof OwnedSettings, unknown>> = {};
 		const labels: string[] = [];
-		const { folder, history, gurobi, aiClients } = this.#staged;
+		const { folder, gurobi, aiClients } = this.#staged;
 		if (folder !== undefined && folder !== storage.folder) {
 			changed["storage.root_path"] = folder;
 			labels.push(`Data folder: ${this.#display(folder)}`);
-		}
-		const kind =
-			history === undefined ? undefined : history ? "GIT" : "NON_VERSIONED";
-		if (
-			kind !== undefined &&
-			isHistoryKind(settings["storage.warehouse_kind"]) &&
-			kind !== settings["storage.warehouse_kind"]
-		) {
-			changed["storage.warehouse_kind"] = kind;
-			labels.push(`Version history: ${history ? "on" : "off"}`);
 		}
 		if (gurobi !== undefined) {
 			changed["gurobi.package_path"] = gurobi.folder;
@@ -376,9 +348,4 @@ export class Welcome {
 			? folder
 			: path.join("~", relative);
 	}
-}
-
-/** Another kind, such as POSTGRESQL, can be set only in the config file. */
-function isHistoryKind(kind: unknown): boolean {
-	return kind === "GIT" || kind === "NON_VERSIONED";
 }

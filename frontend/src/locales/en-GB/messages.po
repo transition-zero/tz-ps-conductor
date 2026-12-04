@@ -4872,10 +4872,6 @@ msgstr "Generators at their bus"
 msgid "Get started"
 msgstr "Get started"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Git is not installed on this computer."
-msgstr "Git is not installed on this computer."
-
 #: src/features/runs/utils.ts
 msgid "Give each option a value."
 msgstr "Give each option a value."
@@ -5324,10 +5320,6 @@ msgstr "Keep the old name of {entryName}"
 msgid "Keep this tab open until every file is uploaded."
 msgstr "Keep this tab open until every file is uploaded."
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Keep version history with Git"
-msgstr "Keep version history with Git"
-
 #. placeholder {0}: describeWeighting(weightings[each] ?? [])
 #: src/features/networks/edit-weightings-dialog.tsx
 msgid "Kept as is · {0}"
@@ -5433,12 +5425,8 @@ msgid "Let AI clients connect"
 msgstr "Let AI clients connect"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Let Claude Code, Cursor or Claude Desktop read networks, solve them and read results over MCP."
-msgstr "Let Claude Code, Cursor or Claude Desktop read networks, solve them and read results over MCP."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Lets you see and restore earlier versions. Uses the Git already on this computer."
-msgstr "Lets you see and restore earlier versions. Uses the Git already on this computer."
+msgid "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
+msgstr "Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP."
 
 #: src/features/solve/solver-log.tsx
 msgid "Level"
@@ -6528,8 +6516,8 @@ msgid "Only {onlyCount} {lower}"
 msgstr "Only {onlyCount} {lower}"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Only apps on this computer can connect."
-msgstr "Only apps on this computer can connect."
+msgid "Only apps on this computer can connect. Install your AI client before you turn this on."
+msgstr "Only apps on this computer can connect. Install your AI client before you turn this on."
 
 #: src/features/component-panel/series-field.tsx
 #: src/features/networks/import-network-panel.tsx
@@ -7644,10 +7632,6 @@ msgstr "Series to move"
 msgid "Set"
 msgstr "Set"
 
-#: src/features/welcome/welcome-dialog.tsx
-msgid "Set in the config file"
-msgstr "Set in the config file"
-
 #: src/components/set-cells-dialog.tsx
 msgid "Set selected cells"
 msgstr "Set selected cells"
@@ -8386,10 +8370,6 @@ msgstr "The components the draft changes could not be read."
 #: src/features/welcome/welcome-dialog.tsx
 msgid "The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file."
 msgstr "The config file cannot be changed from Conductor, so these settings were not applied. Change them in the file."
-
-#: src/features/welcome/welcome-dialog.tsx
-msgid "The config file sets how Conductor stores your work. Change it there."
-msgstr "The config file sets how Conductor stores your work. Change it there."
 
 #: src/features/networks/use-import-queue.ts
 msgid "The connection dropped while uploading."
@@ -9231,8 +9211,8 @@ msgid "Try another file"
 msgstr "Try another file"
 
 #: src/features/welcome/welcome-dialog.tsx
-msgid "Turn it on to see the address and how to connect Claude Code, Cursor or Claude Desktop."
-msgstr "Turn it on to see the address and how to connect Claude Code, Cursor or Claude Desktop."
+msgid "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
+msgstr "Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex."
 
 #: src/features/map/map-status.tsx
 msgid "Turn on hardware acceleration in your browser's settings, then reload the page."
@@ -9484,7 +9464,6 @@ msgstr "Version {numberText}"
 
 #: src/features/history/version-panel.tsx
 #: src/features/networks/version-history.tsx
-#: src/features/welcome/welcome-dialog.tsx
 msgid "Version history"
 msgstr "Version history"
 
@@ -9703,6 +9682,10 @@ msgstr "Work with an AI client"
 #: src/features/runs/run-tray-row.tsx
 msgid "Workflow run"
 msgstr "Workflow run"
+
+#: src/features/welcome/welcome-dialog.tsx
+msgid "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
+msgstr "Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks."
 
 #: src/features/shell/workspace-tabs.tsx
 msgid "Workspace"

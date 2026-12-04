@@ -12,7 +12,6 @@ import conductorIcon from "@/features/shell/conductor-icon.svg";
 import { cn } from "@/lib/utils";
 import { Badge } from "@/ui/badge";
 import { Button } from "@/ui/button";
-import { Checkbox } from "@/ui/checkbox";
 import {
 	Dialog,
 	DialogContent,
@@ -362,7 +361,7 @@ function WelcomeStep({
 		{
 			icon: <BotIcon />,
 			title: t`Work with an AI client`,
-			text: t`Let Claude Code, Cursor or Claude Desktop read networks, solve them and read results over MCP.`,
+			text: t`Let Claude Code, Cursor, Claude Desktop or Codex read networks, solve them and read results over MCP.`,
 		},
 	];
 	return (
@@ -641,27 +640,6 @@ function DataStep({
 					{t`Conductor restarts its server to use a new folder. It does this once, when you finish setup, and takes a few seconds. You don't need to quit the app.`}
 				</Note>
 			)}
-			<div className="flex gap-3">
-				<Checkbox
-					id="welcome-history"
-					checked={view.history ?? false}
-					disabled={busy || view.history === undefined || !view.gitFound}
-					onCheckedChange={(on) => onChange(() => welcome.set({ history: on }))}
-					className="mt-0.5"
-				/>
-				<div className="flex flex-col gap-0.5">
-					<label htmlFor="welcome-history" className="font-medium">
-						{t`Keep version history with Git`}
-					</label>
-					<p className="text-sm text-muted-foreground">
-						{view.history === undefined
-							? t`The config file sets how Conductor stores your work. Change it there.`
-							: view.gitFound
-								? t`Lets you see and restore earlier versions. Uses the Git already on this computer.`
-								: t`Git is not installed on this computer.`}
-					</p>
-				</div>
-			</div>
 		</>
 	);
 }
@@ -698,13 +676,13 @@ function AiClientsStep({
 						{t`Let AI clients connect`}
 					</label>
 					<p className="text-sm text-muted-foreground">
-						{t`Only apps on this computer can connect.`}
+						{t`Only apps on this computer can connect. Install your AI client before you turn this on.`}
 					</p>
 				</div>
 			</div>
 			{!view.aiClients ? (
 				<p className="text-sm text-muted-foreground">
-					{t`Turn it on to see the address and how to connect Claude Code, Cursor or Claude Desktop.`}
+					{t`Turn it on to see the address and how to connect Claude Code, Cursor, Claude Desktop or Codex.`}
 				</p>
 			) : (
 				<>
@@ -746,6 +724,12 @@ function McpConnect({ url }: { url: string }) {
 				null,
 				2,
 			),
+		},
+		{
+			name: "Codex",
+			caption: t`Run in a terminal:`,
+			snippet: `codex mcp add conductor --url ${url}`,
+			after: t`Works in the Codex CLI, the IDE extension and Codex in the ChatGPT desktop app. Then ask Codex to list your Conductor networks.`,
 		},
 	];
 	const copy = (text: string) => void navigator.clipboard.writeText(text);
@@ -815,16 +799,6 @@ function StartStep({
 			step: SOLVER,
 		},
 		{ name: t`Data folder`, value: <code>{view.folder}</code>, step: DATA },
-		{
-			name: t`Version history`,
-			value:
-				view.history === undefined
-					? t`Set in the config file`
-					: view.history
-						? t`On`
-						: t`Off`,
-			step: DATA,
-		},
 		{
 			name: t`AI clients`,
 			value: view.aiClients ? t`On` : t`Off`,

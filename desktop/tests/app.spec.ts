@@ -2372,6 +2372,9 @@ test("AI clients shows the running backend's MCP address in each client's snippe
 			conductor: { command: "npx", args: ["-y", "mcp-remote", url] },
 		},
 	});
+	await expect(settings.locator("#codex-snippet")).toHaveText(
+		`codex mcp add conductor --url ${url}`,
+	);
 	await expect(
 		settings.getByText("Save and apply to let clients connect."),
 	).toBeHidden();

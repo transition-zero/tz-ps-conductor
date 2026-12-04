@@ -7,8 +7,6 @@ export interface WelcomeChoices {
 	readonly defaultFolder: string;
 	readonly folderFixedBy?: string;
 	/** Unset when the config file sets another storage, such as POSTGRESQL. */
-	readonly history?: boolean;
-	readonly gitFound: boolean;
 	readonly folderChanged: boolean;
 	readonly gurobi: "ready" | "available" | "unavailable";
 	readonly aiClients: boolean;
@@ -44,7 +42,7 @@ export interface DesktopWelcome {
 	onGurobiProgress(
 		listener: (progress: GurobiProgress, licenceFile?: string) => void,
 	): () => void;
-	set(choices: { history?: boolean; aiClients?: boolean }): Promise<void>;
+	set(choices: { aiClients?: boolean }): Promise<void>;
 	apply(): Promise<WelcomeApply>;
 	dismiss(): Promise<void>;
 }

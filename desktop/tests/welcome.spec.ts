@@ -70,7 +70,6 @@ function setUp({
 	answer,
 	config = {},
 	env = {},
-	gitInstalled = true,
 	offered = false,
 	offersGurobi,
 	trial = {
@@ -87,7 +86,6 @@ function setUp({
 	folder?: string;
 	config?: unknown;
 	env?: Record<string, string>;
-	gitInstalled?: boolean;
 	offered?: boolean;
 	offersGurobi?: () => Promise<boolean>;
 	trial?: TrialStart;
@@ -119,7 +117,7 @@ function setUp({
 		},
 		countRuns: async () => runs,
 		offersGurobi: offersGurobi ?? (async () => offered),
-		isGitInstalled: () => gitInstalled,
+		isGitInstalled: () => true,
 		gurobi: {
 			pin: PIN,
 			python: "/payload/python/bin/python3",
@@ -225,8 +223,6 @@ test("shows the saved settings, with nothing staged", async () => {
 		shown: false,
 		folder: path.join("~", "tz-ps-conductor"),
 		defaultFolder: path.join("~", "tz-ps-conductor"),
-		history: true,
-		gitFound: true,
 		folderChanged: false,
 		gurobi: "available",
 		aiClients: false,
@@ -260,33 +256,31 @@ test("stages a chosen folder until the default is chosen again, and keeps it whe
 	});
 });
 
-test("stages history and AI clients, ignores what is not a yes or no, and drops a choice set back to the saved one", async () => {
+test("stages AI clients, ignores what is not a yes or no, and drops a choice set back to the saved one", async () => {
 	// Arrange
 	const { call } = setUp();
 
 	// Act
-	await call("set", { history: false, aiClients: true });
+	await call("set", { aiClients: true });
 	await call("set", { aiClients: "yes" });
 	await call("set", "yes");
 	const staged = await call("view");
-	await call("set", { history: true });
+	await call("set", { aiClients: false });
 	const back = await call("view");
 
 	// Assert
 	expect(staged).toMatchObject({
-		history: false,
 		aiClients: true,
 		aiClientsSaved: false,
-		changes: ["Version history: off", "AI clients: on"],
+		changes: ["AI clients: on"],
 	});
-	expect(back).toMatchObject({ history: true, changes: ["AI clients: on"] });
+	expect(back).toMatchObject({ aiClients: false, changes: [] });
 });
 
 test("asks before it applies, listing every change, and applies nothing when cancelled", async () => {
 	// Arrange
 	const { call, asked, restarts, preferences } = setUp({ answers: [CANCEL] });
 	await call("set", { aiClients: true });
-	await call("set", { history: false });
 
 	// Act
 	const result = await call("apply");
@@ -296,7 +290,7 @@ test("asks before it applies, listing every change, and applies nothing when can
 	expect(asked).toMatchObject([
 		{
 			message: "Restart Conductor to use these settings?",
-			detail: "Version history: off\nAI clients: on",
+			detail: "AI clients: on",
 			buttons: ["Cancel", "Restart"],
 		},
 	]);
@@ -304,7 +298,7 @@ test("asks before it applies, listing every change, and applies nothing when can
 	expect(restarts).toEqual([]);
 	expect(preferences.welcomeShown).toBe(false);
 	expect(await call("view")).toMatchObject({
-		changes: ["Version history: off", "AI clients: on"],
+		changes: ["AI clients: on"],
 	});
 });
 
@@ -313,7 +307,7 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	const chosen = path.join(home, "Documents", "Conductor");
 	const { call, restarts, preferences } = setUp({ folder: chosen });
 	await call("choose-folder");
-	await call("set", { history: false, aiClients: true });
+	await call("set", { aiClients: true });
 
 	// Act
 	const result = await call("apply");
@@ -322,7 +316,7 @@ test("marks the welcome shown, then saves every staged change and restarts the s
 	expect(result).toEqual({ outcome: "applied" });
 	expect(preferences.welcomeShown).toBe(true);
 	expect(readConfig()).toMatchObject({
-		storage: { root_path: chosen, warehouse_kind: "NON_VERSIONED" },
+		storage: { root_path: chosen },
 		mcp: { enabled: true },
 	});
 	expect(restarts).toContain("start trial");
@@ -644,17 +638,6 @@ test("shows a Gurobi set up by hand as ready, even when the server does not offe
 	expect(view).toMatchObject({ gurobi: "ready" });
 });
 
-test("shows version history off when Git is missing, as the server falls back", async () => {
-	// Arrange
-	const { call } = setUp({ gitInstalled: false });
-
-	// Act
-	const view = await call("view");
-
-	// Assert
-	expect(view).toMatchObject({ history: false, gitFound: false, changes: [] });
-});
-
 test("lets the welcome show again when the save throws", async () => {
 	// Arrange
 	const { call, preferences } = setUp({
@@ -745,37 +728,6 @@ test("stages no Gurobi whose install finishes after Cancel", async () => {
 	});
 });
 
-test("leaves version history alone when the config file sets another storage", async () => {
-	// Arrange
-	const { call } = setUp({
-		config: { storage: { warehouse_kind: "POSTGRESQL" } },
-	});
-
-	// Act
-	await call("set", { history: false });
-	const view = await call("view");
-
-	// Assert
-	expect(view).not.toHaveProperty("history");
-	expect(view).toMatchObject({ changes: [] });
-});
-
-test("counts a configured Git program as Git found", async () => {
-	// Arrange
-	const { call } = setUp({
-		gitInstalled: false,
-		config: {
-			storage: { warehouse_settings: { git_path: "/opt/git/bin/git" } },
-		},
-	});
-
-	// Act
-	const view = await call("view");
-
-	// Assert
-	expect(view).toMatchObject({ history: true, gitFound: true });
-});
-
 test("keeps the welcome usable when its preference cannot be written at apply", async () => {
 	// Arrange
 	mkdirSync(path.join(scratch, "preferences.json"));
@@ -787,7 +739,7 @@ test("keeps the welcome usable when its preference cannot be written at apply", 
 		() => false,
 		() => true,
 	);
-	const after = await call("set", { history: false }).then(
+	const after = await call("set", { aiClients: false }).then(
 		() => "answered",
 		(error: Error) => error.message,
 	);

@@ -23,8 +23,6 @@ const SAVED: WelcomeChoices = {
 	shown: false,
 	folder: "~/tz-ps-conductor",
 	defaultFolder: "~/tz-ps-conductor",
-	history: true,
-	gitFound: true,
 	folderChanged: false,
 	gurobi: "available",
 	aiClients: false,
@@ -84,10 +82,7 @@ function inDesktopApp(
 			progress = listener;
 			return () => {};
 		},
-		set: vi.fn(async ({ history, aiClients }) => {
-			if (history !== undefined) {
-				change({ history }, `Version history: ${history ? "on" : "off"}`);
-			}
+		set: vi.fn(async ({ aiClients }) => {
 			if (aiClients !== undefined) {
 				change({ aiClients }, `AI clients: ${aiClients ? "on" : "off"}`);
 			}
@@ -295,7 +290,6 @@ test("the summary shows each choice, and Change goes back to its step", async ()
 	expect(rows).toEqual([
 		"SolversTZ-HiGHS, GurobiChange",
 		"Data folder~/tz-ps-conductorChange",
-		"Version historyOnChange",
 		"AI clientsOffChange",
 	]);
 	await screen.findByRole("heading", { name: "Connect an AI client" });
@@ -367,25 +361,6 @@ test("cannot be closed while the restart is being applied", async () => {
 	expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
 	expect(welcome.dismiss).not.toHaveBeenCalled();
 	await act(async () => settle({ outcome: "cancelled" }));
-});
-
-test("shows history as set in the config file when it sets another storage", async () => {
-	// Arrange
-	inDesktopApp({ history: undefined });
-	await openWelcome();
-
-	// Act
-	const user = await goToStep("Where Conductor keeps your work");
-	const checkbox = screen.getByRole("checkbox", {
-		name: "Keep version history with Git",
-	});
-	await goToStep("You're set up", user);
-
-	// Assert
-	expect(checkbox).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByRole("row", { name: "Version history" }),
-	).toHaveTextContent("Set in the config file");
 });
 
 test("shows why the app could not apply the settings", async () => {
@@ -463,11 +438,18 @@ test("turning AI clients on shows the address and the Settings window's snippet 
 	const claudeDesktop = (
 		await screen.findByRole("tabpanel", { name: "Claude Desktop" })
 	).querySelector("pre")?.textContent;
+	await user.click(screen.getByRole("tab", { name: "Codex" }));
+	const codex = (
+		await screen.findByRole("tabpanel", { name: "Codex" })
+	).querySelector("pre")?.textContent;
 
 	// Assert
 	expect(welcome.set).toHaveBeenCalledWith({ aiClients: true });
 	expect(claudeCode).toBe(
 		"claude mcp add --scope user --transport http conductor http://127.0.0.1:8080/api/mcp",
+	);
+	expect(codex).toBe(
+		"codex mcp add conductor --url http://127.0.0.1:8080/api/mcp",
 	);
 	expect(
 		screen.getByText(
@@ -561,31 +543,6 @@ test("a folder an environment variable sets cannot be changed, and says why", as
 		screen.getByText(
 			"The environment variable TZ_PS_CONDUCTOR_DESKTOP_ROOT sets this folder, so you cannot change it here.",
 		),
-	).toBeVisible();
-});
-
-test("version history is staged from its checkbox, and disabled with the reason when Git is missing", async () => {
-	// Arrange
-	const { welcome } = inDesktopApp();
-	const { unmount } = await openWelcome();
-	const user = await goToStep("Where Conductor keeps your work");
-
-	// Act
-	await user.click(
-		screen.getByRole("checkbox", { name: "Keep version history with Git" }),
-	);
-	unmount();
-	inDesktopApp({ gitFound: false, history: false });
-	await openWelcome();
-	await goToStep("Where Conductor keeps your work");
-
-	// Assert
-	expect(welcome.set).toHaveBeenCalledWith({ history: false });
-	expect(
-		screen.getByRole("checkbox", { name: "Keep version history with Git" }),
-	).toHaveAttribute("aria-disabled", "true");
-	expect(
-		screen.getByText("Git is not installed on this computer."),
 	).toBeVisible();
 });
 
