@@ -60,6 +60,16 @@ storage rules other packages can break.
 
 - **Start git through `_git._build_git_command`, never as `["git", ...]`,** so every
   call runs the binary `git --exec-path` names.
+- **A warehouse's reads go through the `GitReader` its `CachedReads` holds** (owner,
+  2026-12-03; `docs/specs/2026-12-03-long-lived-git-reader-design.md`). The network
+  warehouse owns it and stops it in `stop`, which `GitBackend` hands to `Warehouse.stop`
+  and so to `Persistence.stop`. A helper takes the warehouse's `CachedReads` or reader,
+  never one of its own, and no module keeps a registry of readers. Pass it as `reader=` to
+  every `_git` read that takes one: a read without it starts a process, which is correct
+  but slow.
+- **`warehouse_settings.long_lived_reader` is the reader's off switch,** read only by
+  `GitBackend` and passed to the network warehouse. Off, `CachedReads.reader` is None and
+  every read goes through `_run_git`. Remove it once the reader has shipped cleanly.
 - **A network save commits outside the record lock.** `_write_version` takes the lock only
   around the ref transaction and the mirror publish, because a solve's publish may be
   committing a year of hourly results. A workflow save commits under the record lock, where

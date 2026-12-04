@@ -17,6 +17,12 @@ class GitSettings(WarehouseSettings):
     was parsed from. A parsed document costs about three times that in memory, and one the
     whole budget cannot hold is parsed on every read."""
 
+    long_lived_reader: bool = True
+    """Whether the warehouse answers its reads of refs and objects through one git process
+    it keeps running, rather than a process for each read. Off, every read starts git
+    again, as it did before the reader. On a git older than 2.36 the reader stays off
+    whatever this says."""
+
 
 class NonVersionedSettings(WarehouseSettings):
     pass
