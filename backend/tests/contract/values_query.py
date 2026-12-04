@@ -2800,7 +2800,8 @@ def test_the_top_of_a_several_formula_answer_says_whether_any_formula_varies_ove
 @pytest.fixture
 def every_preset(client: TestClient) -> TestClient:
     """The three-node network with a carrier for each generator, a line cheaper to build
-    than the link and a storage unit, so each PyPSA preset has components to read; solved."""
+    than the link, a storage unit and a built wind farm, so each PyPSA preset has
+    components to read; solved."""
     _expect_ok(create_project(client))
     _expect_ok(create_network(client, timesteps=THREE_NODE_TIMESTEPS))
     added = (
@@ -2817,6 +2818,14 @@ def every_preset(client: TestClient) -> TestClient:
             "x": 0.1,
             "s_nom_extendable": True,
             "capital_cost": 0.1,
+        },
+        {
+            "component_type": "Generator",
+            "name": "sa_wind",
+            "bus": "SA",
+            "carrier": "wind",
+            "p_nom": 50.0,
+            "p_max_pu": [0.2, 0.9, 0.4],
         },
         {
             "component_type": "StorageUnit",
@@ -2905,3 +2914,20 @@ def test_a_table_preset_s_total_column_counts_investment_once(every_preset: Test
     # Assert
     investment, operating, total = (column["series"][0]["values"] for column in columns)
     assert total == pytest.approx([a + b for a, b in zip(investment, operating, strict=True)])
+
+
+@pytest.mark.parametrize("preset_id", ["capture-price", "curtailment-by-bus"])
+def test_a_preset_by_varying_availability_reads_no_generator_whose_availability_is_flat(
+    every_preset: TestClient, preset_id: str
+) -> None:
+    # Act
+    answer = _answer(every_preset, _preset_body(preset_id))
+
+    # Assert
+    carriers = next(key for key in answer["keys"] if key["by"] == "carrier")["values"]
+    read = {
+        carriers[series["groups"][0]]
+        for series in answer["series"]
+        if any(value is not None for value in series["values"])
+    }
+    assert read == {"solar", "wind"}

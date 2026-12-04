@@ -9,6 +9,9 @@ _EMISSIONS = (
     "where(Generator.efficiency > 0, "
     "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)"
 )
+# Leaves out a generator whose availability never changes, as a thermal plant's.
+_VARIES = "max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time)"
+_AVAILABLE = "sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)"
 
 
 def _build_preset(
@@ -187,6 +190,50 @@ VIEW_PRESETS = (
     ),
     _build_preset("total-line-capacity", "Total line capacity", "Line", "sum(Line.s_nom)"),
     _build_preset("peak-demand", "Peak demand", "Load", "max(sum(Load.p_set, over=components))"),
+    _build_preset(
+        "generation-by-bus",
+        "Generation by bus and carrier",
+        "Generator",
+        "Generator.p",
+        _TIME,
+        _CARRIER,
+        "bus",
+    ),
+    _build_preset("demand-by-bus", "Demand by bus over time", "Load", "Load.p_set", _TIME, "bus"),
+    _build_preset(
+        "capture-price",
+        "Uncurtailed capture price by bus and carrier",
+        "Generator",
+        f"where({_VARIES}, where({_AVAILABLE} > 0, sum(Generator.bus.marginal_price"
+        f" * Generator.p_max_pu * Generator.p_nom_opt, over=time) / {_AVAILABLE}))",
+        "bus",
+        _CARRIER,
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_preset(
+        "curtailment-by-bus",
+        "Average curtailment by bus",
+        "Generator",
+        f"mean(where({_VARIES}, Generator.p_max_pu * Generator.p_nom_opt - Generator.p),"
+        " over=time)",
+        "bus",
+        _CARRIER,
+    ),
+    _build_preset(
+        "line-energy-flow", "Energy flow per line", "Line", "sum(Line.p0, over=time)", _COMPONENT
+    ),
+    _build_preset(
+        "link-energy-flow", "Energy flow per link", "Link", "sum(Link.p0, over=time)", _COMPONENT
+    ),
+    _build_preset("line-flows", "Line flows over time", "Line", "Line.p0", _TIME, _COMPONENT),
+    _build_preset(
+        "price-spread-by-bus",
+        "Price spread by bus",
+        "Bus",
+        "max(Bus.marginal_price, over=time) - min(Bus.marginal_price, over=time)",
+        _COMPONENT,
+        aggregate=Aggregate.MEAN,
+    ),
     _build_table(
         "generator-assumptions",
         "Generator assumptions by carrier",

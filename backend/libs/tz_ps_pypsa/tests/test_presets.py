@@ -6,6 +6,8 @@ _EMISSIONS = (
     "where(Generator.efficiency > 0, "
     "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)"
 )
+_VARIES = "max(Generator.p_max_pu, over=time) > min(Generator.p_max_pu, over=time)"
+_AVAILABLE = "sum(Generator.p_max_pu * Generator.p_nom_opt, over=time)"
 
 # id, title, component type, expression, group_by, aggregate
 _PRESETS = [
@@ -160,6 +162,58 @@ _PRESETS = [
         "max(sum(Load.p_set, over=components))",
         [],
         "sum",
+    ),
+    (
+        "generation-by-bus",
+        "Generation by bus and carrier",
+        "Generator",
+        "Generator.p",
+        ["time", "carrier", "bus"],
+        "sum",
+    ),
+    ("demand-by-bus", "Demand by bus over time", "Load", "Load.p_set", ["time", "bus"], "sum"),
+    (
+        "capture-price",
+        "Uncurtailed capture price by bus and carrier",
+        "Generator",
+        f"where({_VARIES}, where({_AVAILABLE} > 0, sum(Generator.bus.marginal_price"
+        f" * Generator.p_max_pu * Generator.p_nom_opt, over=time) / {_AVAILABLE}))",
+        ["bus", "carrier"],
+        "mean",
+    ),
+    (
+        "curtailment-by-bus",
+        "Average curtailment by bus",
+        "Generator",
+        f"mean(where({_VARIES}, Generator.p_max_pu * Generator.p_nom_opt - Generator.p),"
+        " over=time)",
+        ["bus", "carrier"],
+        "sum",
+    ),
+    (
+        "line-energy-flow",
+        "Energy flow per line",
+        "Line",
+        "sum(Line.p0, over=time)",
+        ["component"],
+        "sum",
+    ),
+    (
+        "link-energy-flow",
+        "Energy flow per link",
+        "Link",
+        "sum(Link.p0, over=time)",
+        ["component"],
+        "sum",
+    ),
+    ("line-flows", "Line flows over time", "Line", "Line.p0", ["time", "component"], "sum"),
+    (
+        "price-spread-by-bus",
+        "Price spread by bus",
+        "Bus",
+        "max(Bus.marginal_price, over=time) - min(Bus.marginal_price, over=time)",
+        ["component"],
+        "mean",
     ),
 ]
 
