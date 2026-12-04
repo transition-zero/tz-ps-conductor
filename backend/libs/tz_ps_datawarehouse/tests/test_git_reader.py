@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -105,6 +106,29 @@ class TestTheReaderSeesWhatAnotherProcessWrites:
 
         # Assert
         assert not (repo / ".git" / _REF).exists()
+        assert _git.find_ref_sha(repo, _REF, reader=reader) == second
+
+    def test_packed_refs_rewritten_at_the_same_size_and_time_reads_as_its_new_commit(
+        self, repo: Path, reader: GitReader
+    ) -> None:
+        # Arrange
+        packed_refs = repo / ".git" / "packed-refs"
+        first = _commit(repo, b"one")
+        second = _commit(repo, b"two")
+        _run_git_elsewhere(repo, "update-ref", _REF, first)
+        _run_git_elsewhere(repo, "pack-refs", "--all")
+        size = packed_refs.stat().st_size
+        second_started = packed_refs.stat().st_mtime_ns // 1_000_000_000 * 1_000_000_000
+        os.utime(packed_refs, ns=(second_started, second_started + 1_000))
+        assert _git.find_ref_sha(repo, _REF, reader=reader) == first
+
+        # Act
+        _run_git_elsewhere(repo, "update-ref", _REF, second)
+        _run_git_elsewhere(repo, "pack-refs", "--all")
+        os.utime(packed_refs, ns=(second_started, second_started + 2_000))
+
+        # Assert
+        assert packed_refs.stat().st_size == size
         assert _git.find_ref_sha(repo, _REF, reader=reader) == second
 
 

@@ -66,6 +66,11 @@ This step moves the 10 reads. The writes stay as they are.
 - **git 2.36 or later.** `--batch-command` arrived in 2.36. The warehouse asks `git version`
   once per process, and on an older git, or one whose version it cannot read, it logs a
   warning and starts a process for each read, as with the switch off.
+- **A rewrite of `packed-refs` git cannot tell apart is caught by the reader.** Git keeps
+  `packed-refs` until its size or modified time changes, and Git for Windows keeps that
+  time to the second. Before each request the reader compares the file's size and
+  time to the nanosecond with what it saw last, and starts a fresh process when they
+  differ in a way git would miss.
 
 ## Results
 
