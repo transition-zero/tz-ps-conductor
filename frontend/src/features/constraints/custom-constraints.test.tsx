@@ -92,7 +92,7 @@ test("with every type shown, Custom constraints still follows Global constraints
 
 	// Act
 	await userEvent.click(
-		typeList().getByRole("button", { name: "Advanced fields" }),
+		typeList().getByRole("button", { name: "Show advanced types" }),
 	);
 
 	// Assert

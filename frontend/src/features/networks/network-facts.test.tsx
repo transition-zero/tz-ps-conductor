@@ -156,6 +156,7 @@ function run(status: Run["status"], versionId: string): Run {
 		method: "optimize",
 		solve_params: {},
 		warnings: [],
+		facts: [],
 	};
 }
 

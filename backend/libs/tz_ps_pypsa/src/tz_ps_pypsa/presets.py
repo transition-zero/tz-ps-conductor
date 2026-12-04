@@ -1,0 +1,163 @@
+from __future__ import annotations
+
+from tz_ps_models import Aggregate, PanelQuery, ViewPreset
+
+_TIME = "time"
+_CARRIER = "carrier"
+_COMPONENT = "component"
+_EMISSIONS = (
+    "where(Generator.efficiency > 0, "
+    "supply(Generator) / Generator.efficiency * Generator.carrier.co2_emissions)"
+)
+
+
+def _build_preset(
+    preset_id: str,
+    title: str,
+    component_type: str,
+    expression: str,
+    *group_by: str,
+    aggregate: Aggregate = Aggregate.SUM,
+) -> ViewPreset:
+    return ViewPreset(
+        id=preset_id,
+        title=title,
+        query=PanelQuery(
+            component_type=component_type,
+            expression=expression,
+            group_by=list(group_by),
+            aggregate=aggregate,
+        ),
+    )
+
+
+VIEW_PRESETS = (
+    _build_preset(
+        "dispatch",
+        "Dispatch over time by carrier",
+        "Generator",
+        "Generator.p",
+        _TIME,
+        _CARRIER,
+    ),
+    _build_preset(
+        "generation-share",
+        "Generation share by carrier",
+        "Generator",
+        "supply(Generator)",
+        _CARRIER,
+    ),
+    _build_preset(
+        "nodal-prices",
+        "Nodal prices over time by bus",
+        "Bus",
+        "Bus.marginal_price",
+        _TIME,
+        _COMPONENT,
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_preset(
+        "state-of-charge",
+        "Storage state of charge over time",
+        "StorageUnit",
+        "StorageUnit.state_of_charge",
+        _TIME,
+    ),
+    _build_preset(
+        "curtailment",
+        "Curtailment by carrier",
+        "Generator",
+        "curtailment(Generator)",
+        _CARRIER,
+    ),
+    _build_preset("emissions", "Emissions by carrier", "Generator", _EMISSIONS, _CARRIER),
+    _build_preset(
+        "line-loading",
+        "Line loading",
+        "Line",
+        "where(Line.s_nom_opt > 0, max(abs(Line.p0), over=time) / Line.s_nom_opt)",
+        _COMPONENT,
+    ),
+    _build_preset(
+        "investment-cost",
+        "Investment cost by carrier",
+        "Generator",
+        "capex(Generator)",
+        _CARRIER,
+    ),
+    _build_preset(
+        "operating-cost",
+        "Operating cost by carrier",
+        "Generator",
+        "opex(Generator)",
+        _CARRIER,
+    ),
+    _build_preset(
+        "installed-capacity",
+        "Installed capacity by carrier",
+        "Generator",
+        "Generator.p_nom",
+        _CARRIER,
+    ),
+    _build_preset(
+        "capacity-by-bus",
+        "Capacity by bus, coloured by carrier",
+        "Generator",
+        "Generator.p_nom",
+        "bus",
+        _CARRIER,
+    ),
+    _build_preset("demand", "Demand over time", "Load", "Load.p_set", _TIME),
+    _build_preset(
+        "availability",
+        "Availability over time by carrier",
+        "Generator",
+        "Generator.p_max_pu",
+        _TIME,
+        _CARRIER,
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_preset("line-capacity", "Line capacity", "Line", "Line.s_nom", _COMPONENT),
+    _build_preset("link-capacity", "Link capacity", "Link", "Link.p_nom", _COMPONENT),
+    _build_preset(
+        "storage-power",
+        "Storage power by carrier",
+        "StorageUnit",
+        "StorageUnit.p_nom",
+        _CARRIER,
+    ),
+    _build_preset(
+        "storage-energy",
+        "Storage energy by carrier",
+        "StorageUnit",
+        "StorageUnit.p_nom * StorageUnit.max_hours",
+        _CARRIER,
+    ),
+    _build_preset(
+        "marginal-cost",
+        "Marginal cost by carrier",
+        "Generator",
+        "Generator.marginal_cost",
+        _CARRIER,
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_preset(
+        "capital-cost",
+        "Capital cost by carrier",
+        "Generator",
+        "Generator.capital_cost",
+        _CARRIER,
+        aggregate=Aggregate.MEAN,
+    ),
+    _build_preset("co2", "CO₂", "Generator", f"sum({_EMISSIONS})"),
+    _build_preset(
+        "total-curtailment", "Total curtailment", "Generator", "sum(curtailment(Generator))"
+    ),
+    _build_preset(
+        "peak-line-loading",
+        "Peak line loading",
+        "Line",
+        # A share of the optimised capacity, shown as a percentage.
+        "100 * max(where(Line.s_nom_opt > 0, abs(Line.p0) / Line.s_nom_opt))",
+    ),
+)

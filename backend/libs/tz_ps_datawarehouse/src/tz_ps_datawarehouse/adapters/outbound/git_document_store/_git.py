@@ -400,6 +400,16 @@ def delete_refs(root: Path, refs: list[str]) -> None:
     _run_ref_transaction(root, [f"delete {ref}" for ref in refs])
 
 
+def delete_ref_unless_moved(root: Path, ref: str, expected: str) -> None:
+    """Leaves ``ref`` where another writer moved or removed it since ``expected`` was
+    read."""
+    try:
+        _run_ref_transaction(root, [f"delete {ref} {expected}"])
+    except GitCommandError:
+        if find_ref_sha(root, ref) == expected:
+            raise
+
+
 def write_packed_refs(root: Path) -> None:
     """A scan of loose refs opens one file for each ref, and git reads a loose ref before
     its packed copy, so a later save needs no pack of its own."""

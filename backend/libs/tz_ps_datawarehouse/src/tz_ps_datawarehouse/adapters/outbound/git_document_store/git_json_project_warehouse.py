@@ -39,6 +39,8 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     PROJECTS_DIRECTORY,
     build_project_directory_from_segment,
     build_project_record_path_from_segment,
+    discard_orphaned_views,
+    discard_views,
     encode_project_segment,
     list_workflow_record_paths,
 )
@@ -346,6 +348,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             intent = RenameIntent(
                 old=old, new=new_name, renamed_at=datetime.now(UTC), description=description
             )
+            discard_orphaned_views(self._root, new_name)
             return _git_rename.rename(
                 self._root,
                 self._mirror,
@@ -451,7 +454,7 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
             ):
                 return False
             self._get_current_ref(name)
-            with _git_rename.hold_every_network(self._root, name):
+            with _git_rename.hold_every_network(self._root, name) as records:
                 # The mirror records go before git's refs, as in the delete above.
                 # The mirror's own listing, as it can hold a network git does not.
                 for key in self._network_mirror.list(name):
@@ -460,6 +463,10 @@ class GitJsonProjectWarehouse(ProjectWarehouse):
                 self._mirror.discard_project(name)
                 _git.delete_refs(self._root, self._list_refs_naming(name))
                 self._index.delete_project(encode_project_segment(name))
+                # After the refs, as a network's own delete does, and for every network
+                # git held: one whose mirror record is missing is not in the mirror's list.
+                for record in records:
+                    discard_views(record)
         return True
 
     def _list_refs_naming(self, name: str) -> list[str]:

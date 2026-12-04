@@ -32,6 +32,7 @@ from tz_ps_datawarehouse import (
     StorageUnwritableError,
     UnknownResultError,
     VersionConflictError,
+    ViewChangedError,
     WorkflowAlreadyExistsError,
     WorkflowChangedError,
     WorkflowNotFoundError,
@@ -113,8 +114,14 @@ from tz_ps_conductor.errors import (
     ExportNotSucceededError,
     InvalidFormulaError,
     InvalidValueQueryError,
+    LastViewError,
     NetworkNotSolvedError,
     QueryTooLargeError,
+    TooManyViewsError,
+    ViewAlreadyExistsError,
+    ViewNotFoundError,
+    ViewOrderMismatchError,
+    ViewTooLargeError,
 )
 from tz_ps_conductor.release import get_release
 from tz_ps_conductor.telemetry import (
@@ -404,6 +411,10 @@ def _build_refused_value_query(exc: Exception) -> dict[str, Any]:
     return {"errors": [error.model_dump()]}
 
 
+def _build_refused_view_order(exc: Exception) -> dict[str, Any]:
+    return {"errors": [LocatedError(location="body.ids", message=str(exc)).model_dump()]}
+
+
 def _build_invalid_derived_values_detail(exc: Exception) -> str:
     return cast(InvalidDerivedValuesError, exc).summary
 
@@ -418,8 +429,10 @@ def _build_derived_value_problems(exc: Exception) -> dict[str, Any]:
 
 
 def _build_formula_problems(exc: Exception) -> dict[str, Any]:
-    problem = cast(InvalidFormulaError, exc).problems[0]
-    error = _build_constraint_error(problem).model_copy(update={"location": "body.expression"})
+    refused = cast(InvalidFormulaError, exc)
+    error = _build_constraint_error(refused.problems[0]).model_copy(
+        update={"location": f"body.{refused.field}"}
+    )
     return {"errors": [error.model_dump()]}
 
 
@@ -576,6 +589,21 @@ _PROBLEM_BY_ERROR: dict[type[Exception], Problem] = {
         "Validation failed",
         lambda _exc: "the request is not valid",
         _build_refused_timesteps,
+    ),
+    ViewNotFoundError: Problem(404, "view-not-found", "View not found"),
+    ViewAlreadyExistsError: Problem(409, "view-exists", "View already exists"),
+    ViewChangedError: Problem(
+        412, "precondition-failed", "View changed since the revision the If-Match names"
+    ),
+    ViewTooLargeError: Problem(413, "view-too-large", "View too large"),
+    TooManyViewsError: Problem(422, "too-many-views", "Too many views"),
+    LastViewError: Problem(422, "last-view", "View is the network's only one"),
+    ViewOrderMismatchError: Problem(
+        422,
+        "validation-failed",
+        "Validation failed",
+        lambda _exc: "the request is not valid",
+        _build_refused_view_order,
     ),
     NetworkAlreadyExistsError: Problem(409, "network-exists", "Network already exists"),
     ProjectAlreadyExistsError: Problem(409, "project-exists", "Project already exists"),

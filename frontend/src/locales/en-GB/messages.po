@@ -2301,10 +2301,6 @@ msgstr "adds rows to this {table} table"
 msgid "Advanced"
 msgstr "Advanced"
 
-#: src/features/components/type-list.tsx
-msgid "Advanced fields"
-msgstr "Advanced fields"
-
 #: src/components/data-grid/locale-text.ts
 msgid "After"
 msgstr "After"
@@ -3010,6 +3006,10 @@ msgstr "Column of ticks"
 msgid "Columns"
 msgstr "Columns"
 
+#: src/features/components/column-chooser.tsx
+msgid "Columns: {name}"
+msgstr "Columns: {name}"
+
 #: src/features/visualisation/customise.tsx
 msgid "Combines each component's ratio, not the ratio of the totals."
 msgstr "Combines each component's ratio, not the ratio of the totals."
@@ -3638,7 +3638,7 @@ msgstr "Curves are not copied: {0}."
 msgid "Curves are not edited here: {0}."
 msgstr "Curves are not edited here: {0}."
 
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 #: src/features/networks/time-axis/time-axis-fields.tsx
 msgid "Custom"
 msgstr "Custom"
@@ -3732,6 +3732,7 @@ msgstr "Dates are read as month/day/year."
 msgid "default"
 msgstr "default"
 
+#: src/features/components/use-view-labels.ts
 #: src/features/runs/option-control.tsx
 msgid "Default"
 msgstr "Default"
@@ -3744,7 +3745,6 @@ msgid "default {defaultText}"
 msgstr "default {defaultText}"
 
 #: src/features/components/column-chooser.tsx
-#: src/features/components/view-picker.tsx
 msgid "Default columns"
 msgstr "Default columns"
 
@@ -3769,10 +3769,6 @@ msgstr "Delete {count, plural, one {# network} other {# networks}}"
 msgid "Delete {count, plural, one {# project} other {# projects}}"
 msgstr "Delete {count, plural, one {# project} other {# projects}}"
 
-#: src/features/components/view-picker.tsx
-msgid "Delete {name}"
-msgstr "Delete {name}"
-
 #: src/components/confirm-delete-dialog.tsx
 msgid "Delete {name}?"
 msgstr "Delete {name}?"
@@ -3785,13 +3781,13 @@ msgstr "Delete {one} {component}?"
 msgid "delete {parts}"
 msgstr "delete {parts}"
 
+#: src/features/components/view-picker.tsx
+msgid "Delete {viewName}"
+msgstr "Delete {viewName}"
+
 #: src/features/projects/project-menu.tsx
 msgid "Delete project…"
 msgstr "Delete project…"
-
-#: src/features/components/view-picker.tsx
-msgid "Delete view"
-msgstr "Delete view"
 
 #: src/features/networks/delete-networks-bar.tsx
 #: src/features/networks/network-menu.tsx
@@ -4398,7 +4394,7 @@ msgstr "Error:"
 msgid "Esc"
 msgstr "Esc"
 
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 msgid "Essential"
 msgstr "Essential"
 
@@ -4856,9 +4852,6 @@ msgid "header “{0}” skipped"
 msgstr "header “{0}” skipped"
 
 #: src/features/components/type-list.tsx
-msgid "Hide advanced fields"
-msgstr "Hide advanced fields"
-
 #: src/features/components/type-switcher.tsx
 msgid "Hide advanced types"
 msgstr "Hide advanced types"
@@ -5598,7 +5591,7 @@ msgstr "Minimum"
 msgid "Model settings"
 msgstr "Model settings"
 
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 msgid "Modified"
 msgstr "Modified"
 
@@ -6878,8 +6871,8 @@ msgid "Rename"
 msgstr "Rename"
 
 #: src/features/components/view-picker.tsx
-msgid "Rename {name}"
-msgstr "Rename {name}"
+msgid "Rename {viewName}"
+msgstr "Rename {viewName}"
 
 #: src/components/rename-dialog.tsx
 msgid "Rename network"
@@ -6890,7 +6883,6 @@ msgid "Rename project"
 msgstr "Rename project"
 
 #: src/features/components/save-view-dialog.tsx
-#: src/features/components/view-picker.tsx
 msgid "Rename view"
 msgstr "Rename view"
 
@@ -7003,7 +6995,7 @@ msgstr "result"
 #: src/features/component-panel/use-group-names.ts
 #: src/features/components/results-switch.tsx
 #: src/features/components/use-group-labels.ts
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 #: src/ui/command.tsx
 msgid "Results"
 msgstr "Results"
@@ -7208,6 +7200,10 @@ msgstr "Save a new version"
 msgid "Save and solve"
 msgstr "Save and solve"
 
+#: src/features/components/view-picker.tsx
+msgid "Save current columns as a view…"
+msgstr "Save current columns as a view…"
+
 #: src/features/series/import-sheet-guard.tsx
 msgid "Save draft…"
 msgstr "Save draft…"
@@ -7237,10 +7233,6 @@ msgstr "Save version"
 #: src/features/components/save-view-dialog.tsx
 msgid "Save view"
 msgstr "Save view"
-
-#: src/features/components/view-picker.tsx
-msgid "Save view…"
-msgstr "Save view…"
 
 #: src/features/series/series-chart.tsx
 msgid "Saved"
@@ -7506,6 +7498,7 @@ msgstr "Show {name}"
 msgid "Show {name} (required)"
 msgstr "Show {name} (required)"
 
+#: src/features/components/type-list.tsx
 #: src/features/components/type-switcher.tsx
 msgid "Show advanced types"
 msgstr "Show advanced types"
@@ -7870,7 +7863,7 @@ msgstr "Starts"
 
 #: src/features/components/column-chooser.tsx
 #: src/features/components/component-grid.tsx
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 #: src/features/visualisation/utils.ts
 msgid "Statistics"
 msgstr "Statistics"
@@ -9012,7 +9005,7 @@ msgstr "Unit"
 msgid "Unit commitment"
 msgstr "Unit commitment"
 
-#: src/features/components/view-picker.tsx
+#: src/features/components/use-view-labels.ts
 msgid "Unit Commitment"
 msgstr "Unit Commitment"
 
@@ -9228,6 +9221,11 @@ msgstr "Versions"
 msgid "View"
 msgstr "View"
 
+#: src/features/components/view-picker.tsx
+msgctxt "Followed by the name of the column view in use"
+msgid "View"
+msgstr "View"
+
 #: src/features/home/recent-networks.tsx
 #: src/features/home/recent-projects.tsx
 msgid "View all"
@@ -9244,11 +9242,6 @@ msgstr "View log"
 #: src/features/solve/run-card.tsx
 msgid "View results"
 msgstr "View results"
-
-#: src/features/components/view-picker.tsx
-msgctxt "Followed by the name of the column view in use"
-msgid "View:"
-msgstr "View:"
 
 #: src/features/components/view-picker.tsx
 msgid "View: {name}"

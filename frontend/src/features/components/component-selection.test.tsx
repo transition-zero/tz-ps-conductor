@@ -201,7 +201,7 @@ test("in Full view, the right-click menu, the Columns list and the type list ope
 
 	// Act
 	await userEvent.keyboard("{Escape}");
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 
 	// Assert
 	expect(full).toContainElement(

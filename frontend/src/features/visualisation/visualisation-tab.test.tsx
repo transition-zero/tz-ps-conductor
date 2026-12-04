@@ -222,6 +222,8 @@ function answer(body: ValueQuery): GroupedValues {
 				negative: null,
 			},
 		],
+		ignored_page_keys: [],
+		columns: [],
 	};
 }
 
