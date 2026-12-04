@@ -339,10 +339,16 @@ test("renaming to a name in use keeps the field open and says why", async () => 
 	await userEvent.type(field, "dispatch{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("alert")).toHaveTextContent(
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Another dashboard has this name");
+	// The tabs scroll, and would clip it.
+	expect(
+		screen.getByRole("tablist", { name: "Dashboards" }).contains(alert),
+	).toBe(false);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveAccessibleDescription(
 		"Another dashboard has this name",
 	);
-	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
 	expect(reopened).toHaveValue("dispatch");
 	expect(reopened).toBeInvalid();
 	expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
@@ -408,10 +414,16 @@ test("a title renamed to a name in use keeps the field open and says why", async
 	await userEvent.type(field, "dispatch{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("alert")).toHaveTextContent(
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Another dashboard has this name");
+	// The tabs scroll, and would clip it.
+	expect(
+		screen.getByRole("tablist", { name: "Dashboards" }).contains(alert),
+	).toBe(false);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveAccessibleDescription(
 		"Another dashboard has this name",
 	);
-	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
 	expect(reopened).toHaveValue("dispatch");
 	expect(reopened).toBeInvalid();
 	expect(await tab("Overview")).toBeVisible();
