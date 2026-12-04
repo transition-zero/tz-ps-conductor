@@ -98,6 +98,7 @@ def _refuse_every_extract(patch: pytest.MonkeyPatch) -> None:
         raise _ExtractRefused
 
     patch.setattr(_git, "extract_series", _refuse)
+    patch.setattr(_git, "extract_series_holding", _refuse)
 
 
 def _build_network_of(values: tuple[float, ...]) -> NetworkModel:

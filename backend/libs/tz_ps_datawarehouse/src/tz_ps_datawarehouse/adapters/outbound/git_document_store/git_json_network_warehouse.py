@@ -128,6 +128,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     parse_partition_pairs,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_comparison import read_series_comparison
+from tz_ps_datawarehouse.adapters.outbound._series_files import read_parquet_series_lengths
 from tz_ps_datawarehouse.adapters.outbound._solved_document import (
     ChangedInputsReader,
     build_document_with_changed_inputs,
@@ -141,7 +142,7 @@ from tz_ps_datawarehouse.adapters.outbound.git_document_store import (
     _json_network_rename,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._expression_aggregates import (
-    build_wanted_partitions,
+    build_wanted_series_lengths,
     holds_a_measure,
     read_expression_aggregate,
 )
@@ -1638,19 +1639,19 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         self, key: NetworkKey, plan: AggregatePlan, *, version_id: VersionId | None = None
     ) -> ExpressionAggregate:
         """A commit holds the partitions and the run values as blobs, so the query reads
-        them from one extraction of the partitions the plan names, and of the run values
-        only where the plan reads a measure."""
+        them from an extraction of the files that hold the series the plan names, and of
+        the run values only where the plan reads a measure."""
         _, name = _build_segments(key)
         commit_sha = self._get_commit_sha(key, version_id)
         document = self._read_document_at_commit(name, commit_sha)
         record = self._build_record_at_commit(name, commit_sha, document)
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
+            stored = _git.extract_series_holding(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=build_wanted_partitions(plan, document),
+                build_wanted_series_lengths(plan, document),
             )
             run_values = (
                 _git.find_run_values(self._root, commit_sha, Path(scratch))
@@ -1744,14 +1745,14 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
                 aggregates,
                 self._limits,
             )
-            # Only the partitions the stored aggregates do not answer for, which is none
-            # for a version the write stored them for.
-            stored = _git.extract_series(
+            # Only the series the stored aggregates do not answer for, which is none for a
+            # version the write stored them for.
+            stored = _git.extract_series_holding(
                 self._root,
                 commit_sha,
                 Path(scratch),
                 self._limits,
-                wanted=stored_aggregates.build_partitions_still_to_read(),
+                stored_aggregates.build_lengths_still_to_read(),
             )
             return read_selected_aggregates(
                 selected, stored, aggregates, self._limits, stored_aggregates
@@ -1780,14 +1781,15 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         window: TimestepWindow,
     ) -> tuple[HeldSeries, ...]:
         with TemporaryDirectory() as scratch:
-            stored = _git.extract_series(
-                self._root,
-                commit_sha,
-                Path(scratch),
-                self._limits,
-                wanted=parse_partition_pairs(selected),
-            )
+            stored = self._extract_the_selected_series(commit_sha, Path(scratch), selected)
             return write_selected_series(target, selected, stored, self._limits, window)
+
+    def _extract_the_selected_series(
+        self, commit_sha: str, scratch: Path, selected: dict[str, Any]
+    ) -> StoredSeries:
+        return _git.extract_series_holding(
+            self._root, commit_sha, scratch, self._limits, read_parquet_series_lengths(selected)
+        )
 
     def list_held_component_keys(
         self,

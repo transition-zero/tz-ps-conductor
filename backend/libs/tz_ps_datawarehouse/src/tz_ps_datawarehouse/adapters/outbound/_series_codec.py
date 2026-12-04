@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from collections.abc import Set as AbstractSet
 from contextlib import contextmanager
 from copy import deepcopy
@@ -33,6 +33,7 @@ from tz_ps_ports import StoredObject
 
 from tz_ps_datawarehouse._sql import encode_sql_literal
 from tz_ps_datawarehouse.adapters.outbound._series_arrays import (
+    _IS_HELD,
     MisindexedSeries,
     MisindexedSeriesError,
     read_series_arrays,
@@ -41,6 +42,7 @@ from tz_ps_datawarehouse.adapters.outbound._series_files import (
     SERIES_GROUP_COLUMN,
     GroupPlan,
     build_group_file_name,
+    list_group_files_holding,
 )
 from tz_ps_datawarehouse.adapters.outbound._series_view import (
     SERIES_VIEW,
@@ -78,6 +80,8 @@ _WANTED_FROM_THE_UPDATE = "wanted_from_the_update"
 
 _WANTED_FROM_THE_PREVIOUS_VERSION = "wanted_from_the_previous_version"
 """Two copies can be live in one statement, so each names its own table."""
+
+_WANTED_TO_CHECK = "wanted_to_check"
 
 _KEPT_TIMESTEPS = "kept_timesteps"
 _SNAPSHOT_WEIGHTINGS = "snapshot_weightings"
@@ -484,12 +488,149 @@ class StoredSeries:
             if _can_hold_a_wanted_series(self.build_relative_name(file), wanted)
         ]
 
+    def list_files_holding(self, lengths: Mapping[SeriesIdentity, int]) -> list[Path]:
+        """The files that hold the series ``lengths`` names, each with the length its
+        document gives. A partition split into groups gives only the files of the wanted
+        series' groups. A partition whose narrowed files hold a wanted series short of its
+        length gives every file, so a file that breaks its name's promise cannot make a
+        read answer a short series."""
+        files = self.list_partition_files({build_partition_pair(identity) for identity in lengths})
+        partitions = build_partition_files(
+            [self.build_relative_name(file) for file in files], list(lengths)
+        )
+        short = self.list_short_partitions(partitions, lengths)
+        return [self.build_path(relative) for relative in list_files_to_read(partitions, short)]
+
+    def list_short_partitions(
+        self,
+        partitions: Mapping[tuple[str, str], PartitionFiles],
+        lengths: Mapping[SeriesIdentity, int],
+    ) -> list[tuple[str, str]]:
+        """Each narrowed partition whose narrowed files, read from this directory, do not
+        hold a series ``lengths`` names in as many rows as its length, under as many
+        indexes, from index 0 to its length less one.
+
+        A check that outgrows the memory limit names every narrowed partition, so a read
+        that cannot prove its narrowed files opens the whole partition.
+        """
+        narrowed = {pair for pair, partition in partitions.items() if partition.is_narrowed}
+        checked = [identity for identity in lengths if build_partition_pair(identity) in narrowed]
+        if not checked:
+            return []
+        files = [self.build_path(name) for pair in narrowed for name in partitions[pair].narrowed]
+        # duckdb is imported here, never at module level: building a warehouse must load no
+        # driver, which `libs/tz_ps_datawarehouse/tests/test_import_isolation.py` holds.
+        import duckdb
+
+        try:
+            held = self._read_held_indexes(checked, files) if files else {}
+        except duckdb.OutOfMemoryException:
+            return sorted(narrowed)
+        short = {
+            build_partition_pair(identity)
+            for identity in checked
+            if held.get(identity) != _HeldIndexes.build_whole(lengths[identity])
+        }
+        return sorted(short)
+
+    def _read_held_indexes(
+        self, wanted: Sequence[SeriesIdentity], files: Sequence[Path]
+    ) -> dict[SeriesIdentity, _HeldIndexes]:
+        with _open_connection(self.limits) as connection:
+            _create_wanted_table(connection, wanted, _WANTED_TO_CHECK)
+            return _read_held_indexes_of_wanted_series(connection, files)
+
     def build_path(self, relative: str) -> Path:
         return self.location / relative
 
     def discard(self) -> None:
         if self.location.exists():
             rmtree(self.location)
+
+
+@dataclass(frozen=True)
+class PartitionFiles:
+    every: list[str]
+    narrowed: list[str]
+
+    @property
+    def is_narrowed(self) -> bool:
+        return len(self.narrowed) < len(self.every)
+
+
+def build_partition_files(
+    relatives: Sequence[str], wanted: Collection[SeriesIdentity]
+) -> dict[tuple[str, str], PartitionFiles]:
+    """``relatives`` names files below a version's series directory."""
+    by_pair: dict[tuple[str, str], list[str]] = {}
+    for relative in relatives:
+        by_pair.setdefault(parse_partition_pair(relative), []).append(relative)
+    names_by_pair: dict[tuple[str, str], list[str]] = {}
+    for identity in wanted:
+        names_by_pair.setdefault(build_partition_pair(identity), []).append(identity.component_name)
+    return {
+        pair: _build_partition_files_of(files, names_by_pair.get(pair, []))
+        for pair, files in by_pair.items()
+    }
+
+
+def _build_partition_files_of(files: list[str], component_names: list[str]) -> PartitionFiles:
+    """Files that name no wanted series' partition, such as those outside the hive layout,
+    are all kept, because a read cannot tell which series they hold."""
+    if not component_names:
+        return PartitionFiles(files, files)
+    return PartitionFiles(files, list_group_files_holding(files, component_names))
+
+
+def list_files_to_read(
+    partitions: Mapping[tuple[str, str], PartitionFiles], short: Collection[tuple[str, str]]
+) -> list[str]:
+    return [
+        relative
+        for pair, partition in partitions.items()
+        for relative in (partition.every if pair in short else partition.narrowed)
+    ]
+
+
+def build_partition_pair(identity: SeriesIdentity) -> tuple[str, str]:
+    return identity.component_type, identity.attribute
+
+
+class _HeldIndexes(NamedTuple):
+    rows: int
+    indexes: int
+    lowest: int
+    highest: int
+    fractional_indexes: int
+
+    @classmethod
+    def build_whole(cls, length: int) -> _HeldIndexes:
+        return cls(length, length, 0, length - 1, 0)
+
+
+def _read_held_indexes_of_wanted_series(
+    connection: duckdb.DuckDBPyConnection, files: Sequence[Path]
+) -> dict[SeriesIdentity, _HeldIndexes]:
+    identity = ", ".join(_IDENTITY_COLUMNS)
+    # The distinct count holds every index of every wanted series, so it outgrows a small
+    # memory limit where the count alone fits; its caller then reads the whole partition.
+    # The fractional count is there because the rest read 0, 0.5, 2 as a whole series of 3.
+    found = connection.execute(
+        f"SELECT {identity}, count(*), count(DISTINCT timestep_index), "
+        "min(timestep_index), max(timestep_index), "
+        "count(*) FILTER (WHERE timestep_index <> floor(timestep_index)) "
+        f"FROM read_parquet({_encode_file_list(files)}, hive_partitioning=true, "
+        "hive_types_autocast=false) "
+        f"SEMI JOIN {_WANTED_TO_CHECK} USING ({identity}) "
+        f"WHERE {_IS_HELD} "
+        "GROUP BY ALL"
+    ).fetchall()
+    return {
+        SeriesIdentity(*(str(column) for column in row[:3])): _HeldIndexes(
+            *(int(number) for number in row[3:])
+        )
+        for row in found
+    }
 
 
 @contextmanager
@@ -737,6 +878,12 @@ def build_window_clause(window: TimestepWindow, column: str) -> str:
 def _encode_partitions_to_read(parquet: StoredSeries, files: Sequence[Path] | None) -> str:
     if files is None:
         return encode_sql_literal(f"{parquet.location.as_posix()}/**/*.parquet")
+    return _encode_file_list(files)
+
+
+def _encode_file_list(files: Sequence[Path]) -> str:
+    """The files themselves, never a glob: a storage root holding "[" names a character
+    class, and the statement would then match no file and raise."""
     return f"[{', '.join(encode_sql_literal(file.as_posix()) for file in files)}]"
 
 
