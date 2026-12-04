@@ -75,10 +75,10 @@ The first save after a start or a `gc` starts that `update-ref` again.
    still syncs as git does, because git writes the refs.
 8. **Proof.** A test writes the same blob, nested tree and commit through the Python writer
    and through git's own commands, and requires the same ids and a clean `git fsck`. A save
-   that writes no series, after one that started the warehouse's `update-ref`, starts no
-   git process. `backend/ci_scripts/measure_git_reader.py`
-   also times saves with the new switch on and off, and the Windows numbers go in the pull
-   request.
+   that writes no series, after one that started the warehouse's `update-ref`, in a
+   repository the writer takes and with a commit `commit-tree` need not write (decision 6),
+   starts no git process. `backend/ci_scripts/measure_git_reader.py` also times saves with
+   the new switch on and off, and the Windows numbers go in the pull request.
 
 ## Formats the Python writer must match
 
