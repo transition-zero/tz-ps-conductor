@@ -480,7 +480,7 @@ function DraftedCell({
 		<span
 			title={saved}
 			className={cn(
-				"group/cell flex w-full items-center gap-1",
+				"group/cell flex h-full w-full items-center gap-1",
 				numeric && "justify-end",
 			)}
 		>
