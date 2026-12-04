@@ -28,6 +28,7 @@ export default defineConfig({
 				"nsis-guid.spec.ts",
 				"gurobi.spec.ts",
 				"welcome.spec.ts",
+				"signed-build.spec.ts",
 			],
 			fullyParallel: true,
 			timeout: 30_000,

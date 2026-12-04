@@ -47,7 +47,6 @@ import {
 	countRunsInProgress,
 	GITHUB_VARIABLE,
 	isRunInProgress,
-	readGhToken,
 	type UpdateChannel,
 	UpdateController,
 	type Updater,
@@ -143,7 +142,6 @@ function run(): void {
 		channel: preferences.updateChannel,
 		updater,
 		github,
-		readToken: () => readGhToken(settings.env),
 		runInProgress: async () =>
 			backendOrigin !== undefined && (await isRunInProgress(backendOrigin)),
 		openExternal: (url) => shell.openExternal(url),
@@ -402,11 +400,9 @@ function run(): void {
 						? "Conductor cannot check for updates"
 						: "The update check failed",
 				detail:
-					status !== "unavailable"
-						? "New versions are on the releases page."
-						: updater === undefined && process.platform !== "darwin"
-							? "This build cannot update itself. New versions are on the releases page."
-							: "While the repository is private, updates need the GitHub CLI, gh, logged in with `gh auth login`. New versions are on the releases page.",
+					status === "unavailable"
+						? "This build cannot update itself. New versions are on the releases page."
+						: "New versions are on the releases page.",
 				buttons: ["Open the releases page", "Close"],
 				defaultId: 0,
 				cancelId: 1,

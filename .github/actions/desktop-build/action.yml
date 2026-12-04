@@ -204,6 +204,9 @@ runs:
         if [[ $SIGN != true || $RUNNER_OS != Windows ]]; then
           unset AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET
         fi
+        if [[ $SIGN == true ]]; then
+          signing+=(-c.extraMetadata.signed=true)
+        fi
         pnpm package ${APP_VERSION:+-c.extraMetadata.version="$APP_VERSION"} \
           ${USER_PILOT_TOKEN:+-c.extraMetadata.userpilotToken="$USER_PILOT_TOKEN"} \
           "${signing[@]}"
@@ -234,6 +237,14 @@ runs:
         done
         echo "CHANNEL=$channel" >> "$GITHUB_ENV"
 
+    - name: Check the Mac's update metadata lists the zip, and the signed stamp
+      if: runner.os == 'macOS'
+      shell: bash
+      working-directory: desktop
+      env:
+        SIGN: ${{ inputs.sign }}
+      run: node scripts/check-mac-update.ts release "$CHANNEL" "$SIGN"
+
     # A nightly also carries its metadata as latest*.yml for apps that predate the
     # release candidate and beta channels: their private-feed updater reads only those
     # names, from the newest pre-release of any label. Either choice fails such an app
@@ -257,7 +268,7 @@ runs:
         {
           echo "### ${RUNNER_OS} sizes"
           echo '```'
-          ls -l release/*.exe release/*.dmg release/*.AppImage 2>/dev/null || true
+          ls -l release/*.exe release/*.dmg release/*.zip release/*.AppImage 2>/dev/null || true
           echo "installed (KiB): $(du -sk "$unpacked" | cut -f1)"
           cat payload-build/sizes.json
           echo '```'

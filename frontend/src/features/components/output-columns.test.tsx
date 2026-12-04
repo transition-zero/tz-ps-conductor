@@ -421,7 +421,7 @@ test("a Link's outputs follow its buses, its expanded outputs listed in Columns"
 		"p1",
 	]);
 	expect(bands()).toEqual(["Identity", "Basics", "Results"]);
-	await userEvent.click(screen.getByRole("button", { name: "Columns" }));
+	await userEvent.click(screen.getByRole("button", { name: /^Columns/ }));
 	const columns = within(
 		await screen.findByRole("dialog", { name: "Columns" }),
 	);
@@ -507,7 +507,7 @@ test("the old app's solved-grid choice keeps an expanded output member when the 
 	await renderWithRouter({
 		initialLocation: `${NETWORK}/components/links`,
 	});
-	await screen.findByRole("button", { name: /^View\b/ });
+	await screen.findByRole("button", { name: /^Columns/ });
 	await waitFor(() => expect(answered).toEqual(["rows", "series"]));
 	await act(() => new Promise((done) => setTimeout(done, 50)));
 
