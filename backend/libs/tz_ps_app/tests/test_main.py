@@ -19,12 +19,16 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
+import psutil
 import pytest
 import uvicorn
+from embedded_postgres.postgres_server import PostgresServer
 from fastapi.testclient import TestClient
 from tz_ps_app import __main__ as app_main
 from tz_ps_app.__main__ import (
     ROOT_IN_USE_EXIT_CODE,
+    STOP_DEADLINE_SECONDS,
+    STOP_OVERRAN_EXIT_CODE,
     build_parser,
     build_url,
     configure_run,
@@ -34,6 +38,7 @@ from tz_ps_http.config import GRACEFUL_SHUTDOWN_SECONDS, HttpServerConfig
 from tz_ps_http.mcp import McpConfig
 from tz_ps_http.mcp import config as mcp_settings
 from tz_ps_ports import MeasuresWritten
+from tz_ps_testing.postgresql import build_server_url, create_test_database, run_embedded_server
 from uvicorn.config import STARTUP_FAILURE
 
 from tz_ps_conductor.dependencies import (
@@ -45,6 +50,7 @@ from tz_ps_conductor.dependencies import (
 _STARTUP_TIMEOUT_SECONDS = 60.0
 _REQUEST_TIMEOUT_SECONDS = 10.0
 _SHUTDOWN_TIMEOUT_SECONDS = 30.0
+_DEADLINE_SLACK_SECONDS = 5.0
 
 
 @pytest.fixture
@@ -698,6 +704,66 @@ def test_serve_records_its_url_while_it_runs_and_removes_it_when_it_stops(
 
     # Assert
     assert not record.exists()
+
+
+@contextlib.contextmanager
+def _freeze(server: PostgresServer) -> Iterator[None]:
+    # The postmaster first, so it forks no backend after its children are listed.
+    pid = server.get_pid()
+    assert pid is not None
+    postmaster = psutil.Process(pid)
+    frozen: list[psutil.Process] = []
+    try:
+        postmaster.suspend()
+        frozen.append(postmaster)
+        if sys.platform != "win32":
+            # SIGSTOP lands asynchronously; a fork still in flight would escape the listing.
+            # A suspended process on Windows never reports itself stopped.
+            stopped_by = time.monotonic() + _STARTUP_TIMEOUT_SECONDS
+            while postmaster.status() != psutil.STATUS_STOPPED:
+                assert time.monotonic() < stopped_by, "the postmaster did not stop"
+                time.sleep(0.01)
+        for process in postmaster.children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.suspend()
+                frozen.append(process)
+        yield
+    finally:
+        for process in frozen:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.resume()
+
+
+def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answer(
+    start_serve: Callable[..., _Process], tmp_path: Path
+) -> None:
+    # Arrange
+    with run_embedded_server() as server:
+        database = create_test_database(build_server_url(server))
+        served = start_serve(
+            None,
+            "--stop-on-stdin-close",
+            config={
+                "storage": {
+                    "root_path": str(tmp_path / "root"),
+                    "warehouse_kind": "POSTGRESQL",
+                    "warehouse_settings": {"url": next(database)},
+                },
+                "http_server": {"host": "127.0.0.1", "port": 0},
+            },
+        )
+        _read_listening_url(served)
+        assert served.process.stdin is not None
+
+        with _freeze(server):
+            # Act
+            served.process.stdin.close()
+            with contextlib.suppress(subprocess.TimeoutExpired):
+                served.process.wait(timeout=STOP_DEADLINE_SECONDS + _DEADLINE_SLACK_SECONDS)
+
+            # Assert
+            assert served.process.poll() == STOP_OVERRAN_EXIT_CODE
+    assert "ERROR tz_ps_app.__main__ the stop took longer than" in _read_log_file(tmp_path / "root")
 
 
 def test_serve_reports_listening_as_one_json_event_on_stdout(

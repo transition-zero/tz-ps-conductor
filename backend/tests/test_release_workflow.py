@@ -562,6 +562,8 @@ _DESKTOP_FILES = [
     "desktop/release/*.exe.blockmap",
     "desktop/release/*.dmg",
     "desktop/release/*.dmg.blockmap",
+    "desktop/release/*.zip",
+    "desktop/release/*.zip.blockmap",
     "desktop/release/*.AppImage",
     "desktop/release/latest*.yml",
     "desktop/release/nightly*.yml",

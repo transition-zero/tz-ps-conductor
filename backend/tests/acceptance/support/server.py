@@ -102,6 +102,12 @@ def start_server(storage: Mapping[str, str]) -> Iterator[ConductorServer]:
         if output.url is not None:
             _OUTPUT_BY_ORIGIN.pop(_build_origin(httpx2.URL(output.url)), None)
         _stop(process)
+    # After the finally, so it never hides an error the scenario raised. A stop that
+    # overran its deadline exits non-zero and would otherwise pass as a clean stop.
+    if process.returncode != 0:
+        raise AssertionError(
+            f"tz-ps-conductor serve exited with {process.returncode} when stopped:\n{output.text}"
+        )
 
 
 def build_server_client(base_url: str) -> httpx2.Client:

@@ -46,14 +46,13 @@ To run a tool directly, prefix it with `uv run`, e.g. `uv run pytest` or
 ## Running a release
 
 Conductor installs as one package, `tz-ps-conductor`, that serves the app and its API
-from one process. A release is a wheel attached to a GitHub release of this repository.
-The repository is private, so downloading one needs a GitHub account with read access
-and the [GitHub CLI](https://cli.github.com), logged in with `gh auth login`. Install
-it with [uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
+from one process. A release is a wheel attached to a GitHub release of this repository; the
+[Releases page](https://github.com/transition-zero/tz-ps-conductor/releases) lists the
+versions. Download one, install it with
+[uv](https://docs.astral.sh/uv/getting-started/installation/), then serve it:
 
 ```bash
-gh release list --repo transition-zero/tz-ps-conductor          # the versions
-gh release download vX.Y.Z --repo transition-zero/tz-ps-conductor --pattern '*.whl'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/vX.Y.Z/tz_ps_conductor-X.Y.Z-py3-none-any.whl
 uv tool install ./tz_ps_conductor-X.Y.Z-py3-none-any.whl
 tz-ps-conductor serve
 ```
@@ -111,7 +110,7 @@ kept. A nightly is never the repository's latest release, and installs from its 
 example, for the nightly of 19 October 2026 after release `v1.2.3`:
 
 ```bash
-gh release download v1.2.4-nightly.20261019 --repo transition-zero/tz-ps-conductor --pattern '*.whl'
+curl -LO https://github.com/transition-zero/tz-ps-conductor/releases/download/v1.2.4-nightly.20261019/tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 uv tool install ./tz_ps_conductor-1.2.4.dev20261019-py3-none-any.whl
 ```
 
@@ -124,11 +123,9 @@ distribution to read, so it reports `0.0.0+dev` on the `dev` channel.
 
 `newer_release` is the newest release on that channel when it is newer than the running
 build, otherwise `null`: a stable install is offered releases, a pre-release install the
-pre-releases of its own label and releases, and a `dev` build nothing. The web app shows it as a banner with the
-commands above. The server looks it up through `gh api` when the GitHub CLI is installed
-and logged in, otherwise through GitHub's REST API, which finds nothing while the
-repository is private. The lookup runs in the background, so the first answer after a start
-has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
+pre-releases of its own label and releases, and a `dev` build nothing. The server looks it
+up through GitHub's REST API, without a token. The lookup runs in the background, so the
+first answer after a start has no `newer_release` and later ones carry it. The server keeps the answer for an hour, or
 five minutes after a failed lookup, and logs one line when a lookup finds nothing because it
 failed. To switch the check off, see
 [Checking for a newer release](#checking-for-a-newer-release).
