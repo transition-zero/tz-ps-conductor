@@ -212,6 +212,65 @@ def test_packed_refs_changed_while_prepared_runs_the_transaction_again_in_a_fres
     assert _git.find_ref_sha(repo, _FIRST) == second
 
 
+def test_a_prepare_that_fails_as_packed_refs_changes_runs_the_transaction_again_in_a_fresh_process(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    second = _commit(repo, writer, b"two")
+    third = _commit(repo, writer, b"three")
+    writer.run_ref_transaction([f"update {_FIRST} {second} {_git.UNBORN}"])
+    warmed = _held_process(writer)
+    reads = 0
+
+    def read_a_change_after_the_failed_prepare(path: Path) -> FileStamp | None:
+        nonlocal reads
+        reads += 1
+        if reads == 2:
+            # What the warm git would have found, had it read packed-refs afresh.
+            _run_git_elsewhere(repo, "update-ref", _FIRST, first)
+            return FileStamp(-1, -1, -1)
+        return read_file_stamp(path)
+
+    monkeypatch.setattr(_git_writer, "read_file_stamp", read_a_change_after_the_failed_prepare)
+
+    # Act
+    writer.run_ref_transaction([f"update {_FIRST} {third} {first}"])
+
+    # Assert
+    assert reads == 4
+    assert _held_process(writer) is not warmed
+    assert warmed.poll() is not None
+    assert _git.find_ref_sha(repo, _FIRST) == third
+
+
+def test_a_prepare_that_fails_with_packed_refs_unchanged_raises_git_s_error(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    second = _commit(repo, writer, b"two")
+    writer.run_ref_transaction([f"update {_FIRST} {second} {_git.UNBORN}"])
+    real_start = writer._start
+    starts = 0
+
+    def counting_start() -> subprocess.Popen[bytes]:
+        nonlocal starts
+        starts += 1
+        return real_start()
+
+    monkeypatch.setattr(writer, "_start", counting_start)
+
+    # Act
+    with pytest.raises(GitCommandError, match="prepare") as raised:
+        writer.run_ref_transaction([f"update {_FIRST} {first} {first}"])
+
+    # Assert
+    assert starts == 0
+    assert raised.value.returncode != 0
+    assert _git.find_ref_sha(repo, _FIRST) == second
+
+
 def test_a_broken_process_raises_and_the_next_transaction_runs(
     repo: Path, writer: GitWriter
 ) -> None:

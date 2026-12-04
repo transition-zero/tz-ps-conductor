@@ -48,9 +48,13 @@ This step takes a save that writes no series to no process at all.
    `GitCommandError` as the process for each transaction did, and the next transaction
    starts a fresh process. A reply that breaks ends the process the same way. Git keeps
    `packed-refs` until its size or modified time changes, as the reader found, so the
-   writer starts a fresh process when `packed-refs` changed since its last transaction, and
-   when it changed across `prepare` sends `abort` and runs the transaction once more in a
-   fresh process.
+   writer starts a fresh process when `packed-refs` changed since its last transaction, its
+   file identity included, since `pack-refs` replaces it by a rename. When it changed across
+   `prepare`, the writer runs the transaction once more in a fresh process: after sending
+   `abort` if the prepare succeeded, and in place of raising if it failed. Closing git's
+   input aborts an open transaction and removes its locks, but only once a `prepare` waiting
+   on `packed-refs.lock` returns, so the writer waits longer than `core.packedRefsTimeout`
+   before it kills git.
 6. **What the Python writer refuses.** A repository whose `extensions.objectformat` is not
    SHA-1, which the warehouse never creates, or whose `.git` is a file, is written through
    `_run_git`, checked once per warehouse as the git version is for the reader. So is any

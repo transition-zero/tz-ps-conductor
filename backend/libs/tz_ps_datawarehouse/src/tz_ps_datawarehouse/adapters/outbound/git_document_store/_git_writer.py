@@ -39,12 +39,12 @@ class GitWriter:
     Git keeps ``packed-refs`` until its size or modified time changes, and would check an
     expected value against a rewrite of the same size within the same second as the old
     file, so the writer starts a fresh process when ``packed-refs`` changed since its last
-    transaction, and aborts a transaction and runs it again in a fresh process when
-    ``packed-refs`` changed while it was prepared. One transaction runs at a time under a
-    lock that is never held while another lock is taken. ``update-ref --stdin`` exits on a
-    transaction that fails, a moved ref included, so a failure or a broken reply ends the
-    process and raises, and the next transaction starts a fresh one. The process ends on
-    ``stop``, or when the writer is garbage collected."""
+    transaction, and runs a transaction once more in a fresh process when ``packed-refs``
+    changed while it was prepared, whether its prepare failed or it was aborted. One
+    transaction runs at a time under a lock that is never held while another lock is taken.
+    ``update-ref --stdin`` exits on a transaction that fails, a moved ref included, so a
+    failure or a broken reply ends the process and raises, and the next transaction starts a
+    fresh one. The process ends on ``stop``, or when the writer is garbage collected."""
 
     def __init__(
         self, root: Path, build_command: Callable[[list[str]], list[str]], unset: Sequence[str]
@@ -82,8 +82,8 @@ class GitWriter:
             raise ValueError("a ref command cannot hold a line break")
         logger.debug("running a ref transaction of %d commands", len(commands))
         with self._lock:
-            for _ in range(2):
-                if self._run_transaction_once(commands):
+            for attempt in range(2):
+                if self._run_transaction_once(commands, can_retry=attempt == 0):
                     return
             raise_logged(
                 logger,
@@ -92,7 +92,7 @@ class GitWriter:
                 ),
             )
 
-    def _run_transaction_once(self, commands: Sequence[str]) -> bool:
+    def _run_transaction_once(self, commands: Sequence[str], *, can_retry: bool) -> bool:
         before = read_file_stamp(self._packed_refs)
         if before != self._packed_refs_seen:
             self._discard_process()
@@ -103,7 +103,13 @@ class GitWriter:
             self._errors_start = os.fstat(self._errors.fileno()).st_size
             _read_reply(process, b"start\n", b"start: ok\n")
             updates = "".join(f"{command}\n" for command in commands).encode()
-            _read_reply(process, updates + b"prepare\n", b"prepare: ok\n")
+            try:
+                _read_reply(process, updates + b"prepare\n", b"prepare: ok\n")
+            except (OSError, ValueError):
+                if can_retry and read_file_stamp(self._packed_refs) != before:
+                    self._discard_process()
+                    return False
+                raise
             if read_file_stamp(self._packed_refs) != before:
                 _read_reply(process, b"abort\n", b"abort: ok\n")
                 self._discard_process()
