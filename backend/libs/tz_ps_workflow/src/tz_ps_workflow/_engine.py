@@ -2,16 +2,23 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+import time
 from collections.abc import Awaitable, Callable, Iterator, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final, cast
 
 from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import RecordResult, WorkflowRunState, WorkflowRunStatus
-from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
+from tz_ps_ports import (
+    ObjectStore,
+    StepNotRecordedError,
+    StepRecorder,
+    WorkflowRunStoppedError,
+)
 
 from tz_ps_workflow._condition_names import ConditionNames
 from tz_ps_workflow._feasibility import FeasibilityReport
@@ -101,8 +108,16 @@ class _ActiveRun:
 
     def run_step_from_module(self, invocation: StepInvocation, step_key: str) -> object:
         """Called on the thread that runs the generated module, never on the loop."""
+        _RUNS.validate_not_stopping(self.run_id)
         running = asyncio.run_coroutine_threadsafe(self._run_step(invocation, step_key), self.loop)
-        return running.result()
+        with _RUNS.hold_a_wait(self.run_id, _StepWait(running, invocation.definition)):
+            try:
+                return running.result()
+            except CancelledError:
+                # Raises when the stop cancelled this wait, and passes on a step's own
+                # cancel, which ends the run as cancelled.
+                _RUNS.validate_not_stopping(self.run_id)
+                raise
 
     async def _run_step(self, invocation: StepInvocation, step_key: str) -> object:
         """The store gets the batch of statuses when a RECORD step starts and ends, so it
@@ -271,11 +286,106 @@ _MODULE_CALLER: Final = "a function of a generated module"
 _PASS_KEY: Final[ContextVar[str]] = ContextVar("tz_ps_workflow_pass_key", default="")
 
 
+@dataclass(frozen=True)
+class _StepWait:
+    """The wait on one step that a run's module thread holds now."""
+
+    running: Future[object]
+    definition: StepDefinition
+
+    @property
+    def can_be_stopped(self) -> bool:
+        """A step that runs in a thread goes on after a cancel of its wait, so a stop that
+        cancelled it would report work as stopped while it still runs."""
+        return self.definition.is_async
+
+
+@dataclass
+class _RunInThisProcess:
+    left: threading.Event = field(default_factory=threading.Event)
+    wait: _StepWait | None = None
+    is_stopping: bool = False
+
+
+class _RunsInThisProcess:
+    """Each run the engine runs in this process, so a stop can end the wait of each one and
+    answer which of them hold work it cannot stop."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._by_run_id: dict[str, _RunInThisProcess] = {}
+
+    @contextmanager
+    def hold_a_run(self, run_id: str) -> Iterator[None]:
+        run = _RunInThisProcess()
+        with self._lock:
+            self._by_run_id[run_id] = run
+        try:
+            yield
+        finally:
+            with self._lock:
+                self._by_run_id.pop(run_id, None)
+            run.left.set()
+
+    @contextmanager
+    def hold_a_wait(self, run_id: str, wait: _StepWait) -> Iterator[None]:
+        self._set_wait(run_id, wait)
+        try:
+            yield
+        finally:
+            self._set_wait(run_id, None)
+
+    def validate_not_stopping(self, run_id: str) -> None:
+        with self._lock:
+            run = self._by_run_id.get(run_id)
+            if run is not None and run.is_stopping:
+                raise WorkflowRunStoppedError(run_id)
+
+    def stop_each(self, timeout_seconds: float) -> list[str]:
+        """Answers each run that did not leave within ``timeout_seconds``."""
+        for wait in self._mark_each_run_stopping():
+            wait.running.cancel()
+        deadline = time.monotonic() + timeout_seconds
+        return [
+            run_id
+            for run_id, left in self._list_the_ends()
+            if not left.wait(max(0.0, deadline - time.monotonic()))
+        ]
+
+    def _mark_each_run_stopping(self) -> list[_StepWait]:
+        """The mark comes first, so a run between two steps raises at its next step. The mark
+        is per run, because the runtime can start again in this process."""
+        with self._lock:
+            waits = []
+            for run in self._by_run_id.values():
+                run.is_stopping = True
+                waits.append(run.wait)
+        return [wait for wait in waits if wait is not None and wait.can_be_stopped]
+
+    def _list_the_ends(self) -> list[tuple[str, threading.Event]]:
+        with self._lock:
+            return [(run_id, run.left) for run_id, run in self._by_run_id.items()]
+
+    def _set_wait(self, run_id: str, wait: _StepWait | None) -> None:
+        with self._lock:
+            run = self._by_run_id.get(run_id)
+            if run is not None:
+                run.wait = wait
+
+
+_RUNS: Final = _RunsInThisProcess()
+
+
+def stop_runs_in_this_process(timeout_seconds: float) -> list[str]:
+    """Carries out the ``WorkflowRuns.stop_runs`` contract."""
+    return _RUNS.stop_each(timeout_seconds)
+
+
 def run_to_end(run: EngineRun) -> None:
     """Runs ``run`` on an event loop of its own in the calling thread, and returns once its
     end is recorded. Each step runs in the caller's context, so what the caller set, such as
     the context of a durable workflow, reaches every step."""
-    with asyncio.Runner() as runner:
+    with _RUNS.hold_a_run(run.run_id), asyncio.Runner() as runner:
         try:
             runner.run(_run_entry(run))
         finally:
@@ -366,6 +476,10 @@ async def _run_entry(run: EngineRun) -> None:
     except StepNotRecordedError as error:
         # No end is recorded, so the run continues when the recorder replays it.
         logger.warning("workflow run %s stopped: %s", run.run_id, error)
+        raise
+    except WorkflowRunStoppedError:
+        # No end is recorded, so another process continues the run from its records.
+        logger.warning("workflow run %s stopped with this process", run.run_id)
         raise
     except asyncio.CancelledError:
         state = WorkflowRunState(status=WorkflowRunStatus.CANCELLED)

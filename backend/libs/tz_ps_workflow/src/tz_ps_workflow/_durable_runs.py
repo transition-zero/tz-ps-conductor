@@ -8,7 +8,12 @@ from tz_ps_datawarehouse import WorkflowRunStore
 from tz_ps_models import ObjectKey, RecordResult, WorkflowRunRecord, WorkflowRunStatus
 from tz_ps_ports import ObjectStore, StepNotRecordedError, StepRecorder
 
-from tz_ps_workflow._engine import EngineModule, EngineRun, run_to_end
+from tz_ps_workflow._engine import (
+    EngineModule,
+    EngineRun,
+    run_to_end,
+    stop_runs_in_this_process,
+)
 from tz_ps_workflow._registry import discover_steps
 from tz_ps_workflow._run_ends import set_run_end
 from tz_ps_workflow._run_report import RunReport
@@ -51,6 +56,9 @@ class WorkflowEngine:
         except Exception as fault:
             # An escape would leave the run queued or running for good.
             _record_fault(store, record, fault)
+
+    def stop_runs(self, timeout_seconds: float) -> list[str]:
+        return stop_runs_in_this_process(timeout_seconds)
 
     def discard_unused_outputs(self, unused_since: datetime) -> list[str]:
         """Each run this sweep marked deleted, one whose objects it could not list or

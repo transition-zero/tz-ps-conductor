@@ -35,6 +35,7 @@ from tz_ps_workflow import (
     StoredModuleNotFoundError,
     Var,
     Workflow,
+    WorkflowRun,
     get_workflow_run,
 )
 from tz_ps_workflow._durable_runs import WorkflowEngine
@@ -54,6 +55,7 @@ from tz_ps_conductor.dependencies import (
 _WAIT_SECONDS = 30.0
 
 _COUNTED_STEPS = """\
+import asyncio
 import threading
 import time
 from pathlib import Path
@@ -102,6 +104,16 @@ def wait_for_release(value: float, path: str) -> float:
     while not Path(path + ".released").exists() and time.monotonic() < deadline:
         time.sleep(0.01)
     _count(path, "wait_for_release")
+    return value
+
+
+@step(name="counted.wait_on_the_loop_for_release", version=1)
+async def wait_on_the_loop_for_release(value: float, path: str) -> float:
+    Path(path + ".started").touch()
+    deadline = time.monotonic() + 30.0
+    while not Path(path + ".released").exists() and time.monotonic() < deadline:
+        await asyncio.sleep(0.01)
+    _count(path, "wait_on_the_loop_for_release")
     return value
 
 
@@ -756,3 +768,49 @@ def test_a_stop_that_cannot_remove_its_beat_still_stops(
     # The stop ran to its end, so the next start launches DBOS under a new executor id.
     get_runner()
     assert set(heartbeats.list_live_executor_ids(since=0.0)) > set(left_behind)
+
+
+def _run_the_held_step(held_step: Callable[..., object], calls: Path) -> WorkflowRun:
+    workflow = Workflow("counted").add_variable("start", float).add_variable("path", str)
+    workflow.add_step("wait", held_step, Var("start"), path=Var("path"))
+    run = workflow.run(project=RUN_PROJECT, start=1.0, path=str(calls))
+    _wait_until(Path(f"{calls}.started").exists)
+    return run
+
+
+def test_a_clean_stop_of_a_run_that_waits_on_the_loop_leaves_no_beat(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """The stop cancels the wait of the step, so no work of the run outlives this process and
+    the next one continues the run without waiting the take-over limit."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    run = _run_the_held_step(counted.wait_on_the_loop_for_release, calls)
+    heartbeats = get_persistence().heartbeat_store
+
+    # Act
+    stop_runner()
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) == []
+    assert not get_workflow_run_store().get(run.run_id).status.is_terminal
+
+
+def test_a_clean_stop_keeps_its_beat_while_a_step_runs_in_a_thread(
+    counted: types.ModuleType, tmp_path: Path
+) -> None:
+    """A cancel does not end a step that runs in a thread, so this process keeps its beat and
+    the next one waits the take-over limit, as it does after a crash."""
+    # Arrange
+    calls = tmp_path / "calls.txt"
+    run = _run_the_held_step(counted.wait_for_release, calls)
+    heartbeats = get_persistence().heartbeat_store
+
+    # Act
+    stop_runner()
+    # Frees the step's thread, which the stop left running.
+    Path(f"{calls}.released").touch()
+
+    # Assert
+    assert heartbeats.list_live_executor_ids(since=0.0) != []
+    assert not get_workflow_run_store().get(run.run_id).status.is_terminal

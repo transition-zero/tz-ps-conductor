@@ -116,6 +116,12 @@ _SUFFIX_LENGTH = 8
 
 _IMPORT_OUTCOME_ATTEMPTS: Final = 4
 
+# How long the stop waits for a step that it cannot end, such as one that runs in a thread.
+# A step that ends inside this limit lets the stop remove the beat, so the next process
+# continues the run at once. A longer step costs this stop the limit, and the next process
+# the take-over limit.
+_RUN_STOP_SECONDS: Final = 2.0
+
 _STEP_RAISED: Final = ImportOutcome.build_failure(
     ImportFailureReason.UNKNOWN, "the import failed unexpectedly; the server log holds the cause"
 )
@@ -273,11 +279,30 @@ def stop_durable_runtime() -> None:
             return
         executor_id = DBOS.executor_id
         _stop_take_over()
+        running = _stop_the_workflow_runs(_runtime, executor_id)
         # Plain destroy: destroy_registry=True would drop solve_durably's registration,
         # leaving a later start_durable_runtime() with nothing to recover interrupted work into.
         DBOS.destroy()
-        _discard_the_beat(_runtime, executor_id)
+        if not running:
+            _discard_the_beat(_runtime, executor_id)
         _runtime = None
+
+
+def _stop_the_workflow_runs(runtime: DurableRuntime, executor_id: str) -> list[str]:
+    """Answers the runs whose work this process could not stop. The beat must stay for those:
+    a process that took one over would run the step that still runs here."""
+    workflow_runs = runtime.workflow_runs
+    if workflow_runs is None:
+        return []
+    running = workflow_runs.stop_runs(_RUN_STOP_SECONDS)
+    for run_id in running:
+        logger.warning(
+            "workflow run %s holds a step that the stop cannot end, so the beat of executor "
+            "%r stays and the next process waits the take-over limit",
+            run_id,
+            executor_id,
+        )
+    return running
 
 
 def _discard_the_beat(runtime: DurableRuntime, executor_id: str) -> None:

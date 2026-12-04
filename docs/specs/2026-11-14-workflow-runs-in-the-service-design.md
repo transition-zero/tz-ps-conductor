@@ -490,21 +490,30 @@ This refines decision 29 of #956.
 
 - **Option A: as decided.** After any restart, a run waits until the old beat is older than
   `takeover_seconds`, 300 seconds by default. A test sets a short time.
-- **Option B: a clean stop removes its beat.** `stop_durable_runtime` removes the beat of its
-  executor after DBOS stops, through a new `ExecutorHeartbeatStore.discard_beat`. The next
-  process takes the runs in its first cycle, which runs at once
+- **Option B: a clean stop stops its runs, then removes its beat.** `stop_durable_runtime`
+  asks the engine to stop each run of this process (`WorkflowRuns.stop_runs`). The engine
+  cancels the wait of each step that runs on its loop, such as a solve, and records no end and
+  no step outcome, so another process continues the run from the records it has. The stop then
+  removes the beat of its executor, through a new `ExecutorHeartbeatStore.discard_beat`, and
+  the next process takes the runs in its first cycle, which runs at once
   (`backend/libs/tz_ps_durable_runner/src/tz_ps_durable_runner/takeover.py:157-163`). A
   container stop sends SIGTERM to the server (`deploy/entrypoint.sh:23-27`), and the lifespan
   stops the runner. A crash still waits `takeover_seconds`.
+
+  Nothing can end a step that runs in a thread: `DBOS.destroy()` leaves it, and a cancel of
+  its wait would leave it running. The stop waits a short time for such a step, and keeps its
+  beat when the step outlives that wait, so the next process waits `takeover_seconds` for that
+  run, as it does after a crash.
 - **Option C: the holder of the root lock takes every run at start.** A notebook on the same
   root takes no root lock, so the server would take a run that a live notebook runs, and two
   processes would run its steps.
 - **Option D: a fixed executor id for each server, from the config.** Two processes with one
   id, by mistake, run one run two times.
 
-**Decided:** B, by Claude. A deploy continues each run at once, and the rule stays safe for
-two servers. `discard_beat` is named by the verb table's `discard_` row: absence is not a
-fault, so a second stop is not an error.
+**Decided:** B, by Claude, and the stop of each run by the owner (2026-12-04). The beat alone
+was not safe: the step of a run went on here while the next process replayed it. A deploy
+continues each run at once, and no run has two processes. `discard_beat` is named by the verb
+table's `discard_` row: absence is not a fault, so a second stop is not an error.
 
 ### 6. What a cancel stops — **Decided**
 
