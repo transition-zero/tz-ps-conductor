@@ -184,7 +184,7 @@ class _WatchingDocument(Mapping[str, Any]):
         return len(self._document)
 
 
-def test_the_model_before_it_is_released_before_the_next_parse_starts() -> None:
+def test_the_previous_model_is_released_before_the_next_parse_starts() -> None:
     """One network's two models never live at once, so the entry goes before the parse of
     the version that replaces it, and no local holds it either."""
     # Arrange

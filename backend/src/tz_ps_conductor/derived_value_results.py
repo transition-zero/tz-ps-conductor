@@ -65,6 +65,7 @@ from tz_ps_models.expressions import (
 from tz_ps_models.framework import get_framework_or_fallback
 
 from tz_ps_conductor.errors import RunValuesNotHeldError
+from tz_ps_conductor.grouped_values import validate_read_size
 from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
 if TYPE_CHECKING:
@@ -389,9 +390,12 @@ def read_derived_value_cells(
     """``expression`` worked out where the version keeps its values, as one value for each
     component and each timestep.
 
-    Raises ConstraintCheckError for a formula no plan compiles, so a caller reads it as it
-    reads the language's own refusal.
+    Raises ConstraintCheckError for a formula the check refuses and for one no plan
+    compiles, so a caller reads both as it reads the language's own refusal.
     """
+    # The compiler asserts what this check refuses, such as an attribute the type does not
+    # declare, so the check must run first.
+    build_derived_shape(expression, values, values.framework)
     plan = build_aggregate_plan(expression, values)
     if isinstance(plan, UnsupportedPart):
         raise ConstraintCheckError(plan.reason, plan.position, plan.end)
@@ -404,6 +408,7 @@ def _build_cells_plan(plan: AggregatePlan) -> AggregatePlan:
     """One group for each component, so the figure a group answers is that component's own
     cell. A formula whose every reference names one component answers one group."""
     count = len(plan.components) if plan.has_components else 1
+    validate_read_size(count, plan.timestep_count if plan.has_time else 1)
     return build_grouped_plan(plan, "sum", tuple(range(len(plan.components))), count)
 
 

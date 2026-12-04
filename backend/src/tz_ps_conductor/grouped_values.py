@@ -31,14 +31,9 @@ MAX_ANSWER_NUMBERS = 3_500_000
 
 MAX_READ_NUMBERS = 25_000_000
 """The numbers one read may hold, which is its groups times the whole horizon, because the
-window narrows the answer and not the statement.
-
-The process holds about 317 bytes for each of them at its peak: 164 for the row the read
-fetches, 128 for the cell it becomes, and 25 for its place in the four arrays, which are
-built before the read and still empty while the rows arrive. So this figure stands for
-about 7.9 GB, which is far more than a read should take. A columnar read of the answer
-would cost the 25 bytes alone, which is what the engine this part deletes cost. The engine
-parity design sizes that change."""
+window narrows the answer and not the statement. The process holds about 317 bytes for each
+one, so this figure stands for about 7.9 GB, and it bounds one request and not the requests
+at once. The engine parity design records both."""
 
 _MAX_KEYS = 3
 
@@ -116,8 +111,8 @@ def validate_value_query(query: ValueQuery) -> None:
 
 
 def validate_answer_size(group_count: int, timestep_count: int) -> None:
-    """Refuses an answer of more numbers than a caller may hold. A group for each
-    component, or two keys of many values each, is the shape that reaches this."""
+    """``timestep_count`` is the columns the answer holds, which the time window and the
+    reduction over time have both narrowed, and 1 where the answer holds no time axis."""
     numbers = max(group_count, 1) * timestep_count
     if numbers > MAX_ANSWER_NUMBERS:
         raise QueryTooLargeError(
@@ -178,7 +173,6 @@ def build_grouped_values(
         group_keys.append(group_key)
     kept = (codes >= 0).all(axis=1)
     combinations, inverse = np.unique(codes[kept], axis=0, return_inverse=True)
-    validate_answer_size(len(combinations), values.shape[1])
     combined, held, negative = _build_over_time(
         *_build_combined(
             values[kept],
@@ -190,6 +184,9 @@ def build_grouped_values(
         cells,
         time,
     )
+    # After the reduction over time: with no time key the answer holds one number for each
+    # group, whatever the horizon the read covered.
+    validate_answer_size(combined.shape[0], combined.shape[1])
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
 
