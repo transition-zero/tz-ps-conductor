@@ -178,9 +178,16 @@ export function CardFrame({
 			className="group/frame relative min-w-0"
 			style={{ gridColumn: `span ${drawn}`, gridRow: `span ${spanned}` }}
 		>
-			{/* The card follows the pointer above its place, so the others move only on release. */}
+			{/* The card follows the pointer above its place, so the others move only on release.
+			A card as tall as its content keeps that height, under the whole rows it spans. */}
 			<div
-				className={resize ? "absolute z-20" : "relative size-full"}
+				className={
+					resize
+						? "absolute z-20"
+						: fitHeight
+							? "relative"
+							: "relative size-full"
+				}
 				style={
 					resize && {
 						...anchor,
