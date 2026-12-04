@@ -210,3 +210,23 @@ def test_a_key_two_spellings_both_hold_as_one_value_is_kept(solved: SeriesIndex)
 
     # Assert
     assert found == {("generators", "mu_lower", "gen_0")}
+
+
+def test_a_single_value_output_is_answered_where_the_network_has_no_timesteps() -> None:
+    """A scalar output holds one value whatever the time axis holds, so a network that was
+    solved before its timesteps were set still answers one."""
+    # Arrange
+    warehouse = get_warehouse()
+    warehouse.projects.create(ProjectModel(name=_PROJECT))
+    network = _build_network()
+    network.timesteps = ()
+    warehouse.networks.add(network, "create network")
+    write_solved_version(_KEY, _GENERATORS, (), _VALUE, scalar_attributes=_SCALARS)
+
+    # Act
+    found = _read(Project.get(_PROJECT).get_output_series_index(_NETWORK))
+
+    # Assert
+    assert found == {
+        "generators": {attribute: dict.fromkeys(_GENERATORS, _VALUE) for attribute in _SCALARS}
+    }

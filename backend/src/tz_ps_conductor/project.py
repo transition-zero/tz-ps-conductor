@@ -1420,7 +1420,9 @@ class Project:
             attributes=sorted({attribute for _, attribute, _ in wanted}),
             component_names=sorted({component for _, _, component in wanted}),
             offset=0,
-            limit=1,
+            # A window indexes the axis, so a one-row limit on an empty axis keeps no row,
+            # where a scalar output holds its one value whatever the axis holds.
+            limit=1 if index.record.timesteps else None,
             staging_id=None,
             are_outputs=True,
         )
