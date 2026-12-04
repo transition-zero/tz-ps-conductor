@@ -42,6 +42,11 @@ const on = (
 	values: (string | null)[],
 ): TableRowCondition => ({ column: column.id, operator, values });
 
+const fromGrid = (condition: TableRowCondition): TableRowCondition => ({
+	...condition,
+	grid: true,
+});
+
 test.each([
 	["equals", { key: "carrier", operator: "in", values: ["wind"] }, "wind"],
 	[
@@ -97,7 +102,9 @@ test.each([
 		const card = withGridFilters(TABLE, grid);
 
 		// Assert
-		expect(card.row_filter).toEqual([on(P_NOM, operator, ["1500.5"])]);
+		expect(card.row_filter).toEqual([
+			fromGrid(on(P_NOM, operator, ["1500.5"])),
+		]);
 		expect(card.filter).toBeNull();
 		expect(tableGridFilters(card)).toEqual(grid);
 	},
@@ -120,9 +127,9 @@ test("a value column's range is two conditions, both ends kept, and blank is in 
 
 	// Assert
 	expect(card.row_filter).toEqual([
-		on(P_NOM, ">=", ["5"]),
-		on(P_NOM, "<=", ["9"]),
-		on(COST, "in", [null]),
+		fromGrid(on(P_NOM, ">=", ["5"])),
+		fromGrid(on(P_NOM, "<=", ["9"])),
+		fromGrid(on(COST, "in", [null])),
 	]);
 	expect(tableGridFilters(card)).toEqual(grid);
 });
@@ -139,7 +146,7 @@ test("conditions one grid filter cannot show stay in the Filters tab, kept throu
 				{ key: "bus", operator: "in", values: ["north"] },
 			],
 		},
-		row_filter: [on(COST, "in", ["1", "4"])],
+		row_filter: [on(COST, ">", ["1"]), on(COST, "!=", ["4"])],
 	};
 
 	// Act
@@ -151,8 +158,9 @@ test("conditions one grid filter cannot show stay in the Filters tab, kept throu
 	expect(tableGridFilters(held)).toEqual({});
 	expect(card.filter).toEqual(held.filter);
 	expect(card.row_filter).toEqual([
-		on(P_NOM, "<", ["30"]),
-		on(COST, "in", ["1", "4"]),
+		fromGrid(on(P_NOM, "<", ["30"])),
+		on(COST, ">", ["1"]),
+		on(COST, "!=", ["4"]),
 	]);
 });
 
@@ -266,17 +274,56 @@ test("a value column's filter set beside conditions the grid cannot show stays i
 	// Assert
 	expect(added.row_filter).toEqual([
 		on(COST, "in", ["1", "4"]),
-		on(COST, ">", ["5"]),
+		fromGrid(on(COST, ">", ["5"])),
 	]);
 	expect(tableGridFilters(added)).toEqual(set);
 	expect(changed.row_filter).toEqual([
 		on(COST, "in", ["1", "4"]),
-		on(COST, ">=", ["2"]),
-		on(COST, "<=", ["9"]),
+		fromGrid(on(COST, ">=", ["2"])),
+		fromGrid(on(COST, "<=", ["9"])),
 	]);
 	expect(tableGridFilters(changed)).toEqual(edited);
 	expect(cleared.row_filter).toEqual(held.row_filter);
 	expect(tableGridFilters(cleared)).toEqual({});
+});
+
+test("a hidden condition before a grid filter on the same column survives an edit to the grid filter", () => {
+	// Arrange
+	const hidden = on(COST, ">=", ["5"]);
+	const held: TableCard = { ...TABLE, row_filter: [hidden] };
+	const set = {
+		[COST.id]: { filterType: "number", type: "equals", filter: 7 },
+	};
+	const edited = {
+		[COST.id]: { filterType: "number", type: "equals", filter: 5 },
+	};
+
+	// Act
+	const added = withGridFilters(held, set);
+	const changed = withGridFilters(added, edited);
+
+	// Assert
+	expect(tableGridFilters(added)).toEqual(set);
+	expect(changed.row_filter).toEqual([hidden, fromGrid(on(COST, "=", ["5"]))]);
+	expect(tableGridFilters(changed)).toEqual(edited);
+});
+
+test("a condition from the Filters tab never shows in the grid, even one a grid filter could show", () => {
+	// Arrange
+	const held: TableCard = {
+		...TABLE,
+		row_filter: [
+			on(P_NOM, "=", ["7"]),
+			on(COST, ">=", ["2"]),
+			on(COST, "<=", ["9"]),
+		],
+	};
+
+	// Act
+	const filters = tableGridFilters(held);
+
+	// Assert
+	expect(filters).toEqual({});
 });
 
 test("clearing the grid's filters drops the conditions it showed and keeps the others", () => {
@@ -291,7 +338,7 @@ test("clearing the grid's filters drops the conditions it showed and keeps the o
 				{ key: "bus", operator: "in", values: ["north"] },
 			],
 		},
-		row_filter: [on(P_NOM, ">", ["1"])],
+		row_filter: [fromGrid(on(P_NOM, ">", ["1"])), on(P_NOM, "<", ["9"])],
 	};
 
 	// Act
@@ -301,7 +348,7 @@ test("clearing the grid's filters drops the conditions it showed and keeps the o
 	expect(card.filter?.conditions).toEqual([
 		{ key: "bus", operator: "in", values: ["north"] },
 	]);
-	expect(card.row_filter).toEqual([]);
+	expect(card.row_filter).toEqual([on(P_NOM, "<", ["9"])]);
 });
 
 test.each([

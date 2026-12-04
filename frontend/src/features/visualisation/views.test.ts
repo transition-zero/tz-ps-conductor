@@ -1,6 +1,7 @@
 import type { Panel } from "@tz-ps-conductor/sdk/generated/model";
 import { expect, test } from "vitest";
-import type { Card } from "@/features/visualisation/model";
+import { tableGridFilters } from "@/features/visualisation/cards";
+import type { Card, TableCard } from "@/features/visualisation/model";
 import {
 	defaultCards,
 	presetContent,
@@ -68,7 +69,10 @@ const CARDS: Card[] = [
 		sort: { column: 1, descending: true },
 		total: true,
 		filter: null,
-		row_filter: [{ column: "a", operator: ">", values: ["10"] }],
+		row_filter: [
+			{ column: "a", operator: ">", values: ["10"] },
+			{ column: "b", operator: "<", values: ["5"], grid: true },
+		],
 	},
 	{
 		kind: "table",
@@ -189,6 +193,24 @@ test("a table of several formulas sends them as expressions, and a run fact no q
 			fact: "objective",
 		},
 	});
+});
+
+test("a table's column conditions saved without a grid mark read back as the Filters tab's", () => {
+	// Arrange
+	const panel = writePanel(CARDS[2] as Card);
+	const display = {
+		...panel.display,
+		row_filter: [{ column: "b", operator: "<", values: ["5"] }],
+	};
+
+	// Act
+	const read = readPanel({ ...panel, display }) as TableCard;
+
+	// Assert
+	expect(read.row_filter).toEqual([
+		{ column: "b", operator: "<", values: ["5"] },
+	]);
+	expect(tableGridFilters(read)).toEqual({});
 });
 
 const unreadable: [string, Panel][] = [

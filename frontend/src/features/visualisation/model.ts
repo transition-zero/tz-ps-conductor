@@ -52,6 +52,8 @@ export interface TableRowCondition {
 	column: string;
 	operator: "in" | "not in" | ">" | ">=" | "<" | "<=" | "=" | "!=";
 	values: (string | null)[];
+	/** Set by the table's grid, which shows and replaces only these. */
+	grid?: true;
 }
 
 export interface TableCard extends Placed {

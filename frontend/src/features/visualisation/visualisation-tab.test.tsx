@@ -5470,7 +5470,7 @@ test("a filter on the rows column is saved as a condition on the rows' key, whic
 	).toHaveTextContent(/carrier/);
 });
 
-test("a column filter added in the Filters tab narrows the rows and shows in that column's grid filter", async () => {
+test("a column filter added in the Filters tab narrows the rows and stays out of that column's grid filter", async () => {
 	// Arrange
 	respond = tableAnswer;
 	serve([TABLE]);
@@ -5497,17 +5497,13 @@ test("a column filter added in the Filters tab narrows the rows and shows in tha
 	await waitFor(() =>
 		expect(rowLabels(grid)).toEqual(["solar", "gas", "Total"]),
 	);
-	await waitFor(() =>
-		expect(
-			grid.querySelector('.ag-header-cell[col-id="attribute:Generator.p_nom"]'),
-		).toHaveClass("ag-header-cell-filtered"),
-	);
+	expect(
+		grid.querySelector('.ag-header-cell[col-id="attribute:Generator.p_nom"]'),
+	).not.toHaveClass("ag-header-cell-filtered");
 	await pastSavePause();
-	expect(savedCard("table")).toMatchObject({
-		row_filter: [
-			{ column: "attribute:Generator.p_nom", operator: ">", values: ["15"] },
-		],
-	});
+	expect((savedCard("table") as TableCard).row_filter).toEqual([
+		{ column: "attribute:Generator.p_nom", operator: ">", values: ["15"] },
+	]);
 });
 
 test("a grid filter on a column whose own conditions it cannot show joins them", async () => {
@@ -5515,7 +5511,8 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	respond = tableAnswer;
 	const cost = "attribute:Generator.marginal_cost";
 	const hidden: TableRowCondition[] = [
-		{ column: cost, operator: "in", values: ["1", "4"] },
+		{ column: cost, operator: ">", values: ["1"] },
+		{ column: cost, operator: "!=", values: ["4"] },
 	];
 	serve([{ ...TABLE, row_filter: hidden }]);
 	await renderWithRouter({ initialLocation: PAGE });
@@ -5527,14 +5524,17 @@ test("a grid filter on a column whose own conditions it cannot show joins them",
 	// Assert
 	await pastSavePause();
 	expect(savedCard("table")).toMatchObject({
-		row_filter: [...hidden, { column: cost, operator: "=", values: ["3"] }],
+		row_filter: [
+			...hidden,
+			{ column: cost, operator: "=", values: ["3"], grid: true },
+		],
 	});
 	const panel = await tableEditor();
 	await userEvent.click(within(panel).getByRole("tab", { name: "Filters" }));
 	const values = await within(panel).findByRole("region", {
 		name: "Column values",
 	});
-	expect(within(values).getAllByRole("group")).toHaveLength(2);
+	expect(within(values).getAllByRole("group")).toHaveLength(3);
 });
 
 test("a grid filter on the rows whose saved conditions it cannot show joins them", async () => {

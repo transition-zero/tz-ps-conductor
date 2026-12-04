@@ -516,8 +516,10 @@ function rowsFilter(
 	return undefined;
 }
 
-const onColumn = (card: TableCard, column: string) =>
-	(card.row_filter ?? []).filter((condition) => condition.column === column);
+const onColumn = (card: TableCard, column: string, grid: boolean) =>
+	(card.row_filter ?? []).filter(
+		(condition) => condition.column === column && !!condition.grid === grid,
+	);
 
 // The grid's rows filter narrows, so it joins a filter that matches any only alone.
 const narrows = (card: TableCard, kept: readonly FilterCondition[]) =>
@@ -539,24 +541,9 @@ function splitRows(card: TableCard): {
 	return shown && narrows(card, kept) ? { shown, kept } : { kept: [...all] };
 }
 
-/** A column's last one or two conditions, where one grid filter shows them, and the rest. */
-function splitColumn(conditions: readonly TableRowCondition[]): {
-	shown?: DataGridColumnFilter;
-	kept: TableRowCondition[];
-} {
-	for (const count of [2, 1]) {
-		const shown =
-			conditions.length >= count
-				? numberFilter(conditions.slice(-count))
-				: undefined;
-		if (shown) return { shown, kept: conditions.slice(0, -count) };
-	}
-	return { kept: [...conditions] };
-}
-
 /**
  * A table's filters as its grid shows them: a condition on the rows' key in its rows
- * column, and each value column's conditions in its own. What one filter cannot show is
+ * column, and each value column's conditions the grid wrote in its own. The rest is
  * left to the Filters tab.
  */
 export function tableGridFilters(card: TableCard): DataGridFilters {
@@ -564,7 +551,7 @@ export function tableGridFilters(card: TableCard): DataGridFilters {
 	const { shown } = splitRows(card);
 	if (shown) filters[ROWS_COLUMN] = shown;
 	for (const { id } of card.columns) {
-		const filter = splitColumn(onColumn(card, id)).shown;
+		const filter = numberFilter(onColumn(card, id, true));
 		if (filter) filters[id] = filter;
 	}
 	return filters;
@@ -610,8 +597,8 @@ function columnConditions(
 /**
  * The table with its grid's filters written to it: the rows column's to `filter`, as a
  * condition on the rows' key the server narrows by, and each value column's to
- * `row_filter`. Conditions the grid does not show stay as they were, and the grid's
- * join them last; a rows filter that would widen a filter matching any is not written.
+ * `row_filter`, marked as the grid's. Conditions the grid did not write stay as they were;
+ * a rows filter that would widen a filter matching any is not written.
  */
 export function withGridFilters(
 	card: TableCard,
@@ -633,9 +620,14 @@ export function withGridFilters(
 						conditions,
 					},
 		row_filter: card.columns.flatMap(({ id }) => {
-			const { kept } = splitColumn(onColumn(card, id));
 			const filter = filters[id];
-			return filter ? [...kept, ...columnConditions(id, filter)] : kept;
+			return [
+				...onColumn(card, id, false),
+				...(filter ? columnConditions(id, filter) : []).map((condition) => ({
+					...condition,
+					grid: true as const,
+				})),
+			];
 		}),
 	};
 }
