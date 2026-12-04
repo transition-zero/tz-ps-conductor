@@ -54,6 +54,7 @@ class GitWriter:
         self._lock = threading.Lock()
         self._process: subprocess.Popen[bytes] | None = None
         self._errors: IO[bytes] | None = None
+        self._errors_start = 0
         self._finalizer: weakref.finalize[..., GitWriter] | None = None
 
     def write_blob(self, content: bytes) -> str:
@@ -95,6 +96,8 @@ class GitWriter:
         self._packed_refs_seen = before
         try:
             process = self._process or self._start()
+            assert self._errors is not None
+            self._errors_start = os.fstat(self._errors.fileno()).st_size
             _read_reply(process, b"start\n", b"start: ok\n")
             updates = "".join(f"{command}\n" for command in commands).encode()
             _read_reply(process, updates + b"prepare\n", b"prepare: ok\n")
@@ -104,11 +107,11 @@ class GitWriter:
                 return False
             _read_reply(process, b"commit\n", b"commit: ok\n")
         except BaseException as failure:
-            message = self._discard_process()
+            returncode, message = self._discard_process()
             if isinstance(failure, (OSError, ValueError)):
                 raise_logged(
                     logger,
-                    GitCommandError([*_COMMAND, *commands], 1, message or str(failure)),
+                    GitCommandError([*_COMMAND, *commands], returncode, message or str(failure)),
                     failure,
                 )
             raise
@@ -143,15 +146,16 @@ class GitWriter:
         self._finalizer = weakref.finalize(self, _stop_git_process, process, errors)
         return process
 
-    def _discard_process(self) -> str:
+    def _discard_process(self) -> tuple[int, str]:
+        """Git's exit code, and what it wrote to stderr in the last transaction."""
         process, self._process = self._process, None
         errors, self._errors = self._errors, None
         if self._finalizer is not None:
             self._finalizer.detach()
             self._finalizer = None
         if process is None or errors is None:
-            return ""
-        return _stop_git_process(process, errors)
+            return 1, ""
+        return _stop_git_process(process, errors, self._errors_start)
 
 
 def _read_reply(process: subprocess.Popen[bytes], request: bytes, reply: bytes) -> None:
@@ -166,24 +170,26 @@ def _read_reply(process: subprocess.Popen[bytes], request: bytes, reply: bytes) 
         raise BrokenPipeError(f"git update-ref answered {answer!r} where it owed {reply!r}")
 
 
-def _stop_git_process(process: subprocess.Popen[bytes], errors: IO[bytes]) -> str:
+def _stop_git_process(
+    process: subprocess.Popen[bytes], errors: IO[bytes], errors_start: int = 0
+) -> tuple[int, str]:
     # Git aborts an open transaction and removes its lock files when its input ends. A
     # killed git leaves them, and they refuse every later update of those refs.
     if process.stdin is not None:
         with contextlib.suppress(OSError):
             process.stdin.close()
     try:
-        process.wait(_EXIT_SECONDS)
+        returncode = process.wait(_EXIT_SECONDS)
     except subprocess.TimeoutExpired:
         with contextlib.suppress(OSError):
             process.kill()
-        process.wait()
+        returncode = process.wait()
     message = ""
     with contextlib.suppress(OSError):
-        errors.seek(0)
+        errors.seek(errors_start)
         message = errors.read().decode("utf-8", errors="replace").strip()
     for stream in (process.stdout, errors):
         if stream is not None:
             with contextlib.suppress(OSError):
                 stream.close()
-    return message
+    return returncode, message

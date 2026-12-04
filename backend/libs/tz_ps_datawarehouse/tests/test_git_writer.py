@@ -35,6 +35,20 @@ for line in sys.stdin.buffer:
         sys.stdout.buffer.write(line.rstrip(b"\n") + b": ok\n")
         sys.stdout.buffer.flush()
 """
+_WARNS_THEN_FAILS_THE_SECOND_COMMIT = r"""
+import sys
+commits = 0
+for line in sys.stdin.buffer:
+    if line == b"commit\n":
+        commits += 1
+        sys.stderr.write("warning: the first\n" if commits == 1 else "fatal: the second\n")
+        sys.stderr.flush()
+        if commits == 2:
+            sys.exit(3)
+    if line in (b"start\n", b"prepare\n", b"commit\n"):
+        sys.stdout.buffer.write(line.rstrip(b"\n") + b": ok\n")
+        sys.stdout.buffer.flush()
+"""
 
 
 @pytest.fixture()
@@ -244,6 +258,26 @@ def test_a_process_that_ends_before_its_commit_reply_raises(repo: Path) -> None:
             writer.run_ref_transaction([f"delete {_FIRST}"])
     finally:
         writer.stop()
+
+
+def test_a_failure_carries_git_s_exit_code_and_only_its_own_transaction_s_stderr(
+    repo: Path,
+) -> None:
+    # Arrange
+    writer = GitWriter(
+        repo, lambda _: [sys.executable, "-c", _WARNS_THEN_FAILS_THE_SECOND_COMMIT], ()
+    )
+    try:
+        writer.run_ref_transaction([f"delete {_FIRST}"])
+
+        # Act
+        with pytest.raises(GitCommandError) as raised:
+            writer.run_ref_transaction([f"delete {_SECOND}"])
+    finally:
+        writer.stop()
+
+    # Assert
+    assert (raised.value.returncode, raised.value.stderr) == (3, "fatal: the second")
 
 
 def test_stop_ends_its_process(repo: Path, writer: GitWriter) -> None:
