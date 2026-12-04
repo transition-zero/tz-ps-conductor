@@ -190,7 +190,7 @@ test("nothing escapes a warning that fails, as on a closed stderr, or a value th
 	expect(formatting).not.toThrow();
 });
 
-test("the updater's info and debug reach the console only, and its warnings and errors the file too", () => {
+test("the updater's info, debug and errors reach the console only, and its warnings the file too", () => {
 	// Arrange
 	const { printed, print } = printer();
 	const logger = updaterLogger(new LogFile(() => file), print);
@@ -203,7 +203,9 @@ test("the updater's info and debug reach the console only, and its warnings and 
 	logger.info("Checking for update");
 	logger.debug?.("Proxy server for native Squirrel.Mac is created");
 	logger.warn(refusal);
-	logger.error("Error: Code signature did not pass");
+	logger.error(
+		`Error: No published versions on GitHub\nXML:\n${"<feed/>".repeat(100)}`,
+	);
 
 	// Assert
 	expect(printed.map(([level]) => level)).toEqual([
@@ -216,9 +218,10 @@ test("the updater's info and debug reach the console only, and its warnings and 
 	expect(written).not.toContain("Checking for update");
 	expect(written).not.toContain("Proxy server");
 	expect(written).toMatch(
-		/ WARN Error: Code signature did not pass[\s\S]*domain: 'SQRLCodeSignatureErrorDomain'/,
+		/ WARN Error: Code signature did not pass\\n.*domain: 'SQRLCodeSignatureErrorDomain'/,
 	);
-	expect(written).toContain(" ERROR Error: Code signature did not pass");
+	expect(written).not.toContain("ERROR");
+	expect(written).not.toContain("<feed/>");
 });
 
 test("the updater's proxy path never reaches the file", () => {
@@ -230,13 +233,40 @@ test("the updater's proxy path never reaches the file", () => {
 	// Act
 	logger.info(`${proxyPath} requested by Squirrel.Mac, pipe /cache/update.zip`);
 	logger.warn(`${proxyPath}x requested, but not supported`);
-	logger.error(new Error(`Cannot download http://127.0.0.1:5123${proxyPath}`));
+	logger.warn(new Error(`Cannot download http://127.0.0.1:5123${proxyPath}`));
 
 	// Assert
 	const written = readFileSync(file, "utf8");
 	expect(written).not.toContain("0123456789abcdef");
 	expect(written).toContain("requested, but not supported");
 	expect(written).toContain("Cannot download http://127.0.0.1:5123/");
+});
+
+test("a URL's query, which can hold a signed download's credentials, never reaches the file", () => {
+	// Arrange
+	const log = new LogFile(() => file);
+	const asset =
+		"https://release-assets.githubusercontent.com/github-production-release-asset/123/asset";
+
+	// Act
+	log.append("INFO", `The update failed: ${asset}?sig=SECRET&jwt=SECRET 503`);
+
+	// Assert
+	const written = readFileSync(file, "utf8");
+	expect(written).not.toContain("SECRET");
+	expect(lines()).toEqual([`INFO The update failed: ${asset}?… 503`]);
+});
+
+test("an entry that spans lines is written as one stamped line", () => {
+	// Arrange
+	const log = new LogFile(() => file);
+
+	// Act
+	log.append("ERROR", "first\nsecond\r\nthird");
+	log.append("INFO", "next");
+
+	// Assert
+	expect(lines()).toEqual(["ERROR first\\nsecond\\r\\nthird", "INFO next"]);
 });
 
 test("a backend start failure is written as its kind and exit, never its detail", () => {

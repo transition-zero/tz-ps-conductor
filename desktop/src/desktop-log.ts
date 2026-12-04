@@ -14,6 +14,8 @@ const MAX_BYTES = 1024 * 1024;
 const MAX_LINE_BYTES = 64 * 1024;
 // MacUpdater serves the update to Squirrel.Mac at a random path of 128 hex digits.
 const PROXY_PATH = /\/[0-9a-f]{32,}\.zip/gi;
+// A signed download's query holds its credentials (`sig`, `jwt`).
+const URL_QUERY = /(\b[a-z][a-z0-9+.-]*:\/\/[^\s?#'"]*)\?[^\s#'"]*/gi;
 const NEWLINE = Buffer.from("\n");
 
 export type Level = "INFO" | "WARN" | "ERROR";
@@ -61,9 +63,12 @@ export class LogFile {
 		let file = "";
 		try {
 			file = this.#file();
-			const entry = entryOf(
-				`${localTime(this.#now())} ${level} ${format(...args).replace(PROXY_PATH, "/<redacted>.zip")}`,
-			);
+			const message = format(...args)
+				.replaceAll("\r", "\\r")
+				.replaceAll("\n", "\\n")
+				.replace(PROXY_PATH, "/<redacted>.zip")
+				.replace(URL_QUERY, "$1?…");
+			const entry = entryOf(`${localTime(this.#now())} ${level} ${message}`);
 			mkdirSync(path.dirname(file), { recursive: true });
 			const size = statSync(file, { throwIfNoEntry: false })?.size ?? 0;
 			if (size > 0 && size + entry.length > this.#maxBytes) {
@@ -93,8 +98,9 @@ export class LogFile {
 	}
 }
 
-/** Its info and debug, which carry the proxy's path and every download step, reach the
- * console only. */
+/** Its info and debug carry the proxy's path and every download step, and its errors
+ * repeat the controller's own line padded with the whole releases feed, so only its
+ * warnings, which carry Squirrel.Mac's reason, reach the file. */
 export function updaterLogger(
 	file: LogFile,
 	print: Required<UpdaterLogger> = console,
@@ -106,10 +112,7 @@ export function updaterLogger(
 			print.warn(message);
 			file.append("WARN", message);
 		},
-		error: (message) => {
-			print.error(message);
-			file.append("ERROR", message);
-		},
+		error: (message) => print.error(message),
 	};
 }
 
