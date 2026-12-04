@@ -4,6 +4,7 @@ import contextlib
 import hashlib
 import os
 import secrets
+import stat
 import time
 import zlib
 from collections.abc import Mapping, Sequence
@@ -35,7 +36,9 @@ def write_loose_object(git_dir: Path, kind: str, content: bytes) -> str:
         _write_into_place(scratch, target)
     finally:
         with contextlib.suppress(FileNotFoundError):
-            os.chmod(scratch, 0o644)
+            if os.name == "nt":
+                # Windows will not delete a read-only file; elsewhere the mode stays private.
+                os.chmod(scratch, stat.S_IWRITE)
             os.unlink(scratch)
     return object_id
 

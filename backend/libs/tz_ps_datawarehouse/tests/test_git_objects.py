@@ -214,6 +214,37 @@ def test_an_object_is_written_read_only_through_the_umask(repo: Path) -> None:
     assert held.stat().st_mode & 0o777 == 0o400
 
 
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no umask over file modes")
+def test_a_scratch_file_left_by_a_failed_write_is_removed_without_widening_its_mode(
+    repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    modes: list[int] = []
+    real_unlink = os.unlink
+
+    def fail_the_rename(scratch: str, target: Path) -> None:
+        raise OSError("the rename failed")
+
+    def noting_unlink(path: str) -> None:
+        modes.append(os.stat(path).st_mode & 0o777)
+        real_unlink(path)
+
+    monkeypatch.setattr(_git_objects, "_write_into_place", fail_the_rename)
+    monkeypatch.setattr(os, "unlink", noting_unlink)
+    previous = os.umask(0o077)
+
+    # Act
+    try:
+        with pytest.raises(OSError, match="the rename failed"):
+            write_loose_object(_git_dir(repo), "blob", _DOCUMENT)
+    finally:
+        os.umask(previous)
+
+    # Assert
+    assert modes == [0o400]
+    assert not list((_git_dir(repo) / "objects").glob("tmp_obj_*"))
+
+
 def test_an_object_another_writer_stores_first_is_freshened_and_leaves_no_scratch_file(
     repo: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
