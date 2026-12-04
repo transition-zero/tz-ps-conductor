@@ -3145,6 +3145,40 @@ test("a card is moved by keyboard from its drag handle, and each step is announc
 	);
 });
 
+test("a dragged card lifts as a frozen copy of the whole card, without asking for its values again", async () => {
+	// Arrange
+	serve(INPUT_CARDS);
+	stubDrag();
+	const intersect = stubIntersection();
+	await renderWithRouter({ initialLocation: PAGE });
+	const chart = await card("Installed capacity by carrier");
+	await intersect();
+	await waitFor(() =>
+		expect(chart.querySelector('[data-slot="chart-panel"]')).not.toBeNull(),
+	);
+	// One request for each of its five charts.
+	await waitFor(() => expect(bodies).toHaveLength(5));
+
+	// Act
+	await pickUp("Installed capacity by carrier");
+	await announced(
+		"Picked up Installed capacity by carrier, at position 1 of 5.",
+	);
+
+	// Assert
+	const lifted = document.querySelector<HTMLElement>("[data-card-lift]");
+	expect(lifted).not.toBeNull();
+	expect(lifted).toHaveAttribute("inert");
+	expect(lifted).toHaveClass("pointer-events-none");
+	expect(lifted).toHaveStyle({ width: "600px", height: "380px" });
+	expect(lifted?.textContent).toContain("Installed capacity by carrier");
+	expect(lifted?.querySelector('[data-slot="chart-panel"]')).not.toBeNull();
+	expect(lifted?.querySelector("[data-resize]")).toBeNull();
+	expect(lifted?.querySelector(".invisible")).toBeNull();
+	expect(bodies).toHaveLength(5);
+	await userEvent.keyboard("{Escape}");
+});
+
 test("Escape puts a dragged card back, and says where", async () => {
 	// Arrange
 	serve(INPUT_CARDS);
