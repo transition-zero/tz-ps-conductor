@@ -1,6 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { Network, RunFact } from "@tz-ps-conductor/sdk/generated/model";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useGroupLabels } from "@/features/components/use-group-labels";
 import { typeLabel, typePlural } from "@/features/networks/utils";
 import {
@@ -73,6 +73,15 @@ export function MetricSettings({
 	const id = useId();
 	const groupLabels = useGroupLabels();
 	const [writing, setWriting] = useState(false);
+	const wrote = useRef(false);
+	// Closing the formula unmounts what held the focus, so it returns to Value.
+	useEffect(() => {
+		if (writing) wrote.current = true;
+		else if (wrote.current) {
+			wrote.current = false;
+			document.getElementById(`${id}-value`)?.focus();
+		}
+	}, [writing, id]);
 	// The label follows the source until one is typed.
 	const [typed, setTyped] = useState(
 		() => card.label !== "" && card.label !== label,
@@ -118,10 +127,13 @@ export function MetricSettings({
 						: (expression, name) => {
 								setWriting(false);
 								const [only, ...more] = typesRead(expression);
+								const moved =
+									only !== undefined &&
+									more.length === 0 &&
+									only !== formula.component_type;
 								setFormula({
 									value: writtenFormula(expression, name),
-									...(only !== undefined &&
-										more.length === 0 && { component_type: only }),
+									...(moved && { component_type: only, filter: null }),
 								});
 							}
 				}

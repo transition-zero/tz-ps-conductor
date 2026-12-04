@@ -17,7 +17,7 @@ export function TextCard({
 		>
 			<h2 className="truncate pe-14 font-semibold text-lg">{card.heading}</h2>
 			{card.note && (
-				<p className="whitespace-pre-wrap text-foreground-secondary text-sm">
+				<p className="wrap-anywhere whitespace-pre-wrap text-foreground-secondary text-sm">
 					{card.note}
 				</p>
 			)}

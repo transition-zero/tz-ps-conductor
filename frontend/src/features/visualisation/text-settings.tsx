@@ -56,16 +56,18 @@ export function TextSettings({
 						/>
 					</div>
 					<div className="flex flex-col gap-1.5">
-						<Label htmlFor={`${id}-note`} className={label}>
-							<Text />
-							{t`Note`}
+						<div className="flex items-center">
+							<Label htmlFor={`${id}-note`} className={label}>
+								<Text />
+								{t`Note`}
+							</Label>
 							<span
 								id={`${id}-count`}
-								className="ms-auto font-normal text-muted-foreground text-xs tabular-nums"
+								className="ms-auto text-muted-foreground text-xs tabular-nums"
 							>
 								{t`${used} of ${most}`}
 							</span>
-						</Label>
+						</div>
 						<Textarea
 							id={`${id}-note`}
 							rows={4}

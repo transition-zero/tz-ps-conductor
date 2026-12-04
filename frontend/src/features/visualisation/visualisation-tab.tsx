@@ -129,6 +129,7 @@ import {
 	LayoutDashboardIcon,
 	TriangleAlertIcon,
 } from "@/ui/icons";
+import { ScrollArea } from "@/ui/scroll-area";
 import { Skeleton } from "@/ui/skeleton";
 import { toast } from "@/ui/toast";
 
@@ -425,6 +426,10 @@ function VisualisationTabCharts({
 		lastEdited.current = undefined;
 		added.current = undefined;
 		if (!card) return;
+		if (card === NEW_CARD) {
+			addRef.current?.focus();
+			return;
+		}
 		const frame = document.querySelector<HTMLElement>(
 			`[data-chart-id="${CSS.escape(card)}"]`,
 		);
@@ -582,7 +587,7 @@ function VisualisationTabCharts({
 	);
 	const page = (body?: ReactNode) => (
 		<PageFilterContext value={pageContext}>
-			<div ref={setTitleRow} className="flex items-center gap-2">
+			<div ref={setTitleRow} className="flex flex-wrap items-center gap-2">
 				<div className="me-auto flex min-w-0 items-center gap-2 text-2xl">
 					<h1 className="shrink-0 text-muted-foreground">{t`Visualisation`}</h1>
 					<span aria-hidden className="shrink-0 text-muted-foreground">
@@ -752,20 +757,27 @@ function VisualisationTabCharts({
 	const area = gridWidth || titleRow?.clientWidth || 0;
 	// A metric or a text card is drawn at its dashboard size, not stretched.
 	const sized = (card: Card, content: ReactNode) => (
-		<div className="flex min-h-0 min-w-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto rounded-lg border border-border-strong border-dashed p-4">
-			<div
-				className="group/frame max-w-full shrink-0"
-				style={{
-					width: area ? cardWidth(drawnCols(card.cols, area), area) : undefined,
-					height: cardHeight(card.rows),
-				}}
-			>
-				{content}
+		<ScrollArea
+			className="min-h-0 min-w-0 flex-1 rounded-lg border border-border-strong border-dashed"
+			viewportClassName="*:flex *:min-h-full"
+		>
+			<div className="flex flex-1 flex-col items-center justify-center gap-4 p-4">
+				<div
+					className="group/frame max-w-full shrink-0"
+					style={{
+						width: area
+							? cardWidth(drawnCols(card.cols, area), area)
+							: undefined,
+						height: cardHeight(card.rows),
+					}}
+				>
+					{content}
+				</div>
+				<p className="text-muted-foreground text-xs">
+					{t`Shown at the size it takes on the dashboard`}
+				</p>
 			</div>
-			<p className="text-muted-foreground text-xs">
-				{t`Shown at the size it takes on the dashboard`}
-			</p>
-		</div>
+		</ScrollArea>
 	);
 	const newHeadings: Record<CardContent["kind"], string> = {
 		chart: t`New chart`,

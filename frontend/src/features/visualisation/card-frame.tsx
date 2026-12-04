@@ -146,7 +146,11 @@ export function CardFrame({
 		observer.observe(body);
 		return () => observer.disconnect();
 	}, [fitHeight, body]);
-	const spanned = fitHeight && measured ? rowsFor(measured, 1) : rows;
+	const fitted = fitHeight && measured ? rowsFor(measured, 1) : rows;
+	// The others move only on release, so the rows reserved hold while the card is resized.
+	const [held, setHeld] = useState(fitted);
+	if (!resize && held !== fitted) setHeld(fitted);
+	const spanned = resize ? held : fitted;
 	const liveWidth = resize?.width;
 	const liveHeight = resize?.height;
 	useLayoutEffect(() => {

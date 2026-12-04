@@ -2123,6 +2123,35 @@ test("Chart opens the editor on a new card at its own address, and Cancel leaves
 	expect(titles()).toEqual(before);
 });
 
+test("Cancel on a new card gives the focus back to Add card", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+	await openNew("Text");
+
+	// Act
+	await userEvent.click(await screen.findByRole("button", { name: "Cancel" }));
+
+	// Assert
+	const [add] = screen.getAllByRole("button", { name: "Add card" });
+	await waitFor(() => expect(add).toHaveFocus());
+});
+
+test("a text card's Note field is named Note alone, its count a description", async () => {
+	// Arrange
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("heading", { name: "Capital cost by carrier" });
+
+	// Act
+	await openNew("Text");
+
+	// Assert
+	const note = await screen.findByRole("textbox", { name: "Note" });
+	await userEvent.type(note, "Hi");
+	expect(note).toHaveAccessibleName("Note");
+	expect(note).toHaveAccessibleDescription(/^2 of /);
+});
+
 test("Escape and Back from a new card leave no trace", async () => {
 	// Arrange
 	const { router } = await renderWithRouter({ initialLocation: PAGE });
@@ -2319,6 +2348,63 @@ test("a text card spans the whole rows its heading and note take, measured again
 	expect(slot.style.gridRow).toBe(spans(4));
 });
 
+test("a text card keeps its rows while it is resized, and takes the rows its note wraps to on release", async () => {
+	// Arrange
+	let tall = 130;
+	const stubbed = Object.getOwnPropertyDescriptor(
+		HTMLElement.prototype,
+		"offsetHeight",
+	) as PropertyDescriptor;
+	Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
+		configurable: true,
+		get(this: HTMLElement) {
+			return this.className === "" &&
+				this.querySelector('section[aria-label="Context"]')
+				? tall
+				: stubbed.get?.call(this);
+		},
+	});
+	onTestFinished(() => {
+		Object.defineProperty(HTMLElement.prototype, "offsetHeight", stubbed);
+	});
+	stubResizable(628);
+	serve([
+		{
+			kind: "text",
+			id: "context",
+			cols: 6,
+			rows: 3,
+			heading: "Context",
+			note: "One line.",
+		},
+	]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Context")) as HTMLElement;
+	const handle = slot.querySelector('[data-resize="e"]') as HTMLElement;
+	const measure = () =>
+		act(() => {
+			for (const { callback, target } of resizers)
+				if (slot.contains(target))
+					callback([{ target } as ResizeObserverEntry], {} as ResizeObserver);
+		});
+
+	// Act
+	fireEvent.pointerDown(handle, { clientX: 1240, clientY: 60 });
+	fireEvent.pointerMove(handle, { clientX: 1000, clientY: 60 });
+	tall = 200;
+	measure();
+
+	// Assert
+	expect(slot.style.gridRow).toBe(spans(3));
+
+	// Act
+	fireEvent.pointerUp(handle, { clientX: 1000, clientY: 60 });
+	measure();
+
+	// Assert
+	expect(slot.style.gridRow).toBe(spans(4));
+});
+
 test("a right-click on a text card opens its menu, with no height items", async () => {
 	// Arrange
 	serve([
@@ -2475,6 +2561,86 @@ test("an existing metric opens in the editor from its menu, and saves as it chan
 	expect(screen.getByRole("button", { name: "Done" })).toBeVisible();
 	await pastSavePause();
 	expect(savedCard("objective")).toMatchObject({ label: "System cost" });
+});
+
+const FILTERED_METRIC: Card = {
+	kind: "metric",
+	id: "capacity",
+	cols: 3,
+	rows: 2,
+	label: "Capacity",
+	trend: false,
+	source: {
+		kind: "formula",
+		component_type: "Generator",
+		value: {
+			id: "attribute:Generator.p_nom",
+			name: "p_nom",
+			expression: "Generator.p_nom",
+			unit: null,
+		},
+		aggregate: "sum",
+		filter: {
+			component_type: "Generator",
+			match: "all",
+			conditions: [{ key: "carrier", operator: "in", values: ["wind"] }],
+		},
+	},
+};
+
+async function writeMetricFormula() {
+	serve([FILTERED_METRIC]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByRole("figure", { name: "Capacity" });
+	await userEvent.click(
+		screen.getByRole("button", { name: "Capacity actions" }),
+	);
+	await userEvent.click(
+		await screen.findByRole("menuitem", { name: "Customise" }),
+	);
+	const panel = await screen.findByRole("complementary", { name: "Customise" });
+	await userEvent.click(within(panel).getByLabelText("Value"));
+	await userEvent.click(
+		await screen.findByRole("button", { name: /Write a formula…/ }),
+	);
+	return panel;
+}
+
+test("a metric's formula over another component drops the filter its old component held, and the focus returns to Value", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await userEvent.type(
+		await within(panel).findByRole("textbox", { name: "Expression" }),
+		"Line.s_nom",
+	);
+
+	// Act
+	const apply = within(panel).getByRole("button", { name: "Apply" });
+	await waitFor(() => expect(apply).toBeEnabled());
+	await userEvent.click(apply);
+
+	// Assert
+	await waitFor(() =>
+		expect(within(panel).getByLabelText("Value")).toHaveFocus(),
+	);
+	await pastSavePause();
+	expect(savedCard("capacity")).toMatchObject({
+		source: { component_type: "Line", filter: null },
+	});
+});
+
+test("Escape from a metric's formula gives the focus back to Value", async () => {
+	// Arrange
+	const panel = await writeMetricFormula();
+	await within(panel).findByRole("textbox", { name: "Expression" });
+
+	// Act
+	await userEvent.keyboard("{Escape}");
+
+	// Assert
+	await waitFor(() =>
+		expect(within(panel).getByLabelText("Value")).toHaveFocus(),
+	);
 });
 
 test("the Objective figure no longer sits above the cards, and the badges still do", async () => {
