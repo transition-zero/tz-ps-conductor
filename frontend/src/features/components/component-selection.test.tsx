@@ -321,24 +321,19 @@ test("Clear selection hands focus to the grid, so range keys still reach it", as
 	expect(document.activeElement?.closest("[role=grid]")).not.toBeNull();
 });
 
-test("the bar leaves room under the grid while it is up", async () => {
+test("the grid's card keeps its size while the bar is up", async () => {
 	// Arrange
 	await open();
 	const card = () =>
 		screen.getByRole("heading", { level: 1 }).closest('[data-slot="card"]');
-	expect(card()).not.toHaveClass("pb-20");
+	const before = card()?.className;
 
 	// Act
 	await tick("Z1 gas");
 
 	// Assert
-	expect(card()).toHaveClass("pb-20");
-
-	// Act
-	await userEvent.click(bar().getByRole("button", { name: "Clear selection" }));
-
-	// Assert
-	await waitFor(() => expect(card()).not.toHaveClass("pb-20"));
+	expect(bar().getByText("1 selected")).toBeVisible();
+	expect(card()?.className).toBe(before);
 });
 
 test("Clear selection also unticks the rows a filter hides", async () => {

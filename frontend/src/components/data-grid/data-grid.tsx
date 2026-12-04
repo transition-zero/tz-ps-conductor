@@ -187,6 +187,9 @@ export interface DataGridProps<TRow> {
 	// so the foot follows them rather than the bottom of the space, and with no rows and
 	// no `noRows`, the header. A `fitRows` grid already ends at its last row.
 	foot?: ReactNode;
+	// Something floating over the grid, such as a selection bar: while the rows reach
+	// under it, the grid gets scroll room enough to scroll the last row clear of it.
+	clearOf?: HTMLElement | null;
 	onSelectionChange?: (rows: TRow[]) => void;
 	// A row that details the one above it, such as one of its cells: it has no tick box,
 	// ticking every row passes it by, and a paste, fill or clear writes past it. Pass a
@@ -264,6 +267,10 @@ function choose<TRow>(api: GridApi<TRow>, id: string | null) {
 	if (node) node.setSelected(true, true);
 	else api.deselectAll();
 }
+
+// Pixels between the last row and what floats over the grid once scrolled clear. It
+// covers the 8px a selection bar is still sliding in when it is first measured.
+const CLEAR_GAP = 16;
 
 // AG Grid's own width for a column that sets none, which Reset column widths restores.
 const DEFAULT_WIDTH = 200;
@@ -343,6 +350,7 @@ export function DataGrid<TRow>({
 	onColumnOrderChange,
 	noRows,
 	foot,
+	clearOf,
 	onSelectionChange,
 	detailRow,
 	onShownSelectionChange,
@@ -662,6 +670,37 @@ export function DataGrid<TRow>({
 	const latestFit = useRef(fitToRows);
 	latestFit.current = fitToRows;
 
+	const floating = useRef(clearOf);
+	floating.current = clearOf;
+	// Clearing the padding clamps a view scrolled into it, so the scroll position is put
+	// back.
+	const fitRoom = useCallback(() => {
+		const viewport =
+			root.current?.querySelector<HTMLElement>(".ag-grid-viewport");
+		if (!viewport) return;
+		const top = viewport.scrollTop;
+		viewport.style.paddingBottom = "";
+		const over = floating.current?.getBoundingClientRect();
+		const under = viewport.getBoundingClientRect();
+		const reach =
+			over && over.left < under.right && under.left < over.right
+				? under.bottom - over.top
+				: 0;
+		if (reach > 0) viewport.style.paddingBottom = `${reach + CLEAR_GAP}px`;
+		viewport.scrollTop = top;
+	}, []);
+	useEffect(() => {
+		const element = root.current;
+		if (!element || !clearOf) {
+			fitRoom();
+			return;
+		}
+		const observer = new ResizeObserver(fitRoom);
+		observer.observe(element);
+		fitRoom();
+		return () => observer.disconnect();
+	}, [clearOf, fitRoom]);
+
 	const edition = gridEdition();
 	const controlled = sort !== undefined;
 	const sortColId = sort?.colId;
@@ -852,6 +891,7 @@ export function DataGrid<TRow>({
 				doesExternalFilterPass={externalFilter?.passes}
 				onModelUpdated={({ api }) => {
 					fitToRows(api);
+					fitRoom();
 					range.shownChanged();
 					onShownChange?.(shownCount(api, uncounted), api.isAnyFilterPresent());
 					reportShownTicks?.(api);

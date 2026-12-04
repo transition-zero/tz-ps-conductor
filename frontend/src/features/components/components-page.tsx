@@ -1170,6 +1170,7 @@ export function ComponentsPageCard({
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	const [bar, setBar] = useState<HTMLDivElement | null>(null);
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -1211,11 +1212,7 @@ export function ComponentsPageCard({
 					panelKey={panel?.series === undefined ? "component" : "series"}
 					initial={panel?.series === undefined ? 360 : 400}
 					grid={
-						<TypeCard
-							aria-labelledby={title}
-							aria-busy={!error && !loaded}
-							className={cn(barUp && "pb-20")}
-						>
+						<TypeCard aria-labelledby={title} aria-busy={!error && !loaded}>
 							<TypeCardHeader
 								titleId={title}
 								project={project}
@@ -1396,10 +1393,14 @@ export function ComponentsPageCard({
 											<AddRow onAdd={() => addRow(false)} />
 										) : undefined
 									}
+									clearOf={barUp ? bar : undefined}
 								/>
 							)}
 							{showsGrid && editing !== undefined && (
 								<SelectionBar
+									ref={setBar}
+									// Above the grid's foot and scrollbar, which stay put while it is up.
+									className="bottom-18"
 									count={liveTicked.length}
 									onClear={() => {
 										setTicked(NO_TICKS);
@@ -1471,7 +1472,7 @@ export function ComponentsPageCard({
 									}}
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 outline-none md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<SeriesPanel
@@ -1529,7 +1530,7 @@ export function ComponentsPageCard({
 								<Card
 									className={cn(
 										"max-h-1/2 min-h-0 w-full shrink-0 md:max-h-none",
-										barUp && "pb-20",
+										barUp && "pb-28",
 									)}
 								>
 									<ComponentPanel

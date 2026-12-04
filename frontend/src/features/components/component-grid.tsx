@@ -86,6 +86,7 @@ export interface ComponentGridProps
 		| "compact"
 		| "rowClasses"
 		| "foot"
+		| "clearOf"
 	> {
 	label: string;
 	fields: readonly FieldDescription[];
@@ -480,7 +481,7 @@ function DraftedCell({
 		<span
 			title={saved}
 			className={cn(
-				"group/cell flex w-full items-center gap-1",
+				"group/cell flex h-full w-full items-center gap-1",
 				numeric && "justify-end",
 			)}
 		>
