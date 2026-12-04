@@ -196,7 +196,7 @@ def _read_file(text: str, root: Path, run_values: Path) -> tuple[float | None, b
     answer = read_expression_aggregate(
         _build_plan(text), {}, StoredSeries(root / "series", limits), run_values, limits
     )
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     return cell.value, cell.is_held
 
 
@@ -227,7 +227,7 @@ def _read(text: str, root: Path, *, ports: int) -> tuple[float | None, bool]:
         _write_run_values(root, ports=ports),
         limits,
     )
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     return cell.value, cell.is_held
 
 
@@ -270,7 +270,7 @@ def test_a_second_row_at_one_timestep_alone_still_reads_their_sum(tmp_path: Path
         limits,
     )
 
-    (cell,) = answer.cells
+    cell = answer.cells.read_one()
     assert cell.is_held
     assert cell.value == pytest.approx(9.0)
 

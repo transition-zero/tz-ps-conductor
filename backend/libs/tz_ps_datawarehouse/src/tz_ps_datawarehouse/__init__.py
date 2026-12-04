@@ -85,6 +85,7 @@ from tz_ps_datawarehouse.run_store import (
 )
 from tz_ps_datawarehouse.warehouse import (
     AggregateCell,
+    AggregateCells,
     AsyncNetworkWarehouse,
     AsyncProjectWarehouse,
     AsyncWarehouse,
@@ -162,6 +163,7 @@ __all__ = [
     "ConstraintsChange",
     "DerivedValuesChange",
     "AggregateCell",
+    "AggregateCells",
     "ExpressionAggregate",
     "InputsChange",
     "PutComponent",

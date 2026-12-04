@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import NamedTuple
 
 import numpy as np
-from tz_ps_datawarehouse import AggregateCell, AggregateOutOfMemoryError, ExpressionAggregate
+from tz_ps_datawarehouse import AggregateCells, AggregateOutOfMemoryError, ExpressionAggregate
 from tz_ps_expression_sql import (
     AggregateGrouping,
     AggregatePlan,
@@ -232,7 +232,7 @@ def _read_aggregate_groups(
 ) -> tuple[Groups, tuple[str, ...], bool]:
     """The one number storage worked out, grouped by the same code the engine's cells go
     through."""
-    (answer,) = _read_aggregate(plan, read_aggregate).cells
+    answer = _read_aggregate(plan, read_aggregate).cells.read_one()
     cells = Cells(
         np.full((1, 1), 0.0 if answer.value is None else answer.value),
         np.full((1, 1), answer.is_held),
@@ -413,8 +413,7 @@ def _read_answered(found: _GroupedRead, read_aggregate: ReadAggregate, width: in
     assert grouping is not None, "a grouped read carries its grouping"
     validate_read_size(grouping.count, _calculate_read_timesteps(grouping, width))
     answered = _build_empty_answer(grouping.count, width)
-    for cell in _read_aggregate(found.plan, read_aggregate).cells:
-        _write_cell(answered, cell)
+    _write_cells(answered, _read_aggregate(found.plan, read_aggregate).cells)
     return answered
 
 
@@ -434,13 +433,20 @@ def _build_empty_answer(group_count: int, width: int) -> _Answered:
     )
 
 
-def _write_cell(answered: _Answered, cell: AggregateCell) -> None:
-    assert cell.group is not None, "a grouped plan names the group of each number"
-    at = cell.group, (0 if cell.timestep is None else cell.timestep)
-    answered.numbers[at] = 0.0 if cell.value is None else cell.value
-    answered.is_held[at] = cell.is_held
-    answered.counts[at] = cell.cell_count
-    answered.negative[at] = 0.0 if cell.negative is None else cell.negative
+def _write_cells(answered: _Answered, cells: AggregateCells) -> None:
+    """Each answered number into its own place, by index rather than one row at a time: the
+    columns arrive packed, so nothing here makes a Python object of a number."""
+    if not len(cells):
+        # A formula that keeps no component answers no row, so every cell stays a gap.
+        return
+    assert cells.group is not None, "a grouped plan names the group of each number"
+    rows = cells.group
+    columns = np.zeros_like(rows) if cells.timestep is None else cells.timestep
+    answered.numbers[rows, columns] = cells.values
+    answered.is_held[rows, columns] = cells.is_held
+    answered.counts[rows, columns] = cells.counts
+    if cells.negative is not None:
+        answered.negative[rows, columns] = cells.negative
 
 
 def _read_counted_plan(

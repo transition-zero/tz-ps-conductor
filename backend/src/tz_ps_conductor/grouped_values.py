@@ -27,13 +27,18 @@ from tz_ps_models.expressions import Cells, FloatGrid, HeldGrid
 from tz_ps_conductor.errors import InvalidValueQueryError, QueryTooLargeError
 
 MAX_ANSWER_NUMBERS = 3_500_000
-"""The numbers an answer may hold, which ``validate_answer_size`` counts."""
+"""The numbers an answer may hold, which ``validate_answer_size`` counts.
+
+This one is sized by what a caller does with the answer and not by what the read costs: a
+route turns each number into a Python float, an entry of a response model and a run of JSON
+text. ``main`` allowed 200,000, so this is 17 times that."""
 
 MAX_READ_NUMBERS = 25_000_000
-"""The numbers one read may hold, which is its groups times the whole horizon, because the
-window narrows the answer and not the statement. The process holds about 317 bytes for each
-one, so this figure stands for about 7.9 GB, and it bounds one request and not the requests
-at once. The engine parity design records both."""
+"""The numbers one read may hold, which is its groups times the timesteps it reads.
+
+The process holds about 42 bytes for each one, measured over a million answered rows, so
+this figure stands for about 1 GB. It bounds one request and not the requests at once, which
+the engine parity design records."""
 
 _MAX_KEYS = 3
 
