@@ -14,6 +14,7 @@ import type {
 import { getListFrameworkComponentTypesQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
 import {
 	type CSSProperties,
+	type KeyboardEvent as ReactKeyboardEvent,
 	useCallback,
 	useEffect,
 	useEffectEvent,
@@ -1187,6 +1188,24 @@ export function ComponentsPageCard({
 	const onlyTicked = liveTicked.length === 1 ? liveTicked[0] : undefined;
 	const addsRows = version === undefined && editing !== undefined;
 	const barUp = showsGrid && editing !== undefined && liveTicked.length > 0;
+	// Captured ahead of the grid, whose own Delete and Backspace clear the selected cells.
+	const deleteTicked = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+		const target = event.target as HTMLElement;
+		if (
+			(event.key !== "Delete" && event.key !== "Backspace") ||
+			event.metaKey ||
+			event.ctrlKey ||
+			event.altKey ||
+			!barUp ||
+			target.tagName === "INPUT" ||
+			target.tagName === "TEXTAREA" ||
+			target.isContentEditable
+		)
+			return;
+		event.preventDefault();
+		event.stopPropagation();
+		if (deleting.available) deleting.start(liveTicked);
+	};
 	useEffect(() => {
 		if (editing === undefined) grid.current?.cancelEdit();
 	}, [editing]);
@@ -1229,7 +1248,11 @@ export function ComponentsPageCard({
 					panelKey={panel?.series === undefined ? "component" : "series"}
 					initial={panel?.series === undefined ? 360 : 400}
 					grid={
-						<TypeCard aria-labelledby={title} aria-busy={!error && !loaded}>
+						<TypeCard
+							aria-labelledby={title}
+							aria-busy={!error && !loaded}
+							onKeyDownCapture={deleteTicked}
+						>
 							<TypeCardHeader
 								titleId={title}
 								project={project}

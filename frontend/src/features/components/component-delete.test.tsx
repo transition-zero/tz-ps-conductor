@@ -342,6 +342,23 @@ test("Cancel leaves the draft as it was", async () => {
 	expect(isDeleted("Z1_3")).toBe(false);
 });
 
+test("the Delete key with rows ticked opens their delete, and leaves the focused cell as it is", async () => {
+	// Arrange
+	const user = userEvent.setup();
+	await open();
+	await tick("Z1_3");
+	await user.click(cell("Z1_1", "v_nom"));
+
+	// Act
+	await user.keyboard("{Delete}");
+
+	// Assert
+	expect(
+		await screen.findByRole("dialog", { name: "Delete bus Z1_3?" }),
+	).toBeVisible();
+	expect(cell("Z1_1", "v_nom")).toHaveTextContent("400");
+});
+
 test("the range menu's Delete deletes the rows the range covers, in one dialog", async () => {
 	// Arrange
 	const user = userEvent.setup();
