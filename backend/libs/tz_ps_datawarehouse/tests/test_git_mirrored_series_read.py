@@ -20,14 +20,7 @@ from typing import Any, NoReturn, override
 import duckdb
 import pytest
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
-from tz_ps_datawarehouse.adapters.outbound._series_codec import (
-    StoredSeries,
-    list_parquet_series,
-)
-from tz_ps_datawarehouse.adapters.outbound._series_files import (
-    build_document_group_plan,
-    build_group_file_name,
-)
+from tz_ps_datawarehouse.adapters.outbound._series_codec import StoredSeries
 from tz_ps_datawarehouse.adapters.outbound.git_document_store import _git, _mirrored_series
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._mirrored_series import (
     MirroredSeries,
@@ -676,52 +669,44 @@ def test_a_handover_the_mirror_could_not_answer_leaves_no_half_written_object(
     assert not handover.topology.is_stored()
 
 
-_SPLIT_PAIR = ("Generator", "p_max_pu")
-
-_SPLIT_LENGTH = 3_000_000
-"""Two series of this length fill more than one file, so the pair takes two of them."""
-
-
-def _build_split_partition_document() -> dict[str, Any]:
-    return {
-        "parameters": [
-            {
-                "component_type": _SPLIT_PAIR[0],
-                "component_name": name,
-                "attribute": _SPLIT_PAIR[1],
-                "form": "parquet",
-                "length": _SPLIT_LENGTH,
-            }
-            for name in ("gas", "wind")
-        ]
-    }
+def _hold_the_file_back_from_the_record(root: Path, file: Path) -> None:
+    """A write stamped before the record, so the marker's own mtime check passes it on and
+    the file set is what the read has to go on."""
+    stamp = build_network_record_path(root, KEY.project, KEY.name).stat().st_mtime_ns
+    os.utime(file, ns=(stamp - _A_LATER_WRITE, stamp - _A_LATER_WRITE))
 
 
-def _write_the_split_partition(stored: StoredSeries, document: dict[str, Any]) -> None:
-    """One empty file for each group the document's own plan sends a series to. The guard
-    reads the names, never the bytes."""
-    plan = build_document_group_plan(document)
-    count = plan.find_count(_SPLIT_PAIR)
-    assert count == 2, "the fixture no longer splits the partition, so it tests nothing"
-    directory = stored.build_path(f"component_type={_SPLIT_PAIR[0]}/attribute={_SPLIT_PAIR[1]}")
-    directory.mkdir(parents=True)
-    for group in {plan.find_group(identity) for identity in list_parquet_series(document)}:
-        assert group is not None
-        (directory / build_group_file_name(group, count, 0)).touch()
-
-
-def test_a_mirror_that_lost_one_file_of_a_split_partition_is_not_read(tmp_path: Path) -> None:
-    """A partition is several files since #2969, so a check that each pair holds one file
-    would read a mirror holding part of a series and hand on part of the numbers."""
+def test_a_handover_whose_mirror_lost_a_partition_file_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """This fixture holds one file for the partition, so losing it leaves the partition
+    with none. A partition of several files that loses one is caught by the comparison with
+    the commit's own file names, which the test below pins."""
     # Arrange
-    document = _build_split_partition_document()
-    stored = StoredSeries(tmp_path / "series", DuckdbLimits.build_default(tmp_path))
-    _write_the_split_partition(stored, document)
-    published = _git.MirrorPublish("", os.stat(stored.list_files()[0]).st_mtime_ns + 1_000_000)
-    assert _mirrored_series._holds_every_partition_of(stored, document, published)
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    _get_the_mirrors_partition(tmp_path).unlink()
+    _refuse_every_extract(monkeypatch)
 
-    # Act
-    stored.list_files()[0].unlink()
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)
 
-    # Assert
-    assert not _mirrored_series._holds_every_partition_of(stored, document, published)
+
+def test_a_handover_whose_mirror_holds_a_file_the_commit_does_not_extracts_it_from_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The copy takes every row of every file it finds, so one file too many costs as much
+    as one file too few. Comparing the mirror's file names with the commit's catches both,
+    and nothing else can: a partition is one file for each group, and a group one file for
+    each part, so neither the document nor a count of the files says how many there are."""
+    # Arrange
+    warehouse, _ = _build_warehouse_holding_a_series(tmp_path)
+    held = _get_the_mirrors_partition(tmp_path)
+    left_behind = held.with_name("group_0_of_1_1.parquet")
+    left_behind.write_bytes(held.read_bytes())
+    _hold_the_file_back_from_the_record(tmp_path, left_behind)
+    _refuse_every_extract(monkeypatch)
+
+    # Act and assert
+    with pytest.raises(_ExtractRefused):
+        warehouse.write_handover(KEY, _build_handover(), VersionId.LATEST)

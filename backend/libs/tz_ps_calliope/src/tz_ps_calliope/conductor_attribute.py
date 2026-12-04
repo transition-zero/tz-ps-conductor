@@ -106,27 +106,20 @@ def _read_listed_constraints(held: Any) -> list[Any] | None:
 
 
 def has_constraints(conductor: Any) -> bool:
-    """Whether the attribute holds a constraint, so a reader says what it leaves out only
-    where there is something to leave out."""
-    try:
-        block = json.loads(conductor)
-    except (TypeError, ValueError):
-        return False
-    return isinstance(block, Mapping) and bool(block.get(_CONSTRAINTS))
+    block = _find_conductor_block(conductor)
+    return block is not None and bool(block.get(_CONSTRAINTS))
 
 
 def build_attribute_without_constraints(conductor: Any) -> Any:
     """The attribute less its constraints, for a file whose maths no longer applies them.
 
-    The description, the derived values and the timestep labels sit in the same attribute
-    and are not the maths's to take with it. Text that does not parse passes through, so
-    that ``import_constraints`` reports it once for the whole attribute.
+    The reader keeps the description, the derived values and the timestep labels, which
+    sit in the same attribute and are not the maths's to take away. Text that does not
+    parse passes through, so that ``import_constraints`` reports it once for the whole
+    attribute.
     """
-    try:
-        block = json.loads(conductor)
-    except (TypeError, ValueError):
-        return conductor
-    if not isinstance(block, Mapping):
+    block = _find_conductor_block(conductor)
+    if block is None:
         return conductor
     return json.dumps({**block, _CONSTRAINTS: []})
 

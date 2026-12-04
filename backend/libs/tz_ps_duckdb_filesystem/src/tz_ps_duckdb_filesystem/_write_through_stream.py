@@ -26,8 +26,11 @@ class _WriteThroughStream(io.RawIOBase):
         on_close: Callable[[], None] | None = None,
     ) -> None:
         self._writing = writing
-        self._on_close = on_close
+        # Taken up only once the stream is open, because a caller releases a write that
+        # never opened, and this object is finalised and closed after that.
+        self._on_close: Callable[[], None] | None = None
         self._stream = writing.__enter__()
+        self._on_close = on_close
 
     @override
     def writable(self) -> bool:

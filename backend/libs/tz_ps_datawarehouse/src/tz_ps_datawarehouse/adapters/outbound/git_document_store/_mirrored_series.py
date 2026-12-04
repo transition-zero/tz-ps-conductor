@@ -44,12 +44,11 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, TypeVar, cast
+from typing import Any, TypeVar
 
-from tz_ps_models import SeriesIdentity
 from tz_ps_ports import NetworkHandover, StoredObject
 
 from tz_ps_datawarehouse.adapters.outbound._handover_codec import write_both_objects
@@ -58,15 +57,11 @@ from tz_ps_datawarehouse.adapters.outbound._series_codec import (
     list_parquet_series,
     parse_partition_pair,
 )
-from tz_ps_datawarehouse.adapters.outbound._series_files import (
-    build_document_group_plan,
-    holds_no_group_file,
-    is_laid_out_in_groups,
-)
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._git import (
     MirrorPublish,
     build_network_mirror_ref,
     find_mirror_publish,
+    list_paths_under,
 )
 from tz_ps_datawarehouse.adapters.outbound.git_document_store._paths import (
     SERIES_DIRECTORY,
@@ -83,6 +78,8 @@ from tz_ps_datawarehouse.duckdb_limits import DuckdbLimits
 _Answer = TypeVar("_Answer")
 
 _NETWORK_KEY = "network"
+
+_PARQUET_SUFFIX = ".parquet"
 
 READS_THE_MIRROR = os.name != "nt"
 """Windows refuses to unlink a file another handle holds open, and a publish unlinks a
@@ -110,8 +107,8 @@ class MirroredSeries:
         still the ones it named. A publish writes a fresh directory and removes the one
         before it, so a read that started on the older one read numbers no version holds."""
         held = _find_publish_of_the_record(self.root, self.project_segment, self.name_segment)
-        return held == self.published and _holds_every_partition_of(
-            self.stored, self.document, self.published
+        return held == self.published and _can_be_read_in_place(
+            self.root, self.stored, self.document, self.published
         )
 
 
@@ -206,7 +203,9 @@ def _build_mirrored_series(
     document = payload.get(_NETWORK_KEY)
     series_name = str(payload.get(SERIES_KEY, SERIES_DIRECTORY))
     stored = StoredSeries(build_series_directory(path, series_name), limits)
-    if not isinstance(document, dict) or not _holds_every_partition_of(stored, document, published):
+    if not isinstance(document, dict) or not _can_be_read_in_place(
+        root, stored, document, published
+    ):
         return None
     return MirroredSeries(
         document,
@@ -219,56 +218,47 @@ def _build_mirrored_series(
     )
 
 
-def _holds_every_partition_of(
-    stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
+def _can_be_read_in_place(
+    root: Path, stored: StoredSeries, document: dict[str, Any], published: MirrorPublish
 ) -> bool:
-    """Whether the mirror holds every file its own document sends to parquet, and wrote
-    each one before the record that names it.
-
-    A pair takes one file for each group the document's own plan sends a series to, so a
-    count of the pair's files alone would read a mirror that lost one of them as whole,
-    and hand on part of a series."""
-    files = stored.list_files()
-    if not _holds_every_group_of(document, _build_names_by_pair(stored, files)):
+    """Whether the mirror's files are the version's files, so a read opens them where they
+    sit instead of extracting them out of git."""
+    if not _holds_a_file_for_every_partition(stored, document):
         return False
-    return _is_written_before_the_record(files, published)
+    if not _holds_exactly_the_commits_files(root, stored, published):
+        return False
+    return _is_written_before_the_record(stored.list_files(), published)
 
 
-def _build_names_by_pair(
-    stored: StoredSeries, files: Sequence[Path]
-) -> dict[tuple[str, str], list[str]]:
-    names_by_pair: dict[tuple[str, str], list[str]] = {}
-    for file in files:
-        name = stored.build_relative_name(file)
-        names_by_pair.setdefault(parse_partition_pair(name), []).append(name)
-    return names_by_pair
+def _holds_a_file_for_every_partition(stored: StoredSeries, document: dict[str, Any]) -> bool:
+    """A record migrated under another inline limit can name a partition that never reached
+    the mirror, and such a series reads as no values on this adapter and on NON_VERSIONED
+    alike."""
+    held = {parse_partition_pair(stored.build_relative_name(file)) for file in stored.list_files()}
+    named = {
+        (identity.component_type, identity.attribute) for identity in list_parquet_series(document)
+    }
+    return named <= held
 
 
-def _holds_every_group_of(
-    document: dict[str, Any], names_by_pair: Mapping[tuple[str, str], Sequence[str]]
+def _holds_exactly_the_commits_files(
+    root: Path, stored: StoredSeries, published: MirrorPublish
 ) -> bool:
-    """A partition written before the group layout names no group, so its files are read
-    as they stand; that is the one case a file count is all there is to go on."""
-    plan = build_document_group_plan(document)
-    for pair, identities in _build_identities_by_pair(document).items():
-        names = names_by_pair.get(pair)
-        if not names:
-            return False
-        if holds_no_group_file(names):
-            continue
-        groups = {plan.find_group(identity) for identity in identities} - {None}
-        if not is_laid_out_in_groups(names, cast(set[int], groups), plan.find_count(pair)):
-            return False
-    return True
+    """Whether the mirror holds the commit's series files, those and no others.
 
-
-def _build_identities_by_pair(
-    document: dict[str, Any],
-) -> dict[tuple[str, str], list[SeriesIdentity]]:
-    grouped: dict[tuple[str, str], list[SeriesIdentity]] = {}
-    for identity in list_parquet_series(document):
-        grouped.setdefault((identity.component_type, identity.attribute), []).append(identity)
-    return grouped
+    A partition is one file for each group, and a group is one file for each part, so
+    neither the document nor a count of the mirror's files says how many files a partition
+    must have. The commit is the only place that says, and one tree listing reads it
+    without reading a blob. A file the commit does not hold matters as much as a file it
+    does: the handover copies every row of every file it finds.
+    """
+    committed = {
+        name.removeprefix(f"{SERIES_DIRECTORY}/")
+        for name in list_paths_under(root, published.commit_sha, SERIES_DIRECTORY)
+        if name.endswith(_PARQUET_SUFFIX)
+    }
+    held = {stored.build_relative_name(file) for file in stored.list_files()}
+    return committed == held
 
 
 def _is_written_before_the_record(files: Sequence[Path], published: MirrorPublish) -> bool:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import io
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -449,15 +450,25 @@ class _RefusingWriteStore(_Store):
         yield io.BytesIO()  # pragma: no cover
 
 
-def test_a_write_that_never_opens_leaves_no_open_write_behind_it() -> None:
-    """A caller that holds the refusal holds the stream that never opened with it, so only
-    an explicit release ends the write. Left counted, the filesystem keeps no size again
-    for the rest of its life, and the export is as slow as it was before the cache."""
-    # Arrange
+def _build_refusing_filesystem() -> tuple[StoredObjectFileSystem, _RefusingWriteStore]:
     store = _RefusingWriteStore()
     handover = _handover(store)
     store.objects[ObjectKey("handover/run-91f3/input/series.parquet")] = b"PAR1PAR1"
-    filesystem = StoredObjectFileSystem.build_for_handover(handover)
+    return StoredObjectFileSystem.build_for_handover(handover), store
+
+
+def _assert_a_size_is_kept(filesystem: StoredObjectFileSystem, store: _RefusingWriteStore) -> None:
+    assert filesystem.info(SERIES_URL)["size"] == 8
+    measured = store.reads
+    filesystem.info(SERIES_URL)
+    assert store.reads == measured, "no size is kept, so every read measures the object again"
+
+
+def test_a_write_that_never_opens_leaves_no_open_write_behind_it() -> None:
+    """A caller that holds the refusal holds the stream that never opened with it, so the
+    stream's own close cannot end the write while that caller lives."""
+    # Arrange
+    filesystem, store = _build_refusing_filesystem()
 
     # Act
     held: OSError | None = None
@@ -468,7 +479,20 @@ def test_a_write_that_never_opens_leaves_no_open_write_behind_it() -> None:
 
     # Assert
     assert held is not None
-    assert filesystem.info(SERIES_URL)["size"] == 8
-    measured = store.reads
-    filesystem.info(SERIES_URL)
-    assert store.reads == measured, "no size is kept, so every read measures the object again"
+    _assert_a_size_is_kept(filesystem, store)
+
+
+def test_a_write_that_never_opens_is_ended_once_and_not_twice() -> None:
+    """Once the refusal goes, the stream that never opened is finalised, and its close runs.
+    A close that ended the write a second time would take the count of open writes below
+    zero, where the filesystem keeps no size at all."""
+    # Arrange
+    filesystem, store = _build_refusing_filesystem()
+
+    # Act
+    with pytest.raises(OSError):
+        filesystem._open(SERIES_URL, mode="wb")
+    gc.collect()
+
+    # Assert
+    _assert_a_size_is_kept(filesystem, store)

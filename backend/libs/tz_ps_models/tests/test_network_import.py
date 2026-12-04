@@ -545,6 +545,18 @@ class TestParsingTheDerivedValuesAFileHolds:
         assert [held.expression for held in kept] == ["sum(Bus.v_nom)"]
         assert said == ["Derived value 2 repeats the name `PEAK`, so it is left out."]
 
+    def test_it_says_why_in_the_reader_s_own_words(self) -> None:
+        """pydantic puts its own prefix in front of a validator's message, and this module
+        takes it off wherever a pydantic message enters a reader's text."""
+        said: list[str] = []
+
+        parse_derived_values([{"name": "a\x00b", "expression": "sum(Bus.v_nom)"}], said.append)
+
+        assert said == [
+            "Derived value 1 was left out: `name` 'a\\x00b' holds the NUL character, "
+            "which no text may hold."
+        ]
+
     def test_it_keeps_the_ones_either_side_of_a_refused_one(self) -> None:
         listed = [
             {"name": "first", "expression": "sum(Bus.v_nom)"},
