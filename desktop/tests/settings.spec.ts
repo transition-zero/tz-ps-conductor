@@ -283,6 +283,28 @@ test("the desktop log takes a further name when the backend's saved and running 
 	);
 });
 
+test("the desktop log keeps off a config file named as it, or as its rotated copy", () => {
+	// Arrange
+	const logs = path.join(home, "tz-ps-conductor", "logs");
+	mkdirSync(logs, { recursive: true });
+	const named = (file: string) => {
+		writeFileSync(path.join(logs, file), "{}");
+		return readSettings(
+			{ [CONFIG_VARIABLE]: path.join(logs, file) },
+			{ resourcesPath, home, platform },
+		).desktopLog;
+	};
+
+	// Act
+	const names = [named("desktop.log"), named("desktop.log.1")];
+
+	// Assert
+	expect(names).toEqual([
+		path.join(logs, "conductor-desktop.log"),
+		path.join(logs, "conductor-desktop.log"),
+	]);
+});
+
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
 	// Arrange
 	writeDefaultConfig({});

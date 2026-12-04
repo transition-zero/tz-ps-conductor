@@ -190,7 +190,7 @@ test("nothing escapes a warning that fails, as on a closed stderr, or a value th
 	expect(formatting).not.toThrow();
 });
 
-test("the updater's info and debug reach the console only, its warnings the file too, and an error the app never sees its first line", () => {
+test("the updater's info, debug and native errors reach the console only, its own warnings the file too, and an error the app never sees its first line", () => {
 	// Arrange
 	const { printed, print } = printer();
 	const logger = updaterLogger(new LogFile(() => file), print);
@@ -203,6 +203,7 @@ test("the updater's info and debug reach the console only, its warnings the file
 	logger.info("Checking for update");
 	logger.debug?.("Proxy server for native Squirrel.Mac is created");
 	logger.warn(refusal);
+	logger.warn("No authenthication info");
 	logger.error(
 		"Cannot download differentially, fallback to full download: Error: sha512 checksum mismatch\n    at DifferentialDownloader.download (DifferentialDownloader.js:120:13)",
 	);
@@ -212,15 +213,11 @@ test("the updater's info and debug reach the console only, its warnings the file
 		"info",
 		"debug",
 		"warn",
+		"warn",
 		"error",
 	]);
-	const written = readFileSync(file, "utf8");
-	expect(written).not.toContain("Checking for update");
-	expect(written).not.toContain("Proxy server");
-	expect(written).toMatch(
-		/ WARN Error: Code signature did not pass\\n.*domain: 'SQRLCodeSignatureErrorDomain'/,
-	);
-	expect(lines().filter((line) => line.startsWith("ERROR"))).toEqual([
+	expect(lines()).toEqual([
+		"WARN No authenthication info",
 		"ERROR Cannot download differentially, fallback to full download: Error: sha512 checksum mismatch",
 	]);
 });
@@ -233,16 +230,10 @@ test("the updater's relay of an error event, which the app writes itself, reache
 
 	// Act
 	logger.error(relay);
-	new LogFile(() => file).append(
-		"ERROR",
-		"The update failed: HttpError: 403 rate limit exceeded",
-	);
 
 	// Assert
 	expect(printed).toEqual([["error", relay]]);
-	expect(lines()).toEqual([
-		"ERROR The update failed: HttpError: 403 rate limit exceeded",
-	]);
+	expect(existsSync(file)).toBe(false);
 });
 
 test("the updater's proxy path never reaches the file", () => {
@@ -254,7 +245,7 @@ test("the updater's proxy path never reaches the file", () => {
 	// Act
 	logger.info(`${proxyPath} requested by Squirrel.Mac, pipe /cache/update.zip`);
 	logger.warn(`${proxyPath}x requested, but not supported`);
-	logger.warn(new Error(`Cannot download http://127.0.0.1:5123${proxyPath}`));
+	logger.warn(`Cannot download http://127.0.0.1:5123${proxyPath}`);
 
 	// Assert
 	const written = readFileSync(file, "utf8");

@@ -689,7 +689,9 @@ test("on a Mac, an install macOS refuses rejects, records the version, and point
 		refused: ["1.3.0"],
 		state: { status: "error", version: "1.3.0" },
 		opened: [`https://github.com/${OWNER}/${REPO}/releases/tag/v1.3.0`],
-		logged: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		logged: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
 	});
 });
 
@@ -791,12 +793,12 @@ test("on a Mac, a cancelled administrator prompt shows the failure and logs it, 
 		downloadUrl: undefined,
 		installs: 1,
 		logged: [
-			"macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
+			"macOS did not install 1.3.0 (NSOSStatusErrorDomain -60006): The operation couldn't be completed. (OSStatus error -60006.)",
 		],
 	});
 });
 
-test("on a Mac, a refusal, a timeout and a failure each leave their line in the desktop log, with Squirrel.Mac's own error", async () => {
+test("on a Mac, a refusal, a timeout and a failure each leave one line in the desktop log, with Squirrel.Mac's domain and code", async () => {
 	// Arrange
 	const file = path.join(scratch, "logs", "desktop.log");
 	const log = new LogFile(() => file);
@@ -844,15 +846,15 @@ test("on a Mac, a refusal, a timeout and a failure each leave their line in the 
 	}
 
 	// Assert
-	const written = readFileSync(file, "utf8");
-	expect(written).toContain(
-		"ERROR macOS refused the update to 1.3.0: Code signature did not pass",
-	);
-	expect(written).toContain("domain: 'SQRLCodeSignatureErrorDomain'");
-	expect(written).toContain(
-		"ERROR macOS did not install 1.3.0: The operation couldn't be completed. (OSStatus error -60006.)",
-	);
-	expect(written).toContain("ERROR macOS did not install 1.3.0 within 0.02 s");
+	const written = readFileSync(file, "utf8")
+		.split("\n")
+		.filter((line) => line !== "")
+		.map((line) => line.replace(/^\S+ /, ""));
+	expect(written).toEqual([
+		"ERROR macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		"ERROR macOS did not install 1.3.0 (NSOSStatusErrorDomain -60006): The operation couldn't be completed. (OSStatus error -60006.)",
+		"ERROR macOS did not install 1.3.0 within 0.02 s",
+	]);
 });
 
 test("a failed check, a refusal, a timeout, another failed install and an installer that does not start are logged as errors, and a channel with nothing on it is not", async () => {
@@ -917,7 +919,9 @@ test("a failed check, a refusal, a timeout, another failed install and an instal
 		),
 	).toEqual({
 		check: ["The update failed: socket hang up"],
-		refused: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		refused: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
 		"timed-out": ["macOS did not install 1.3.0 within 0.02 s"],
 		failed: ["macOS did not install 1.3.0: Cancelled"],
 		installer: [
@@ -1014,7 +1018,9 @@ test("each line written from an error carries its first line only", async () => 
 		"channel file": [
 			"No stable release to update to: Cannot find latest.yml in the latest release artifacts: HttpError: 404",
 		],
-		refused: ["macOS refused the update to 1.3.0: Code signature did not pass"],
+		refused: [
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
+		],
 		installer: [
 			"The installer for 1.3.0 did not start: No update filepath provided",
 		],
@@ -1059,7 +1065,7 @@ test("on a Mac, a refusal that cannot be saved still rejects", async () => {
 		refusal: "Code signature did not pass",
 		status: "error",
 		errors: [
-			"macOS refused the update to 1.3.0: Code signature did not pass",
+			"macOS refused the update to 1.3.0 (SQRLCodeSignatureErrorDomain -1): Code signature did not pass",
 			"The refusal of 1.3.0 was not saved: ENOSPC: no space left on device",
 		],
 	});

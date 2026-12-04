@@ -365,14 +365,14 @@ export class UpdateController {
 				if (!rejectsUpdate(error)) {
 					refuse(
 						new InstallFailed(error.message, "failed"),
-						`macOS did not install ${held.version}: ${firstLine(error.message)}`,
+						`macOS did not install ${held.version}${nativeCode(error)}: ${firstLine(error.message)}`,
 						{ version: held.version },
 					);
 					return;
 				}
 				refuse(
 					new InstallFailed(error.message, "refused"),
-					`macOS refused the update to ${held.version}: ${firstLine(error.message)}`,
+					`macOS refused the update to ${held.version}${nativeCode(error)}: ${firstLine(error.message)}`,
 					held,
 				);
 				try {
@@ -593,6 +593,14 @@ export class UpdateController {
 // Squirrel.Mac's SQRLCodeSignatureErrorDidNotPass: the update's signature does not meet
 // the running app's designated requirement. Every other error, such as a cancelled
 // administrator prompt (NSOSStatusErrorDomain -60006), says nothing about the update.
+/** Squirrel.Mac's NSError domain and code, which Electron puts on the error. */
+function nativeCode(error: Error): string {
+	const { domain, code } = error as { domain?: unknown; code?: unknown };
+	return typeof domain === "string" && code !== undefined
+		? ` (${domain} ${String(code)})`
+		: "";
+}
+
 function rejectsUpdate(error: Error): boolean {
 	const { domain, code } = error as { domain?: unknown; code?: unknown };
 	return domain === "SQRLCodeSignatureErrorDomain" && code === -1;

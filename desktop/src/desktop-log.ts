@@ -38,10 +38,11 @@ export function firstLine(text: string): string {
 	return text.split(/[\r\n]/, 1)[0] ?? "";
 }
 
-/** The first name that neither the backend's files nor their rotated copies take. */
-export function desktopLogName(...backendLogs: (string | undefined)[]): string {
-	const names = backendLogs.flatMap((backendLog) =>
-		backendLog === undefined ? [] : [path.basename(backendLog).toLowerCase()],
+/** The first name that none of `others` takes, as itself or as a rotated copy: the
+ * backend's files and the config file. */
+export function desktopLogName(...others: (string | undefined)[]): string {
+	const names = others.flatMap((other) =>
+		other === undefined ? [] : [path.basename(other).toLowerCase()],
 	);
 	const taken = (candidate: string) =>
 		names.some(
@@ -114,8 +115,9 @@ export class LogFile {
 
 /** Its info and debug carry the proxy's path and every download step, so they reach
  * the console only. Of an error, only the first line reaches the file: the rest is a
- * stack, or for a channel with no release the whole releases feed. Its relay of an
- * `error` event reaches the console only, as the controller writes its own line. */
+ * stack, or for a channel with no release the whole releases feed. What it relays of an
+ * error the controller sees reaches the console only, as the controller writes its own
+ * line. */
 export function updaterLogger(
 	file: LogFile,
 	print: Required<UpdaterLogger> = console,
@@ -125,7 +127,11 @@ export function updaterLogger(
 		debug: (message) => print.debug(message),
 		warn: (message) => {
 			print.warn(message);
-			file.append("WARN", message);
+			// MacUpdater warns Squirrel.Mac's native error, then emits it to the controller,
+			// whose line carries its domain and code.
+			if (!(message instanceof Error)) {
+				file.append("WARN", message);
+			}
 		},
 		error: (message) => {
 			print.error(message);

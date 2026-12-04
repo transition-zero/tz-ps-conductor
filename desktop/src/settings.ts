@@ -154,8 +154,15 @@ export function readSettings(
 			return logFileOf(readDocument()).directory;
 		},
 		get desktopLog() {
-			const { directory, file } = logFileOf(readDocument());
-			return path.join(directory, desktopLogName(file, launchedLogFile));
+			const source = readConfigSource(env, installation.home);
+			const { directory, file } = logFileOf(
+				source.kind === "unreadable" ? undefined : source.document,
+			);
+			const config = source.kind === "inline" ? undefined : source.path;
+			return path.join(
+				directory,
+				desktopLogName(file, launchedLogFile, config),
+			);
 		},
 	};
 }
