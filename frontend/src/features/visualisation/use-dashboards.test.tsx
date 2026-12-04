@@ -553,6 +553,26 @@ describe("writes to one dashboard", () => {
 		expect(listed()[0]?.cards.at(-1)?.id).toBe("added");
 	});
 
+	test("two quick reorders are saved in the order they were made", async () => {
+		// Arrange
+		const { actions } = await actionsOn([
+			{ id: "a", name: "A", cards: [] },
+			{ id: "b", name: "B", cards: [] },
+		]);
+		const first = dashboards.hold("REORDER");
+
+		// Act
+		const moved = actions.reorder(["b", "a"]);
+		await first.arrived;
+		const movedBack = actions.reorder(["a", "b"]);
+		await settled();
+		first.release();
+		await Promise.all([moved, movedBack]);
+
+		// Assert
+		expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["a", "b"]);
+	});
+
 	test("a rename and a card change made while it saves are sent one after the other", async () => {
 		// Arrange
 		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);

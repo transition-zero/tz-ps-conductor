@@ -16,7 +16,6 @@ import type {
 	Card,
 	CardContent,
 	ChartCard,
-	ChartCardCols,
 	Formula,
 	FormulaSource,
 	MetricCard,
@@ -271,17 +270,6 @@ export function moveCard(
 		shown.includes(card.id)
 			? (byId.get(slots.next().value ?? "") ?? card)
 			: card,
-	);
-}
-
-/** Gives a card of any kind a new width or height; its place stays. */
-export function sizeCard(
-	cards: readonly Card[],
-	id: string,
-	size: { cols?: ChartCardCols; rows?: number },
-): Card[] {
-	return cards.map((card) =>
-		card.id === id ? ({ ...card, ...size } as Card) : card,
 	);
 }
 

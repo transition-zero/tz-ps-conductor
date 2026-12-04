@@ -1116,3 +1116,19 @@ export function markdownName(markdown: string) {
 		.trim();
 	return [...text].length > 80 ? `${[...text].slice(0, 79).join("")}…` : text;
 }
+
+/**
+ * Where tab `id` shows the drop line while `dragged` would land at `at`: on the tab before
+ * that place, at its end, or on the one after it when the place is the first.
+ */
+export function dropLineSide(
+	ids: readonly string[],
+	dragged: { id: string; at: number } | undefined,
+	id: string,
+): "start" | "end" | undefined {
+	if (dragged === undefined) return undefined;
+	const others = ids.filter((each) => each !== dragged.id);
+	const before = others[dragged.at - 1];
+	if (before !== undefined) return id === before ? "end" : undefined;
+	return id === others[dragged.at] ? "start" : undefined;
+}

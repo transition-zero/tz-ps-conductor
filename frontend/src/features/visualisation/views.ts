@@ -6,6 +6,7 @@ import type {
 	ViewPreset,
 	ViewWrite,
 } from "@tz-ps-conductor/sdk/generated/model";
+import { CARD_WIDTHS } from "@/features/visualisation/grid";
 import type {
 	Card,
 	CardContent,
@@ -26,7 +27,6 @@ type Fields = Record<string, unknown>;
 
 const isFields = (value: unknown): value is Fields =>
 	typeof value === "object" && value !== null && !Array.isArray(value);
-const COLS: readonly unknown[] = [3, 4, 6, 8, 9, 12];
 const isText = (value: unknown): value is string => typeof value === "string";
 const isTextOrNull = (value: unknown): value is string | null =>
 	value === null || isText(value);
@@ -198,7 +198,9 @@ const labelOf = (display: Fields) =>
 export function readPanel(panel: Panel): Card {
 	const { id, query, display } = panel;
 	const fields = isFields(display) ? display : {};
-	const placed = COLS.includes(fields.cols) && Number.isInteger(fields.rows);
+	const placed =
+		(CARD_WIDTHS as readonly unknown[]).includes(fields.cols) &&
+		Number.isInteger(fields.rows);
 	const cols = (placed ? fields.cols : 6) as ChartCardCols;
 	const rows = placed ? Math.max(1, Number(fields.rows)) : 2;
 	const read =
@@ -318,16 +320,20 @@ export function readView(view: View): Dashboard {
 		revision: view.revision,
 		needs_results: read && display.needs_results === true,
 		layout: read && isText(display.layout) ? display.layout : null,
+		...(isFields(display) && !read && { unread: display }),
 		cards: view.panels.map(readPanel),
 	};
 }
 
 export function writeView(
-	dashboard: Pick<Dashboard, "name" | "needs_results" | "layout" | "cards">,
+	dashboard: Pick<
+		Dashboard,
+		"name" | "needs_results" | "layout" | "cards" | "unread"
+	>,
 ): ViewWrite {
 	return {
 		name: dashboard.name,
-		display: {
+		display: dashboard.unread ?? {
 			v: DISPLAY,
 			needs_results: dashboard.needs_results,
 			layout: dashboard.layout,
