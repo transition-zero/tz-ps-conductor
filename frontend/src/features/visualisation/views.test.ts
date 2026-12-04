@@ -105,6 +105,20 @@ test("each kind of card reads back from its panel as it was written", () => {
 	expect(read).toEqual(CARDS);
 });
 
+test("each kind of card reads back from its panel as the server answers it, with its unset fields null", () => {
+	// Act
+	const read = CARDS.map((card) => {
+		const panel = writePanel(card);
+		return readPanel({
+			...panel,
+			query: panel.query && { expressions: null, filter: null, ...panel.query },
+		});
+	});
+
+	// Assert
+	expect(read).toEqual(CARDS);
+});
+
 test("a chart is stored as its query and a display that holds its drawing", () => {
 	// Act
 	const panel = writePanel(CARDS[0] as Card);

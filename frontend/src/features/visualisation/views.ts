@@ -87,7 +87,7 @@ function readChart(display: Fields, query: PanelQuery | null) {
 		!isTextOrNull(colour) ||
 		!isTextOrNull(facet) ||
 		!(formula === null || isNamed(formula)) ||
-		query.expressions !== undefined ||
+		query.expressions != null ||
 		(formula === null) !== (query.expression === undefined)
 	)
 		return undefined;
