@@ -162,7 +162,7 @@ def build_grouped_values(
     values, is_held = cells.values, cells.is_held
     time = None
     if cells.has_time:
-        start, stop, starts = _build_window(query.time, values.shape[1], by_time)
+        start, stop, starts = build_time_window(query.time, values.shape[1], by_time)
         values, is_held = values[:, start:stop], is_held[:, start:stop]
         pre = None if pre is None else pre.build_window(start, stop)
         reduced_by = query.over_time or (OverTime.SUM if cells.hours == 1 else OverTime.MEAN)
@@ -199,9 +199,14 @@ def build_grouped_values(
     return Groups(time, tuple(group_keys), series)
 
 
-def _build_window(
+def build_time_window(
     window: TimeWindow, count: int, by_time: bool
 ) -> tuple[int, int, tuple[int, ...]]:
+    """The first timestep the answer keeps, one past the last, and the start of each bucket
+    it answers. A read of the version's values takes the first two, so that the statement
+    and the answer narrow to the same timesteps.
+
+    Raises InvalidValueQueryError for a window or a set of buckets the horizon refuses."""
     start = window.offset
     if start < 0 or (start >= count and window != TimeWindow()):
         raise InvalidValueQueryError("time.offset", f"the period has {count} snapshots")

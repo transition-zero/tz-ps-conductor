@@ -1505,25 +1505,37 @@ def _publish_supply(
 def test_a_read_of_more_numbers_than_the_cap_is_refused_before_it_runs(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """A group for each component over a long horizon is the shape that grows. The read cap
-    counts the whole horizon, because the statement reads it whatever window the query asks
-    for, and it refuses before any statement runs."""
+    """A group for each component over a long horizon is the shape that grows, and the read
+    cap refuses it before any statement runs."""
     # Arrange
     generators, snapshots = 4, len(_SNAPSHOTS)
     monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
     answered = _record_statements(monkeypatch)
-    # A window the cap would fit, which the read still exceeds because it covers them all.
-    window = {"offset": 0, "limit": 1}
 
     # Act
-    response = _query(
-        inputs,
-        {"expression": _AVAILABLE, "group_by": ["time", "component"], "time": window},
-    )
+    response = _query(inputs, {"expression": _AVAILABLE, "group_by": ["time", "component"]})
 
     # Assert
     _assert_problem(response, 422, "query-too-large")
     assert answered == [], "a statement ran before the cap refused the read"
+
+
+def test_a_time_window_narrows_what_the_read_cap_counts(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The statement reads the window alone, so the cap counts the window and not the
+    horizon. The same read the cap refuses unwindowed answers inside a window."""
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    body = {"expression": _AVAILABLE, "group_by": ["time", "component"]}
+
+    # Act
+    answer = _answer(inputs, {**body, "time": {"offset": 0, "limit": snapshots - 1}})
+
+    # Assert
+    assert len(answer["keys"][0]["values"]) == generators
+    assert answer["time"]["limit"] == snapshots - 1
 
 
 def test_an_answer_of_more_numbers_than_the_cap_is_refused(

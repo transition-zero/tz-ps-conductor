@@ -284,6 +284,15 @@ class AggregateGrouping:
     """
     codes: tuple[int, ...]
     count: int
+    window: tuple[int, int] | None = None
+    """The timesteps the answer keeps, as the first and one past the last, where the caller
+    asked for fewer than the horizon. The statement then reads those timesteps alone, and
+    it still names each answered row by its place in the whole horizon. None reads every
+    timestep.
+
+    A reduction written inside the formula reads the whole horizon whatever this holds, so
+    a formula that holds one reads every timestep of its own leaves as well."""
+
     is_split_by_sign: bool = False
     """Whether each number also carries the part its cells below zero make, which the
     caller shows apart from the rest."""
@@ -339,6 +348,7 @@ def build_grouped_plan(
     codes: Sequence[int],
     count: int,
     *,
+    window: tuple[int, int] | None = None,
     is_split_by_sign: bool = False,
 ) -> AggregatePlan:
     """``plan`` answering one number for each group ``codes`` names, instead of one number
@@ -348,9 +358,18 @@ def build_grouped_plan(
     assert aggregate in GROUPED_AGGREGATES, "a mean takes sum and divides by the cell count"
     assert len(codes) == len(plan.components), "one group for each component"
     assert plan.has_components or count == 1, "a formula with no component axis is one group"
+    _validate_window(window, plan.timestep_count)
     return replace(
-        plan, grouping=AggregateGrouping(aggregate, tuple(codes), count, is_split_by_sign)
+        plan,
+        grouping=AggregateGrouping(aggregate, tuple(codes), count, window, is_split_by_sign),
     )
+
+
+def _validate_window(window: tuple[int, int] | None, timestep_count: int) -> None:
+    if window is None:
+        return
+    start, stop = window
+    assert 0 <= start <= stop <= timestep_count, "a window lies inside the horizon"
 
 
 @dataclass(frozen=True)
