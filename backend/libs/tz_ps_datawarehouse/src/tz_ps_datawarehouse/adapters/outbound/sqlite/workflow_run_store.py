@@ -221,7 +221,9 @@ class SqliteWorkflowRunStore(WorkflowRunStore):
             ended = connection.execute(STATEMENTS.build_unheld_cancel(run_id, since)).rowcount
             if ended:
                 connection.execute(STATEMENTS.build_running_steps_cancel(run_id))
-        logger.info("workflow run %r was cancelled; ended here: %s", run_id, bool(ended))
+        logger.info("a cancel of workflow run %r is requested", run_id)
+        if ended:
+            logger.info("workflow run %r ended cancelled: no live process holds it", run_id)
         return RecordResult.APPLIED
 
     def _write_held_run(self, run_id: str, write: Update) -> RecordResult:
