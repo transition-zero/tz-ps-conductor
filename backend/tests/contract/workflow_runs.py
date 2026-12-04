@@ -337,7 +337,9 @@ def test_a_cancel_answers_202_with_the_run_marked(client: TestClient) -> None:
 
     assert answered.status_code == 202, answered.text
     body = answered.json()
-    assert (body["id"], body["is_cancel_requested"]) == (live, True)
+    # The status too: the path that ends an unheld run marks it as well, so the mark alone
+    # cannot tell a marked run from an ended one.
+    assert (body["id"], body["status"], body["is_cancel_requested"]) == (live, "queued", True)
 
 
 def test_a_cancel_of_a_run_no_live_process_holds_ends_it_and_frees_the_workflow(

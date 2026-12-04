@@ -989,9 +989,12 @@ _LONG_AGO = datetime(2020, 1, 1, tzinfo=UTC)
 def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
     store: WorkflowRunStore, heartbeat_store: ExecutorHeartbeatStore
 ) -> None:
+    """The step too: the process that holds the run is the one that ends its steps, so a
+    cancel that ended them would show a step as cancelled while it still runs."""
     # Arrange
     store.create(_RUN, _REQUEST, executor_id="executor-1")
     store.mark_running(_RUN)
+    store.record_steps(_RUN, [_build_running("solve")])
     heartbeat_store.record_beat("executor-1", _NOW)
 
     # Act
@@ -1001,6 +1004,7 @@ def test_a_cancel_of_a_run_a_live_process_holds_marks_it_and_leaves_it_running(
     assert answer is RecordResult.APPLIED
     read = store.get(_RUN)
     assert (read.status, read.is_cancel_requested) == (WorkflowRunStatus.RUNNING, True)
+    assert [step.status for step in store.list_steps(_RUN)] == [StepStatus.RUNNING]
 
 
 def test_a_cancel_of_a_run_no_live_process_holds_ends_it_as_cancelled(
