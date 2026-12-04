@@ -231,14 +231,16 @@ def can_write_in_process(root: Path) -> bool:
     a linked worktree or a separate git directory holds as a file. It writes a commit with
     no ``encoding`` header, which ``commit-tree`` adds under any ``i18n.commitEncoding`` but
     UTF-8, and maps no object to a second hash, which ``extensions.compatObjectFormat``
-    keeps."""
+    keeps. The object format is asked of the repository, because a config read answers a
+    value the environment sets over the repository's own."""
     if not (root / ".git").is_dir() or not can_run_git_reader():
         return False
-    found = _read_config_values(
-        root, r"^(extensions\.(objectformat|compatobjectformat)|i18n\.commitencoding)$"
-    )
+    object_format = _run_git(
+        ["rev-parse", "--show-object-format"], cwd=root, on_error_raise=False
+    ).decode("utf-8")
+    found = _read_config_values(root, r"^(extensions\.compatobjectformat|i18n\.commitencoding)$")
     return (
-        found.get("extensions.objectformat", "sha1") == "sha1"
+        object_format.strip() == "sha1"
         and "extensions.compatobjectformat" not in found
         and found.get("i18n.commitencoding", "utf-8").lower() in ("utf-8", "utf8")
     )
@@ -706,7 +708,7 @@ def _read_config_values(root: Path, pattern: str) -> dict[str, str]:
     for entry in output.split("\0"):
         if entry:
             key, _, value = entry.partition("\n")
-            values[key] = value.strip()
+            values[key] = value
     return values
 
 

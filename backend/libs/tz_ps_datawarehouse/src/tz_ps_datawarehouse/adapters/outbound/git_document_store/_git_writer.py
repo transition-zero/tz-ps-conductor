@@ -147,7 +147,10 @@ class GitWriter:
             # A working directory outside the repository, because Windows cannot remove a
             # directory that is a process's working directory.
             process = subprocess.Popen(
-                self._build_command(_COMMAND),
+                self._build_command(
+                    ["-c", f"core.packedRefsTimeout={PACKED_REFS_TIMEOUT_SECONDS * 1000}"]
+                    + _COMMAND
+                ),
                 cwd=tempfile.gettempdir(),
                 env=environment,
                 stdin=subprocess.PIPE,

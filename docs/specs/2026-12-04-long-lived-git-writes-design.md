@@ -55,9 +55,10 @@ This step takes a save that writes no series to no process at all.
    input aborts an open transaction and removes its locks, but only once a `prepare` waiting
    on `packed-refs.lock` returns, so the writer waits longer than `core.packedRefsTimeout`
    before it kills git.
-6. **What the Python writer refuses.** A repository whose `extensions.objectformat` is not
-   SHA-1, which the warehouse never creates, or whose `.git` is a file, is written through
-   `_run_git`. So is one whose git config sets `i18n.commitEncoding` to anything but UTF-8,
+6. **What the Python writer refuses.** A git older than 2.36, or one whose version cannot be
+   read, writes through `_run_git`, as it reads for the reader. So does a repository whose
+   object format, as `git rev-parse --show-object-format` answers it, is not SHA-1, which
+   the warehouse never creates, or whose `.git` is a file. So is one whose git config sets `i18n.commitEncoding` to anything but UTF-8,
    under which `commit-tree` writes an `encoding` header the Python writer leaves out, or
    sets `extensions.compatObjectFormat`, whose map of each object to a second hash a Python
    object would miss. Each is checked once per warehouse, as the git version is for the

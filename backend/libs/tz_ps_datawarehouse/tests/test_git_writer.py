@@ -4,6 +4,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from pathlib import Path
@@ -337,7 +338,8 @@ def test_an_interrupt_while_prepare_waits_on_packed_refs_leaves_no_lock(
     writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
     packed_refs_lock = repo / ".git" / "packed-refs.lock"
     packed_refs_lock.write_bytes(b"")
-    # Longer than the 2 s the writer once waited for git to exit before killing it.
+    # Long enough that a writer killing git before the lock is released strands the ref's
+    # lock.
     release = threading.Timer(3.0, packed_refs_lock.unlink)
 
     def interrupt_while_prepared(
@@ -363,6 +365,37 @@ def test_an_interrupt_while_prepare_waits_on_packed_refs_leaves_no_lock(
     # Assert
     assert locks == []
     assert _git.find_ref_sha(repo, _FIRST) is None
+
+
+def test_git_waits_on_packed_refs_no_longer_than_the_writer_whatever_the_environment_sets(
+    repo: Path, writer: GitWriter, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Arrange
+    first = _commit(repo, writer, b"one")
+    writer.run_ref_transaction([f"update {_FIRST} {first} {_git.UNBORN}"])
+    writer.stop()
+    monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+    monkeypatch.setenv("GIT_CONFIG_KEY_0", "core.packedRefsTimeout")
+    monkeypatch.setenv("GIT_CONFIG_VALUE_0", "60000")
+    monkeypatch.setattr(_git_writer, "PACKED_REFS_TIMEOUT_SECONDS", 1)
+    packed_refs_lock = repo / ".git" / "packed-refs.lock"
+    packed_refs_lock.write_bytes(b"")
+    # Ends a run where git waits out the environment's minute.
+    release = threading.Timer(30.0, packed_refs_lock.unlink)
+    release.start()
+    started = time.monotonic()
+
+    # Act
+    try:
+        with pytest.raises(GitCommandError):
+            writer.run_ref_transaction([f"delete {_FIRST} {first}"])
+        waited = time.monotonic() - started
+    finally:
+        release.cancel()
+        packed_refs_lock.unlink(missing_ok=True)
+
+    # Assert
+    assert waited < 10
 
 
 def test_a_process_that_ends_before_its_commit_reply_raises(repo: Path) -> None:
@@ -499,10 +532,21 @@ def test_a_commit_written_in_process_gets_the_id_commit_tree_gives(
             writer=writer,
         )
 
+    calls = 0
+    write_commit = writer.write_commit
+
+    def counting_write_commit(content: bytes) -> str:
+        nonlocal calls
+        calls += 1
+        return write_commit(content)
+
+    writer.write_commit = counting_write_commit  # type: ignore[method-assign]
+
     # Act
     written = commit(writer)
 
     # Assert
+    assert calls == 1
     assert written == commit(None)
 
 
@@ -638,7 +682,8 @@ class TestTheWriteSwitch:
         assert networks.reads.writer is None
 
     @pytest.mark.parametrize(
-        ("encoding", "can_write"), [("ISO-8859-1", False), ("UTF8", True), ("Utf-8", True)]
+        ("encoding", "can_write"),
+        [("ISO-8859-1", False), ("UTF-8 ", False), ("UTF8", True), ("Utf-8", True)],
     )
     def test_only_a_utf_8_commit_encoding_can_write_in_process(
         self, repo: Path, encoding: str, can_write: bool
@@ -651,6 +696,29 @@ class TestTheWriteSwitch:
 
         # Assert
         assert found is can_write
+
+    def test_an_object_format_the_environment_sets_cannot_hide_a_sha256_repository(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        root = tmp_path / "root"
+        root.mkdir()
+        initialized = subprocess.run(
+            _git._build_git_command(["init", "--quiet", "--object-format=sha256"]),
+            cwd=root,
+            capture_output=True,
+        )
+        if initialized.returncode != 0:
+            pytest.skip("this git cannot make a SHA-256 repository")
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "extensions.objectFormat")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "sha1")
+
+        # Act
+        found = _git.can_write_in_process(root)
+
+        # Assert
+        assert found is False
 
     def test_a_compatibility_object_format_cannot_write_in_process(
         self, repo: Path, monkeypatch: pytest.MonkeyPatch
