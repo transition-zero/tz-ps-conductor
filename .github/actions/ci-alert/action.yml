@@ -58,12 +58,12 @@ runs:
           echo "::notice::SLACK_NIGHTLY_WEBHOOK_URL is not set, so $WORKFLOW was not checked for Slack."
           exit 0
         fi
-        # A failed lookup costs only the recovery message and the issue link; it must not
-        # stop a failure from being posted.
+        # A failed or stalled lookup costs only the recovery message and the issue link; it
+        # must not stop a failure from being posted. gh sets no timeout of its own.
         retry_gh() {
           local attempt out
           for attempt in 1 2 3; do
-            if out=$(gh "$@"); then
+            if out=$(timeout 30 gh "$@"); then
               printf '%s\n' "$out"
               return 0
             fi

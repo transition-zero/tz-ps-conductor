@@ -686,15 +686,23 @@ def test_closing_stdin_stops_serve_and_dbos_cleanly(
 
 @contextlib.contextmanager
 def _freeze(server: PostgresServer) -> Iterator[None]:
-    postmaster = psutil.Process(server.get_pid())
-    frozen = [postmaster, *postmaster.children(recursive=True)]
-    for each in frozen:
-        each.suspend()
+    # The postmaster first, so it forks no backend after its children are listed.
+    pid = server.get_pid()
+    assert pid is not None
+    postmaster = psutil.Process(pid)
+    frozen: list[psutil.Process] = []
     try:
+        postmaster.suspend()
+        frozen.append(postmaster)
+        for process in postmaster.children(recursive=True):
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.suspend()
+                frozen.append(process)
         yield
     finally:
-        for each in frozen:
-            each.resume()
+        for process in frozen:
+            with contextlib.suppress(psutil.NoSuchProcess):
+                process.resume()
 
 
 def test_closing_stdin_stops_serve_while_its_postgresql_warehouse_does_not_answer(

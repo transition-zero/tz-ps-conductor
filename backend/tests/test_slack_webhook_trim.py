@@ -34,6 +34,38 @@ _SCRIPTS = {"alert": _alert_script, "announce": _announce_script}
 
 
 _GH_DOWN = "#!/bin/sh\necho 'gh: Server Error (HTTP 502)' >&2\nexit 1\n"
+_PASSED = json.dumps({"build": {"result": "success"}})
+_ISSUES = '[{"number": 12, "url": "https://github.com/acme/repo/issues/12", "state": "CLOSED"}]'
+_WEBHOOK = "https://hooks.slack.com/services/T0/B0/xyz"
+
+
+def _gh_answering(runs: str, jobs: str) -> str:
+    """A gh that answers each lookup as gh's --jq would have shaped it; `fail` fails it,
+    and `fail-once` fails its first call and then answers `1`."""
+
+    def answer(reply: str, name: str) -> str:
+        if reply == "fail":
+            return "echo 'gh: Server Error (HTTP 502)' >&2; exit 1"
+        if reply.startswith("fail-once:"):
+            mark = f'"$RUNNER_TEMP/{name}-failed"'
+            then = reply.removeprefix("fail-once:")
+            return (
+                f"if [ ! -e {mark} ]; then touch {mark}; echo 'gh: Server Error (HTTP 502)' >&2;"
+                f" exit 1; fi; echo '{then}'"
+            )
+        return f"echo '{reply}'"
+
+    return (
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        f"  *workflows*) {answer(runs, 'runs')} ;;\n"
+        f"  */jobs*) {answer(jobs, 'jobs')} ;;\n"
+        f"  *'issue list'*) echo '{_ISSUES}' ;;\n"
+        "esac\n"
+    )
+
+
+_LOOKED_UP = {"LABEL": "nightly-tests", "REAL_JOB": "tracking-issue"}
 
 
 def _post(
@@ -49,6 +81,7 @@ def _post(
     (bin_dir / "curl").write_text(f'#!/bin/sh\nprintf \'%s\\000\' "$@" > "{called}"\n')
     (bin_dir / "gh").write_text(gh or f"#!/bin/sh\ncat <<'JSON'\n{_RELEASE}\nJSON\n")
     (bin_dir / "sleep").write_text("#!/bin/sh\n")
+    (bin_dir / "timeout").write_text('#!/bin/sh\nshift\nexec "$@"\n')
     for tool in bin_dir.iterdir():
         tool.chmod(0o755)
     env = {
@@ -107,21 +140,42 @@ def test_an_unset_or_blank_webhook_posts_nothing_and_does_not_fail(
 
 
 def test_a_failed_run_is_posted_when_every_github_api_call_fails(tmp_path: Path) -> None:
-    # Arrange
-    url = "https://hooks.slack.com/services/T0/B0/xyz"
-
     # Act
-    args, output = _post(
-        "alert",
-        url,
-        tmp_path,
-        gh=_GH_DOWN,
-        extra_env={"LABEL": "nightly-tests", "REAL_JOB": "tracking-issue"},
-    )
+    args, output = _post("alert", _WEBHOOK, tmp_path, gh=_GH_DOWN, extra_env=_LOOKED_UP)
 
     # Assert
     assert args is not None
-    assert args[-1] == url
+    assert args[-1] == _WEBHOOK
     message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
     assert message["text"].startswith(":x: *Nightly release* failed")
     assert "::warning::" in output
+
+
+def test_a_lookup_that_fails_once_is_retried(tmp_path: Path) -> None:
+    # Arrange
+    gh = _gh_answering(runs="fail-once:41 failure", jobs="fail")
+
+    # Act
+    args, _ = _post("alert", _WEBHOOK, tmp_path, gh=gh, extra_env={**_LOOKED_UP, "NEEDS": _PASSED})
+
+    # Assert
+    assert args is not None
+    message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
+    assert message["text"].startswith(":white_check_mark: *Nightly release* recovered")
+    assert "#12" in message["text"]
+
+
+def test_a_failed_run_is_posted_when_reading_an_earlier_runs_jobs_fails(
+    tmp_path: Path,
+) -> None:
+    # Arrange
+    gh = _gh_answering(runs="41 success", jobs="fail")
+
+    # Act
+    args, output = _post("alert", _WEBHOOK, tmp_path, gh=gh, extra_env=_LOOKED_UP)
+
+    # Assert
+    assert args is not None
+    message = json.loads((tmp_path / "alert.json").read_text("utf-8"))
+    assert message["text"].startswith(":x: *Nightly release* failed")
+    assert "Reading the jobs of run 41 failed" in output

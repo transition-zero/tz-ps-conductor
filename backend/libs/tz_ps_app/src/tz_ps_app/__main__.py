@@ -55,6 +55,7 @@ SEED_FOUND_NO_DEMO_DATA_EXIT_CODE = 1
 MCP_PROXY_FAILED_EXIT_CODE = 1
 STOP_OVERRAN_EXIT_CODE = 5
 STOP_DEADLINE_SECONDS = 15.0
+_STOP_LOG_WAIT_SECONDS = 2.0
 _STDIN_CHUNK_BYTES = 1 << 16
 _STD_INPUT_HANDLE = -10
 _LOOPBACK_HOSTS = {"0.0.0.0": "127.0.0.1", "::": "::1"}
@@ -78,7 +79,9 @@ def build_parser() -> argparse.ArgumentParser:
         prog="tz-ps-conductor",
         epilog=(
             f"exit codes: {CONFIG_ERROR_EXIT_CODE} the config or the flags are refused; "
-            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root"
+            f"{ROOT_IN_USE_EXIT_CODE} another process holds the storage root; "
+            f"{STOP_OVERRAN_EXIT_CODE} serve did not stop within {STOP_DEADLINE_SECONDS:.0f} "
+            "seconds of its standard input closing"
         ),
     )
     commands = parser.add_subparsers(dest="command", metavar="command", required=True)
@@ -281,24 +284,34 @@ def _detach_stdin() -> int:
 
 def _stop_when_stdin_closes(server: uvicorn.Server, watched: int) -> None:
     """Works where a signal cannot: Windows has no SIGTERM to send a child. A stop set
-    during startup still runs the lifespan's shutdown once startup finishes."""
+    during startup runs the lifespan's shutdown once startup finishes, unless startup and
+    the stop together pass the deadline."""
     while os.read(watched, _STDIN_CHUNK_BYTES):
         pass
     server.should_exit = True
-    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _stop_process_now)
+    deadline = threading.Timer(STOP_DEADLINE_SECONDS, _stop_process_now, args=(server,))
     deadline.daemon = True
     deadline.start()
 
 
-def _stop_process_now() -> None:
-    """os._exit, not sys.exit: sys.exit waits on the threads the stop is stuck behind."""
-    logger.error(
-        "the stop took longer than %.0f seconds, so the process is ending without finishing it",
-        STOP_DEADLINE_SECONDS,
+def _stop_process_now(server: uvicorn.Server) -> None:
+    """os._exit, as sys.exit on this thread would end only the thread. The log line gets
+    a bounded wait: a handler stuck on a lock or a dead stderr must not hold the exit."""
+    stage = "stop" if server.started else "startup and the stop"
+    writer = threading.Thread(
+        target=logger.error,
+        args=(
+            "the %s took longer than %.0f seconds, so the process is ending without finishing",
+            stage,
+            STOP_DEADLINE_SECONDS,
+        ),
+        daemon=True,
     )
-    for handler in logging.getLogger().handlers:
-        handler.flush()
-    os._exit(STOP_OVERRAN_EXIT_CODE)
+    try:
+        writer.start()
+        writer.join(_STOP_LOG_WAIT_SECONDS)
+    finally:
+        os._exit(STOP_OVERRAN_EXIT_CODE)
 
 
 def run_seed(parser: argparse.ArgumentParser, args: argparse.Namespace) -> None:
