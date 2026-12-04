@@ -2,14 +2,18 @@
 # Install the last published release's wheel and fill a storage root with it, so that the
 # branch's code can be asked to read what that release wrote.
 #
-# The wheel and the virtualenv are kept under the release's tag and reused, so one work
-# directory serves every warehouse kind and a new release never reuses the old wheel.
+# The wheel and the virtualenv are kept under the release's repository and tag and reused,
+# so one work directory serves every warehouse kind and a new release never reuses the old
+# wheel.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 seeder="$here/seed_previous_release.py"
 
 releases_per_page=100
+# The exit code that says the release itself could not fill the root, which is not a
+# failure of this branch to read one. tests/test_previous_release_upgrade.py skips on it.
+seeding_failed=75
 
 repo=""
 work=""
@@ -31,15 +35,20 @@ TEXT
 main() {
   parse_arguments "$@"
   mkdir -p "$work"
-  local tag
-  tag=$(find_the_last_release_tag)
-  if [[ -z "$tag" ]]; then
-    report_the_skip "no published release carries a wheel"
-    return 0
+  # An absolute root, so the config document and the manifest name the same directory
+  # whatever folder the reader runs in.
+  work=$(cd "$work" && pwd)
+  local release
+  release=$(find_the_last_release)
+  if [[ -z "$release" ]]; then
+    echo "No published release carries a wheel, or the listing could not be read, so" >&2
+    echo "there is nothing to read back. Check the listing and the names of its assets." >&2
+    exit 1
   fi
+  local published="${release%%$'\t'*}" tag="${release##*$'\t'}"
   local wheel
   wheel=$(download_the_wheel "$tag")
-  install_the_wheel "$tag" "$wheel"
+  install_the_wheel "$tag" "$wheel" "$published"
   seed_the_root "$tag"
 }
 
@@ -87,13 +96,31 @@ validate_the_config_value() {
   fi
 }
 
-# The release published most recently that is not a draft and carries a wheel. The
-# listing is ordered by the day a release was created, not the day it was published, so
-# the choice reads every page and sorts. gh runs the filter once for each page, so each
-# page answers its own newest and the sort picks between them. A repository before its
-# first release, and a fork that has published none, answer nothing. gh fills in
-# {owner}/{repo} from the checkout the caller stands in.
-find_the_last_release_tag() {
+# The listing's answer, kept in the work directory. A listing this run cannot read falls
+# back to that kept answer, so one kind's failure does not cost the kinds after it the
+# release they already share. A first run with nothing kept answers nothing and stops.
+find_the_last_release() {
+  local kept="$work/release" answer
+  answer=$(ask_the_listing_for_the_last_release || true)
+  if [[ -n "$answer" ]]; then
+    printf '%s\n' "$answer" > "$kept"
+    printf '%s' "$answer"
+    return
+  fi
+  if [[ -s "$kept" ]]; then
+    echo "The release listing answered nothing, so this run reads the release the work" >&2
+    echo "directory already holds: $(cut -f 2 "$kept")." >&2
+    cat "$kept"
+  fi
+}
+
+# The release published most recently that is not a draft and carries a wheel, as its
+# publication date and its tag. The listing is ordered by the day a release was created,
+# not the day it was published, so the choice reads every page and sorts. gh runs the
+# filter once for each page, so each page answers its own newest and the sort picks
+# between them. A repository before its first release, and a fork that has published
+# none, answer nothing. gh fills in {owner}/{repo} from the checkout the caller stands in.
+ask_the_listing_for_the_last_release() {
   local target='{owner}/{repo}'
   if [[ -n "$repo" ]]; then
     target="$repo"
@@ -102,11 +129,12 @@ find_the_last_release_tag() {
     --paginate --jq '
     map(select(.draft | not) | select(any(.assets[]; .name | endswith(".whl"))))
     | max_by(.published_at) | select(. != null) | "\(.published_at)\t\(.tag_name)"' |
-    sort -r | awk -F'\t' 'NR == 1 { print $2 }'
+    sort -r | awk -F'\t' 'NR == 1 { print $1 "\t" $2 }'
 }
 
 download_the_wheel() {
-  local tag="$1" directory="$work/wheel/$tag" wheels=()
+  local tag="$1" directory wheels=()
+  directory="$work/wheel/$(name_the_cache "$tag")"
   mkdir -p "$directory"
   shopt -s nullglob
   wheels=("$directory"/*.whl)
@@ -121,21 +149,54 @@ download_the_wheel() {
   echo "${wheels[0]}"
 }
 
-# The postgresql extra as well, so one virtualenv serves all three kinds. The marker is
-# written last, so a failed install is built again rather than used.
+# The postgresql extra as well, so one virtualenv serves all three kinds. The dependencies
+# are held to the ones that were published when the release was, so the install reads the
+# parquet and the documents that a person's own install of that release wrote, rather than
+# whatever a newer dependency writes today. The marker is written last, so a failed
+# install is built again rather than used.
 install_the_wheel() {
-  local tag="$1" wheel="$2"
-  if [[ -f "$(venv_for "$tag")/installed" ]]; then
+  local tag="$1" wheel="$2" published="$3" venv floor
+  venv=$(venv_for "$tag")
+  if [[ -f "$venv/installed" ]]; then
     return
   fi
-  rm -rf "$(venv_for "$tag")"
-  uv venv "$(venv_for "$tag")"
-  uv pip install --python "$(venv_for "$tag")/bin/python" "$wheel[postgresql]"
-  touch "$(venv_for "$tag")/installed"
+  rm -rf "$venv"
+  floor=$(find_the_python_floor "$wheel")
+  # The branch's python must not reach the release's virtualenv: a branch that raises its
+  # floor above the release's would fail the install rather than a read.
+  unset UV_PYTHON
+  uv venv ${floor:+--python "$floor"} "$venv"
+  uv pip install --python "$venv/bin/python" --exclude-newer "$published" "$wheel[postgresql]"
+  touch "$venv/installed"
+}
+
+# The oldest python the wheel's own metadata allows, and nothing when it names none. A
+# wheel unzip cannot read answers nothing as well, so uv then chooses the python itself.
+find_the_python_floor() {
+  local wheel="$1"
+  { unzip -p "$wheel" '*.dist-info/METADATA' 2> /dev/null || true; } |
+    awk -F'[>=, ]+' '/^Requires-Python:/ {
+      for (field = 2; field <= NF; field++) {
+        if ($field ~ /^[0-9]+\.[0-9]+$/) {
+          print $field
+          exit
+        }
+      }
+    }'
 }
 
 venv_for() {
-  echo "$work/venv/$1"
+  echo "$work/venv/$(name_the_cache "$1")"
+}
+
+# The repository as well as the tag, because two repositories can both publish one tag.
+name_the_cache() {
+  local tag="$1"
+  if [[ -z "$repo" ]]; then
+    echo "$tag"
+    return
+  fi
+  echo "${repo//\//-}/$tag"
 }
 
 seed_the_root() {
@@ -155,7 +216,7 @@ seed_the_root() {
     ! "$venv/bin/python" "$seeder" --manifest "$manifest" --root "$root" --kind "$kind" --tag "$tag"; then
     echo "The seeding failed under $tag, so this run proves nothing about reading" >&2
     echo "what that release wrote. Check the seeder against the API of $tag first." >&2
-    exit 1
+    exit "$seeding_failed"
   fi
   echo "Seeded $root with $tag; $manifest says what it holds." >&2
 }
@@ -166,13 +227,6 @@ build_config() {
     settings=$(printf ',"warehouse_settings":{"url":"%s"}' "$database_url")
   fi
   printf '{"storage":{"root_path":"%s","warehouse_kind":"%s"%s}}' "$root" "$kind" "$settings"
-}
-
-report_the_skip() {
-  local reason="$1"
-  mkdir -p "$work/$kind"
-  printf '{"skipped":"%s"}\n' "$reason" > "$work/$kind/seeded.json"
-  echo "$reason, so nothing was seeded." >&2
 }
 
 main "$@"

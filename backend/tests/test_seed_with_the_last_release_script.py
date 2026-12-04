@@ -31,6 +31,9 @@ arguments = sys.argv[1:]
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(json.dumps(["gh", *arguments]) + "\\n")
 if arguments[:1] == ["api"]:
+    refusal = os.environ.get("FAKE_GH_API_EXIT")
+    if refusal:
+        sys.exit(int(refusal))
     releases = os.environ.get("FAKE_RELEASES")
     if releases is None:
         tag = os.environ.get("FAKE_TAG", "")
@@ -43,7 +46,17 @@ if arguments[:1] == ["api"]:
 if arguments[:2] == ["release", "download"]:
     directory = pathlib.Path(arguments[arguments.index("--dir") + 1])
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / os.environ["FAKE_WHEEL"]).write_bytes(b"")
+    wheel = directory / os.environ["FAKE_WHEEL"]
+    requires = os.environ.get("FAKE_REQUIRES_PYTHON", "")
+    if not requires:
+        wheel.write_bytes(b"")
+    else:
+        import zipfile
+        with zipfile.ZipFile(wheel, "w") as archive:
+            archive.writestr(
+                "tz_ps_conductor-9.9.9.dist-info/METADATA",
+                "Name: tz-ps-conductor\\nRequires-Python: " + requires + "\\n",
+            )
 """
 
 # Stands in for uv: `venv` writes the two programs the script then calls, each of which
@@ -54,7 +67,7 @@ arguments = sys.argv[1:]
 with open(os.environ["FAKE_CALLS"], "a", encoding="utf-8") as calls:
     calls.write(json.dumps(["uv", *arguments]) + "\\n")
 if arguments[:1] == ["venv"]:
-    binaries = pathlib.Path(arguments[1]) / "bin"
+    binaries = pathlib.Path(arguments[-1]) / "bin"
     binaries.mkdir(parents=True, exist_ok=True)
     for name in ("python", "tz-ps-conductor"):
         program = binaries / name
@@ -66,7 +79,8 @@ if arguments[:1] == ["venv"]:
             "        'program': %r,\\n"
             "        'arguments': sys.argv[1:],\\n"
             "        'config': os.environ.get('TZ_PS_CONDUCTOR_CONFIG'),\\n"
-            "    }}) + '\\\\n')\\n" % name,
+            "    }}) + '\\\\n')\\n"
+            "sys.exit(int(os.environ.get('FAKE_PROGRAM_EXIT', '0')))\\n" % name,
             encoding="utf-8",
         )
         program.chmod(program.stat().st_mode | stat.S_IEXEC | stat.S_IXGRP | stat.S_IXOTH)
@@ -120,13 +134,6 @@ def _find_command(run: _ScriptRun, *prefix: str) -> list[str]:
     )
 
 
-def _read_manifest(tmp_path: Path, kind: str) -> dict[str, Any]:
-    manifest: dict[str, Any] = json.loads(
-        (tmp_path / "work" / kind / "seeded.json").read_text(encoding="utf-8")
-    )
-    return manifest
-
-
 def _work_arguments(tmp_path: Path) -> list[str]:
     return ["--work", str(tmp_path / "work")]
 
@@ -175,7 +182,7 @@ def test_the_release_listing_answers_the_release_published_last_that_carries_a_w
 
 
 @pytest.mark.skipif(shutil.which("jq") is None, reason="the release listing is chosen with jq")
-def test_a_repository_whose_releases_carry_no_wheel_reports_a_skip(tmp_path: Path) -> None:
+def test_it_fails_when_no_release_of_the_listing_carries_a_wheel(tmp_path: Path) -> None:
     # Arrange
     releases = [_build_release("v2.0.0", "2026-12-02T13:00:00Z", has_wheel=False)]
 
@@ -183,8 +190,8 @@ def test_a_repository_whose_releases_carry_no_wheel_reports_a_skip(tmp_path: Pat
     run = _run_script(tmp_path, {"FAKE_RELEASES": json.dumps(releases)}, *_work_arguments(tmp_path))
 
     # Assert
-    assert run.returncode == 0, run.stderr
-    assert "skipped" in _read_manifest(tmp_path, "NON_VERSIONED")
+    assert run.returncode == 1
+    assert "nothing to read back" in run.stderr
 
 
 def test_it_installs_the_wheel_with_the_postgresql_extra_into_a_virtualenv(
@@ -271,14 +278,97 @@ def test_a_second_kind_reuses_the_wheel_and_the_virtualenv_of_the_same_release(
     )
 
 
-def test_it_reports_a_skip_when_no_release_carries_a_wheel(tmp_path: Path) -> None:
+def test_a_listing_it_cannot_read_reads_the_release_the_work_directory_already_holds(
+    tmp_path: Path,
+) -> None:
+    """One kind's listing failure must not cost the kinds after it the release they
+    already share."""
+    # Arrange
+    _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
+    # Act
+    run = _run_script(
+        tmp_path, {"FAKE_GH_API_EXIT": "1"}, *_work_arguments(tmp_path), "--kind", "GIT"
+    )
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    arguments = _find_program_call(run, "python")["arguments"]
+    assert arguments[arguments.index("--tag") + 1] == "v1.2.3"
+
+
+def test_a_first_run_whose_listing_it_cannot_read_fails(tmp_path: Path) -> None:
+    # Act
+    run = _run_script(tmp_path, {"FAKE_GH_API_EXIT": "1"}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 1
+    assert "nothing to read back" in run.stderr
+
+
+def test_it_fails_when_the_release_listing_answers_nothing(tmp_path: Path) -> None:
+    """A listing that answers nothing is a broken query or a broken asset name, and a
+    nightly that passed on it would look green while it proved nothing."""
     # Act
     run = _run_script(tmp_path, {"FAKE_TAG": ""}, *_work_arguments(tmp_path))
 
     # Assert
-    assert run.returncode == 0
-    assert "skipped" in _read_manifest(tmp_path, "NON_VERSIONED")
+    assert run.returncode == 1
+    assert "nothing to read back" in run.stderr
     assert not (tmp_path / "work" / "venv").exists()
+
+
+def test_a_seeding_the_last_release_could_not_finish_answers_its_own_exit_code(
+    tmp_path: Path,
+) -> None:
+    """75, which tests/test_previous_release_upgrade.py skips on: the release could not
+    fill a root, so the run says nothing about this branch reading one."""
+    # Act
+    run = _run_script(tmp_path, {"FAKE_PROGRAM_EXIT": "1"}, *_work_arguments(tmp_path))
+
+    # Assert
+    assert run.returncode == 75
+    assert "proves nothing about reading" in run.stderr
+
+
+def test_it_holds_the_dependencies_to_the_day_the_release_was_published(tmp_path: Path) -> None:
+    """A newer dependency can write what no install of that release ever wrote: DuckDB
+    writes the parquet, and the release allows every 1.x of it."""
+    # Act
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path))
+
+    # Assert
+    install = _find_command(run, "uv", "pip", "install")
+    assert install[install.index("--exclude-newer") + 1] == "2026-01-01T00:00:00Z"
+
+
+def test_it_builds_the_virtualenv_on_the_python_the_wheel_allows(tmp_path: Path) -> None:
+    """The branch's UV_PYTHON names the python the branch's tests run on, which a release
+    published before a raised floor may not support."""
+    # Act
+    run = _run_script(
+        tmp_path,
+        {"FAKE_REQUIRES_PYTHON": ">=3.13,<3.15", "UV_PYTHON": "3.14"},
+        *_work_arguments(tmp_path),
+    )
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    venv = _find_command(run, "uv", "venv")
+    assert venv[venv.index("--python") + 1] == "3.13"
+
+
+def test_two_repositories_that_published_one_tag_keep_their_own_virtualenvs(
+    tmp_path: Path,
+) -> None:
+    # Act
+    run = _run_script(tmp_path, {}, *_work_arguments(tmp_path), "--repo", "a-fork/conductor")
+
+    # Assert
+    assert run.returncode == 0, run.stderr
+    assert _find_command(run, "uv", "venv")[-1] == str(
+        tmp_path / "work" / "venv" / "a-fork-conductor" / "v1.2.3"
+    )
 
 
 def test_it_refuses_a_kind_it_does_not_know(tmp_path: Path) -> None:
@@ -321,7 +411,7 @@ def test_a_new_release_is_installed_rather_than_the_wheel_already_downloaded(
     # Assert
     assert run.returncode == 0, run.stderr
     assert _find_command(run, "gh", "release", "download")[3] == "v1.3.0"
-    assert _find_command(run, "uv", "venv")[2] == str(tmp_path / "work" / "venv" / "v1.3.0")
+    assert _find_command(run, "uv", "venv")[-1] == str(tmp_path / "work" / "venv" / "v1.3.0")
 
 
 def test_a_failed_install_is_built_again_rather_than_used(tmp_path: Path) -> None:
@@ -335,7 +425,7 @@ def test_a_failed_install_is_built_again_rather_than_used(tmp_path: Path) -> Non
 
     # Assert
     assert run.returncode == 0, run.stderr
-    assert _find_command(run, "uv", "venv")[2] == str(tmp_path / "work" / "venv" / "v1.2.3")
+    assert _find_command(run, "uv", "venv")[-1] == str(tmp_path / "work" / "venv" / "v1.2.3")
 
 
 def test_it_refuses_a_work_directory_that_would_break_the_config_document(

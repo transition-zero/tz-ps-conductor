@@ -34,6 +34,8 @@ pytestmark = [
 ]
 
 _SCRIPT = REPOSITORY / "scripts" / "seed-with-the-last-release.sh"
+# The exit code the script answers when the last release itself could not fill the root.
+_SEEDING_FAILED = 75
 
 
 @dataclass(frozen=True)
@@ -86,13 +88,18 @@ def opened_root(seeded_root: _Seeded, monkeypatch: pytest.MonkeyPatch) -> _Seede
 
 
 def _seed(work: Path, kind: WarehouseKind, database_url: str | None) -> _Seeded:
+    """A failure to fill the root is not a failure to read it, so the script answers
+    _SEEDING_FAILED for the first and these tests then skip. Every other failure, a
+    release listing that answers no wheel included, fails here."""
     command = [str(_SCRIPT), "--work", str(work), "--kind", kind.value]
     if database_url is not None:
         command += ["--database-url", database_url]
-    subprocess.run(command, check=True)
+    seeding = subprocess.run(command, check=False)
+    if seeding.returncode == _SEEDING_FAILED:
+        pytest.skip(f"the last release could not fill a {kind.value} root; see the log above")
+    if seeding.returncode != 0:
+        raise AssertionError(f"{_SCRIPT.name} ended {seeding.returncode}; see the log above")
     manifest = json.loads((work / kind.value / "seeded.json").read_text(encoding="utf-8"))
-    if "skipped" in manifest:
-        pytest.skip(str(manifest["skipped"]))
     return _Seeded(manifest, database_url)
 
 
@@ -125,12 +132,17 @@ def test_each_network_opens_at_the_version_the_last_release_left_current(
         # Assert
         where = f"{project_name}/{network_name}"
         assert network.version == expected["version_id"], where
-        assert list(network.timesteps) == expected["timesteps"], where
+        current = expected["versions"][expected["version_id"]]
+        assert list(network.timesteps) == current["timesteps"], where
 
 
-def test_every_version_the_last_release_left_still_opens(opened_root: _Seeded) -> None:
-    """A versioned warehouse keeps the version a solve wrote onto as well as the one its
-    parent saved, and a person reads either."""
+def test_every_version_reads_back_with_the_values_the_last_release_wrote(
+    opened_root: _Seeded,
+) -> None:
+    """Each value the release held must read back under the name it held it under, in the
+    version it held it in. A value this build added is not compared, so a new attribute
+    with a default passes. One network holds an older version whose values differ from
+    its current ones, so a read that answers the current version for every id fails."""
     for project_name, network_name, expected in _each_network(opened_root):
         project = Project.get(project_name)
 
@@ -138,32 +150,13 @@ def test_every_version_the_last_release_left_still_opens(opened_root: _Seeded) -
         read = sorted(version.version_id for version in project.list_versions(network_name))
 
         # Assert
-        where = f"{project_name}/{network_name}"
-        assert read == expected["version_ids"], where
+        assert read == sorted(expected["versions"]), f"{project_name}/{network_name}"
         for version_id in read:
-            assert project.get_network(network_name, version_id=version_id).components, version_id
-
-
-def test_each_component_reads_back_with_the_values_the_last_release_wrote(
-    opened_root: _Seeded,
-) -> None:
-    """Each value the release held must read back under the name it held it under. A
-    value this build added is not compared, so a new attribute with a default passes."""
-    for project_name, network_name, expected in _each_network(opened_root):
-        # Act
-        read = _read_components(Project.get(project_name).get_network(network_name))
-
-        # Assert
-        where = f"{project_name}/{network_name}"
-        assert sorted(read) == sorted(_name_the_components(expected)), where
-        for component in expected["components"]:
-            held = read[(component["component_type"], component["name"])]
-            lost = {
-                name: value
-                for name, value in component["attributes"].items()
-                if held.get(name) != value
-            }
-            assert not lost, f"{where} {component['name']}: {lost}"
+            held = project.get_network(network_name, version_id=version_id)
+            version = expected["versions"][version_id]
+            where = f"{project_name}/{network_name}@{version_id}"
+            assert list(held.timesteps) == version["timesteps"], where
+            _assert_the_components(_read_components(held), version["components"], where)
 
 
 def test_the_inline_series_reads_back_with_the_values_the_last_release_wrote(
@@ -222,6 +215,32 @@ def test_the_run_and_its_solver_log_read_back_from_the_run_store(opened_root: _S
     assert [line.text for line in log.lines] == expected["log_lines"]
 
 
+def test_the_solved_version_reads_back_through_the_results_read(opened_root: _Seeded) -> None:
+    """The results read finds the version holding a solve's outputs, rather than taking
+    the current version, so a read of the stored outputs that lost it fails here."""
+    # Arrange
+    expected = opened_root.manifest["run"]["results"]
+
+    # Act
+    network = Project.get(opened_root.project).get_results(opened_root.manifest["run"]["network"])
+
+    # Assert
+    assert network.version == expected["version_id"]
+    _assert_the_components(_read_components(network), expected["components"], "the results read")
+
+
+def _assert_the_components(
+    read: dict[tuple[str, str], dict[str, Any]], expected: list[dict[str, Any]], where: str
+) -> None:
+    assert sorted(read) == sorted(_name_the_components(expected)), where
+    for component in expected:
+        held = read[(component["component_type"], component["name"])]
+        lost = sorted(
+            name for name, value in component["attributes"].items() if held.get(name) != value
+        )
+        assert not lost, f"{where} {component['name']} lost {lost}"
+
+
 def _read_series(
     seeded: _Seeded, expected: dict[str, Any], *, offset: int = 0, limit: int | None = None
 ) -> list[float]:
@@ -254,5 +273,5 @@ def _read_components(network: Any) -> dict[tuple[str, str], dict[str, Any]]:
     }
 
 
-def _name_the_components(expected: dict[str, Any]) -> list[tuple[str, str]]:
-    return [(one["component_type"], one["name"]) for one in expected["components"]]
+def _name_the_components(expected: list[dict[str, Any]]) -> list[tuple[str, str]]:
+    return [(one["component_type"], one["name"]) for one in expected]

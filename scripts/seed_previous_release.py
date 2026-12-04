@@ -94,21 +94,31 @@ def _parse_arguments() -> argparse.Namespace:
 
 
 def _add_the_inline_network(project: object) -> list[float]:
-    """Short enough that the warehouse keeps its series in the stored document."""
-    values = [100.0 + hour for hour in range(INLINE_TIMESTEP_COUNT)]
-    _save_a_market(project, INLINE_NETWORK, values)
-    return values
+    """Short enough that the warehouse keeps its series in the stored document. It is
+    saved twice, so a versioned backend holds one older version whose values differ from
+    the current ones, and a read of that version cannot pass by answering the current
+    one."""
+    older = _build_values(INLINE_TIMESTEP_COUNT, offset=0.0)
+    _save_a_market(project, INLINE_NETWORK, older)
+    current = _build_values(INLINE_TIMESTEP_COUNT, offset=7.25)
+    _save_a_further_version(project, INLINE_NETWORK, current)
+    return current
 
 
 def _add_the_parquet_network(project: object) -> list[float]:
     """Longer than the 512 of DEFAULT_MAX_INLINE_SERIES_LENGTH, so the warehouse keeps
     its series in parquet beside the document."""
-    values = [float(hour % 97) for hour in range(PARQUET_TIMESTEP_COUNT)]
+    values = [float(hour % 97) + 0.125 for hour in range(PARQUET_TIMESTEP_COUNT)]
     _save_a_market(project, PARQUET_NETWORK, values)
     return values
 
 
-def _save_a_market(project: object, name: str, values: list[float]) -> None:
+# A fraction in every value, so a read that rounds or truncates a stored number fails.
+def _build_values(count: int, *, offset: float) -> list[float]:
+    return [100.5 + offset + hour * 0.25 for hour in range(count)]
+
+
+def _build_a_market(name: str, values: list[float]) -> object:
     from tz_ps_conductor import Network
 
     network = Network(name, "pypsa")
@@ -124,7 +134,17 @@ def _save_a_market(project: object, name: str, values: list[float]) -> None:
         marginal_cost=50.0,
         p_nom_extendable=True,
     )
-    project.save_network(network, title="created by the last release")
+    return network
+
+
+def _save_a_market(project: object, name: str, values: list[float]) -> None:
+    project.save_network(_build_a_market(name, values), title="created by the last release")
+
+
+def _save_a_further_version(project: object, name: str, values: list[float]) -> None:
+    project.save_network_version(
+        _build_a_market(name, values), title="changed by the last release"
+    )
 
 
 def _import_a_network_file(project: object, root: Path) -> None:
@@ -150,7 +170,7 @@ def _import_a_network_file(project: object, root: Path) -> None:
 def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
     from tz_ps_conductor.dependencies import get_runner
 
-    _save_a_market(project, SOLVED_NETWORK, [100.0 + hour for hour in range(INLINE_TIMESTEP_COUNT)])
+    _save_a_market(project, SOLVED_NETWORK, _build_values(INLINE_TIMESTEP_COUNT, offset=0.0))
     run = asyncio.run(_solve(project))
     status = run.get_status().value
     if status != "succeeded":
@@ -169,12 +189,25 @@ def _solve_a_network_of_its_own(project: object) -> dict[str, object]:
         "objective": objective,
         "output_version_id": runs.get(run.run_id).output_version_id,
         "log_lines": [line.text for line in log.lines],
+        "results": _record_the_results(project),
     }
 
 
 async def _solve(project: object) -> object:
     network = project.get_network(SOLVED_NETWORK)
     return await network.solve()
+
+
+# The results read is its own path: it finds the version holding the outputs rather than
+# taking the current one, so a reader that lost it is not caught by the reads above.
+def _record_the_results(project: object) -> dict[str, object]:
+    results = project.get_results(SOLVED_NETWORK)
+    if not results.components:
+        raise SystemExit("the solved version holds no components")
+    return {
+        "version_id": results.version,
+        "components": _record_the_components(results),
+    }
 
 
 def _record_every_project(project_class: object) -> dict[str, object]:
@@ -190,16 +223,30 @@ def _record_every_project(project_class: object) -> dict[str, object]:
 
 
 def _record_every_network(project: object) -> dict[str, object]:
-    """Each network at the version this seeding leaves current, with its ordered
-    timesteps and its components."""
     return {
         network.name: {
             "version_id": network.version,
-            "version_ids": sorted(version.version_id for version in project.list_versions(network.name)),
-            "timesteps": list(network.timesteps),
-            "components": _record_the_components(network),
+            "versions": _record_every_version(project, network.name),
         }
         for network in project.list_networks()
+    }
+
+
+def _record_every_version(project: object, name: str) -> dict[str, object]:
+    """Every version the record holds, each opened by its own id, so the reader compares
+    an older version's values as well as the current ones."""
+    return {
+        version.version_id: _record_one_version(
+            project.get_network(name, version_id=version.version_id)
+        )
+        for version in project.list_versions(name)
+    }
+
+
+def _record_one_version(network: object) -> dict[str, object]:
+    return {
+        "timesteps": list(network.timesteps),
+        "components": _record_the_components(network),
     }
 
 
@@ -217,15 +264,17 @@ def _record_the_components(network: object) -> list[dict[str, object]]:
     )
 
 
-# Every scalar the release holds, rather than a list this file keeps: the reader asks
-# only that each one reads back, so a build that adds an attribute stays green.
+# Every value the release holds, a series included, so the comparison covers the numbers
+# the version load answers as well as the series read's own path.
 def _record_the_attributes(component: object) -> dict[str, object]:
     dumped = component.model_dump(mode="json")
-    return {
-        name: value
-        for name, value in dumped.items()
-        if isinstance(value, (str, int, float, bool))
-    }
+    return {name: value for name, value in dumped.items() if _is_a_recorded_value(value)}
+
+
+def _is_a_recorded_value(value: object) -> bool:
+    if isinstance(value, (str, int, float, bool)):
+        return True
+    return isinstance(value, list) and all(isinstance(one, (int, float, bool)) for one in value)
 
 
 def _build_timesteps(count: int) -> list[str]:
