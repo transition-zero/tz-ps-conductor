@@ -5595,6 +5595,51 @@ test("a condition on the rows' key set in the Filters tab never shows in the gri
 	).toHaveValue("");
 });
 
+test("a table's grid filters in full view open over the editor, narrow its rows and are saved with the card, the rows column's too", async () => {
+	// Arrange
+	respond = tableAnswer;
+	serve([TABLE]);
+	await renderWithRouter({ initialLocation: PAGE });
+	await userEvent.click(
+		within(await card("p_nom and 2 more by carrier")).getByRole("button", {
+			name: "Full view",
+		}),
+	);
+	const editor = await screen.findByRole("region", {
+		name: /· p_nom and 2 more by carrier$/,
+	});
+	// jsdom computes no class's style, and AG Grid places its popup against the
+	// editor's fixed box.
+	editor.style.position = "fixed";
+	const grid = await findGrid(editor);
+
+	// Act
+	await filterColumn(grid, "group", "text", "gas");
+	await filterColumn(grid, "attribute:Generator.p_nom", "number", "20");
+
+	// Assert
+	expect(editor).toBeInTheDocument();
+	await waitFor(() => expect(rowLabels(grid)).toEqual(["gas", "Total"]));
+	await pastSavePause();
+	expect(savedCard("table")).toMatchObject({
+		filter: null,
+		row_filter: [
+			{ column: "group", operator: "in", values: ["gas"] },
+			{ column: "attribute:Generator.p_nom", operator: "=", values: ["20"] },
+		],
+	});
+	await userEvent.click(
+		within(grid).getByTestId(
+			gridTestId.headerFilterButton("attribute:Generator.p_nom"),
+		),
+	);
+	expect(
+		await within(editor).findByTestId(
+			gridTestId.numberFilterInstanceInput({ source: "column-filter" }),
+		),
+	).toHaveValue(20);
+});
+
 test("a table heads its value columns as the Components grid does: name first, its filter and sort arrow after it", async () => {
 	// Arrange
 	respond = tableAnswer;

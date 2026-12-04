@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import { type ReactNode, useEffect, useRef } from "react";
+import { PopupContainer } from "@/components/popup-container";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
@@ -58,7 +59,9 @@ export function CardEditor({
 			if (event.key !== "Escape" || event.defaultPrevented) return;
 			if (
 				event.target instanceof Element &&
-				event.target.closest("[role=listbox], [role=menu], [role=dialog]")
+				event.target.closest(
+					"[role=listbox], [role=menu], [role=dialog], .ag-popup",
+				)
 			)
 				return;
 			onClose();
@@ -69,6 +72,7 @@ export function CardEditor({
 	// The dashboard below turns inert, so focus moves in; the panel's first field takes
 	// it once the panel opens.
 	const done = useRef<HTMLButtonElement>(null);
+	const editor = useRef<HTMLElement>(null);
 	useEffect(() => {
 		done.current?.focus();
 	}, []);
@@ -82,6 +86,7 @@ export function CardEditor({
 	}, []);
 	return (
 		<section
+			ref={editor}
 			aria-label={heading}
 			className="fixed inset-0 z-50 flex flex-col bg-background"
 		>
@@ -125,7 +130,11 @@ export function CardEditor({
 			</div>
 			<div className="flex min-h-0 flex-1 px-3 pb-3">
 				<GridBesidePanel
-					grid={<div className="flex min-h-0 min-w-0 flex-1">{card}</div>}
+					grid={
+						<PopupContainer value={editor}>
+							<div className="flex min-h-0 min-w-0 flex-1">{card}</div>
+						</PopupContainer>
+					}
 					panel={
 						panelHidden ? null : (
 							<aside
