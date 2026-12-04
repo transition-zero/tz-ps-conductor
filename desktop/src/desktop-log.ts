@@ -40,21 +40,29 @@ export function firstLine(text: string): string {
 }
 
 /** The first name in `directory` that none of `others` takes, as itself or as a rotated
- * copy, by name or, resolving links, by path: the backend's files and the config file. */
+ * copy, by name, by path resolving links, or as the same file: the backend's files and
+ * the config file. */
 export function desktopLogName(
 	directory: string,
 	...others: (string | undefined)[]
 ): string {
 	const files = others.filter((other) => other !== undefined);
 	const resolved = new Set(files.map(resolve));
+	const identities = new Set(
+		files.map(identity).filter((id) => id !== undefined),
+	);
 	const names = files.map((file) => path.basename(file).toLowerCase());
 	const taken = (candidate: string) =>
 		names.some(
 			(name) => name === candidate || name.startsWith(`${candidate}.`),
 		) ||
-		[candidate, `${candidate}.1`].some((name) =>
-			resolved.has(resolve(path.join(directory, name))),
-		);
+		[candidate, `${candidate}.1`].some((name) => {
+			const file = path.join(directory, name);
+			const id = identity(file);
+			return (
+				resolved.has(resolve(file)) || (id !== undefined && identities.has(id))
+			);
+		});
 	let candidate = DESKTOP_LOG;
 	for (let n = 1; taken(candidate); n += 1) {
 		candidate =
@@ -177,6 +185,16 @@ function localTime(date: Date): string {
 		String(Math.abs(value)).padStart(width, "0");
 	const offset = -date.getTimezoneOffset();
 	return `${pad(date.getFullYear(), 4)}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}.${pad(date.getMilliseconds(), 3)}${offset < 0 ? "-" : "+"}${pad(Math.trunc(offset / 60))}:${pad(offset % 60)}`;
+}
+
+// A hard link shares the file's device and inode under another path and name.
+function identity(file: string): string | undefined {
+	try {
+		const { dev, ino } = statSync(file);
+		return `${dev}:${ino}`;
+	} catch {
+		return undefined;
+	}
 }
 
 function resolve(file: string): string {

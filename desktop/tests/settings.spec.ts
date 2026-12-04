@@ -1,5 +1,6 @@
 import {
 	existsSync,
+	linkSync,
 	mkdirSync,
 	mkdtempSync,
 	readFileSync,
@@ -349,6 +350,28 @@ test("the desktop log keeps off a config file a link resolves to, and off a link
 		path.join(linkedConfig, "logs", "conductor-desktop.log"),
 		path.join(linkedLog, "logs", "conductor-desktop.log"),
 	]);
+});
+
+test("the desktop log keeps off a hard link to the config file", () => {
+	// Arrange
+	const root = path.join(home, "hard-linked");
+	mkdirSync(path.join(root, "logs"), { recursive: true });
+	const config = path.join(home, "settings.json");
+	writeFileSync(config, "{}");
+	try {
+		linkSync(config, path.join(root, "logs", "desktop.log"));
+	} catch (error) {
+		test.skip(true, `No hard links here: ${(error as Error).message}`);
+	}
+
+	// Act
+	const { desktopLog } = readSettings(
+		{ [ROOT_VARIABLE]: root, [CONFIG_VARIABLE]: config },
+		{ resourcesPath, home, platform },
+	);
+
+	// Assert
+	expect(desktopLog).toBe(path.join(root, "logs", "conductor-desktop.log"));
 });
 
 test("starts the backend in the storage folder, which it creates and which a folder change moves", () => {
