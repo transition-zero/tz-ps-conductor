@@ -595,9 +595,13 @@ class GitJsonNetworkWarehouse(NetworkWarehouse):
         _git.write_packed_refs(self._root)
 
     def run_garbage_collection_when_due(self) -> None:
+        # The reader holds the packs it read open: before, so Windows can delete the ones gc
+        # replaces; after, so a read during gc does not keep a deleted pack's disk space.
+        self._reads.stop()
         _git.run_garbage_collection_when_due(
             self._root, self._root / STATE_DIRECTORY / _git.GARBAGE_COLLECTION_MARKER
         )
+        self._reads.stop()
 
     def update_index(self) -> None:
         """Puts in step each row whose ``current`` ref moved or went without this warehouse."""

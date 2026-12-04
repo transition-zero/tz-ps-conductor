@@ -214,6 +214,37 @@ class TestStoppingTheReader:
         assert process.poll() is not None
 
 
+class TestGarbageCollection:
+    def test_gc_runs_with_no_reader_process_and_leaves_none(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A process the reader keeps holds the packs it read open, so one alive across gc
+        keeps the packs gc replaces, deleted but holding their disk space or, on Windows,
+        on disk."""
+        # Arrange
+        networks = TestTheSwitch._build_networks(tmp_path, GitSettings())
+        key = NetworkKey(project="acme", name="baseline")
+        networks.get_version(key)
+        reader = networks.reads.reader
+        assert reader is not None and reader._process is not None
+        real_gc = _git.run_garbage_collection_when_due
+        held_when_gc_started: list[object] = []
+
+        def gc_with_a_read_during_it(root: Path, marker: Path) -> None:
+            held_when_gc_started.append(reader._process)
+            networks.get_version(key)
+            real_gc(root, marker)
+
+        monkeypatch.setattr(_git, "run_garbage_collection_when_due", gc_with_a_read_during_it)
+
+        # Act
+        networks.run_garbage_collection_when_due()
+
+        # Assert
+        assert held_when_gc_started == [None]
+        assert reader._process is None
+
+
 class TestATreeReadThroughTheReader:
     @staticmethod
     def _build_commit(repo: Path) -> str:
