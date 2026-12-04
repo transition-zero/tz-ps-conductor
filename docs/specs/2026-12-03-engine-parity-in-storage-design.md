@@ -358,11 +358,9 @@ time, so a chart reaches this.
 Below the refusal the request still answers, and it reads 8,760 times the rows it read on
 `main`, at 317 bytes each.
 
-The fix is for the statement to reduce over time itself where the query asks for no time
-axis, so the answer holds one number for each group. Reading the answer as columns rather
-than one Python object for each row would cut the 317 bytes a number to the 25 the arrays
-cost, and raise the cap twelvefold for every shape. That is about 80 to 150 lines over 5 or
-6 files, in `_expression_answer.py` and each of its four readers.
+**Section 12 cut the 317 bytes to 25, and section 14 fixes this.** The statement reduces
+over time itself where the query asks for no time axis, so the answer holds one number for
+each group and the cap counts that.
 
 ## Two wrong answers with one cause, in how a branch scopes its conditions
 
@@ -524,14 +522,131 @@ over time on this version holds no time axis to group by. That is the answer
 `Generator.capital_cost` grouped by time has always given, so a reader sees one rule rather
 than two.
 
+## 14. The statement reduces over time where the answer holds no time axis
+
+Section 10 records a regression this branch carries, under **What the deletion costs, which
+the cap only reports**: `supply(Generator)` grouped by component, with no time key and no
+window, read one number for each component and timestep where `main` read one for each
+component. On a year of hourly timesteps that is 8,760 times the rows, and
+`validate_read_size` refused the request just above 2,853 components. `main` answered it at
+any size.
+
+**Decided: the statement reduces over time itself where nothing the caller does afterwards
+needs a row for each timestep.** It then answers one row for each group, the caller holds
+one number for each group whatever the horizon, and `validate_read_size` counts that. The
+refused shape answers again at any size.
+
+`_find_statement_reduction` decides it, and four things leave the reduction to the caller.
+
+- A `time` key, because the answer itself holds the axis.
+- A time window, because it narrows the rows before anything reduces them.
+- A `count`, which answers one row for each group already and counts a component once
+  however many of its timesteps hold a cell.
+- A sum over time of a value that is neither a power nor an energy, which the caller
+  refuses by name. The statement must not answer what the caller refuses.
+
+The reduction follows the rule the caller's own reduction follows. It scales each timestep
+by the weighting unless the value is already an energy, which is what `Cells.build_sum_scale`
+does. A mean divides the scaled sum by the weighting of the timesteps that held a cell, never
+by their count. A group whose weighting adds up to zero holds no value.
+
+**A mean over the components moves into the statement with it.** Outside this shape the
+statement answers a group's sum and the cells behind it, and the caller divides, because a
+caller that folds several rows into one group must divide by their cells and not by their
+rows. Here the mean over time of the sums is not the mean over time of the means, so the
+statement takes the mean over the components at each timestep and then reduces over time.
+`GROUPED_AGGREGATES` admits `mean` for that, and `build_grouped_plan` asserts that a plan
+takes it only together with a reduction over time.
+
+### The fifth thing: what the caller still folds
+
+A fold is where the caller adds several answered rows into one. It happens in two places,
+and neither is a time key, a window or a limit by itself:
+
+- **the rank of a key's values**, which reads the rows of every other key, because a chart
+  orders its carriers by size over all of its buses;
+- **a limit that keeps `other`**, which folds the rows the limit left out.
+
+A sum folds the same either way: the sum of reduced numbers is the reduction of their sum.
+A mean, a maximum and a minimum of reduced numbers are not the reduction of the cells
+behind them, so **`_can_fold_reduced_rows` admits those three only where no row folds at
+all**: no limit keeps `other`, and the request groups by one key or by none.
+
+`test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it` shows what a wrong
+rule costs. Six generators of carrier wind on one bus hold cells of zero, and a seventh on
+another bus does not. The mean of wind's cells is then 4.25, and the mean of its two buses'
+own means is 8.10. Gas sits at 4.375 and solar at 5.0 between those two numbers, so one
+ranks wind last and the other ranks it first. The caller holds the cells, so the caller
+ranks it.
+
+**The alternative, which is not built:** the statement answers a mean's numerator and its
+denominator apart, and `cell_count` carries the denominator, so that a fold divides one sum
+by the other. It does not work here. The mean over the components inside each timestep is
+already taken, and `other`'s mean needs the cells of both groups at each timestep, which no
+one number for each group holds. So **`cell_count` carries 1 for this shape**, because one
+answered row is one group and nothing folds.
+
+### What does not move
+
+`varies_over_time` and the `time` the answer names stay as they were. The formula still
+varies over time, and the answer still names the window it covered and the reduction it
+took, so a reader cannot tell which side reduced it. `_build_reduced_time` builds that from
+the plan.
+
+### What it measures
+
+On `Demo/elec`, whose horizon is 8,760 timesteps. Each request sums `Generator.p_max_pu`
+over a growing set of carriers, grouped by component, with no time key and no window, which
+is the shape section 10 records as refused. Before is the same request with the statement's
+reduction switched off.
+
+| Generators | Numbers the caller read before | Before | After |
+| --- | --- | --- | --- |
+| 2,979 | 26,096,040 | 422 `query-too-large` | 2.98 s |
+| 5,955 | 52,165,800 | 422 `query-too-large` | 5.39 s |
+| 17,196 | 150,636,960 | 422 `query-too-large` | 19.78 s |
+| 26,803 | 234,794,280 | 422 `query-too-large` | 422 `query-too-large` |
+
+The read cap refused every row of that table and refuses none of them now: the caller holds
+one number for each generator rather than one for each generator and timestep. The last row
+still refuses, and for another reason. DuckDB's memory cap stops the reduction itself above
+about 220 million values, which the sweep under **How large a read now answers** measured,
+and that refusal names the memory rather than the cap.
+
+The before times are 0.4 to 1.8 seconds, which is the plan and not a read: the cap refuses
+the request before any statement runs.
+
+### Two implementations of one rule
+
+Only this shape moves into SQL, so the caller keeps reducing every shape that holds a time
+axis. That is one rule with two implementations, which is the shape this design deleted the
+numpy engine to remove. A test compares them:
+`test_a_statement_that_reduces_over_time_answers_what_the_caller_answers` answers each
+request twice, once as it stands and once with the statement's reduction switched off, and
+asserts the two agree on every number, on the window the answer names, on the rank of each
+key's values and on whether the formula varies over time.
+
+It crosses four formulas with twenty-two shapes, on each storage backend. The formulas are a
+power, a power holding cells below zero, an energy and a cost charged once. The shapes cover
+the aggregates sum, mean, max, min and count, a split by sign, a sum and a mean over time,
+no keys, one key, two keys, a group for each component, a limit that drops groups, a limit
+that folds them into `other`, a window, a time key and buckets. The captured engine answers
+do not cover any of this: they answer a formula, and this reduction is one the query asks
+for.
+
 ## What this part leaves to a later one
 
 - The two wrong answers above, once the owner settles what the first one should answer.
-- The two fixes above: a reduction over time inside the statement, and a columnar read of
-  the answer.
-- **A reduction over time inside the statement,** so a chart with no time axis answers one
-  number for each group rather than one for each group and timestep. Section 11 narrows
-  what such a chart reads; it still reads one row for each timestep of the window.
+- **A chart of a mean, a maximum or a minimum that folds rows still reads one row for each
+  timestep.** Section 14 says why: the caller's fold needs the cells. A statement that
+  answered a mean's numerator and its denominator apart would reach the fold into `other`,
+  but not the rank of a key over the rows of another key, which needs the cells of each
+  timestep. So a chart of a mean by two keys reads the grid, and `validate_read_size` bounds
+  it at 2,853 groups on an hourly year.
+- **A windowed request with no time key still reads one row for each timestep of the
+  window.** The statement narrows the read to the window already (section 11), and the
+  caller refuses a window on cells that hold no time axis, so a reduction there needs the
+  window to reach `build_grouped_values` by another route. About 30 lines.
 - **A check that both reads of a request met one network.** `ExpressionAggregate` carries
   the record the statement read, so the caller can compare it with the document's record
   before it answers. Take care: the two reads build the record by different code, so a

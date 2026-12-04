@@ -785,6 +785,8 @@ def _build_answered(plan: AggregatePlan) -> str:
             f"0::BIGINT AS {COUNT_COLUMN}, NULL::DOUBLE AS {NEGATIVE_COLUMN} FROM {_CELLS}"
         )
     grouping = plan.grouping
+    if grouping.over_time is not None:
+        return _build_reduced_over_time(plan, grouping)
     is_by_step = plan.has_time and grouping.aggregate != _COUNT
     step = _TIMESTEP if is_by_step else f"NULL::INTEGER AS {_TIMESTEP}"
     grouped = f"{_GROUP}, {_TIMESTEP}" if is_by_step else _GROUP
@@ -795,6 +797,64 @@ def _build_answered(plan: AggregatePlan) -> str:
         f"{_build_negative(grouping)} AS {NEGATIVE_COLUMN} "
         f"FROM {_CELLS} GROUP BY {grouped}"
     )
+
+
+def _is_scaled_by_weighting(plan: AggregatePlan) -> bool:
+    """Whether a reduction over time multiplies each timestep by its weighting. A value
+    already in energy takes no weighting, and ``hours`` of 1 or of nothing says that. The
+    caller's own reduction reads the same rule from ``Cells.build_sum_scale``, so the two
+    must stay in step."""
+    return plan.hours not in (1, None)
+
+
+_STEPPED = "stepped"
+
+_FIGURE = "figure"
+
+_NEGATIVE_FIGURE = "negative_figure"
+
+
+def _build_reduced_over_time(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+    """One row for each group, with the time axis reduced away here rather than by the
+    caller, so the caller holds a row for each group and not a row for each timestep of it.
+
+    Each timestep's figure scales by the weighting unless the value is already an energy,
+    which is what ``hours`` of 1 or of nothing says. A mean divides the scaled sum by the
+    weighting of the timesteps that held a cell, never by their count. The caller reads
+    ``cell_count`` as 1, because one row is one group and nothing folds here."""
+    weight = f" * {_WEIGHT}" if _is_scaled_by_weighting(plan) else ""
+    summed = f"coalesce(sum({_FIGURE}{weight}), 0.0)"
+    negative = (
+        f"coalesce(sum({_NEGATIVE_FIGURE}{weight}), 0.0)"
+        if grouping.is_split_by_sign
+        else "NULL::DOUBLE"
+    )
+    if grouping.over_time == "mean":
+        divisor = f"nullif(sum({_WEIGHT}), 0)"
+        answer = f"{summed} / {divisor}"
+        negative = f"{negative} / {divisor}" if grouping.is_split_by_sign else negative
+        held = f"sum({_WEIGHT}) > 0"
+    else:
+        answer = summed
+        held = "true"
+    return (
+        f"SELECT {_GROUP} AS {GROUP_COLUMN}, NULL::INTEGER AS {_TIMESTEP}, "
+        f"{answer} AS {ANSWER_COLUMN}, {held} AS {HELD_COLUMN}, "
+        f"1::BIGINT AS {COUNT_COLUMN}, {negative} AS {NEGATIVE_COLUMN} "
+        f"FROM ({_build_stepped(plan, grouping)}) AS {_STEPPED} "
+        f"JOIN {_WEIGHTS} USING ({_TIMESTEP}) GROUP BY {_GROUP}"
+    )
+
+
+def _build_stepped(plan: AggregatePlan, grouping: AggregateGrouping) -> str:
+    """Each group's figure at each timestep, which the reduction above reads. A mean over
+    the components is taken here, because the mean over time of the sums is not the mean
+    over time of the means."""
+    combined = _build_combined(grouping.aggregate, _build_counted_columns(plan))
+    columns = [_GROUP, _TIMESTEP, f"({combined}) AS {_FIGURE}"]
+    if grouping.is_split_by_sign:
+        columns.append(f"({_build_negative(grouping)}) AS {_NEGATIVE_FIGURE}")
+    return f"SELECT {', '.join(columns)} FROM {_CELLS} GROUP BY {_GROUP}, {_TIMESTEP}"
 
 
 def _build_negative(grouping: AggregateGrouping) -> str:
@@ -827,6 +887,8 @@ def _build_combined(aggregate: str, counted: str) -> str:
     match aggregate:
         case "sum":
             return f"sum({_VALUE})"
+        case "mean":
+            return f"sum({_VALUE}) / nullif(count(*), 0)"
         case "count":
             # A component counts once however many of its timesteps hold a cell.
             return f"count(DISTINCT ({counted}))::DOUBLE"

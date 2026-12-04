@@ -1135,6 +1135,235 @@ def test_a_mean_of_opex_is_answered_in_storage(client: TestClient, solved: str) 
     assert _series(answer) == [([], [0.0])]
 
 
+_REDUCED_SHAPES = [
+    pytest.param("inputs", {"group_by": ["carrier"]}, id="a-power-by-carrier"),
+    pytest.param("inputs", {"group_by": ["carrier"], "over_time": "sum"}, id="summed-over-time"),
+    pytest.param("inputs", {"group_by": ["carrier"], "aggregate": "mean"}, id="a-mean-of-cells"),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier"], "aggregate": "mean", "over_time": "sum"},
+        id="a-mean-of-cells-summed-over-time",
+    ),
+    pytest.param("inputs", {"group_by": ["carrier"], "aggregate": "max"}, id="a-max-of-cells"),
+    pytest.param("inputs", {"group_by": ["carrier"], "aggregate": "min"}, id="a-min-of-cells"),
+    pytest.param("inputs", {"group_by": ["carrier"], "aggregate": "count"}, id="a-count-of-cells"),
+    pytest.param("inputs", {}, id="no-keys"),
+    pytest.param("inputs", {"group_by": ["carrier", "bus"]}, id="two-keys"),
+    pytest.param("inputs", {"group_by": ["component"]}, id="a-group-for-each-component"),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier"], "limits": {"carrier": {"count": 1, "other": True}}},
+        id="a-limit-that-collapses-groups",
+    ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier"], "limits": {"carrier": {"count": 2}}},
+        id="a-limit-that-drops-groups",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["carrier", "bus"],
+            "limits": {"carrier": {"count": 1, "other": True}, "bus": {"count": 1}},
+        },
+        id="two-keys-and-two-limits",
+    ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier", "bus"], "aggregate": "mean"},
+        id="two-keys-and-a-mean-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier", "bus"], "aggregate": "max"},
+        id="two-keys-and-a-max-of-cells",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["carrier"],
+            "aggregate": "mean",
+            "limits": {"carrier": {"count": 2}},
+        },
+        id="a-mean-of-cells-and-a-limit-that-drops-groups",
+    ),
+    pytest.param(
+        "inputs",
+        {
+            "group_by": ["carrier"],
+            "aggregate": "mean",
+            "limits": {"carrier": {"count": 1, "other": True}},
+        },
+        id="a-mean-of-cells-and-a-limit-that-collapses-groups",
+    ),
+    pytest.param(
+        "inputs",
+        {"group_by": ["carrier"], "time": {"offset": 1, "limit": 2}},
+        id="a-window",
+    ),
+    pytest.param("inputs", {"group_by": ["time"]}, id="a-time-key"),
+    pytest.param(
+        "inputs",
+        {"group_by": ["time", "carrier"], "time": {"bucket_starts": [0, 2]}},
+        id="buckets",
+    ),
+    pytest.param("solved", {"group_by": ["carrier"]}, id="a-measure-by-carrier"),
+    pytest.param(
+        "solved", {"group_by": ["carrier"], "over_time": "sum"}, id="a-measure-summed-over-time"
+    ),
+]
+"""Each shape the two reductions must answer alike, as the fixture it reads and the rest of
+the request body. ``_REDUCED_FORMULAS`` holds the formula, so each shape runs once for every
+formula of its fixture."""
+
+_REDUCED_FORMULAS = {
+    "inputs": [
+        pytest.param(_AVAILABLE, False, id="a-power"),
+        pytest.param(f"{_AVAILABLE} - 10", True, id="cells-below-zero"),
+    ],
+    "solved": [
+        pytest.param("supply(Generator)", False, id="an-energy"),
+        pytest.param("opex(Generator)", False, id="a-cost-charged-once"),
+    ],
+}
+"""The formula of each shape, and whether the request splits its figure by sign. A split
+needs the aggregate sum, so a shape that names another aggregate drops the split."""
+
+
+def _list_reduction_cases() -> list[Any]:
+    return [
+        pytest.param(
+            shape.values[0],
+            shape.values[1],
+            formula.values[0],
+            formula.values[1],
+            id=f"{formula.id}-{shape.id}",
+        )
+        for shape in _REDUCED_SHAPES
+        for formula in _REDUCED_FORMULAS[str(shape.values[0])]
+    ]
+
+
+@pytest.mark.parametrize(
+    ("fixture", "shape", "formula", "is_split_by_sign"), _list_reduction_cases()
+)
+def test_a_statement_that_reduces_over_time_answers_what_the_caller_answers(
+    request: pytest.FixtureRequest,
+    monkeypatch: pytest.MonkeyPatch,
+    fixture: str,
+    shape: Mapping[str, Any],
+    formula: str,
+    is_split_by_sign: bool,
+) -> None:
+    """The statement reduces over time for one shape of request, and the caller reduces
+    every other shape. Two implementations of one rule stay in step only while a test
+    compares them, so each shape is answered twice: once as the request stands, and once
+    with the statement's reduction switched off, which leaves the caller to reduce the rows.
+
+    The two answers must agree on every number, on the window the answer names and on
+    whether the formula varies over time.
+    """
+    # Arrange
+    request.getfixturevalue(fixture)
+    client = request.getfixturevalue("client")
+    body: dict[str, Any] = {"expression": formula, **shape}
+    if is_split_by_sign and body.get("aggregate", "sum") == "sum":
+        body["split_by_sign"] = True
+
+    # Act
+    in_storage = _answer_in_storage(client, body, monkeypatch)
+    monkeypatch.setattr(value_queries, "_find_statement_reduction", _reduce_in_the_caller)
+    in_the_caller = _answer_in_storage(client, body, monkeypatch)
+
+    # Assert
+    assert in_storage["time"] == in_the_caller["time"]
+    assert in_storage["varies_over_time"] == in_the_caller["varies_over_time"]
+    assert in_storage["keys"] == in_the_caller["keys"]
+    _assert_same_series(in_storage, in_the_caller)
+
+
+def _reduce_in_the_caller(plan: AggregatePlan, query: ValueQuery) -> None:
+    """Leaves every request's time axis to the caller, so a test reads the answer the
+    caller's own reduction gives."""
+    return None
+
+
+def _assert_same_series(left: Mapping[str, Any], right: Mapping[str, Any]) -> None:
+    assert len(left["series"]) == len(right["series"])
+    for one, other in zip(left["series"], right["series"], strict=True):
+        assert one["groups"] == other["groups"]
+        _assert_same_numbers(one["values"], other["values"])
+        _assert_same_numbers(one.get("negative"), other.get("negative"))
+
+
+def _assert_same_numbers(left: Sequence[Any] | None, right: Sequence[Any] | None) -> None:
+    """A gap must stay a gap on both sides, and the numbers between the gaps must agree to
+    the last few bits: the two reductions add the same values up in a different order."""
+    if left is None or right is None:
+        assert left == right
+        return
+    assert [value is None for value in left] == [value is None for value in right]
+    assert [value for value in left if value is not None] == pytest.approx(
+        [value for value in right if value is not None], rel=1e-9, abs=1e-12, nan_ok=True
+    )
+
+
+def test_a_mean_over_two_keys_ranks_each_carrier_by_the_cells_behind_it(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rank of a carrier reads every generator of that carrier, over both buses. Here
+    wind holds six generators on b1 whose cells are all zero and one on b2 whose cells are
+    not, so the mean of wind's cells is 4.25, below gas's 4.375, while the mean of its two
+    buses' own means is 8.10, above solar's 5.0. Only the caller holds the cells, so the
+    statement must leave a mean over two keys to it.
+    """
+    # Arrange
+    quiet = tuple(
+        {
+            "component_type": "Generator",
+            "name": f"q{number}",
+            "carrier": "wind",
+            "bus": "b1",
+            "marginal_cost": 0.0,
+        }
+        for number in range(5)
+    )
+    for response in add_components(inputs, quiet):
+        _expect_ok(response)
+    body = {"expression": _AVAILABLE, "group_by": ["carrier", "bus"], "aggregate": "mean"}
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["solar", "gas", "wind"]
+
+
+def test_a_group_for_each_component_with_no_time_key_answers_past_the_read_cap(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A group for each component with no time key is the shape that grew with the horizon,
+    because the caller read one row for each component and snapshot to reduce it. The
+    statement reduces it now, so the read holds one number for each component and the cap
+    counts that, not the horizon. The same request with a time key still reads the grid.
+    """
+    # Arrange
+    generators, snapshots = 4, len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_READ_NUMBERS", generators * snapshots - 1)
+    body = {"expression": _AVAILABLE, "group_by": ["component"]}
+
+    # Act
+    answer = _answer_in_storage(inputs, body, monkeypatch)
+    stepped = _query(inputs, {**body, "group_by": ["time", "component"]})
+
+    # Assert
+    assert answer["keys"][0]["values"] == ["g2", "g3", "g4", "g1"]
+    assert _series(answer) == [
+        ([], [pytest.approx(16.25), pytest.approx(13.5), pytest.approx(5.0), pytest.approx(4.375)])
+    ]
+    _assert_problem(stepped, 422, "query-too-large")
+
+
 def _declare_own(monkeypatch: pytest.MonkeyPatch, formula: str) -> None:
     own = BuiltIn(
         name="own",

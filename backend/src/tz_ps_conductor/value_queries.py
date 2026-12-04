@@ -50,7 +50,9 @@ from tz_ps_models import (
     Measure,
     NetworkDocument,
     NetworkRecord,
+    OverTime,
     ParameterType,
+    ReducedTime,
     TimeWindow,
     ValueFilter,
     ValueQuery,
@@ -266,9 +268,11 @@ def _find_grouped_plan(
     where no plan answers the formula.
 
     The formula states no reduction of its own here: the query reduces it, over the
-    components of each group and then over time. Storage adds the components of a group
-    together and answers one row for each group and timestep, so the rows grow with the
-    groups and with the horizon, and ``validate_read_size`` bounds them.
+    components of each group and then over time. Storage combines the components of a group
+    and answers one row for each group and timestep, so the rows grow with the groups and
+    with the horizon, and ``validate_read_size`` bounds them. Where the query needs no row
+    for each timestep, ``_find_statement_reduction`` has storage reduce over time as well,
+    and the rows then grow with the groups alone.
 
     Each row also carries how many cells it counts and the part of it below zero, so a
     caller that folds several rows into one group still answers the mean of their cells
@@ -287,13 +291,15 @@ def _find_grouped_plan(
     rows = _build_key_rows(keys, names, component_types, values, framework)
     combinations = list(dict.fromkeys(rows))
     index = {combination: position for position, combination in enumerate(combinations)}
+    reduced = _find_statement_reduction(plan, query)
     return _GroupedRead(
         build_grouped_plan(
             plan,
-            _build_grouped_aggregate(query),
+            _build_grouped_aggregate(query, reduced),
             [index[row] for row in rows],
             len(combinations),
             window=_find_read_window(plan, query),
+            over_time=reduced,
             is_split_by_sign=query.split_by_sign,
         ),
         {
@@ -302,6 +308,42 @@ def _find_grouped_plan(
         },
         tuple(sorted(set(component_types))),
     )
+
+
+def _find_statement_reduction(plan: AggregatePlan, query: ValueQuery) -> str | None:
+    """The reduction the statement takes over time, where nothing the caller does afterwards
+    needs a row for each timestep. None leaves the time axis to the caller.
+
+    A time key keeps the axis in the answer, and a window narrows the rows before anything
+    reduces them. A count answers one row for each group already, and counts each component
+    once however many of its timesteps hold a cell, so there is nothing to reduce."""
+    if not plan.has_time or TIME_KEY in query.group_by:
+        return None
+    if query.aggregate is Aggregate.COUNT or query.time != TimeWindow():
+        return None
+    if not _can_fold_reduced_rows(query):
+        return None
+    reduced = query.over_time or (OverTime.SUM if plan.hours == 1 else OverTime.MEAN)
+    if reduced is OverTime.SUM and plan.hours not in (0, 1, None):
+        # The caller refuses a sum of a value that is neither a power nor an energy.
+        return None
+    return reduced.value
+
+
+def _can_fold_reduced_rows(query: ValueQuery) -> bool:
+    """Whether what the caller does with the answered rows still holds once each row is one
+    number rather than one number for each timestep.
+
+    The caller folds rows in two places: the rank of a key's values reads the rows of every
+    other key, and a limit that keeps ``other`` adds the rest of the rows together. The sum
+    of reduced numbers is the reduction of their sum, so a sum folds the same either way.
+    The mean, the maximum and the minimum of reduced numbers are not the reduction of the
+    cells behind them, so those three fold only where no row folds at all."""
+    if query.aggregate is Aggregate.SUM:
+        return True
+    if any(limit.other for limit in query.limits.values()):
+        return False
+    return len([key for key in query.group_by if key != TIME_KEY]) < 2
 
 
 def _find_read_window(plan: AggregatePlan, query: ValueQuery) -> tuple[int, int] | None:
@@ -313,11 +355,13 @@ def _find_read_window(plan: AggregatePlan, query: ValueQuery) -> tuple[int, int]
     return (start, stop)
 
 
-def _build_grouped_aggregate(query: ValueQuery) -> str:
-    """What storage combines the components of one group with. A mean takes the sum and
-    the cells it counted, because a caller that folds several groups into one divides by
-    the cells and not by the groups."""
-    if query.aggregate is Aggregate.MEAN:
+def _build_grouped_aggregate(query: ValueQuery, over_time: str | None) -> str:
+    """What storage combines the components of one group with. A mean takes the sum and the
+    cells it counted, because a caller that folds several groups into one divides by the
+    cells and not by the groups. Where the statement reduces over time, nothing folds and
+    the mean is taken there, because the mean over time of the sums is not the mean over
+    time of the means."""
+    if query.aggregate is Aggregate.MEAN and over_time is None:
         return Aggregate.SUM.value
     return query.aggregate.value
 
@@ -333,7 +377,7 @@ def _build_shared_read(plan: AggregatePlan, query: ValueQuery, keys: Sequence[st
     return _GroupedRead(
         build_grouped_plan(
             plan,
-            _build_grouped_aggregate(query),
+            _build_grouped_aggregate(query, None),
             (),
             1,
             window=_find_read_window(plan, query),
@@ -375,24 +419,35 @@ def _read_grouped_plan(
     assert grouping is not None, "a grouped read carries its grouping"
     if grouping.aggregate == _COUNT:
         return _read_counted_plan(found, query, read_aggregate)
-    width = plan.timestep_count if plan.has_time else 1
+    # A statement that reduced the time axis away answers one number for each group, and
+    # the cells below must not carry a time axis the caller would reduce a second time.
+    has_time = plan.has_time and grouping.over_time is None
+    width = plan.timestep_count if has_time else 1
     answered = _read_answered(found, read_aggregate, width)
     cells = Cells(
         answered.numbers,
         answered.is_held,
         None,
         (),
-        plan.has_time,
-        plan.hours if plan.has_time else None,
+        has_time,
+        plan.hours if has_time else None,
         Weighting(plan.weighting_name, np.asarray(plan.weighting, dtype=np.float64))
-        if plan.has_time
+        if has_time
         else None,
     )
-    return (
-        build_grouped_values(cells, found.key_values, query, answered.build_pre_combined(query)),
-        found.component_types,
-        cells.has_time,
+    groups = build_grouped_values(
+        cells, found.key_values, query, answered.build_pre_combined(query)
     )
+    if grouping.over_time is not None:
+        groups = groups._replace(time=_build_reduced_time(plan, grouping.over_time))
+    return groups, found.component_types, plan.has_time
+
+
+def _build_reduced_time(plan: AggregatePlan, over_time: str) -> ReducedTime:
+    """What the statement reduced over time, in the words the caller would have used had it
+    reduced the rows itself. The statement only reduces where the query asks for no window
+    and no time key, so the window is the whole horizon and it holds one bucket."""
+    return ReducedTime(0, plan.timestep_count, OverTime(over_time), None)
 
 
 class _Answered(NamedTuple):
