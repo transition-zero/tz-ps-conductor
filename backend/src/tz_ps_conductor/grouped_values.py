@@ -110,10 +110,11 @@ def validate_value_query(query: ValueQuery) -> None:
         raise InvalidValueQueryError("over_time", "a count is not reduced over time")
 
 
-def validate_answer_size(group_count: int, timestep_count: int) -> None:
-    """``timestep_count`` is the columns the answer holds, which the time window and the
-    reduction over time have both narrowed, and 1 where the answer holds no time axis."""
-    numbers = max(group_count, 1) * timestep_count
+def validate_answer_size(group_count: int, column_count: int) -> None:
+    """``column_count`` is every column the answer holds: the time window and the reduction
+    over time have both narrowed it, it is 1 where the answer holds no time axis, and a
+    split by sign counts each of its columns twice, once for the part below zero."""
+    numbers = max(group_count, 1) * column_count
     if numbers > MAX_ANSWER_NUMBERS:
         raise QueryTooLargeError(
             f"the answer holds {numbers:,} numbers, more than the {MAX_ANSWER_NUMBERS:,} "
@@ -122,9 +123,16 @@ def validate_answer_size(group_count: int, timestep_count: int) -> None:
         )
 
 
+def _count_columns(columns: int, negative: FloatGrid | None) -> int:
+    """A split by sign answers the part below zero beside the whole figure, so the caller
+    holds each column twice."""
+    return columns * (2 if negative is not None else 1)
+
+
 def validate_read_size(group_count: int, timestep_count: int) -> None:
     """Refuses a read too large for the process, before it builds anything.
-    ``timestep_count`` is the whole horizon, which a time window does not narrow."""
+    ``timestep_count`` is the whole horizon, which a time window does not narrow. It counts
+    one number for each row, so a formula of many divisions holds more than it says."""
     numbers = max(group_count, 1) * timestep_count
     if numbers > MAX_READ_NUMBERS:
         raise QueryTooLargeError(
@@ -186,7 +194,7 @@ def build_grouped_values(
     )
     # After the reduction over time: with no time key the answer holds one number for each
     # group, whatever the horizon the read covered.
-    validate_answer_size(combined.shape[0], combined.shape[1])
+    validate_answer_size(combined.shape[0], _count_columns(combined.shape[1], negative))
     series = _build_series(combinations, combined, held, negative, group_keys, by_time)
     return Groups(time, tuple(group_keys), series)
 
@@ -385,7 +393,7 @@ def _build_series(
     width = len(first.values) + first.has_other
     rests = sorted({tuple(int(code) for code in combination[1:]) for combination in combinations})
     # A key of many values crossed with another makes a grid far wider than the rows.
-    validate_answer_size(len(rests), width)
+    validate_answer_size(len(rests), _count_columns(width, negative))
     along = {rest: position for position, rest in enumerate(rests)}
     grid = np.zeros((len(rests), width))
     grid_held = np.zeros((len(rests), width), dtype=np.bool_)

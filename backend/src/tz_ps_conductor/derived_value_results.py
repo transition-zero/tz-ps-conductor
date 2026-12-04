@@ -9,7 +9,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from tz_ps_datawarehouse import AggregateCell, RunValuesNotKeptError
+from tz_ps_datawarehouse import AggregateCell, AggregateOutOfMemoryError, RunValuesNotKeptError
 from tz_ps_datawarehouse.solved_network import HandoverRunValues
 from tz_ps_expression_sql import (
     AggregatePlan,
@@ -64,7 +64,7 @@ from tz_ps_models.expressions import (
 )
 from tz_ps_models.framework import get_framework_or_fallback
 
-from tz_ps_conductor.errors import RunValuesNotHeldError
+from tz_ps_conductor.errors import QueryTooLargeError, RunValuesNotHeldError
 from tz_ps_conductor.grouped_values import validate_read_size
 from tz_ps_conductor.series_patch import SeriesChangeStaging, open_limited_connection
 
@@ -77,6 +77,8 @@ ReadAggregate = Callable[["AggregatePlan"], tuple["AggregateCell", ...]]
 """One plan answered where the version keeps its values, as the cells it held."""
 
 _NO_MEASURES = "This server keeps no measures, so this can't be calculated."
+
+_NO_MEMORY = "This needs more memory than one read may take. Narrow it with a selection."
 
 
 class VersionValues:
@@ -381,6 +383,11 @@ def _build_result(
         )
     except RunValuesNotKeptError:
         problem = ConstraintProblem(index, held.name, _NO_MEASURES)
+    except QueryTooLargeError as refusal:
+        # One derived value too large to read leaves every other one its cells.
+        problem = ConstraintProblem(index, held.name, str(refusal))
+    except AggregateOutOfMemoryError:
+        problem = ConstraintProblem(index, held.name, _NO_MEMORY)
     return DerivedValueResult(held, None, problem)
 
 

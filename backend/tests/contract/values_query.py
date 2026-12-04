@@ -1589,6 +1589,43 @@ def test_an_answer_of_one_number_for_each_group_past_the_cap_is_refused(
     _assert_problem(response, 422, "query-too-large")
 
 
+def test_a_split_answer_counts_each_column_twice(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A split by sign answers the part below zero beside the whole figure, so the caller
+    holds twice the columns. A cap that counted them once would let an answer of twice its
+    own figure through."""
+    # Arrange
+    snapshots = len(_SNAPSHOTS)
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", snapshots * 2 - 1)
+    body = {"expression": f"{_AVAILABLE} - 10", "group_by": ["time"]}
+
+    # Act
+    whole = _answer(inputs, body)
+    split = _query(inputs, {**body, "split_by_sign": True})
+
+    # Assert
+    assert len(_series(whole)[0][1]) == snapshots
+    _assert_problem(split, 422, "query-too-large")
+
+
+def test_an_answer_of_no_groups_still_counts_its_columns(
+    inputs: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A selection that matches nothing answers one series of nulls, one for each column, so
+    a cap that counted its groups would count none of them and let any horizon through."""
+    # Arrange
+    monkeypatch.setattr(grouped_values, "MAX_ANSWER_NUMBERS", len(_SNAPSHOTS) - 1)
+
+    # Act
+    response = _query(
+        inputs, {"expression": 'Generator[carrier="none"].p_max_pu', "group_by": ["time"]}
+    )
+
+    # Assert
+    _assert_problem(response, 422, "query-too-large")
+
+
 def test_a_grid_of_two_keys_past_the_cap_is_refused(
     inputs: TestClient, monkeypatch: pytest.MonkeyPatch
 ) -> None:

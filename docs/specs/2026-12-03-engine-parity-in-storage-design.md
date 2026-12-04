@@ -241,14 +241,31 @@ of 3,500,000 counted against the read would have refused that chart, and the fro
 have asked again at a coarser resolution and been refused again, because the refusal did not
 depend on the window.
 
-**What a read of 25,000,000 numbers costs is the open problem, and nothing limits how many
-run at once.** The deleted lock let one grid read run at a time. The visualisation tab runs
-two charts at a time, so a page can now hold twice whatever one read holds. The process holds about 317
-bytes for each one at its peak: 164 for the row the read fetches, 128 for the cell it
-becomes, and 25 for its place in the four arrays, which are built first and fill as the rows
-arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held the
-same numbers in numpy, at 25 bytes each. A columnar read of the answer would cost that
+**What a read of 25,000,000 numbers costs is the open problem.** The process holds about
+317 bytes for each number at its peak: 164 for the row the read fetches, 128 for the cell
+it becomes, and 25 for its place in the four arrays, which are built first and fill as the
+rows arrive. So the read ceiling stands for about 7.9 GB. The engine this part deletes held
+the same numbers in numpy, at 25 bytes each. A columnar read of the answer would cost that
 again, and the section below sizes it.
+
+**Three things multiply that figure, and the guards bound none of them.**
+
+- The deleted lock let one grid read run at a time, and nothing replaces it. The
+  visualisation tab runs two charts at a time, so a page holds twice what one read holds.
+- A derived-values request reads one grid for each derived value a version holds, and each
+  one meets the cap alone.
+- A formula of many divisions adds a column to every row the read fetches, and the cap
+  counts each row as one number.
+
+A review raised all three. They are recorded rather than fixed, because a budget across
+requests decides which request a busy server refuses, and that belongs to the owner.
+
+**A read can also cross two networks on PostgreSQL.** The document read and the statement
+read each resolve the project, the network name and the version number. A delete, and an
+import of another network under the same name between the two reads, would answer the new
+network's rows under the old network's record. A durable network id in
+`read_expression_aggregate` would close it, which is a change to the warehouse port and
+older than this part.
 
 ### How large a read now answers
 
@@ -269,9 +286,8 @@ So a read answers up to about 200 million values and fails above about 220 milli
 the DuckDB memory cap stops it. Each answer took 5 to 6 seconds.
 
 That holds for a read whose answer holds few groups, as every row of the sweep does: each
-answers one number for each carrier. A read of the same values whose answer holds one row
-for each component meets `validate_answer_size` instead, and 30 million numbers in an
-answer is refused.
+answers one number for each carrier. A read whose answer holds one row for each component
+meets `validate_read_size` first, which refuses it above 25,000,000 numbers.
 
 **This corrects the premise of a decision in
 `docs/specs/2026-12-03-formula-subset-in-storage-design.md`,** which removed
@@ -345,8 +361,8 @@ Below the refusal the request still answers, and it reads 8,760 times the rows i
 The fix is for the statement to reduce over time itself where the query asks for no time
 axis, so the answer holds one number for each group. That is about 100 to 200 lines in
 `tz_ps_expression_sql`, plus the reader. Reading the answer as columns rather than one
-Python object for each row would cut the 292 bytes a number to the 25 the arrays cost, and
-raise the cap twelvefold for every shape; that is about 80 to 150 lines over 5 or 6 files,
+Python object for each row would cut the 317 bytes a number to the 25 the arrays cost, and
+raise the cap twelvefold for every shape. That is about 80 to 150 lines over 5 or 6 files,
 in `_expression_answer.py` and each of its four readers.
 
 ## A formula that names a component the version does not hold
@@ -406,5 +422,6 @@ owner to confirm that the engine's answer is the one to keep.**
   alone would leave its sibling three lines above it mismatched, and splitting
   `_read_measure_rows` reaches into `VersionValues.read_measure`, whose answer changes shape
   with the same flag. The three go together, in about 40 lines.
-- Otherwise nothing. The numpy engine is deleted, every formula is worked out in SQL, and
-  no value query builds a grid.
+- Otherwise nothing. The numpy engine is deleted, and every formula is worked out in SQL.
+  No value query builds a cell for each component and timestep in this process any more,
+  although it still holds one number for each group and timestep.
