@@ -418,6 +418,7 @@ function ChartLayout({
 					pie
 					maxHeight={whole ? undefined : (panel.height ?? HEIGHT)}
 					dashes={false}
+					whole={whole}
 				/>
 			</div>
 		) : (

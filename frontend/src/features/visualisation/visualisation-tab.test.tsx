@@ -23,6 +23,7 @@ import {
 	getGetFrameworkMeasuresMockHandler,
 	getListFrameworkComponentTypesMockHandler,
 	getListFrameworkMethodsMockHandler,
+	getListFrameworkViewPresetsMockHandler,
 } from "@tz-ps-conductor/sdk/generated/registry/registry.msw";
 import { getGetRunResponseMock } from "@tz-ps-conductor/sdk/generated/runs/runs.faker";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
@@ -59,6 +60,7 @@ import type {
 	TableRowCondition,
 } from "@/features/visualisation/model";
 import type { ChartSettings } from "@/features/visualisation/utils";
+import { readPanel } from "@/features/visualisation/views";
 import { clipEvery } from "@/test/clipping";
 import {
 	ALL_ON_ONE,
@@ -67,6 +69,7 @@ import {
 	INPUT_CARDS,
 	OBJECTIVE_CARD,
 	presetCard,
+	RESULT_CARDS,
 } from "@/test/dashboards";
 import { captureDownloads } from "@/test/download";
 import {
@@ -595,6 +598,22 @@ test("an unsolved network keeps its result charts in their places, each asking f
 	await settle();
 	expect(sent("Generator.p")).toEqual([]);
 	expect(screen.queryByText(/hidden until this version is solved/)).toBeNull();
+});
+
+test("an unsolved network's result charts read no values and export nothing", async () => {
+	// Arrange
+	serve(RESULT_CARDS);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	for (const title of RESULT_TITLES)
+		expect(
+			within(await card(title)).getByRole("button", { name: "Export" }),
+		).toBeDisabled();
+	await settle();
+	expect(bodies).toEqual([]);
 });
 
 test("a version with results shows its result charts first", async () => {
@@ -3122,14 +3141,14 @@ test("a chart over time too short for its overview strip draws none, and draws o
 
 // A 1240px grid from x 0: a half-width card is 612px wide, and 7 rows are 404px tall.
 // The card's left edge is at `left`; at 628 it is the right half of its row.
-function stubResizable(left: number) {
-	stubGridWidth(1240);
+function stubResizable(left: number, grid = 1240, wide = 612) {
+	stubGridWidth(grid);
 	const stubbed = Element.prototype.getBoundingClientRect;
 	Element.prototype.getBoundingClientRect = function (this: Element) {
 		if (this.matches("[data-dashboard-grid]"))
-			return new DOMRect(0, 0, 1240, 2000);
+			return new DOMRect(0, 0, grid, 2000);
 		return this.matches("[data-chart-id]")
-			? new DOMRect(left, 0, 612, 404)
+			? new DOMRect(left, 0, wide, 404)
 			: stubbed.call(this);
 	};
 	onTestFinished(() => {
@@ -3172,6 +3191,67 @@ test("dragging a card's corner shows the size it snaps to, and saves that size o
 	await pastSavePause();
 	expect(puts()).toHaveLength(1);
 	expect(savedCard("installed-capacity")).toMatchObject({ cols: 8, rows: 8 });
+});
+
+test("dragging a card's corner straight down where it is drawn full width keeps its saved width", async () => {
+	// Arrange
+	stubResizable(0, 600, 600);
+	serve([presetCard("installed-capacity", { cols: 6, rows: 7 })]);
+	await renderWithRouter({ initialLocation: PAGE });
+	const slot = frameOf(await card("Installed capacity by carrier"));
+	const corner = slot?.querySelector('[data-resize="se"]') as HTMLElement;
+
+	// Act
+	fireEvent.pointerDown(corner, { clientX: 600, clientY: 404 });
+	fireEvent.pointerMove(corner, { clientX: 600, clientY: 464 });
+	fireEvent.pointerUp(corner, { clientX: 600, clientY: 464 });
+
+	// Assert
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 6,
+			rows: 8,
+		}),
+	);
+});
+
+test("a second pointer on another handle leaves the resize to the first", async () => {
+	// Arrange
+	const { slot, handle } = await resizable("Installed capacity by carrier");
+
+	// Act
+	fireEvent.pointerDown(handle("se"), {
+		pointerId: 1,
+		clientX: 612,
+		clientY: 404,
+	});
+	fireEvent.pointerDown(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 900,
+	});
+	fireEvent.pointerMove(handle("s"), {
+		pointerId: 2,
+		clientX: 300,
+		clientY: 1200,
+	});
+	fireEvent.pointerMove(handle("se"), {
+		pointerId: 1,
+		clientX: 812,
+		clientY: 464,
+	});
+	fireEvent.pointerUp(handle("s"), { pointerId: 2 });
+	expect(screen.getByText("2/3 wide · 8 rows")).toBeVisible();
+	fireEvent.pointerUp(handle("se"), { pointerId: 1 });
+
+	// Assert
+	expect(slot).toHaveAttribute("data-cols", "8");
+	await waitFor(() =>
+		expect(savedCard("installed-capacity")).toMatchObject({
+			cols: 8,
+			rows: 8,
+		}),
+	);
 });
 
 test("dragging a card's left edge to the left widens it", async () => {
@@ -3404,6 +3484,67 @@ test("a metric card keeps its place at its size and draws its figure", async () 
 	expect(
 		within(metric).getByRole("button", { name: "Drag Objective" }),
 	).toBeInTheDocument();
+});
+
+const PRESETS_DOWN = getListFrameworkViewPresetsMockHandler(() => {
+	throw problem(503, "/problems/store-unavailable", "The store is down.");
+});
+
+test("a dashboard of cards this build does not draw shows them though the chart presets cannot be read", async () => {
+	// Arrange
+	serve([
+		readPanel({
+			id: "later",
+			query: null,
+			display: { v: 2, kind: "map", cols: 6, rows: 3, title: "Buses" },
+		}),
+	]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({ initialLocation: PAGE });
+
+	// Assert
+	expect(
+		await screen.findByText("This card needs a newer version of Conductor."),
+	).toBeVisible();
+	expect(screen.queryByText("The store is down.")).toBeNull();
+});
+
+test("a read that fails under a card's editor address leaves Retry within reach", async () => {
+	// Arrange
+	serve([presetCard("installed-capacity")]);
+	server.use(PRESETS_DOWN);
+
+	// Act
+	await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/installed-capacity`,
+	});
+
+	// Assert
+	expect(
+		await screen.findByRole("button", { name: "Try again" }),
+	).toBeVisible();
+});
+
+test("an editor's address for a chart this version does not draw goes back to the dashboard", async () => {
+	// Arrange
+	current = {
+		...current,
+		component_counts: { generators: 1423, carriers: 2 },
+	};
+	serve([presetCard("installed-capacity"), presetCard("line-capacity")]);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/default/cards/line-capacity`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(await card("Installed capacity by carrier")).toBeVisible();
 });
 
 test.each([3, 4] as const)(
@@ -4545,6 +4686,7 @@ test("Set up this chart opens the editor, and Full view opens it with the panel 
 	await screen.findByRole("region", {
 		name: "Generators · Installed capacity by carrier",
 	});
+	expect(screen.getByRole("button", { name: "Done" })).toHaveFocus();
 	expect(screen.queryByRole("complementary", { name: "Customise" })).toBeNull();
 	await userEvent.click(screen.getByRole("button", { name: "Customise" }));
 	expect(

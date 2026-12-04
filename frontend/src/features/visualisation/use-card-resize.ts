@@ -27,7 +27,7 @@ export interface CardResize {
  * edge changes its size only; while a left or top one is dragged the card is drawn from
  * its right or bottom edge, and a left one stops at the grid's left edge.
  * `onResize` is called once, on release, and only for a new size; Escape, a cancelled
- * pointer or a lost pointer capture puts the card back.
+ * pointer or a lost pointer capture puts the card back. One pointer resizes at a time.
  */
 export function useCardResize({
 	card,
@@ -95,10 +95,13 @@ export function useCardResize({
 		return () => window.removeEventListener("keydown", onEscape, true);
 	});
 
+	const mine = ({ pointerId }: ReactPointerEvent<HTMLElement>) =>
+		start.current?.pointer === pointerId ? start.current : undefined;
+
 	const handle = (edge: ResizeEdge, cols: ChartCardCols, rows: number) => ({
 		onPointerDown(event: ReactPointerEvent<HTMLElement>) {
 			const box = card()?.getBoundingClientRect();
-			if (event.button !== 0 || box === undefined) return;
+			if (event.button !== 0 || box === undefined || start.current) return;
 			event.preventDefault();
 			event.stopPropagation();
 			event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -127,7 +130,7 @@ export function useCardResize({
 			});
 		},
 		onPointerMove(event: ReactPointerEvent<HTMLElement>) {
-			const from = start.current;
+			const from = mine(event);
 			const width = grid()?.clientWidth;
 			if (from === undefined || width === undefined) return;
 			const dx = event.clientX - from.x;
@@ -149,16 +152,15 @@ export function useCardResize({
 				width: Math.min(room, Math.max(0, from.width + sideways)),
 				height: Math.max(0, from.height + down),
 			};
+			// A card drawn wider than it is saved keeps its saved width until the drag
+			// reaches another.
+			const snap = (drawn: number) =>
+				Math.max(leastCols, snapCols(drawn, width, room)) as ChartCardCols;
+			const snapped = snap(next.width);
 			show({
 				edge: from.edge,
 				...next,
-				cols:
-					from.edge === "n" || from.edge === "s"
-						? from.cols
-						: (Math.max(
-								leastCols,
-								snapCols(next.width, width, room),
-							) as ChartCardCols),
+				cols: snapped === snap(from.width) ? from.cols : snapped,
 				rows:
 					fixedRows || from.edge === "e" || from.edge === "w"
 						? from.rows
@@ -167,15 +169,15 @@ export function useCardResize({
 				y: event.clientY,
 			});
 		},
-		onPointerUp() {
-			if (start.current) end(true);
+		onPointerUp(event: ReactPointerEvent<HTMLElement>) {
+			if (mine(event)) end(true);
 		},
-		onPointerCancel() {
-			if (start.current) end(false);
+		onPointerCancel(event: ReactPointerEvent<HTMLElement>) {
+			if (mine(event)) end(false);
 		},
 		// The handle unmounted or its capture was taken: no pointerup will reach it.
-		onLostPointerCapture() {
-			if (start.current) end(false);
+		onLostPointerCapture(event: ReactPointerEvent<HTMLElement>) {
+			if (mine(event)) end(false);
 		},
 	});
 

@@ -1,3 +1,4 @@
+import { t } from "@lingui/core/macro";
 import type {
 	Panel,
 	PanelQuery,
@@ -86,7 +87,8 @@ function readChart(display: Fields, query: PanelQuery | null) {
 		!isTextOrNull(colour) ||
 		!isTextOrNull(facet) ||
 		!(formula === null || isNamed(formula)) ||
-		(formula !== null && query.expression === undefined)
+		query.expressions !== undefined ||
+		(formula === null) !== (query.expression === undefined)
 	)
 		return undefined;
 	const aggregate = query.aggregate ?? "sum";
@@ -116,10 +118,11 @@ function readTable(display: Fields, query: PanelQuery | null) {
 	const expressions =
 		query?.expressions ??
 		(query?.expression === undefined ? [] : [query.expression]);
-	const [group_by] = query?.group_by ?? [];
+	const [group_by, ...more] = query?.group_by ?? [];
 	if (
 		query === null ||
 		group_by === undefined ||
+		more.length > 0 ||
 		!isTextOrNull(title) ||
 		!Array.isArray(columns) ||
 		!columns.every(isNamed) ||
@@ -431,9 +434,10 @@ function presetFormula(
 
 /**
  * The card a preset adds: drawn as its look says, or for an id this build does not
- * know, as a column chart (a line over time) that reads the network's inputs.
+ * know, as a column chart (a line over time) that reads the network's inputs. None for
+ * a chart whose aggregate a chart cannot draw.
  */
-export function presetContent(preset: ViewPreset): CardContent {
+export function presetContent(preset: ViewPreset): CardContent | undefined {
 	const look = PRESET_LOOKS[preset.id];
 	const { query } = preset;
 	const value = presetFormula(preset, look);
@@ -455,6 +459,7 @@ export function presetContent(preset: ViewPreset): CardContent {
 	const [x = "", colour = null, facet = null] = query.group_by ?? [];
 	const overTime = x === "time";
 	const aggregate = query.aggregate ?? "sum";
+	if (!CHART_AGGREGATES(aggregate)) return undefined;
 	return {
 		kind: "chart",
 		cols: overTime ? 12 : 6,
@@ -466,7 +471,7 @@ export function presetContent(preset: ViewPreset): CardContent {
 		x,
 		colour,
 		facet,
-		aggregate: CHART_AGGREGATES(aggregate) ? aggregate : "sum",
+		aggregate,
 		resolution: look?.resolution ?? "as-modelled",
 		type: look?.type ?? (overTime ? "line" : "column"),
 		x_limit: "largest",
@@ -485,10 +490,8 @@ const FACTS: Record<string, { id: string; label: string }> = {
 /** The ids of the views a network starts with, which are also their layouts'. */
 export const STARTING_IDS = ["default", "results"] as const;
 
-const STARTING_NAMES: Record<(typeof STARTING_IDS)[number], string> = {
-	default: "Overview",
-	results: "Results",
-};
+const startingName = (id: (typeof STARTING_IDS)[number]) =>
+	id === "default" ? t`Overview` : t`Results`;
 
 function layoutCards(
 	entries: readonly LayoutEntry[],
@@ -512,7 +515,8 @@ function layoutCards(
 				: [];
 		}
 		const preset = presets.find(({ id }) => id === entry);
-		return preset ? [{ ...presetContent(preset), id: entry } as Card] : [];
+		const content = preset && presetContent(preset);
+		return content ? [{ ...content, id: entry } as Card] : [];
 	});
 }
 
@@ -538,7 +542,7 @@ export function startingViews(
 		const layouts = (LAYOUTS as Layouts)[key] ?? {};
 		views = STARTING_IDS.map((id) => ({
 			id,
-			name: STARTING_NAMES[id],
+			name: startingName(id),
 			revision: "",
 			needs_results: id === "results",
 			layout: id,

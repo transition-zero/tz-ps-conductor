@@ -106,7 +106,7 @@ export function chartPresets(presets: readonly ViewPreset[]): ChartPreset[] {
 	if (!charts) {
 		charts = presets.flatMap((preset) => {
 			const card = presetContent(preset);
-			return card.kind === "chart"
+			return card?.kind === "chart"
 				? [{ ...settingsOf({ ...card, id: preset.id }), title: preset.title }]
 				: [];
 		});

@@ -119,6 +119,20 @@ test("the legend lists each entry largest first, each shown", () => {
 	]);
 });
 
+test.each([
+	[false, true],
+	[true, false],
+])("a legend drawn whole (%s) cuts its labels: %s", (whole, cut) => {
+	// Act
+	renderChart({ type: "pie", whole });
+
+	// Assert
+	for (const name of ["Wind", "Solar", "Gas"])
+		expect(
+			within(legendEntry(name)).getByText(name).classList.contains("truncate"),
+		).toBe(cut);
+});
+
 test("a chart with one entry has no legend", () => {
 	// Act
 	renderChart({ type: "column", entries: [WIND] });

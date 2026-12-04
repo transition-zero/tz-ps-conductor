@@ -780,7 +780,7 @@ export function ChartCard({
 	const glyph = componentType && (
 		<ComponentGlyph glyph={componentType.display.glyph} />
 	);
-	const dataDisabled = settings.value === null || noSnapshots;
+	const dataDisabled = settings.value === null || noSnapshots || unsolved;
 	const tableRequest = beyond
 		? wholeDrawn
 		: last.current?.chart === identity

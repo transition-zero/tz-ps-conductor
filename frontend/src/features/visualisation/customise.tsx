@@ -775,7 +775,9 @@ function CustomiseOptions({
 				<CustomiseTitle>{t`Customise`}</CustomiseTitle>
 			</CustomiseHeader>
 			{unfit === "framework" ? (
-				<div className="min-h-0 flex-1">{chartForm}</div>
+				<div ref={tabsRef} className="min-h-0 flex-1">
+					{chartForm}
+				</div>
 			) : (
 				<Tabs
 					ref={tabsRef}

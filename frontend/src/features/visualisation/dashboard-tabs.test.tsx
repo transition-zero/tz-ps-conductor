@@ -7,7 +7,7 @@ import {
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
 import { getGetRunMockHandler } from "@tz-ps-conductor/sdk/generated/runs/runs.msw";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
-import { HttpResponse, http } from "msw";
+import { HttpResponse } from "msw";
 import { beforeEach, expect, test, vi } from "vitest";
 import { dropLineSide } from "@/features/visualisation/dashboard-tabs";
 import {
@@ -243,19 +243,6 @@ test("a double click renames a tab in place: Enter saves and Escape cancels", as
 
 // Holds every dashboard write until the returned function is called; the server then
 // answers as it would have.
-function holdWrites() {
-	let release = () => {};
-	const gate = new Promise<void>((resolve) => {
-		release = resolve;
-	});
-	server.use(
-		http.put("*/projects/:project/networks/:name/views/:view", () =>
-			gate.then(() => undefined),
-		),
-	);
-	return release;
-}
-
 async function renameTo(from: string, to: string) {
 	await userEvent.dblClick(await tab(from));
 	const field = await screen.findByRole("textbox", { name: "Dashboard name" });
@@ -266,19 +253,24 @@ async function renameTo(from: string, to: string) {
 test("a renamed tab shows its new name at once and keeps it while the save is in flight", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
-	const release = holdWrites();
+	const writing = dashboards.hold("PUT");
 
 	// Act
 	await renameTo("Overview", "Summary");
 
 	// Assert
-	expect(await tab("Summary")).toHaveAttribute("aria-selected", "true");
-	expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
-	expect(dashboards.state.requests).toEqual([]);
-	release();
-	await waitFor(() => expect(dashboards.state.requests).toHaveLength(1));
+	try {
+		await writing.arrived;
+		expect(await tab("Summary")).toHaveAttribute("aria-selected", "true");
+		expect(screen.queryByRole("tab", { name: "Overview" })).toBeNull();
+		expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
+	} finally {
+		writing.release();
+	}
+	await waitFor(() =>
+		expect(dashboards.state.dashboards[0]?.name).toBe("Summary"),
+	);
 	expect(await tab("Summary")).toBeVisible();
-	expect(dashboards.state.dashboards[0]?.name).toBe("Summary");
 });
 
 test("a rename the server refuses for another reason puts the old name back, and Retry renames", async () => {
@@ -348,10 +340,16 @@ test("renaming to a name in use keeps the field open and says why", async () => 
 	await userEvent.type(field, "dispatch{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("alert")).toHaveTextContent(
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Another dashboard has this name");
+	// The tabs scroll, and would clip it.
+	expect(
+		screen.getByRole("tablist", { name: "Dashboards" }).contains(alert),
+	).toBe(false);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveAccessibleDescription(
 		"Another dashboard has this name",
 	);
-	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
 	expect(reopened).toHaveValue("dispatch");
 	expect(reopened).toBeInvalid();
 	expect(dashboards.state.dashboards[0]?.name).toBe("Overview");
@@ -417,10 +415,16 @@ test("a title renamed to a name in use keeps the field open and says why", async
 	await userEvent.type(field, "dispatch{Enter}");
 
 	// Assert
-	expect(await screen.findByRole("alert")).toHaveTextContent(
+	const alert = await screen.findByRole("alert");
+	expect(alert).toHaveTextContent("Another dashboard has this name");
+	// The tabs scroll, and would clip it.
+	expect(
+		screen.getByRole("tablist", { name: "Dashboards" }).contains(alert),
+	).toBe(false);
+	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
+	expect(reopened).toHaveAccessibleDescription(
 		"Another dashboard has this name",
 	);
-	const reopened = screen.getByRole("textbox", { name: "Dashboard name" });
 	expect(reopened).toHaveValue("dispatch");
 	expect(reopened).toBeInvalid();
 	expect(await tab("Overview")).toBeVisible();
@@ -669,20 +673,21 @@ test("Restore default on Results puts back its run facts, formula metrics and ch
 
 	// Assert
 	await waitFor(() =>
-		expect(dashboards.state.requests.at(-1)?.body).toEqual(
-			expect.objectContaining({ name: "Results" }),
-		),
+		expect(
+			dashboards.state.dashboards
+				.find(({ id }) => id === "results")
+				?.cards.map(({ id, kind }) => [id, kind]),
+		).toEqual([
+			["objective", "metric"],
+			["co2", "metric"],
+			["total-curtailment", "metric"],
+			["peak-line-loading", "metric"],
+			...RESULT_CARDS.map(({ id }) => [id, "chart"]),
+		]),
 	);
-	const restored = dashboards.state.dashboards.find(
-		({ id }) => id === "results",
+	expect(dashboards.state.requests.at(-1)?.body).toEqual(
+		expect.objectContaining({ name: "Results" }),
 	);
-	expect(restored?.cards.map(({ id, kind }) => [id, kind])).toEqual([
-		["objective", "metric"],
-		["co2", "metric"],
-		["total-curtailment", "metric"],
-		["peak-line-loading", "metric"],
-		...RESULT_CARDS.map(({ id }) => [id, "chart"]),
-	]);
 });
 
 test("four buttons scroll the tabs once they do not fit", async () => {
@@ -812,22 +817,22 @@ test("Duplicate and Undo after Delete keep a dashboard's need for results", asyn
 	// Assert
 	await waitFor(() =>
 		expect(
-			dashboards.state.requests
-				.filter(({ method }) => method === "POST")
-				.map(({ body }) => body),
+			dashboards.state.dashboards.map(({ name, needs_results }) => [
+				name,
+				needs_results,
+			]),
 		).toEqual([
-			{ name: "Results copy", cards: [], needs_results: true },
-			{ name: "Results copy", cards: [], needs_results: true },
+			["Overview", false],
+			["Results", true],
+			["Results copy", true],
 		]),
 	);
 	expect(
-		dashboards.state.dashboards.map(({ name, needs_results }) => [
-			name,
-			needs_results,
-		]),
+		dashboards.state.requests
+			.filter(({ method }) => method === "POST")
+			.map(({ body }) => body),
 	).toEqual([
-		["Overview", false],
-		["Results", true],
-		["Results copy", true],
+		{ name: "Results copy", cards: [], needs_results: true },
+		{ name: "Results copy", cards: [], needs_results: true },
 	]);
 });

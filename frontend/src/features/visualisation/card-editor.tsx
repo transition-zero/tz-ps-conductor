@@ -1,5 +1,5 @@
 import { useLingui } from "@lingui/react/macro";
-import { type ReactNode, useEffect } from "react";
+import { type ReactNode, useEffect, useRef } from "react";
 import { GridBesidePanel } from "@/features/components/grid-beside-panel";
 import { RunControls } from "@/features/runs/run-controls";
 import { useReadOnlyVersion } from "@/features/shell/use-read-only-version";
@@ -66,6 +66,12 @@ export function CardEditor({
 		window.addEventListener("keydown", onEscape);
 		return () => window.removeEventListener("keydown", onEscape);
 	}, [onClose]);
+	// The dashboard below turns inert, so focus moves in; the panel's first field takes
+	// it once the panel opens.
+	const done = useRef<HTMLButtonElement>(null);
+	useEffect(() => {
+		done.current?.focus();
+	}, []);
 	useEffect(() => {
 		const root = document.documentElement;
 		const before = root.style.overflow;
@@ -102,7 +108,7 @@ export function CardEditor({
 				)}
 				{adding ? (
 					<>
-						<Button variant="outline" onClick={onClose}>
+						<Button ref={done} variant="outline" onClick={onClose}>
 							{t`Cancel`}
 						</Button>
 						<Button disabled={!adding.onAdd} onClick={adding.onAdd}>
@@ -111,7 +117,7 @@ export function CardEditor({
 						</Button>
 					</>
 				) : (
-					<Button onClick={onClose}>
+					<Button ref={done} onClick={onClose}>
 						<CheckIcon />
 						{t`Done`}
 					</Button>

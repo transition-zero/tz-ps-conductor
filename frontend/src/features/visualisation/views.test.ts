@@ -219,6 +219,46 @@ const unreadable: [string, Panel][] = [
 		},
 	],
 	[
+		"a chart with no formula whose query holds several",
+		{
+			id: "p",
+			query: {
+				component_type: "Generator",
+				expressions: ["Generator.p_nom", "Generator.p_nom_opt"],
+				group_by: ["carrier"],
+			},
+			display: {
+				...(writePanel(CARDS[0] as Card).display as object),
+				formula: null,
+			},
+		},
+	],
+	[
+		"a chart with no formula whose query holds one",
+		{
+			id: "p",
+			query: {
+				component_type: "Generator",
+				expression: "Generator.p_nom",
+				group_by: ["carrier"],
+			},
+			display: {
+				...(writePanel(CARDS[0] as Card).display as object),
+				formula: null,
+			},
+		},
+	],
+	[
+		"a table grouped by two keys",
+		{
+			...writePanel(CARDS[2] as Card),
+			query: {
+				...writePanel(CARDS[2] as Card).query,
+				group_by: ["carrier", "bus"],
+			},
+		},
+	],
+	[
 		"a metric with a mistyped label",
 		{
 			id: "p",
@@ -331,7 +371,7 @@ test("a preset this build does not know is added as a chart of its query", () =>
 					component_type: "StorageUnit",
 					expression: "StorageUnit.inflow * 2",
 					group_by,
-					aggregate: "count",
+					aggregate: "mean",
 				},
 			}),
 	);
@@ -346,7 +386,7 @@ test("a preset this build does not know is added as a chart of its query", () =>
 			result: false,
 			x: "time",
 			colour: "carrier",
-			aggregate: "sum",
+			aggregate: "mean",
 			value: {
 				id: "calculated:hydro-inflow",
 				name: "Hydro inflow",
@@ -358,6 +398,23 @@ test("a preset this build does not know is added as a chart of its query", () =>
 	expect(byCarrier).toEqual(
 		expect.objectContaining({ cols: 6, rows: 7, type: "column", colour: null }),
 	);
+});
+
+test("a preset whose aggregate a chart cannot draw is not offered", () => {
+	// Act
+	const content = presetContent({
+		id: "generator-count",
+		title: "Generators",
+		query: {
+			component_type: "Generator",
+			expression: "Generator.p_nom",
+			group_by: ["carrier"],
+			aggregate: "count",
+		},
+	});
+
+	// Assert
+	expect(content).toBeUndefined();
 });
 
 test("a PyPSA network starts with Overview and Results as they were drawn before", () => {

@@ -51,11 +51,14 @@ export const useDashboardSaves = create<{ unsaved: Record<string, Unsaved> }>()(
 );
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
-// The save in flight for a dashboard, which a rename waits out: two writes on one
-// revision would refuse the second.
-const flights = new Map<string, Promise<void>>();
+// Each dashboard's writes, run one after another, so each sends the revision the one
+// before answered: two writes on one revision would refuse the second.
+const queues = new Map<string, Promise<void>>();
 // A network's starting views being written, which every change waits out.
 const storing = new Map<string, Promise<void>>();
+
+// A starting view not yet saved: the server gives every view it holds a revision.
+const unstored = ({ revision }: Dashboard) => revision === "";
 
 const ifMatch = ({ revision }: Dashboard) => ({
 	headers: { "If-Match": `"${revision}"` },
@@ -76,9 +79,10 @@ export function dashboardActions(
 		)?.items ?? [];
 	const stored = () => queryClient.getQueryData<DashboardList>(listKey)?.items;
 	// A network that has saved nothing shows the starting views, unsaved.
-	const local = () => stored()?.length === 0;
 	const served = () =>
-		local() ? startingViews(framework, presets()) : (stored() ?? []);
+		stored()?.length === 0
+			? startingViews(framework, presets())
+			: (stored() ?? []);
 	const serve = (change: (items: Dashboard[]) => Dashboard[]) =>
 		queryClient.setQueryData<DashboardList>(
 			listKey,
@@ -100,47 +104,65 @@ export function dashboardActions(
 		});
 	const viewOf = (id: string) =>
 		unsavedOf(id)?.draft ?? served().find((each) => each.id === id);
+	const queued = <T>(id: string, write: () => Promise<T>): Promise<T> => {
+		const key = keyOf(id);
+		const run = (queues.get(key) ?? Promise.resolve()).then(write);
+		const tail = run.then(
+			() => {},
+			() => {},
+		);
+		queues.set(key, tail);
+		void tail.then(() => {
+			if (queues.get(key) === tail) queues.delete(key);
+		});
+		return run;
+	};
 
 	/**
-	 * Writes the starting views, in order, the first time anything is saved; a change
-	 * made to one before then moves to the view saved from it and saves after.
+	 * Writes the starting views not yet saved, in order. Each takes its place in the list
+	 * as it is made, with any change made to it, so a write refused part way loses nothing
+	 * and the next one makes only what is still missing.
 	 */
 	function store(): Promise<void> {
-		if (!local()) return Promise.resolve();
 		const key = JSON.stringify([project, name]);
-		const flight =
-			storing.get(key) ??
-			(async () => {
-				const made: Dashboard[] = [];
-				try {
-					for (const view of served())
-						made.push({
-							...readView(
-								await createNetworkView(project, name, writeView(view)),
-							),
-							cards: view.cards,
-						});
-				} catch (error) {
-					if (made.length > 0)
-						await queryClient.invalidateQueries({ queryKey: listKey });
-					throw error;
-				} finally {
-					storing.delete(key);
-				}
-				const starting = served();
-				serve(() => made);
-				starting.forEach((view, index) => {
-					const saved = made[index];
+		const flying = storing.get(key);
+		if (flying) return flying;
+		const starting = served();
+		const missing = starting.filter(unstored);
+		if (missing.length === 0) return Promise.resolve();
+		const moved: string[] = [];
+		const flight = (async () => {
+			try {
+				for (const view of missing) {
+					const saved = {
+						...readView(
+							await createNetworkView(project, name, writeView(view)),
+						),
+						cards: view.cards,
+					};
+					// A read of the list since may hold the view already, or lack the rest.
+					serve((items) => {
+						const placed = (items.length === 0 ? starting : items).map(
+							(each) => (each.id === view.id ? saved : each),
+						);
+						return placed.some((each) => each.id === saved.id)
+							? placed
+							: [...placed, saved];
+					});
 					const now = unsavedOf(view.id);
-					if (!saved || !now) return;
+					if (now === undefined) continue;
 					hold(view.id, undefined);
 					hold(saved.id, {
 						draft: { ...now.draft, id: saved.id, revision: saved.revision },
 						state: "waiting",
 					});
-					wait(saved.id, 0);
-				});
-			})();
+					moved.push(saved.id);
+				}
+			} finally {
+				storing.delete(key);
+				for (const id of moved) wait(id, 0);
+			}
+		})();
 		storing.set(key, flight);
 		return flight;
 	}
@@ -167,7 +189,11 @@ export function dashboardActions(
 			return;
 		}
 		hold(id, {
-			draft: { ...now.draft, name: stored.name, revision: stored.revision },
+			draft: {
+				...now.draft,
+				name: now.draft.name === sent.name ? stored.name : now.draft.name,
+				revision: stored.revision,
+			},
 			state: "waiting",
 		});
 		wait(id, 0);
@@ -195,103 +221,91 @@ export function dashboardActions(
 		});
 	};
 
-	async function send(id: string, sent: Dashboard) {
-		hold(id, { draft: sent, state: "saving" });
-		try {
+	// Sends a dashboard's unsaved change as it stands when its turn comes.
+	const put = (id: string) =>
+		queued(id, async () => {
+			await store();
+			if (real(id) !== id) return;
+			const now = unsavedOf(id);
+			if (now === undefined || now.state === "conflict") return;
+			hold(id, { draft: now.draft, state: "saving" });
 			landed(
 				id,
-				sent,
+				now.draft,
 				readView(
 					await writeNetworkView(
 						project,
 						name,
 						id,
-						writeView(sent),
-						ifMatch(sent),
+						writeView(now.draft),
+						ifMatch(now.draft),
 					),
 				),
 			);
-		} catch (error) {
-			refused(id, error);
-		}
-	}
+		});
 
 	function save(id: string) {
 		clearTimeout(timers.get(keyOf(id)));
-		if (local()) {
-			store().catch((error: unknown) => refused(id, error));
-			return;
-		}
-		const unsaved = unsavedOf(id);
-		if (
-			unsaved === undefined ||
-			unsaved.state === "saving" ||
-			unsaved.state === "conflict"
-		)
-			return;
-		const flight = send(id, unsaved.draft).finally(() => {
-			if (flights.get(keyOf(id)) === flight) flights.delete(keyOf(id));
-		});
-		flights.set(keyOf(id), flight);
-		return flight;
+		return put(id).catch((error: unknown) => refused(id, error));
 	}
+
+	// A change left waiting when a write that cleared its timer is refused.
+	const resume = (id: string) => {
+		if (unsavedOf(id)?.state === "waiting") wait(id);
+	};
 
 	async function reorder(order: readonly string[]) {
 		await store();
 		const ids = order.map(real);
-		const before = served();
+		const before = served().map((each) => each.id);
 		serve((items) =>
 			ids.flatMap((id) => items.find((each) => each.id === id) ?? []),
 		);
 		try {
 			await reorderNetworkViews(project, name, { ids });
 		} catch (error) {
-			serve(() => before);
+			// The order alone goes back: a save may have moved a view on since.
+			serve((items) => [
+				...before.flatMap((id) => items.find((each) => each.id === id) ?? []),
+				...items.filter((each) => !before.includes(each.id)),
+			]);
 			throw error;
 		}
 	}
 
 	/**
-	 * Shows the name at once and saves the cards on screen with it. Rejects only where
-	 * the name is taken; on any other refusal the old name comes back with a toast.
+	 * Shows the name at once and saves it, with any change to the cards, after the writes
+	 * before it. Rejects only where the name is taken; on any other refusal the old name
+	 * comes back with a toast.
 	 */
 	async function rename(shown: string, next: string): Promise<void> {
 		await store();
 		const id = real(shown);
-		await flights.get(keyOf(id));
 		const view = viewOf(id);
-		if (view === undefined || unsavedOf(id)?.state === "conflict") return;
+		const state = unsavedOf(id)?.state;
+		if (view === undefined || state === "conflict") return;
 		clearTimeout(timers.get(keyOf(id)));
-		const named = (to: string) => {
-			serve((items) =>
-				items.map((each) => (each.id === id ? { ...each, name: to } : each)),
-			);
-			const now = unsavedOf(id);
-			if (now) hold(id, { ...now, draft: { ...now.draft, name: to } });
-		};
-		named(next);
-		const sent = unsavedOf(id)?.draft ?? { ...view, name: next };
+		hold(id, {
+			draft: { ...view, name: next },
+			state: state === "saving" ? "saving" : "waiting",
+		});
 		try {
-			landed(
-				id,
-				sent,
-				readView(
-					await writeNetworkView(
-						project,
-						name,
-						id,
-						writeView({ ...view, name: next }),
-						ifMatch(view),
-					),
-				),
-			);
+			await put(id);
 		} catch (error) {
 			if (error instanceof ApiError && error.status === 412) {
-				hold(id, { draft: { ...view, name: next }, state: "conflict" });
+				refused(id, error);
 				return;
 			}
-			named(view.name);
-			if (unsavedOf(id)) wait(id);
+			const now = unsavedOf(id);
+			if (now) {
+				const draft = { ...now.draft, name: view.name };
+				const held = served().find((each) => each.id === id);
+				hold(
+					id,
+					draft.cards === held?.cards ? undefined : { draft, state: "waiting" },
+				);
+				resume(id);
+			}
 			if (problemOf(error)?.type === "/problems/view-exists") throw error;
 			const toastId: string = toast.add({
 				title: t`The dashboard was not saved`,
@@ -330,11 +344,13 @@ export function dashboardActions(
 
 		/** Saves this browser's copy over the one the server holds now. */
 		async overwrite(id: string) {
-			const unsaved = unsavedOf(id);
-			if (unsaved === undefined) return;
+			if (unsavedOf(id)?.state !== "conflict") return;
 			try {
 				const { revision } = await getNetworkView(project, name, id);
-				hold(id, { draft: { ...unsaved.draft, revision }, state: "waiting" });
+				// The change as it stands now: it may have grown, or Reload dropped it.
+				const now = unsavedOf(id);
+				if (now?.state !== "conflict") return;
+				hold(id, { draft: { ...now.draft, revision }, state: "waiting" });
 				await save(id);
 			} catch (error) {
 				refused(id, error);
@@ -344,8 +360,8 @@ export function dashboardActions(
 		rename,
 
 		/**
-		 * Adds a dashboard after the others; `at` then moves it to that place among them
-		 * all, shown or hidden.
+		 * Adds a dashboard after the others; `at` then moves it back to that place among
+		 * them all, shown or hidden, or says it stayed at the end.
 		 */
 		async add(
 			named: string,
@@ -373,7 +389,13 @@ export function dashboardActions(
 					.map((each) => each.id)
 					.filter((each) => each !== created.id);
 				ids.splice(at, 0, created.id);
-				await reorder(ids);
+				await reorder(ids).catch((error: unknown) =>
+					toast.add({
+						title: t`The dashboard was not put back in its place`,
+						description: problemOf(error)?.detail,
+						type: "error",
+					}),
+				);
 			}
 			return created;
 		},
@@ -402,30 +424,36 @@ export function dashboardActions(
 			const view = viewOf(id);
 			if (view === undefined) return;
 			clearTimeout(timers.get(keyOf(id)));
-			await flights.get(keyOf(id));
-			const { items } = await queryClient.fetchQuery(
-				getListFrameworkViewPresetsQueryOptions(framework),
-			);
-			const held = served().find((each) => each.id === id) ?? view;
-			const sent = {
-				...held,
-				cards: defaultCards(framework, items, view.needs_results),
-			};
-			const restored = readView(
-				await writeNetworkView(
-					project,
-					name,
-					id,
-					writeView(sent),
-					ifMatch(held),
-				),
-			);
-			hold(id, undefined);
-			serve((items) =>
-				items.map((each) =>
-					each.id === id ? { ...restored, cards: sent.cards } : each,
-				),
-			);
+			try {
+				await queued(id, async () => {
+					const { items } = await queryClient.fetchQuery(
+						getListFrameworkViewPresetsQueryOptions(framework),
+					);
+					const held = served().find((each) => each.id === id) ?? view;
+					const sent = {
+						...held,
+						cards: defaultCards(framework, items, view.needs_results),
+					};
+					const restored = readView(
+						await writeNetworkView(
+							project,
+							name,
+							id,
+							writeView(sent),
+							ifMatch(held),
+						),
+					);
+					hold(id, undefined);
+					serve((items) =>
+						items.map((each) =>
+							each.id === id ? { ...restored, cards: sent.cards } : each,
+						),
+					);
+				});
+			} catch (error) {
+				resume(id);
+				throw error;
+			}
 		},
 
 		/** Deletes a dashboard, with this browser's unsaved changes to it. */
@@ -435,7 +463,12 @@ export function dashboardActions(
 			const view = viewOf(id);
 			if (view === undefined) return;
 			clearTimeout(timers.get(keyOf(id)));
-			await deleteNetworkView(project, name, id);
+			try {
+				await queued(id, () => deleteNetworkView(project, name, id));
+			} catch (error) {
+				resume(id);
+				throw error;
+			}
 			hold(id, undefined);
 			serve((items) => items.filter((each) => each.id !== id));
 		},

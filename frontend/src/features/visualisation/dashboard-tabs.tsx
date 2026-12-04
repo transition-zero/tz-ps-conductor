@@ -6,6 +6,7 @@ import { plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import { useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { dashboardLink } from "@/features/shell/tab-links";
 import {
 	copyName,
@@ -452,6 +453,17 @@ function DashboardTab({
 		disabled: renaming,
 	});
 	const [refusal, setRefusal] = useState<string>();
+	// The tabs scroll, which would clip the refusal, so it is drawn over the page at the
+	// field's place.
+	const field = useRef<HTMLInputElement>(null);
+	const [fieldAt, setFieldAt] = useState<DOMRect>();
+	useLayoutEffect(() => {
+		setFieldAt(
+			refusal === undefined
+				? undefined
+				: field.current?.getBoundingClientRect(),
+		);
+	}, [refusal]);
 	const icon = (
 		<LayoutDashboardIcon
 			aria-hidden
@@ -509,20 +521,29 @@ function DashboardTab({
 					<>
 						<span className="ps-3">{icon}</span>
 						<EditableInput
+							ref={field}
 							maxLength={60}
 							aria-invalid={refusal !== undefined}
 							aria-describedby={refusal === undefined ? undefined : refusalId}
 							className="h-6.5 w-34 bg-card px-1.5"
 						/>
-						{refusal !== undefined && (
-							<p
-								id={refusalId}
-								role="alert"
-								className="absolute start-0 bottom-full mb-1.5 rounded-md border border-border-strong bg-popover px-2 py-1 text-destructive text-xs whitespace-nowrap shadow-float"
-							>
-								{refusal}
-							</p>
-						)}
+						{refusal !== undefined &&
+							createPortal(
+								<p
+									id={refusalId}
+									role="alert"
+									style={
+										fieldAt && {
+											left: fieldAt.left,
+											bottom: window.innerHeight - fieldAt.top,
+										}
+									}
+									className="fixed z-50 mb-1.5 rounded-md border border-border-strong bg-popover px-2 py-1 text-destructive text-xs whitespace-nowrap shadow-float"
+								>
+									{refusal}
+								</p>,
+								document.body,
+							)}
 					</>
 				) : (
 					<TabsTrigger

@@ -1,14 +1,37 @@
+import { QueryClient } from "@tanstack/react-query";
+import type { ViewWrite } from "@tz-ps-conductor/sdk/generated/model";
 import {
 	getGetNetworkMockHandler,
 	getGetNetworkResponseMock,
 } from "@tz-ps-conductor/sdk/generated/networks/networks.msw";
+import { getListFrameworkViewPresetsQueryOptions } from "@tz-ps-conductor/sdk/generated/registry/registry";
+import { getListNetworkViewsQueryKey } from "@tz-ps-conductor/sdk/generated/views/views";
 import { getWriteNetworkViewMockHandler } from "@tz-ps-conductor/sdk/generated/views/views.msw";
 import { HttpResponse } from "msw";
-import { beforeEach, expect, test } from "vitest";
+
+import { beforeEach, describe, expect, onTestFinished, test, vi } from "vitest";
+import { SAVE_PAUSE } from "@/features/visualisation/constants";
+import {
+	type DashboardList,
+	dashboardsQueryOptions,
+} from "@/features/visualisation/dashboards";
+import type { Card } from "@/features/visualisation/model";
+import {
+	dashboardActions,
+	useDashboardSaves,
+} from "@/features/visualisation/use-dashboards";
 import { readPanel } from "@/features/visualisation/views";
+
 import { dashboardsServer, INPUT_CARDS } from "@/test/dashboards";
-import { renderWithRouter, screen, userEvent, waitFor } from "@/test/render";
+import {
+	renderWithQuery,
+	renderWithRouter,
+	screen,
+	userEvent,
+	waitFor,
+} from "@/test/render";
 import { server } from "@/test/server";
+import { Toaster } from "@/ui/toast";
 
 const PAGE = "/projects/gb/networks/zonal/visualisation";
 
@@ -56,15 +79,54 @@ async function addTwoCards() {
 	await addText("Second");
 }
 
+/**
+ * Holds every save pause until the returned call ends them, however long the test takes.
+ * A faked clock would also stop the timers the testing library waits on.
+ */
+function holdSavePauses() {
+	const { setTimeout: set, clearTimeout: clear } = globalThis;
+	const pending = new Map<unknown, () => void>();
+	const setSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation(((
+		run: () => void,
+		ms?: number,
+	) => {
+		if (ms !== SAVE_PAUSE) return set(run, ms);
+		const handle = set(() => {}, 2 ** 30);
+		pending.set(handle, run);
+		return handle;
+	}) as typeof setTimeout);
+	const clearSpy = vi
+		.spyOn(globalThis, "clearTimeout")
+		.mockImplementation((handle) => {
+			pending.delete(handle);
+			clear(handle);
+		});
+	const end = () => {
+		setSpy.mockRestore();
+		clearSpy.mockRestore();
+		for (const [handle, run] of pending) {
+			clear(handle as ReturnType<typeof setTimeout>);
+			run();
+		}
+		pending.clear();
+	};
+	onTestFinished(end);
+	return end;
+}
+
 test("changes made together are saved once, on the revision last read, and the bar says so", async () => {
 	// Arrange
 	await renderWithRouter({ initialLocation: PAGE });
+	await screen.findByText("0 cards · Saved");
+	const endPauses = holdSavePauses();
 
 	// Act
 	await addTwoCards();
+	expect(screen.getByText("Saving…")).toBeVisible();
+	expect(writes()).toEqual([]);
+	endPauses();
 
 	// Assert
-	expect(await screen.findByText("Saving…")).toBeVisible();
 	expect(await screen.findByText("2 cards · Saved")).toBeVisible();
 	expect(writes()).toEqual([
 		expect.objectContaining({ dashboard: "default", ifMatch: '"r1"' }),
@@ -215,6 +277,10 @@ test("the first change saves the starting views in order, then the change, and t
 			ifMatch: '"r1"',
 		}),
 	]);
+	const [first] = dashboards.state.sent as ViewWrite[];
+	expect(
+		first?.panels.find(({ id }) => id === "capacity-by-bus")?.query?.group_by,
+	).toEqual(["bus", "carrier"]);
 	expect(dashboards.state.dashboards.map(({ id }) => id)).toEqual(["d1", "d2"]);
 	expect(dashboards.state.dashboards[0]?.cards).toHaveLength(
 		INPUT_CARDS.length + 2,
@@ -223,6 +289,45 @@ test("the first change saves the starting views in order, then the change, and t
 		expect(router.state.location.pathname).toBe(`${PAGE}/d1`),
 	);
 	expect(screen.queryByText("That dashboard no longer exists")).toBeNull();
+});
+
+test("an encoded link to a card on a starting view opens the view saved from it", async () => {
+	// Arrange
+	dashboards = dashboardsServer([
+		{ id: "d1", name: "Summary", cards: INPUT_CARDS, layout: "default" },
+	]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/%64efault/cards/demand?tab=filters`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.href).toBe(
+			`${PAGE}/d1/cards/demand?tab=filters`,
+		),
+	);
+});
+
+test("the starting Results of an unsolved network opens Overview", async () => {
+	// Arrange
+	dashboards = dashboardsServer([]);
+	server.use(...dashboards.handlers);
+
+	// Act
+	const { router } = await renderWithRouter({
+		initialLocation: `${PAGE}/results`,
+	});
+
+	// Assert
+	await waitFor(() =>
+		expect(router.state.location.pathname).toBe(`${PAGE}/default`),
+	);
+	expect(
+		await screen.findByRole("tab", { name: "Overview", selected: true }),
+	).toBeVisible();
 });
 
 test("a link to a starting view, and to a card on it, opens the view saved from it", async () => {
@@ -282,4 +387,243 @@ test("a card this build cannot read keeps its place and is saved back as it came
 			card.kind === "unreadable" ? card.panel : card.kind,
 		),
 	).toEqual([later, "text"]);
+});
+
+describe("writes to one dashboard", () => {
+	const CARD = { ...(INPUT_CARDS[0] as Card), id: "added" };
+	const addCard = (cards: readonly Card[]) => [...cards, CARD];
+
+	async function actionsOn(items: Parameters<typeof dashboardsServer>[0]) {
+		dashboards = dashboardsServer(items);
+		server.use(...dashboards.handlers);
+		useDashboardSaves.setState({ unsaved: {} });
+		const queryClient = new QueryClient({
+			defaultOptions: { queries: { retry: false } },
+		});
+		await queryClient.fetchQuery(dashboardsQueryOptions("gb", "zonal"));
+		await queryClient.fetchQuery(
+			getListFrameworkViewPresetsQueryOptions("pypsa"),
+		);
+		const listed = () =>
+			queryClient.getQueryData<DashboardList>(
+				getListNetworkViewsQueryKey("gb", "zonal"),
+			)?.items ?? [];
+		return {
+			actions: dashboardActions(queryClient, "gb", "zonal", "pypsa"),
+			queryClient,
+			listed,
+		};
+	}
+	const settled = () =>
+		waitFor(() => expect(useDashboardSaves.getState().unsaved).toEqual({}));
+	const stored = (id: string) =>
+		dashboards.state.dashboards.find((each) => each.id === id);
+
+	test("a first save the server stops part way keeps the change, and creates only the views still missing", async () => {
+		// Arrange
+		const { actions, listed } = await actionsOn([]);
+		// The second and third: the change moved to Overview tries once more.
+		dashboards.refuse("POST", 503, 1);
+		dashboards.refuse("POST", 503);
+		renderWithQuery(<Toaster />);
+
+		// Act
+		actions.change("default", addCard);
+		expect(
+			await screen.findByText("The dashboard was not saved"),
+		).toBeVisible();
+		expect(listed().map(({ id }) => id)).toEqual(["d1", "results"]);
+		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+		// Assert
+		await settled();
+		expect(dashboards.state.requests.map(({ method }) => method)).toEqual([
+			"POST",
+			"POST",
+			"POST",
+			"POST",
+			"PUT",
+		]);
+		expect(dashboards.state.requests.at(-1)).toEqual(
+			expect.objectContaining({ dashboard: "d1", ifMatch: '"r1"' }),
+		);
+		expect(dashboards.state.dashboards.map(({ name }) => name)).toEqual([
+			"Overview",
+			"Results",
+		]);
+		expect(stored("d1")?.cards.at(-1)?.id).toBe("added");
+		expect(listed().map(({ id }) => id)).toEqual(["d1", "d2"]);
+	});
+
+	test("a list read while the starting views are saved does not lose the change", async () => {
+		// Arrange
+		const { actions, queryClient } = await actionsOn([]);
+		const first = dashboards.hold("POST");
+		const second = dashboards.hold("POST");
+
+		// Act
+		actions.change("default", addCard);
+		await first.arrived;
+		first.release();
+		await second.arrived;
+		await queryClient.refetchQueries({
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
+		});
+		second.release();
+
+		// Assert
+		await settled();
+		expect(stored("d1")?.cards.at(-1)?.id).toBe("added");
+	});
+
+	test("a reorder the server refuses puts the order back and keeps a card save that landed meanwhile", async () => {
+		// Arrange
+		const { actions, listed } = await actionsOn([
+			{ id: "a", name: "A", cards: [] },
+			{ id: "b", name: "B", cards: [] },
+		]);
+		const moving = dashboards.hold("REORDER");
+		dashboards.refuse("REORDER", 503);
+
+		// Act
+		const reordered = actions.reorder(["b", "a"]);
+		await moving.arrived;
+		actions.change("a", addCard);
+		await settled();
+		moving.release();
+		await expect(reordered).rejects.toThrow();
+
+		// Assert
+		expect(listed().map(({ id }) => id)).toEqual(["a", "b"]);
+		expect(listed()[0]?.revision).toBe(stored("a")?.revision);
+		expect(listed()[0]?.cards.at(-1)?.id).toBe("added");
+	});
+
+	test("a rename and a card change made while it saves are sent one after the other", async () => {
+		// Arrange
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+		const renaming = dashboards.hold("PUT");
+
+		// Act
+		const renamed = actions.rename("a", "Summary");
+		await renaming.arrived;
+		actions.change("a", addCard);
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		renaming.release();
+		await renamed;
+
+		// Assert
+		await settled();
+		expect(stored("a")?.name).toBe("Summary");
+		expect(stored("a")?.cards.at(-1)?.id).toBe("added");
+		expect(dashboards.state.requests.map(({ ifMatch }) => ifMatch)).toEqual([
+			'"r1"',
+			'"r2"',
+		]);
+	});
+
+	test("Overwrite sends the change made while it read the revision", async () => {
+		// Arrange
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+		dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+			...each,
+			revision: "elsewhere",
+		}));
+		actions.change("a", (cards) => [...cards]);
+		await waitFor(() =>
+			expect(useDashboardSaves.getState().unsaved).toEqual({
+				[JSON.stringify(["gb", "zonal", "a"])]: expect.objectContaining({
+					state: "conflict",
+				}),
+			}),
+		);
+		const reading = dashboards.hold("GET");
+
+		// Act
+		const overwritten = actions.overwrite("a");
+		await reading.arrived;
+		actions.change("a", addCard);
+		reading.release();
+		await overwritten;
+
+		// Assert
+		await settled();
+		expect(stored("a")?.cards.at(-1)?.id).toBe("added");
+	});
+
+	test("Overwrite sends nothing once Reload has dropped the change", async () => {
+		// Arrange
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+		dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+			...each,
+			revision: "elsewhere",
+		}));
+		actions.change("a", addCard);
+		await waitFor(() => expect(dashboards.state.requests).toHaveLength(1));
+		const reading = dashboards.hold("GET");
+
+		// Act
+		const overwritten = actions.overwrite("a");
+		await reading.arrived;
+		await actions.reload("a");
+		reading.release();
+		await overwritten;
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		expect(dashboards.state.requests).toHaveLength(1);
+		expect(stored("a")?.cards).toEqual([]);
+	});
+
+	test("a change waiting to save is saved after Restore default fails", async () => {
+		// Arrange
+		const { actions } = await actionsOn([
+			{ id: "a", name: "A", cards: [], layout: "default" },
+		]);
+		dashboards.refuse("PUT", 503);
+
+		// Act
+		actions.change("a", addCard);
+		await expect(actions.restoreDefault("a")).rejects.toThrow();
+
+		// Assert
+		await settled();
+		expect(stored("a")?.cards.at(-1)?.id).toBe("added");
+	});
+
+	test("a change waiting to save is saved after a delete fails", async () => {
+		// Arrange
+		const { actions } = await actionsOn([
+			{ id: "a", name: "A", cards: [] },
+			{ id: "b", name: "B", cards: [] },
+		]);
+		dashboards.refuse("DELETE", 503);
+
+		// Act
+		actions.change("a", addCard);
+		await expect(actions.remove("a")).rejects.toThrow();
+
+		// Assert
+		await settled();
+		expect(stored("a")?.cards.at(-1)?.id).toBe("added");
+	});
+
+	test("a dashboard brought back whose place is refused stays, at the end", async () => {
+		// Arrange
+		const { actions, listed } = await actionsOn([
+			{ id: "a", name: "A", cards: [] },
+			{ id: "b", name: "B", cards: [] },
+		]);
+		dashboards.refuse("REORDER", 503);
+		renderWithQuery(<Toaster />);
+
+		// Act
+		const created = await actions.add("C", [], { at: 0 });
+
+		// Assert
+		expect(listed().map(({ id }) => id)).toEqual(["a", "b", created.id]);
+		expect(
+			await screen.findByText("The dashboard was not put back in its place"),
+		).toBeVisible();
+	});
 });

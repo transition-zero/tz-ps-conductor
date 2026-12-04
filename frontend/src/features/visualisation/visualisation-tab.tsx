@@ -157,6 +157,7 @@ export function VisualisationTab({
 	);
 	const unsaved =
 		changeCount(useDraftRecord(project, name, version === undefined)) > 0;
+	const [covered, setCovered] = useState(false);
 	if (isApiNotFound(error)) throw notFound();
 	if (network === undefined) {
 		if (error) throw error;
@@ -165,8 +166,8 @@ export function VisualisationTab({
 	return (
 		<div
 			// The editor covers the dashboard, which stays mounted so its scroll is kept.
-			inert={editing !== undefined}
-			aria-hidden={editing !== undefined || undefined}
+			inert={covered}
+			aria-hidden={covered || undefined}
 			className="mx-auto flex w-full max-w-310 flex-col gap-5 px-4 pt-8 pb-28"
 		>
 			<VisualisationTabDashboards
@@ -175,6 +176,7 @@ export function VisualisationTab({
 				dashboard={dashboard}
 				editing={editing}
 				page={page}
+				onCover={setCovered}
 			>
 				{network.results_run_id != null && (
 					<RunSummary network={network} runId={network.results_run_id} />
@@ -196,6 +198,7 @@ function VisualisationTabDashboards({
 	dashboard,
 	editing,
 	page,
+	onCover,
 	children,
 }: {
 	network: Network;
@@ -203,6 +206,7 @@ function VisualisationTabDashboards({
 	dashboard?: string;
 	editing?: CardEditing;
 	page: PageSearch;
+	onCover: (covered: boolean) => void;
 	children: ReactNode;
 }) {
 	const { t } = useLingui();
@@ -225,7 +229,9 @@ function VisualisationTabDashboards({
 	const shown = dashboards?.find(({ id }) => id === dashboard);
 	const first = dashboards?.[0]?.id;
 	const hidden = all?.some(({ id }) => id === dashboard) ?? false;
-	const saved = all?.find(({ layout }) => layout === dashboard)?.id;
+	const saved = all?.find(
+		({ id, layout }) => layout === dashboard && id !== dashboard,
+	)?.id;
 	const location = useLocation();
 	// A starting view saved under the id the server gave it.
 	useEffect(() => {
@@ -287,6 +293,7 @@ function VisualisationTabDashboards({
 				dashboard={shown}
 				editing={editing}
 				page={page}
+				onCover={onCover}
 				saveState={saving ? t`Saving…` : unsaved ? t`Not saved` : t`Saved`}
 				onChange={(change) => actions.change(shown.id, change)}
 				onRename={(next) => actions.rename(shown.id, next)}
@@ -334,6 +341,26 @@ function VisualisationTabDashboards({
 	);
 }
 
+function VisualisationTabCover({
+	onCover,
+}: {
+	onCover: (covered: boolean) => void;
+}) {
+	useLayoutEffect(() => {
+		onCover(true);
+		return () => onCover(false);
+	}, [onCover]);
+	return null;
+}
+
+// An editor's address for a chart this version does not draw.
+function VisualisationTabLeave({ onLeave }: { onLeave: () => void }) {
+	useEffect(() => {
+		onLeave();
+	});
+	return null;
+}
+
 interface Announcements {
 	dragstart: (event: DragStartEvent) => string | undefined;
 	dragover: (event: DragOverEvent) => string | undefined;
@@ -346,6 +373,7 @@ function VisualisationTabCharts({
 	dashboard,
 	editing,
 	page: pageFilter,
+	onCover,
 	saveState,
 	onChange,
 	onRename,
@@ -357,6 +385,8 @@ function VisualisationTabCharts({
 	dashboard: Dashboard;
 	editing?: CardEditing;
 	page: PageSearch;
+	/** Told whether the editor is open over the dashboard. */
+	onCover: (covered: boolean) => void;
 	saveState: string;
 	onChange: (change: (cards: readonly Card[]) => Card[]) => void;
 	onRename: (name: string) => Promise<void>;
@@ -491,7 +521,10 @@ function VisualisationTabCharts({
 		setFocus(undefined);
 	});
 	const solved = network.results_run_id != null;
-	const active = cards.length > 0 || adding !== undefined;
+	// A dashboard only of cards this build does not draw, or of text, reads nothing.
+	const active =
+		adding !== undefined ||
+		cards.some(({ kind }) => kind !== "unreadable" && kind !== "text");
 	const holdsCarriers = active && (counts.carriers ?? 0) > 0;
 	const summaries = useQuery({
 		...getListFrameworkComponentTypesQueryOptions(framework),
@@ -567,7 +600,8 @@ function VisualisationTabCharts({
 		...(solved ? results : []),
 		...(holdsCarriers ? [carriers] : []),
 	];
-	const failed = refreshing ? [] : reads.filter((read) => read.isError);
+	const failed =
+		refreshing || !active ? [] : reads.filter((read) => read.isError);
 	// A type whose description fails leaves out only the charts that read it, a
 	// referenced type's only its filter attributes, and on an unsolved version the
 	// measures' only the charts that read one; each shows the banner.
@@ -641,10 +675,11 @@ function VisualisationTabCharts({
 			/>,
 		);
 	if (
-		reads.some((read) => read.data === undefined) ||
-		[...descriptions, ...results].some(
-			(read) => read.data === undefined && !read.isError,
-		)
+		active &&
+		(reads.some((read) => read.data === undefined) ||
+			[...descriptions, ...results].some(
+				(read) => read.data === undefined && !read.isError,
+			))
 	)
 		return page(
 			<div role="status" aria-label={t`Loading charts`}>
@@ -921,63 +956,69 @@ function VisualisationTabCharts({
 			replace: true,
 		});
 	};
-	const editor =
-		editing &&
-		target &&
-		editorCard &&
-		createPortal(
-			<CardEditor
-				project={project}
-				name={name}
-				dashboardName={dashboard.name}
-				heading={
-					adding !== undefined
-						? newHeadings[adding]
-						: editedChart
-							? [editedType, titled(editedChart)].filter(Boolean).join(" · ")
-							: target.kind === "table"
-								? [
-										catalogue.types.find(
-											({ component_type }) =>
-												component_type === target.component_type,
-										)?.url_token,
-										titled(target),
-									]
-										.map((part, at) =>
-											at === 0 && part ? typeLabel(part) : part,
-										)
-										.filter(Boolean)
-										.join(" · ")
-								: titled(target)
-				}
-				saveState={saveState}
-				panelHidden={editing.panel === "hidden"}
-				onShowPanel={() =>
-					edit(editing.card, { ...search(), panel: undefined })
-				}
-				onClose={closeEditor}
-				panel={setPanel}
-				card={
-					<>
-						{editorCard}
-						{editorPanel &&
-							settingsPanel &&
-							createPortal(editorPanel, settingsPanel)}
-					</>
-				}
-				adding={
-					adding === undefined
-						? undefined
-						: { onAdd: canAdd ? onAdd : undefined }
-				}
-			/>,
-			document.body,
-		);
+	const editor = editing && target && editorCard && (
+		<>
+			<VisualisationTabCover onCover={onCover} />
+			{createPortal(
+				<CardEditor
+					project={project}
+					name={name}
+					dashboardName={dashboard.name}
+					heading={
+						adding !== undefined
+							? newHeadings[adding]
+							: editedChart
+								? [editedType, titled(editedChart)].filter(Boolean).join(" · ")
+								: target.kind === "table"
+									? [
+											catalogue.types.find(
+												({ component_type }) =>
+													component_type === target.component_type,
+											)?.url_token,
+											titled(target),
+										]
+											.map((part, at) =>
+												at === 0 && part ? typeLabel(part) : part,
+											)
+											.filter(Boolean)
+											.join(" · ")
+									: titled(target)
+					}
+					saveState={saveState}
+					panelHidden={editing.panel === "hidden"}
+					onShowPanel={() =>
+						edit(editing.card, { ...search(), panel: undefined })
+					}
+					onClose={closeEditor}
+					panel={setPanel}
+					card={
+						<>
+							{editorCard}
+							{editorPanel &&
+								settingsPanel &&
+								createPortal(editorPanel, settingsPanel)}
+						</>
+					}
+					adding={
+						adding === undefined
+							? undefined
+							: { onAdd: canAdd ? onAdd : undefined }
+					}
+				/>,
+				document.body,
+			)}
+		</>
+	);
+	const leave = editing &&
+		adding === undefined &&
+		!editedGone &&
+		!editorCard && <VisualisationTabLeave onLeave={closeEditor} />;
 	if (shown.length === 0)
 		return page(
 			<>
 				{describeFailed}
 				{editor}
+				{leave}
 			</>,
 		);
 	const order = shown.map(({ id }) => id);
@@ -1050,6 +1091,7 @@ function VisualisationTabCharts({
 		<>
 			{describeFailed}
 			{editor}
+			{leave}
 			{/* Hidden while a card is dragged or resized: neither may land on it. */}
 			<div className="group/cards flex flex-col gap-4">
 				<DragDropProvider
