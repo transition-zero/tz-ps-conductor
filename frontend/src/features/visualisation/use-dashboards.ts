@@ -44,12 +44,15 @@ import { toast } from "@/ui/toast";
 interface Unsaved {
 	draft: Dashboard;
 	state: "waiting" | "saving" | "conflict" | "failed";
+	// Which 412 the conflict is, so Overwrite answers only the one it was asked about.
+	conflict?: number;
 }
 
 export const useDashboardSaves = create<{ unsaved: Record<string, Unsaved> }>()(
 	() => ({ unsaved: {} }),
 );
 
+let conflicts = 0;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 // Each dashboard's writes, run one after another, so each sends the revision the one
 // before answered: two writes on one revision would refuse the second.
@@ -128,7 +131,17 @@ export function dashboardActions(
 		const flying = storing.get(key);
 		if (flying) return flying;
 		const starting = served();
-		const missing = starting.filter(unstored);
+		// A list read since may have dropped a starting view a change still waits on.
+		const missing = [
+			...starting.filter(unstored),
+			...startingViews(framework, presets()).filter(
+				(view) =>
+					unsavedOf(view.id) !== undefined &&
+					!starting.some(
+						(each) => each.id === view.id || each.layout === view.id,
+					),
+			),
+		];
 		if (missing.length === 0) return Promise.resolve();
 		const moved: string[] = [];
 		const flight = (async () => {
@@ -203,7 +216,7 @@ export function dashboardActions(
 		const now = unsavedOf(id);
 		if (now === undefined) return;
 		if (error instanceof ApiError && error.status === 412) {
-			hold(id, { ...now, state: "conflict" });
+			hold(id, { ...now, state: "conflict", conflict: ++conflicts });
 			return;
 		}
 		hold(id, { ...now, state: "failed" });
@@ -328,8 +341,10 @@ export function dashboardActions(
 			const id = real(shown);
 			const view = viewOf(id);
 			if (view === undefined) return;
-			const state = unsavedOf(id)?.state;
+			const held = unsavedOf(id);
+			const state = held?.state;
 			hold(id, {
+				...held,
 				draft: { ...view, cards: change(view.cards) },
 				state: state === "conflict" || state === "saving" ? state : "waiting",
 			});
@@ -344,12 +359,14 @@ export function dashboardActions(
 
 		/** Saves this browser's copy over the one the server holds now. */
 		async overwrite(id: string) {
-			if (unsavedOf(id)?.state !== "conflict") return;
+			const asked = unsavedOf(id);
+			if (asked?.state !== "conflict") return;
 			try {
 				const { revision } = await getNetworkView(project, name, id);
 				// The change as it stands now: it may have grown, or Reload dropped it.
 				const now = unsavedOf(id);
-				if (now?.state !== "conflict") return;
+				if (now?.state !== "conflict" || now.conflict !== asked.conflict)
+					return;
 				hold(id, { draft: { ...now.draft, revision }, state: "waiting" });
 				await save(id);
 			} catch (error) {

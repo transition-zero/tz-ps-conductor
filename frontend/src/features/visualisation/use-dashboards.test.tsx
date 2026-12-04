@@ -416,6 +416,37 @@ describe("writes to one dashboard", () => {
 		expect(listed().map(({ id }) => id)).toEqual(["d1", "d2"]);
 	});
 
+	test("Retry creates a starting view a list read since no longer holds, then saves its change", async () => {
+		// Arrange
+		const { actions, queryClient, listed } = await actionsOn([]);
+		dashboards.refuse("POST", 503, 1);
+		renderWithQuery(<Toaster />);
+		actions.change("results", addCard);
+		expect(
+			await screen.findByText("The dashboard was not saved"),
+		).toBeVisible();
+		await queryClient.refetchQueries({
+			queryKey: getListNetworkViewsQueryKey("gb", "zonal"),
+		});
+		expect(listed().map(({ id }) => id)).toEqual(["d1"]);
+
+		// Act
+		await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+
+		// Assert
+		await settled();
+		expect(dashboards.state.requests.map(({ method }) => method)).toEqual([
+			"POST",
+			"POST",
+			"POST",
+			"PUT",
+		]);
+		expect(dashboards.state.requests.at(-1)).toEqual(
+			expect.objectContaining({ dashboard: "d2", ifMatch: '"r2"' }),
+		);
+		expect(stored("d2")?.cards.at(-1)?.id).toBe("added");
+	});
+
 	test("a list read while the starting views are saved does not lose the change", async () => {
 		// Arrange
 		const { actions, queryClient } = await actionsOn([]);
@@ -533,6 +564,39 @@ describe("writes to one dashboard", () => {
 		// Assert
 		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
 		expect(dashboards.state.requests).toHaveLength(1);
+		expect(stored("a")?.cards).toEqual([]);
+	});
+
+	test("Overwrite sends nothing when a new conflict has replaced the one it was asked for", async () => {
+		// Arrange
+		const { actions } = await actionsOn([{ id: "a", name: "A", cards: [] }]);
+		dashboards.state.dashboards = dashboards.state.dashboards.map((each) => ({
+			...each,
+			revision: "elsewhere",
+		}));
+		actions.change("a", (cards) => [...cards]);
+		await waitFor(() => expect(dashboards.state.requests).toHaveLength(1));
+		const reading = dashboards.hold("GET");
+
+		// Act
+		const overwritten = actions.overwrite("a");
+		await reading.arrived;
+		await actions.reload("a");
+		actions.change("a", addCard);
+		await waitFor(() => expect(dashboards.state.requests).toHaveLength(2));
+		await waitFor(() =>
+			expect(
+				useDashboardSaves.getState().unsaved[
+					JSON.stringify(["gb", "zonal", "a"])
+				]?.state,
+			).toBe("conflict"),
+		);
+		reading.release();
+		await overwritten;
+
+		// Assert
+		await new Promise((resolve) => setTimeout(resolve, SAVE_PAUSE + 100));
+		expect(dashboards.state.requests).toHaveLength(2);
 		expect(stored("a")?.cards).toEqual([]);
 	});
 
