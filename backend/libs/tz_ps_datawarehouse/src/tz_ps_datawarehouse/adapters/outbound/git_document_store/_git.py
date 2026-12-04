@@ -228,11 +228,20 @@ def build_git_writer(root: Path) -> GitWriter:
 def can_write_in_process(root: Path) -> bool:
     """Call once ``root`` holds a repository. The writer names objects by SHA-1, which a
     repository of another object format does not read, and writes under ``.git``, which
-    a linked worktree or a separate git directory holds as a file."""
+    a linked worktree or a separate git directory holds as a file. It writes a commit with
+    no ``encoding`` header, which ``commit-tree`` adds under any ``i18n.commitEncoding`` but
+    UTF-8, and maps no object to a second hash, which ``extensions.compatObjectFormat``
+    keeps."""
     if not (root / ".git").is_dir() or not can_run_git_reader():
         return False
-    found = _read_config_values(root, r"^extensions\.objectformat$")
-    return found.get("extensions.objectformat", "sha1") == "sha1"
+    found = _read_config_values(
+        root, r"^(extensions\.(objectformat|compatobjectformat)|i18n\.commitencoding)$"
+    )
+    return (
+        found.get("extensions.objectformat", "sha1") == "sha1"
+        and "extensions.compatobjectformat" not in found
+        and found.get("i18n.commitencoding", "utf-8").lower() in ("utf-8", "utf8")
+    )
 
 
 def create_repository_if_absent(

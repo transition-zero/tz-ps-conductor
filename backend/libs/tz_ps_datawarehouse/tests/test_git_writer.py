@@ -578,6 +578,37 @@ class TestTheWriteSwitch:
         assert isinstance(networks, GitJsonNetworkWarehouse)
         assert networks.reads.writer is None
 
+    @pytest.mark.parametrize(
+        ("encoding", "can_write"), [("ISO-8859-1", False), ("UTF8", True), ("Utf-8", True)]
+    )
+    def test_only_a_utf_8_commit_encoding_can_write_in_process(
+        self, repo: Path, encoding: str, can_write: bool
+    ) -> None:
+        # Arrange
+        _run_git_elsewhere(repo, "config", "i18n.commitEncoding", encoding)
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is can_write
+
+    def test_a_compatibility_object_format_cannot_write_in_process(
+        self, repo: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # Arrange
+        # From the environment, because a git built without its support refuses to open a
+        # repository whose own config sets it.
+        monkeypatch.setenv("GIT_CONFIG_COUNT", "1")
+        monkeypatch.setenv("GIT_CONFIG_KEY_0", "extensions.compatObjectFormat")
+        monkeypatch.setenv("GIT_CONFIG_VALUE_0", "sha256")
+
+        # Act
+        found = _git.can_write_in_process(repo)
+
+        # Assert
+        assert found is False
+
     def test_the_saved_version_reads_back_and_passes_fsck(self, tmp_path: Path) -> None:
         # Arrange
         root = tmp_path / "root"
