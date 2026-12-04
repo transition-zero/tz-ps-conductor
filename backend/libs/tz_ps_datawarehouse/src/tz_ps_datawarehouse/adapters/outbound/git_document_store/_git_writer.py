@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+import contextlib
+import logging
+import os
+import subprocess
+import tempfile
+import threading
+import weakref
+from collections.abc import Callable, Mapping, Sequence
+from pathlib import Path
+
+from tz_ps_datawarehouse._logging import raise_logged
+from tz_ps_datawarehouse.adapters.outbound.git_document_store._git_objects import (
+    build_tree_content,
+    write_loose_object,
+    write_nested_tree,
+)
+from tz_ps_datawarehouse.errors import GitCommandError
+
+logger = logging.getLogger(__name__)
+
+_COMMAND = ["update-ref", "--stdin"]
+
+
+class GitWriter:
+    """Writes objects as loose files from this process, and runs ref transactions through
+    one long-lived ``git update-ref --stdin`` for one repository.
+
+    One transaction runs at a time under a lock that is never held while another lock is
+    taken. ``update-ref --stdin`` exits on a transaction that fails, a moved ref included,
+    so a failure or a broken reply kills the process and raises, and the next transaction
+    starts a fresh one. The process ends on ``stop``, or when the writer is garbage
+    collected."""
+
+    def __init__(
+        self, root: Path, build_command: Callable[[list[str]], list[str]], unset: Sequence[str]
+    ) -> None:
+        self._git_dir = (root / ".git").absolute()
+        self._build_command = build_command
+        self._unset = tuple(unset)
+        self._lock = threading.Lock()
+        self._process: subprocess.Popen[bytes] | None = None
+        self._finalizer: weakref.finalize[..., GitWriter] | None = None
+
+    def write_blob(self, content: bytes) -> str:
+        return write_loose_object(self._git_dir, "blob", content)
+
+    def write_tree(self, files: Mapping[str, str]) -> str:
+        return write_nested_tree(self._git_dir, files)
+
+    def write_flat_tree(self, entries: Sequence[tuple[str, str, str]]) -> str:
+        """Takes a directory's mode as ``ls-tree`` prints it, ``040000``, or as a tree
+        stores it, ``40000``."""
+        stored = [(mode.lstrip("0"), name, object_id) for mode, name, object_id in entries]
+        return write_loose_object(self._git_dir, "tree", build_tree_content(stored))
+
+    def write_commit(self, content: bytes) -> str:
+        return write_loose_object(self._git_dir, "commit", content)
+
+    def run_ref_transaction(self, commands: Sequence[str]) -> None:
+        if not commands:
+            return
+        if any(character in command for command in commands for character in "\n\r\0"):
+            raise ValueError("a ref command cannot hold a line break")
+        logger.debug("running a ref transaction of %d commands", len(commands))
+        with self._lock:
+            try:
+                process = self._process or self._start()
+                _read_reply(process, b"start\n", b"start: ok\n")
+                assert process.stdin is not None
+                process.stdin.write("".join(f"{command}\n" for command in commands).encode())
+                _read_reply(process, b"prepare\n", b"prepare: ok\n")
+                _read_reply(process, b"commit\n", b"commit: ok\n")
+            except BaseException as failure:
+                message = self._discard_process()
+                if isinstance(failure, (OSError, ValueError)):
+                    raise_logged(
+                        logger,
+                        GitCommandError([*_COMMAND, *commands], 1, message or str(failure)),
+                        failure,
+                    )
+                raise
+
+    def stop(self) -> None:
+        with self._lock:
+            self._discard_process()
+
+    def _start(self) -> subprocess.Popen[bytes]:
+        environment = {name: value for name, value in os.environ.items() if name not in self._unset}
+        environment["GIT_DIR"] = str(self._git_dir)
+        logger.debug("starting git update-ref --stdin (GIT_DIR=%s)", self._git_dir)
+        # A working directory outside the repository, because Windows cannot remove a
+        # directory that is a process's working directory.
+        process = subprocess.Popen(
+            self._build_command(_COMMAND),
+            cwd=tempfile.gettempdir(),
+            env=environment,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+        self._process = process
+        self._finalizer = weakref.finalize(self, _stop_git_process, process)
+        return process
+
+    def _discard_process(self) -> str:
+        process, self._process = self._process, None
+        if self._finalizer is not None:
+            self._finalizer.detach()
+            self._finalizer = None
+        if process is None:
+            return ""
+        return _stop_git_process(process)
+
+
+def _read_reply(process: subprocess.Popen[bytes], line: bytes, reply: bytes) -> None:
+    assert process.stdin is not None and process.stdout is not None
+    process.stdin.write(line)
+    process.stdin.flush()
+    answer = process.stdout.readline()
+    if answer != reply:
+        raise BrokenPipeError(f"git update-ref answered {answer!r} to {line!r}")
+
+
+def _stop_git_process(process: subprocess.Popen[bytes]) -> str:
+    """Git writes to stderr only when it fails, and then exits, so stderr is read once the
+    process has ended."""
+    with contextlib.suppress(OSError):
+        process.kill()
+    process.wait()
+    message = ""
+    if process.stderr is not None:
+        with contextlib.suppress(OSError):
+            message = process.stderr.read().decode("utf-8", errors="replace").strip()
+    for stream in (process.stdin, process.stdout, process.stderr):
+        if stream is not None:
+            with contextlib.suppress(OSError):
+                stream.close()
+    return message
