@@ -9,39 +9,37 @@ import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_models import ComponentKey, NetworkRef
 from tz_ps_testing.workflow_runs import (
-    TEN_YEAR_HOURS,
     TEN_YEAR_YEARS,
+    TEN_YEARS_TITLE,
+    build_ten_year_timesteps_of,
     build_ten_years_workflow,
     get_finished_run,
+    save_ten_year_network,
 )
 from tz_ps_workflow import WorkflowRun, get_workflow_run
 from tz_ps_workflow.steps import SolveResult
 
 from tests.steps.api_lifecycle import LifecycleContext, _client
-from tests.steps.stored_workflows import TEN_YEARS_TITLE, build_stored_form
-from tests.support.waits import TIMEOUT_SECONDS, wait_until
-from tests.support.workflow_run_from_child import save_ten_year_network
+from tests.steps.stored_workflows import build_stored_form
+from tests.steps.workflow_runs_over_http import start_run_over_http, wait_for_the_run_to_end
+from tests.support.waits import TIMEOUT_SECONDS
 from tz_ps_conductor import Project
-
-_PROJECT: Final = "Demo"
 
 _WORKFLOW: Final = "ten-years"
 
 _LOAD: Final = ComponentKey(component_type="Load", name="demand")
 
-_LIVE: Final = ("queued", "running")
-
 
 @dataclass(frozen=True)
 class SolvedYear:
-    year: int
-    timestep_count: int
+    timesteps: tuple[str, ...]
     load_mw: float
     objective: float | None
 
 
 @dataclass
 class TenYearRunContext:
+    project: str = ""
     run_id: str = ""
     answers: dict[str, list[SolvedYear]] = field(default_factory=dict)
 
@@ -52,7 +50,8 @@ def ten_year_run_context() -> TenYearRunContext:
 
 
 @given(parsers.parse('the ten-year networks "{first}" and "{second}" in project "{project}"'))
-def _(first: str, second: str, project: str) -> None:
+def _(ten_year_run_context: TenYearRunContext, first: str, second: str, project: str) -> None:
+    ten_year_run_context.project = project
     Project.create(project)
     for name in (first, second):
         save_ten_year_network(project=project, name=name)
@@ -76,20 +75,13 @@ def _(
     ten_year_run_context: TenYearRunContext,
     network: str,
 ) -> None:
-    client = _client(lifecycle_context)
-    answered = client.post(
-        f"/api/projects/{_PROJECT}/workflows/{_WORKFLOW}/runs",
-        json={"values": {"base": {"project": _PROJECT, "name": network}}},
+    started = start_run_over_http(
+        lifecycle_context, network, project=ten_year_run_context.project, workflow=_WORKFLOW
     )
-    assert answered.status_code == 202, answered.text
-    run_id = answered.json()["id"]
+    run_id = started["id"]
     ten_year_run_context.run_id = run_id
 
-    def has_ended() -> bool:
-        return client.get(f"/api/workflow-runs/{run_id}").json()["status"] not in _LIVE
-
-    wait_until(has_ended, "the ten-year workflow run to end")
-    ended = client.get(f"/api/workflow-runs/{run_id}").json()
+    ended = wait_for_the_run_to_end(lifecycle_context, run_id)
     assert ended["status"] == "succeeded", ended
     ten_year_run_context.answers["service"] = _read_each_year(get_workflow_run(run_id))
 
@@ -100,9 +92,10 @@ def _(
     )
 )
 def _(ten_year_run_context: TenYearRunContext, network: str) -> None:
-    base = NetworkRef(project=_PROJECT, name=network)
+    project = ten_year_run_context.project
+    base = NetworkRef(project=project, name=network)
     run = get_finished_run(
-        build_ten_years_workflow().run(project=_PROJECT, base=base), seconds=TIMEOUT_SECONDS
+        build_ten_years_workflow().run(project=project, base=base), seconds=TIMEOUT_SECONDS
     )
     assert str(run.get_status()) == "succeeded", run.get_status()
     ten_year_run_context.answers["notebook"] = _read_each_year(run)
@@ -114,13 +107,11 @@ def _read_each_year(run: WorkflowRun) -> list[SolvedYear]:
     for number in range(1, len(TEN_YEAR_YEARS) + 1):
         result = run.get_step_output(f"years/{number}/solve")
         assert isinstance(result, SolveResult)
-        timesteps = result.network.model.timesteps
         load = result.network.model.find_value(_LOAD, "p_set")
         assert isinstance(load, float)
         years.append(
             SolvedYear(
-                year=int(timesteps[0][:4]),
-                timestep_count=len(timesteps),
+                timesteps=tuple(result.network.model.timesteps),
                 load_mw=load,
                 objective=result.objective,
             )
@@ -139,7 +130,7 @@ def _(ten_year_run_context: TenYearRunContext) -> None:
 def _(ten_year_run_context: TenYearRunContext) -> None:
     years = ten_year_run_context.answers["service"]
 
-    assert [solved.year for solved in years] == list(TEN_YEAR_YEARS), years
-    assert [solved.timestep_count for solved in years] == [TEN_YEAR_HOURS] * len(years), years
+    expected = [build_ten_year_timesteps_of(year) for year in TEN_YEAR_YEARS]
+    assert [solved.timesteps for solved in years] == expected, years
     # Two runs that both answered no objective would compare equal above.
     assert all(solved.objective is not None for solved in years), years

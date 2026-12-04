@@ -9,12 +9,14 @@ from typing import Any
 import pytest
 from pytest_bdd import given, parsers, then, when
 from tz_ps_http.workflow_forms import build_workflow_form
-from tz_ps_testing.workflow_runs import build_raise_gas_workflow, build_ten_years_workflow
+from tz_ps_testing.workflow_runs import (
+    TEN_YEARS_TITLE,
+    build_raise_gas_workflow,
+    build_ten_years_workflow,
+)
 from tz_ps_workflow import Workflow
 
 from tests.steps.api_lifecycle import LifecycleContext, _body, _client
-
-TEN_YEARS_TITLE = "Solve the data centre one year at a time"
 
 
 @dataclass

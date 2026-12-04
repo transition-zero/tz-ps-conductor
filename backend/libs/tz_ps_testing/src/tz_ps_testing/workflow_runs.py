@@ -5,7 +5,7 @@ import hashlib
 from typing import Final
 
 from pydantic import JsonValue
-from tz_ps_models import ObjectKey, StepStatus, VersionId
+from tz_ps_models import NetworkRef, ObjectKey, StepStatus, VersionId
 from tz_ps_ports import ObjectStore
 from tz_ps_workflow import (
     All,
@@ -187,10 +187,32 @@ TEN_YEAR_GRID_MW: Final = 200.0
 TEN_YEAR_GRID_PRICE: Final = 50.0
 
 
+TEN_YEARS_TITLE: Final = "Solve the data centre one year at a time"
+
+
 def build_ten_year_timesteps() -> tuple[str, ...]:
     return tuple(
         f"{year}-01-01T{hour:02d}:00" for year in TEN_YEAR_YEARS for hour in range(TEN_YEAR_HOURS)
     )
+
+
+def build_ten_year_timesteps_of(year: int) -> tuple[str, ...]:
+    return tuple(f"{year}-01-01T{hour:02d}:00" for hour in range(TEN_YEAR_HOURS))
+
+
+def save_ten_year_network(*, project: str = RUN_PROJECT, name: str = "ten-years") -> NetworkRef:
+    """Three hours of each year, so each year's solve is short. The caller creates the
+    project, because a scenario may already hold it."""
+    network = Network(name=name, framework="pypsa")
+    network.project_name = project
+    network.timesteps = build_ten_year_timesteps()
+    network.add_component("Bus", "bus")
+    network.add_component("Load", "demand", bus="bus", p_set=TEN_YEAR_LOAD_MW)
+    network.add_component(
+        "Generator", "grid", bus="bus", p_nom=TEN_YEAR_GRID_MW, marginal_cost=TEN_YEAR_GRID_PRICE
+    )
+    network.save(title="v1")
+    return NetworkRef(project=project, name=name)
 
 
 def save_proving_network(

@@ -17,26 +17,20 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest.mock import patch
 
-import tz_ps_pypsa
 from tz_ps_datawarehouse import StorageConfig
 from tz_ps_datawarehouse.solved_network import read_network_handover
-from tz_ps_models import NetworkRef
 from tz_ps_ports import NetworkHandover, ObjectStore, SolverDependencies, SolveRequest
 from tz_ps_runner import SolverRegistry
 from tz_ps_solver_pypsa import PyPSASolver
 from tz_ps_testing.workflow_runs import (
     RUN_PROJECT,
-    TEN_YEAR_GRID_MW,
-    TEN_YEAR_GRID_PRICE,
-    TEN_YEAR_LOAD_MW,
     build_raised_2032_workflow,
-    build_ten_year_timesteps,
     build_ten_years_workflow,
     get_finished_run,
+    save_ten_year_network,
 )
 
 from tz_ps_conductor import dependencies
-from tz_ps_conductor.network import Network
 from tz_ps_conductor.project import Project
 
 RUN_ID = "run_id.txt"
@@ -45,7 +39,6 @@ SOLVES = "solves.log"
 SENTINEL = "solving.sentinel"
 BLOCKED_YEAR = 2033
 _ARMED = "armed"
-_NETWORK = "ten-years"
 _BLOCK_SECONDS = 600
 
 
@@ -86,20 +79,6 @@ def build_year_noting_solvers(
 def _read_year(handover: NetworkHandover) -> int:
     limits = dependencies.get_config(StorageConfig).duckdb_limits
     return int(read_network_handover(handover, limits).timesteps[0][:4])
-
-
-def save_ten_year_network(*, project: str = RUN_PROJECT, name: str = _NETWORK) -> NetworkRef:
-    """Three hours of each year, so each year's solve is short. The project must exist."""
-    network = Network(name=name, framework=tz_ps_pypsa.FRAMEWORK_NAME)
-    network.project_name = project
-    network.timesteps = build_ten_year_timesteps()
-    network.add_component("Bus", "bus")
-    network.add_component("Load", "demand", bus="bus", p_set=TEN_YEAR_LOAD_MW)
-    network.add_component(
-        "Generator", "grid", bus="bus", p_nom=TEN_YEAR_GRID_MW, marginal_cost=TEN_YEAR_GRID_PRICE
-    )
-    network.save(title="v1")
-    return NetworkRef(project=project, name=name)
 
 
 def main(state_dir: Path, seconds: float) -> None:
